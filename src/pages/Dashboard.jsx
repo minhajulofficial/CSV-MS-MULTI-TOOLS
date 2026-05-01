@@ -4,6 +4,10 @@ import Sidebar from '../components/Sidebar';
 import PlatformSelector from '../components/PlatformSelector';
 import UploadCard from '../components/UploadCard';
 import Footer from '../components/Footer';
+import AnnouncementBanner from '../components/AnnouncementBanner';
+import LandingHero from '../components/LandingHero';
+import AuthModal from '../components/AuthModal';
+import { useAuth } from '../contexts/AuthContext';
 
 const defaultSettings = {
   titleMin: 8, titleMax: 22,
@@ -15,8 +19,10 @@ const defaultSettings = {
 };
 
 export default function Dashboard() {
+  const { currentUser } = useAuth();
   const [mode, setMode] = useState('metadata');
   const [platform, setPlatform] = useState('adobestock');
+  const [showAuth, setShowAuth] = useState(false);
   const [settings, setSettings] = useState(() => {
     try {
       const saved = localStorage.getItem('csvtree_settings');
@@ -40,11 +46,16 @@ export default function Dashboard() {
 
       <main className={`flex-1 pt-[56px] transition-all duration-300 ${sidebarCollapsed ? 'lg:ml-0' : 'lg:ml-[200px]'}`}>
         <div className="max-w-4xl mx-auto px-4 py-6">
-          {/* Banner */}
-          <div className="w-full h-24 md:h-32 rounded-2xl overflow-hidden mb-6 bg-gradient-to-r from-green-400 via-cyan-400 to-blue-400 relative">
-            <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent" />
-            <div className="absolute inset-0 opacity-30" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%23fff\' fill-opacity=\'0.15\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")' }} />
-          </div>
+          <AnnouncementBanner />
+
+          {!currentUser ? (
+            <LandingHero onSignIn={() => setShowAuth(true)} />
+          ) : (
+            <div className="w-full h-24 md:h-32 rounded-2xl overflow-hidden mb-6 bg-gradient-to-r from-green-400 via-cyan-400 to-blue-400 relative">
+              <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent" />
+              <div className="absolute inset-0 opacity-30" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%23fff\' fill-opacity=\'0.15\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")' }} />
+            </div>
+          )}
 
           {mode === 'metadata' && <PlatformSelector selected={platform} onSelect={setPlatform} />}
 
@@ -53,6 +64,8 @@ export default function Dashboard() {
 
         <Footer />
       </main>
+
+      {showAuth && <AuthModal onClose={() => setShowAuth(false)} initialMode="signup" />}
     </div>
   );
 }

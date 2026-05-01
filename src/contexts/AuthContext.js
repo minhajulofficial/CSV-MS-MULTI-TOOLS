@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
@@ -7,9 +7,12 @@ import {
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
-import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '../firebase/config';
+import { auth } from '../firebase/config';
+import { ensureUserDoc, getUserDoc, updateUserProfile } from '../services/userService';
 
 const AuthContext = createContext();
 
@@ -17,20 +20,32 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
+function isMobile() {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Opera Mini|Mobile/i.test(navigator.userAgent);
+}
+
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
+  const [userDoc, setUserDoc] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
+
+  const refreshUserDoc = useCallback(async (user) => {
+    const target = user || currentUser;
+    if (!target) {
+      setUserDoc(null);
+      return null;
+    }
+    const data = await ensureUserDoc(target);
+    setUserDoc(data);
+    return data;
+  }, [currentUser]);
 
   async function signup(email, password, displayName) {
     const result = await createUserWithEmailAndPassword(auth, email, password);
-    await updateProfile(result.user, { displayName });
-    await setDoc(doc(db, 'users', result.user.uid), {
-      uid: result.user.uid,
-      email,
-      displayName,
-      createdAt: serverTimestamp(),
-      plan: 'free',
-    });
+    if (displayName) await updateProfile(result.user, { displayName });
+    await ensureUserDoc({ ...result.user, displayName: displayName || result.user.displayName });
     return result;
   }
 
@@ -38,30 +53,72 @@ export function AuthProvider({ children }) {
     return signInWithEmailAndPassword(auth, email, password);
   }
 
-  async function loginWithGoogle() {
+  async function loginWithGoogle({ forceRedirect = false } = {}) {
     const provider = new GoogleAuthProvider();
-    const result = await signInWithPopup(auth, provider);
-    const userDoc = await getDoc(doc(db, 'users', result.user.uid));
-    if (!userDoc.exists()) {
-      await setDoc(doc(db, 'users', result.user.uid), {
-        uid: result.user.uid,
-        email: result.user.email,
-        displayName: result.user.displayName,
-        photoURL: result.user.photoURL,
-        createdAt: serverTimestamp(),
-        plan: 'free',
-      });
+    provider.setCustomParameters({ prompt: 'select_account' });
+    if (forceRedirect || isMobile()) {
+      await signInWithRedirect(auth, provider);
+      return null;
     }
-    return result;
+    try {
+      const result = await signInWithPopup(auth, provider);
+      await ensureUserDoc(result.user);
+      return result;
+    } catch (err) {
+      if (
+        err.code === 'auth/popup-blocked' ||
+        err.code === 'auth/popup-closed-by-user' ||
+        err.code === 'auth/cancelled-popup-request' ||
+        err.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        await signInWithRedirect(auth, provider);
+        return null;
+      }
+      throw err;
+    }
   }
 
   function logout() {
     return signOut(auth);
   }
 
+  function resetPassword(email) {
+    return sendPasswordResetEmail(auth, email);
+  }
+
+  async function updateDisplayName(displayName) {
+    if (!auth.currentUser) return;
+    await updateProfile(auth.currentUser, { displayName });
+    await updateUserProfile(auth.currentUser.uid, { displayName });
+    await refreshUserDoc(auth.currentUser);
+  }
+
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          ensureUserDoc(res.user).catch(() => {});
+        }
+      })
+      .catch((err) => {
+        if (err && err.code && err.code !== 'auth/no-redirect-result') {
+          setAuthError(err);
+        }
+      });
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
+      if (user) {
+        try {
+          const data = await ensureUserDoc(user);
+          setUserDoc(data);
+        } catch (err) {
+          const data = await getUserDoc(user.uid).catch(() => null);
+          setUserDoc(data);
+        }
+      } else {
+        setUserDoc(null);
+      }
       setLoading(false);
     });
     return unsubscribe;
@@ -69,16 +126,17 @@ export function AuthProvider({ children }) {
 
   const value = {
     currentUser,
+    userDoc,
+    loading,
+    authError,
     signup,
     login,
     loginWithGoogle,
     logout,
-    loading,
+    resetPassword,
+    updateDisplayName,
+    refreshUserDoc,
   };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
