@@ -6,6 +6,7 @@ import Sidebar, { SidebarToggle } from '../components/Sidebar';
 import Topbar from '../components/Topbar';
 import PlatformSelector from '../components/PlatformSelector';
 import UploadCard from '../components/UploadCard';
+import { AdBannerHorizontal } from '../components/AdBanner';
 
 const DEFAULT_OPTIONS = {
   mode: 'metadata',
@@ -29,7 +30,6 @@ export default function Dashboard() {
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const [loaded, setLoaded] = useState(false);
 
-  // Load user settings from Firestore
   useEffect(() => {
     async function loadSettings() {
       if (!currentUser) return;
@@ -46,7 +46,6 @@ export default function Dashboard() {
     loadSettings();
   }, [currentUser]);
 
-  // Save user settings to Firestore (debounced)
   const saveSettings = useCallback(
     (newOptions) => {
       if (!currentUser || !loaded) return;
@@ -83,13 +82,18 @@ export default function Dashboard() {
 
       <main className="lg:ml-[280px] pt-[70px] relative z-10">
         <div className="flex flex-col items-center justify-center min-h-[calc(100vh-70px)] py-8">
-          <div className="w-full max-w-4xl mb-8">
+          <div className="w-full max-w-4xl mb-4">
             <PlatformSelector
               active={options.platform}
               onChange={(p) => handleSetOptions((prev) => ({ ...prev, platform: p }))}
             />
           </div>
-          <UploadCard />
+
+          <AdBannerHorizontal />
+
+          <UploadCard options={options} />
+
+          <AdBannerHorizontal />
         </div>
       </main>
     </div>

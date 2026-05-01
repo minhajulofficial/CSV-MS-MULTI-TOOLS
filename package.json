@@ -1,6 +1,6 @@
 {
-  "name": "microstock-metadata-generator",
-  "version": "0.1.0",
+  "name": "csvtree",
+  "version": "1.0.0",
   "private": true,
   "dependencies": {
     "firebase": "^12.12.1",

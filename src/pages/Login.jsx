@@ -54,10 +54,10 @@ export default function Login() {
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold mb-2">
             <span className="bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-              SKILL ITBD
+              CSV Tree
             </span>
           </h1>
-          <p className="text-slate-500 text-sm">Microstock Metadata Generator</p>
+          <p className="text-slate-500 text-sm">AI Metadata Generator</p>
         </div>
 
         {/* Card */}
