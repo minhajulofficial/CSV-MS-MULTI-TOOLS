@@ -1,6 +1,7 @@
 {
-  "short_name": "React App",
-  "name": "Create React App Sample",
+  "short_name": "CSV Tree",
+  "name": "CSV Tree — AI Metadata Generator",
+  "description": "AI-powered metadata generator for microstock contributors.",
   "icons": [
     {
       "src": "favicon.ico",
@@ -18,8 +19,10 @@
       "sizes": "512x512"
     }
   ],
-  "start_url": ".",
+  "start_url": "/",
   "display": "standalone",
-  "theme_color": "#000000",
-  "background_color": "#ffffff"
+  "orientation": "portrait",
+  "theme_color": "#10b981",
+  "background_color": "#0a1a0f",
+  "categories": ["productivity", "business", "design"]
 }

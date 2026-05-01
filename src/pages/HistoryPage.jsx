@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, FileText, Loader2, Trash2, Copy, Check, Download, ChevronDown, ChevronUp } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
+import SiteMeta from '../components/SiteMeta';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { listHistory, deleteHistoryEntry } from '../services/userService';
@@ -105,6 +106,7 @@ export default function HistoryPage() {
 
   return (
     <PageLayout>
+      <SiteMeta title="History" noindex />
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">

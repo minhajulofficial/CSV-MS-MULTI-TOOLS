@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown, Info, Sparkles, ImageIcon, X, Menu } from 'lucide-react';
+import AdSlot from './AdSlot';
 
 function Section({ title, icon, defaultOpen = true, children }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -106,6 +107,10 @@ export default function Sidebar({ mode, setMode, settings, updateSetting, collap
             />
           )}
         </Section>
+
+        <div className="px-4 pb-6">
+          <AdSlot slotId="sidebar-bottom" />
+        </div>
       </aside>
     </>
   );

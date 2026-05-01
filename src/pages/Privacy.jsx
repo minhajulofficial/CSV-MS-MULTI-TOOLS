@@ -1,10 +1,12 @@
 import React from 'react';
 import { Shield } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
+import SiteMeta from '../components/SiteMeta';
 
 export default function Privacy() {
   return (
     <PageLayout>
+      <SiteMeta title="Privacy Protocol" description="How CSV Tree handles your data, images and account information." />
       <div className="flex items-center gap-3 mb-6">
         <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">
           <Shield size={20} className="text-green-600 dark:text-green-400" />

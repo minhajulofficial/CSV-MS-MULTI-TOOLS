@@ -59,5 +59,14 @@ service cloud.firestore {
       allow create: if true;
       allow read, update, delete: if isAdmin();
     }
+
+    // Manual mobile-money payment requests (bKash / Nagad). Signed-in
+    // users create their own requests; only admin can read all and manage.
+    // Users may read their own request via a list with a uid==auth.uid filter.
+    match /payment_requests/{requestId} {
+      allow create: if isSignedIn();
+      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
   }
 }

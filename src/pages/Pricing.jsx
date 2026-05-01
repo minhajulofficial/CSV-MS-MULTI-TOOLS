@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Crown, Sparkles, Zap, Building2, ArrowRight } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
+import AdSlot from '../components/AdSlot';
+import SiteMeta from '../components/SiteMeta';
+import PaymentModal from '../components/PaymentModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { getAppSettings, isAdmin } from '../services/userService';
@@ -48,12 +51,21 @@ export default function Pricing() {
   const { currentUser } = useAuth();
   const toast = useToast();
   const [prices, setPrices] = useState(null);
+  const [paymentPlan, setPaymentPlan] = useState(null);
 
   useEffect(() => {
     getAppSettings().then((s) => setPrices(s.prices)).catch(() => {});
   }, []);
 
   function handleSelect(planId) {
+    if (planId === 'free') {
+      if (!currentUser) {
+        toast.info('Sign in to claim your free credits.');
+      } else {
+        toast.info('You are already on the free plan. Upgrade any time.');
+      }
+      return;
+    }
     if (!currentUser) {
       toast.info('Sign in to choose a plan.');
       return;
@@ -62,7 +74,7 @@ export default function Pricing() {
       toast.info('You are the admin — unlimited access.');
       return;
     }
-    toast.info('Payment integration is coming soon. Contact support@csvtree.app for early access.');
+    setPaymentPlan(planId);
   }
 
   const tiers = [
@@ -101,6 +113,11 @@ export default function Pricing() {
 
   return (
     <PageLayout maxWidth="max-w-6xl">
+      <SiteMeta
+        title="Pricing"
+        description="Simple, transparent credits for AI metadata generation. Pick a plan that fits your microstock workflow — bKash and Nagad accepted from Bangladesh."
+      />
+      <AdSlot slotId="pricing-top" />
       <div className="text-center mb-10">
         <div className="inline-flex items-center gap-1.5 text-green-500 text-xs font-bold uppercase tracking-[0.2em] mb-3">
           <Sparkles size={14} /> Pricing
@@ -178,6 +195,9 @@ export default function Pricing() {
           <Link to="/contact" className="text-green-500 hover:text-green-600 font-semibold">Talk to us</Link>.
         </div>
       </div>
+      {paymentPlan && (
+        <PaymentModal planId={paymentPlan} onClose={() => setPaymentPlan(null)} />
+      )}
     </PageLayout>
   );
 }

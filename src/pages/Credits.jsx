@@ -1,19 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Coins, Sparkles, Crown, Loader2, ArrowRight } from 'lucide-react';
+import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
+import SiteMeta from '../components/SiteMeta';
+import PaymentModal from '../components/PaymentModal';
 import { useAuth } from '../contexts/AuthContext';
-import { useToast } from '../contexts/ToastContext';
-import { getAppSettings } from '../services/userService';
+import { getAppSettings, listMyPaymentRequests } from '../services/userService';
 
 export default function Credits() {
   const { currentUser, userDoc, loading } = useAuth();
-  const toast = useToast();
   const [packs, setPacks] = useState(null);
+  const [paymentPlan, setPaymentPlan] = useState(null);
+  const [history, setHistory] = useState([]);
 
   useEffect(() => {
     getAppSettings().then((s) => setPacks(s.prices)).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    listMyPaymentRequests(currentUser.uid).then(setHistory).catch(() => {});
+  }, [currentUser, paymentPlan]);
 
   if (loading) {
     return (
@@ -47,6 +54,7 @@ export default function Credits() {
 
   return (
     <PageLayout>
+      <SiteMeta title="Credits & Plans" noindex />
       <div className="flex items-center gap-3 mb-6">
         <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">
           <Coins size={20} className="text-green-600 dark:text-green-400" />
@@ -84,8 +92,8 @@ export default function Credits() {
             <p className="text-2xl font-extrabold mt-1">${pack.price}<span className="text-xs text-gray-400 font-normal">/mo</span></p>
             <p className="text-xs text-green-500 font-semibold mt-1">{pack.credits.toLocaleString()} credits</p>
             <button
-              onClick={() => toast.info('Payment integration is coming soon. Email support@csvtree.app for early access.')}
-              className="mt-4 w-full py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5">
+              onClick={() => setPaymentPlan(id)}
+              className="mt-4 w-full py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5">
               Get {pack.name}
               <ArrowRight size={11} />
             </button>
@@ -93,10 +101,44 @@ export default function Credits() {
         ))}
       </div>
 
+      {history.length > 0 && (
+        <div className="mb-8">
+          <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Receipt size={14} className="text-green-500" /> Recent payments</h2>
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 divide-y divide-gray-100 dark:divide-gray-800">
+            {history.slice(0, 5).map((p) => {
+              const dt = p.createdAt?.toDate?.() || null;
+              const cls = p.status === 'approved'
+                ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
+                : p.status === 'rejected'
+                  ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400'
+                  : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400';
+              return (
+                <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-bold truncate">{p.planName || p.planId} · {p.methodLabel || p.method}</p>
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
+                      TRX <span className="font-mono">{p.trxId}</span> · {p.amount} {p.currency || 'BDT'}
+                      {dt && <> · <Clock size={10} className="inline -mt-0.5" /> {dt.toLocaleString()}</>}
+                    </p>
+                  </div>
+                  <span className={`px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${cls}`}>
+                    {p.status || 'pending'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="text-xs text-gray-500 dark:text-gray-400">
         Need a custom amount? <Link to="/contact" className="text-green-500 hover:text-green-600 font-semibold">Contact us</Link>{' '}
         or compare full plans on the <Link to="/pricing" className="text-green-500 hover:text-green-600 font-semibold">pricing page</Link>.
       </div>
+
+      {paymentPlan && (
+        <PaymentModal planId={paymentPlan} onClose={() => setPaymentPlan(null)} />
+      )}
     </PageLayout>
   );
 }
