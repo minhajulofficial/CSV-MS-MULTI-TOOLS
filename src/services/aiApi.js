@@ -103,40 +103,67 @@ async function callGroq(apiKey, prompt, imageBase64, mimeType) {
 }
 
 async function callGemini(apiKey, prompt, imageBase64, mimeType) {
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              {
-                inline_data: {
-                  mime_type: mimeType,
-                  data: imageBase64,
-                },
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 1024,
-        },
-      }),
-    }
-  );
+  // Try the current best model first, then fall back to older variants if
+  // Google flips a model id off without notice.
+  const models = ['gemini-2.0-flash', 'gemini-1.5-flash-latest', 'gemini-1.5-flash'];
+  let lastErr = null;
 
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error?.message || `Gemini API error: ${response.status}`);
+  for (const model of models) {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: mimeType,
+                    data: imageBase64,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.3,
+            maxOutputTokens: 1024,
+          },
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      const msg = err.error?.message || `Gemini API error: ${response.status}`;
+      // 404 / NOT_FOUND means model is gone — try the next one.
+      if (response.status === 404 || /not found|deprecated|unsupported/i.test(msg)) {
+        lastErr = new Error(msg);
+        continue;
+      }
+      throw new Error(msg);
+    }
+
+    const data = await response.json();
+    if (data.promptFeedback?.blockReason) {
+      throw new Error(`Gemini blocked the request: ${data.promptFeedback.blockReason}`);
+    }
+    const candidate = data.candidates?.[0];
+    if (!candidate) {
+      throw new Error('Gemini returned no candidates. Check API key and free-tier limits.');
+    }
+    if (candidate.finishReason && candidate.finishReason !== 'STOP' && !candidate.content?.parts?.length) {
+      throw new Error(`Gemini stopped early: ${candidate.finishReason}`);
+    }
+    const text = candidate.content?.parts?.[0]?.text;
+    if (!text) throw new Error('Gemini response was empty.');
+    return text;
   }
 
-  const data = await response.json();
-  return data.candidates[0].content.parts[0].text;
+  throw lastErr || new Error('Gemini: all known models returned errors.');
 }
 
 async function callChatGPT(apiKey, prompt, imageBase64, mimeType) {
@@ -169,11 +196,19 @@ async function callChatGPT(apiKey, prompt, imageBase64, mimeType) {
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
-    throw new Error(err.error?.message || `ChatGPT API error: ${response.status}`);
+    const msg = err.error?.message || '';
+    // Surface the specific OpenAI failure modes that confuse users the most:
+    // missing billing / wrong key / per-org disabled vision.
+    if (response.status === 401) throw new Error('OpenAI: invalid API key.');
+    if (response.status === 429) throw new Error('OpenAI: rate-limited or out of quota. Check billing on platform.openai.com.');
+    if (response.status === 403) throw new Error('OpenAI: this key cannot access gpt-4o-mini. Add billing on platform.openai.com.');
+    throw new Error(msg || `ChatGPT API error: ${response.status}`);
   }
 
   const data = await response.json();
-  return data.choices[0].message.content;
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) throw new Error('ChatGPT response was empty.');
+  return text;
 }
 
 function parseMetadataResponse(text) {

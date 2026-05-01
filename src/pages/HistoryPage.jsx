@@ -5,6 +5,7 @@ import PageLayout from '../components/PageLayout';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { listHistory, deleteHistoryEntry } from '../services/userService';
+import { PLATFORMS, buildCSV, buildPromptTxt, buildPromptCsv, downloadFile } from '../services/csvFormats';
 
 export default function HistoryPage() {
   const { currentUser, loading: authLoading } = useAuth();
@@ -13,6 +14,9 @@ export default function HistoryPage() {
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState({});
   const [copied, setCopied] = useState(null);
+  const [exportPlatform, setExportPlatform] = useState('general');
+  const [useEps, setUseEps] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
 
   const load = useCallback(async () => {
     if (!currentUser) {
@@ -51,33 +55,37 @@ export default function HistoryPage() {
     setTimeout(() => setCopied(null), 1500);
   }
 
-  function exportCSV() {
-    const valid = records.filter((r) => r.title || r.keywords);
+  function exportCSV(platformId) {
+    const valid = records.filter((r) => (r.title || (r.keywords && r.keywords.length)) && r.mode !== 'img2prompt');
     if (!valid.length) {
-      toast.info('Nothing to export yet.');
+      toast.info('No metadata records to export.');
       return;
     }
-    const headers = ['Filename', 'Title', 'Description', 'Keywords', 'Mode', 'Platform', 'CreatedAt'];
-    const rows = valid.map((r) => [
-      r.filename || '',
-      r.title || '',
-      r.description || '',
-      (r.keywords || []).join('; '),
-      r.mode || '',
-      r.platform || '',
-      r.createdAt?.toDate?.()?.toISOString?.() || '',
-    ]);
-    const csv = [headers, ...rows]
-      .map((row) => row.map((c) => `"${(String(c) || '').replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `csvtree-history-${Date.now()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${valid.length} entries.`);
+    const csv = buildCSV(platformId || exportPlatform, valid, { useEps });
+    const suffix = useEps ? '-eps' : '';
+    downloadFile(csv, `${platformId || exportPlatform}-history${suffix}.csv`, 'text/csv;charset=utf-8');
+    setShowExportMenu(false);
+    toast.success(`Exported ${valid.length} entries (${platformId || exportPlatform}).`);
+  }
+
+  function exportPromptsTxt() {
+    const valid = records.filter((r) => r.mode === 'img2prompt' && (r.prompt || r.title));
+    if (!valid.length) {
+      toast.info('No prompt records to export.');
+      return;
+    }
+    downloadFile(buildPromptTxt(valid), `csvtree-prompts-${Date.now()}.txt`, 'text/plain;charset=utf-8');
+    toast.success(`Exported ${valid.length} prompts.`);
+  }
+
+  function exportPromptsCsv() {
+    const valid = records.filter((r) => r.mode === 'img2prompt' && (r.prompt || r.title));
+    if (!valid.length) {
+      toast.info('No prompt records to export.');
+      return;
+    }
+    downloadFile(buildPromptCsv(valid), `csvtree-prompts-${Date.now()}.csv`, 'text/csv;charset=utf-8');
+    toast.success(`Exported ${valid.length} prompts.`);
   }
 
   if (!currentUser && !authLoading) {
@@ -107,10 +115,52 @@ export default function HistoryPage() {
             <p className="text-gray-500 dark:text-gray-400 text-sm">Your last {records.length} generations</p>
           </div>
         </div>
-        <button onClick={exportCSV}
-          className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5">
-          <Download size={12} /> Export CSV
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <label className="flex items-center gap-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              className="accent-green-500"
+              checked={useEps}
+              onChange={(e) => setUseEps(e.target.checked)}
+            />
+            .eps
+          </label>
+          <div className="relative">
+            <button
+              onClick={() => setShowExportMenu((s) => !s)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[11px] font-semibold text-gray-700 dark:text-gray-200 hover:border-green-400 transition-colors"
+            >
+              {PLATFORMS.find((p) => p.id === exportPlatform)?.name || 'General'}
+              <ChevronDown size={12} />
+            </button>
+            {showExportMenu && (
+              <div className="absolute right-0 top-full mt-1 z-20 w-56 max-h-72 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg">
+                {PLATFORMS.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => { setExportPlatform(p.id); setShowExportMenu(false); }}
+                    className={`w-full text-left px-3 py-2 text-[11px] hover:bg-green-50 dark:hover:bg-green-900/20 ${exportPlatform === p.id ? 'bg-green-50 dark:bg-green-900/20 font-bold text-green-600' : 'text-gray-700 dark:text-gray-300'}`}
+                  >
+                    <div className="font-semibold">{p.name}</div>
+                    <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{p.description}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button onClick={() => exportCSV()}
+            className="px-3 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5">
+            <Download size={12} /> Metadata CSV
+          </button>
+          <button onClick={exportPromptsTxt}
+            className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5">
+            <Download size={12} /> Prompts TXT
+          </button>
+          <button onClick={exportPromptsCsv}
+            className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5">
+            <Download size={12} /> Prompts CSV
+          </button>
+        </div>
       </div>
 
       {loading ? (

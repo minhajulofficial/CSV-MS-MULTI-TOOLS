@@ -1,10 +1,11 @@
 import React, { useState, useRef, useCallback } from 'react';
-import { Upload, X, Copy, Download, Loader2, Check, FileText, Image as ImageIcon, AlertCircle, Coins, LogIn } from 'lucide-react';
+import { Upload, X, Copy, Download, Loader2, Check, FileText, Image as ImageIcon, AlertCircle, Coins, LogIn, ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { generateMetadata } from '../services/aiApi';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST } from '../services/userService';
+import { PLATFORMS, buildCSV, buildPromptTxt, buildPromptCsv, downloadFile } from '../services/csvFormats';
 import AuthModal from './AuthModal';
 
 export default function UploadCard({ mode, settings, platform }) {
@@ -17,6 +18,9 @@ export default function UploadCard({ mode, settings, platform }) {
   const [copied, setCopied] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
+  const [exportPlatform, setExportPlatform] = useState('general');
+  const [useEps, setUseEps] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
   const fileInputRef = useRef();
 
   const admin = isAdmin(currentUser);
@@ -65,6 +69,7 @@ export default function UploadCard({ mode, settings, platform }) {
 
     const newResults = [];
     let consumed = 0;
+    let creditWriteFailed = false;
     for (let i = 0; i < files.length; i++) {
       setProgress({ current: i + 1, total: files.length });
       try {
@@ -90,8 +95,12 @@ export default function UploadCard({ mode, settings, platform }) {
           try {
             await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST);
             consumed += DEFAULT_GENERATION_COST;
-          } catch {
-            /* ignore */
+          } catch (err) {
+            // Surface the failure rather than swallow it — earlier silent
+            // catches were why "credit katse na" was never visible.
+            creditWriteFailed = true;
+            // eslint-disable-next-line no-console
+            console.error('consumeCredits failed:', err);
           }
         }
         try {
@@ -104,8 +113,9 @@ export default function UploadCard({ mode, settings, platform }) {
             keywords: entry.keywords || null,
             prompt: entry.prompt || null,
           });
-        } catch {
-          /* ignore */
+        } catch (err) {
+          // eslint-disable-next-line no-console
+          console.warn('recordHistory failed:', err);
         }
       } catch (err) {
         newResults.push({ filename: files[i].name, error: err.message });
@@ -122,6 +132,9 @@ export default function UploadCard({ mode, settings, platform }) {
     } else {
       toast.error('All generations failed. Check API keys in Settings.');
     }
+    if (creditWriteFailed) {
+      toast.error('Credit deduction failed (Firestore rules / network). Check console.');
+    }
   }
 
   function copyText(text, id) {
@@ -130,19 +143,26 @@ export default function UploadCard({ mode, settings, platform }) {
     setTimeout(() => setCopied(null), 1500);
   }
 
-  function downloadCSV() {
+  function downloadCSV(platformOverride) {
     const valid = results.filter((r) => !r.error);
     if (!valid.length) return;
-    const headers = ['Filename', 'Title', 'Description', 'Keywords'];
-    const rows = valid.map((r) => [r.filename, r.title || '', r.description || '', (r.keywords || []).join('; ')]);
-    const csv = [headers, ...rows].map((row) => row.map((c) => `"${(c || '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'metadata.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    const platformId = platformOverride || exportPlatform;
+    const csv = buildCSV(platformId, valid, { useEps });
+    const suffix = useEps ? '-eps' : '';
+    downloadFile(csv, `${platformId}-metadata${suffix}.csv`, 'text/csv;charset=utf-8');
+    setShowExportMenu(false);
+  }
+
+  function downloadPromptsTxt() {
+    const valid = results.filter((r) => !r.error);
+    if (!valid.length) return;
+    downloadFile(buildPromptTxt(valid), 'all-prompts.txt', 'text/plain;charset=utf-8');
+  }
+
+  function downloadPromptsCsv() {
+    const valid = results.filter((r) => !r.error);
+    if (!valid.length) return;
+    downloadFile(buildPromptCsv(valid), 'all-prompts.csv', 'text/csv;charset=utf-8');
   }
 
   const insufficientCredits = !admin && currentUser && credits < files.length && files.length > 0;
@@ -229,13 +249,69 @@ export default function UploadCard({ mode, settings, platform }) {
       {/* Results */}
       {results.length > 0 && (
         <div>
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
             <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Results ({results.filter((r) => !r.error).length}/{results.length})</p>
-            {mode === 'metadata' && results.some((r) => !r.error) && (
-              <button onClick={downloadCSV}
-                className="flex items-center gap-1 text-xs font-semibold text-green-500 hover:text-green-600 transition-colors">
-                <Download size={12} /> Download CSV
-              </button>
+            {results.some((r) => !r.error) && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {mode === 'metadata' && (
+                  <>
+                    <label className="flex items-center gap-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        className="accent-green-500"
+                        checked={useEps}
+                        onChange={(e) => setUseEps(e.target.checked)}
+                      />
+                      .eps
+                    </label>
+                    <div className="relative">
+                      <button
+                        onClick={() => setShowExportMenu((s) => !s)}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-[11px] font-semibold text-gray-700 dark:text-gray-200 hover:border-green-400 transition-colors"
+                      >
+                        {PLATFORMS.find((p) => p.id === exportPlatform)?.name || 'General'}
+                        <ChevronDown size={12} />
+                      </button>
+                      {showExportMenu && (
+                        <div className="absolute right-0 top-full mt-1 z-20 w-56 max-h-72 overflow-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg">
+                          {PLATFORMS.map((p) => (
+                            <button
+                              key={p.id}
+                              onClick={() => { setExportPlatform(p.id); setShowExportMenu(false); }}
+                              className={`w-full text-left px-3 py-2 text-[11px] hover:bg-green-50 dark:hover:bg-green-900/20 ${exportPlatform === p.id ? 'bg-green-50 dark:bg-green-900/20 font-bold text-green-600' : 'text-gray-700 dark:text-gray-300'}`}
+                            >
+                              <div className="font-semibold">{p.name}</div>
+                              <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{p.description}</div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => downloadCSV()}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[11px] font-semibold transition-colors"
+                    >
+                      <Download size={12} /> CSV
+                    </button>
+                  </>
+                )}
+                {mode === 'img2prompt' && (
+                  <>
+                    <button
+                      onClick={downloadPromptsTxt}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[11px] font-semibold transition-colors"
+                    >
+                      <Download size={12} /> TXT
+                    </button>
+                    <button
+                      onClick={downloadPromptsCsv}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-green-500 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 text-[11px] font-semibold transition-colors"
+                    >
+                      <Download size={12} /> CSV
+                    </button>
+                  </>
+                )}
+              </div>
             )}
           </div>
 
