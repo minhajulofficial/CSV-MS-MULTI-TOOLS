@@ -12,6 +12,7 @@ import {
   deleteDoc,
   serverTimestamp,
   increment,
+  onSnapshot,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -67,6 +68,23 @@ export async function getUserDoc(uid) {
   if (!uid) return null;
   const snap = await getDoc(doc(db, 'users', uid));
   return snap.exists() ? snap.data() : null;
+}
+
+/**
+ * Subscribe to a user document and receive live updates when fields change
+ * (e.g. credits granted by an admin or consumed by a generation).
+ * Returns the Firestore unsubscribe function.
+ */
+export function subscribeToUserDoc(uid, callback) {
+  if (!uid) {
+    callback(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => callback(snap.exists() ? snap.data() : null),
+    () => callback(null)
+  );
 }
 
 export async function updateUserProfile(uid, patch) {

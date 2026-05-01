@@ -12,7 +12,12 @@ import {
   sendPasswordResetEmail,
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
-import { ensureUserDoc, getUserDoc, updateUserProfile } from '../services/userService';
+import {
+  ensureUserDoc,
+  getUserDoc,
+  updateUserProfile,
+  subscribeToUserDoc,
+} from '../services/userService';
 
 const AuthContext = createContext();
 
@@ -106,8 +111,14 @@ export function AuthProvider({ children }) {
         }
       });
 
+    let unsubscribeDoc = null;
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
+      if (unsubscribeDoc) {
+        unsubscribeDoc();
+        unsubscribeDoc = null;
+      }
       if (user) {
         try {
           const data = await ensureUserDoc(user);
@@ -116,12 +127,20 @@ export function AuthProvider({ children }) {
           const data = await getUserDoc(user.uid).catch(() => null);
           setUserDoc(data);
         }
+        // Live-subscribe so credit balance reflects admin grants and
+        // self-decrements without requiring a manual refresh.
+        unsubscribeDoc = subscribeToUserDoc(user.uid, (data) => {
+          if (data) setUserDoc(data);
+        });
       } else {
         setUserDoc(null);
       }
       setLoading(false);
     });
-    return unsubscribe;
+    return () => {
+      if (unsubscribeDoc) unsubscribeDoc();
+      unsubscribe();
+    };
   }, []);
 
   const value = {
