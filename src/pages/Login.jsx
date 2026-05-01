@@ -25,7 +25,9 @@ export default function Login() {
           ? 'Invalid email or password'
           : err.code === 'auth/too-many-requests'
           ? 'Too many attempts. Please try again later.'
-          : 'Failed to sign in. Please try again.'
+          : err.code === 'auth/operation-not-allowed'
+          ? 'Email/Password sign-in is not enabled. Enable it in Firebase Console → Authentication → Sign-in method.'
+          : 'Failed to sign in. (' + (err.code || err.message) + ')'
       );
     }
     setLoading(false);
@@ -35,11 +37,17 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      await loginWithGoogle();
-      navigate('/');
+      const result = await loginWithGoogle();
+      if (result) navigate('/');
     } catch (err) {
-      if (err.code !== 'auth/popup-closed-by-user') {
-        setError('Failed to sign in with Google.');
+      if (err.code === 'auth/popup-closed-by-user') {
+        // User closed the popup, no error needed
+      } else if (err.code === 'auth/unauthorized-domain') {
+        setError('This domain is not authorized. Add it in Firebase Console → Authentication → Settings → Authorized domains.');
+      } else if (err.code === 'auth/operation-not-allowed') {
+        setError('Google sign-in is not enabled. Enable it in Firebase Console → Authentication → Sign-in method.');
+      } else {
+        setError('Failed to sign in with Google. (' + (err.code || err.message) + ')');
       }
     }
     setLoading(false);
