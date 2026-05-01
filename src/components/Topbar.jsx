@@ -42,14 +42,16 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
       <header className={`fixed top-0 right-0 ${hideSidebarToggle || sidebarCollapsed ? 'left-0' : 'left-0 lg:left-[200px]'} h-[56px] z-30 flex items-center justify-between px-4 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-100 dark:border-gray-800 transition-all duration-300`}>
         <div className="flex items-center gap-2 pl-8 lg:pl-0">
           <SiteBrand />
-          {!hideSidebarToggle && (
+          {currentUser && !hideSidebarToggle && (
             <button onClick={onToggleSidebar} className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle sidebar">
               {sidebarCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
             </button>
           )}
-          <button className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Refresh" onClick={() => window.location.reload()}>
-            <RefreshCw size={14} />
-          </button>
+          {currentUser && (
+            <button className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Refresh" onClick={() => window.location.reload()}>
+              <RefreshCw size={14} />
+            </button>
+          )}
         </div>
 
         <nav className="hidden md:flex items-center gap-4 ml-6">
@@ -66,81 +68,83 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
 
         <div className="flex items-center gap-1.5">
           {currentUser && (
-            <Link to="/credits" title={`${credits} credits`}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors">
-              <Coins size={13} />
-              <span className="text-xs font-bold">{credits}</span>
-            </Link>
-          )}
+            <>
+              <Link to="/credits" title={`${credits} credits`}
+                className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors">
+                <Coins size={13} />
+                <span className="text-xs font-bold">{credits}</span>
+              </Link>
 
-          {/* Notifications */}
-          <div className="relative">
-            <button
-              onClick={() => { setNotifOpen((v) => !v); setDevOpen(false); }}
-              className={`relative p-2 rounded-lg transition-colors ${notifOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
-              title="Notifications"
-            >
-              <Bell size={16} />
-              {unread > 0 && (
-                <span className="absolute top-1 right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
-                  {unread > 9 ? '9+' : unread}
+              {/* Notifications */}
+              <div className="relative">
+                <button
+                  onClick={() => { setNotifOpen((v) => !v); setDevOpen(false); }}
+                  className={`relative p-2 rounded-lg transition-colors ${notifOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+                  title="Notifications"
+                >
+                  <Bell size={16} />
+                  {unread > 0 && (
+                    <span className="absolute top-1 right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
+                      {unread > 9 ? '9+' : unread}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && <NotificationPopup onClose={() => setNotifOpen(false)} />}
+              </div>
+
+              {/* Developer bio */}
+              {dev?.enabled !== false && (
+                <div className="relative">
+                  <button
+                    onClick={() => { setDevOpen((v) => !v); setNotifOpen(false); }}
+                    className={`p-2 rounded-lg transition-colors ${devOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+                    title="Meet the developer"
+                  >
+                    <Code size={16} />
+                  </button>
+                  {devOpen && <DeveloperBioPopup onClose={() => setDevOpen(false)} />}
+                </div>
+              )}
+
+              {/* Tutorial */}
+              {tut?.enabled !== false && (
+                <button
+                  onClick={() => setTutOpen(true)}
+                  className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  title="Tutorial"
+                >
+                  <BookOpen size={16} />
+                </button>
+              )}
+
+              {/* Source code (admin-editable) */}
+              {header.showSourceIcon !== false && header.sourceUrl && (
+                <a
+                  href={header.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors hidden sm:inline-flex"
+                  title={header.sourceLabel || 'Source code'}
+                >
+                  <Code2 size={16} />
+                </a>
+              )}
+
+              {/* Status indicator (admin-editable) */}
+              {header.showStatusIcon !== false && (
+                <span
+                  className="p-2 rounded-lg text-green-500 hidden md:inline-flex"
+                  title={header.statusLabel || 'All systems healthy'}
+                >
+                  <CircleDot size={16} />
                 </span>
               )}
-            </button>
-            {notifOpen && <NotificationPopup onClose={() => setNotifOpen(false)} />}
-          </div>
 
-          {/* Developer bio */}
-          {dev?.enabled !== false && (
-            <div className="relative">
-              <button
-                onClick={() => { setDevOpen((v) => !v); setNotifOpen(false); }}
-                className={`p-2 rounded-lg transition-colors ${devOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
-                title="Meet the developer"
-              >
-                <Code size={16} />
-              </button>
-              {devOpen && <DeveloperBioPopup onClose={() => setDevOpen(false)} />}
-            </div>
+              <Link to="/settings" className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="API Settings">
+                <Settings size={16} />
+              </Link>
+            </>
           )}
-
-          {/* Tutorial */}
-          {tut?.enabled !== false && (
-            <button
-              onClick={() => setTutOpen(true)}
-              className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-              title="Tutorial"
-            >
-              <BookOpen size={16} />
-            </button>
-          )}
-
-          {/* Source code (admin-editable) */}
-          {header.showSourceIcon !== false && header.sourceUrl && (
-            <a
-              href={header.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors hidden sm:inline-flex"
-              title={header.sourceLabel || 'Source code'}
-            >
-              <Code2 size={16} />
-            </a>
-          )}
-
-          {/* Status indicator (admin-editable) */}
-          {header.showStatusIcon !== false && (
-            <span
-              className="p-2 rounded-lg text-green-500 hidden md:inline-flex"
-              title={header.statusLabel || 'All systems healthy'}
-            >
-              <CircleDot size={16} />
-            </span>
-          )}
-
-          <Link to="/settings" className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="API Settings">
-            <Settings size={16} />
-          </Link>
           <button onClick={toggleTheme} className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle theme">
             {isDark ? <Sun size={16} /> : <Moon size={16} />}
           </button>
