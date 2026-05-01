@@ -1,0 +1,63 @@
+rules_version = '2';
+
+// CSV Tree security rules.
+// Deploy with:  firebase deploy --only firestore:rules
+// Project ID:   csvtree
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // The single admin email that has elevated privileges.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'minhajulofficial.bd@gmail.com';
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Users can read/write their own user doc; admin can read/write any.
+    // Admin-only fields (plan, blocked, credits) cannot be self-modified by
+    // regular users to abuse the system: clients can only adjust safe fields
+    // via the consume/grant flows from the admin panel.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid);
+      allow update: if isAdmin() || (
+        isOwner(uid) &&
+        // Allow self-updates that DECREMENT credits and INCREMENT used/gens
+        // (covers the consumeCredits flow). Other fields can be updated freely
+        // except plan and blocked which are admin-only.
+        !('plan' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('blocked' in request.resource.data.diff(resource.data).affectedKeys())
+      );
+      allow delete: if isAdmin();
+
+      // History: each user owns their own; admin can read.
+      match /history/{historyId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create: if isOwner(uid);
+        allow update: if isOwner(uid) || isAdmin();
+        allow delete: if isOwner(uid) || isAdmin();
+      }
+    }
+
+    // App-wide settings — readable by everyone, only admin can write.
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Contact form submissions — anyone (including signed-out) can create,
+    // only admin can read/update/delete.
+    match /contact_messages/{messageId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

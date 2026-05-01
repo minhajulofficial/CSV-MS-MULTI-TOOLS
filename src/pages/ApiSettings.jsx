@@ -4,7 +4,7 @@ import { ArrowLeft, Key, Eye, EyeOff, Check, ExternalLink, Zap } from 'lucide-re
 import { getApiKeys, saveApiKeys, getSelectedProvider, setSelectedProvider } from '../services/aiApi';
 
 const providers = [
-  { id: 'groq', name: 'Groq', model: 'llama-3.2-90b-vision-preview', description: 'Fast inference with Llama 3.2 Vision. Free tier available.', docsUrl: 'https://console.groq.com/keys', free: true },
+  { id: 'groq', name: 'Groq', model: 'meta-llama/llama-4-scout-17b-16e-instruct', description: 'Fast inference with Llama 4 Scout vision. Free tier available.', docsUrl: 'https://console.groq.com/keys', free: true },
   { id: 'gemini', name: 'Google Gemini', model: 'gemini-2.0-flash', description: 'Google AI with Gemini 2.0 Flash. Free tier available.', docsUrl: 'https://aistudio.google.com/app/apikey', free: true },
   { id: 'chatgpt', name: 'ChatGPT', model: 'gpt-4o-mini', description: 'OpenAI GPT-4o Mini for accurate metadata.', docsUrl: 'https://platform.openai.com/api-keys', free: false },
 ];

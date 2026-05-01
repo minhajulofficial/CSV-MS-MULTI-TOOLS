@@ -1,143 +1,519 @@
-import React, { useState, useEffect } from 'react';
-import { Link, Navigate } from 'react-router-dom';
-import { collection, getDocs, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import {
+  Shield,
+  Users as UsersIcon,
+  Crown,
+  Ban,
+  Search,
+  Loader2,
+  Trash2,
+  UserCheck,
+  UserX,
+  Plus,
+  Minus,
+  BarChart3,
+  Megaphone,
+  Sliders,
+  Mail,
+  Save,
+  Sparkles,
+  Coins,
+  RefreshCw,
+} from 'lucide-react';
+import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import PageLayout from '../components/PageLayout';
 import { useAuth } from '../contexts/AuthContext';
-import { ADMIN_EMAIL } from '../services/aiApi';
-import { ArrowLeft, Shield, Users, Crown, Ban, Search, Loader2, Trash2, UserCheck, UserX } from 'lucide-react';
+import { useToast } from '../contexts/ToastContext';
+import {
+  isAdmin,
+  listAllUsers,
+  setUserPlan,
+  setUserBlocked,
+  deleteUserDoc,
+  grantCredits,
+  setUserCredits,
+  getAppSettings,
+  updateAppSettings,
+} from '../services/userService';
+
+const TABS = [
+  { id: 'overview', label: 'Overview', icon: BarChart3 },
+  { id: 'users', label: 'Users', icon: UsersIcon },
+  { id: 'announcements', label: 'Announcements', icon: Megaphone },
+  { id: 'settings', label: 'Settings', icon: Sliders },
+  { id: 'messages', label: 'Messages', icon: Mail },
+];
 
 export default function AdminPanel() {
   const { currentUser } = useAuth();
+  const toast = useToast();
+  const [tab, setTab] = useState('overview');
   const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [usersLoading, setUsersLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [planFilter, setPlanFilter] = useState('all');
+  const [settingsDraft, setSettingsDraft] = useState(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [messages, setMessages] = useState([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
 
-  const isAdmin = currentUser?.email === ADMIN_EMAIL;
+  const admin = isAdmin(currentUser);
+
+  const refreshUsers = useCallback(async () => {
+    setUsersLoading(true);
+    try {
+      const data = await listAllUsers();
+      setUsers(data);
+    } catch (err) {
+      toast.error('Failed to load users.');
+    }
+    setUsersLoading(false);
+  }, [toast]);
+
+  const refreshSettings = useCallback(async () => {
+    try {
+      const s = await getAppSettings();
+      setSettingsDraft(s);
+    } catch {
+      toast.error('Failed to load settings.');
+    }
+  }, [toast]);
+
+  const refreshMessages = useCallback(async () => {
+    setMessagesLoading(true);
+    try {
+      const q = query(collection(db, 'contact_messages'), orderBy('createdAt', 'desc'), limit(100));
+      const snap = await getDocs(q);
+      const list = [];
+      snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      setMessages(list);
+    } catch {
+      toast.info('No messages yet (or rules block read).');
+    }
+    setMessagesLoading(false);
+  }, [toast]);
 
   useEffect(() => {
-    if (!isAdmin) return;
-    async function loadUsers() {
-      try {
-        const snap = await getDocs(collection(db, 'users'));
-        const list = [];
-        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
-        setUsers(list);
-      } catch (err) {
-        console.error('Failed to load users:', err);
-      }
-      setLoading(false);
-    }
-    loadUsers();
-  }, [isAdmin]);
+    if (!admin) return;
+    refreshUsers();
+    refreshSettings();
+  }, [admin, refreshUsers, refreshSettings]);
 
-  if (!isAdmin) return <Navigate to="/" replace />;
+  useEffect(() => {
+    if (admin && tab === 'messages') refreshMessages();
+  }, [admin, tab, refreshMessages]);
 
-  const filtered = users.filter((u) =>
-    (u.email || '').toLowerCase().includes(search.toLowerCase()) ||
-    (u.displayName || '').toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredUsers = users.filter((u) => {
+    const q = search.toLowerCase();
+    const matchSearch = !q || (u.email || '').toLowerCase().includes(q) || (u.displayName || '').toLowerCase().includes(q);
+    const matchPlan = planFilter === 'all' || u.plan === planFilter;
+    return matchSearch && matchPlan;
+  });
 
-  const totalUsers = users.length;
-  const proUsers = users.filter((u) => u.plan === 'pro').length;
-  const blockedUsers = users.filter((u) => u.blocked).length;
+  const stats = useMemo(() => {
+    const total = users.length;
+    const pro = users.filter((u) => u.plan === 'pro').length;
+    const business = users.filter((u) => u.plan === 'business').length;
+    const starter = users.filter((u) => u.plan === 'starter').length;
+    const blocked = users.filter((u) => u.blocked).length;
+    const totalCredits = users.reduce((sum, u) => sum + (Number(u.credits) || 0), 0);
+    const totalUsed = users.reduce((sum, u) => sum + (Number(u.creditsUsed) || 0), 0);
+    const totalGen = users.reduce((sum, u) => sum + (Number(u.generations) || 0), 0);
+    return { total, pro, business, starter, blocked, totalCredits, totalUsed, totalGen };
+  }, [users]);
+
+  if (!admin) return <Navigate to="/" replace />;
 
   async function togglePlan(user) {
-    const newPlan = user.plan === 'pro' ? 'free' : 'pro';
-    await updateDoc(doc(db, 'users', user.id), { plan: newPlan });
-    setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, plan: newPlan } : u)));
+    const order = ['free', 'starter', 'pro', 'business'];
+    const cur = order.indexOf(user.plan || 'free');
+    const next = order[(cur + 1) % order.length];
+    try {
+      await setUserPlan(user.id, next);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, plan: next } : u)));
+      toast.success(`${user.email}: ${next}`);
+    } catch {
+      toast.error('Failed to update plan.');
+    }
   }
 
   async function toggleBlock(user) {
-    const newBlocked = !user.blocked;
-    await updateDoc(doc(db, 'users', user.id), { blocked: newBlocked });
-    setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, blocked: newBlocked } : u)));
+    try {
+      await setUserBlocked(user.id, !user.blocked);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, blocked: !u.blocked } : u)));
+      toast.success(user.blocked ? 'User unblocked.' : 'User blocked.');
+    } catch {
+      toast.error('Failed to update block status.');
+    }
   }
 
-  async function deleteUser(user) {
-    if (!window.confirm(`Delete ${user.email}?`)) return;
-    await deleteDoc(doc(db, 'users', user.id));
-    setUsers((prev) => prev.filter((u) => u.id !== user.id));
+  async function handleDeleteUser(user) {
+    if (!window.confirm(`Delete ${user.email}? This removes their Firestore record but does NOT remove their Firebase Auth account.`)) return;
+    try {
+      await deleteUserDoc(user.id);
+      setUsers((prev) => prev.filter((u) => u.id !== user.id));
+      toast.success('User record deleted.');
+    } catch {
+      toast.error('Failed to delete user.');
+    }
+  }
+
+  async function handleGrant(user, amount) {
+    try {
+      await grantCredits(user.id, amount);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === user.id ? { ...u, credits: (u.credits || 0) + amount } : u))
+      );
+      toast.success(`${amount > 0 ? 'Granted' : 'Removed'} ${Math.abs(amount)} credits.`);
+    } catch {
+      toast.error('Failed to update credits.');
+    }
+  }
+
+  async function handleSetCredits(user) {
+    const input = window.prompt(`Set credits for ${user.email}`, String(user.credits ?? 0));
+    if (input === null) return;
+    const value = Number(input);
+    if (Number.isNaN(value) || value < 0) {
+      toast.error('Enter a non-negative number.');
+      return;
+    }
+    try {
+      await setUserCredits(user.id, value);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, credits: value } : u)));
+      toast.success('Credits updated.');
+    } catch {
+      toast.error('Failed to update credits.');
+    }
+  }
+
+  async function handleSaveSettings() {
+    if (!settingsDraft) return;
+    setSavingSettings(true);
+    try {
+      await updateAppSettings(settingsDraft);
+      toast.success('Settings saved.');
+    } catch {
+      toast.error('Failed to save settings.');
+    }
+    setSavingSettings(false);
+  }
+
+  async function handleDeleteMessage(m) {
+    if (!window.confirm('Delete this message?')) return;
+    try {
+      await deleteDoc(fdoc(db, 'contact_messages', m.id));
+      setMessages((prev) => prev.filter((x) => x.id !== m.id));
+      toast.success('Deleted.');
+    } catch {
+      toast.error('Failed to delete.');
+    }
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-      <div className="max-w-4xl mx-auto px-4 py-8">
-        <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-sm mb-8 transition-colors">
-          <ArrowLeft size={16} /> Back to Dashboard
-        </Link>
-
-        <div className="flex items-center gap-3 mb-6">
+    <PageLayout maxWidth="max-w-6xl">
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">
             <Shield size={20} className="text-green-600 dark:text-green-400" />
           </div>
           <div>
             <h1 className="text-2xl font-bold">Admin Panel</h1>
-            <p className="text-gray-500 dark:text-gray-400 text-sm">Manage users and platform settings</p>
+            <p className="text-gray-500 dark:text-gray-400 text-sm">Manage users, credits, and platform settings</p>
           </div>
         </div>
-
-        <div className="grid grid-cols-3 gap-3 mb-6">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 text-center">
-            <Users size={18} className="text-green-500 mx-auto mb-1" />
-            <p className="text-xl font-bold">{totalUsers}</p>
-            <p className="text-[10px] text-gray-500 uppercase tracking-wider">Total Users</p>
-          </div>
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 text-center">
-            <Crown size={18} className="text-yellow-500 mx-auto mb-1" />
-            <p className="text-xl font-bold">{proUsers}</p>
-            <p className="text-[10px] text-gray-500 uppercase tracking-wider">Pro Users</p>
-          </div>
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 text-center">
-            <Ban size={18} className="text-red-500 mx-auto mb-1" />
-            <p className="text-xl font-bold">{blockedUsers}</p>
-            <p className="text-[10px] text-gray-500 uppercase tracking-wider">Blocked</p>
-          </div>
-        </div>
-
-        <div className="relative mb-4">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search users..."
-            className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 transition-all" />
-        </div>
-
-        {loading ? (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 size={24} className="text-green-500 animate-spin" />
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {filtered.map((user) => (
-              <div key={user.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-green-500 flex items-center justify-center text-[10px] font-bold text-white">
-                    {(user.displayName || user.email || 'U').charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium flex items-center gap-2">
-                      {user.displayName || 'Unknown'}
-                      {user.plan === 'pro' && <span className="text-[9px] px-1.5 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400 font-bold uppercase">Pro</span>}
-                      {user.blocked && <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-500 font-bold uppercase">Blocked</span>}
-                    </p>
-                    <p className="text-xs text-gray-500">{user.email}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button onClick={() => togglePlan(user)} className={`p-1.5 rounded-lg transition-colors ${user.plan === 'pro' ? 'text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`} title={user.plan === 'pro' ? 'Downgrade' : 'Upgrade to Pro'}>
-                    <Crown size={14} />
-                  </button>
-                  <button onClick={() => toggleBlock(user)} className={`p-1.5 rounded-lg transition-colors ${user.blocked ? 'text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`} title={user.blocked ? 'Unblock' : 'Block'}>
-                    {user.blocked ? <UserCheck size={14} /> : <UserX size={14} />}
-                  </button>
-                  <button onClick={() => deleteUser(user)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors" title="Delete">
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
-            {filtered.length === 0 && <p className="text-center text-sm text-gray-500 py-8">No users found</p>}
-          </div>
-        )}
+        <button onClick={() => { refreshUsers(); refreshSettings(); }}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all">
+          <RefreshCw size={12} /> Refresh
+        </button>
       </div>
+
+      <div className="flex items-center gap-1 mb-6 border-b border-gray-200 dark:border-gray-800 overflow-x-auto">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.id;
+          return (
+            <button key={t.id} onClick={() => setTab(t.id)}
+              className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap border-b-2 ${
+                active ? 'text-green-500 border-green-500' : 'text-gray-500 dark:text-gray-400 border-transparent hover:text-gray-700 dark:hover:text-gray-200'
+              }`}>
+              <Icon size={13} /> {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === 'overview' && (
+        <div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+            <StatCard label="Total Users" value={stats.total} icon={<UsersIcon size={16}/>} color="green" />
+            <StatCard label="Paid Users" value={stats.starter + stats.pro + stats.business} icon={<Crown size={16}/>} color="yellow" sub={`${stats.starter}S · ${stats.pro}P · ${stats.business}B`} />
+            <StatCard label="Blocked" value={stats.blocked} icon={<Ban size={16}/>} color="red" />
+            <StatCard label="Generations" value={stats.totalGen} icon={<Sparkles size={16}/>} color="blue" />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
+            <StatCard label="Credits in Circulation" value={stats.totalCredits} icon={<Coins size={16}/>} color="green" />
+            <StatCard label="Credits Used (lifetime)" value={stats.totalUsed} icon={<Coins size={16}/>} color="purple" />
+          </div>
+
+          <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Recent signups</h2>
+          <div className="space-y-2">
+            {[...users]
+              .sort((a, b) => {
+                const ta = a.createdAt?.toDate?.()?.getTime?.() || 0;
+                const tb = b.createdAt?.toDate?.()?.getTime?.() || 0;
+                return tb - ta;
+              })
+              .slice(0, 5)
+              .map((u) => (
+                <div key={u.id} className="flex items-center justify-between p-3 rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+                  <div>
+                    <p className="text-sm font-medium">{u.displayName || u.email}</p>
+                    <p className="text-xs text-gray-500">{u.email}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs text-gray-500">{u.createdAt?.toDate?.()?.toLocaleDateString?.() || '-'}</p>
+                    <p className="text-[10px] uppercase font-bold text-green-500">{u.plan || 'free'}</p>
+                  </div>
+                </div>
+              ))}
+            {users.length === 0 && !usersLoading && (
+              <p className="text-sm text-gray-500 text-center py-8">No users yet.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'users' && (
+        <div>
+          <div className="flex items-center gap-2 mb-4 flex-wrap">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by name or email…"
+                className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 transition-all"
+              />
+            </div>
+            <select value={planFilter} onChange={(e) => setPlanFilter(e.target.value)}
+              className="px-3 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 focus:outline-none focus:border-green-500">
+              <option value="all">All plans</option>
+              <option value="free">Free</option>
+              <option value="starter">Starter</option>
+              <option value="pro">Pro</option>
+              <option value="business">Business</option>
+            </select>
+          </div>
+
+          {usersLoading ? (
+            <div className="flex items-center justify-center py-16">
+              <Loader2 size={24} className="text-green-500 animate-spin" />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {filteredUsers.map((user) => (
+                <div key={user.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-green-500 flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">
+                        {(user.displayName || user.email || 'U').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-medium truncate">{user.displayName || 'Unknown'}</p>
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 font-bold uppercase">{user.plan || 'free'}</span>
+                          {user.blocked && <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-500 font-bold uppercase">Blocked</span>}
+                        </div>
+                        <p className="text-xs text-gray-500 truncate">{user.email}</p>
+                        <p className="text-[10px] text-gray-400 mt-0.5">
+                          <Coins size={9} className="inline-block mr-0.5 -mt-0.5 text-yellow-500" />
+                          {user.credits ?? 0} credits · {user.creditsUsed ?? 0} used · {user.generations ?? 0} gens
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <button onClick={() => handleGrant(user, 50)}
+                        className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Grant 50 credits">
+                        <Plus size={14} />
+                      </button>
+                      <button onClick={() => handleGrant(user, -50)}
+                        className="p-1.5 rounded-lg text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20" title="Remove 50 credits">
+                        <Minus size={14} />
+                      </button>
+                      <button onClick={() => handleSetCredits(user)}
+                        className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700" title="Set credits">
+                        <Coins size={14} />
+                      </button>
+                      <button onClick={() => togglePlan(user)}
+                        className="p-1.5 rounded-lg text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20" title="Cycle plan">
+                        <Crown size={14} />
+                      </button>
+                      <button onClick={() => toggleBlock(user)}
+                        className={`p-1.5 rounded-lg transition-colors ${user.blocked ? 'text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                        title={user.blocked ? 'Unblock' : 'Block'}>
+                        {user.blocked ? <UserCheck size={14} /> : <UserX size={14} />}
+                      </button>
+                      <button onClick={() => handleDeleteUser(user)}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20" title="Delete record">
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {filteredUsers.length === 0 && <p className="text-center text-sm text-gray-500 py-8">No users found.</p>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'announcements' && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Megaphone size={14} className="text-green-500" /> Site banner</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Shown at the top of the dashboard for everyone. Leave empty to hide.</p>
+            <textarea
+              value={settingsDraft.announcement || ''}
+              onChange={(e) => setSettingsDraft({ ...settingsDraft, announcement: e.target.value })}
+              placeholder="e.g. New: Image-to-Prompt is now 30% faster. Top-up credits at 20% off this week."
+              rows={4}
+              className="w-full px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 transition-all resize-none"
+            />
+            <button onClick={handleSaveSettings} disabled={savingSettings}
+              className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+              {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'settings' && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Sliders size={14} className="text-green-500" /> Platform configuration</h2>
+            <div className="grid md:grid-cols-2 gap-4">
+              <NumberField label="Default credits for new users" value={settingsDraft.defaultCredits}
+                onChange={(v) => setSettingsDraft({ ...settingsDraft, defaultCredits: v })} />
+              <NumberField label="Credits per generation" value={settingsDraft.generationCost}
+                onChange={(v) => setSettingsDraft({ ...settingsDraft, generationCost: v })} min={0} step={1} />
+              <BoolField label="Allow new sign ups" value={settingsDraft.signupEnabled}
+                onChange={(v) => setSettingsDraft({ ...settingsDraft, signupEnabled: v })} />
+              <BoolField label="Maintenance mode" value={settingsDraft.maintenanceMode}
+                onChange={(v) => setSettingsDraft({ ...settingsDraft, maintenanceMode: v })} />
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-3">Pricing tiers</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Edit names, prices and credits. Saved values appear on /pricing and /credits immediately.</p>
+            <div className="space-y-3">
+              {Object.entries(settingsDraft.prices || {}).map(([id, pack]) => (
+                <div key={id} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center p-3 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                  <p className="text-xs font-bold uppercase tracking-wider text-gray-500">{id}</p>
+                  <input type="number" value={pack.price}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, prices: { ...settingsDraft.prices, [id]: { ...pack, price: Number(e.target.value) || 0 } } })}
+                    className="px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                  <input type="number" value={pack.credits}
+                    onChange={(e) => setSettingsDraft({ ...settingsDraft, prices: { ...settingsDraft.prices, [id]: { ...pack, credits: Number(e.target.value) || 0 } } })}
+                    className="px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button onClick={handleSaveSettings} disabled={savingSettings}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+            Save Settings
+          </button>
+        </div>
+      )}
+
+      {tab === 'messages' && (
+        <div>
+          {messagesLoading ? (
+            <div className="flex items-center justify-center py-16">
+              <Loader2 size={24} className="text-green-500 animate-spin" />
+            </div>
+          ) : messages.length === 0 ? (
+            <p className="text-sm text-gray-500 text-center py-12">No contact messages yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {messages.map((m) => (
+                <div key={m.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold">{m.subject || '(no subject)'}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">From {m.name} &lt;{m.email}&gt; · {m.createdAt?.toDate?.()?.toLocaleString?.() || ''}</p>
+                      <p className="text-sm text-gray-700 dark:text-gray-300 mt-2 whitespace-pre-wrap">{m.body}</p>
+                    </div>
+                    <button onClick={() => handleDeleteMessage(m)}
+                      className="p-1.5 rounded text-gray-400 hover:text-red-500 transition-colors"
+                      title="Delete">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </PageLayout>
+  );
+}
+
+function StatCard({ label, value, icon, color = 'green', sub }) {
+  const colors = {
+    green: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400',
+    yellow: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400',
+    red: 'bg-red-100 dark:bg-red-900/30 text-red-500',
+    blue: 'bg-blue-100 dark:bg-blue-900/30 text-blue-500',
+    purple: 'bg-purple-100 dark:bg-purple-900/30 text-purple-500',
+  };
+  return (
+    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+      <div className="flex items-center gap-2 mb-2">
+        <div className={`p-1.5 rounded-lg ${colors[color]}`}>{icon}</div>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{label}</span>
+      </div>
+      <p className="text-2xl font-extrabold">{value}</p>
+      {sub && <p className="text-[10px] text-gray-400 mt-0.5">{sub}</p>}
+    </div>
+  );
+}
+
+function NumberField({ label, value, onChange, min = 0, step = 1 }) {
+  return (
+    <div>
+      <label className="block text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider mb-1.5">{label}</label>
+      <input
+        type="number"
+        value={value ?? 0}
+        min={min}
+        step={step}
+        onChange={(e) => onChange(Number(e.target.value) || 0)}
+        className="w-full px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 transition-all"
+      />
+    </div>
+  );
+}
+
+function BoolField({ label, value, onChange }) {
+  return (
+    <div className="flex items-center justify-between py-2">
+      <span className="text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider">{label}</span>
+      <button
+        onClick={() => onChange(!value)}
+        className={`w-10 h-5 rounded-full flex items-center transition-colors ${value ? 'bg-green-500 justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}
+      >
+        <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
+      </button>
     </div>
   );
 }
