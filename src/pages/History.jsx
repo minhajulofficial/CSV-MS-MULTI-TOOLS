@@ -4,6 +4,7 @@ import { db } from '../firebase/config';
 import { useAuth } from '../contexts/AuthContext';
 import { Clock, Trash2, Copy, Download, ChevronLeft, ChevronRight, Search, Loader2, ImageIcon, FileText, ArrowLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import AdBanner from '../components/AdBanner';
 
 function HistoryCard({ item, onDelete, onCopy }) {
   const [expanded, setExpanded] = useState(false);
@@ -216,6 +217,11 @@ export default function History() {
           </button>
         </div>
 
+        {/* Top Ad */}
+        <div className="mb-6">
+          <AdBanner variant="leaderboard" adSlot="history-top" />
+        </div>
+
         {/* Search */}
         <div className="relative mb-6">
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-600" />
@@ -282,6 +288,11 @@ export default function History() {
             )}
           </>
         )}
+
+        {/* Bottom Ad */}
+        <div className="mt-8">
+          <AdBanner variant="banner" adSlot="history-bottom" />
+        </div>
       </div>
     </div>
   );

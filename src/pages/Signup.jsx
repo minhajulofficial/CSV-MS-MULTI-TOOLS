@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { UserPlus, Mail, Lock, User, Eye, EyeOff, Loader2 } from 'lucide-react';
+import AdBanner from '../components/AdBanner';
 
 export default function Signup() {
   const [name, setName] = useState('');
@@ -64,7 +65,7 @@ export default function Signup() {
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold mb-2">
             <span className="bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-              SKILL ITBD
+              csvtree
             </span>
           </h1>
           <p className="text-slate-500 text-sm">Microstock Metadata Generator</p>
@@ -195,6 +196,10 @@ export default function Signup() {
             </p>
           </div>
         </div>
+      </div>
+      {/* Bottom Ad */}
+      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 w-full max-w-lg px-4 z-10">
+        <AdBanner variant="banner" adSlot="signup-bottom" />
       </div>
     </div>
   );

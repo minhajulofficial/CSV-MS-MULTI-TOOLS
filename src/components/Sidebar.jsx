@@ -1,5 +1,6 @@
 import React from 'react';
 import { Wand2, ImageIcon, X, Menu } from 'lucide-react';
+import AdBanner from './AdBanner';
 
 function Slider({ label, value, onChange, min, max }) {
   return (
@@ -139,6 +140,11 @@ export default function Sidebar({ isOpen, onClose, options, setOptions }) {
           )}
 
           <Toggle label="Transparent Background" checked={options.transparent} onChange={(v) => setOptions((o) => ({ ...o, transparent: v }))} />
+        </div>
+
+        {/* Sidebar Ad */}
+        <div className="px-5 pb-5 mt-auto">
+          <AdBanner variant="sidebar" adSlot="sidebar-bottom" />
         </div>
       </aside>
     </>

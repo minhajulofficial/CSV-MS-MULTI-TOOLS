@@ -51,7 +51,7 @@ export default function Contact() {
                   <Mail size={20} className="text-blue-400" />
                 </div>
                 <h3 className="text-sm font-semibold text-white mb-1">Email</h3>
-                <p className="text-sm text-slate-400">support@skillitbd.com</p>
+                <p className="text-sm text-slate-400">support@csvtree.com</p>
               </div>
             </div>
 
@@ -77,7 +77,7 @@ export default function Contact() {
                   <Globe size={20} className="text-emerald-400" />
                 </div>
                 <h3 className="text-sm font-semibold text-white mb-1">Social</h3>
-                <p className="text-sm text-slate-400">@skillitbd on all platforms</p>
+                <p className="text-sm text-slate-400">@csvtree on all platforms</p>
               </div>
             </div>
           </div>

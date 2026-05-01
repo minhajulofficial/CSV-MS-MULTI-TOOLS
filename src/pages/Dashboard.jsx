@@ -8,6 +8,7 @@ import PlatformSelector from '../components/PlatformSelector';
 import UploadCard from '../components/UploadCard';
 import MetadataResults from '../components/MetadataResults';
 import TutorialModal from '../components/TutorialModal';
+import AdBanner from '../components/AdBanner';
 
 const DEFAULT_OPTIONS = {
   mode: 'metadata',
@@ -66,7 +67,7 @@ function generateMockMetadata(fileName, options) {
 }
 
 export default function Dashboard() {
-  const { currentUser } = useAuth();
+  const { currentUser, credits, isAdmin, spendCredits } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const [loaded, setLoaded] = useState(false);
@@ -74,6 +75,7 @@ export default function Dashboard() {
   const [results, setResults] = useState([]);
   const [generating, setGenerating] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [creditError, setCreditError] = useState('');
 
   useEffect(() => {
     async function loadSettings() {
@@ -112,6 +114,7 @@ export default function Dashboard() {
 
   function handleFilesSelected(newFiles) {
     setFiles((prev) => [...prev, ...newFiles]);
+    setCreditError('');
   }
 
   function handleRemoveFile(fileToRemove) {
@@ -120,9 +123,23 @@ export default function Dashboard() {
 
   async function handleGenerate() {
     if (files.length === 0) return;
+    setCreditError('');
+
+    const cost = files.length;
+    if (!isAdmin && credits < cost) {
+      setCreditError(`Not enough credits. You need ${cost} credit${cost !== 1 ? 's' : ''} but have ${credits}. Upgrade your plan or wait for daily refresh.`);
+      return;
+    }
+
     setGenerating(true);
 
-    // Simulate AI processing delay
+    const hasCredits = await spendCredits(cost);
+    if (!hasCredits) {
+      setCreditError('Not enough credits to generate metadata.');
+      setGenerating(false);
+      return;
+    }
+
     await new Promise((r) => setTimeout(r, 1500 + Math.random() * 1000));
 
     const newResults = files.map((file, i) => {
@@ -141,7 +158,6 @@ export default function Dashboard() {
     setResults(newResults);
     setGenerating(false);
 
-    // Save to history in Firestore
     if (currentUser) {
       for (const result of newResults) {
         try {
@@ -184,12 +200,37 @@ export default function Dashboard() {
 
       <main className="lg:ml-[280px] pt-[70px] relative z-10">
         <div className="flex flex-col items-center justify-center min-h-[calc(100vh-70px)] py-8">
+          {/* Top Ad Banner */}
+          <div className="w-full max-w-4xl mb-4 px-4">
+            <AdBanner variant="leaderboard" adSlot="dashboard-top" />
+          </div>
+
           <div className="w-full max-w-4xl mb-8">
             <PlatformSelector
               active={options.platform}
               onChange={(p) => handleSetOptions((prev) => ({ ...prev, platform: p }))}
             />
           </div>
+
+          {/* Credit cost info */}
+          {files.length > 0 && !isAdmin && (
+            <div className="w-full max-w-[700px] mx-auto px-4 mb-4">
+              <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
+                <span>Cost: {files.length} credit{files.length !== 1 ? 's' : ''}</span>
+                <span>&middot;</span>
+                <span>Available: {credits} credits</span>
+              </div>
+            </div>
+          )}
+
+          {creditError && (
+            <div className="w-full max-w-[700px] mx-auto px-4 mb-4">
+              <div className="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm text-center">
+                {creditError}
+              </div>
+            </div>
+          )}
+
           <UploadCard
             onFilesSelected={handleFilesSelected}
             files={files}
@@ -203,6 +244,11 @@ export default function Dashboard() {
             onClearAll={handleClearResults}
             loading={generating}
           />
+
+          {/* Bottom Ad Banner */}
+          <div className="w-full max-w-4xl mt-8 px-4">
+            <AdBanner variant="banner" adSlot="dashboard-bottom" />
+          </div>
         </div>
       </main>
     </div>

@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PlayCircle, Mail, CreditCard, LogOut, Clock } from 'lucide-react';
+import { PlayCircle, Mail, CreditCard, LogOut, Clock, Coins, Shield } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function Topbar({ onTutorialOpen }) {
-  const { currentUser, logout } = useAuth();
+  const { currentUser, logout, credits, isAdmin } = useAuth();
   const [profileOpen, setProfileOpen] = useState(false);
   const navigate = useNavigate();
   const dropdownRef = useRef(null);
@@ -31,13 +31,22 @@ export default function Topbar({ onTutorialOpen }) {
       <div className="flex items-center pl-10 lg:pl-0">
         <h1 className="text-xl font-bold">
           <span className="bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-            SKILL ITBD
+            csvtree
           </span>
         </h1>
       </div>
 
       {/* Right side */}
       <div className="flex items-center gap-3">
+        {/* Credits display */}
+        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20">
+          <Coins size={14} className="text-amber-400" />
+          <span className="text-sm font-semibold text-amber-400">
+            {isAdmin ? '\u221E' : credits}
+          </span>
+          <span className="text-xs text-amber-400/60 hidden sm:inline">credits</span>
+        </div>
+
         <button
           onClick={() => onTutorialOpen && onTutorialOpen()}
           className="hidden sm:flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-blue-500/15 text-blue-400 border border-blue-500/30 hover:bg-blue-500/25 transition-all duration-200"
@@ -78,9 +87,23 @@ export default function Topbar({ onTutorialOpen }) {
           {profileOpen && (
             <div className="absolute right-0 top-full mt-2 w-52 rounded-xl shadow-2xl border bg-dark-800 border-slate-700/50 py-1 z-50">
               <div className="px-4 py-3 border-b border-slate-700/50">
-                <p className="text-sm font-medium text-white truncate">{currentUser?.displayName || 'User'}</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-medium text-white truncate">{currentUser?.displayName || 'User'}</p>
+                  {isAdmin && (
+                    <span className="px-1.5 py-0.5 bg-amber-500/15 text-amber-400 text-[9px] font-semibold rounded border border-amber-500/30">
+                      ADMIN
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-slate-500 truncate">{currentUser?.email}</p>
+                <div className="flex items-center gap-1 mt-1.5">
+                  <Coins size={10} className="text-amber-400" />
+                  <span className="text-[10px] text-amber-400 font-medium">
+                    {isAdmin ? 'Unlimited credits' : `${credits} credits remaining`}
+                  </span>
+                </div>
               </div>
+
               <button
                 onClick={() => { setProfileOpen(false); navigate('/history'); }}
                 className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-800/50 transition-colors"
@@ -88,6 +111,19 @@ export default function Topbar({ onTutorialOpen }) {
                 <Clock size={14} />
                 History
               </button>
+
+              {isAdmin && (
+                <button
+                  onClick={() => { setProfileOpen(false); navigate('/admin'); }}
+                  className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-amber-400 hover:bg-slate-800/50 transition-colors"
+                >
+                  <Shield size={14} />
+                  Admin Panel
+                </button>
+              )}
+
+              <div className="mx-3 border-t border-slate-700/50" />
+
               <button
                 onClick={handleLogout}
                 className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-red-400 hover:bg-slate-800/50 transition-colors"
