@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Wand2, ImageIcon, X, Menu } from 'lucide-react';
 
 function Slider({ label, value, onChange, min, max }) {
@@ -37,32 +37,7 @@ function Toggle({ label, checked, onChange }) {
   );
 }
 
-export default function Sidebar({ isOpen, onClose }) {
-  const [activeMode, setActiveMode] = useState('metadata');
-  const [sliders, setSliders] = useState({
-    minTitle: 8,
-    maxTitle: 22,
-    minKeywords: 40,
-    maxKeywords: 50,
-    minDesc: 10,
-    maxDesc: 30,
-  });
-  const [toggles, setToggles] = useState({
-    singleWord: true,
-    silhouette: true,
-    customPrompt: false,
-    transparentBg: true,
-  });
-  const [customPromptText, setCustomPromptText] = useState('');
-
-  const updateSlider = (key, value) => {
-    setSliders((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const updateToggle = (key, value) => {
-    setToggles((prev) => ({ ...prev, [key]: value }));
-  };
-
+export default function Sidebar({ isOpen, onClose, options, setOptions }) {
   return (
     <>
       {/* Mobile overlay */}
@@ -96,9 +71,9 @@ export default function Sidebar({ isOpen, onClose }) {
           </h3>
           <div className="flex gap-2">
             <button
-              onClick={() => setActiveMode('metadata')}
+              onClick={() => setOptions((o) => ({ ...o, mode: 'metadata' }))}
               className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-all duration-200 ${
-                activeMode === 'metadata'
+                options.mode === 'metadata'
                   ? 'bg-blue-500/15 text-blue-400 border border-blue-500/30 glow-blue'
                   : 'bg-slate-800/50 text-slate-400 border border-slate-700/50 hover:bg-slate-700/50 hover:text-slate-300'
               }`}
@@ -107,9 +82,9 @@ export default function Sidebar({ isOpen, onClose }) {
               Metadata
             </button>
             <button
-              onClick={() => setActiveMode('imageToPrompt')}
+              onClick={() => setOptions((o) => ({ ...o, mode: 'img2prompt' }))}
               className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-medium transition-all duration-200 ${
-                activeMode === 'imageToPrompt'
+                options.mode === 'img2prompt'
                   ? 'bg-blue-500/15 text-blue-400 border border-blue-500/30 glow-blue'
                   : 'bg-slate-800/50 text-slate-400 border border-slate-700/50 hover:bg-slate-700/50 hover:text-slate-300'
               }`}
@@ -128,49 +103,12 @@ export default function Sidebar({ isOpen, onClose }) {
           <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-5">
             Metadata Customization
           </h3>
-
-          <Slider
-            label="Min Title Words"
-            value={sliders.minTitle}
-            onChange={(v) => updateSlider('minTitle', v)}
-            min={1}
-            max={20}
-          />
-          <Slider
-            label="Max Title Words"
-            value={sliders.maxTitle}
-            onChange={(v) => updateSlider('maxTitle', v)}
-            min={5}
-            max={50}
-          />
-          <Slider
-            label="Min Keywords"
-            value={sliders.minKeywords}
-            onChange={(v) => updateSlider('minKeywords', v)}
-            min={5}
-            max={60}
-          />
-          <Slider
-            label="Max Keywords"
-            value={sliders.maxKeywords}
-            onChange={(v) => updateSlider('maxKeywords', v)}
-            min={10}
-            max={80}
-          />
-          <Slider
-            label="Min Description Words"
-            value={sliders.minDesc}
-            onChange={(v) => updateSlider('minDesc', v)}
-            min={5}
-            max={50}
-          />
-          <Slider
-            label="Max Description Words"
-            value={sliders.maxDesc}
-            onChange={(v) => updateSlider('maxDesc', v)}
-            min={10}
-            max={80}
-          />
+          <Slider label="Min Title Words" value={options.titleMin} onChange={(v) => setOptions((o) => ({ ...o, titleMin: v }))} min={1} max={20} />
+          <Slider label="Max Title Words" value={options.titleMax} onChange={(v) => setOptions((o) => ({ ...o, titleMax: v }))} min={5} max={50} />
+          <Slider label="Min Keywords" value={options.kwMin} onChange={(v) => setOptions((o) => ({ ...o, kwMin: v }))} min={5} max={60} />
+          <Slider label="Max Keywords" value={options.kwMax} onChange={(v) => setOptions((o) => ({ ...o, kwMax: v }))} min={10} max={80} />
+          <Slider label="Min Description Words" value={options.descMin} onChange={(v) => setOptions((o) => ({ ...o, descMin: v }))} min={5} max={50} />
+          <Slider label="Max Description Words" value={options.descMax} onChange={(v) => setOptions((o) => ({ ...o, descMax: v }))} min={10} max={80} />
         </div>
 
         {/* Divider */}
@@ -181,39 +119,26 @@ export default function Sidebar({ isOpen, onClose }) {
           <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
             Settings
           </h3>
-
-          <Toggle
-            label="Single Word Keywords"
-            checked={toggles.singleWord}
-            onChange={(v) => updateToggle('singleWord', v)}
-          />
-          <Toggle
-            label="Silhouette"
-            checked={toggles.silhouette}
-            onChange={(v) => updateToggle('silhouette', v)}
-          />
+          <Toggle label="Single Word Keywords" checked={options.singleWordKw} onChange={(v) => setOptions((o) => ({ ...o, singleWordKw: v }))} />
+          <Toggle label="Silhouette" checked={options.silhouette} onChange={(v) => setOptions((o) => ({ ...o, silhouette: v }))} />
           <Toggle
             label="Custom Prompt"
-            checked={toggles.customPrompt}
-            onChange={(v) => updateToggle('customPrompt', v)}
+            checked={options._customPromptEnabled}
+            onChange={(v) => setOptions((o) => ({ ...o, _customPromptEnabled: v, customPrompt: v ? o.customPrompt : '' }))}
           />
 
-          {toggles.customPrompt && (
+          {options._customPromptEnabled && (
             <div className="mt-2 mb-3">
               <textarea
-                value={customPromptText}
-                onChange={(e) => setCustomPromptText(e.target.value)}
+                value={options.customPrompt}
+                onChange={(e) => setOptions((o) => ({ ...o, customPrompt: e.target.value }))}
                 placeholder="Enter your custom prompt here..."
                 className="w-full h-24 bg-slate-800/80 border border-slate-700/50 rounded-xl px-4 py-3 text-sm text-slate-300 placeholder-slate-600 resize-none focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20 transition-all"
               />
             </div>
           )}
 
-          <Toggle
-            label="Transparent Background"
-            checked={toggles.transparentBg}
-            onChange={(v) => updateToggle('transparentBg', v)}
-          />
+          <Toggle label="Transparent Background" checked={options.transparent} onChange={(v) => setOptions((o) => ({ ...o, transparent: v }))} />
         </div>
       </aside>
     </>

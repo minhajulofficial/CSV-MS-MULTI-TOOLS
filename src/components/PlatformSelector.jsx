@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Globe, Camera, Palette, Aperture, Layers, Archive, Hash, Cloud } from 'lucide-react';
 
 const platforms = [
@@ -12,9 +12,7 @@ const platforms = [
   { id: 'dreamstime', label: 'Dreamstime', icon: Cloud },
 ];
 
-export default function PlatformSelector() {
-  const [active, setActive] = useState('general');
-
+export default function PlatformSelector({ active = 'general', onChange }) {
   return (
     <div className="w-full overflow-x-auto py-4 px-2 scrollbar-hide">
       <div className="flex items-center gap-2.5 min-w-max justify-center">
@@ -24,7 +22,7 @@ export default function PlatformSelector() {
           return (
             <button
               key={platform.id}
-              onClick={() => setActive(platform.id)}
+              onClick={() => onChange && onChange(platform.id)}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium whitespace-nowrap transition-all duration-200 ${
                 isActive
                   ? 'bg-blue-500/15 text-blue-400 border border-blue-500/40 shadow-[0_0_15px_rgba(59,130,246,0.15)]'
