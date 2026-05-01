@@ -2,33 +2,46 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../contexts/AuthContext';
+import { getApiKeys, getSelectedProvider } from '../services/aiApi';
 import Sidebar, { SidebarToggle } from '../components/Sidebar';
 import Topbar from '../components/Topbar';
 import PlatformSelector from '../components/PlatformSelector';
 import UploadCard from '../components/UploadCard';
 import { AdBannerHorizontal } from '../components/AdBanner';
+import { AlertCircle } from 'lucide-react';
 
 const DEFAULT_OPTIONS = {
   mode: 'metadata',
   platform: 'general',
   titleMin: 8,
   titleMax: 22,
-  kwMin: 40,
-  kwMax: 50,
-  descMin: 10,
+  kwMin: 43,
+  kwMax: 48,
+  descMin: 12,
   descMax: 30,
   singleWordKw: true,
   silhouette: true,
   transparent: true,
   customPrompt: '',
-  _customPromptEnabled: false,
+  _customPromptEnabled: true,
+  prohibitedWords: true,
 };
 
 export default function Dashboard() {
   const { currentUser } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const [loaded, setLoaded] = useState(false);
+  const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    const keys = getApiKeys();
+    const provider = getSelectedProvider();
+    if (!keys[provider]) {
+      setToast(`Please set your ${provider.charAt(0).toUpperCase() + provider.slice(1)} API key to use the application`);
+    }
+  }, []);
 
   useEffect(() => {
     async function loadSettings() {
@@ -67,35 +80,56 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-dark-900">
-      <div className="fixed inset-0 bg-gradient-to-br from-blue-950/20 via-dark-900 to-purple-950/10 pointer-events-none" />
-
       <SidebarToggle onClick={() => setSidebarOpen(true)} />
 
-      <Sidebar
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        options={options}
-        setOptions={handleSetOptions}
+      {!sidebarCollapsed && (
+        <Sidebar
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          options={options}
+          setOptions={handleSetOptions}
+        />
+      )}
+
+      <Topbar
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
       />
 
-      <Topbar />
-
-      <main className="lg:ml-[280px] pt-[70px] relative z-10">
-        <div className="flex flex-col items-center justify-center min-h-[calc(100vh-70px)] py-8">
-          <div className="w-full max-w-4xl mb-4">
+      <main className={`${sidebarCollapsed ? '' : 'lg:ml-[210px]'} pt-[60px] relative transition-all duration-300`}>
+        <div className="flex flex-col items-center justify-center min-h-[calc(100vh-60px)] py-6">
+          <div className="w-full max-w-3xl mb-3">
             <PlatformSelector
               active={options.platform}
               onChange={(p) => handleSetOptions((prev) => ({ ...prev, platform: p }))}
             />
           </div>
 
-          <AdBannerHorizontal />
-
           <UploadCard options={options} />
 
           <AdBannerHorizontal />
+
+          <p className="text-sm text-slate-500 font-medium text-center mt-2">
+            Process Unlimited images in a Single Action
+          </p>
         </div>
       </main>
+
+      {/* Toast notification */}
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-50 toast">
+          <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-dark-700 border border-dark-600/30 shadow-xl max-w-sm">
+            <AlertCircle size={16} className="text-slate-400 flex-shrink-0" />
+            <p className="text-sm text-slate-300">{toast}</p>
+            <button
+              onClick={() => setToast('')}
+              className="text-slate-500 hover:text-slate-300 ml-2 text-lg leading-none"
+            >
+              &times;
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

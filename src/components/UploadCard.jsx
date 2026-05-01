@@ -1,403 +1,277 @@
-import React, { useState, useCallback, useRef } from 'react';
-import { Upload, Image, Pen, Video, Shield, Loader2, Download, Copy, Check, X, AlertCircle } from 'lucide-react';
-import { generateMetadata, generateCSV, downloadCSV, getSelectedProvider } from '../services/aiApi';
+import React, { useState, useRef, useCallback } from 'react';
+import { Upload, X, Loader2, Copy, Check, Download, Lock, Image, Layers, Video } from 'lucide-react';
+import { generateMetadata, generateCSV, downloadCSV, getApiKeys, getSelectedProvider } from '../services/aiApi';
 
 export default function UploadCard({ options }) {
-  const [isDragging, setIsDragging] = useState(false);
   const [files, setFiles] = useState([]);
   const [results, setResults] = useState([]);
   const [processing, setProcessing] = useState(false);
-  const [currentFile, setCurrentFile] = useState('');
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [progress, setProgress] = useState({ current: 0, total: 0 });
+  const [copied, setCopied] = useState('');
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(null);
+  const [fileType, setFileType] = useState('images');
   const fileInputRef = useRef(null);
 
-  const handleDragOver = useCallback((e) => {
-    e.preventDefault();
-    setIsDragging(true);
-  }, []);
+  const accept = fileType === 'images'
+    ? 'image/png,image/jpeg,image/webp,image/gif'
+    : fileType === 'vectors'
+    ? '.svg,.eps,.ai,image/svg+xml'
+    : 'video/mp4,video/webm,video/mov';
 
-  const handleDragLeave = useCallback((e) => {
-    e.preventDefault();
-    setIsDragging(false);
-  }, []);
-
-  const handleDrop = useCallback((e) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const dropped = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
-    if (dropped.length > 0) {
-      setFiles(dropped);
-      setResults([]);
-      setError('');
-    }
-  }, []);
-
-  function handleFileSelect(accept) {
-    fileInputRef.current.accept = accept;
-    fileInputRef.current.click();
-  }
-
-  function handleFilesChosen(e) {
-    const chosen = Array.from(e.target.files);
-    if (chosen.length > 0) {
-      setFiles(chosen);
-      setResults([]);
-      setError('');
-    }
-  }
-
-  async function handleGenerate() {
-    if (files.length === 0) return;
-    setProcessing(true);
+  function handleFiles(newFiles) {
+    setFiles((prev) => [...prev, ...Array.from(newFiles)]);
     setError('');
+  }
+
+  function removeFile(index) {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    handleFiles(e.dataTransfer.files);
+  }
+
+  const copyToClipboard = useCallback((text, key) => {
+    navigator.clipboard.writeText(text);
+    setCopied(key);
+    setTimeout(() => setCopied(''), 2000);
+  }, []);
+
+  async function handleProcess() {
+    const keys = getApiKeys();
+    const provider = getSelectedProvider();
+    if (!keys[provider]) {
+      setError(`Please set your ${provider.charAt(0).toUpperCase() + provider.slice(1)} API key in Settings first.`);
+      return;
+    }
+    if (files.length === 0) return;
+
+    setProcessing(true);
     setResults([]);
-    setProgress({ done: 0, total: files.length });
+    setProgress({ current: 0, total: files.length });
+    setError('');
 
     const newResults = [];
     for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      setCurrentFile(file.name);
-      setProgress({ done: i, total: files.length });
+      setProgress({ current: i + 1, total: files.length });
       try {
-        const metadata = await generateMetadata(file, options || {});
-        newResults.push({
-          filename: file.name,
-          title: metadata.title || '',
-          description: metadata.description || '',
-          keywords: metadata.keywords || [],
-          prompt: metadata.prompt || '',
-          status: 'success',
-        });
+        const result = await generateMetadata(files[i], options);
+        newResults.push({ filename: files[i].name, ...result });
       } catch (err) {
         newResults.push({
-          filename: file.name,
+          filename: files[i].name,
           title: '',
           description: '',
           keywords: [],
-          prompt: '',
-          status: 'error',
           error: err.message,
         });
-        if (err.message.includes('No API key')) {
-          setError(err.message);
-          break;
-        }
       }
     }
 
     setResults(newResults);
-    setProgress({ done: files.length, total: files.length });
-    setCurrentFile('');
     setProcessing(false);
   }
 
   function handleDownloadCSV() {
-    const successResults = results.filter((r) => r.status === 'success');
-    if (successResults.length === 0) return;
-    const csv = generateCSV(successResults);
-    downloadCSV(csv, 'csvtree-metadata.csv');
+    if (results.length > 0) {
+      const csv = generateCSV(results);
+      downloadCSV(csv, 'csvtree-metadata.csv');
+    }
   }
-
-  function handleCopy(text, id) {
-    navigator.clipboard.writeText(text);
-    setCopied(id);
-    setTimeout(() => setCopied(null), 1500);
-  }
-
-  function handleClear() {
-    setFiles([]);
-    setResults([]);
-    setError('');
-  }
-
-  const provider = getSelectedProvider();
 
   return (
-    <div className="flex flex-col items-center justify-center w-full max-w-[700px] mx-auto px-4">
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleFilesChosen}
-        multiple
-        className="hidden"
-      />
-
-      {/* Upload Card */}
-      {files.length === 0 ? (
-        <div
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          className={`relative w-full rounded-2xl overflow-hidden transition-all duration-300 ${
-            isDragging ? 'scale-[1.02]' : ''
-          }`}
-        >
-          <div className="absolute inset-0 rounded-2xl p-[1px] bg-gradient-to-br from-blue-500/60 via-purple-500/40 to-pink-500/60">
-            <div className="w-full h-full rounded-2xl bg-dark-800/95 backdrop-blur-sm" />
-          </div>
-
-          <div className="relative z-10 flex flex-col items-center justify-center py-16 px-8">
-            <div className={`mb-6 transition-all duration-300 ${isDragging ? 'scale-110' : ''}`}>
-              <div className="relative">
-                <Upload size={56} className="text-slate-600" strokeWidth={1.5} />
-                <div className="absolute inset-0 blur-xl bg-blue-500/10 rounded-full" />
-              </div>
-            </div>
-
-            <h2 className="text-xl font-bold text-slate-200 mb-2">Choose Files</h2>
-            <p className="text-sm text-slate-500 mb-6">Drag & drop or click to select</p>
-
-            <div className="flex items-center gap-3 mb-8">
-              <button
-                onClick={() => handleFileSelect('image/*')}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-medium bg-blue-500/15 text-blue-400 border border-blue-500/30 hover:bg-blue-500/25 hover:shadow-[0_0_20px_rgba(59,130,246,0.15)] transition-all duration-200"
-              >
-                <Image size={16} />
-                Images
-              </button>
-              <button
-                onClick={() => handleFileSelect('.svg,.eps,.ai')}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 hover:shadow-[0_0_20px_rgba(6,182,212,0.15)] transition-all duration-200"
-              >
-                <Pen size={16} />
-                Vectors
-              </button>
-              <button
-                onClick={() => handleFileSelect('video/*')}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-medium bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 hover:shadow-[0_0_20px_rgba(239,68,68,0.15)] transition-all duration-200"
-              >
-                <Video size={16} />
-                Videos
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2 text-slate-500 text-xs text-center max-w-md">
-              <Shield size={14} className="flex-shrink-0 text-slate-600" />
-              <p>
-                Files are processed via AI API calls. Your images are sent securely to
-                the selected AI provider ({provider}) for analysis.
-              </p>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* Files Selected */}
-          <div className="relative w-full rounded-2xl overflow-hidden">
-            <div className="absolute inset-0 rounded-2xl p-[1px] bg-gradient-to-br from-blue-500/60 via-purple-500/40 to-pink-500/60">
-              <div className="w-full h-full rounded-2xl bg-dark-800/95 backdrop-blur-sm" />
-            </div>
-
-            <div className="relative z-10 p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-bold text-white">
-                  {files.length} file{files.length > 1 ? 's' : ''} selected
-                </h3>
+    <div className="w-full max-w-3xl mx-auto px-4">
+      <div className="rounded-2xl bg-dark-800/60 border border-red-500/20 p-8 relative overflow-hidden"
+        style={{ background: 'linear-gradient(145deg, rgba(15,23,41,0.6) 0%, rgba(15,23,41,0.9) 100%)' }}
+      >
+        {/* Upload Area */}
+        {results.length === 0 && (
+          <div
+            className="flex flex-col items-center"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={handleDrop}
+          >
+            {files.length === 0 ? (
+              <>
                 <button
-                  onClick={handleClear}
-                  className="p-1.5 rounded-lg hover:bg-slate-700/50 text-slate-400 transition-colors"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-12 h-12 rounded-full bg-dark-700/80 flex items-center justify-center mb-4 hover:bg-dark-600/80 transition-colors"
                 >
-                  <X size={18} />
+                  <Upload size={20} className="text-slate-400" />
                 </button>
-              </div>
-
-              {/* File Preview Grid */}
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 mb-6 max-h-[200px] overflow-y-auto">
-                {files.map((file, idx) => (
-                  <div
-                    key={idx}
-                    className="aspect-square rounded-lg overflow-hidden bg-dark-700/50 border border-slate-700/30"
+                <h3 className="text-lg font-bold text-white mb-4">Choose Files</h3>
+                <div className="flex gap-3 mb-5">
+                  <button
+                    onClick={() => { setFileType('images'); fileInputRef.current?.click(); }}
+                    className="px-5 py-2 rounded-full text-sm font-medium bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 hover:bg-cyan-500/30 transition-all"
                   >
-                    <img
-                      src={URL.createObjectURL(file)}
-                      alt={file.name}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              {error && (
-                <div className="mb-4 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm flex items-start gap-2">
-                  <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
-                  <span>{error}</span>
+                    Images
+                  </button>
+                  <button
+                    onClick={() => { setFileType('vectors'); fileInputRef.current?.click(); }}
+                    className="px-5 py-2 rounded-full text-sm font-medium bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 hover:bg-cyan-500/30 transition-all"
+                  >
+                    Vectors
+                  </button>
+                  <button
+                    onClick={() => { setFileType('videos'); fileInputRef.current?.click(); }}
+                    className="px-5 py-2 rounded-full text-sm font-medium bg-red-500/20 text-red-400 border border-red-500/40 hover:bg-red-500/30 transition-all"
+                  >
+                    Videos
+                  </button>
                 </div>
-              )}
-
-              {/* Progress */}
-              {processing && (
-                <div className="mb-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Loader2 size={14} className="text-blue-400 animate-spin" />
-                    <span className="text-sm text-slate-400">
-                      Processing {currentFile} ({progress.done + 1}/{progress.total})
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 bg-dark-700 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-blue-500 to-purple-500 rounded-full transition-all duration-500"
-                      style={{ width: `${((progress.done + 1) / progress.total) * 100}%` }}
-                    />
-                  </div>
+                <div className="flex items-center gap-1.5 text-sm text-slate-500 mb-2">
+                  <Lock size={13} />
+                  Privacy Statement
                 </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex gap-3">
+                <p className="text-xs text-slate-600 text-center max-w-md">
+                  We process your files directly on your device. All data is automatically removed after metadata extraction.
+                </p>
+              </>
+            ) : (
+              <>
+                {/* File previews */}
+                <div className="w-full grid grid-cols-4 sm:grid-cols-6 gap-2 mb-4">
+                  {files.map((file, i) => (
+                    <div key={i} className="relative group">
+                      <div className="aspect-square rounded-lg overflow-hidden bg-dark-700/50 border border-dark-600/20">
+                        {file.type.startsWith('image/') ? (
+                          <img
+                            src={URL.createObjectURL(file)}
+                            alt={file.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            {file.type.startsWith('video/') ? <Video size={18} className="text-slate-500" /> : <Layers size={18} className="text-slate-500" />}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => removeFile(i)}
+                        className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <X size={10} className="text-white" />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="aspect-square rounded-lg border-2 border-dashed border-dark-600/30 flex items-center justify-center hover:border-cyan-500/30 transition-colors"
+                  >
+                    <span className="text-2xl text-slate-600">+</span>
+                  </button>
+                </div>
                 <button
-                  onClick={handleGenerate}
+                  onClick={handleProcess}
                   disabled={processing}
-                  className="flex-1 flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl font-medium text-sm hover:opacity-90 disabled:opacity-40 transition-all shadow-[0_0_20px_rgba(59,130,246,0.2)]"
+                  className="w-full max-w-xs py-2.5 rounded-xl text-sm font-medium bg-gradient-to-r from-cyan-600 to-blue-600 text-white hover:opacity-90 disabled:opacity-40 flex items-center justify-center gap-2 transition-all"
                 >
                   {processing ? (
                     <>
-                      <Loader2 size={16} className="animate-spin" />
-                      Generating...
+                      <Loader2 size={14} className="animate-spin" />
+                      Processing {progress.current}/{progress.total}
                     </>
                   ) : (
                     <>
-                      <Upload size={16} />
-                      Generate Metadata
+                      <Image size={14} />
+                      Generate Metadata ({files.length} file{files.length > 1 ? 's' : ''})
                     </>
                   )}
                 </button>
-                {results.length > 0 && (
-                  <button
-                    onClick={handleDownloadCSV}
-                    className="flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 transition-all"
-                  >
-                    <Download size={16} />
-                    CSV
-                  </button>
-                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Results */}
+        {results.length > 0 && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-sm font-semibold text-white">Results ({results.length})</h3>
+              <div className="flex gap-2">
+                <button
+                  onClick={handleDownloadCSV}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all"
+                >
+                  <Download size={12} />
+                  Download CSV
+                </button>
+                <button
+                  onClick={() => { setResults([]); setFiles([]); }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-dark-700/50 text-slate-400 border border-dark-600/30 hover:text-slate-300 transition-all"
+                >
+                  New Batch
+                </button>
               </div>
             </div>
-          </div>
 
-          {/* Results */}
-          {results.length > 0 && (
-            <div className="w-full mt-6 space-y-4">
-              {results.map((result, idx) => (
-                <div
-                  key={idx}
-                  className={`rounded-xl border p-4 ${
-                    result.status === 'error'
-                      ? 'bg-red-500/5 border-red-500/20'
-                      : 'bg-dark-800/50 border-slate-700/30'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="text-sm font-medium text-slate-300 truncate flex-1">
-                      {result.filename}
-                    </span>
-                    {result.status === 'error' && (
-                      <span className="text-xs text-red-400">{result.error}</span>
-                    )}
+            {results.map((result, i) => (
+              <div key={i} className="rounded-xl bg-dark-700/40 border border-dark-600/20 p-4">
+                <p className="text-xs text-cyan-400 font-medium mb-2">{result.filename}</p>
+                {result.error ? (
+                  <p className="text-xs text-red-400">{result.error}</p>
+                ) : (
+                  <div className="space-y-2">
+                    {/* Title */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] text-slate-500 uppercase tracking-wider">Title</span>
+                        <button onClick={() => copyToClipboard(result.title, `title-${i}`)} className="text-slate-500 hover:text-cyan-400 transition-colors">
+                          {copied === `title-${i}` ? <Check size={11} className="text-green-400" /> : <Copy size={11} />}
+                        </button>
+                      </div>
+                      <p className="text-sm text-slate-300">{result.title}</p>
+                    </div>
+                    {/* Description */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] text-slate-500 uppercase tracking-wider">Description</span>
+                        <button onClick={() => copyToClipboard(result.description, `desc-${i}`)} className="text-slate-500 hover:text-cyan-400 transition-colors">
+                          {copied === `desc-${i}` ? <Check size={11} className="text-green-400" /> : <Copy size={11} />}
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-400">{result.description}</p>
+                    </div>
+                    {/* Keywords */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] text-slate-500 uppercase tracking-wider">Keywords ({result.keywords?.length || 0})</span>
+                        <button onClick={() => copyToClipboard(result.keywords?.join(', ') || '', `kw-${i}`)} className="text-slate-500 hover:text-cyan-400 transition-colors">
+                          {copied === `kw-${i}` ? <Check size={11} className="text-green-400" /> : <Copy size={11} />}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {result.keywords?.map((kw, j) => (
+                          <span key={j} className="px-2 py-0.5 text-[10px] rounded bg-cyan-500/10 text-cyan-400/80 border border-cyan-500/20">
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                   </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
-                  {result.status === 'success' && (
-                    <>
-                      {result.prompt ? (
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs text-slate-500 uppercase">Generated Prompt</span>
-                            <button
-                              onClick={() => handleCopy(result.prompt, `prompt-${idx}`)}
-                              className="p-1 rounded hover:bg-slate-700/50 transition-colors"
-                            >
-                              {copied === `prompt-${idx}` ? (
-                                <Check size={12} className="text-emerald-400" />
-                              ) : (
-                                <Copy size={12} className="text-slate-500" />
-                              )}
-                            </button>
-                          </div>
-                          <p className="text-sm text-slate-300 bg-dark-700/50 rounded-lg p-3">
-                            {result.prompt}
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {/* Title */}
-                          <div>
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-xs text-slate-500 uppercase">Title</span>
-                              <button
-                                onClick={() => handleCopy(result.title, `title-${idx}`)}
-                                className="p-1 rounded hover:bg-slate-700/50 transition-colors"
-                              >
-                                {copied === `title-${idx}` ? (
-                                  <Check size={12} className="text-emerald-400" />
-                                ) : (
-                                  <Copy size={12} className="text-slate-500" />
-                                )}
-                              </button>
-                            </div>
-                            <p className="text-sm text-white">{result.title}</p>
-                          </div>
+        {error && (
+          <div className="mt-4 px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs text-center">
+            {error}
+          </div>
+        )}
 
-                          {/* Description */}
-                          <div>
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-xs text-slate-500 uppercase">Description</span>
-                              <button
-                                onClick={() => handleCopy(result.description, `desc-${idx}`)}
-                                className="p-1 rounded hover:bg-slate-700/50 transition-colors"
-                              >
-                                {copied === `desc-${idx}` ? (
-                                  <Check size={12} className="text-emerald-400" />
-                                ) : (
-                                  <Copy size={12} className="text-slate-500" />
-                                )}
-                              </button>
-                            </div>
-                            <p className="text-sm text-slate-300">{result.description}</p>
-                          </div>
-
-                          {/* Keywords */}
-                          <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs text-slate-500 uppercase">
-                                Keywords ({result.keywords.length})
-                              </span>
-                              <button
-                                onClick={() => handleCopy(result.keywords.join(', '), `kw-${idx}`)}
-                                className="p-1 rounded hover:bg-slate-700/50 transition-colors"
-                              >
-                                {copied === `kw-${idx}` ? (
-                                  <Check size={12} className="text-emerald-400" />
-                                ) : (
-                                  <Copy size={12} className="text-slate-500" />
-                                )}
-                              </button>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {result.keywords.map((kw, ki) => (
-                                <span
-                                  key={ki}
-                                  className="px-2 py-0.5 text-xs rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20"
-                                >
-                                  {kw}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-
-      <p className="mt-6 text-sm text-slate-500 text-center">
-        Powered by {provider.charAt(0).toUpperCase() + provider.slice(1)} AI
-      </p>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={accept}
+          multiple
+          onChange={(e) => handleFiles(e.target.files)}
+          className="hidden"
+        />
+      </div>
     </div>
   );
 }

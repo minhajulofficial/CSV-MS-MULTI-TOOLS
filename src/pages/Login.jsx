@@ -46,97 +46,75 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-dark-900 flex items-center justify-center px-4 relative">
-      <div className="fixed inset-0 bg-gradient-to-br from-blue-950/20 via-dark-900 to-purple-950/10 pointer-events-none" />
-
-      <div className="w-full max-w-md relative z-10">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold mb-2">
-            <span className="bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-              CSV Tree
-            </span>
-          </h1>
-          <p className="text-slate-500 text-sm">AI Metadata Generator</p>
+    <div className="min-h-screen bg-dark-900 flex">
+      {/* Left: Visual */}
+      <div className="hidden lg:flex flex-1 bg-gradient-to-br from-dark-800 via-blue-950/30 to-dark-900 items-center justify-center relative overflow-hidden">
+        <div className="absolute inset-0 opacity-10">
+          <div className="absolute top-20 left-20 w-32 h-32 border border-cyan-500/30 rounded-full" />
+          <div className="absolute bottom-32 right-16 w-24 h-24 border border-blue-500/20 rounded-full" />
+          <div className="absolute top-40 right-32 w-16 h-16 border border-purple-500/20 rounded-full" />
         </div>
 
-        {/* Card */}
-        <div className="relative rounded-2xl overflow-hidden">
-          <div className="absolute inset-0 rounded-2xl p-[1px] bg-gradient-to-br from-blue-500/40 via-purple-500/20 to-pink-500/40">
-            <div className="w-full h-full rounded-2xl bg-dark-800/95 backdrop-blur-sm" />
+        <div className="relative text-center px-12">
+          <h2 className="text-4xl font-bold text-blue-300 tracking-wider mb-12">METADATA</h2>
+
+          <div className="relative w-64 h-64 mx-auto">
+            {/* Center circle */}
+            <div className="absolute inset-[30%] border-2 border-white/30 rounded-full flex items-center justify-center">
+              <span className="text-xl font-bold text-white tracking-wider">FILES</span>
+            </div>
+            {/* Surrounding labels */}
+            {[
+              { text: 'Keywords', x: -60, y: -50 },
+              { text: 'Title', x: 180, y: -50 },
+              { text: 'Tag', x: 200, y: 60 },
+              { text: 'CSV', x: -70, y: 90 },
+              { text: 'Description', x: 160, y: 130 },
+              { text: 'Category', x: 20, y: 180 },
+              { text: 'Prompt', x: -80, y: 160 },
+              { text: 'Data', x: 130, y: 200 },
+              { text: 'Research', x: -50, y: 220 },
+              { text: 'Microstock', x: 40, y: 260 },
+            ].map((item, i) => (
+              <span
+                key={i}
+                className="absolute text-xs text-cyan-400/70 border border-cyan-500/20 rounded-full px-3 py-1 bg-dark-800/50"
+                style={{ left: `calc(50% + ${item.x}px)`, top: `calc(30% + ${item.y}px)` }}
+              >
+                {item.text}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Right: Login Form */}
+      <div className="flex-1 flex items-center justify-center px-6">
+        <div className="w-full max-w-sm">
+          {/* Logo */}
+          <div className="text-center mb-8">
+            <h1 className="text-3xl font-bold mb-1">
+              <span className="text-cyan-400">CSV</span>
+              <span className="text-white"> Tree</span>
+            </h1>
           </div>
 
-          <div className="relative z-10 p-8">
-            <h2 className="text-xl font-bold text-white mb-1">Welcome back</h2>
-            <p className="text-slate-500 text-sm mb-6">Sign in to your account</p>
+          {/* Card */}
+          <div className="rounded-2xl bg-dark-800/80 border border-dark-600/30 p-6">
+            <h2 className="text-lg font-bold text-white mb-0.5">Log in</h2>
+            <p className="text-slate-500 text-sm mb-5">Welcome back!</p>
 
             {error && (
-              <div className="mb-4 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+              <div className="mb-4 px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs">
                 {error}
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-400 mb-1.5">Email</label>
-                <div className="relative">
-                  <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-600" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    required
-                    className="w-full pl-10 pr-4 py-3 bg-dark-700/50 border border-slate-700/50 rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20 transition-all"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-400 mb-1.5">Password</label>
-                <div className="relative">
-                  <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-600" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    required
-                    className="w-full pl-10 pr-10 py-3 bg-dark-700/50 border border-slate-700/50 rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20 transition-all"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-400 transition-colors"
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl font-medium text-sm hover:opacity-90 disabled:opacity-40 transition-all shadow-[0_0_20px_rgba(59,130,246,0.2)]"
-              >
-                {loading ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />}
-                {loading ? 'Signing in...' : 'Sign In'}
-              </button>
-            </form>
-
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-slate-700/50" />
-              </div>
-              <div className="relative flex justify-center">
-                <span className="px-3 bg-dark-800 text-slate-600 text-xs">or continue with</span>
-              </div>
-            </div>
-
+            {/* Google Sign In */}
             <button
               onClick={handleGoogle}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-3 py-3 bg-dark-700/50 border border-slate-700/50 rounded-xl text-sm text-slate-300 hover:bg-dark-700 hover:border-slate-600/50 disabled:opacity-40 transition-all"
+              className="w-full flex items-center justify-center gap-3 py-2.5 bg-white rounded-lg text-sm text-gray-700 font-medium hover:bg-gray-100 disabled:opacity-40 transition-all mb-5"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4" />
@@ -147,11 +125,81 @@ export default function Login() {
               Continue with Google
             </button>
 
-            <p className="mt-6 text-center text-sm text-slate-500">
+            <div className="relative my-5">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-dark-600/30" />
+              </div>
+              <div className="relative flex justify-center">
+                <span className="px-3 bg-dark-800 text-slate-600 text-xs">or sign in with email</span>
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <div>
+                <div className="relative">
+                  <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email address"
+                    required
+                    className="w-full pl-9 pr-4 py-2.5 bg-dark-700/50 border border-dark-600/30 rounded-lg text-sm text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500/40 transition-all"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="relative">
+                  <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Password"
+                    required
+                    className="w-full pl-9 pr-9 py-2.5 bg-dark-700/50 border border-dark-600/30 rounded-lg text-sm text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500/40 transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-400 transition-colors"
+                  >
+                    {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full flex items-center justify-center gap-2 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 text-white rounded-lg font-medium text-sm hover:opacity-90 disabled:opacity-40 transition-all"
+              >
+                {loading ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
+                {loading ? 'Signing in...' : 'Sign In'}
+              </button>
+            </form>
+
+            {/* Contact Us */}
+            <div className="mt-5 text-center">
+              <p className="text-xs text-cyan-400 uppercase tracking-wider font-semibold mb-3">Contact Us</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" className="px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all text-center">Facebook</button>
+                <button type="button" className="px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all text-center">Page</button>
+                <button type="button" className="px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all text-center">WhatsApp</button>
+                <button type="button" className="px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all text-center">YouTube</button>
+              </div>
+            </div>
+
+            <p className="mt-5 text-center text-xs text-slate-500">
               Don't have an account?{' '}
-              <Link to="/signup" className="text-blue-400 hover:text-blue-300 font-medium transition-colors">
-                Sign up
-              </Link>
+              <Link to="/signup" className="text-cyan-400 hover:text-cyan-300 font-medium transition-colors">Sign up</Link>
+            </p>
+
+            <p className="mt-3 text-center text-[10px] text-slate-600">
+              By signing in, you agree to our{' '}
+              <span className="text-cyan-400/70">Terms of Service</span> and{' '}
+              <span className="text-cyan-400/70">Privacy Policy</span>
             </p>
           </div>
         </div>
