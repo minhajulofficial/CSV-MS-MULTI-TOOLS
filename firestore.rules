@@ -22,19 +22,26 @@ service cloud.firestore {
     }
 
     // Users can read/write their own user doc; admin can read/write any.
-    // Admin-only fields (plan, blocked, credits) cannot be self-modified by
-    // regular users to abuse the system: clients can only adjust safe fields
-    // via the consume/grant flows from the admin panel.
+    // Self-updates are scoped to the consumption flow (consumeCredits ⇒
+    // decrements credits, increments creditsUsed/generations) plus profile
+    // tweaks. plan / blocked / creditsLifetime are admin-only, and a user
+    // cannot increase their own `credits` balance — only the admin grant
+    // flow can do that.
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
       allow create: if isOwner(uid);
       allow update: if isAdmin() || (
         isOwner(uid) &&
-        // Allow self-updates that DECREMENT credits and INCREMENT used/gens
-        // (covers the consumeCredits flow). Other fields can be updated freely
-        // except plan and blocked which are admin-only.
         !('plan' in request.resource.data.diff(resource.data).affectedKeys()) &&
-        !('blocked' in request.resource.data.diff(resource.data).affectedKeys())
+        !('blocked' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        (
+          !('credits' in request.resource.data.diff(resource.data).affectedKeys()) ||
+          request.resource.data.credits <= resource.data.get('credits', request.resource.data.credits)
+        ) &&
+        (
+          !('creditsLifetime' in request.resource.data.diff(resource.data).affectedKeys()) ||
+          request.resource.data.creditsLifetime <= resource.data.get('creditsLifetime', request.resource.data.creditsLifetime)
+        )
       );
       allow delete: if isAdmin();
 
@@ -61,10 +68,10 @@ service cloud.firestore {
     }
 
     // Manual mobile-money payment requests (bKash / Nagad). Signed-in
-    // users create their own requests; only admin can read all and manage.
-    // Users may read their own request via a list with a uid==auth.uid filter.
+    // users create requests with their own uid; only admin can read all
+    // and manage. Users may read their own requests by uid filter.
     match /payment_requests/{requestId} {
-      allow create: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
       allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin();
     }

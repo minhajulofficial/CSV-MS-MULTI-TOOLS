@@ -24,6 +24,8 @@ import {
   Palette,
   Check,
   X,
+  Wrench,
+  AlertTriangle,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -245,6 +247,19 @@ export default function AdminPanel() {
     setSavingSettings(false);
   }
 
+  async function handleDisableMaintenance() {
+    if (!settingsDraft) return;
+    setSavingSettings(true);
+    try {
+      await updateAppSettings({ maintenanceMode: false });
+      setSettingsDraft({ ...settingsDraft, maintenanceMode: false });
+      toast.success('Maintenance mode disabled.');
+    } catch {
+      toast.error('Failed to disable maintenance.');
+    }
+    setSavingSettings(false);
+  }
+
   async function handleDeleteMessage(m) {
     if (!window.confirm('Delete this message?')) return;
     try {
@@ -274,6 +289,29 @@ export default function AdminPanel() {
           <RefreshCw size={12} /> Refresh
         </button>
       </div>
+
+      {settingsDraft?.maintenanceMode && (
+        <div className="mb-5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-4 flex items-start gap-3">
+          <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-300 flex-shrink-0">
+            <Wrench size={16} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+              <AlertTriangle size={13} /> Maintenance mode is ON
+            </p>
+            <p className="text-xs text-amber-700 dark:text-amber-300/80 mt-1">
+              All non-admin users currently see the &quot;We&apos;re tuning the engines&quot; screen and cannot generate or use credits.
+            </p>
+          </div>
+          <button
+            onClick={handleDisableMaintenance}
+            disabled={savingSettings}
+            className="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold uppercase tracking-wider transition-all disabled:opacity-40 inline-flex items-center gap-1.5 flex-shrink-0">
+            {savingSettings ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+            Disable now
+          </button>
+        </div>
+      )}
 
       <div className="flex items-center gap-1 mb-6 border-b border-gray-200 dark:border-gray-800 overflow-x-auto">
         {TABS.map((t) => {
@@ -550,8 +588,20 @@ export default function AdminPanel() {
                 onChange={(v) => setSettingsDraft({ ...settingsDraft, generationCost: v })} min={0} step={1} />
               <BoolField label="Allow new sign ups" value={settingsDraft.signupEnabled}
                 onChange={(v) => setSettingsDraft({ ...settingsDraft, signupEnabled: v })} />
-              <BoolField label="Maintenance mode" value={settingsDraft.maintenanceMode}
-                onChange={(v) => setSettingsDraft({ ...settingsDraft, maintenanceMode: v })} />
+              <BoolField
+                label="Maintenance mode"
+                value={settingsDraft.maintenanceMode}
+                onChange={(v) => {
+                  // Confirm before turning ON — turning it on locks every
+                  // non-admin user out of the workbench.
+                  if (v && !settingsDraft.maintenanceMode) {
+                    if (!window.confirm('Turn on maintenance mode? All non-admin users will be locked out of the dashboard until you turn it off.')) {
+                      return;
+                    }
+                  }
+                  setSettingsDraft({ ...settingsDraft, maintenanceMode: v });
+                }}
+              />
             </div>
           </div>
 

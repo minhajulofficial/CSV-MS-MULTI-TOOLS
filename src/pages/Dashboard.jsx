@@ -51,8 +51,18 @@ export default function Dashboard() {
   }
 
   // Maintenance mode locks out non-admin users with a friendly message.
+  // We keep the Topbar mounted so admin can still sign in / navigate to /admin
+  // and disable maintenance mode without being trapped on a dead-end screen.
   if (siteSettings?.maintenanceMode && !isAdmin(currentUser)) {
-    return <MaintenanceScreen />;
+    return (
+      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
+        <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
+        <main className="flex-1 pt-[56px] flex items-center justify-center">
+          <MaintenanceScreen />
+        </main>
+        <Footer />
+      </div>
+    );
   }
 
   return (
