@@ -132,3 +132,13 @@ input[type='range']::-moz-range-thumb:hover {
   mask-composite: exclude;
   pointer-events: none;
 }
+
+/* Hide scrollbar */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}

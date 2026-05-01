@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../contexts/AuthContext';
 import Sidebar, { SidebarToggle } from '../components/Sidebar';
 import Topbar from '../components/Topbar';
 import PlatformSelector from '../components/PlatformSelector';
 import UploadCard from '../components/UploadCard';
+import MetadataResults from '../components/MetadataResults';
+import TutorialModal from '../components/TutorialModal';
 
 const DEFAULT_OPTIONS = {
   mode: 'metadata',
@@ -23,13 +25,56 @@ const DEFAULT_OPTIONS = {
   _customPromptEnabled: false,
 };
 
+const SAMPLE_WORDS = [
+  'nature', 'landscape', 'beautiful', 'scenic', 'outdoor', 'travel', 'sunset', 'mountain',
+  'forest', 'river', 'ocean', 'sky', 'cloud', 'flower', 'garden', 'tree', 'field', 'meadow',
+  'wildlife', 'animal', 'bird', 'lake', 'waterfall', 'beach', 'tropical', 'winter', 'autumn',
+  'spring', 'summer', 'sunrise', 'panoramic', 'vibrant', 'serene', 'peaceful', 'majestic',
+  'dramatic', 'colorful', 'natural', 'environment', 'ecology', 'green', 'fresh', 'wild',
+  'adventure', 'explore', 'journey', 'destination', 'vacation', 'holiday', 'resort',
+  'abstract', 'modern', 'design', 'creative', 'artistic', 'minimal', 'elegant', 'luxury',
+  'professional', 'business', 'corporate', 'technology', 'digital', 'innovation', 'concept',
+  'background', 'texture', 'pattern', 'wallpaper', 'illustration', 'graphic', 'vector',
+  'portrait', 'lifestyle', 'fashion', 'urban', 'city', 'architecture', 'building', 'street',
+];
+
+function generateMockMetadata(fileName, options) {
+  const shuffle = (arr) => [...arr].sort(() => Math.random() - 0.5);
+  const pick = (arr, n) => shuffle(arr).slice(0, n);
+  const titleWordCount = options.titleMin + Math.floor(Math.random() * (options.titleMax - options.titleMin + 1));
+  const kwCount = options.kwMin + Math.floor(Math.random() * (options.kwMax - options.kwMin + 1));
+  const descWordCount = options.descMin + Math.floor(Math.random() * (options.descMax - options.descMin + 1));
+
+  const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ');
+  const titleWords = pick(SAMPLE_WORDS, titleWordCount);
+  titleWords[0] = titleWords[0].charAt(0).toUpperCase() + titleWords[0].slice(1);
+  const title = titleWords.join(' ');
+
+  let keywords = pick(SAMPLE_WORDS, kwCount);
+  if (options.singleWordKw) {
+    keywords = keywords.filter((w) => !w.includes(' '));
+  }
+  if (keywords.length < options.kwMin) {
+    const extra = pick(SAMPLE_WORDS.filter((w) => !keywords.includes(w)), options.kwMin - keywords.length);
+    keywords = [...keywords, ...extra];
+  }
+
+  const descWords = pick(SAMPLE_WORDS, descWordCount);
+  const description = descWords.join(' ') + '. ' + baseName + ' stock photo for commercial use.';
+
+  return { title, keywords, description };
+}
+
 export default function Dashboard() {
   const { currentUser } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const [loaded, setLoaded] = useState(false);
+  const [files, setFiles] = useState([]);
+  const [results, setResults] = useState([]);
+  const [generating, setGenerating] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
 
-  // Load user settings from Firestore
   useEffect(() => {
     async function loadSettings() {
       if (!currentUser) return;
@@ -46,7 +91,6 @@ export default function Dashboard() {
     loadSettings();
   }, [currentUser]);
 
-  // Save user settings to Firestore (debounced)
   const saveSettings = useCallback(
     (newOptions) => {
       if (!currentUser || !loaded) return;
@@ -66,6 +110,62 @@ export default function Dashboard() {
     });
   }
 
+  function handleFilesSelected(newFiles) {
+    setFiles((prev) => [...prev, ...newFiles]);
+  }
+
+  function handleRemoveFile(fileToRemove) {
+    setFiles((prev) => prev.filter((f) => f !== fileToRemove));
+  }
+
+  async function handleGenerate() {
+    if (files.length === 0) return;
+    setGenerating(true);
+
+    // Simulate AI processing delay
+    await new Promise((r) => setTimeout(r, 1500 + Math.random() * 1000));
+
+    const newResults = files.map((file, i) => {
+      const metadata = generateMockMetadata(file.name, options);
+      const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
+
+      return {
+        id: `${Date.now()}-${i}`,
+        fileName: file.name,
+        platform: options.platform,
+        previewUrl,
+        ...metadata,
+      };
+    });
+
+    setResults(newResults);
+    setGenerating(false);
+
+    // Save to history in Firestore
+    if (currentUser) {
+      for (const result of newResults) {
+        try {
+          const { previewUrl, id, ...toSave } = result;
+          await addDoc(collection(db, 'users', currentUser.uid, 'history'), {
+            ...toSave,
+            createdAt: serverTimestamp(),
+          });
+        } catch (err) {
+          console.error('Failed to save to history:', err);
+        }
+      }
+    }
+  }
+
+  function handleRemoveResult(resultId) {
+    setResults((prev) => prev.filter((r) => r.id !== resultId));
+  }
+
+  function handleClearResults() {
+    setResults([]);
+    setFiles([]);
+  }
+
   return (
     <div className="min-h-screen bg-dark-900">
       <div className="fixed inset-0 bg-gradient-to-br from-blue-950/20 via-dark-900 to-purple-950/10 pointer-events-none" />
@@ -79,7 +179,8 @@ export default function Dashboard() {
         setOptions={handleSetOptions}
       />
 
-      <Topbar />
+      <Topbar onTutorialOpen={() => setTutorialOpen(true)} />
+      <TutorialModal isOpen={tutorialOpen} onClose={() => setTutorialOpen(false)} />
 
       <main className="lg:ml-[280px] pt-[70px] relative z-10">
         <div className="flex flex-col items-center justify-center min-h-[calc(100vh-70px)] py-8">
@@ -89,7 +190,19 @@ export default function Dashboard() {
               onChange={(p) => handleSetOptions((prev) => ({ ...prev, platform: p }))}
             />
           </div>
-          <UploadCard />
+          <UploadCard
+            onFilesSelected={handleFilesSelected}
+            files={files}
+            onRemoveFile={handleRemoveFile}
+            onGenerate={handleGenerate}
+            generating={generating}
+          />
+          <MetadataResults
+            results={results}
+            onRemove={handleRemoveResult}
+            onClearAll={handleClearResults}
+            loading={generating}
+          />
         </div>
       </main>
     </div>

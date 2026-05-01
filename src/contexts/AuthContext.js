@@ -7,6 +7,7 @@ import {
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
@@ -55,6 +56,10 @@ export function AuthProvider({ children }) {
     return result;
   }
 
+  function resetPassword(email) {
+    return sendPasswordResetEmail(auth, email);
+  }
+
   function logout() {
     return signOut(auth);
   }
@@ -72,6 +77,7 @@ export function AuthProvider({ children }) {
     signup,
     login,
     loginWithGoogle,
+    resetPassword,
     logout,
     loading,
   };
