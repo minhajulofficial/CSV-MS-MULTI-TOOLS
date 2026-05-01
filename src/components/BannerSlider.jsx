@@ -1,0 +1,108 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
+import { useSiteSettings } from '../contexts/SettingsContext';
+
+/**
+ * Multi-slide banner area. Replaces the static gradient. Admin can configure
+ * an arbitrary list of slides in the admin panel — image, gradient fallback,
+ * title, subtitle, CTA and target href.
+ */
+export default function BannerSlider({ className = '', autoplayMs }) {
+  const { settings } = useSiteSettings();
+  const slides = (settings?.banners || []).filter(Boolean);
+  const interval = autoplayMs ?? settings?.bannerAutoplayMs ?? 5000;
+
+  const [active, setActive] = useState(0);
+
+  useEffect(() => {
+    if (slides.length <= 1 || !interval) return undefined;
+    const id = setInterval(() => {
+      setActive((prev) => (prev + 1) % slides.length);
+    }, interval);
+    return () => clearInterval(id);
+  }, [slides.length, interval]);
+
+  if (!slides.length) return null;
+
+  const current = slides[Math.min(active, slides.length - 1)] || slides[0];
+
+  return (
+    <div className={`relative w-full h-32 md:h-40 rounded-2xl overflow-hidden mb-6 ${className}`}>
+      {slides.map((slide, i) => (
+        <Slide
+          key={slide.id || i}
+          slide={slide}
+          active={i === active}
+        />
+      ))}
+
+      <div className="absolute inset-0 flex flex-col justify-center px-5 md:px-7 pointer-events-none">
+        <div className="max-w-[70%] pointer-events-auto">
+          {current.title && (
+            <h2 className="text-base md:text-xl font-extrabold text-white drop-shadow-sm leading-tight">
+              {current.title}
+            </h2>
+          )}
+          {current.subtitle && (
+            <p className="hidden md:block mt-1 text-xs text-white/90 leading-snug">
+              {current.subtitle}
+            </p>
+          )}
+          {current.cta && current.href && (
+            <BannerCTA href={current.href}>
+              {current.cta} <ArrowRight size={11} />
+            </BannerCTA>
+          )}
+        </div>
+      </div>
+
+      {slides.length > 1 && (
+        <div className="absolute bottom-2 right-3 flex items-center gap-1.5 z-10">
+          {slides.map((_, i) => (
+            <button
+              key={i}
+              onClick={() => setActive(i)}
+              aria-label={`Slide ${i + 1}`}
+              className={`h-1.5 rounded-full transition-all ${
+                i === active ? 'w-5 bg-white' : 'w-1.5 bg-white/50 hover:bg-white/80'
+              }`}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BannerCTA({ href, children }) {
+  const isExternal = /^https?:\/\//i.test(href);
+  const cls = 'inline-flex items-center gap-1 mt-2 px-3 py-1.5 rounded-full bg-white text-green-600 hover:bg-green-50 text-[11px] font-bold uppercase tracking-wider transition-all';
+  if (isExternal) {
+    return <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>{children}</a>;
+  }
+  return <Link to={href} className={cls}>{children}</Link>;
+}
+
+function Slide({ slide, active }) {
+  const grad = slide.gradient || 'from-green-400 via-cyan-400 to-blue-400';
+  return (
+    <div
+      aria-hidden={!active}
+      className={`absolute inset-0 transition-opacity duration-700 ${active ? 'opacity-100' : 'opacity-0'}`}
+    >
+      {slide.imageUrl ? (
+        <img
+          src={slide.imageUrl}
+          alt={slide.title || 'Banner'}
+          className="w-full h-full object-cover"
+          loading="lazy"
+        />
+      ) : (
+        <div className={`w-full h-full bg-gradient-to-r ${grad}`} />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-r from-black/40 via-black/15 to-transparent" />
+      <div className="absolute inset-0 opacity-25" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%23fff\' fill-opacity=\'0.15\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")' }} />
+    </div>
+  );
+}

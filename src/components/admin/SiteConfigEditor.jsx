@@ -1,0 +1,418 @@
+import React, { useState } from 'react';
+import {
+  Palette,
+  PanelTop,
+  PanelBottom,
+  Image as ImageIcon,
+  Megaphone,
+  BookOpen,
+  UserCircle,
+  Wallet,
+  Globe,
+  Plus,
+  Trash2,
+  ChevronDown,
+  ChevronRight,
+  Search as SearchIcon,
+} from 'lucide-react';
+
+const SECTIONS = [
+  { id: 'brand', label: 'Branding', icon: Palette },
+  { id: 'header', label: 'Header', icon: PanelTop },
+  { id: 'footer', label: 'Footer', icon: PanelBottom },
+  { id: 'banners', label: 'Banner slides', icon: ImageIcon },
+  { id: 'adSlots', label: 'Ad slots', icon: ImageIcon },
+  { id: 'notifications', label: 'Notifications', icon: Megaphone },
+  { id: 'tutorial', label: 'Tutorial', icon: BookOpen },
+  { id: 'developer', label: 'Developer bio', icon: UserCircle },
+  { id: 'payments', label: 'Payments', icon: Wallet },
+  { id: 'seo', label: 'SEO', icon: Globe },
+];
+
+function genId() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function Field({ label, hint, children }) {
+  return (
+    <label className="block">
+      <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">{label}</span>
+      {children}
+      {hint && <span className="block text-[10px] text-gray-400 dark:text-gray-500 mt-1">{hint}</span>}
+    </label>
+  );
+}
+
+function Text({ value, onChange, placeholder, type = 'text' }) {
+  return (
+    <input
+      type={type}
+      value={value ?? ''}
+      onChange={(e) => onChange(type === 'number' ? Number(e.target.value) || 0 : e.target.value)}
+      placeholder={placeholder}
+      className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+    />
+  );
+}
+
+function TextArea({ value, onChange, placeholder, rows = 3 }) {
+  return (
+    <textarea
+      value={value ?? ''}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      rows={rows}
+      className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 resize-y"
+    />
+  );
+}
+
+function Toggle({ value, onChange, label }) {
+  return (
+    <label className="flex items-center gap-2 cursor-pointer">
+      <input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} className="accent-green-500 w-4 h-4" />
+      <span className="text-xs text-gray-700 dark:text-gray-300">{label}</span>
+    </label>
+  );
+}
+
+function Section({ id, title, icon: Icon, open, setOpen, children }) {
+  return (
+    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+      <button
+        type="button"
+        onClick={() => setOpen(open === id ? null : id)}
+        className="w-full flex items-center justify-between px-5 py-3.5 text-left"
+      >
+        <span className="flex items-center gap-2.5">
+          <Icon size={14} className="text-green-500" />
+          <span className="text-sm font-bold">{title}</span>
+        </span>
+        {open === id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+      </button>
+      {open === id && <div className="px-5 pb-5 border-t border-gray-100 dark:border-gray-800 pt-4">{children}</div>}
+    </div>
+  );
+}
+
+function ListEditor({ items = [], onChange, renderItem, newItem, addLabel = 'Add item' }) {
+  function update(idx, patch) {
+    const next = items.slice();
+    next[idx] = { ...next[idx], ...patch };
+    onChange(next);
+  }
+  function remove(idx) {
+    const next = items.slice();
+    next.splice(idx, 1);
+    onChange(next);
+  }
+  function move(idx, dir) {
+    const next = items.slice();
+    const j = idx + dir;
+    if (j < 0 || j >= next.length) return;
+    [next[idx], next[j]] = [next[j], next[idx]];
+    onChange(next);
+  }
+  return (
+    <div className="space-y-3">
+      {items.map((item, idx) => (
+        <div key={item.id || idx} className="rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-3">
+          {renderItem(item, idx, (patch) => update(idx, patch))}
+          <div className="flex items-center justify-end gap-1 mt-2">
+            <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0}
+              className="text-[10px] px-2 py-1 rounded border border-gray-200 dark:border-gray-700 disabled:opacity-30">Up</button>
+            <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1}
+              className="text-[10px] px-2 py-1 rounded border border-gray-200 dark:border-gray-700 disabled:opacity-30">Down</button>
+            <button type="button" onClick={() => remove(idx)}
+              className="text-[10px] px-2 py-1 rounded border border-red-200 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 inline-flex items-center gap-1">
+              <Trash2 size={11} /> Remove
+            </button>
+          </div>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => onChange([...items, { id: genId(), ...newItem }])}
+        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-700 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-green-500 hover:border-green-500 transition-colors"
+      >
+        <Plus size={12} /> {addLabel}
+      </button>
+    </div>
+  );
+}
+
+export default function SiteConfigEditor({ draft, setDraft }) {
+  const [open, setOpen] = useState('brand');
+
+  function patch(section, value) {
+    setDraft({ ...draft, [section]: { ...(draft[section] || {}), ...value } });
+  }
+  function setList(section, list) {
+    setDraft({ ...draft, [section]: list });
+  }
+
+  const brand = draft.brand || {};
+  const header = draft.header || {};
+  const footer = draft.footer || {};
+  const banners = draft.banners || [];
+  const adSlots = draft.adSlots || [];
+  const notifications = draft.notifications || [];
+  const tutorial = draft.tutorial || { steps: [] };
+  const developer = draft.developer || { links: {} };
+  const payments = draft.payments || { methods: {} };
+  const seo = draft.seo || {};
+
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        These settings live on <code className="text-[10px]">settings/app</code> and update everywhere on the site in real time.
+      </p>
+
+      {SECTIONS.map((s) => null)}
+
+      <Section id="brand" title="Branding & logo" icon={Palette} open={open} setOpen={setOpen}>
+        <div className="grid md:grid-cols-2 gap-4">
+          <Field label="Brand name"><Text value={brand.name} onChange={(v) => patch('brand', { name: v })} /></Field>
+          <Field label="Tagline"><Text value={brand.tagline} onChange={(v) => patch('brand', { tagline: v })} /></Field>
+          <Field label="Accent text" hint="Coloured prefix in logo (e.g. CSV)"><Text value={brand.nameAccent} onChange={(v) => patch('brand', { nameAccent: v })} /></Field>
+          <Field label="Plain text" hint="Rest of logo (e.g. TREE)"><Text value={brand.nameRest} onChange={(v) => patch('brand', { nameRest: v })} /></Field>
+          <Field label="Logo image URL" hint="Optional. If set, replaces the text logo."><Text value={brand.logoUrl} onChange={(v) => patch('brand', { logoUrl: v })} placeholder="https://..." /></Field>
+          <Field label="Favicon URL"><Text value={brand.favicon} onChange={(v) => patch('brand', { favicon: v })} placeholder="https://..." /></Field>
+          <div className="md:col-span-2">
+            <Field label="Site description"><TextArea value={brand.description} onChange={(v) => patch('brand', { description: v })} /></Field>
+          </div>
+        </div>
+      </Section>
+
+      <Section id="header" title="Header / Top bar" icon={PanelTop} open={open} setOpen={setOpen}>
+        <div className="grid md:grid-cols-2 gap-4">
+          <Field label="Status label" hint="Tooltip on the green status dot"><Text value={header.statusLabel} onChange={(v) => patch('header', { statusLabel: v })} /></Field>
+          <Field label="Source link label"><Text value={header.sourceLabel} onChange={(v) => patch('header', { sourceLabel: v })} /></Field>
+          <div className="md:col-span-2">
+            <Field label="Source link URL"><Text value={header.sourceUrl} onChange={(v) => patch('header', { sourceUrl: v })} placeholder="https://github.com/..." /></Field>
+          </div>
+          <Toggle value={header.showPricingLink !== false} onChange={(v) => patch('header', { showPricingLink: v })} label="Show Pricing link" />
+          <Toggle value={header.showAboutLink !== false} onChange={(v) => patch('header', { showAboutLink: v })} label="Show About link" />
+          <Toggle value={header.showContactLink !== false} onChange={(v) => patch('header', { showContactLink: v })} label="Show Contact link" />
+          <Toggle value={header.showStatusIcon !== false} onChange={(v) => patch('header', { showStatusIcon: v })} label="Show status indicator" />
+          <Toggle value={header.showSourceIcon !== false} onChange={(v) => patch('header', { showSourceIcon: v })} label="Show source code link" />
+          <Toggle value={header.showRefresh !== false} onChange={(v) => patch('header', { showRefresh: v })} label="Show refresh button" />
+        </div>
+      </Section>
+
+      <Section id="footer" title="Footer" icon={PanelBottom} open={open} setOpen={setOpen}>
+        <div className="grid md:grid-cols-2 gap-4">
+          <div className="md:col-span-2">
+            <Field label="Footer blurb"><TextArea value={footer.blurb} onChange={(v) => patch('footer', { blurb: v })} /></Field>
+          </div>
+          <Field label="Copyright owner"><Text value={footer.copyright} onChange={(v) => patch('footer', { copyright: v })} /></Field>
+          <Field label="Credit line" hint="Shown next to the © year"><Text value={footer.creditLine} onChange={(v) => patch('footer', { creditLine: v })} /></Field>
+          <Field label="Version label"><Text value={footer.version} onChange={(v) => patch('footer', { version: v })} placeholder="v3.1.0" /></Field>
+          <Toggle value={footer.showVersion !== false} onChange={(v) => patch('footer', { showVersion: v })} label="Show version line" />
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">Social links</h4>
+          {['twitter', 'instagram', 'youtube', 'facebook', 'linkedin', 'github', 'website', 'email'].map((key) => (
+            <Field key={key} label={key.charAt(0).toUpperCase() + key.slice(1)}>
+              <Text
+                value={(footer.socials || {})[key]}
+                onChange={(v) => patch('footer', { socials: { ...(footer.socials || {}), [key]: v } })}
+                placeholder={key === 'email' ? 'hello@example.com' : 'https://...'}
+              />
+            </Field>
+          ))}
+        </div>
+      </Section>
+
+      <Section id="banners" title="Banner slides" icon={ImageIcon} open={open} setOpen={setOpen}>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Auto-rotating slides shown above the dashboard. Leave empty to show a default gradient.</p>
+        <ListEditor
+          items={banners}
+          onChange={(list) => setList('banners', list)}
+          newItem={{ title: 'New offer', subtitle: 'Add details here', cta: 'Learn more', href: '#', gradient: 'from-emerald-400 to-cyan-400', imageUrl: '' }}
+          addLabel="Add slide"
+          renderItem={(slide, idx, update) => (
+            <div className="grid md:grid-cols-2 gap-3">
+              <Field label="Title"><Text value={slide.title} onChange={(v) => update({ title: v })} /></Field>
+              <Field label="Subtitle"><Text value={slide.subtitle} onChange={(v) => update({ subtitle: v })} /></Field>
+              <Field label="CTA label"><Text value={slide.cta} onChange={(v) => update({ cta: v })} /></Field>
+              <Field label="CTA URL"><Text value={slide.href} onChange={(v) => update({ href: v })} placeholder="https://..." /></Field>
+              <Field label="Image URL (optional)"><Text value={slide.imageUrl} onChange={(v) => update({ imageUrl: v })} placeholder="https://..." /></Field>
+              <Field label="Tailwind gradient" hint="e.g. from-emerald-400 to-cyan-400"><Text value={slide.gradient} onChange={(v) => update({ gradient: v })} /></Field>
+            </div>
+          )}
+        />
+      </Section>
+
+      <Section id="adSlots" title="Ad slots" icon={ImageIcon} open={open} setOpen={setOpen}>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+          Place reserved ad slots. Each slot has a fixed <code>slotId</code> used in code. Available IDs:
+          <span className="font-mono ml-1">dashboard-mid · dashboard-bottom · pricing-top · sidebar-bottom · landing-mid · landing-bottom</span>
+        </p>
+        <ListEditor
+          items={adSlots}
+          onChange={(list) => setList('adSlots', list)}
+          newItem={{ slotId: 'dashboard-mid', enabled: true, type: 'card', title: '', body: '', cta: 'Learn more', href: '', imageUrl: '', html: '' }}
+          addLabel="Add ad slot"
+          renderItem={(slot, idx, update) => (
+            <div className="grid md:grid-cols-2 gap-3">
+              <Field label="Slot ID"><Text value={slot.slotId} onChange={(v) => update({ slotId: v })} /></Field>
+              <Field label="Type">
+                <select value={slot.type || 'card'} onChange={(e) => update({ type: e.target.value })}
+                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
+                  <option value="card">Built-in card</option>
+                  <option value="image">Image banner</option>
+                  <option value="html">Raw HTML / ad network</option>
+                </select>
+              </Field>
+              <div className="md:col-span-2"><Toggle value={slot.enabled !== false} onChange={(v) => update({ enabled: v })} label="Enabled" /></div>
+              {slot.type === 'card' && (
+                <>
+                  <Field label="Title"><Text value={slot.title} onChange={(v) => update({ title: v })} /></Field>
+                  <Field label="CTA label"><Text value={slot.cta} onChange={(v) => update({ cta: v })} /></Field>
+                  <div className="md:col-span-2"><Field label="Body"><TextArea value={slot.body} onChange={(v) => update({ body: v })} /></Field></div>
+                  <Field label="CTA URL"><Text value={slot.href} onChange={(v) => update({ href: v })} placeholder="https://..." /></Field>
+                </>
+              )}
+              {slot.type === 'image' && (
+                <>
+                  <Field label="Image URL"><Text value={slot.imageUrl} onChange={(v) => update({ imageUrl: v })} placeholder="https://..." /></Field>
+                  <Field label="Click URL"><Text value={slot.href} onChange={(v) => update({ href: v })} placeholder="https://..." /></Field>
+                </>
+              )}
+              {slot.type === 'html' && (
+                <div className="md:col-span-2">
+                  <Field label="HTML / embed code" hint="Be careful: this is rendered as-is. Trusted networks only.">
+                    <TextArea rows={6} value={slot.html} onChange={(v) => update({ html: v })} />
+                  </Field>
+                </div>
+              )}
+            </div>
+          )}
+        />
+      </Section>
+
+      <Section id="notifications" title="Notifications" icon={Megaphone} open={open} setOpen={setOpen}>
+        <ListEditor
+          items={notifications}
+          onChange={(list) => setList('notifications', list)}
+          newItem={{ title: 'New update', body: '', href: '', kind: 'info', createdAt: Date.now() }}
+          addLabel="Add notification"
+          renderItem={(n, idx, update) => (
+            <div className="grid md:grid-cols-2 gap-3">
+              <Field label="Title"><Text value={n.title} onChange={(v) => update({ title: v })} /></Field>
+              <Field label="Kind">
+                <select value={n.kind || 'info'} onChange={(e) => update({ kind: e.target.value })}
+                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
+                  <option value="info">Info</option>
+                  <option value="success">Success</option>
+                  <option value="warning">Warning</option>
+                  <option value="error">Critical</option>
+                </select>
+              </Field>
+              <div className="md:col-span-2"><Field label="Body"><TextArea value={n.body} onChange={(v) => update({ body: v })} /></Field></div>
+              <Field label="Link (optional)"><Text value={n.href} onChange={(v) => update({ href: v })} /></Field>
+              <Field label="Created at (ms)"><Text type="number" value={n.createdAt} onChange={(v) => update({ createdAt: v })} /></Field>
+            </div>
+          )}
+        />
+      </Section>
+
+      <Section id="tutorial" title="Tutorial / Guide" icon={BookOpen} open={open} setOpen={setOpen}>
+        <div className="grid md:grid-cols-2 gap-3 mb-4">
+          <div className="md:col-span-2">
+            <Toggle value={tutorial.enabled !== false} onChange={(v) => patch('tutorial', { enabled: v })} label="Show tutorial button in topbar" />
+          </div>
+          <Field label="Eyebrow"><Text value={tutorial.eyebrow} onChange={(v) => patch('tutorial', { eyebrow: v })} /></Field>
+          <Field label="Title"><Text value={tutorial.title} onChange={(v) => patch('tutorial', { title: v })} /></Field>
+          <div className="md:col-span-2"><Field label="Tip"><TextArea value={tutorial.tip} onChange={(v) => patch('tutorial', { tip: v })} /></Field></div>
+        </div>
+        <ListEditor
+          items={tutorial.steps || []}
+          onChange={(list) => patch('tutorial', { steps: list })}
+          newItem={{ title: 'New step', body: '' }}
+          addLabel="Add step"
+          renderItem={(step, idx, update) => (
+            <div className="grid md:grid-cols-2 gap-3">
+              <Field label="Step title"><Text value={step.title} onChange={(v) => update({ title: v })} /></Field>
+              <Field label="Icon name (lucide)" hint="Optional, e.g. Sparkles, Upload, Wand2"><Text value={step.icon} onChange={(v) => update({ icon: v })} /></Field>
+              <div className="md:col-span-2"><Field label="Description"><TextArea value={step.body} onChange={(v) => update({ body: v })} /></Field></div>
+            </div>
+          )}
+        />
+      </Section>
+
+      <Section id="developer" title="Developer bio" icon={UserCircle} open={open} setOpen={setOpen}>
+        <div className="grid md:grid-cols-2 gap-3">
+          <Field label="Show developer popup">
+            <Toggle value={developer.enabled !== false} onChange={(v) => patch('developer', { enabled: v })} label="Visible in topbar" />
+          </Field>
+          <Field label="Photo URL"><Text value={developer.photoUrl} onChange={(v) => patch('developer', { photoUrl: v })} /></Field>
+          <Field label="Name"><Text value={developer.name} onChange={(v) => patch('developer', { name: v })} /></Field>
+          <Field label="Role"><Text value={developer.role} onChange={(v) => patch('developer', { role: v })} /></Field>
+          <div className="md:col-span-2"><Field label="Bio"><TextArea value={developer.bio} onChange={(v) => patch('developer', { bio: v })} /></Field></div>
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">Social & contact</h4>
+          {['github', 'website', 'twitter', 'instagram', 'linkedin', 'youtube', 'facebook', 'email'].map((key) => (
+            <Field key={key} label={key}>
+              <Text
+                value={(developer.links || {})[key]}
+                onChange={(v) => patch('developer', { links: { ...(developer.links || {}), [key]: v } })}
+                placeholder={key === 'email' ? 'hello@example.com' : 'https://...'}
+              />
+            </Field>
+          ))}
+        </div>
+      </Section>
+
+      <Section id="payments" title="Payments (bKash / Nagad)" icon={Wallet} open={open} setOpen={setOpen}>
+        <div className="grid md:grid-cols-2 gap-3 mb-4">
+          <Field label="Currency"><Text value={payments.currency} onChange={(v) => patch('payments', { currency: v })} placeholder="BDT" /></Field>
+          <Field label="USD → BDT rate"><Text type="number" value={payments.fxRate} onChange={(v) => patch('payments', { fxRate: v })} placeholder="120" /></Field>
+          <div className="md:col-span-2">
+            <Field label="Instructions shown to user">
+              <TextArea rows={4} value={payments.instructions} onChange={(v) => patch('payments', { instructions: v })} />
+            </Field>
+          </div>
+        </div>
+        {['bkash', 'nagad'].map((m) => {
+          const meth = (payments.methods || {})[m] || {};
+          return (
+            <div key={m} className="rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-3 mb-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider mb-2">{m === 'bkash' ? 'bKash' : 'Nagad'}</h4>
+              <div className="grid md:grid-cols-2 gap-3">
+                <Toggle value={meth.enabled !== false} onChange={(v) => patch('payments', { methods: { ...(payments.methods || {}), [m]: { ...meth, enabled: v } } })} label="Enabled" />
+                <Field label="Receiver number">
+                  <Text value={meth.number} onChange={(v) => patch('payments', { methods: { ...(payments.methods || {}), [m]: { ...meth, number: v } } })} placeholder="01XXXXXXXXX" />
+                </Field>
+                <Field label="Account type">
+                  <select value={meth.accountType || 'personal'}
+                    onChange={(e) => patch('payments', { methods: { ...(payments.methods || {}), [m]: { ...meth, accountType: e.target.value } } })}
+                    className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
+                    <option value="personal">Personal (Send Money)</option>
+                    <option value="agent">Agent</option>
+                    <option value="merchant">Merchant (Payment)</option>
+                  </select>
+                </Field>
+                <Field label="Action label">
+                  <Text value={meth.action} onChange={(v) => patch('payments', { methods: { ...(payments.methods || {}), [m]: { ...meth, action: v } } })} placeholder="Send Money" />
+                </Field>
+              </div>
+            </div>
+          );
+        })}
+      </Section>
+
+      <Section id="seo" title="SEO" icon={SearchIcon} open={open} setOpen={setOpen}>
+        <div className="grid md:grid-cols-2 gap-4">
+          <Field label="Default title"><Text value={seo.title} onChange={(v) => patch('seo', { title: v })} /></Field>
+          <Field label="Title template" hint="Use %s as the page title placeholder"><Text value={seo.titleTemplate} onChange={(v) => patch('seo', { titleTemplate: v })} placeholder="%s · CSV Tree" /></Field>
+          <div className="md:col-span-2">
+            <Field label="Meta description"><TextArea value={seo.description} onChange={(v) => patch('seo', { description: v })} /></Field>
+          </div>
+          <Field label="Keywords (comma separated)"><Text value={seo.keywords} onChange={(v) => patch('seo', { keywords: v })} /></Field>
+          <Field label="Canonical site URL"><Text value={seo.siteUrl} onChange={(v) => patch('seo', { siteUrl: v })} placeholder="https://..." /></Field>
+          <Field label="OG image URL"><Text value={seo.ogImage} onChange={(v) => patch('seo', { ogImage: v })} placeholder="https://..." /></Field>
+          <Field label="Twitter handle"><Text value={seo.twitter} onChange={(v) => patch('seo', { twitter: v })} placeholder="@yourhandle" /></Field>
+        </div>
+      </Section>
+    </div>
+  );
+}

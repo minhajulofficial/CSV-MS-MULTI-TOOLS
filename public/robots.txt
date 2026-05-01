@@ -1,2 +1,9 @@
 # https://www.robotstxt.org/robotstxt.html
 User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /credits
+Disallow: /history
+Disallow: /settings
+
+Sitemap: https://microstock-metadata-generator-ui.vercel.app/sitemap.xml

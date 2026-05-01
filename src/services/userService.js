@@ -158,7 +158,9 @@ export async function deleteHistoryEntry(uid, id) {
 }
 
 const SETTINGS_DOC = doc(db, 'settings', 'app');
-const DEFAULT_SETTINGS = {
+
+export const DEFAULT_SETTINGS = {
+  // Generation economics
   defaultCredits: DEFAULT_NEW_USER_CREDITS,
   generationCost: DEFAULT_GENERATION_COST,
   signupEnabled: true,
@@ -169,18 +171,217 @@ const DEFAULT_SETTINGS = {
     pro: { name: 'Pro', price: 29, credits: 2500, perMonth: true },
     business: { name: 'Business', price: 99, credits: 12000, perMonth: true },
   },
+
+  // Branding
+  brand: {
+    name: 'CSV Tree',
+    nameAccent: 'CSV',
+    nameRest: 'TREE',
+    tagline: 'AI Metadata Generator',
+    description: 'AI-powered metadata generator for microstock contributors. Optimized titles, descriptions and keywords in seconds.',
+    logoUrl: '',
+    favicon: '',
+  },
+
+  // Header / Topbar
+  header: {
+    showPricingLink: true,
+    showAboutLink: true,
+    showContactLink: true,
+    showStatusIcon: true,
+    statusLabel: 'All systems healthy',
+    showSourceIcon: true,
+    sourceUrl: 'https://github.com/minhajulofficial/microstock-metadata-generator-ui',
+    sourceLabel: 'View source',
+  },
+
+  // Footer
+  footer: {
+    blurb: 'The most advanced AI-powered metadata tool for microstock contributors.',
+    copyright: 'CSV Tree',
+    creditLine: 'Made by Minhajul Islam',
+    showVersion: true,
+    version: 'v3.1.0',
+    socials: {
+      twitter: 'https://twitter.com',
+      instagram: 'https://instagram.com',
+      youtube: 'https://youtube.com',
+      facebook: '',
+      linkedin: '',
+    },
+  },
+
+  // Top banner slides — replaces the static gradient. Each slide can be a
+  // promo, ad, or seasonal announcement.
+  banners: [
+    {
+      id: 'default-1',
+      title: 'Generate metadata in seconds',
+      subtitle: 'Drop your asset, pick a platform, export CSV.',
+      cta: 'Try it now',
+      href: '/',
+      imageUrl: '',
+      gradient: 'from-green-400 via-cyan-400 to-blue-400',
+    },
+  ],
+  bannerAutoplayMs: 5000,
+
+  // Generic in-page ad slots. Each slot can render: image+href, raw HTML
+  // (for ad networks like AdSense), or a custom CTA card.
+  adSlots: {
+    'dashboard-mid': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', label: 'Sponsored' },
+    'dashboard-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', label: 'Sponsored' },
+    'sidebar-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', label: 'Sponsored' },
+    'pricing-top': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', label: 'Sponsored' },
+  },
+
+  // Site-wide notifications shown in the bell popover (newest first).
+  notifications: [],
+
+  // Developer / about-the-creator popover.
+  developer: {
+    enabled: true,
+    name: 'MD Minhajul Islam',
+    role: 'Graphics Designer | Marketer',
+    bio: "I'm a passionate Graphic Designer and Digital Marketer with a deep focus on creating impactful visual content for brands.",
+    photoUrl: '',
+    links: {
+      website: '',
+      github: 'https://github.com/minhajulofficial',
+      twitter: '',
+      instagram: '',
+      linkedin: '',
+      youtube: '',
+      facebook: '',
+      email: 'minhajulofficial.bd@gmail.com',
+    },
+  },
+
+  // In-app tutorial / guide center steps.
+  tutorial: {
+    enabled: true,
+    title: 'Extraction Protocol',
+    eyebrow: 'Guide Center',
+    tip: 'Mastered by MINHAJUL ISLAM. Process multiple files simultaneously to maximize throughput and save energy.',
+    steps: [
+      { id: 1, icon: 'upload', title: 'Asset Intake', body: 'Upload source cluster files.' },
+      { id: 2, icon: 'shield', title: 'Configure', body: 'Pick the target microstock platform and tune the metadata sliders to your taste.' },
+      { id: 3, icon: 'sparkles', title: 'Generate', body: 'Hit Generate. Export the CSV. Upload to your stock platform. Done.' },
+    ],
+  },
+
+  // Payment configuration. The receiver number defaults to the admin's
+  // personal mobile money number; everything is admin-editable.
+  payments: {
+    enabled: true,
+    currency: 'BDT',
+    fxRate: 110, // 1 USD = 110 BDT (admin-editable)
+    instructions: "Send money to the number below using bKash 'Send Money' or Nagad 'Send Money'. Then submit the TRX ID below — the admin will activate your plan within a few hours.",
+    methods: {
+      bkash: {
+        enabled: true,
+        type: 'send-money',
+        number: '01537373511',
+        label: 'bKash',
+      },
+      nagad: {
+        enabled: true,
+        type: 'send-money',
+        number: '01537373511',
+        label: 'Nagad',
+      },
+      rocket: {
+        enabled: false,
+        type: 'send-money',
+        number: '',
+        label: 'Rocket',
+      },
+    },
+  },
+
+  // SEO defaults.
+  seo: {
+    keywords: 'AI metadata, microstock, AdobeStock keywords, Shutterstock metadata, image SEO, AI keywords, CSV export, bulk metadata generator',
+    ogImage: '',
+    twitterHandle: '',
+  },
 };
 
 export async function getAppSettings() {
   try {
     const snap = await getDoc(SETTINGS_DOC);
     if (!snap.exists()) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...snap.data() };
+    return mergeSettings(DEFAULT_SETTINGS, snap.data());
   } catch {
     return DEFAULT_SETTINGS;
   }
 }
 
+/** Subscribe to live settings updates. Returns the unsubscribe fn. */
+export function subscribeToAppSettings(callback) {
+  return onSnapshot(
+    SETTINGS_DOC,
+    (snap) => callback(snap.exists() ? mergeSettings(DEFAULT_SETTINGS, snap.data()) : DEFAULT_SETTINGS),
+    () => callback(DEFAULT_SETTINGS)
+  );
+}
+
 export async function updateAppSettings(patch) {
   await setDoc(SETTINGS_DOC, { ...patch, updatedAt: serverTimestamp() }, { merge: true });
+}
+
+/** Recursively merge defaults with the persisted snapshot. Plain objects only. */
+function mergeSettings(defaults, override) {
+  if (override == null) return defaults;
+  if (typeof defaults !== 'object' || Array.isArray(defaults)) return override ?? defaults;
+  if (typeof override !== 'object' || Array.isArray(override)) return override;
+  const out = { ...defaults };
+  for (const key of Object.keys(override)) {
+    const a = defaults?.[key];
+    const b = override[key];
+    if (a && typeof a === 'object' && !Array.isArray(a) && b && typeof b === 'object' && !Array.isArray(b)) {
+      out[key] = mergeSettings(a, b);
+    } else {
+      out[key] = b;
+    }
+  }
+  return out;
+}
+
+// ───── Payment requests ─────
+export async function submitPaymentRequest(payload) {
+  const ref = await addDoc(collection(db, 'payment_requests'), {
+    ...payload,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export async function listPaymentRequests(max = 200) {
+  const q = query(collection(db, 'payment_requests'), orderBy('createdAt', 'desc'), limit(max));
+  const snap = await getDocs(q);
+  const out = [];
+  snap.forEach((d) => out.push({ id: d.id, ...d.data() }));
+  return out;
+}
+
+export async function listMyPaymentRequests(uid, max = 50) {
+  if (!uid) return [];
+  const q = query(collection(db, 'payment_requests'), orderBy('createdAt', 'desc'), limit(max));
+  const snap = await getDocs(q);
+  const out = [];
+  snap.forEach((d) => {
+    const data = d.data();
+    if (data.uid === uid) out.push({ id: d.id, ...data });
+  });
+  return out;
+}
+
+export async function updatePaymentRequest(id, patch) {
+  await updateDoc(doc(db, 'payment_requests', id), { ...patch, updatedAt: serverTimestamp() });
+}
+
+export async function deletePaymentRequest(id) {
+  await deleteDoc(doc(db, 'payment_requests', id));
 }

@@ -1,19 +1,36 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History, PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign } from 'lucide-react';
+import {
+  Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
+  PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
+  Code, BookOpen,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin } from '../services/userService';
 import AuthModal from './AuthModal';
+import SiteBrand from './SiteBrand';
+import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
+import DeveloperBioPopup from './popups/DeveloperBioPopup';
+import TutorialModal from './popups/TutorialModal';
 
 export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarToggle = false }) {
   const { currentUser, userDoc, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
+  const { settings } = useSiteSettings();
   const [showAuth, setShowAuth] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [devOpen, setDevOpen] = useState(false);
+  const [tutOpen, setTutOpen] = useState(false);
+  const { unread } = useUnreadNotifications();
 
   const admin = isAdmin(currentUser);
   const credits = userDoc?.credits ?? 0;
+  const header = settings?.header || {};
+  const dev = settings?.developer || {};
+  const tut = settings?.tutorial || {};
 
   async function handleLogout() {
     setProfileOpen(false);
@@ -22,12 +39,9 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
 
   return (
     <>
-      <header className={`fixed top-0 right-0 ${hideSidebarToggle || sidebarCollapsed ? 'left-0' : 'left-0 lg:left-[200px]'} h-[56px] z-30 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 transition-all duration-300`}>
+      <header className={`fixed top-0 right-0 ${hideSidebarToggle || sidebarCollapsed ? 'left-0' : 'left-0 lg:left-[200px]'} h-[56px] z-30 flex items-center justify-between px-4 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-100 dark:border-gray-800 transition-all duration-300`}>
         <div className="flex items-center gap-2 pl-8 lg:pl-0">
-          <Link to="/" className="text-lg font-extrabold tracking-tight">
-            <span className="text-green-500">CSV</span>
-            <span className="text-gray-900 dark:text-white"> TREE</span>
-          </Link>
+          <SiteBrand />
           {!hideSidebarToggle && (
             <button onClick={onToggleSidebar} className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle sidebar">
               {sidebarCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
@@ -39,9 +53,15 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
         </div>
 
         <nav className="hidden md:flex items-center gap-4 ml-6">
-          <Link to="/pricing" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">Pricing</Link>
-          <Link to="/about" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">About</Link>
-          <Link to="/contact" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">Contact</Link>
+          {header.showPricingLink !== false && (
+            <Link to="/pricing" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">Pricing</Link>
+          )}
+          {header.showAboutLink !== false && (
+            <Link to="/about" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">About</Link>
+          )}
+          {header.showContactLink !== false && (
+            <Link to="/contact" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">Contact</Link>
+          )}
         </nav>
 
         <div className="flex items-center gap-1.5">
@@ -52,16 +72,72 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
               <span className="text-xs font-bold">{credits}</span>
             </Link>
           )}
-          <button className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Notifications">
-            <Bell size={16} />
-          </button>
-          <a href="https://github.com/minhajulofficial/microstock-metadata-generator-ui" target="_blank" rel="noopener noreferrer"
-            className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Source code">
-            <Code2 size={16} />
-          </a>
-          <button className="p-2 rounded-lg text-green-500 hover:text-green-600 transition-colors" title="Status: Healthy">
-            <CircleDot size={16} />
-          </button>
+
+          {/* Notifications */}
+          <div className="relative">
+            <button
+              onClick={() => { setNotifOpen((v) => !v); setDevOpen(false); }}
+              className={`relative p-2 rounded-lg transition-colors ${notifOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+              title="Notifications"
+            >
+              <Bell size={16} />
+              {unread > 0 && (
+                <span className="absolute top-1 right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
+                  {unread > 9 ? '9+' : unread}
+                </span>
+              )}
+            </button>
+            {notifOpen && <NotificationPopup onClose={() => setNotifOpen(false)} />}
+          </div>
+
+          {/* Developer bio */}
+          {dev?.enabled !== false && (
+            <div className="relative">
+              <button
+                onClick={() => { setDevOpen((v) => !v); setNotifOpen(false); }}
+                className={`p-2 rounded-lg transition-colors ${devOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+                title="Meet the developer"
+              >
+                <Code size={16} />
+              </button>
+              {devOpen && <DeveloperBioPopup onClose={() => setDevOpen(false)} />}
+            </div>
+          )}
+
+          {/* Tutorial */}
+          {tut?.enabled !== false && (
+            <button
+              onClick={() => setTutOpen(true)}
+              className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+              title="Tutorial"
+            >
+              <BookOpen size={16} />
+            </button>
+          )}
+
+          {/* Source code (admin-editable) */}
+          {header.showSourceIcon !== false && header.sourceUrl && (
+            <a
+              href={header.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors hidden sm:inline-flex"
+              title={header.sourceLabel || 'Source code'}
+            >
+              <Code2 size={16} />
+            </a>
+          )}
+
+          {/* Status indicator (admin-editable) */}
+          {header.showStatusIcon !== false && (
+            <span
+              className="p-2 rounded-lg text-green-500 hidden md:inline-flex"
+              title={header.statusLabel || 'All systems healthy'}
+            >
+              <CircleDot size={16} />
+            </span>
+          )}
+
           <Link to="/settings" className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="API Settings">
             <Settings size={16} />
           </Link>
@@ -130,6 +206,7 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
       </header>
 
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
+      {tutOpen && <TutorialModal onClose={() => setTutOpen(false)} />}
     </>
   );
 }

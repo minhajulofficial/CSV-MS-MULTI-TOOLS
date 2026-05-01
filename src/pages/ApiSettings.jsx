@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Key, Eye, EyeOff, Check, ExternalLink, Zap } from 'lucide-react';
 import { getApiKeys, saveApiKeys, getSelectedProvider, setSelectedProvider } from '../services/aiApi';
+import SiteMeta from '../components/SiteMeta';
 
 const providers = [
   { id: 'groq', name: 'Groq', model: 'meta-llama/llama-4-scout-17b-16e-instruct', description: 'Fast inference with Llama 4 Scout vision. Free tier available.', docsUrl: 'https://console.groq.com/keys', free: true },
@@ -34,6 +35,7 @@ export default function ApiSettings() {
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
+      <SiteMeta title="API Settings" noindex />
       <div className="max-w-2xl mx-auto px-4 py-8">
         <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-sm mb-8 transition-colors">
           <ArrowLeft size={16} /> Back to Dashboard

@@ -20,6 +20,10 @@ import {
   Sparkles,
   Coins,
   RefreshCw,
+  Wallet,
+  Palette,
+  Check,
+  X,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -36,15 +40,41 @@ import {
   setUserCredits,
   getAppSettings,
   updateAppSettings,
+  listPaymentRequests,
+  updatePaymentRequest,
+  deletePaymentRequest,
+  DEFAULT_SETTINGS,
 } from '../services/userService';
+import SiteConfigEditor from '../components/admin/SiteConfigEditor';
+import SiteMeta from '../components/SiteMeta';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
   { id: 'users', label: 'Users', icon: UsersIcon },
+  { id: 'payments', label: 'Payments', icon: Wallet },
   { id: 'announcements', label: 'Announcements', icon: Megaphone },
+  { id: 'siteconfig', label: 'Site config', icon: Palette },
   { id: 'settings', label: 'Settings', icon: Sliders },
   { id: 'messages', label: 'Messages', icon: Mail },
 ];
+
+function mergeSettings(s) {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...s,
+    brand: { ...DEFAULT_SETTINGS.brand, ...(s?.brand || {}) },
+    header: { ...DEFAULT_SETTINGS.header, ...(s?.header || {}) },
+    footer: { ...DEFAULT_SETTINGS.footer, ...(s?.footer || {}), socials: { ...(DEFAULT_SETTINGS.footer?.socials || {}), ...(s?.footer?.socials || {}) } },
+    tutorial: { ...DEFAULT_SETTINGS.tutorial, ...(s?.tutorial || {}) },
+    developer: { ...DEFAULT_SETTINGS.developer, ...(s?.developer || {}), links: { ...(DEFAULT_SETTINGS.developer?.links || {}), ...(s?.developer?.links || {}) } },
+    payments: { ...DEFAULT_SETTINGS.payments, ...(s?.payments || {}), methods: { ...(DEFAULT_SETTINGS.payments?.methods || {}), ...(s?.payments?.methods || {}) } },
+    seo: { ...DEFAULT_SETTINGS.seo, ...(s?.seo || {}) },
+    banners: s?.banners || DEFAULT_SETTINGS.banners,
+    adSlots: s?.adSlots || DEFAULT_SETTINGS.adSlots,
+    notifications: s?.notifications || DEFAULT_SETTINGS.notifications,
+    prices: { ...DEFAULT_SETTINGS.prices, ...(s?.prices || {}) },
+  };
+}
 
 export default function AdminPanel() {
   const { currentUser } = useAuth();
@@ -58,6 +88,8 @@ export default function AdminPanel() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
+  const [paymentReqs, setPaymentReqs] = useState([]);
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
 
   const admin = isAdmin(currentUser);
 
@@ -75,10 +107,21 @@ export default function AdminPanel() {
   const refreshSettings = useCallback(async () => {
     try {
       const s = await getAppSettings();
-      setSettingsDraft(s);
+      setSettingsDraft(mergeSettings(s));
     } catch {
       toast.error('Failed to load settings.');
     }
+  }, [toast]);
+
+  const refreshPayments = useCallback(async () => {
+    setPaymentsLoading(true);
+    try {
+      const list = await listPaymentRequests();
+      setPaymentReqs(list);
+    } catch {
+      toast.error('Failed to load payment requests.');
+    }
+    setPaymentsLoading(false);
   }, [toast]);
 
   const refreshMessages = useCallback(async () => {
@@ -103,7 +146,8 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (admin && tab === 'messages') refreshMessages();
-  }, [admin, tab, refreshMessages]);
+    if (admin && tab === 'payments') refreshPayments();
+  }, [admin, tab, refreshMessages, refreshPayments]);
 
   const filteredUsers = users.filter((u) => {
     const q = search.toLowerCase();
@@ -214,6 +258,7 @@ export default function AdminPanel() {
 
   return (
     <PageLayout maxWidth="max-w-6xl">
+      <SiteMeta title="Admin panel" noindex />
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">
@@ -371,6 +416,108 @@ export default function AdminPanel() {
         </div>
       )}
 
+      {tab === 'payments' && (
+        <div>
+          {paymentsLoading ? (
+            <div className="flex items-center justify-center py-16"><Loader2 size={24} className="text-green-500 animate-spin" /></div>
+          ) : paymentReqs.length === 0 ? (
+            <p className="text-sm text-gray-500 text-center py-12">No payment requests yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {paymentReqs.map((p) => {
+                const dt = p.createdAt?.toDate?.()?.toLocaleString?.() || '';
+                const cls = p.status === 'approved'
+                  ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
+                  : p.status === 'rejected'
+                    ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400'
+                    : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400';
+                return (
+                  <div key={p.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold">{p.planName || p.planId} · {p.methodLabel || p.method}</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                          {p.userEmail || p.uid} · {dt}
+                        </p>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3 text-xs">
+                          <Info label="Sender">{p.senderNumber || '—'}</Info>
+                          <Info label="TRX">{p.trxId}</Info>
+                          <Info label="Amount">{p.amount} {p.currency || 'BDT'}</Info>
+                          <Info label="USD">${p.amountUsd ?? '—'}</Info>
+                        </div>
+                        {p.note && <p className="text-xs text-gray-600 dark:text-gray-300 mt-2 italic">"{p.note}"</p>}
+                        {p.adminNote && <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">Admin note: {p.adminNote}</p>}
+                      </div>
+                      <div className="flex flex-col items-end gap-2">
+                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${cls}`}>{p.status || 'pending'}</span>
+                        {p.status !== 'approved' && (
+                          <button
+                            onClick={async () => {
+                              try {
+                                const credits = (settingsDraft?.prices || {})[p.planId]?.credits || 0;
+                                if (credits > 0) {
+                                  await grantCredits(p.uid, credits);
+                                  await setUserPlan(p.uid, p.planId);
+                                }
+                                await updatePaymentRequest(p.id, { status: 'approved', approvedAt: Date.now(), approvedBy: currentUser?.email });
+                                toast.success('Approved & credits granted.');
+                                refreshPayments();
+                                refreshUsers();
+                              } catch {
+                                toast.error('Failed to approve.');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1">
+                            <Check size={11} /> Approve
+                          </button>
+                        )}
+                        {p.status !== 'rejected' && (
+                          <button
+                            onClick={async () => {
+                              const reason = window.prompt('Rejection reason (optional)') || '';
+                              try {
+                                await updatePaymentRequest(p.id, { status: 'rejected', adminNote: reason });
+                                toast.success('Rejected.');
+                                refreshPayments();
+                              } catch { toast.error('Failed to update.'); }
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1">
+                            <X size={11} /> Reject
+                          </button>
+                        )}
+                        <button
+                          onClick={async () => {
+                            if (!window.confirm('Delete this request?')) return;
+                            try {
+                              await deletePaymentRequest(p.id);
+                              setPaymentReqs((prev) => prev.filter((x) => x.id !== p.id));
+                              toast.success('Deleted.');
+                            } catch { toast.error('Failed to delete.'); }
+                          }}
+                          className="px-2 py-1 text-[10px] text-gray-400 hover:text-red-500 inline-flex items-center gap-1">
+                          <Trash2 size={11} /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'siteconfig' && settingsDraft && (
+        <div className="space-y-4">
+          <SiteConfigEditor draft={settingsDraft} setDraft={setSettingsDraft} />
+          <button onClick={handleSaveSettings} disabled={savingSettings}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+            Save site config
+          </button>
+        </div>
+      )}
+
       {tab === 'announcements' && settingsDraft && (
         <div className="space-y-4">
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
@@ -465,6 +612,15 @@ export default function AdminPanel() {
         </div>
       )}
     </PageLayout>
+  );
+}
+
+function Info({ label, children }) {
+  return (
+    <div>
+      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{label}</p>
+      <p className="text-xs font-mono mt-0.5 break-all">{children}</p>
+    </div>
   );
 }
 

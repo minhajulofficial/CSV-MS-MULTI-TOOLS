@@ -1,10 +1,12 @@
 import React from 'react';
 import { Sparkles, Globe2, Shield, Rocket } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
+import SiteMeta from '../components/SiteMeta';
 
 export default function About() {
   return (
     <PageLayout>
+      <SiteMeta title="About" description="CSV Tree is an AI-powered metadata workspace for microstock contributors. Learn what we're building and why." />
       <div className="mb-8">
         <div className="inline-flex items-center gap-1.5 text-green-500 text-xs font-bold uppercase tracking-[0.2em] mb-2">
           <Sparkles size={14} /> About CSV Tree
