@@ -1,135 +1,58 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../firebase/config';
-import { useAuth } from '../contexts/AuthContext';
-import { getApiKeys, getSelectedProvider } from '../services/aiApi';
-import Sidebar, { SidebarToggle } from '../components/Sidebar';
+import React, { useState } from 'react';
 import Topbar from '../components/Topbar';
+import Sidebar from '../components/Sidebar';
 import PlatformSelector from '../components/PlatformSelector';
 import UploadCard from '../components/UploadCard';
-import { AdBannerHorizontal } from '../components/AdBanner';
-import { AlertCircle } from 'lucide-react';
+import Footer from '../components/Footer';
 
-const DEFAULT_OPTIONS = {
-  mode: 'metadata',
-  platform: 'general',
-  titleMin: 8,
-  titleMax: 22,
-  kwMin: 43,
-  kwMax: 48,
-  descMin: 12,
-  descMax: 30,
-  singleWordKw: true,
-  silhouette: true,
-  transparent: true,
-  customPrompt: '',
-  _customPromptEnabled: true,
-  prohibitedWords: true,
+const defaultSettings = {
+  titleMin: 8, titleMax: 22,
+  kwMin: 43, kwMax: 48,
+  descMin: 12, descMax: 30,
+  singleWordKw: false, silhouette: false,
+  useCustomPrompt: false, customPrompt: '',
+  transparent: false, prohibitedWords: false,
 };
 
 export default function Dashboard() {
-  const { currentUser } = useAuth();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mode, setMode] = useState('metadata');
+  const [platform, setPlatform] = useState('adobestock');
+  const [settings, setSettings] = useState(() => {
+    try {
+      const saved = localStorage.getItem('csvtree_settings');
+      return saved ? { ...defaultSettings, ...JSON.parse(saved) } : defaultSettings;
+    } catch { return defaultSettings; }
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [options, setOptions] = useState(DEFAULT_OPTIONS);
-  const [loaded, setLoaded] = useState(false);
-  const [toast, setToast] = useState('');
 
-  useEffect(() => {
-    const keys = getApiKeys();
-    const provider = getSelectedProvider();
-    if (!keys[provider]) {
-      setToast(`Please set your ${provider.charAt(0).toUpperCase() + provider.slice(1)} API key to use the application`);
-    }
-  }, []);
-
-  useEffect(() => {
-    async function loadSettings() {
-      if (!currentUser) return;
-      try {
-        const snap = await getDoc(doc(db, 'users', currentUser.uid, 'settings', 'generator'));
-        if (snap.exists()) {
-          setOptions((prev) => ({ ...prev, ...snap.data() }));
-        }
-      } catch (err) {
-        console.error('Failed to load settings:', err);
-      }
-      setLoaded(true);
-    }
-    loadSettings();
-  }, [currentUser]);
-
-  const saveSettings = useCallback(
-    (newOptions) => {
-      if (!currentUser || !loaded) return;
-      const { _customPromptEnabled, ...toSave } = newOptions;
-      setDoc(doc(db, 'users', currentUser.uid, 'settings', 'generator'), toSave, { merge: true }).catch((err) =>
-        console.error('Failed to save settings:', err)
-      );
-    },
-    [currentUser, loaded]
-  );
-
-  function handleSetOptions(updater) {
-    setOptions((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      saveSettings(next);
+  function updateSetting(key, value) {
+    setSettings((prev) => {
+      const next = { ...prev, [key]: value };
+      localStorage.setItem('csvtree_settings', JSON.stringify(next));
       return next;
     });
   }
 
   return (
-    <div className="min-h-screen bg-dark-900">
-      <SidebarToggle onClick={() => setSidebarOpen(true)} />
+    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
+      <Topbar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)} />
+      <Sidebar mode={mode} setMode={setMode} settings={settings} updateSetting={updateSetting} collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(!sidebarCollapsed)} />
 
-      {!sidebarCollapsed && (
-        <Sidebar
-          isOpen={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
-          options={options}
-          setOptions={handleSetOptions}
-        />
-      )}
-
-      <Topbar
-        sidebarCollapsed={sidebarCollapsed}
-        onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
-      />
-
-      <main className={`${sidebarCollapsed ? '' : 'lg:ml-[210px]'} pt-[60px] relative transition-all duration-300`}>
-        <div className="flex flex-col items-center justify-center min-h-[calc(100vh-60px)] py-6">
-          <div className="w-full max-w-3xl mb-3">
-            <PlatformSelector
-              active={options.platform}
-              onChange={(p) => handleSetOptions((prev) => ({ ...prev, platform: p }))}
-            />
+      <main className={`flex-1 pt-[56px] transition-all duration-300 ${sidebarCollapsed ? 'lg:ml-0' : 'lg:ml-[200px]'}`}>
+        <div className="max-w-4xl mx-auto px-4 py-6">
+          {/* Banner */}
+          <div className="w-full h-24 md:h-32 rounded-2xl overflow-hidden mb-6 bg-gradient-to-r from-green-400 via-cyan-400 to-blue-400 relative">
+            <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent" />
+            <div className="absolute inset-0 opacity-30" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%23fff\' fill-opacity=\'0.15\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")' }} />
           </div>
 
-          <UploadCard options={options} />
+          {mode === 'metadata' && <PlatformSelector selected={platform} onSelect={setPlatform} />}
 
-          <AdBannerHorizontal />
-
-          <p className="text-sm text-slate-500 font-medium text-center mt-2">
-            Process Unlimited images in a Single Action
-          </p>
+          <UploadCard mode={mode} settings={settings} platform={platform} />
         </div>
+
+        <Footer />
       </main>
-
-      {/* Toast notification */}
-      {toast && (
-        <div className="fixed bottom-6 right-6 z-50 toast">
-          <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-dark-700 border border-dark-600/30 shadow-xl max-w-sm">
-            <AlertCircle size={16} className="text-slate-400 flex-shrink-0" />
-            <p className="text-sm text-slate-300">{toast}</p>
-            <button
-              onClick={() => setToast('')}
-              className="text-slate-500 hover:text-slate-300 ml-2 text-lg leading-none"
-            >
-              &times;
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,277 +1,221 @@
 import React, { useState, useRef, useCallback } from 'react';
-import { Upload, X, Loader2, Copy, Check, Download, Lock, Image, Layers, Video } from 'lucide-react';
-import { generateMetadata, generateCSV, downloadCSV, getApiKeys, getSelectedProvider } from '../services/aiApi';
+import { Upload, X, Copy, Download, Loader2, Check, FileText, Image as ImageIcon } from 'lucide-react';
+import { generateMetadata } from '../services/aiApi';
+import { useAuth } from '../contexts/AuthContext';
 
-export default function UploadCard({ options }) {
+export default function UploadCard({ mode, settings, platform }) {
+  const { currentUser } = useAuth();
   const [files, setFiles] = useState([]);
   const [results, setResults] = useState([]);
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState({ current: 0, total: 0 });
-  const [copied, setCopied] = useState('');
-  const [error, setError] = useState('');
-  const [fileType, setFileType] = useState('images');
-  const fileInputRef = useRef(null);
+  const [copied, setCopied] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef();
 
-  const accept = fileType === 'images'
-    ? 'image/png,image/jpeg,image/webp,image/gif'
-    : fileType === 'vectors'
-    ? '.svg,.eps,.ai,image/svg+xml'
-    : 'video/mp4,video/webm,video/mov';
+  const onDrop = useCallback((e) => {
+    e.preventDefault();
+    setDragOver(false);
+    const dropped = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
+    setFiles((prev) => [...prev, ...dropped]);
+  }, []);
 
-  function handleFiles(newFiles) {
-    setFiles((prev) => [...prev, ...Array.from(newFiles)]);
-    setError('');
+  function handleFileChange(e) {
+    const selected = Array.from(e.target.files);
+    setFiles((prev) => [...prev, ...selected]);
+    e.target.value = '';
   }
 
   function removeFile(index) {
     setFiles((prev) => prev.filter((_, i) => i !== index));
   }
 
-  function handleDrop(e) {
-    e.preventDefault();
-    handleFiles(e.dataTransfer.files);
-  }
-
-  const copyToClipboard = useCallback((text, key) => {
-    navigator.clipboard.writeText(text);
-    setCopied(key);
-    setTimeout(() => setCopied(''), 2000);
-  }, []);
-
   async function handleProcess() {
-    const keys = getApiKeys();
-    const provider = getSelectedProvider();
-    if (!keys[provider]) {
-      setError(`Please set your ${provider.charAt(0).toUpperCase() + provider.slice(1)} API key in Settings first.`);
-      return;
-    }
-    if (files.length === 0) return;
-
+    if (!files.length) return;
     setProcessing(true);
     setResults([]);
     setProgress({ current: 0, total: files.length });
-    setError('');
 
     const newResults = [];
     for (let i = 0; i < files.length; i++) {
       setProgress({ current: i + 1, total: files.length });
       try {
+        const options = {
+          mode,
+          platform,
+          titleMin: settings.titleMin,
+          titleMax: settings.titleMax,
+          kwMin: settings.kwMin,
+          kwMax: settings.kwMax,
+          descMin: settings.descMin,
+          descMax: settings.descMax,
+          singleWordKw: settings.singleWordKw,
+          silhouette: settings.silhouette,
+          transparent: settings.transparent,
+          customPrompt: settings.useCustomPrompt ? settings.customPrompt : '',
+        };
         const result = await generateMetadata(files[i], options);
-        newResults.push({ filename: files[i].name, ...result });
+        newResults.push({ filename: files[i].name, ...result, error: null });
       } catch (err) {
-        newResults.push({
-          filename: files[i].name,
-          title: '',
-          description: '',
-          keywords: [],
-          error: err.message,
-        });
+        newResults.push({ filename: files[i].name, error: err.message });
       }
     }
-
     setResults(newResults);
     setProcessing(false);
   }
 
-  function handleDownloadCSV() {
-    if (results.length > 0) {
-      const csv = generateCSV(results);
-      downloadCSV(csv, 'csvtree-metadata.csv');
-    }
+  function copyText(text, id) {
+    navigator.clipboard.writeText(text);
+    setCopied(id);
+    setTimeout(() => setCopied(null), 1500);
+  }
+
+  function downloadCSV() {
+    const valid = results.filter((r) => !r.error);
+    if (!valid.length) return;
+    const headers = ['Filename', 'Title', 'Description', 'Keywords'];
+    const rows = valid.map((r) => [r.filename, r.title || '', r.description || '', (r.keywords || []).join('; ')]);
+    const csv = [headers, ...rows].map((row) => row.map((c) => `"${(c || '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'metadata.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-4">
-      <div className="rounded-2xl bg-dark-800/60 border border-red-500/20 p-8 relative overflow-hidden"
-        style={{ background: 'linear-gradient(145deg, rgba(15,23,41,0.6) 0%, rgba(15,23,41,0.9) 100%)' }}
+    <div className="space-y-4">
+      {/* Upload area */}
+      <div
+        className={`relative rounded-2xl border-2 border-dashed transition-all cursor-pointer ${
+          dragOver
+            ? 'border-green-400 bg-green-50 dark:bg-green-900/10'
+            : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/30'
+        }`}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={onDrop}
+        onClick={() => fileInputRef.current?.click()}
       >
-        {/* Upload Area */}
-        {results.length === 0 && (
-          <div
-            className="flex flex-col items-center"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={handleDrop}
-          >
-            {files.length === 0 ? (
-              <>
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-12 h-12 rounded-full bg-dark-700/80 flex items-center justify-center mb-4 hover:bg-dark-600/80 transition-colors"
-                >
-                  <Upload size={20} className="text-slate-400" />
-                </button>
-                <h3 className="text-lg font-bold text-white mb-4">Choose Files</h3>
-                <div className="flex gap-3 mb-5">
-                  <button
-                    onClick={() => { setFileType('images'); fileInputRef.current?.click(); }}
-                    className="px-5 py-2 rounded-full text-sm font-medium bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 hover:bg-cyan-500/30 transition-all"
-                  >
-                    Images
-                  </button>
-                  <button
-                    onClick={() => { setFileType('vectors'); fileInputRef.current?.click(); }}
-                    className="px-5 py-2 rounded-full text-sm font-medium bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 hover:bg-cyan-500/30 transition-all"
-                  >
-                    Vectors
-                  </button>
-                  <button
-                    onClick={() => { setFileType('videos'); fileInputRef.current?.click(); }}
-                    className="px-5 py-2 rounded-full text-sm font-medium bg-red-500/20 text-red-400 border border-red-500/40 hover:bg-red-500/30 transition-all"
-                  >
-                    Videos
-                  </button>
-                </div>
-                <div className="flex items-center gap-1.5 text-sm text-slate-500 mb-2">
-                  <Lock size={13} />
-                  Privacy Statement
-                </div>
-                <p className="text-xs text-slate-600 text-center max-w-md">
-                  We process your files directly on your device. All data is automatically removed after metadata extraction.
-                </p>
-              </>
-            ) : (
-              <>
-                {/* File previews */}
-                <div className="w-full grid grid-cols-4 sm:grid-cols-6 gap-2 mb-4">
-                  {files.map((file, i) => (
-                    <div key={i} className="relative group">
-                      <div className="aspect-square rounded-lg overflow-hidden bg-dark-700/50 border border-dark-600/20">
-                        {file.type.startsWith('image/') ? (
-                          <img
-                            src={URL.createObjectURL(file)}
-                            alt={file.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            {file.type.startsWith('video/') ? <Video size={18} className="text-slate-500" /> : <Layers size={18} className="text-slate-500" />}
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => removeFile(i)}
-                        className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                      >
-                        <X size={10} className="text-white" />
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="aspect-square rounded-lg border-2 border-dashed border-dark-600/30 flex items-center justify-center hover:border-cyan-500/30 transition-colors"
-                  >
-                    <span className="text-2xl text-slate-600">+</span>
-                  </button>
-                </div>
-                <button
-                  onClick={handleProcess}
-                  disabled={processing}
-                  className="w-full max-w-xs py-2.5 rounded-xl text-sm font-medium bg-gradient-to-r from-cyan-600 to-blue-600 text-white hover:opacity-90 disabled:opacity-40 flex items-center justify-center gap-2 transition-all"
-                >
-                  {processing ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" />
-                      Processing {progress.current}/{progress.total}
-                    </>
-                  ) : (
-                    <>
-                      <Image size={14} />
-                      Generate Metadata ({files.length} file{files.length > 1 ? 's' : ''})
-                    </>
-                  )}
-                </button>
-              </>
-            )}
+        <input ref={fileInputRef} type="file" multiple accept="image/*,video/*" onChange={handleFileChange} className="hidden" />
+        <div className="flex flex-col items-center justify-center py-16">
+          <div className="w-14 h-14 rounded-full bg-green-50 dark:bg-green-900/20 flex items-center justify-center mb-4">
+            <Upload size={24} className="text-green-500" />
           </div>
-        )}
+          <p className="text-lg font-extrabold text-gray-900 dark:text-white uppercase tracking-wider">Upload Assets</p>
+          <p className="text-xs text-green-500 uppercase tracking-wider mt-1 font-semibold">Drag & Drop Images or Videos</p>
+        </div>
+      </div>
 
-        {/* Results */}
-        {results.length > 0 && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-semibold text-white">Results ({results.length})</h3>
-              <div className="flex gap-2">
-                <button
-                  onClick={handleDownloadCSV}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all"
-                >
-                  <Download size={12} />
-                  Download CSV
-                </button>
-                <button
-                  onClick={() => { setResults([]); setFiles([]); }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-dark-700/50 text-slate-400 border border-dark-600/30 hover:text-slate-300 transition-all"
-                >
-                  New Batch
+      {/* File previews */}
+      {files.length > 0 && (
+        <div>
+          <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 mb-3">
+            {files.map((file, i) => (
+              <div key={i} className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                {file.type.startsWith('image/') ? (
+                  <img src={URL.createObjectURL(file)} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <FileText size={16} className="text-gray-400" />
+                  </div>
+                )}
+                <button onClick={(e) => { e.stopPropagation(); removeFile(i); }}
+                  className="absolute top-0.5 right-0.5 p-0.5 rounded bg-red-500 text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                  <X size={10} />
                 </button>
               </div>
-            </div>
+            ))}
+          </div>
 
+          <button onClick={handleProcess} disabled={processing || !currentUser}
+            className="w-full py-3 rounded-xl text-sm font-bold uppercase tracking-wider bg-green-500 hover:bg-green-600 text-white disabled:opacity-40 flex items-center justify-center gap-2 transition-all">
+            {processing ? (
+              <><Loader2 size={14} className="animate-spin" /> Processing {progress.current}/{progress.total}</>
+            ) : !currentUser ? (
+              'Sign in to generate'
+            ) : (
+              <><ImageIcon size={14} /> Generate {mode === 'img2prompt' ? 'Prompts' : 'Metadata'}</>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Results */}
+      {results.length > 0 && (
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Results ({results.filter((r) => !r.error).length}/{results.length})</p>
+            {mode === 'metadata' && results.some((r) => !r.error) && (
+              <button onClick={downloadCSV}
+                className="flex items-center gap-1 text-xs font-semibold text-green-500 hover:text-green-600 transition-colors">
+                <Download size={12} /> Download CSV
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-3">
             {results.map((result, i) => (
-              <div key={i} className="rounded-xl bg-dark-700/40 border border-dark-600/20 p-4">
-                <p className="text-xs text-cyan-400 font-medium mb-2">{result.filename}</p>
+              <div key={i} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+                <p className="text-xs font-semibold text-gray-900 dark:text-white mb-2">{result.filename}</p>
                 {result.error ? (
-                  <p className="text-xs text-red-400">{result.error}</p>
+                  <p className="text-xs text-red-500">{result.error}</p>
+                ) : mode === 'img2prompt' ? (
+                  <div>
+                    <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">{result.prompt || result.title}</p>
+                    <button onClick={() => copyText(result.prompt || result.title, `prompt-${i}`)}
+                      className="mt-2 flex items-center gap-1 text-xs text-green-500 hover:text-green-600 font-semibold transition-colors">
+                      {copied === `prompt-${i}` ? <Check size={11} /> : <Copy size={11} />} {copied === `prompt-${i}` ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                 ) : (
                   <div className="space-y-2">
-                    {/* Title */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider">Title</span>
-                        <button onClick={() => copyToClipboard(result.title, `title-${i}`)} className="text-slate-500 hover:text-cyan-400 transition-colors">
-                          {copied === `title-${i}` ? <Check size={11} className="text-green-400" /> : <Copy size={11} />}
-                        </button>
+                    {result.title && (
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <p className="text-[9px] font-bold text-gray-400 uppercase">Title</p>
+                          <button onClick={() => copyText(result.title, `title-${i}`)} className="text-green-500 hover:text-green-600">
+                            {copied === `title-${i}` ? <Check size={10} /> : <Copy size={10} />}
+                          </button>
+                        </div>
+                        <p className="text-xs text-gray-700 dark:text-gray-300">{result.title}</p>
                       </div>
-                      <p className="text-sm text-slate-300">{result.title}</p>
-                    </div>
-                    {/* Description */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider">Description</span>
-                        <button onClick={() => copyToClipboard(result.description, `desc-${i}`)} className="text-slate-500 hover:text-cyan-400 transition-colors">
-                          {copied === `desc-${i}` ? <Check size={11} className="text-green-400" /> : <Copy size={11} />}
-                        </button>
+                    )}
+                    {result.description && (
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <p className="text-[9px] font-bold text-gray-400 uppercase">Description</p>
+                          <button onClick={() => copyText(result.description, `desc-${i}`)} className="text-green-500 hover:text-green-600">
+                            {copied === `desc-${i}` ? <Check size={10} /> : <Copy size={10} />}
+                          </button>
+                        </div>
+                        <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">{result.description}</p>
                       </div>
-                      <p className="text-xs text-slate-400">{result.description}</p>
-                    </div>
-                    {/* Keywords */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wider">Keywords ({result.keywords?.length || 0})</span>
-                        <button onClick={() => copyToClipboard(result.keywords?.join(', ') || '', `kw-${i}`)} className="text-slate-500 hover:text-cyan-400 transition-colors">
-                          {copied === `kw-${i}` ? <Check size={11} className="text-green-400" /> : <Copy size={11} />}
-                        </button>
+                    )}
+                    {result.keywords && result.keywords.length > 0 && (
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <p className="text-[9px] font-bold text-gray-400 uppercase">Keywords ({result.keywords.length})</p>
+                          <button onClick={() => copyText(result.keywords.join(', '), `kw-${i}`)} className="text-green-500 hover:text-green-600">
+                            {copied === `kw-${i}` ? <Check size={10} /> : <Copy size={10} />}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {result.keywords.map((kw, j) => (
+                            <span key={j} className="px-2 py-0.5 text-[10px] rounded bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400 border border-green-200 dark:border-green-800">{kw}</span>
+                          ))}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1">
-                        {result.keywords?.map((kw, j) => (
-                          <span key={j} className="px-2 py-0.5 text-[10px] rounded bg-cyan-500/10 text-cyan-400/80 border border-cyan-500/20">
-                            {kw}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
+                    )}
                   </div>
                 )}
               </div>
             ))}
           </div>
-        )}
-
-        {error && (
-          <div className="mt-4 px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs text-center">
-            {error}
-          </div>
-        )}
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept={accept}
-          multiple
-          onChange={(e) => handleFiles(e.target.files)}
-          className="hidden"
-        />
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,161 +1,112 @@
 import React, { useState } from 'react';
-import { Wand2, ImageIcon, X, Menu, ChevronDown, Settings, Info } from 'lucide-react';
-import { AdBannerSidebar } from './AdBanner';
+import { ChevronDown, Info, Sparkles, ImageIcon, X, Menu } from 'lucide-react';
 
-function Section({ title, icon: Icon, defaultOpen = true, children }) {
+function Section({ title, icon, defaultOpen = true, children }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div>
-      <button
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-5 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider hover:text-slate-300 transition-colors"
-      >
-        <span className="flex items-center gap-2">
-          {Icon && <Icon size={13} />}
-          {title}
-        </span>
-        <ChevronDown size={14} className={`transition-transform duration-200 ${open ? '' : '-rotate-90'}`} />
+      <button onClick={() => setOpen(!open)}
+        className="w-full flex items-center justify-between px-4 py-3 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] hover:text-green-600 transition-colors">
+        <span className="flex items-center gap-1.5">{icon}{title}</span>
+        <ChevronDown size={12} className={`transition-transform duration-200 ${open ? '' : '-rotate-90'}`} />
       </button>
-      {open && <div className="px-5 pb-4">{children}</div>}
+      {open && <div className="px-4 pb-3">{children}</div>}
     </div>
   );
 }
 
 function Slider({ label, value, onChange, min, max }) {
   return (
-    <div className="mb-4">
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-xs text-slate-400 flex items-center gap-1">
-          {label}
-          <Info size={10} className="text-slate-600" />
+    <div className="mb-3">
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1">
+          {label} <Info size={9} className="text-gray-300 dark:text-gray-600" />
         </span>
-        <span className="text-xs font-semibold text-cyan-400">{value}</span>
+        <span className="text-[11px] font-bold text-gray-900 dark:text-white">{value}</span>
       </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full"
-      />
+      <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full" />
     </div>
   );
 }
 
-function Toggle({ label, checked, onChange, info }) {
+function Toggle({ label, checked, onChange }) {
   return (
-    <div className="flex items-center justify-between py-2.5">
-      <span className="text-xs font-semibold text-slate-300 uppercase tracking-wide flex items-center gap-1">
-        {label}
-        {info && <Info size={10} className="text-slate-600" />}
+    <div className="flex items-center justify-between py-2">
+      <span className="text-[10px] font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1">
+        {label} <Info size={9} className="text-gray-300 dark:text-gray-600" />
       </span>
-      <div
-        className={`toggle-switch ${checked ? 'active' : ''}`}
-        onClick={() => onChange(!checked)}
-        role="button"
-        tabIndex={0}
-        aria-label={label}
-      />
+      <button onClick={() => onChange(!checked)} className={`w-9 h-5 rounded-full flex items-center transition-colors ${checked ? 'bg-green-500 justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}>
+        <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
+      </button>
     </div>
   );
 }
 
-export default function Sidebar({ isOpen, onClose, options, setOptions }) {
+export default function Sidebar({ mode, setMode, settings, updateSetting, collapsed, onToggle }) {
   return (
     <>
-      {isOpen && (
-        <div className="fixed inset-0 bg-black/60 z-40 lg:hidden" onClick={onClose} />
+      {/* Mobile overlay */}
+      {!collapsed && (
+        <div className="lg:hidden fixed inset-0 bg-black/30 z-40" onClick={onToggle} />
       )}
 
-      <aside
-        className={`fixed top-0 left-0 h-full w-[210px] bg-dark-800 border-r border-dark-600/30 z-50 flex flex-col overflow-y-auto transition-transform duration-300 lg:translate-x-0 ${
-          isOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        {/* Mobile close */}
-        <div className="flex items-center justify-end p-3 lg:hidden">
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-dark-700 text-slate-400 transition-colors">
-            <X size={18} />
+      {/* Mobile toggle */}
+      <button onClick={onToggle}
+        className="lg:hidden fixed top-[14px] left-3 z-50 p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 bg-white dark:bg-gray-900 shadow transition-colors">
+        {collapsed ? <Menu size={18} /> : <X size={18} />}
+      </button>
+
+      <aside className={`fixed top-[56px] left-0 h-[calc(100vh-56px)] w-[200px] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 z-40 overflow-y-auto transition-transform duration-300 ${collapsed ? '-translate-x-full' : 'translate-x-0'}`}>
+        <Section title="AI Workflow" icon={<Sparkles size={11} />}>
+          <button onClick={() => setMode('metadata')}
+            className={`w-full text-left px-3 py-2.5 rounded-lg mb-1.5 transition-all ${mode === 'metadata' ? 'bg-green-500 text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
+            <div className="flex items-center gap-2">
+              <Sparkles size={14} />
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider">{mode === 'metadata' ? 'Metadata Vision' : 'Metadata Vision'}</p>
+                <p className={`text-[9px] ${mode === 'metadata' ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>Stock SEO Extraction</p>
+              </div>
+            </div>
           </button>
-        </div>
-
-        {/* Mode Selection */}
-        <Section title="Mode Selection" defaultOpen={true}>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setOptions((o) => ({ ...o, mode: 'metadata' }))}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium transition-all ${
-                options.mode === 'metadata'
-                  ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
-                  : 'bg-dark-700/50 text-slate-400 border border-dark-600/30 hover:text-slate-300'
-              }`}
-            >
-              <Wand2 size={13} />
-              Metadata
-            </button>
-            <button
-              onClick={() => setOptions((o) => ({ ...o, mode: 'img2prompt' }))}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium transition-all ${
-                options.mode === 'img2prompt'
-                  ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/30'
-                  : 'bg-dark-700/50 text-slate-400 border border-dark-600/30 hover:text-slate-300'
-              }`}
-            >
-              <ImageIcon size={13} />
-              Image to Prompt
-            </button>
-          </div>
+          <button onClick={() => setMode('img2prompt')}
+            className={`w-full text-left px-3 py-2.5 rounded-lg transition-all ${mode === 'img2prompt' ? 'bg-green-500 text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
+            <div className="flex items-center gap-2">
+              <ImageIcon size={14} />
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider">Prompt Reverse</p>
+                <p className={`text-[9px] ${mode === 'img2prompt' ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>Creative Engineering</p>
+              </div>
+            </div>
+          </button>
         </Section>
 
-        <div className="mx-5 border-t border-dark-600/30" />
+        {mode === 'metadata' && (
+          <Section title="Metadata Customization" icon={null}>
+            <Slider label="Min Title Words" value={settings.titleMin} onChange={(v) => updateSetting('titleMin', v)} min={3} max={15} />
+            <Slider label="Max Title Words" value={settings.titleMax} onChange={(v) => updateSetting('titleMax', v)} min={10} max={30} />
+            <Slider label="Min Keywords" value={settings.kwMin} onChange={(v) => updateSetting('kwMin', v)} min={5} max={49} />
+            <Slider label="Max Keywords" value={settings.kwMax} onChange={(v) => updateSetting('kwMax', v)} min={10} max={50} />
+            <Slider label="Min Description Words" value={settings.descMin} onChange={(v) => updateSetting('descMin', v)} min={5} max={30} />
+            <Slider label="Max Description Words" value={settings.descMax} onChange={(v) => updateSetting('descMax', v)} min={15} max={50} />
+          </Section>
+        )}
 
-        {/* Metadata Customization */}
-        <Section title="Metadata Customization" defaultOpen={true}>
-          <Slider label="Min Title Words" value={options.titleMin} onChange={(v) => setOptions((o) => ({ ...o, titleMin: v }))} min={1} max={20} />
-          <Slider label="Max Title Words" value={options.titleMax} onChange={(v) => setOptions((o) => ({ ...o, titleMax: v }))} min={5} max={50} />
-          <Slider label="Min Keywords" value={options.kwMin} onChange={(v) => setOptions((o) => ({ ...o, kwMin: v }))} min={5} max={60} />
-          <Slider label="Max Keywords" value={options.kwMax} onChange={(v) => setOptions((o) => ({ ...o, kwMax: v }))} min={10} max={80} />
-          <Slider label="Min Description Words" value={options.descMin} onChange={(v) => setOptions((o) => ({ ...o, descMin: v }))} min={5} max={50} />
-          <Slider label="Max Description Words" value={options.descMax} onChange={(v) => setOptions((o) => ({ ...o, descMax: v }))} min={10} max={80} />
-        </Section>
-
-        <div className="mx-5 border-t border-dark-600/30" />
-
-        {/* Settings */}
-        <Section title="Settings" icon={Settings} defaultOpen={true}>
-          <Toggle label="Single Word Keywords" checked={options.singleWordKw} onChange={(v) => setOptions((o) => ({ ...o, singleWordKw: v }))} info />
-          <Toggle label="Silhouette" checked={options.silhouette} onChange={(v) => setOptions((o) => ({ ...o, silhouette: v }))} info />
-          <Toggle label="Custom Prompt" checked={options._customPromptEnabled} onChange={(v) => setOptions((o) => ({ ...o, _customPromptEnabled: v, customPrompt: v ? o.customPrompt : '' }))} info />
-
-          {options._customPromptEnabled && (
+        <Section title="Settings" icon={null}>
+          <Toggle label="Single Word Keywords" checked={settings.singleWordKw} onChange={(v) => updateSetting('singleWordKw', v)} />
+          <Toggle label="Silhouette" checked={settings.silhouette} onChange={(v) => updateSetting('silhouette', v)} />
+          <Toggle label="Custom Prompt" checked={settings.useCustomPrompt} onChange={(v) => updateSetting('useCustomPrompt', v)} />
+          <Toggle label="Transparent Background" checked={settings.transparent} onChange={(v) => updateSetting('transparent', v)} />
+          <Toggle label="Prohibited Words" checked={settings.prohibitedWords} onChange={(v) => updateSetting('prohibitedWords', v)} />
+          {settings.useCustomPrompt && (
             <textarea
-              value={options.customPrompt}
-              onChange={(e) => setOptions((o) => ({ ...o, customPrompt: e.target.value }))}
-              placeholder="Enter your custom prompt..."
-              className="w-full h-20 mt-1 bg-dark-700/80 border border-dark-600/30 rounded-lg px-3 py-2 text-xs text-slate-300 placeholder-slate-600 resize-none focus:outline-none focus:border-cyan-500/40 transition-all"
+              value={settings.customPrompt || ''}
+              onChange={(e) => updateSetting('customPrompt', e.target.value)}
+              placeholder="Enter custom instructions..."
+              className="w-full mt-2 px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:border-green-500 resize-none h-20 transition-all"
             />
           )}
-
-          <Toggle label="Transparent Background" checked={options.transparent} onChange={(v) => setOptions((o) => ({ ...o, transparent: v }))} info />
-          <Toggle label="Prohibited Words" checked={options.prohibitedWords || false} onChange={(v) => setOptions((o) => ({ ...o, prohibitedWords: v }))} info />
         </Section>
-
-        <div className="mx-5 border-t border-dark-600/30" />
-
-        <AdBannerSidebar />
       </aside>
     </>
-  );
-}
-
-export function SidebarToggle({ onClick }) {
-  return (
-    <button
-      onClick={onClick}
-      className="lg:hidden fixed top-4 left-3 z-50 p-1.5 rounded-lg bg-dark-800 border border-dark-600/30 text-slate-400 hover:text-slate-200 transition-colors"
-    >
-      <Menu size={18} />
-    </button>
   );
 }
