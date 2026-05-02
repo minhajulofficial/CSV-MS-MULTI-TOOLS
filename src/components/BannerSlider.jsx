@@ -84,25 +84,25 @@ function BannerCTA({ href, children }) {
   return <Link to={href} className={cls}>{children}</Link>;
 }
 
+// Default banner artwork served from /public. Used when a slide has no
+// custom imageUrl so the banner row never falls back to a flat gradient.
+const DEFAULT_BANNER_BG = `${process.env.PUBLIC_URL || ''}/banner-bg.jpg`;
+
 function Slide({ slide, active }) {
-  const grad = slide.gradient || 'from-green-400 via-cyan-400 to-blue-400';
+  const imageUrl = slide.imageUrl || DEFAULT_BANNER_BG;
   return (
     <div
       aria-hidden={!active}
       className={`absolute inset-0 transition-opacity duration-700 ${active ? 'opacity-100' : 'opacity-0'}`}
     >
-      {slide.imageUrl ? (
-        <img
-          src={slide.imageUrl}
-          alt={slide.title || 'Banner'}
-          className="w-full h-full object-cover"
-          loading="lazy"
-        />
-      ) : (
-        <div className={`w-full h-full bg-gradient-to-r ${grad}`} />
-      )}
-      <div className="absolute inset-0 bg-gradient-to-r from-black/40 via-black/15 to-transparent" />
-      <div className="absolute inset-0 opacity-25" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%23fff\' fill-opacity=\'0.15\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")' }} />
+      <img
+        src={imageUrl}
+        alt={slide.title || 'Banner'}
+        className="w-full h-full object-cover"
+        loading="lazy"
+      />
+      <div className="absolute inset-0 bg-gradient-to-r from-black/45 via-black/20 to-transparent" />
+      <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%23fff\' fill-opacity=\'0.15\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")' }} />
     </div>
   );
 }
