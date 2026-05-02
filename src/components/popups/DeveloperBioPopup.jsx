@@ -2,6 +2,7 @@ import React from 'react';
 import { Globe, Mail, User } from 'lucide-react';
 import { Github, Twitter, Instagram, Linkedin, Youtube, Facebook } from '../icons/SocialIcons';
 import { useSiteSettings } from '../../contexts/SettingsContext';
+import PopoverBackdrop from './PopoverBackdrop';
 
 const SOCIAL_ICONS = {
   github: Github,
@@ -30,7 +31,7 @@ export default function DeveloperBioPopup({ onClose, anchorRight = true }) {
 
   return (
     <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
+      <PopoverBackdrop onClose={onClose} />
       <div className={`absolute top-full mt-2 ${anchorRight ? 'right-0' : 'left-0'} w-80 max-w-[calc(100vw-2rem)] z-50 rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-2xl overflow-hidden`}>
         <div className="px-5 pt-5 pb-4 text-center">
           <div className="mx-auto w-20 h-20 rounded-2xl bg-gradient-to-br from-green-100 to-blue-100 dark:from-green-900/30 dark:to-blue-900/30 ring-2 ring-green-400/40 flex items-center justify-center overflow-hidden mb-3">

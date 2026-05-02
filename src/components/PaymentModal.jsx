@@ -4,6 +4,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { submitPaymentRequest } from '../services/userService';
+import useEscapeKey from '../hooks/useEscapeKey';
 
 /**
  * Manual mobile-money payment flow tailored for Bangladeshi users.
@@ -16,6 +17,8 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
   const { settings } = useSiteSettings();
   const { currentUser } = useAuth();
   const toast = useToast();
+
+  useEscapeKey(onClose);
 
   const payments = useMemo(() => settings?.payments || {}, [settings?.payments]);
   const prices = useMemo(() => settings?.prices || {}, [settings?.prices]);

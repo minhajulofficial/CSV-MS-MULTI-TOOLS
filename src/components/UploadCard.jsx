@@ -56,7 +56,7 @@ export default function UploadCard({ mode, settings, platform }) {
       return;
     }
     if (blocked) {
-      toast.error('Your account is blocked. Contact support@csvtree.app.');
+      toast.error('Your account is blocked. Contact the admin from the Contact page.');
       return;
     }
     if (!admin && credits < files.length) {

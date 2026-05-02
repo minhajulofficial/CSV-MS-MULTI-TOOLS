@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, BellOff, ExternalLink } from 'lucide-react';
 import { useSiteSettings } from '../../contexts/SettingsContext';
+import PopoverBackdrop from './PopoverBackdrop';
 
 const READ_KEY = 'csvtree_notif_read_ids';
 
@@ -58,7 +59,7 @@ export default function NotificationPopup({ onClose, anchorRight = true }) {
 
   return (
     <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
+      <PopoverBackdrop onClose={onClose} />
       <div className={`absolute top-full mt-2 ${anchorRight ? 'right-0' : 'left-0'} w-80 max-w-[calc(100vw-2rem)] z-50 rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-2xl overflow-hidden`}>
         <div className="px-5 pt-5 pb-3 border-b border-gray-100 dark:border-gray-800">
           <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-gray-500 dark:text-gray-400">Global Transmissions</p>

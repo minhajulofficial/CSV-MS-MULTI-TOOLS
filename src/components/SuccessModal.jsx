@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Copy, Check, Download, MessageCircle } from 'lucide-react';
 import { Twitter, Facebook, Linkedin } from './icons/SocialIcons';
+import useEscapeKey from '../hooks/useEscapeKey';
 
 const DEFAULT_SHARE_URL = 'https://csvtree.app';
 const SHARE_TEXT = 'I just generated metadata in seconds with CSV Tree — try it free:';
@@ -8,6 +9,8 @@ const SHARE_TEXT = 'I just generated metadata in seconds with CSV Tree — try i
 export default function SuccessModal({ open, mode = 'metadata', onClose, onDownload, count = 0 }) {
   const [copied, setCopied] = useState(false);
   const [hideForever, setHideForever] = useState(false);
+
+  useEscapeKey(open ? onClose : undefined);
 
   if (!open) return null;
 

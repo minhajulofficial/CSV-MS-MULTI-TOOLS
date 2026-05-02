@@ -49,6 +49,7 @@ import {
 } from '../services/userService';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import SiteMeta from '../components/SiteMeta';
+import { findSecretInTree } from '../utils/secretGuard';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
@@ -237,6 +238,17 @@ export default function AdminPanel() {
 
   async function handleSaveSettings() {
     if (!settingsDraft) return;
+    // Site config is publicly readable. Refuse to save anything that looks
+    // like an API key / token unless the admin explicitly confirms.
+    const leak = findSecretInTree(settingsDraft);
+    if (leak) {
+      const ok = window.confirm(
+        `Heads up — one of the fields contains what looks like a ${leak.label}. ` +
+        'This document is publicly readable, so anyone visiting the site can see it.\n\n' +
+        'Cancel and remove it, or click OK to save anyway (not recommended).',
+      );
+      if (!ok) return;
+    }
     setSavingSettings(true);
     try {
       await updateAppSettings(settingsDraft);
@@ -407,11 +419,11 @@ export default function AdminPanel() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-medium truncate">{user.displayName || 'Unknown'}</p>
+                          <p className="text-sm font-medium truncate">{user.displayName || user.email || 'Unknown user'}</p>
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 font-bold uppercase">{user.plan || 'free'}</span>
                           {user.blocked && <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-500 font-bold uppercase">Blocked</span>}
                         </div>
-                        <p className="text-xs text-gray-500 truncate">{user.email}</p>
+                        {user.displayName && <p className="text-xs text-gray-500 truncate">{user.email}</p>}
                         <p className="text-[10px] text-gray-400 mt-0.5">
                           <Coins size={9} className="inline-block mr-0.5 -mt-0.5 text-yellow-500" />
                           {user.credits ?? 0} credits · {user.creditsUsed ?? 0} used · {user.generations ?? 0} gens

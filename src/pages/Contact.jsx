@@ -6,10 +6,13 @@ import { db } from '../firebase/config';
 import SiteMeta from '../components/SiteMeta';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
 
 export default function Contact() {
   const toast = useToast();
   const { currentUser } = useAuth();
+  const { settings } = useSiteSettings();
+  const supportEmail = settings?.legal?.contactEmail || settings?.developer?.links?.email || 'minhajulofficial.bd@gmail.com';
   const [name, setName] = useState(currentUser?.displayName || '');
   const [email, setEmail] = useState(currentUser?.email || '');
   const [subject, setSubject] = useState('');
@@ -37,7 +40,7 @@ export default function Contact() {
       setSubject('');
       setBody('');
     } catch (err) {
-      toast.error('Could not send message. Try again or email support@csvtree.app.');
+      toast.error(`Could not send message. Try again or email ${supportEmail}.`);
     }
     setSending(false);
   }
@@ -84,7 +87,7 @@ export default function Contact() {
       <div className="mt-8 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-5">
         <p className="text-sm font-bold mb-1 flex items-center gap-1.5"><Mail size={14} className="text-green-500" /> Direct email</p>
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Or write to <a className="text-green-500 hover:text-green-600" href="mailto:support@csvtree.app">support@csvtree.app</a>.
+          Or write to <a className="text-green-500 hover:text-green-600" href={`mailto:${supportEmail}`}>{supportEmail}</a>.
           We typically reply within a few hours.
         </p>
       </div>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Upload, Shield, Sparkles, ImageIcon, Cpu, Settings, Zap, Layers, Download, Check, Play, X, BookOpen } from 'lucide-react';
 import { useSiteSettings } from '../../contexts/SettingsContext';
+import useEscapeKey from '../../hooks/useEscapeKey';
 
 const ICONS = {
   upload: Upload,
@@ -20,6 +21,7 @@ const ICONS = {
 export default function TutorialModal({ onClose }) {
   const { settings } = useSiteSettings();
   const tut = settings?.tutorial || {};
+  useEscapeKey(onClose);
   if (tut.enabled === false) return null;
 
   const steps = (tut.steps || []).filter(Boolean);

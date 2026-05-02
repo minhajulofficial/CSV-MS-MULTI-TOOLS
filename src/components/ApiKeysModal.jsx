@@ -6,6 +6,7 @@ import {
   getSelectedProvider, setSelectedProvider,
 } from '../services/aiApi';
 import { useToast } from '../contexts/ToastContext';
+import useEscapeKey from '../hooks/useEscapeKey';
 
 export default function ApiKeysModal({ open, onClose }) {
   const [selectedProvider, setSelected] = useState(getSelectedProvider());
@@ -13,6 +14,8 @@ export default function ApiKeysModal({ open, onClose }) {
   const [newKey, setNewKey] = useState('');
   const [showKeyId, setShowKeyId] = useState(null);
   const toast = useToast();
+
+  useEscapeKey(open ? onClose : undefined);
 
   useEffect(() => {
     if (!open) return;
