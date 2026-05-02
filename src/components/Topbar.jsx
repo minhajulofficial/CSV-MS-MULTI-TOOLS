@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown,
 } from 'lucide-react';
+import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -55,15 +56,24 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
         </div>
 
         <nav className="hidden md:flex items-center gap-4 ml-6">
+          <Link to="/" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
+            <Sparkles size={11} /> Generator
+          </Link>
+          <ToolsDropdown />
+          <Link to="/events" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
+            <Calendar size={11} /> Events
+          </Link>
           {header.showPricingLink !== false && (
             <Link to="/pricing" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">Pricing</Link>
           )}
-          {header.showAboutLink !== false && (
-            <Link to="/about" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">About</Link>
-          )}
-          {header.showContactLink !== false && (
-            <Link to="/contact" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">Contact</Link>
-          )}
+          <a
+            href={header.discordUrl || 'https://discord.com/'}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-indigo-500 uppercase tracking-wider transition-colors flex items-center gap-1"
+          >
+            <DiscordIcon size={12} /> Discord
+          </a>
         </nav>
 
         <div className="flex items-center gap-1.5">
@@ -212,5 +222,44 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
       {tutOpen && <TutorialModal onClose={() => setTutOpen(false)} />}
     </>
+  );
+}
+
+function ToolsDropdown() {
+  const [open, setOpen] = useState(false);
+  const items = [
+    { to: '/tools/bg-remover', label: 'BG Remover',     Icon: ImageMinus },
+    { to: '/tools/upscaler',   label: 'Image Upscaler', Icon: ZoomIn },
+    { to: '/tools/bento',      label: 'Bento Builder',  Icon: LayoutGrid },
+    { to: '/tools/palette',    label: 'Color Palette',  Icon: Palette },
+    { to: '/tools/ascii',      label: 'ASCII Vision',   Icon: Hash },
+  ];
+  return (
+    <div className="relative" onMouseLeave={() => setOpen(false)}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        onMouseEnter={() => setOpen(true)}
+        className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1"
+      >
+        Tools <ChevronDown size={11} />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full pt-2 w-56 z-50">
+          <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg overflow-hidden">
+            {items.map(({ to, label, Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                onClick={() => setOpen(false)}
+                className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+              >
+                <span className="flex items-center gap-2"><Icon size={12} /> {label}</span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">Soon</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
