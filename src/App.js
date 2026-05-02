@@ -17,6 +17,8 @@ import Privacy from './pages/Privacy';
 import Terms from './pages/Terms';
 import Contact from './pages/Contact';
 import Credits from './pages/Credits';
+import Events from './pages/Events';
+import ComingSoon from './pages/ComingSoon';
 import NotFound from './pages/NotFound';
 
 function App() {
@@ -33,6 +35,12 @@ function App() {
                 <Route path="/admin" element={<AdminRoute><AdminPanel /></AdminRoute>} />
                 <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
                 <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+                <Route path="/events" element={<Events />} />
+                <Route path="/tools/bg-remover" element={<ComingSoon slug="bg-remover" />} />
+                <Route path="/tools/upscaler"   element={<ComingSoon slug="upscaler" />} />
+                <Route path="/tools/bento"      element={<ComingSoon slug="bento" />} />
+                <Route path="/tools/palette"    element={<ComingSoon slug="palette" />} />
+                <Route path="/tools/ascii"      element={<ComingSoon slug="ascii" />} />
                 <Route path="/pricing" element={<Pricing />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/privacy" element={<Privacy />} />

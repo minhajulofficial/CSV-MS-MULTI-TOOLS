@@ -1,0 +1,217 @@
+import React from 'react';
+import { Sliders, Type, FileText, Image as ImageIcon, Sparkles, Camera, Sun, Key } from 'lucide-react';
+import { getProvider, getSelectedProvider } from '../services/aiApi';
+
+const PLATFORM_TILES = [
+  { id: 'general',      name: 'General',      icon: Sparkles },
+  { id: 'adobestock',   name: 'Adobe Stock',  icon: 'St' },
+  { id: 'shutterstock', name: 'Shutterstock', icon: 'Sh' },
+  { id: 'freepik',      name: 'FreePik',      icon: 'Fp' },
+  { id: 'vecteezy',     name: 'Vecteezy',     icon: 'Vc' },
+  { id: 'pond5',        name: 'Pond5',        icon: 'P5' },
+];
+
+export default function GeneratorControls({
+  mode, setMode,
+  platform, setPlatform,
+  settings, updateSetting,
+  onOpenApiKeys,
+}) {
+  const provider = getProvider(getSelectedProvider());
+  return (
+    <aside className="w-full lg:w-[300px] xl:w-[320px] flex-shrink-0 space-y-3">
+      {/* Header card */}
+      <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-sm p-3">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-gray-100 dark:bg-gray-800">
+              <Sliders size={14} />
+            </div>
+            <div>
+              <p className="text-sm font-bold leading-tight">Controls</p>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-tight">{provider.name}</p>
+            </div>
+          </div>
+          <button
+            onClick={onOpenApiKeys}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-gray-900 dark:bg-gray-800 text-white text-[10px] font-bold uppercase tracking-wider hover:bg-gray-800 dark:hover:bg-gray-700 transition-colors"
+          >
+            <Key size={11} className="text-green-400" />
+            API Keys
+          </button>
+        </div>
+
+        {/* Mode toggle */}
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
+          <ModeButton active={mode === 'metadata'} onClick={() => setMode('metadata')} icon={<Sparkles size={13} />} label="Metadata" />
+          <ModeButton active={mode === 'img2prompt'} onClick={() => setMode('img2prompt')} icon={<Type size={13} />} label="Prompt" />
+        </div>
+      </div>
+
+      {/* Settings card */}
+      <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-sm">
+        <div className="px-4 pt-4 pb-2 flex items-center gap-2">
+          <Sliders size={13} className="text-gray-500" />
+          <p className="text-sm font-semibold">{mode === 'metadata' ? 'Metadata Settings' : 'Prompt Controls'}</p>
+        </div>
+
+        {mode === 'metadata' ? (
+          <div className="px-4 pb-4 space-y-4">
+            {/* Export platform tiles */}
+            <div>
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">Export Platform</p>
+              <div className="grid grid-cols-2 gap-2">
+                {PLATFORM_TILES.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => setPlatform(p.id)}
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold border transition-all ${
+                      platform === p.id
+                        ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white'
+                        : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-green-400'
+                    }`}
+                  >
+                    <PlatformIcon icon={p.icon} active={platform === p.id} />
+                    <span className="flex-1 text-left">{p.name}</span>
+                    {platform === p.id && <span className="w-1.5 h-1.5 rounded-full bg-green-400" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <Slider
+              label="Title length"
+              min={20}
+              max={150}
+              step={5}
+              value={settings.titleLength}
+              onChange={(v) => updateSetting('titleLength', v)}
+              suffix="chars"
+            />
+
+            <FixedRow icon={<FileText size={12} />} label="Description" value="150 chars (fixed)" />
+
+            <Slider
+              label="Keywords count"
+              min={5}
+              max={49}
+              step={1}
+              value={settings.keywordsCount}
+              onChange={(v) => updateSetting('keywordsCount', v)}
+              suffix="keywords"
+            />
+
+            <div>
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">Options</p>
+              <Toggle label="Prefix"            checked={settings.usePrefix}     onChange={(v) => updateSetting('usePrefix', v)} />
+              <Toggle label="Suffix"            checked={settings.useSuffix}     onChange={(v) => updateSetting('useSuffix', v)} />
+              <Toggle label="Negative Title Words" icon={<Sparkles size={11} />}    checked={settings.useNegativeTitle}    onChange={(v) => updateSetting('useNegativeTitle', v)} />
+              <Toggle label="Negative Keywords"    icon={<Sparkles size={11} />}    checked={settings.useNegativeKeywords} onChange={(v) => updateSetting('useNegativeKeywords', v)} />
+            </div>
+
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/30 text-[10px] text-amber-700 dark:text-amber-300">
+              <ImageIcon size={11} />
+              <span>"isolated on transparent background" is auto-added for PNGs.</span>
+            </div>
+          </div>
+        ) : (
+          <div className="px-4 pb-4 space-y-4">
+            <Toggle icon={<Sun size={11} />}    label="White Background"   checked={settings.whiteBackground}   onChange={(v) => updateSetting('whiteBackground', v)} />
+            <Toggle icon={<Camera size={11} />} label="Camera Parameters"  checked={settings.cameraParameters}  onChange={(v) => updateSetting('cameraParameters', v)} />
+
+            <Slider
+              label="Prompt length"
+              min={100}
+              max={1000}
+              step={50}
+              value={settings.promptLength}
+              onChange={(v) => updateSetting('promptLength', v)}
+              suffix="chars"
+            />
+
+            <div>
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">Options</p>
+              <Toggle label="Prefix"               checked={settings.usePrefix}             onChange={(v) => updateSetting('usePrefix', v)} />
+              <Toggle label="Suffix"               checked={settings.useSuffix}             onChange={(v) => updateSetting('useSuffix', v)} />
+              <Toggle icon={<Sparkles size={11} />} label="Negative Prompt Words" checked={settings.useNegativePrompt}     onChange={(v) => updateSetting('useNegativePrompt', v)} />
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function ModeButton({ active, onClick, icon, label }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
+        active ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+      }`}
+    >
+      {icon}{label}
+    </button>
+  );
+}
+
+function Slider({ label, min, max, step = 1, value, onChange, suffix }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+          <Sliders size={9} /> {label}
+        </span>
+        <span className="text-[11px] font-bold text-gray-900 dark:text-white">{value} {suffix}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-green-500"
+      />
+    </div>
+  );
+}
+
+function FixedRow({ icon, label, value }) {
+  return (
+    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40">
+      <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
+        {icon} {label}
+      </span>
+      <span className="text-[11px] font-bold text-gray-900 dark:text-white">{value}</span>
+    </div>
+  );
+}
+
+function Toggle({ label, icon, checked, onChange }) {
+  return (
+    <div className="flex items-center justify-between py-2">
+      <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+        {icon}{label}
+      </span>
+      <button
+        onClick={() => onChange(!checked)}
+        className={`w-9 h-5 rounded-full flex items-center transition-colors ${checked ? 'bg-green-500 justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}
+      >
+        <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
+      </button>
+    </div>
+  );
+}
+
+function PlatformIcon({ icon, active }) {
+  if (typeof icon === 'string') {
+    return (
+      <span className={`w-5 h-5 rounded text-[8px] font-bold flex items-center justify-center ${active ? 'bg-white/20 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
+        {icon}
+      </span>
+    );
+  }
+  const Icon = icon;
+  return <Icon size={12} className={active ? 'text-white dark:text-gray-900' : 'text-gray-400'} />;
+}

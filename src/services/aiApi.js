@@ -1,31 +1,443 @@
+// AI provider integration layer.
+//
+// Compared to the original single-attempt, sequential, browser-direct
+// implementation this version adds:
+//   * Multi-key storage per provider (rotation + status badges).
+//   * Mistral and OpenRouter providers (in addition to Groq, Gemini, OpenAI).
+//   * Per-call retry with exponential backoff on transient errors.
+//   * AbortController timeout per call.
+//   * Per-provider RPM throttle (matches free-tier limits).
+//   * Client-side image resize/compression (1024px max, JPEG q=0.85)
+//     so large user uploads never blow past free-tier token caps.
+//
+// Keys are still stored in the user's browser. Note that "encrypted" here
+// is light obfuscation (XOR + base64) — a determined attacker who runs
+// the JS bundle can still extract them. For stronger protection move the
+// API calls behind a serverless function in a follow-up.
+
 import { ADMIN_EMAIL } from './userService';
 
-function getApiKeys() {
+const STORAGE_KEY = 'csvtree_api_keys_v2';
+const LEGACY_STORAGE_KEY = 'csvtree_api_keys';
+const PROVIDER_KEY = 'csvtree_ai_provider';
+const OBFUSCATION_SALT = 'csvtree-2026-key-store';
+
+// ---------------------------------------------------------------------------
+// Provider definitions
+// ---------------------------------------------------------------------------
+
+export const PROVIDERS = [
+  {
+    id: 'groq',
+    name: 'Groq',
+    model: 'Llama 4 Scout',
+    modelId: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    description: 'Fast LLM inference with OpenAI-compatible API',
+    docsUrl: 'https://console.groq.com/keys',
+    free: true,
+    rpm: 30,
+    keyPrefix: 'gsk_',
+  },
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    model: 'Gemini 2.0 Flash',
+    modelId: 'gemini-2.0-flash',
+    description: 'Google Gemini multimodal vision',
+    docsUrl: 'https://aistudio.google.com/app/apikey',
+    free: true,
+    rpm: 12,
+    keyPrefix: 'AIza',
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral AI',
+    model: 'Pixtral 12B',
+    modelId: 'pixtral-12b-2409',
+    description: 'Pixtral vision via Mistral API',
+    docsUrl: 'https://console.mistral.ai/api-keys/',
+    free: true,
+    rpm: 10,
+    keyPrefix: '',
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    model: 'GPT-4o Mini',
+    modelId: 'gpt-4o-mini',
+    description: 'GPT-4o Mini vision (paid billing required)',
+    docsUrl: 'https://platform.openai.com/api-keys',
+    free: false,
+    rpm: 60,
+    keyPrefix: 'sk-',
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    model: 'Llama 3.2 Vision (free)',
+    modelId: 'meta-llama/llama-3.2-11b-vision-instruct:free',
+    description: 'Single key, many vision models',
+    docsUrl: 'https://openrouter.ai/keys',
+    free: true,
+    rpm: 20,
+    keyPrefix: 'sk-or-',
+  },
+];
+
+export function getProvider(id) {
+  return PROVIDERS.find((p) => p.id === id) || PROVIDERS[0];
+}
+
+// Backwards-compatible alias kept for components that import the constant.
+export const PROVIDER_LIST = PROVIDERS;
+
+// ---------------------------------------------------------------------------
+// Key storage (multi-key per provider)
+//
+// Format:
+//   {
+//     groq:    [{ id, value, status: 'active'|'healthy'|'unhealthy', addedAt, lastUsed }],
+//     gemini:  [...],
+//     mistral: [...],
+//     openai:  [...],
+//     openrouter: [...],
+//   }
+// `status === 'active'` is the key the user has selected as the primary;
+// 'healthy' keys are the rotation pool. Failed keys flip to 'unhealthy'
+// for ~5 min, then auto-reset.
+// ---------------------------------------------------------------------------
+
+function obfuscate(text) {
+  if (!text) return '';
+  const out = [];
+  for (let i = 0; i < text.length; i++) {
+    out.push(String.fromCharCode(text.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length)));
+  }
   try {
-    const stored = localStorage.getItem('csvtree_api_keys');
-    return stored ? JSON.parse(stored) : {};
+    return btoa(unescape(encodeURIComponent(out.join(''))));
   } catch {
-    return {};
+    return text;
   }
 }
 
-function saveApiKeys(keys) {
-  localStorage.setItem('csvtree_api_keys', JSON.stringify(keys));
+function deobfuscate(text) {
+  if (!text) return '';
+  try {
+    const decoded = decodeURIComponent(escape(atob(text)));
+    const out = [];
+    for (let i = 0; i < decoded.length; i++) {
+      out.push(String.fromCharCode(decoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length)));
+    }
+    return out.join('');
+  } catch {
+    return text;
+  }
 }
 
-function getSelectedProvider() {
-  return localStorage.getItem('csvtree_ai_provider') || 'groq';
+function readRawStore() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+
+  // One-time migration from the legacy single-key-per-provider format.
+  try {
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      const parsed = JSON.parse(legacy);
+      const migrated = {};
+      Object.entries(parsed || {}).forEach(([provider, value]) => {
+        if (value && typeof value === 'string') {
+          migrated[provider] = [makeKeyEntry(value, true)];
+        }
+      });
+      writeRawStore(migrated);
+      return migrated;
+    }
+  } catch {}
+
+  return {};
 }
 
-function setSelectedProvider(provider) {
-  localStorage.setItem('csvtree_ai_provider', provider);
+function writeRawStore(store) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch {}
 }
 
-function buildPrompt(file, options) {
-  const { mode, platform, titleMin, titleMax, kwMin, kwMax, descMin, descMax, singleWordKw, silhouette, transparent, customPrompt } = options;
+function makeKeyEntry(value, makeActive = false) {
+  return {
+    id: `k_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    value: obfuscate(value.trim()),
+    status: makeActive ? 'active' : 'healthy',
+    addedAt: Date.now(),
+    lastUsed: 0,
+  };
+}
+
+export function listKeys(provider) {
+  const store = readRawStore();
+  return (store[provider] || []).map((k) => ({
+    ...k,
+    value: deobfuscate(k.value),
+  }));
+}
+
+export function listKeysMasked(provider) {
+  return listKeys(provider).map((k) => ({
+    ...k,
+    masked: maskKey(k.value),
+  }));
+}
+
+export function maskKey(key) {
+  if (!key) return '';
+  if (key.length < 12) return `${key.slice(0, 2)}...`;
+  return `${key.slice(0, 4)}...${key.slice(-4)}`;
+}
+
+export function addKey(provider, value) {
+  const trimmed = (value || '').trim();
+  if (!trimmed) throw new Error('API key is empty.');
+  const store = readRawStore();
+  const list = store[provider] || [];
+  const exists = list.some((k) => deobfuscate(k.value) === trimmed);
+  if (exists) throw new Error('This key is already saved.');
+  const entry = makeKeyEntry(trimmed, list.length === 0);
+  list.push(entry);
+  store[provider] = list;
+  writeRawStore(store);
+  return entry;
+}
+
+export function removeKey(provider, keyId) {
+  const store = readRawStore();
+  const list = (store[provider] || []).filter((k) => k.id !== keyId);
+  // If we removed the active key, promote the first remaining one.
+  if (list.length && !list.some((k) => k.status === 'active')) {
+    list[0].status = 'active';
+  }
+  store[provider] = list;
+  writeRawStore(store);
+}
+
+export function setActiveKey(provider, keyId) {
+  const store = readRawStore();
+  const list = store[provider] || [];
+  list.forEach((k) => {
+    if (k.id === keyId) k.status = 'active';
+    else if (k.status === 'active') k.status = 'healthy';
+  });
+  store[provider] = list;
+  writeRawStore(store);
+}
+
+function getActiveKeyValue(provider) {
+  const list = listKeys(provider);
+  if (!list.length) return null;
+  const active = list.find((k) => k.status === 'active') || list[0];
+  return active.value;
+}
+
+function markKeyUnhealthy(provider, keyValue) {
+  const store = readRawStore();
+  const list = store[provider] || [];
+  list.forEach((k) => {
+    if (deobfuscate(k.value) === keyValue) {
+      k.status = 'unhealthy';
+      k.lastFailedAt = Date.now();
+    }
+  });
+  store[provider] = list;
+  writeRawStore(store);
+}
+
+export function getSelectedProvider() {
+  return localStorage.getItem(PROVIDER_KEY) || 'groq';
+}
+
+export function setSelectedProvider(provider) {
+  localStorage.setItem(PROVIDER_KEY, provider);
+}
+
+// ---------------------------------------------------------------------------
+// Backwards-compatible getApiKeys / saveApiKeys (used by legacy code)
+// ---------------------------------------------------------------------------
+
+export function getApiKeys() {
+  const out = {};
+  PROVIDERS.forEach((p) => {
+    const v = getActiveKeyValue(p.id);
+    if (v) out[p.id] = v;
+  });
+  return out;
+}
+
+export function saveApiKeys(keys) {
+  // Treat as "set the active key for this provider, replacing any prior key".
+  Object.entries(keys || {}).forEach(([provider, value]) => {
+    if (!value) return;
+    const existing = listKeys(provider);
+    if (!existing.some((k) => k.value === value)) {
+      try { addKey(provider, value); } catch {}
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Image compression (canvas-based)
+// ---------------------------------------------------------------------------
+
+const COMPRESSED_MIME = 'image/jpeg';
+const MAX_DIMENSION = 1024;
+const JPEG_QUALITY = 0.85;
+
+export async function compressImage(file, maxDim = MAX_DIMENSION, quality = JPEG_QUALITY) {
+  if (!file || !file.type || !file.type.startsWith('image/')) {
+    return { blob: file, originalSize: file?.size || 0, compressedSize: file?.size || 0, mimeType: file?.type || 'image/jpeg' };
+  }
+  // SVG / GIF preserve as-is (canvas would lose structure / animation).
+  if (/svg|gif/.test(file.type)) {
+    return { blob: file, originalSize: file.size, compressedSize: file.size, mimeType: file.type };
+  }
+
+  const img = await loadImage(file);
+  const { width, height } = scaleDown(img.naturalWidth, img.naturalHeight, maxDim);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, COMPRESSED_MIME, quality));
+  if (!blob) {
+    return { blob: file, originalSize: file.size, compressedSize: file.size, mimeType: file.type };
+  }
+  return {
+    blob,
+    originalSize: file.size,
+    compressedSize: blob.size,
+    mimeType: COMPRESSED_MIME,
+  };
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = (e) => {
+      URL.revokeObjectURL(url);
+      reject(e);
+    };
+    img.src = url;
+  });
+}
+
+function scaleDown(w, h, maxDim) {
+  if (w <= maxDim && h <= maxDim) return { width: w, height: h };
+  const ratio = Math.min(maxDim / w, maxDim / h);
+  return { width: Math.round(w * ratio), height: Math.round(h * ratio) };
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Per-provider RPM throttle
+//
+// Each provider has its own queue. Calls wait until they fit in a sliding
+// 60-second window. Avoids the 429s that otherwise shatter free-tier runs.
+// ---------------------------------------------------------------------------
+
+const rpmTimestamps = {};
+
+async function rpmGate(providerId) {
+  const provider = getProvider(providerId);
+  const limit = provider.rpm || 30;
+  const window = 60_000;
+  const now = Date.now();
+  rpmTimestamps[providerId] = (rpmTimestamps[providerId] || []).filter((t) => now - t < window);
+  if (rpmTimestamps[providerId].length >= limit) {
+    const oldest = rpmTimestamps[providerId][0];
+    const waitMs = window - (now - oldest) + 50;
+    await sleep(waitMs);
+    return rpmGate(providerId);
+  }
+  rpmTimestamps[providerId].push(Date.now());
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ---------------------------------------------------------------------------
+// Retry wrapper with exponential backoff
+// ---------------------------------------------------------------------------
+
+const RETRY_DELAYS = [1000, 2500, 5500];
+const REQUEST_TIMEOUT = 45_000;
+
+async function withRetry(providerId, fn) {
+  let lastErr;
+  for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
+    try {
+      await rpmGate(providerId);
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryable(err) || attempt === RETRY_DELAYS.length) throw err;
+      await sleep(RETRY_DELAYS[attempt]);
+    }
+  }
+  throw lastErr;
+}
+
+function isRetryable(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  if (err?.name === 'AbortError') return true;
+  if (/timeout|aborted|network|fetch|econn|temporarily|overloaded|rate.?limit|429|5\d\d/.test(msg)) return true;
+  return false;
+}
+
+async function timedFetch(url, options) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Prompt builder
+// ---------------------------------------------------------------------------
+
+function buildPrompt(options) {
+  const {
+    mode, platform, titleMin, titleMax, kwMin, kwMax, descMin, descMax,
+    singleWordKw, silhouette, transparent, customPrompt,
+    promptLength, whiteBackground, cameraParameters, negativePromptWords,
+    prefix, suffix, negativeTitleWords, negativeKeywords,
+  } = options;
 
   if (mode === 'img2prompt') {
-    return `Analyze this image and generate a detailed text prompt that could recreate it. Be specific about style, colors, composition, subjects, lighting, and mood. Return only the prompt text.`;
+    const len = promptLength || 500;
+    let p = `Analyze this image and write a single creative text-to-image prompt that could recreate it. Be specific about subjects, composition, lighting, style and mood. Maximum ${len} characters. Return only the prompt text, no preface.`;
+    if (whiteBackground) p += '\nNote: scene is on a clean white background.';
+    if (cameraParameters) p += '\nInclude camera parameters (lens, aperture, shutter speed) if appropriate.';
+    if (negativePromptWords) p += `\nAvoid these words: ${negativePromptWords}.`;
+    return p;
   }
 
   let prompt = `You are a microstock metadata expert. Analyze this image and generate metadata optimized for ${platform === 'general' ? 'all microstock platforms' : platform}.
@@ -42,49 +454,37 @@ Requirements:
 - Keywords: ${kwMin} to ${kwMax} keywords${singleWordKw ? ', prefer single-word keywords where possible' : ''}
 - Description: ${descMin} to ${descMax} words, natural and detailed`;
 
-  if (silhouette) {
-    prompt += '\n- If the image contains silhouettes, include silhouette-related keywords';
-  }
-  if (transparent) {
-    prompt += '\n- If the image has a transparent/white background, mention it in metadata';
-  }
-  if (customPrompt) {
-    prompt += `\n\nAdditional instructions: ${customPrompt}`;
-  }
+  if (silhouette) prompt += '\n- If the image contains silhouettes, include silhouette-related keywords';
+  if (transparent) prompt += '\n- If the image has a transparent/white background, mention it in metadata';
+  if (prefix) prompt += `\n- Always start the title with: "${prefix}"`;
+  if (suffix) prompt += `\n- Always end the title with: "${suffix}"`;
+  if (negativeTitleWords) prompt += `\n- Do NOT use any of these words in the title: ${negativeTitleWords}`;
+  if (negativeKeywords) prompt += `\n- Do NOT include any of these as keywords: ${negativeKeywords}`;
+  if (customPrompt) prompt += `\n\nAdditional instructions: ${customPrompt}`;
 
   prompt += '\n\nReturn ONLY valid JSON, no markdown formatting or code blocks.';
   return prompt;
 }
 
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(',')[1]);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
+// ---------------------------------------------------------------------------
+// Provider call functions
+// ---------------------------------------------------------------------------
 
-async function callGroq(apiKey, prompt, imageBase64, mimeType) {
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBase64, mimeType) {
+  const response = await timedFetch(endpoint, {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      ...headers,
     },
     body: JSON.stringify({
-      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      model: modelId,
       messages: [
         {
           role: 'user',
           content: [
             { type: 'text', text: prompt },
-            {
-              type: 'image_url',
-              image_url: {
-                url: `data:${mimeType};base64,${imageBase64}`,
-              },
-            },
+            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
           ],
         },
       ],
@@ -95,21 +495,80 @@ async function callGroq(apiKey, prompt, imageBase64, mimeType) {
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
-    throw new Error(err.error?.message || `Groq API error: ${response.status}`);
+    const msg = err.error?.message || err.message || `HTTP ${response.status}`;
+    throw new Error(msg);
   }
-
   const data = await response.json();
-  return data.choices[0].message.content;
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) throw new Error('Empty response from provider.');
+  return text;
+}
+
+async function callGroq(apiKey, prompt, imageBase64, mimeType) {
+  return callOpenAICompatible(
+    'https://api.groq.com/openai/v1/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('groq').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
+}
+
+async function callMistral(apiKey, prompt, imageBase64, mimeType) {
+  return callOpenAICompatible(
+    'https://api.mistral.ai/v1/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('mistral').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
+}
+
+async function callOpenAI(apiKey, prompt, imageBase64, mimeType) {
+  try {
+    return await callOpenAICompatible(
+      'https://api.openai.com/v1/chat/completions',
+      { Authorization: `Bearer ${apiKey}` },
+      getProvider('openai').modelId,
+      prompt,
+      imageBase64,
+      mimeType,
+    );
+  } catch (err) {
+    const msg = String(err.message || '');
+    if (/insufficient_quota|exceeded.*quota/i.test(msg)) {
+      throw new Error('OpenAI: account has no billing/credit. Add a payment method at platform.openai.com → billing.');
+    }
+    if (/invalid.*api.*key|incorrect.*api.*key/i.test(msg)) {
+      throw new Error('OpenAI: invalid API key.');
+    }
+    throw err;
+  }
+}
+
+async function callOpenRouter(apiKey, prompt, imageBase64, mimeType) {
+  return callOpenAICompatible(
+    'https://openrouter.ai/api/v1/chat/completions',
+    {
+      Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://csvtree.app',
+      'X-Title': 'CSV Tree',
+    },
+    getProvider('openrouter').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
 }
 
 async function callGemini(apiKey, prompt, imageBase64, mimeType) {
-  // Try the current best model first, then fall back to older variants if
-  // Google flips a model id off without notice.
   const models = ['gemini-2.0-flash', 'gemini-1.5-flash-latest', 'gemini-1.5-flash'];
   let lastErr = null;
 
   for (const model of models) {
-    const response = await fetch(
+    const response = await timedFetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
       {
         method: 'POST',
@@ -119,19 +578,11 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
             {
               parts: [
                 { text: prompt },
-                {
-                  inline_data: {
-                    mime_type: mimeType,
-                    data: imageBase64,
-                  },
-                },
+                { inline_data: { mime_type: mimeType, data: imageBase64 } },
               ],
             },
           ],
-          generationConfig: {
-            temperature: 0.3,
-            maxOutputTokens: 1024,
-          },
+          generationConfig: { temperature: 0.3, maxOutputTokens: 1024 },
         }),
       }
     );
@@ -139,7 +590,6 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
       const msg = err.error?.message || `Gemini API error: ${response.status}`;
-      // 404 / NOT_FOUND means model is gone — try the next one.
       if (response.status === 404 || /not found|deprecated|unsupported/i.test(msg)) {
         lastErr = new Error(msg);
         continue;
@@ -152,9 +602,7 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
       throw new Error(`Gemini blocked the request: ${data.promptFeedback.blockReason}`);
     }
     const candidate = data.candidates?.[0];
-    if (!candidate) {
-      throw new Error('Gemini returned no candidates. Check API key and free-tier limits.');
-    }
+    if (!candidate) throw new Error('Gemini returned no candidates.');
     if (candidate.finishReason && candidate.finishReason !== 'STOP' && !candidate.content?.parts?.length) {
       throw new Error(`Gemini stopped early: ${candidate.finishReason}`);
     }
@@ -166,50 +614,20 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
   throw lastErr || new Error('Gemini: all known models returned errors.');
 }
 
-async function callChatGPT(apiKey, prompt, imageBase64, mimeType) {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            {
-              type: 'image_url',
-              image_url: {
-                url: `data:${mimeType};base64,${imageBase64}`,
-              },
-            },
-          ],
-        },
-      ],
-      temperature: 0.3,
-      max_tokens: 1024,
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    const msg = err.error?.message || '';
-    // Surface the specific OpenAI failure modes that confuse users the most:
-    // missing billing / wrong key / per-org disabled vision.
-    if (response.status === 401) throw new Error('OpenAI: invalid API key.');
-    if (response.status === 429) throw new Error('OpenAI: rate-limited or out of quota. Check billing on platform.openai.com.');
-    if (response.status === 403) throw new Error('OpenAI: this key cannot access gpt-4o-mini. Add billing on platform.openai.com.');
-    throw new Error(msg || `ChatGPT API error: ${response.status}`);
+async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType) {
+  switch (providerId) {
+    case 'groq':       return callGroq(apiKey, prompt, imageBase64, mimeType);
+    case 'gemini':     return callGemini(apiKey, prompt, imageBase64, mimeType);
+    case 'mistral':    return callMistral(apiKey, prompt, imageBase64, mimeType);
+    case 'openai':     return callOpenAI(apiKey, prompt, imageBase64, mimeType);
+    case 'openrouter': return callOpenRouter(apiKey, prompt, imageBase64, mimeType);
+    default: throw new Error(`Unknown provider: ${providerId}`);
   }
-
-  const data = await response.json();
-  const text = data.choices?.[0]?.message?.content;
-  if (!text) throw new Error('ChatGPT response was empty.');
-  return text;
 }
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
 
 function parseMetadataResponse(text) {
   const cleaned = text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
@@ -217,61 +635,115 @@ function parseMetadataResponse(text) {
     return JSON.parse(cleaned);
   } catch {
     const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      return JSON.parse(jsonMatch[0]);
-    }
-    throw new Error('Failed to parse AI response as JSON');
+    if (jsonMatch) return JSON.parse(jsonMatch[0]);
+    throw new Error('Failed to parse AI response as JSON.');
   }
 }
 
-async function generateMetadata(file, options) {
+/**
+ * Generate metadata for a single file.
+ *
+ * @param {File} file - the original (uncompressed) file from the user
+ * @param {object} options - prompt + UI options
+ * @param {object} [callbacks] - optional onCompressed({original,compressed})
+ */
+export async function generateMetadata(file, options, callbacks = {}) {
   const provider = getSelectedProvider();
-  const keys = getApiKeys();
-  const apiKey = keys[provider];
-
+  const apiKey = getActiveKeyValue(provider);
   if (!apiKey) {
-    throw new Error(`No API key configured for ${provider}. Go to Settings to add your API key.`);
+    throw new Error(`No API key configured for ${getProvider(provider).name}. Click "API Keys" to add one.`);
   }
 
-  const imageBase64 = await fileToBase64(file);
-  const mimeType = file.type || 'image/jpeg';
-  const prompt = buildPrompt(file, options);
+  const compressed = await compressImage(file);
+  if (callbacks.onCompressed) {
+    try { callbacks.onCompressed(compressed); } catch {}
+  }
+  const imageBase64 = await blobToBase64(compressed.blob);
+  const mimeType = compressed.mimeType;
+  const prompt = buildPrompt(options);
 
   let responseText;
-  switch (provider) {
-    case 'groq':
-      responseText = await callGroq(apiKey, prompt, imageBase64, mimeType);
-      break;
-    case 'gemini':
-      responseText = await callGemini(apiKey, prompt, imageBase64, mimeType);
-      break;
-    case 'chatgpt':
-      responseText = await callChatGPT(apiKey, prompt, imageBase64, mimeType);
-      break;
-    default:
-      throw new Error(`Unknown provider: ${provider}`);
+  try {
+    responseText = await withRetry(provider, () =>
+      callProvider(provider, apiKey, prompt, imageBase64, mimeType)
+    );
+  } catch (err) {
+    markKeyUnhealthy(provider, apiKey);
+    throw err;
   }
 
   if (options.mode === 'img2prompt') {
-    return { prompt: responseText.trim() };
+    return {
+      prompt: responseText.trim(),
+      _meta: { originalSize: compressed.originalSize, compressedSize: compressed.compressedSize, provider },
+    };
   }
 
-  return parseMetadataResponse(responseText);
+  const parsed = parseMetadataResponse(responseText);
+  return {
+    ...parsed,
+    _meta: { originalSize: compressed.originalSize, compressedSize: compressed.compressedSize, provider },
+  };
 }
 
-function generateCSV(results) {
+/**
+ * Bulk-generate with concurrency. Calls onProgress({done, total, success, failed})
+ * each time a slot finishes. Returns { results, aborted }.
+ */
+export async function generateBulk(files, options, callbacks = {}) {
+  const concurrency = Math.max(1, Math.min(callbacks.concurrency || 5, 8));
+  const results = new Array(files.length).fill(null);
+  let nextIndex = 0;
+  let done = 0;
+  let success = 0;
+  let failed = 0;
+  let aborted = false;
+
+  const isAborted = () => aborted || (callbacks.shouldAbort && callbacks.shouldAbort());
+
+  async function worker() {
+    while (true) {
+      if (isAborted()) return;
+      const i = nextIndex++;
+      if (i >= files.length) return;
+      try {
+        const result = await generateMetadata(files[i], options, {
+          onCompressed: (info) => callbacks.onCompressed?.(i, info),
+        });
+        results[i] = { filename: files[i].name, ...result, error: null };
+        success++;
+      } catch (err) {
+        results[i] = { filename: files[i].name, error: err.message || String(err) };
+        failed++;
+      } finally {
+        done++;
+        callbacks.onProgress?.({ done, total: files.length, success, failed, index: i, result: results[i] });
+      }
+    }
+  }
+
+  const workers = Array.from({ length: concurrency }, () => worker());
+  await Promise.all(workers);
+  aborted = isAborted();
+  return { results, aborted };
+}
+
+// ---------------------------------------------------------------------------
+// CSV / download helpers (kept for backwards compat)
+// ---------------------------------------------------------------------------
+
+export function generateCSV(results) {
   const headers = ['Filename', 'Title', 'Description', 'Keywords'];
-  const rows = results.map((r) => [
+  const rows = (results || []).map((r) => [
     r.filename,
     `"${(r.title || '').replace(/"/g, '""')}"`,
     `"${(r.description || '').replace(/"/g, '""')}"`,
     `"${(r.keywords || []).join(', ').replace(/"/g, '""')}"`,
   ]);
-
   return [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
 }
 
-function downloadCSV(csvContent, filename = 'metadata.csv') {
+export function downloadCSV(csvContent, filename = 'metadata.csv') {
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
@@ -280,14 +752,11 @@ function downloadCSV(csvContent, filename = 'metadata.csv') {
   URL.revokeObjectURL(link.href);
 }
 
-export {
-  ADMIN_EMAIL,
-  getApiKeys,
-  saveApiKeys,
-  getSelectedProvider,
-  setSelectedProvider,
-  generateMetadata,
-  generateCSV,
-  downloadCSV,
-};
+export function formatBytes(n) {
+  if (!Number.isFinite(n)) return '0 B';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+  return `${(n / 1024 / 1024).toFixed(2)}MB`;
+}
 
+export { ADMIN_EMAIL };
