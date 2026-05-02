@@ -49,7 +49,7 @@ export default function BannerSlider({ className = '', autoplayMs }) {
               {current.subtitle}
             </p>
           )}
-          {current.cta && current.href && (
+          {current.cta && current.href && current.href !== '#' && (
             <BannerCTA href={current.href}>
               {current.cta} <ArrowRight size={11} />
             </BannerCTA>

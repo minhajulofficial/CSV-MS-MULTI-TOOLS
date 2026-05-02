@@ -305,6 +305,12 @@ export const DEFAULT_SETTINGS = {
     ogImage: '',
     twitterHandle: '',
   },
+
+  // Legal / contact info shown on Privacy, Terms, Contact pages.
+  legal: {
+    contactEmail: 'minhajulofficial.bd@gmail.com',
+    lastUpdated: 'May 2026',
+  },
 };
 
 export async function getAppSettings() {

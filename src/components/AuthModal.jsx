@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { X, Mail, Lock, User, LogIn, Loader2, KeyRound, ArrowLeft } from 'lucide-react';
+import useEscapeKey from '../hooks/useEscapeKey';
 
 export default function AuthModal({ onClose, initialMode = 'login' }) {
   const [mode, setMode] = useState(initialMode);
@@ -12,6 +13,8 @@ export default function AuthModal({ onClose, initialMode = 'login' }) {
   const [loading, setLoading] = useState(false);
   const { login, signup, loginWithGoogle, resetPassword } = useAuth();
   const toast = useToast();
+
+  useEscapeKey(onClose);
 
   function mapAuthError(err) {
     const map = {

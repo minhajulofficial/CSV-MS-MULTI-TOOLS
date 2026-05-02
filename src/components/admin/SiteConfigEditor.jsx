@@ -14,7 +14,9 @@ import {
   ChevronDown,
   ChevronRight,
   Search as SearchIcon,
+  AlertTriangle,
 } from 'lucide-react';
+import { detectSecret } from '../../utils/secretGuard';
 
 const SECTIONS = [
   { id: 'brand', label: 'Branding', icon: Palette },
@@ -43,27 +45,47 @@ function Field({ label, hint, children }) {
   );
 }
 
-function Text({ value, onChange, placeholder, type = 'text' }) {
+function SecretWarning({ value }) {
+  const found = detectSecret(typeof value === 'string' ? value : '');
+  if (!found) return null;
   return (
-    <input
-      type={type}
-      value={value ?? ''}
-      onChange={(e) => onChange(type === 'number' ? Number(e.target.value) || 0 : e.target.value)}
-      placeholder={placeholder}
-      className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
-    />
+    <div className="mt-1 flex items-start gap-1.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+      <AlertTriangle size={11} className="flex-shrink-0 mt-0.5" />
+      <span>
+        Looks like a secret ({found.label}). Site config is publicly readable — do <strong>not</strong> save secrets here.
+      </span>
+    </div>
+  );
+}
+
+function Text({ value, onChange, placeholder, type = 'text' }) {
+  const isText = type === 'text';
+  return (
+    <div>
+      <input
+        type={type}
+        value={value ?? ''}
+        onChange={(e) => onChange(type === 'number' ? Number(e.target.value) || 0 : e.target.value)}
+        placeholder={placeholder}
+        className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+      />
+      {isText && <SecretWarning value={value} />}
+    </div>
   );
 }
 
 function TextArea({ value, onChange, placeholder, rows = 3 }) {
   return (
-    <textarea
-      value={value ?? ''}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      rows={rows}
-      className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 resize-y"
-    />
+    <div>
+      <textarea
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        rows={rows}
+        className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 resize-y"
+      />
+      <SecretWarning value={value} />
+    </div>
   );
 }
 
@@ -167,6 +189,15 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       <p className="text-xs text-gray-500 dark:text-gray-400">
         These settings live on <code className="text-[10px]">settings/app</code> and update everywhere on the site in real time.
       </p>
+
+      <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 text-[11px] text-amber-700 dark:text-amber-300">
+        <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
+        <span>
+          <strong>Public document.</strong> Everything you save here is readable by anyone visiting the site (including
+          banner copy, notifications and ad HTML). Never paste API keys, passwords or other secrets — fields that
+          look like credentials will be flagged inline and again on save.
+        </span>
+      </div>
 
       {SECTIONS.map((s) => null)}
 

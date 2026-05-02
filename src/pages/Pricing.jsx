@@ -14,7 +14,7 @@ const ICONS = { starter: Zap, pro: Crown, business: Building2 };
 const STATIC_FEATURES = {
   free: [
     '50 free credits to start',
-    'All 3 AI providers (Groq, Gemini, ChatGPT)',
+    'All 5 AI providers (Groq, Gemini, OpenAI, Mistral, OpenRouter)',
     'CSV export',
     'Image-to-prompt mode',
     'All microstock platforms',
@@ -22,7 +22,7 @@ const STATIC_FEATURES = {
   starter: [
     '500 credits per month',
     'Priority generation queue',
-    'All 3 AI providers',
+    'All 5 AI providers',
     'CSV export & history',
     'Custom prompt templates',
     'Email support',
@@ -30,7 +30,7 @@ const STATIC_FEATURES = {
   pro: [
     '2,500 credits per month',
     'Highest priority queue',
-    'All 3 AI providers',
+    'All 5 AI providers',
     'Bulk processing (100+ files)',
     'Advanced platform optimization',
     'Custom keyword strategies',
@@ -48,7 +48,7 @@ const STATIC_FEATURES = {
 };
 
 export default function Pricing() {
-  const { currentUser } = useAuth();
+  const { currentUser, userDoc } = useAuth();
   const toast = useToast();
   const [prices, setPrices] = useState(null);
   const [paymentPlan, setPaymentPlan] = useState(null);
@@ -57,12 +57,19 @@ export default function Pricing() {
     getAppSettings().then((s) => setPrices(s.prices)).catch(() => {});
   }, []);
 
+  // Normalize the user's current plan. Anonymous users have no plan; logged-in
+  // users default to "free" if their userDoc doesn't have a plan set.
+  const userPlan = currentUser ? (userDoc?.plan || 'free').toLowerCase() : null;
+  const labelFor = (planId, defaultLabel) => (userPlan === planId ? 'Current plan' : defaultLabel);
+
   function handleSelect(planId) {
     if (planId === 'free') {
       if (!currentUser) {
         toast.info('Sign in to claim your free credits.');
-      } else {
+      } else if (userPlan === 'free') {
         toast.info('You are already on the free plan. Upgrade any time.');
+      } else {
+        toast.info('Contact support to downgrade to the free plan.');
       }
       return;
     }
@@ -72,6 +79,10 @@ export default function Pricing() {
     }
     if (isAdmin(currentUser)) {
       toast.info('You are the admin — unlimited access.');
+      return;
+    }
+    if (userPlan === planId) {
+      toast.info('This is your current plan.');
       return;
     }
     setPaymentPlan(planId);
@@ -84,14 +95,14 @@ export default function Pricing() {
       price: 0,
       credits: 50,
       blurb: 'Try every feature, no card required.',
-      cta: currentUser ? 'Current plan' : 'Get started',
+      cta: labelFor('free', currentUser ? 'Switch to Free' : 'Get started'),
       features: STATIC_FEATURES.free,
     },
     prices?.starter && {
       id: 'starter',
       ...prices.starter,
       blurb: 'For active contributors uploading weekly.',
-      cta: 'Choose Starter',
+      cta: labelFor('starter', 'Choose Starter'),
       features: STATIC_FEATURES.starter,
     },
     prices?.pro && {
@@ -99,14 +110,14 @@ export default function Pricing() {
       ...prices.pro,
       highlight: true,
       blurb: 'Best for full-time microstock contributors.',
-      cta: 'Choose Pro',
+      cta: labelFor('pro', 'Choose Pro'),
       features: STATIC_FEATURES.pro,
     },
     prices?.business && {
       id: 'business',
       ...prices.business,
       blurb: 'High volume agencies and teams.',
-      cta: 'Choose Business',
+      cta: labelFor('business', 'Choose Business'),
       features: STATIC_FEATURES.business,
     },
   ].filter(Boolean);
@@ -187,7 +198,7 @@ export default function Pricing() {
         <div className="grid md:grid-cols-2 gap-6">
           <Faq q="What is a credit?" a="One credit equals one generation — that is one image processed in either Metadata or Image-to-Prompt mode." />
           <Faq q="Do unused credits roll over?" a="Yes, unused monthly credits roll over for up to 60 days on Starter, 90 days on Pro and Business." />
-          <Faq q="Can I bring my own API key?" a="Yes. You can plug in your own Groq, Gemini or OpenAI key in Settings — that path does not consume credits." />
+          <Faq q="Can I bring my own API key?" a="Yes. You can plug in your own Groq, Gemini, OpenAI, Mistral or OpenRouter key in Settings — that path does not consume credits." />
           <Faq q="Is there a refund policy?" a="If something is broken on our end and we cannot fix it, we will refund unused credits within 14 days." />
         </div>
         <div className="mt-6 text-xs text-gray-500 dark:text-gray-400">

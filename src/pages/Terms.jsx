@@ -2,8 +2,14 @@ import React from 'react';
 import { FileText } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
+import { useSiteSettings } from '../contexts/SettingsContext';
 
 export default function Terms() {
+  const { settings } = useSiteSettings();
+  const legal = settings?.legal || {};
+  const supportEmail = legal.contactEmail || settings?.developer?.links?.email || 'minhajulofficial.bd@gmail.com';
+  const lastUpdated = legal.lastUpdated || 'May 2026';
+
   return (
     <PageLayout>
       <SiteMeta title="Usage Terms" description="Terms of service for the CSV Tree metadata workspace." />
@@ -13,14 +19,14 @@ export default function Terms() {
         </div>
         <div>
           <h1 className="text-2xl font-bold">Terms of Use</h1>
-          <p className="text-xs text-gray-500 dark:text-gray-400">Last updated: today</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Last updated: {lastUpdated}</p>
         </div>
       </div>
 
       <Section title="Acceptable use">
         CSV Tree is for generating metadata for assets you have the right to upload. Do not use the service to process
         illegal content, content that infringes copyright you do not own, or content that violates the policies of the
-        AI providers (Groq, Google, OpenAI).
+        AI providers (Groq, Google, OpenAI, Mistral, OpenRouter).
       </Section>
       <Section title="Credits and billing">
         Each successful generation consumes one credit. Failed generations do not consume credits. Subscription credits
@@ -33,14 +39,14 @@ export default function Terms() {
       </Section>
       <Section title="Output ownership">
         The metadata generated for you belongs to you. Use it however you like. Note that AI providers may have their
-        own usage rules — we recommend reading Groq, Google and OpenAI terms.
+        own usage rules — we recommend reading Groq, Google, OpenAI, Mistral and OpenRouter terms.
       </Section>
       <Section title="Account termination">
         We may suspend or terminate accounts that abuse the service, attempt to attack our infrastructure, or violate
         the policies above. You can terminate your account at any time.
       </Section>
       <Section title="Contact">
-        Email <a href="mailto:support@csvtree.app" className="text-green-500 hover:text-green-600">support@csvtree.app</a> with any questions.
+        Email <a href={`mailto:${supportEmail}`} className="text-green-500 hover:text-green-600">{supportEmail}</a> with any questions.
       </Section>
     </PageLayout>
   );

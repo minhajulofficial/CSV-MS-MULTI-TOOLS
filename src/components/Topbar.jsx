@@ -15,6 +15,7 @@ import SiteBrand from './SiteBrand';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
 import DeveloperBioPopup from './popups/DeveloperBioPopup';
 import TutorialModal from './popups/TutorialModal';
+import PopoverBackdrop from './popups/PopoverBackdrop';
 
 export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarToggle = false }) {
   const { currentUser, userDoc, logout } = useAuth();
@@ -170,7 +171,7 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
               </button>
               {profileOpen && (
                 <>
-                  <div className="fixed inset-0 z-40" onClick={() => setProfileOpen(false)} />
+                  <PopoverBackdrop onClose={() => setProfileOpen(false)} />
                   <div className="absolute right-0 top-full mt-2 w-56 rounded-xl shadow-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 py-1 z-50">
                     <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800">
                       <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{currentUser.displayName || 'User'}</p>

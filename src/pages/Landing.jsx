@@ -95,12 +95,12 @@ export default function Landing() {
 
 function FeatureGrid() {
   const items = [
-    { icon: Zap, title: 'Sub-second inference', body: 'Powered by Groq Llama 4 vision, Google Gemini and OpenAI GPT-4o.' },
+    { icon: Zap, title: 'Sub-second inference', body: 'Powered by Groq Llama 4 vision, Google Gemini, OpenAI GPT-4o, Mistral Pixtral and OpenRouter.' },
     { icon: Layers, title: '8 microstock platforms', body: 'AdobeStock, Shutterstock, Freepik, Vecteezy, Depositphotos, 123RF, Dreamstime, General.' },
     { icon: ImageIcon, title: 'Image-to-prompt', body: 'Reverse-engineer prompts from any image to recreate or remix the look.' },
     { icon: Download, title: 'CSV export', body: 'Export metadata in the exact column format each platform requires.' },
     { icon: SettingsIcon, title: 'Tunable output', body: 'Control title length, keyword count, description length, custom prompts.' },
-    { icon: Shield, title: 'Bring your own key', body: 'Plug in your Groq, Gemini or OpenAI key — your data, your bill.' },
+    { icon: Shield, title: 'Bring your own key', body: 'Plug in your Groq, Gemini, OpenAI, Mistral or OpenRouter key — your data, your bill.' },
   ];
   return (
     <section className="grid md:grid-cols-3 gap-4 my-12">
@@ -239,7 +239,7 @@ function PricingTeaser({ prices, onSignIn }) {
 function FAQ() {
   const items = [
     { q: 'How does generation work?', a: 'Drop an image, choose a platform, and our AI returns a title, description, and 40+ optimized keywords. Each generation costs one credit.' },
-    { q: 'Which AI providers are supported?', a: 'Groq (Llama 4 Scout vision), Google Gemini 2.0 Flash, and OpenAI GPT-4o Mini. You can plug in your own keys in Settings.' },
+    { q: 'Which AI providers are supported?', a: 'Groq (Llama 4 Scout vision), Google Gemini 2.0 Flash, OpenAI GPT-4o Mini, Mistral (Pixtral 12B) and OpenRouter. You can plug in your own keys in Settings.' },
     { q: 'How do I pay from Bangladesh?', a: 'Use bKash or Nagad "Send Money" — instructions are in the credits page after you pick a plan.' },
     { q: 'Do unused credits expire?', a: 'No. Free credits never expire. Subscription credits roll over for up to 60–90 days depending on the plan.' },
   ];
