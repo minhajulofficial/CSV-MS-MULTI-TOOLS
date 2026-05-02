@@ -150,9 +150,6 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
                 </span>
               )}
 
-              <Link to="/settings" className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="API Settings">
-                <Settings size={16} />
-              </Link>
             </>
           )}
           <button onClick={toggleTheme} className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle theme">

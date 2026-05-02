@@ -3,12 +3,15 @@ import { Sliders, Type, FileText, Image as ImageIcon, Sparkles, Camera, Sun, Key
 import { getProvider, getSelectedProvider } from '../services/aiApi';
 
 const PLATFORM_TILES = [
-  { id: 'general',      name: 'General',      icon: Sparkles },
-  { id: 'adobestock',   name: 'Adobe Stock',  icon: 'St' },
-  { id: 'shutterstock', name: 'Shutterstock', icon: 'Sh' },
-  { id: 'freepik',      name: 'FreePik',      icon: 'Fp' },
-  { id: 'vecteezy',     name: 'Vecteezy',     icon: 'Vc' },
-  { id: 'pond5',        name: 'Pond5',        icon: 'P5' },
+  { id: 'adobestock',    name: 'Adobe Stock',   icon: 'St' },
+  { id: 'shutterstock',  name: 'Shutterstock',  icon: 'Sh' },
+  { id: 'freepik',       name: 'FreePik',       icon: 'Fp' },
+  { id: 'vecteezy',      name: 'Vecteezy',      icon: 'Vc' },
+  { id: 'pond5',         name: 'Pond5',         icon: 'P5' },
+  { id: 'depositphotos', name: 'Depositphotos', icon: 'Dp' },
+  { id: '123rf',         name: '123RF',         icon: '12' },
+  { id: 'dreamstime',    name: 'Dreamstime',    icon: 'Dr' },
+  { id: 'general',       name: 'General',       icon: Sparkles },
 ];
 
 export default function GeneratorControls({
