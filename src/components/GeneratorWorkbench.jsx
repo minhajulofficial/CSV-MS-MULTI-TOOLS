@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Upload, X, Sparkles, RefreshCw, Copy, Check, Download, FileText,
-  AlertCircle, Loader2, StopCircle, ChevronDown, ChevronUp, Trash2,
+  AlertCircle, Loader2, StopCircle, Trash2,
 } from 'lucide-react';
 import {
   generateMetadata, generateBulk,
@@ -11,7 +11,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST } from '../services/userService';
-import { buildCSV, buildPromptCsv, downloadFile } from '../services/csvFormats';
+import { buildCSV, buildPromptTxt, downloadFile } from '../services/csvFormats';
 import GeneratorControls from './GeneratorControls';
 import ApiKeysModal from './ApiKeysModal';
 import SuccessModal from './SuccessModal';
@@ -43,7 +43,7 @@ export default function GeneratorWorkbench() {
   const toast = useToast();
 
   const [mode, setMode] = useState('metadata');
-  const [platform, setPlatform] = useState('freepik');
+  const [platform, setPlatform] = useState('adobestock');
   const [settings, setSettings] = useState(() => loadSettings());
   const [files, setFiles] = useState([]); // [{ id, file, originalSize, compressedSize, result, error, processing, thumbnailUrl }]
   const [processing, setProcessing] = useState(false);
@@ -52,8 +52,9 @@ export default function GeneratorWorkbench() {
   const [showApiKeys, setShowApiKeys] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [exportPlatform] = useState('freepik');
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [useEps, setUseEps] = useState(() => {
+    try { return localStorage.getItem('csvtree_use_eps') === '1'; } catch { return false; }
+  });
   const fileInputRef = useRef();
   const abortRef = useRef({ aborted: false });
   const processingStartRef = useRef(0);
@@ -66,6 +67,10 @@ export default function GeneratorWorkbench() {
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    try { localStorage.setItem('csvtree_use_eps', useEps ? '1' : '0'); } catch {}
+  }, [useEps]);
 
   // Cleanup thumbnail URLs on unmount.
   useEffect(() => {
@@ -273,20 +278,98 @@ export default function GeneratorWorkbench() {
     toast.info('Stopping after current jobs...');
   }
 
-  function exportCSV(platformOverride) {
+  function exportNow() {
     const valid = files.filter((f) => f.result).map((f) => ({ filename: f.file.name, ...f.result }));
     if (!valid.length) { toast.error('Nothing to export.'); return; }
-    const platformId = platformOverride || exportPlatform;
     if (mode === 'img2prompt') {
-      downloadFile(buildPromptCsv(valid), 'all-prompts.csv', 'text/csv;charset=utf-8');
-    } else {
-      const csv = buildCSV(platformId, valid);
-      downloadFile(csv, `${platformId}-metadata.csv`, 'text/csv;charset=utf-8');
+      downloadFile(buildPromptTxt(valid), 'prompts.txt', 'text/plain;charset=utf-8');
+      return;
     }
-    setExportMenuOpen(false);
+    const csv = buildCSV(platform, valid, { useEps });
+    downloadFile(csv, `${platform}-metadata.csv`, 'text/csv;charset=utf-8');
+  }
+
+  async function handleRetryFailed() {
+    const failedEntries = files.filter((f) => f.error);
+    if (!failedEntries.length) return;
+    if (!currentUser) { setShowAuth(true); return; }
+    if (blocked) { toast.error('Your account is blocked.'); return; }
+    if (!admin && credits < failedEntries.length) {
+      toast.error(`Need ${failedEntries.length} credits, you have ${credits}.`);
+      return;
+    }
+    if (!ensureKeyConfigured()) return;
+
+    setProcessing(true);
+    abortRef.current.aborted = false;
+    processingStartRef.current = Date.now();
+
+    const targetIds = failedEntries.map((e) => e.id);
+    setFiles((prev) => prev.map((f) => (targetIds.includes(f.id) ? { ...f, processing: true, error: null } : f)));
+    setStats({ done: 0, total: failedEntries.length, success: 0, failed: 0, etaSec: estimateEta(failedEntries.length) });
+
+    const options = buildOptions();
+    const fileObjects = failedEntries.map((e) => e.file);
+
+    const { results } = await generateBulk(fileObjects, options, {
+      concurrency: 5,
+      shouldAbort: () => abortRef.current.aborted,
+      onCompressed: (idx, info) => {
+        const targetId = targetIds[idx];
+        setFiles((prev) => prev.map((f) => (f.id === targetId ? { ...f, compressedSize: info.compressedSize } : f)));
+      },
+      onProgress: ({ done, total, success, failed, index, result }) => {
+        const elapsed = (Date.now() - processingStartRef.current) / 1000;
+        const remaining = total - done;
+        const etaSec = done === 0 ? estimateEta(total) : Math.round((elapsed / done) * remaining);
+        setStats({ done, total, success, failed, etaSec });
+        const targetId = targetIds[index];
+        setFiles((prev) => prev.map((f) =>
+          f.id === targetId
+            ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null }
+            : f,
+        ));
+      },
+    });
+
+    setFiles((prev) => prev.map((f) => ({ ...f, processing: false })));
+
+    const successCount = results.filter((r) => r && !r.error).length;
+    if (!admin && successCount > 0) {
+      for (let i = 0; i < successCount; i++) {
+        try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); } catch {}
+      }
+    }
+    for (const r of results) {
+      if (!r || r.error) continue;
+      try {
+        await recordHistory(currentUser.uid, {
+          filename: r.filename,
+          mode,
+          platform,
+          title: r.title || null,
+          description: r.description || null,
+          keywords: r.keywords || null,
+          prompt: r.prompt || null,
+        });
+      } catch {}
+    }
+    if (successCount > 0) {
+      try { await refreshUserDoc(); } catch {}
+    }
+
+    setProcessing(false);
+    if (abortRef.current.aborted) {
+      toast.info('Stopped. Partial results kept.');
+    } else if (successCount > 0) {
+      toast.success(`Recovered ${successCount}/${results.length} failed file${results.length === 1 ? '' : 's'}.`);
+    } else {
+      toast.error('Retry still failed. Check API keys or quota.');
+    }
   }
 
   const successCount = files.filter((f) => f.result).length;
+  const failedCount = files.filter((f) => f.error).length;
   const canGenerate = files.length > 0 && !processing;
 
   return (
@@ -384,38 +467,37 @@ export default function GeneratorWorkbench() {
               {processing ? 'Processing...' : `Generate All (${files.length})`}
             </button>
 
-            <div className="relative">
+            {failedCount > 0 && !processing && (
               <button
-                onClick={() => setExportMenuOpen((v) => !v)}
-                disabled={!successCount}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                onClick={handleRetryFailed}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-amber-500 text-white hover:bg-amber-600 transition-colors"
+                title="Re-run only the files that failed last time"
               >
-                <Download size={13} /> Export CSV
-                {exportMenuOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                <RefreshCw size={13} /> Retry Failed ({failedCount})
               </button>
-              {exportMenuOpen && successCount > 0 && (
-                <div className="absolute right-0 mt-1 w-44 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg z-10 overflow-hidden">
-                  {(mode === 'img2prompt'
-                    ? [{ id: 'prompts', name: 'Prompts CSV' }]
-                    : [
-                        { id: 'general',      name: 'General' },
-                        { id: 'adobestock',   name: 'Adobe Stock' },
-                        { id: 'shutterstock', name: 'Shutterstock' },
-                        { id: 'freepik',      name: 'FreePik' },
-                        { id: 'vecteezy',     name: 'Vecteezy' },
-                      ]
-                  ).map((p) => (
-                    <button
-                      key={p.id}
-                      onClick={() => exportCSV(p.id)}
-                      className="w-full text-left px-3 py-2 text-xs hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                    >
-                      {p.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            )}
+
+            {mode === 'metadata' && (
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={useEps}
+                  onChange={(e) => setUseEps(e.target.checked)}
+                  className="accent-green-500 cursor-pointer"
+                />
+                EPS
+              </label>
+            )}
+
+            <button
+              onClick={exportNow}
+              disabled={!successCount}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              title={mode === 'img2prompt' ? 'Download all prompts as a .txt file' : `Export CSV for ${platform}`}
+            >
+              <Download size={13} />
+              {mode === 'img2prompt' ? 'Export TXT' : 'Export CSV'}
+            </button>
           </div>
         )}
 
@@ -440,7 +522,7 @@ export default function GeneratorWorkbench() {
         mode={mode}
         count={successCount}
         onClose={() => setShowSuccess(false)}
-        onDownload={() => exportCSV()}
+        onDownload={exportNow}
       />
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
     </div>
@@ -552,22 +634,39 @@ function FileResultRow({ entry, mode, onRemove, onRegenerate, busy }) {
             </>
           )}
 
-          <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
-            <button
-              onClick={() => copy(isPrompt ? promptValue : titleValue, 'a')}
-              disabled={!result || processing}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
-            >
-              {copiedField === 'a' ? <Check size={11} /> : <Copy size={11} />} Copy
-            </button>
-            {!isPrompt && (
+          <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
+            {isPrompt ? (
               <button
-                onClick={() => copy(keywordsValue, 'b')}
+                onClick={() => copy(promptValue, 'prompt')}
                 disabled={!result || processing}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
               >
-                {copiedField === 'b' ? <Check size={11} /> : <Copy size={11} />} Copy
+                {copiedField === 'prompt' ? <Check size={11} /> : <Copy size={11} />} Copy Prompt
               </button>
+            ) : (
+              <>
+                <button
+                  onClick={() => copy(titleValue, 'title')}
+                  disabled={!result || processing || !titleValue}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
+                >
+                  {copiedField === 'title' ? <Check size={11} /> : <Copy size={11} />} Copy Title
+                </button>
+                <button
+                  onClick={() => copy(keywordsValue, 'keywords')}
+                  disabled={!result || processing || !keywordsValue}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
+                >
+                  {copiedField === 'keywords' ? <Check size={11} /> : <Copy size={11} />} Copy Keywords
+                </button>
+                <button
+                  onClick={() => copy(description, 'description')}
+                  disabled={!result || processing || !description}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
+                >
+                  {copiedField === 'description' ? <Check size={11} /> : <Copy size={11} />} Copy Description
+                </button>
+              </>
             )}
             <div className="flex-1" />
             <button

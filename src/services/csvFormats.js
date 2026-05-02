@@ -69,6 +69,14 @@ export const PLATFORMS = [
     separator: ',',
     fields: ['filename', 'title', 'description', 'keywords'],
   },
+  {
+    id: 'pond5',
+    name: 'Pond5',
+    description: 'Standard 4-column metadata for Pond5 footage.',
+    headers: ['Filename', 'Title', 'Description', 'Keywords'],
+    separator: ',',
+    fields: ['filename', 'title', 'description', 'keywords'],
+  },
 ];
 
 export function getPlatform(id) {
