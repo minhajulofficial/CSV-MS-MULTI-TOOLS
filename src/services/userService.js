@@ -221,7 +221,7 @@ export const DEFAULT_SETTINGS = {
       cta: 'Try it now',
       href: '/',
       imageUrl: '',
-      gradient: 'from-green-400 via-cyan-400 to-blue-400',
+      gradient: 'from-green-500 via-emerald-500 to-cyan-500',
     },
   ],
   bannerAutoplayMs: 5000,
