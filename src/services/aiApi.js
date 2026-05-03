@@ -23,9 +23,13 @@ const PROVIDER_KEY = 'csvtree_ai_provider';
 const AUTO_FALLBACK_KEY = 'csvtree_auto_fallback';
 const OBFUSCATION_SALT = 'csvtree-2026-key-store';
 
-// Unhealthy keys auto-recover after this much time so a transient blip
-// doesn't permanently exclude a key from rotation.
+// Transient errors (network, 5xx) recover after this much time so a quick
+// blip doesn't permanently exclude a key from rotation. Quota-style errors
+// use a longer cooldown derived from the provider's "retry in X seconds"
+// hint when present, falling back to QUOTA_REHAB_MS otherwise.
 const KEY_REHAB_MS = 5 * 60 * 1000;
+const QUOTA_REHAB_MS = 60 * 60 * 1000;          // 1 hour for daily/quota exhaustion
+const MAX_REHAB_MS = 6 * 60 * 60 * 1000;        // never park a key longer than 6h
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -46,16 +50,15 @@ export const PROVIDERS = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    model: 'Gemini 2.5 Flash (auto-fallback)',
-    modelId: 'gemini-2.5-flash',
+    model: 'Gemini 2.5 Flash Lite (auto-fallback)',
+    modelId: 'gemini-2.5-flash-lite',
     description: 'Google Gemini multimodal vision',
     docsUrl: 'https://aistudio.google.com/app/apikey',
     free: true,
-    // Bumped from 12 → 60 because paid Gemini accounts have far higher
-    // server limits and the 12 RPM client-side throttle was the bottleneck
-    // for users with their own billing. Free-tier users are still
-    // protected by Gemini's own 429 — our fallback handles those.
-    rpm: 60,
+    // Free-tier RPM on Gemini is ~10/min for most flash models. Stay below
+    // that to avoid hammering 429s. Paid users have higher server limits
+    // but the throttle here is still well below their cap.
+    rpm: 10,
     keyPrefix: 'AIza',
   },
   {
@@ -248,9 +251,10 @@ function getActiveKeyValue(provider) {
   return active.value;
 }
 
-function markKeyUnhealthy(provider, keyValue) {
+function markKeyUnhealthy(provider, keyValue, cooldownMs = KEY_REHAB_MS) {
   const store = readRawStore();
   const list = store[provider] || [];
+  const cooldown = Math.min(MAX_REHAB_MS, Math.max(KEY_REHAB_MS, cooldownMs));
   list.forEach((k) => {
     if (deobfuscate(k.value) === keyValue) {
       // Don't downgrade the user-selected 'active' marker — only flip the
@@ -259,6 +263,7 @@ function markKeyUnhealthy(provider, keyValue) {
       // active selection.
       k.health = 'unhealthy';
       k.lastFailedAt = Date.now();
+      k.cooldownMs = cooldown;
     }
   });
   store[provider] = list;
@@ -274,21 +279,24 @@ function markKeyUsed(provider, keyValue) {
       // Successful call rehabilitates the key.
       if (k.health === 'unhealthy') k.health = 'healthy';
       delete k.lastFailedAt;
+      delete k.cooldownMs;
     }
   });
   store[provider] = list;
   writeRawStore(store);
 }
 
-// True when the key currently can be used. Unhealthy keys older than
-// KEY_REHAB_MS are considered eligible again (best-effort retry).
+// True when the key currently can be used. Unhealthy keys past their
+// individual cooldown window are considered eligible again (best-effort).
+// Quota-failed keys carry their own longer cooldown — see markKeyUnhealthy.
 function isKeyEligible(k) {
   // Backwards-compat: older entries used `status === 'unhealthy'`; treat
   // it the same as the new `health === 'unhealthy'` flag.
   const isUnhealthy = k.health === 'unhealthy' || k.status === 'unhealthy';
   if (!isUnhealthy) return true;
   if (!k.lastFailedAt) return true;
-  return Date.now() - k.lastFailedAt > KEY_REHAB_MS;
+  const cooldown = k.cooldownMs || KEY_REHAB_MS;
+  return Date.now() - k.lastFailedAt > cooldown;
 }
 
 export function getSelectedProvider() {
@@ -571,8 +579,8 @@ function isRetryable(err) {
 }
 
 // Auth / quota errors are key-specific — mark the key unhealthy so the
-// rotation skips it for KEY_REHAB_MS. Anything else is just bad luck on
-// this attempt and the key is left untouched.
+// rotation skips it for the relevant cooldown. Anything else is just bad
+// luck on this attempt and the key is left untouched.
 function isKeyAuthError(err) {
   const msg = String(err?.message || '').toLowerCase();
   if (/invalid|incorrect|unauthorized|forbidden|401|403/.test(msg)) return true;
@@ -583,6 +591,43 @@ function isKeyAuthError(err) {
 function isRateLimitError(err) {
   const msg = String(err?.message || '').toLowerCase();
   return /rate.?limit|too.?many.?requests|429/.test(msg);
+}
+
+// Daily / hard quota signals. These warrant a long cooldown so we don't
+// keep retrying a key that won't recover for hours.
+function isDailyQuotaError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  if (/free_tier_requests|tokens.?per.?day|tpd|requests.?per.?day|rpd/.test(msg)) return true;
+  if (/exceeded.*quota|quota.*exceeded|insufficient_quota/.test(msg)) return true;
+  return false;
+}
+
+// Pull a server-suggested wait from messages like "Please retry in 7m43.5s".
+// Returns milliseconds, or null when no hint is present.
+function parseRetryHintMs(err) {
+  const msg = String(err?.message || '');
+  // Format A: "retry in 7m43.5s" / "retry in 45.13s"
+  const m1 = msg.match(/retry in\s+(?:(\d+)\s*m)?\s*([\d.]+)\s*s/i);
+  if (m1) {
+    const minutes = parseInt(m1[1] || '0', 10);
+    const seconds = parseFloat(m1[2] || '0');
+    return Math.round((minutes * 60 + seconds) * 1000);
+  }
+  // Format B: "try again in 12 minutes"
+  const m2 = msg.match(/try again in\s+(\d+)\s*minutes?/i);
+  if (m2) return parseInt(m2[1], 10) * 60 * 1000;
+  return null;
+}
+
+// Pick an appropriate cooldown for a failed key: respect the provider's
+// retry hint when present, otherwise fall back to a sensible default.
+function cooldownForError(err) {
+  const hinted = parseRetryHintMs(err);
+  if (hinted && hinted > 0) {
+    return Math.min(MAX_REHAB_MS, Math.max(KEY_REHAB_MS, hinted + 5_000));
+  }
+  if (isDailyQuotaError(err)) return QUOTA_REHAB_MS;
+  return KEY_REHAB_MS;
 }
 
 async function timedFetch(url, options) {
@@ -753,12 +798,18 @@ async function callOpenRouter(apiKey, prompt, imageBase64, mimeType) {
 }
 
 async function callGemini(apiKey, prompt, imageBase64, mimeType) {
-  // Try newer models first — Gemini 2.5 Flash has the highest free-tier
-  // limits and best vision quality. Falls back automatically when a model
-  // is unavailable on the user's account.
+  // Order is tuned for free-tier daily quotas: -lite variants have far
+  // higher RPD allowances than the full models. We try them first so a
+  // single key survives a long batch run, and only fall through to the
+  // pricier full models when -lite returns 404 / unsupported. Quota
+  // errors short-circuit the loop — a quota failure on -lite means the
+  // whole key is exhausted for the day and trying -flash with the same
+  // key just burns time before we rotate to the next key/provider.
   const models = [
-    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash-lite',
     'gemini-2.0-flash',
+    'gemini-2.5-flash',
     'gemini-1.5-flash-latest',
     'gemini-1.5-flash',
   ];
@@ -793,6 +844,12 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
       const msg = err.error?.message || `Gemini API error: ${response.status}`;
+      // 429 quota errors are key-level: short-circuit so the outer rotation
+      // moves to the next (provider, key) pair. Iterating models with the
+      // same exhausted key just stalls on rpmGate.
+      if (response.status === 429 || /quota|rate.?limit/i.test(msg)) {
+        throw new Error(msg);
+      }
       // 404 / deprecated → try the next model. 400 with "unsupported" hints
       // also belong here — Gemini sometimes returns 400 when a model
       // isn't available on the requester's tier.
@@ -925,8 +982,11 @@ export async function generateMetadata(file, options, callbacks = {}) {
       const isAuth = isKeyAuthError(err);
       const isRate = isRateLimitError(err);
       if (isAuth || isRate) {
-        // Both should kick the key out of rotation for the cooldown.
-        markKeyUnhealthy(providerId, keyValue);
+        // Both should kick the key out of rotation. Quota / daily-limit
+        // errors get a long cooldown so the rotation doesn't keep poking
+        // an exhausted key. Server-suggested "retry in Xs" hints win
+        // when present.
+        markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
       }
       errors.push({ providerId, providerName, keyMasked, message: err.message || String(err) });
       // Fallback callback fires only when we *will* try another attempt.
@@ -946,33 +1006,112 @@ export async function generateMetadata(file, options, callbacks = {}) {
     lastSuccessfulKey = keyValue;
     markKeyUsed(providerId, keyValue);
 
+    const meta = {
+      originalSize: compressed.originalSize,
+      compressedSize: compressed.compressedSize,
+      provider: lastSuccessfulProvider,
+      fallback: lastSuccessfulProvider !== selected,
+    };
     if (options.mode === 'img2prompt') {
-      return {
-        prompt: responseText.trim(),
-        _meta: {
-          originalSize: compressed.originalSize,
-          compressedSize: compressed.compressedSize,
-          provider: lastSuccessfulProvider,
-          fallback: lastSuccessfulProvider !== selected,
-        },
-      };
+      return enforceUserSettings(
+        { prompt: responseText.trim(), _meta: meta },
+        options,
+      );
     }
     const parsed = parseMetadataResponse(responseText);
-    return {
-      ...parsed,
-      _meta: {
-        originalSize: compressed.originalSize,
-        compressedSize: compressed.compressedSize,
-        provider: lastSuccessfulProvider,
-        fallback: lastSuccessfulProvider !== selected,
-      },
-    };
+    return enforceUserSettings({ ...parsed, _meta: meta }, options);
   }
 
   // Every (provider, key) attempt failed.
   void lastSuccessfulKey;
   const summary = errors.map((e) => `${e.providerName} (${e.keyMasked}): ${e.message}`).join(' · ');
-  throw new Error(`All providers/keys failed. ${summary || 'See console for details.'}`);
+  throw new Error(buildFriendlyFailureMessage(errors, summary));
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic enforcement of user settings on the AI's response.
+//
+// The prompt asks the AI to honour prefix/suffix/negative-words but
+// vision LLMs frequently ignore those instructions, so we apply them
+// post-parse as a guarantee. Without this, toggling the sidebar options
+// felt like a no-op for users.
+// ---------------------------------------------------------------------------
+
+function stripBannedWords(text, csv) {
+  if (!csv || !text) return text;
+  const words = String(csv).split(',').map((w) => w.trim()).filter(Boolean);
+  if (!words.length) return text;
+  let out = String(text);
+  for (const w of words) {
+    const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), '');
+  }
+  // Collapse double-spaces / orphaned punctuation introduced by removals.
+  return out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim();
+}
+
+function filterBannedKeywords(keywords, csv) {
+  if (!Array.isArray(keywords) || !csv) return keywords;
+  const banned = new Set(
+    String(csv).split(',').map((w) => w.trim().toLowerCase()).filter(Boolean),
+  );
+  if (!banned.size) return keywords;
+  return keywords.filter((k) => !banned.has(String(k).trim().toLowerCase()));
+}
+
+function applyAffix(text, prefix, suffix) {
+  let out = String(text || '').trim();
+  if (prefix) {
+    const p = prefix.toLowerCase();
+    if (!out.toLowerCase().startsWith(p)) {
+      const sep = /\s$/.test(prefix) ? '' : ' ';
+      out = `${prefix}${sep}${out}`;
+    }
+  }
+  if (suffix) {
+    const s = suffix.toLowerCase();
+    if (!out.toLowerCase().endsWith(s)) {
+      const sep = /^\s/.test(suffix) ? '' : ' ';
+      out = `${out}${sep}${suffix}`;
+    }
+  }
+  return out.replace(/\s{2,}/g, ' ').trim();
+}
+
+function enforceUserSettings(result, options) {
+  if (!result) return result;
+  const { mode, prefix, suffix, negativeTitleWords, negativeKeywords, negativePromptWords, promptLength } = options;
+  if (mode === 'img2prompt') {
+    let p = stripBannedWords(result.prompt, negativePromptWords);
+    p = applyAffix(p, prefix, suffix);
+    if (promptLength && p.length > promptLength) {
+      p = p.slice(0, promptLength).replace(/\s+\S*$/, '').trim();
+    }
+    result.prompt = p;
+    return result;
+  }
+  if (typeof result.title === 'string') {
+    const cleaned = stripBannedWords(result.title, negativeTitleWords);
+    result.title = applyAffix(cleaned, prefix, suffix);
+  }
+  if (Array.isArray(result.keywords)) {
+    result.keywords = filterBannedKeywords(result.keywords, negativeKeywords);
+  }
+  return result;
+}
+
+function buildFriendlyFailureMessage(errors, summary) {
+  if (!errors || !errors.length) return 'All providers/keys failed.';
+  const allDailyQuota = errors.every((e) => /free_tier_requests|tokens.?per.?day|requests.?per.?day|rpd|tpd|exceeded.*quota|quota.*exceeded/i.test(e.message || ''));
+  if (allDailyQuota) {
+    return [
+      'Daily AI quota exhausted on every configured key.',
+      'Free Gemini / Groq tiers reset every ~24 hours.',
+      'Add another key in API Keys, switch provider, or upgrade your plan.',
+      `Details: ${summary}`,
+    ].join(' ');
+  }
+  return `All providers/keys failed. ${summary}`;
 }
 
 /**
