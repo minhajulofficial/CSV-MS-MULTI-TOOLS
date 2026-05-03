@@ -654,7 +654,11 @@ function buildPrompt(options) {
 
   if (mode === 'img2prompt') {
     const len = promptLength || 500;
-    let p = `Analyze this image and write a single creative text-to-image prompt that could recreate it. Be specific about subjects, composition, lighting, style and mood. Maximum ${len} characters. Return only the prompt text, no preface.`;
+    // Vision LLMs love to wrap output in JSON / markdown fences even when
+    // told not to. The instructions below are reinforced by client-side
+    // parsing in extractImg2PromptText() so a non-compliant response is
+    // still salvaged.
+    let p = `Analyze this image and write a single creative text-to-image prompt that could recreate it. Be specific about subjects, composition, lighting, style and mood. Maximum ${len} characters.\n\nIMPORTANT OUTPUT RULES:\n- Return ONLY the prompt as plain text.\n- Do NOT wrap it in JSON, an object, or quotes.\n- Do NOT include keys like "prompt", "negative_prompt", "style", "aspect_ratio".\n- Do NOT use markdown code fences.\n- Do NOT prepend a label, preface or explanation.`;
     if (whiteBackground) p += '\nNote: scene is on a clean white background.';
     if (cameraParameters) p += '\nInclude camera parameters (lens, aperture, shutter speed) if appropriate.';
     if (negativePromptWords) p += `\nAvoid these words: ${negativePromptWords}.`;
@@ -1014,7 +1018,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
     };
     if (options.mode === 'img2prompt') {
       return enforceUserSettings(
-        { prompt: responseText.trim(), _meta: meta },
+        { prompt: extractImg2PromptText(responseText), _meta: meta },
         options,
       );
     }
@@ -1036,6 +1040,43 @@ export async function generateMetadata(file, options, callbacks = {}) {
 // post-parse as a guarantee. Without this, toggling the sidebar options
 // felt like a no-op for users.
 // ---------------------------------------------------------------------------
+
+// Vision LLMs often ignore "plain text only" and emit JSON like
+//   { "prompt": "...", "negative_prompt": "...", "aspect_ratio": "16:9" }
+// or wrap the prompt in ```json fences. Salvage the prompt text so users
+// don't see raw JSON in the output card.
+function extractImg2PromptText(raw) {
+  if (!raw) return '';
+  let text = String(raw).trim();
+  // Strip markdown code fences (``` or ```json) wrapping the whole body.
+  const fence = text.match(/^```(?:json|text)?\s*\n?([\s\S]*?)\n?```$/i);
+  if (fence) text = fence[1].trim();
+  // If it looks like a JSON object, try to parse and pick the most
+  // prompt-like field. Fall back to the cleaned raw text on failure.
+  if (text.startsWith('{')) {
+    try {
+      const obj = JSON.parse(text);
+      const candidate =
+        (typeof obj.prompt === 'string' && obj.prompt) ||
+        (typeof obj.text === 'string' && obj.text) ||
+        (typeof obj.description === 'string' && obj.description) ||
+        (typeof obj.image_prompt === 'string' && obj.image_prompt) ||
+        '';
+      if (candidate) return candidate.trim();
+    } catch {
+      // Try a lenient extraction: find the first "prompt": "..." pair.
+      const m = text.match(/"prompt"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+      if (m) {
+        try {
+          return JSON.parse(`"${m[1]}"`);
+        } catch {
+          return m[1];
+        }
+      }
+    }
+  }
+  return text;
+}
 
 function stripBannedWords(text, csv) {
   if (!csv || !text) return text;
