@@ -41,7 +41,8 @@ export const PROVIDERS = [
     name: 'Groq',
     model: 'Llama 4 Scout',
     modelId: 'meta-llama/llama-4-scout-17b-16e-instruct',
-    description: 'Fast LLM inference with OpenAI-compatible API',
+    description: 'Lightning-fast Llama 4 Vision on Groq LPU hardware. Sub-second responses.',
+    freeLimit: '30 RPM · 14.4K req/day · 500K tokens/day',
     docsUrl: 'https://console.groq.com/keys',
     free: true,
     rpm: 30,
@@ -52,7 +53,8 @@ export const PROVIDERS = [
     name: 'Google Gemini',
     model: 'Gemini 2.5 Flash Lite (auto-fallback)',
     modelId: 'gemini-2.5-flash-lite',
-    description: 'Google Gemini multimodal vision',
+    description: 'Google\'s multimodal model. Strong image understanding. Auto-falls back through Lite/2.0/2.5.',
+    freeLimit: '10 RPM · ~1000 req/day (Lite) · per-project quota',
     docsUrl: 'https://aistudio.google.com/app/apikey',
     free: true,
     // Free-tier RPM on Gemini is ~10/min for most flash models. Stay below
@@ -66,7 +68,8 @@ export const PROVIDERS = [
     name: 'Mistral AI',
     model: 'Pixtral 12B',
     modelId: 'pixtral-12b-2409',
-    description: 'Pixtral vision via Mistral API',
+    description: 'Mistral\'s open vision model. Lower free tier — best as a backup provider.',
+    freeLimit: '10 RPM · low daily quota (Experiment tier)',
     docsUrl: 'https://console.mistral.ai/api-keys/',
     free: true,
     rpm: 10,
@@ -77,7 +80,8 @@ export const PROVIDERS = [
     name: 'OpenAI',
     model: 'GPT-4o Mini',
     modelId: 'gpt-4o-mini',
-    description: 'GPT-4o Mini vision (paid billing required)',
+    description: 'GPT-4o Mini vision. Highest accuracy. Requires paid billing on OpenAI account.',
+    freeLimit: 'Paid only · ~60 RPM · pay per token',
     docsUrl: 'https://platform.openai.com/api-keys',
     free: false,
     rpm: 60,
@@ -88,7 +92,8 @@ export const PROVIDERS = [
     name: 'OpenRouter',
     model: 'Llama 3.2 Vision (free)',
     modelId: 'meta-llama/llama-3.2-11b-vision-instruct:free',
-    description: 'Single key, many vision models',
+    description: 'Single API key, access to 200+ models. Free tier limited but flexible.',
+    freeLimit: '20 RPM · 50 req/day free · 1K/day with $10 credit',
     docsUrl: 'https://openrouter.ai/keys',
     free: true,
     rpm: 20,
@@ -99,39 +104,35 @@ export const PROVIDERS = [
     name: 'Cloudflare Workers AI',
     model: 'Llama 4 Scout 17B (vision)',
     modelId: '@cf/meta/llama-4-scout-17b-16e-instruct',
-    // CORS: api.cloudflare.com returns 405 for OPTIONS preflight, so any
-    // browser fetch with an Authorization header is blocked before the
-    // actual POST is sent. This provider needs a server-side proxy
-    // (e.g. a Vercel function) to be usable from the browser.
-    description: 'Requires backend proxy (CORS not supported). Paste as ACCOUNT_ID:API_TOKEN.',
+    description: 'Llama 4 Vision on Cloudflare\'s edge. Routes through app proxy. Paste as ACCOUNT_ID:API_TOKEN.',
+    freeLimit: '10K neurons/day (~2K vision gens/day) · 60 RPM',
     docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     free: true,
     rpm: 60,
     keyPrefix: '',
     keyHint: 'ACCOUNT_ID:API_TOKEN',
-    needsProxy: true,
+    proxied: true,
   },
   {
     id: 'nvidia',
     name: 'NVIDIA NIM',
     model: 'Llama 3.2 90B Vision',
     modelId: 'meta/llama-3.2-90b-vision-instruct',
-    // CORS: integrate.api.nvidia.com OPTIONS preflight returns 200 but
-    // omits Access-Control-Allow-Origin, so browsers reject the response.
-    // Same story as Cloudflare — needs a backend proxy.
-    description: 'Requires backend proxy (CORS not supported). 40 RPM free tier.',
+    description: 'Llama 3.2 90B Vision on NVIDIA hosted infra. Routes through app proxy.',
+    freeLimit: '40 RPM · generous daily quota',
     docsUrl: 'https://build.nvidia.com/explore/discover',
     free: true,
     rpm: 40,
     keyPrefix: 'nvapi-',
-    needsProxy: true,
+    proxied: true,
   },
   {
     id: 'github',
     name: 'GitHub Models',
     model: 'GPT-4o (vision)',
     modelId: 'openai/gpt-4o',
-    description: 'Free vision via your GitHub PAT (50-150 RPD)',
+    description: 'Free GPT-4o vision via your GitHub PAT. High quality, low daily count.',
+    freeLimit: '15 RPM · 50-150 req/day (GitHub Free)',
     docsUrl: 'https://github.com/marketplace/models',
     free: true,
     rpm: 15,
@@ -142,7 +143,8 @@ export const PROVIDERS = [
     name: 'Cohere',
     model: 'Command-A Vision',
     modelId: 'command-a-vision-07-2025',
-    description: 'Permanent free tier: 20 RPM / 1000 req per month',
+    description: 'Cohere\'s multilingual VLM. Permanent free tier — best for occasional use.',
+    freeLimit: '20 RPM · 1000 req/month · permanent free',
     docsUrl: 'https://dashboard.cohere.com/api-keys',
     free: true,
     rpm: 20,
@@ -153,7 +155,8 @@ export const PROVIDERS = [
     name: 'Together AI',
     model: 'Llama 3.2 11B Vision (free)',
     modelId: 'meta-llama/Llama-Vision-Free',
-    description: 'Together free Llama Vision endpoint',
+    description: 'Open vision models on Together\'s infra. Limited free endpoint, paid scaling available.',
+    freeLimit: '6 RPM · low free quota',
     docsUrl: 'https://api.together.xyz/settings/api-keys',
     free: true,
     rpm: 6,
@@ -164,7 +167,8 @@ export const PROVIDERS = [
     name: 'SambaNova Cloud',
     model: 'Llama 3.2 90B Vision',
     modelId: 'Llama-3.2-90B-Vision-Instruct',
-    description: 'Fast Llama Vision inference, free tier available',
+    description: 'Fast Llama 3.2 90B Vision on SambaNova\'s RDU hardware. Free tier with rate limit.',
+    freeLimit: '10 RPM · free tier daily cap',
     docsUrl: 'https://cloud.sambanova.ai/apis',
     free: true,
     rpm: 10,
@@ -175,7 +179,8 @@ export const PROVIDERS = [
     name: 'DeepInfra',
     model: 'Llama 3.2 90B Vision',
     modelId: 'meta-llama/Llama-3.2-90B-Vision-Instruct',
-    description: 'OpenAI-compatible vision endpoint with starter credits',
+    description: 'OpenAI-compatible vision endpoint. Starter credits, then pay-per-token.',
+    freeLimit: '30 RPM · ~$1 starter credit · paid scaling',
     docsUrl: 'https://deepinfra.com/dash/api_keys',
     free: false,
     rpm: 30,
@@ -186,7 +191,8 @@ export const PROVIDERS = [
     name: 'Cerebras',
     model: 'Llama 3.3 70B (text only)',
     modelId: 'llama-3.3-70b',
-    description: 'Fastest free inference (1M tokens/day) — text fallback when vision providers exhausted',
+    description: 'Fastest open inference. Text-only — used as last-resort backup when vision providers exhausted.',
+    freeLimit: '30 RPM · 1M tokens/day · text only',
     docsUrl: 'https://cloud.cerebras.ai',
     free: true,
     rpm: 30,
@@ -495,13 +501,6 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
   providerOrder.forEach((providerId) => {
     if (providerId !== selectedProvider && !includeFallback) return;
     if (!isProviderEnabled(providerId)) return;
-    // Providers without CORS support fail in the browser unless a backend
-    // proxy is in place. Skip them during auto-fallback so we don't waste
-    // an attempt slot — they're still tried when the user explicitly
-    // selects them so the failure surfaces a clear error instead of being
-    // silently hidden.
-    const meta = getProvider(providerId);
-    if (meta?.needsProxy && providerId !== selectedProvider) return;
 
     // Admin-provisioned key has the highest priority within this provider.
     if (adminKeys[providerId]) {
@@ -814,12 +813,26 @@ Requirements:
 // Provider call functions
 // ---------------------------------------------------------------------------
 
-async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBase64, mimeType) {
-  const response = await timedFetch(endpoint, {
+// Path to the in-app Vercel serverless function that proxies CORS-blocked
+// providers. Same-origin in production; pointing at the live deployment
+// for local dev avoids running the function locally just to test.
+const PROXY_PATH = '/api/ai-proxy';
+
+function withProxy(endpoint, headers, opts) {
+  if (!opts?.proxy) return { url: endpoint, headers };
+  return {
+    url: PROXY_PATH,
+    headers: { ...headers, 'X-Proxy-Url': endpoint },
+  };
+}
+
+async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBase64, mimeType, opts) {
+  const { url, headers: finalHeaders } = withProxy(endpoint, headers, opts);
+  const response = await timedFetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...headers,
+      ...finalHeaders,
     },
     body: JSON.stringify({
       model: modelId,
@@ -928,6 +941,7 @@ async function callCloudflare(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    { proxy: true },
   );
 }
 
@@ -939,6 +953,7 @@ async function callNvidia(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    { proxy: true },
   );
 }
 
@@ -1167,16 +1182,6 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
 }
 
 async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType) {
-  // Fail fast for providers whose APIs don't support CORS for browser
-  // direct calls. Without a backend proxy the browser blocks the POST
-  // anyway — surface a clear error so the fallback chain rotates to a
-  // provider that actually works instead of waiting on a network timeout.
-  const provider = getProvider(providerId);
-  if (provider?.needsProxy) {
-    throw new Error(
-      `${provider.name}: CORS not supported for browser-direct calls. Add a backend proxy (e.g. Vercel API route) to use this provider, or switch to another provider in the fallback chain.`,
-    );
-  }
   switch (providerId) {
     case 'groq':       return callGroq(apiKey, prompt, imageBase64, mimeType);
     case 'gemini':     return callGemini(apiKey, prompt, imageBase64, mimeType);

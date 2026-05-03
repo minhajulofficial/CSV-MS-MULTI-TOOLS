@@ -728,10 +728,11 @@ export default function AdminPanel() {
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Cpu size={14} className="text-green-500" /> AI Providers</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              Disable a provider to hide it from every user's API Keys modal. Existing keys for disabled
-              providers won't be used. Useful for retiring deprecated providers or restricting to a vetted set.
+              Click a card to enable/disable. Disabled providers are hidden from every user's API Keys modal
+              and excluded from the auto-fallback chain. Limits shown are the free-tier defaults — paid plans
+              vary per provider.
             </p>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            <div className="grid sm:grid-cols-2 gap-2">
               {PROVIDERS.map((p) => {
                 const enabled = settingsDraft.aiProviders?.[p.id] !== false;
                 return (
@@ -745,23 +746,42 @@ export default function AdminPanel() {
                         [p.id]: !enabled,
                       },
                     })}
-                    className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border transition-colors text-left ${
+                    className={`flex flex-col gap-1.5 px-3 py-3 rounded-lg border transition-colors text-left ${
                       enabled
                         ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700'
                         : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 opacity-60'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold truncate">{p.name}</p>
-                      <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{p.model}</p>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-sm font-bold truncate">{p.name}</p>
+                          {p.free && (
+                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider shrink-0">Free</span>
+                          )}
+                          {p.textOnly && (
+                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider shrink-0">Text only</span>
+                          )}
+                          {p.proxied && (
+                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold uppercase tracking-wider shrink-0">Via proxy</span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate mt-0.5">{p.model}</p>
+                      </div>
+                      <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded shrink-0 ${
+                        enabled
+                          ? 'bg-green-500 text-white'
+                          : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
+                      }`}>
+                        {enabled ? 'On' : 'Off'}
+                      </span>
                     </div>
-                    <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
-                      enabled
-                        ? 'bg-green-500 text-white'
-                        : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
-                    }`}>
-                      {enabled ? 'On' : 'Off'}
-                    </span>
+                    {p.description && (
+                      <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-snug">{p.description}</p>
+                    )}
+                    {p.freeLimit && (
+                      <p className="text-[10px] text-gray-400 dark:text-gray-500 font-mono">{p.freeLimit}</p>
+                    )}
                   </button>
                 );
               })}
@@ -1020,7 +1040,7 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAd
                     autoComplete="new-password"
                     value={inputValue}
                     onChange={(e) => setKeyInputs((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                    placeholder={existing ? 'Replace key…' : `Paste ${p.keyPrefix || p.name} key`}
+                    placeholder={existing ? 'Replace key…' : (p.keyHint ? `Format: ${p.keyHint}` : `Paste ${p.keyPrefix || p.name} key`)}
                     className="flex-1 min-w-[140px] px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
                   />
                   <button
