@@ -1,19 +1,30 @@
-// AI image upscaler tool. Runs entirely in the browser using UpscalerJS
-// (TensorFlow.js + ESRGAN-slim models hosted on jsDelivr/unpkg). No
-// server, no API key, no rate limit — the whole pipeline lives in the
-// user's tab.
+// AI image upscaler tool. Two execution modes:
 //
-// Heavy deps (`upscaler`, `@tensorflow/tfjs`, the chosen ESRGAN model
-// shard) are imported dynamically inside `runUpscale` so they're only
-// pulled in when a visit actually clicks "Upscale". The route itself is
-// also lazy-loaded in App.js, which keeps the main bundle untouched for
-// users who never open this page.
+//  • Browser mode  – UpscalerJS (TensorFlow.js + ESRGAN-slim 2x/3x/4x/8x).
+//                    Runs entirely in the user's tab; private and free, but
+//                    slow on CPU and heavy on memory at 8x.
+//  • Cloud mode    – HuggingFace Inference API + Swin2SR (2x/4x). Real
+//                    GPU-class speed, but requires the user to paste a
+//                    free HF token from huggingface.co/settings/tokens.
+//
+// Multiple images can be queued. They process sequentially so we never run
+// two upscalers at the same time (which would freeze the tab on browser
+// mode and burn API quota in cloud mode). The current item is abortable
+// via an AbortController; the rest of the queue stays untouched and can
+// be resumed by hitting "Upscale Queue" again.
+//
+// All heavy deps (`upscaler`, `@tensorflow/tfjs`, the chosen ESRGAN model
+// shard) are dynamically imported the first time a browser-mode upscale
+// is requested so the route's main JS chunk stays small.
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, Upload, ZoomIn, X, Download, Loader2, AlertCircle,
-  Image as ImageIcon, Sparkles, Sliders, FileImage,
+  ArrowLeft, Upload, ZoomIn, X, Download, Loader2,
+  Image as ImageIcon, Sparkles, Sliders, FileImage, Cloud, Cpu,
+  Eye, EyeOff, Trash2, StopCircle, Plus, CheckCircle2, ExternalLink,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -21,42 +32,42 @@ import SiteMeta from '../components/SiteMeta';
 import { useToast } from '../contexts/ToastContext';
 
 const SCALE_OPTIONS = [
-  { value: 2, label: '2x', blurb: 'Fast · ~5–15s' },
+  { value: 2, label: '2x', blurb: 'Fast' },
   { value: 3, label: '3x', blurb: 'Balanced' },
   { value: 4, label: '4x', blurb: 'High quality' },
-  { value: 8, label: '8x', blurb: 'Slow · max detail' },
+  { value: 8, label: '8x', blurb: 'Max detail' },
 ];
 
-// Output formats the user can pick at download time. PNG is lossless
-// (largest), WebP gets the best compression with a quality knob, JPG is
-// the universal fallback. Quality only applies to lossy formats; PNG
-// ignores it.
+// Cloud mode only supports the scales we have a Swin2SR model for.
+const CLOUD_SCALES = new Set([2, 4]);
+
+const HF_MODELS = {
+  2: 'caidas/swin2SR-classical-sr-x2-64',
+  4: 'caidas/swin2SR-classical-sr-x4-64',
+};
+
 const DOWNLOAD_FORMATS = [
   { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  lossy: false, blurb: 'Lossless' },
   { id: 'jpeg', label: 'JPG',  ext: 'jpg',  mime: 'image/jpeg', lossy: true,  blurb: 'Smallest' },
   { id: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', lossy: true,  blurb: 'Modern' },
 ];
 
-// Cap the input dimensions so an 8x upscale on a 4K source doesn't pin
-// the user's tab forever. The `patchSize` knob below means very large
-// inputs *can* technically be processed in tiles, but the UX gets bad
-// quickly and we'd rather the user resize first.
+// Cap input dimensions so a 4K source at 8x doesn't pin the tab. Cloud
+// mode also caps because HF charges by input pixel.
 const MAX_INPUT_DIMENSION = 1280;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_BATCH_FILES = 20;
 
-// Tile size used by UpscalerJS for patch-based processing. Smaller tiles
-// = lower peak memory but more overhead. 64 keeps memory low enough that
-// the 8x ESRGAN-slim model runs on mid-range laptops without crashing.
-const PATCH_SIZE = 64;
+// UpscalerJS patch tile size. 32 is small enough that 8x ESRGAN-slim
+// runs without OOM on mid-range laptops at the cost of more overhead;
+// the alternative was browsers crashing on multi-MP inputs.
+const PATCH_SIZE = 32;
 const PATCH_PADDING = 4;
 
-async function loadModelForScale(scale) {
-  switch (scale) {
-    case 2: return (await import('@upscalerjs/esrgan-slim/2x')).default;
-    case 3: return (await import('@upscalerjs/esrgan-slim/3x')).default;
-    case 4: return (await import('@upscalerjs/esrgan-slim/4x')).default;
-    case 8: return (await import('@upscalerjs/esrgan-slim/8x')).default;
-    default: throw new Error(`Unsupported scale ${scale}`);
-  }
+const HF_KEY_STORAGE = 'csvtree_hf_token';
+
+function uid() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function formatBytes(bytes) {
@@ -76,16 +87,13 @@ function loadImageElement(src) {
   });
 }
 
-// Render a base64 PNG to a target Blob so the user gets a clean download
-// rather than a navigated-away data URL.
 async function dataUrlToBlob(dataUrl) {
   const res = await fetch(dataUrl);
   return res.blob();
 }
 
-// Re-encode the result image into the user's chosen format. JPEG can't
-// preserve transparency, so we paint a white background underneath
-// before drawing to avoid the default black fill.
+// Re-encode an upscaled image into the user's chosen format. JPEG can't
+// preserve transparency so we paint a white background underneath.
 async function reencodeImage(srcUrl, format, qualityPct) {
   const fmt = DOWNLOAD_FORMATS.find((f) => f.id === format) || DOWNLOAD_FORMATS[0];
   const img = await loadImageElement(srcUrl);
@@ -109,206 +117,432 @@ async function reencodeImage(srcUrl, format, qualityPct) {
   return { blob, format: fmt };
 }
 
+async function loadModelForScale(scale) {
+  switch (scale) {
+    case 2: return (await import('@upscalerjs/esrgan-slim/2x')).default;
+    case 3: return (await import('@upscalerjs/esrgan-slim/3x')).default;
+    case 4: return (await import('@upscalerjs/esrgan-slim/4x')).default;
+    case 8: return (await import('@upscalerjs/esrgan-slim/8x')).default;
+    default: throw new Error(`Unsupported scale ${scale}`);
+  }
+}
+
+// Browser-side run. Returns { url, blob, w, h }.
+async function runBrowserUpscale({ file, scale, onProgress, signal }) {
+  const objUrl = URL.createObjectURL(file);
+  let upscaler;
+  try {
+    onProgress(2, 'Loading AI model…');
+    const [{ default: Upscaler }, model] = await Promise.all([
+      import('upscaler'),
+      loadModelForScale(scale),
+    ]);
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    upscaler = new Upscaler({ model });
+    onProgress(8, 'Preparing image…');
+
+    const img = await loadImageElement(objUrl);
+    if (img.naturalWidth > MAX_INPUT_DIMENSION || img.naturalHeight > MAX_INPUT_DIMENSION) {
+      throw new Error(
+        `Image too large. Resize to under ${MAX_INPUT_DIMENSION}px on the longest side first.`,
+      );
+    }
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    onProgress(12, 'Upscaling…');
+    const dataUrl = await upscaler.upscale(img, {
+      patchSize: PATCH_SIZE,
+      padding: PATCH_PADDING,
+      output: 'base64',
+      progress: (rate) => {
+        if (signal?.aborted) {
+          // UpscalerJS doesn't natively read AbortSignal, so we throw
+          // from inside the progress callback to break out.
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        const pct = Math.min(95, Math.round(12 + rate * 83));
+        onProgress(pct, 'Upscaling…');
+      },
+    });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    const blob = await dataUrlToBlob(dataUrl);
+    const url = URL.createObjectURL(blob);
+    const out = await loadImageElement(url);
+    onProgress(100, 'Done.');
+    return { url, blob, w: out.naturalWidth, h: out.naturalHeight };
+  } finally {
+    URL.revokeObjectURL(objUrl);
+    if (upscaler) {
+      try { upscaler.dispose(); } catch { /* dispose can throw on partial init */ }
+    }
+  }
+}
+
+// Cloud-mode run via HuggingFace Inference API. Sends raw image bytes,
+// gets back a binary image. Handles the "model is loading" 503 with a
+// short retry loop because the first call after a cold start often
+// returns it.
+async function runCloudUpscale({ file, scale, apiKey, onProgress, signal }) {
+  const model = HF_MODELS[scale];
+  if (!model) {
+    throw new Error(`Cloud mode supports 2x and 4x only, not ${scale}x. Switch to browser mode for ${scale}x.`);
+  }
+  if (!apiKey) {
+    throw new Error('Add your free HuggingFace token to use cloud mode.');
+  }
+
+  onProgress(8, 'Sending image to HuggingFace…');
+  const arrayBuffer = await file.arrayBuffer();
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    onProgress(15 + attempt * 10, attempt > 0 ? 'Model warming up…' : 'Running Swin2SR on GPU…');
+    let res;
+    try {
+      res = await fetch(`https://api-inference.huggingface.co/models/${model}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': file.type || 'image/jpeg',
+          Accept: 'image/png',
+        },
+        body: arrayBuffer,
+        signal,
+      });
+    } catch (err) {
+      if (err.name === 'AbortError') throw err;
+      throw new Error('Network error reaching HuggingFace. Check your connection.');
+    }
+
+    if (res.ok) {
+      const blob = await res.blob();
+      if (!blob.type.startsWith('image/')) {
+        const text = await blob.text();
+        throw new Error(`HuggingFace returned an unexpected response: ${text.slice(0, 200)}`);
+      }
+      const url = URL.createObjectURL(blob);
+      const out = await loadImageElement(url);
+      onProgress(100, 'Done.');
+      return { url, blob, w: out.naturalWidth, h: out.naturalHeight };
+    }
+
+    if (res.status === 503) {
+      // Model loading. HF typically returns { error, estimated_time }.
+      let waitSec = 8;
+      try {
+        const info = await res.json();
+        if (info.estimated_time) waitSec = Math.min(20, Math.ceil(info.estimated_time));
+      } catch { /* body wasn't JSON */ }
+      onProgress(15 + attempt * 10, `Model warming up (${waitSec}s)…`);
+      await new Promise((r) => setTimeout(r, waitSec * 1000));
+      continue;
+    }
+
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('HuggingFace rejected the token. Double-check the value at huggingface.co/settings/tokens.');
+    }
+    if (res.status === 404) {
+      throw new Error('Cloud model not available right now. Try browser mode.');
+    }
+    if (res.status === 413) {
+      throw new Error('Image too large for cloud mode. Resize and retry.');
+    }
+    if (res.status === 429) {
+      throw new Error('HuggingFace rate-limited the request. Wait a minute and try again.');
+    }
+
+    let text;
+    try { text = await res.text(); } catch { text = res.statusText; }
+    throw new Error(`HuggingFace error ${res.status}: ${text.slice(0, 200)}`);
+  }
+
+  throw new Error('HuggingFace model is still loading after several retries. Try again in a minute.');
+}
+
+function statusBadge(status) {
+  switch (status) {
+    case 'queued':     return { text: 'Queued',     cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
+    case 'processing': return { text: 'Working',    cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' };
+    case 'done':       return { text: 'Done',       cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' };
+    case 'failed':     return { text: 'Failed',     cls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' };
+    case 'cancelled':  return { text: 'Cancelled',  cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' };
+    default:           return { text: status,       cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
+  }
+}
+
 export default function ToolUpscaler() {
   const toast = useToast();
   const fileInputRef = useRef();
+  const abortRef = useRef(null);
 
-  const [file, setFile] = useState(null);
-  const [originalUrl, setOriginalUrl] = useState(null);
-  const [originalDims, setOriginalDims] = useState(null);
+  const [items, setItems] = useState([]);
   const [scale, setScale] = useState(4);
+  const [mode, setMode] = useState('browser');
+  const [hfToken, setHfToken] = useState(() => {
+    try { return localStorage.getItem(HF_KEY_STORAGE) || ''; }
+    catch { return ''; }
+  });
+  const [showToken, setShowToken] = useState(false);
   const [processing, setProcessing] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [stage, setStage] = useState('');
-  const [resultUrl, setResultUrl] = useState(null);
-  const [resultDims, setResultDims] = useState(null);
-  const [resultSize, setResultSize] = useState(null);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [dragOver, setDragOver] = useState(false);
-  const [sliderPos, setSliderPos] = useState(50);
   const [downloadFormat, setDownloadFormat] = useState('png');
   const [downloadQuality, setDownloadQuality] = useState(92);
-  const [estimatedSize, setEstimatedSize] = useState(null);
-  const [estimating, setEstimating] = useState(false);
+  const [expandedId, setExpandedId] = useState(null);
+  const [sliderPos, setSliderPos] = useState(50);
+  const [dragOver, setDragOver] = useState(false);
 
-  // Object-URL housekeeping. Revoke when the original is replaced or the
-  // component unmounts so we don't leak blob memory across multiple
-  // upscale runs.
-  useEffect(() => () => {
-    if (originalUrl) URL.revokeObjectURL(originalUrl);
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-  }, [originalUrl, resultUrl]);
-
-  const reset = useCallback(() => {
-    if (originalUrl) URL.revokeObjectURL(originalUrl);
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setFile(null);
-    setOriginalUrl(null);
-    setOriginalDims(null);
-    setResultUrl(null);
-    setResultDims(null);
-    setResultSize(null);
-    setErrorMsg('');
-    setProgress(0);
-    setStage('');
-    setSliderPos(50);
-  }, [originalUrl, resultUrl]);
-
-  const acceptFile = useCallback(async (f) => {
-    if (!f) return;
-    if (!f.type.startsWith('image/')) {
-      toast.error('Please select an image file (PNG, JPG, WebP).');
-      return;
-    }
-    if (f.size > 25 * 1024 * 1024) {
-      toast.error('Image is larger than 25 MB. Please choose a smaller file.');
-      return;
-    }
-    if (originalUrl) URL.revokeObjectURL(originalUrl);
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    const url = URL.createObjectURL(f);
-    setFile(f);
-    setOriginalUrl(url);
-    setResultUrl(null);
-    setResultDims(null);
-    setResultSize(null);
-    setErrorMsg('');
-    setProgress(0);
-    setStage('');
-
+  // Persist HF token across reloads. Stored in plain localStorage;
+  // it's the user's own token on their own device.
+  useEffect(() => {
     try {
-      const img = await loadImageElement(url);
-      setOriginalDims({ w: img.naturalWidth, h: img.naturalHeight });
-      if (img.naturalWidth > MAX_INPUT_DIMENSION || img.naturalHeight > MAX_INPUT_DIMENSION) {
-        toast.error(`Input is ${img.naturalWidth}×${img.naturalHeight}. Resize under ${MAX_INPUT_DIMENSION}px before upscaling — large inputs are very slow on browser GPUs.`);
+      if (hfToken) localStorage.setItem(HF_KEY_STORAGE, hfToken);
+      else localStorage.removeItem(HF_KEY_STORAGE);
+    } catch { /* private mode / disabled storage */ }
+  }, [hfToken]);
+
+  // Revoke object URLs on unmount so we don't leak blob memory across
+  // navigations.
+  useEffect(() => () => {
+    setItems((curr) => {
+      curr.forEach((it) => {
+        if (it.originalUrl) URL.revokeObjectURL(it.originalUrl);
+        if (it.resultUrl)   URL.revokeObjectURL(it.resultUrl);
+      });
+      return [];
+    });
+  }, []);
+
+  // If the user switches to cloud mode while on an unsupported scale,
+  // bump to the nearest supported one so the Upscale button stays valid.
+  useEffect(() => {
+    if (mode === 'cloud' && !CLOUD_SCALES.has(scale)) setScale(4);
+  }, [mode, scale]);
+
+  const queueCount = useMemo(() => items.filter((i) => i.status === 'queued').length, [items]);
+  const doneCount  = useMemo(() => items.filter((i) => i.status === 'done').length, [items]);
+  const failedCount = useMemo(() => items.filter((i) => i.status === 'failed').length, [items]);
+  const expandedItem = useMemo(
+    () => items.find((i) => i.id === expandedId) || null,
+    [items, expandedId],
+  );
+
+  const updateItem = useCallback((id, patch) => {
+    setItems((curr) => curr.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  }, []);
+
+  const addFiles = useCallback(async (rawFiles) => {
+    const valid = [];
+    for (const f of rawFiles) {
+      if (!f.type.startsWith('image/')) continue;
+      if (f.size > MAX_FILE_BYTES) {
+        toast.error(`${f.name}: file too large (max ${formatBytes(MAX_FILE_BYTES)}).`);
+        continue;
       }
-    } catch {
-      toast.error('Could not read this image. Try a different file.');
+      valid.push(f);
     }
-  }, [originalUrl, resultUrl, toast]);
+    setItems((curr) => {
+      const remaining = MAX_BATCH_FILES - curr.length;
+      if (remaining <= 0) {
+        toast.error(`Queue full (max ${MAX_BATCH_FILES}). Remove a file first.`);
+        return curr;
+      }
+      const accepted = valid.slice(0, remaining);
+      if (valid.length > accepted.length) {
+        toast.error(`Only ${accepted.length} of ${valid.length} files added (queue limit ${MAX_BATCH_FILES}).`);
+      }
+      const next = accepted.map((file) => {
+        const originalUrl = URL.createObjectURL(file);
+        return {
+          id: uid(),
+          file,
+          originalUrl,
+          originalDims: null,
+          status: 'queued',
+          progress: 0,
+          stage: '',
+          resultUrl: null,
+          resultDims: null,
+          resultSize: null,
+          error: '',
+          scaleUsed: null,
+        };
+      });
+      return [...curr, ...next];
+    });
+
+    // Probe dimensions in the background; non-blocking.
+    valid.slice(0, MAX_BATCH_FILES).forEach((file) => {
+      const probeUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        setItems((curr) => curr.map((it) => (
+          it.file === file && !it.originalDims
+            ? { ...it, originalDims: { w: img.naturalWidth, h: img.naturalHeight } }
+            : it
+        )));
+        URL.revokeObjectURL(probeUrl);
+      };
+      img.onerror = () => URL.revokeObjectURL(probeUrl);
+      img.src = probeUrl;
+    });
+  }, [toast]);
 
   function onFileChange(e) {
-    const f = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
+    if (files.length) addFiles(files);
     e.target.value = '';
-    acceptFile(f);
   }
 
   function onDrop(e) {
     e.preventDefault();
     setDragOver(false);
-    const f = e.dataTransfer.files?.[0];
-    acceptFile(f);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length) addFiles(files);
   }
 
-  async function runUpscale() {
-    if (!file || !originalUrl) {
-      toast.error('Drop an image first.');
+  function removeItem(id) {
+    setItems((curr) => {
+      const next = curr.filter((it) => {
+        if (it.id !== id) return true;
+        if (it.originalUrl) URL.revokeObjectURL(it.originalUrl);
+        if (it.resultUrl)   URL.revokeObjectURL(it.resultUrl);
+        return false;
+      });
+      return next;
+    });
+    if (expandedId === id) setExpandedId(null);
+  }
+
+  function clearAll() {
+    if (processing) return;
+    setItems((curr) => {
+      curr.forEach((it) => {
+        if (it.originalUrl) URL.revokeObjectURL(it.originalUrl);
+        if (it.resultUrl)   URL.revokeObjectURL(it.resultUrl);
+      });
+      return [];
+    });
+    setExpandedId(null);
+  }
+
+  async function runQueue() {
+    if (processing) return;
+    if (mode === 'cloud' && !hfToken.trim()) {
+      toast.error('Add your HuggingFace token to use cloud mode.');
       return;
     }
-    if (originalDims && (originalDims.w > MAX_INPUT_DIMENSION || originalDims.h > MAX_INPUT_DIMENSION)) {
-      toast.error(`Input is ${originalDims.w}×${originalDims.h}. Resize under ${MAX_INPUT_DIMENSION}px first.`);
+    if (mode === 'cloud' && !CLOUD_SCALES.has(scale)) {
+      toast.error('Cloud mode supports 2x and 4x only.');
+      return;
+    }
+
+    const queued = items.filter((it) => it.status === 'queued');
+    if (!queued.length) {
+      toast.error('Queue is empty. Drop some images first.');
       return;
     }
 
     setProcessing(true);
-    setProgress(0);
-    setErrorMsg('');
-    setResultUrl(null);
-    setResultDims(null);
-    setResultSize(null);
-    setStage('Loading AI model…');
+    abortRef.current = new AbortController();
 
-    let upscaler;
     try {
-      const [{ default: Upscaler }, model] = await Promise.all([
-        import('upscaler'),
-        loadModelForScale(scale),
-      ]);
-      upscaler = new Upscaler({ model });
+      for (const item of queued) {
+        if (abortRef.current?.signal.aborted) {
+          updateItem(item.id, { status: 'cancelled', stage: '' });
+          continue;
+        }
+        updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
 
-      setStage('Upscaling…');
-      const img = await loadImageElement(originalUrl);
-      const upscaled = await upscaler.upscale(img, {
-        output: 'base64',
-        patchSize: PATCH_SIZE,
-        padding: PATCH_PADDING,
-        progress: (rate) => setProgress(Math.min(99, Math.round(rate * 100))),
-      });
+        const onProgress = (pct, stage) => {
+          updateItem(item.id, { progress: pct, stage });
+        };
 
-      const blob = await dataUrlToBlob(upscaled);
-      const url = URL.createObjectURL(blob);
-      const out = await loadImageElement(url);
-      setResultUrl(url);
-      setResultDims({ w: out.naturalWidth, h: out.naturalHeight });
-      setResultSize(blob.size);
-      setProgress(100);
-      setStage('Done.');
-      toast.success(`Upscaled to ${out.naturalWidth}×${out.naturalHeight}`);
-    } catch (err) {
-      const message = err?.message || 'Upscale failed. Try a smaller image or a lower scale.';
-      setErrorMsg(message);
-      setStage('');
-      toast.error(message);
-    } finally {
-      // Free GPU/WebGL memory between runs so multiple upscales don't
-      // pile up tensors in the TF.js backend.
-      if (upscaler) {
-        try { upscaler.dispose(); } catch { /* dispose can throw on partial init */ }
+        try {
+          const result = mode === 'browser'
+            ? await runBrowserUpscale({
+                file: item.file,
+                scale,
+                onProgress,
+                signal: abortRef.current.signal,
+              })
+            : await runCloudUpscale({
+                file: item.file,
+                scale,
+                apiKey: hfToken.trim(),
+                onProgress,
+                signal: abortRef.current.signal,
+              });
+
+          updateItem(item.id, {
+            status: 'done',
+            progress: 100,
+            stage: 'Done.',
+            resultUrl: result.url,
+            resultDims: { w: result.w, h: result.h },
+            resultSize: result.blob.size,
+            scaleUsed: scale,
+          });
+        } catch (err) {
+          if (err?.name === 'AbortError' || err?.message === 'Aborted') {
+            updateItem(item.id, { status: 'cancelled', stage: '', progress: 0 });
+          } else {
+            updateItem(item.id, {
+              status: 'failed',
+              error: err?.message || 'Upscale failed.',
+              stage: '',
+              progress: 0,
+            });
+            toast.error(`${item.file.name}: ${err?.message || 'failed'}`);
+          }
+        }
       }
+    } finally {
       setProcessing(false);
+      abortRef.current = null;
     }
   }
 
-  // Recompute the estimated download size whenever the user changes
-  // format or quality. The PNG case can reuse the original blob size we
-  // captured during upscale, which avoids re-encoding the (often very
-  // large) bitmap on every slider tick.
-  useEffect(() => {
-    if (!resultUrl) {
-      setEstimatedSize(null);
-      return undefined;
-    }
-    if (downloadFormat === 'png' && resultSize) {
-      setEstimatedSize(resultSize);
-      setEstimating(false);
-      return undefined;
-    }
-    let cancelled = false;
-    setEstimating(true);
-    const t = setTimeout(async () => {
-      try {
-        const { blob } = await reencodeImage(resultUrl, downloadFormat, downloadQuality);
-        if (!cancelled) setEstimatedSize(blob.size);
-      } catch {
-        if (!cancelled) setEstimatedSize(null);
-      } finally {
-        if (!cancelled) setEstimating(false);
-      }
-    }, 180);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [resultUrl, downloadFormat, downloadQuality, resultSize]);
+  function cancelQueue() {
+    abortRef.current?.abort();
+    // Items still queued get marked as cancelled too so the UI doesn't
+    // imply they'll be picked up by a different run.
+    setItems((curr) => curr.map((it) => (
+      it.status === 'queued' ? { ...it, status: 'cancelled' } : it
+    )));
+  }
 
-  async function handleDownload() {
-    if (!resultUrl) return;
+  async function downloadItem(item) {
+    if (!item.resultUrl) return;
     try {
-      const { blob, format } = await reencodeImage(resultUrl, downloadFormat, downloadQuality);
+      const { blob, format } = await reencodeImage(item.resultUrl, downloadFormat, downloadQuality);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const baseName = (file?.name || 'image').replace(/\.[^.]+$/, '');
-      a.download = `${baseName}-upscaled-${scale}x.${format.ext}`;
+      const baseName = (item.file?.name || 'image').replace(/\.[^.]+$/, '');
+      a.download = `${baseName}-upscaled-${item.scaleUsed || scale}x.${format.ext}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      // Revoke on the next tick — some browsers need the URL alive
-      // long enough for the click handler to grab it.
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      const message = err?.message || 'Could not export image.';
-      toast.error(message);
+      toast.error(err?.message || 'Could not export image.');
+    }
+  }
+
+  async function downloadAll() {
+    const ready = items.filter((it) => it.status === 'done' && it.resultUrl);
+    if (!ready.length) {
+      toast.error('No upscaled images yet.');
+      return;
+    }
+    for (const it of ready) {
+      // Sequential downloads with a small gap so the browser doesn't
+      // collapse them into a single dialog / lose blobs.
+      // eslint-disable-next-line no-await-in-loop
+      await downloadItem(it);
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => setTimeout(r, 250));
     }
   }
 
@@ -316,7 +550,7 @@ export default function ToolUpscaler() {
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta
         title="Image Upscaler"
-        description="Free AI image upscaler. Enlarge photos 2x, 3x, 4x, or 8x in your browser using ESRGAN super-resolution — no signup, no API key."
+        description="Free AI image upscaler. Enlarge photos 2x, 3x, 4x, or 8x in your browser using ESRGAN super-resolution — no signup, no API key. Optional HuggingFace cloud mode for GPU speed."
       />
       <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
 
@@ -333,15 +567,15 @@ export default function ToolUpscaler() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                AI super-resolution that runs 100% in your browser. No upload to any server, no API key — pick an image and a scale, then download the enlarged result.
+                Upload a batch of images and enlarge them 2x to 8x with AI. Browser mode runs locally for free. Cloud mode uses HuggingFace GPUs for speed.
               </p>
             </div>
           </header>
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
-            {/* Main panel: upload / preview */}
+            {/* Main panel: uploader + queue */}
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
-              {!originalUrl ? (
+              {items.length === 0 ? (
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -357,14 +591,15 @@ export default function ToolUpscaler() {
                   <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-400 to-cyan-600 text-white flex items-center justify-center mb-3 shadow-md">
                     <Upload size={20} />
                   </div>
-                  <p className="text-sm font-bold mb-1">Drop image here or click to browse</p>
+                  <p className="text-sm font-bold mb-1">Drop images here or click to browse</p>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400 max-w-md">
-                    PNG, JPG, or WebP · up to 25 MB · keep dimensions under {MAX_INPUT_DIMENSION}px for best speed
+                    PNG, JPG, or WebP · up to {formatBytes(MAX_FILE_BYTES)} each · {MAX_BATCH_FILES} images per batch · keep dimensions under {MAX_INPUT_DIMENSION}px
                   </p>
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
+                    multiple
                     onChange={onFileChange}
                     className="hidden"
                   />
@@ -372,80 +607,147 @@ export default function ToolUpscaler() {
               ) : (
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <ImageIcon size={14} className="text-gray-500 dark:text-gray-400 shrink-0" />
-                      <p className="text-xs font-medium truncate" title={file?.name}>{file?.name}</p>
-                      {originalDims && (
-                        <span className="text-[10px] text-gray-500 dark:text-gray-400 shrink-0">
-                          {originalDims.w}×{originalDims.h}
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      onClick={reset}
-                      disabled={processing}
-                      className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 disabled:opacity-40 transition-colors"
-                      aria-label="Remove image"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-
-                  {resultUrl ? (
-                    <BeforeAfter
-                      beforeUrl={originalUrl}
-                      afterUrl={resultUrl}
-                      sliderPos={sliderPos}
-                      onSliderChange={setSliderPos}
-                    />
-                  ) : (
-                    <div className="rounded-xl bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800 overflow-hidden">
-                      <img
-                        src={originalUrl}
-                        alt="Original"
-                        className="block w-full h-auto max-h-[480px] object-contain mx-auto"
+                    <p className="text-xs font-bold">
+                      Queue · {items.length} {items.length === 1 ? 'image' : 'images'}
+                      <span className="text-gray-500 dark:text-gray-400 font-normal ml-2">
+                        ({doneCount} done{failedCount ? `, ${failedCount} failed` : ''}{queueCount ? `, ${queueCount} pending` : ''})
+                      </span>
+                    </p>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={processing || items.length >= MAX_BATCH_FILES}
+                        className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <Plus size={11} /> Add
+                      </button>
+                      <button
+                        onClick={clearAll}
+                        disabled={processing}
+                        className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <Trash2 size={11} /> Clear
+                      </button>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={onFileChange}
+                        className="hidden"
                       />
                     </div>
-                  )}
+                  </div>
 
-                  {processing && (
-                    <div className="mt-4">
-                      <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 mb-1.5">
-                        <span className="flex items-center gap-1.5">
-                          <Loader2 size={12} className="animate-spin" />
-                          {stage}
-                        </span>
-                        <span>{progress}%</span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                  <div className="space-y-2">
+                    {items.map((item) => {
+                      const badge = statusBadge(item.status);
+                      return (
                         <div
-                          className="h-full bg-gradient-to-r from-blue-400 to-cyan-500 transition-all"
-                          style={{ width: `${progress}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
+                          key={item.id}
+                          className={`flex items-stretch gap-3 p-2 rounded-xl border transition-colors ${
+                            expandedId === item.id
+                              ? 'border-green-400 bg-green-50/40 dark:bg-green-900/10'
+                              : 'border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-700'
+                          }`}
+                        >
+                          <div className="w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
+                            {item.originalUrl
+                              ? <img src={item.originalUrl} alt={item.file.name} className="w-full h-full object-cover" />
+                              : <ImageIcon size={18} className="text-gray-400" />}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-medium truncate" title={item.file.name}>{item.file.name}</p>
+                              <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ${badge.cls}`}>
+                                {badge.text}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
+                              {item.originalDims ? `${item.originalDims.w}×${item.originalDims.h}` : '…'}
+                              {item.resultDims && (
+                                <>
+                                  <span className="mx-1">→</span>
+                                  <span className="text-blue-600 dark:text-cyan-300 font-medium">
+                                    {item.resultDims.w}×{item.resultDims.h}
+                                  </span>
+                                  {item.resultSize && (
+                                    <span className="text-gray-500 dark:text-gray-400"> · {formatBytes(item.resultSize)}</span>
+                                  )}
+                                </>
+                              )}
+                            </p>
+                            {item.status === 'processing' && (
+                              <div className="mt-1.5">
+                                <div className="flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400 mb-0.5">
+                                  <span className="flex items-center gap-1">
+                                    <Loader2 size={10} className="animate-spin" /> {item.stage}
+                                  </span>
+                                  <span>{item.progress}%</span>
+                                </div>
+                                <div className="h-1 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-blue-400 to-cyan-500 transition-all"
+                                    style={{ width: `${item.progress}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )}
+                            {item.error && (
+                              <p className="mt-1 text-[10px] text-red-600 dark:text-red-400 line-clamp-2">{item.error}</p>
+                            )}
+                          </div>
+                          <div className="flex flex-col items-end justify-center gap-1 shrink-0">
+                            {item.resultUrl && (
+                              <button
+                                onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}
+                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex items-center gap-1"
+                                title="View before/after"
+                              >
+                                <Eye size={11} /> View
+                              </button>
+                            )}
+                            {item.resultUrl && (
+                              <button
+                                onClick={() => downloadItem(item)}
+                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-cyan-300 hover:bg-blue-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-1"
+                                title={`Download as ${downloadFormat.toUpperCase()}`}
+                              >
+                                <Download size={11} />
+                              </button>
+                            )}
+                            <button
+                              onClick={() => removeItem(item.id)}
+                              disabled={processing && item.status === 'processing'}
+                              className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
+                              title="Remove from queue"
+                            >
+                              <X size={11} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-                  {errorMsg && !processing && (
-                    <div className="mt-4 flex items-start gap-2 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-xs">
-                      <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                      <p>{errorMsg}</p>
-                    </div>
-                  )}
-
-                  {resultUrl && resultDims && !processing && (
-                    <div className="mt-4 grid grid-cols-2 gap-3 text-[11px]">
-                      <div className="rounded-lg bg-gray-50 dark:bg-gray-800/50 p-2.5">
-                        <p className="text-gray-500 dark:text-gray-400 uppercase tracking-wider text-[9px] font-bold mb-0.5">Original</p>
-                        <p className="font-medium">{originalDims?.w}×{originalDims?.h}</p>
+                  {expandedItem && expandedItem.resultUrl && (
+                    <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-bold truncate">{expandedItem.file.name}</p>
+                        <button
+                          onClick={() => setExpandedId(null)}
+                          className="p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                          title="Close preview"
+                        >
+                          <X size={14} />
+                        </button>
                       </div>
-                      <div className="rounded-lg bg-gradient-to-br from-blue-50 to-cyan-50 dark:from-blue-900/20 dark:to-cyan-900/20 p-2.5">
-                        <p className="text-blue-600 dark:text-cyan-300 uppercase tracking-wider text-[9px] font-bold mb-0.5">Upscaled · {scale}x</p>
-                        <p className="font-medium">
-                          {resultDims.w}×{resultDims.h}
-                          {resultSize ? <span className="text-gray-500 dark:text-gray-400 font-normal"> · {formatBytes(resultSize)}</span> : null}
-                        </p>
-                      </div>
+                      <BeforeAfter
+                        beforeUrl={expandedItem.originalUrl}
+                        afterUrl={expandedItem.resultUrl}
+                        sliderPos={sliderPos}
+                        onSliderChange={setSliderPos}
+                      />
                     </div>
                   )}
                 </div>
@@ -458,37 +760,118 @@ export default function ToolUpscaler() {
                 <Sliders size={11} /> Settings
               </div>
 
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Mode</p>
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                <button
+                  onClick={() => setMode('browser')}
+                  disabled={processing}
+                  className={`flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
+                    mode === 'browser'
+                      ? 'bg-green-500 border-green-500 text-white'
+                      : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
+                  } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                >
+                  <Cpu size={12} /> Browser
+                </button>
+                <button
+                  onClick={() => setMode('cloud')}
+                  disabled={processing}
+                  className={`flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
+                    mode === 'cloud'
+                      ? 'bg-green-500 border-green-500 text-white'
+                      : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
+                  } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                >
+                  <Cloud size={12} /> Cloud
+                </button>
+              </div>
+
+              {mode === 'cloud' && (
+                <div className="mb-4">
+                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">HuggingFace Token</p>
+                  <div className="relative">
+                    <input
+                      type={showToken ? 'text' : 'password'}
+                      value={hfToken}
+                      onChange={(e) => setHfToken(e.target.value)}
+                      placeholder="hf_..."
+                      disabled={processing}
+                      className="w-full px-2.5 py-1.5 pr-8 rounded-lg text-[11px] font-mono bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 focus:border-green-400 dark:focus:border-green-500 focus:outline-none disabled:opacity-50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowToken((v) => !v)}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                      tabIndex={-1}
+                      title={showToken ? 'Hide token' : 'Show token'}
+                    >
+                      {showToken ? <EyeOff size={12} /> : <Eye size={12} />}
+                    </button>
+                  </div>
+                  <a
+                    href="https://huggingface.co/settings/tokens"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-blue-600 dark:text-cyan-400 hover:underline"
+                  >
+                    Create a free token <ExternalLink size={9} />
+                  </a>
+                </div>
+              )}
+
               <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
               <div className="grid grid-cols-2 gap-2 mb-4">
-                {SCALE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    onClick={() => setScale(opt.value)}
-                    disabled={processing}
-                    className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
-                      scale === opt.value
-                        ? 'bg-green-500 border-green-500 text-white'
-                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
-                    } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
-                  >
-                    <p className="text-base font-bold leading-none">{opt.label}</p>
-                    <p className={`text-[9px] mt-1 ${scale === opt.value ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>
-                      {opt.blurb}
-                    </p>
-                  </button>
-                ))}
+                {SCALE_OPTIONS.map((opt) => {
+                  const disabled = processing || (mode === 'cloud' && !CLOUD_SCALES.has(opt.value));
+                  const cloudUnsupported = mode === 'cloud' && !CLOUD_SCALES.has(opt.value);
+                  return (
+                    <button
+                      key={opt.value}
+                      onClick={() => setScale(opt.value)}
+                      disabled={disabled}
+                      title={cloudUnsupported ? 'Browser mode only' : ''}
+                      className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
+                        scale === opt.value && !cloudUnsupported
+                          ? 'bg-green-500 border-green-500 text-white'
+                          : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
+                      } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+                    >
+                      <p className="text-base font-bold leading-none">{opt.label}</p>
+                      <p className={`text-[9px] mt-1 ${
+                        scale === opt.value && !cloudUnsupported
+                          ? 'text-green-100'
+                          : 'text-gray-400 dark:text-gray-500'
+                      }`}>
+                        {cloudUnsupported ? 'Browser only' : opt.blurb}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
 
               <button
-                onClick={runUpscale}
-                disabled={!file || processing}
+                onClick={runQueue}
+                disabled={!queueCount || processing}
                 className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-500 to-cyan-500 text-white text-xs font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2"
               >
                 {processing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                {processing ? 'Working…' : `Upscale ${scale}x`}
+                {processing
+                  ? 'Working…'
+                  : queueCount
+                    ? `Upscale Queue · ${queueCount} pending`
+                    : `Upscale ${scale}x`}
               </button>
 
-              {resultUrl && !processing && (
+              {processing && (
+                <button
+                  onClick={cancelQueue}
+                  className="w-full mt-2 px-4 py-2.5 rounded-xl border border-red-200 dark:border-red-700/60 text-red-600 dark:text-red-400 text-xs font-bold uppercase tracking-wider hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center justify-center gap-2"
+                >
+                  <StopCircle size={14} /> Stop Queue
+                </button>
+              )}
+
+              {doneCount > 0 && !processing && (
                 <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
                     <FileImage size={11} /> Download Format
@@ -530,28 +913,29 @@ export default function ToolUpscaler() {
                     </div>
                   )}
 
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-2">
-                    Estimated size:{' '}
-                    <span className="font-medium text-gray-700 dark:text-gray-200">
-                      {estimating ? '…' : (estimatedSize ? formatBytes(estimatedSize) : '—')}
-                    </span>
-                  </p>
-
                   <button
-                    onClick={handleDownload}
-                    disabled={!resultUrl || processing}
-                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+                    onClick={downloadAll}
+                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2"
                   >
                     <Download size={14} />
-                    Download {DOWNLOAD_FORMATS.find((f) => f.id === downloadFormat)?.label || 'Image'}
+                    Download All ({doneCount})
                   </button>
                 </div>
               )}
 
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                <p><strong className="text-gray-700 dark:text-gray-300">Privacy:</strong> images never leave your browser.</p>
-                <p><strong className="text-gray-700 dark:text-gray-300">Model:</strong> ESRGAN-slim via UpscalerJS (TensorFlow.js).</p>
-                <p><strong className="text-gray-700 dark:text-gray-300">Tip:</strong> 8x on a 1000px image can take 1–2 minutes on CPU. Use 4x for balanced speed.</p>
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">Browser mode:</strong>{' '}
+                  ESRGAN-slim via UpscalerJS. Free, private, but slow on CPU. 8x can take 1–2 min.
+                </p>
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">Cloud mode:</strong>{' '}
+                  Swin2SR on HuggingFace GPU (2x or 4x). Free with your token but rate-limited; first call after a cold start has a short warm-up.
+                </p>
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
+                  Start with 4x browser mode for the best speed/quality trade-off.
+                </p>
               </div>
             </aside>
           </div>
@@ -562,8 +946,8 @@ export default function ToolUpscaler() {
   );
 }
 
-// Side-by-side reveal slider. Uses a single positioned image clipped via
-// inline-style on a wrapper div so we don't have to maintain two stacked
+// Side-by-side reveal slider. Single positioned image clipped via inline
+// style on a wrapper div so we don't have to maintain two stacked
 // renders that drift on resize.
 function BeforeAfter({ beforeUrl, afterUrl, sliderPos, onSliderChange }) {
   const containerRef = useRef(null);
@@ -585,55 +969,62 @@ function BeforeAfter({ beforeUrl, afterUrl, sliderPos, onSliderChange }) {
     }
     function onUp() { draggingRef.current = false; }
     window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
     window.addEventListener('touchmove', onMove);
+    window.addEventListener('mouseup', onUp);
     window.addEventListener('touchend', onUp);
     return () => {
       window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
       window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('mouseup', onUp);
       window.removeEventListener('touchend', onUp);
     };
   }, [updateFromClientX]);
 
+  function startDrag(e) {
+    draggingRef.current = true;
+    const x = e.touches ? e.touches[0].clientX : e.clientX;
+    updateFromClientX(x);
+  }
+
   return (
     <div
       ref={containerRef}
-      className="relative rounded-xl bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800 overflow-hidden select-none cursor-ew-resize"
-      onMouseDown={(e) => { draggingRef.current = true; updateFromClientX(e.clientX); }}
-      onTouchStart={(e) => { draggingRef.current = true; updateFromClientX(e.touches[0].clientX); }}
+      className="relative w-full select-none rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-100 dark:border-gray-800"
+      onMouseDown={startDrag}
+      onTouchStart={startDrag}
     >
-      {/* Upscaled image fills the box and sets its dimensions. */}
       <img
         src={afterUrl}
         alt="Upscaled"
+        className="block w-full h-auto max-h-[480px] object-contain mx-auto"
         draggable={false}
-        className="block w-full h-auto max-h-[480px] object-contain mx-auto pointer-events-none"
       />
-      {/* Original is overlaid and clipped to a left strip controlled by sliderPos. */}
       <div
-        className="absolute inset-0 pointer-events-none overflow-hidden"
+        className="absolute inset-0 overflow-hidden pointer-events-none"
         style={{ width: `${sliderPos}%` }}
       >
         <img
           src={beforeUrl}
           alt="Original"
+          className="block w-auto h-full object-cover absolute top-0 left-0"
+          style={{ width: `${(100 / Math.max(sliderPos, 1)) * 100}%`, maxWidth: 'none' }}
           draggable={false}
-          className="block w-full h-full object-contain mx-auto"
-          style={{ width: containerRef.current ? `${containerRef.current.clientWidth}px` : '100%' }}
         />
       </div>
-      {/* Reveal handle */}
       <div
-        className="absolute top-0 bottom-0 w-px bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.2)] pointer-events-none"
+        className="absolute top-0 bottom-0 w-0.5 bg-white shadow-lg pointer-events-none"
         style={{ left: `${sliderPos}%` }}
       >
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white shadow-md flex items-center justify-center">
-          <span className="text-[10px] font-bold text-gray-700">↔</span>
+        <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white shadow-md flex items-center justify-center text-gray-700">
+          <CheckCircle2 size={12} />
         </div>
       </div>
-      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-bold uppercase tracking-wider">Original</span>
-      <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-blue-500/90 text-white text-[9px] font-bold uppercase tracking-wider">Upscaled</span>
+      <div className="absolute top-2 left-2 px-2 py-0.5 bg-black/60 text-white text-[10px] uppercase tracking-wider font-bold rounded">
+        Before
+      </div>
+      <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/60 text-white text-[10px] uppercase tracking-wider font-bold rounded">
+        After
+      </div>
     </div>
   );
 }
