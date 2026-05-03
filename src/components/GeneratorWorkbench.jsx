@@ -11,7 +11,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST } from '../services/userService';
-import { buildCSV, buildPromptTxt, downloadFile } from '../services/csvFormats';
+import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
 import GeneratorControls from './GeneratorControls';
 import ApiKeysModal from './ApiKeysModal';
 import SuccessModal from './SuccessModal';
@@ -508,6 +508,7 @@ export default function GeneratorWorkbench() {
               key={entry.id}
               entry={entry}
               mode={mode}
+              platform={platform}
               onRemove={() => removeFile(entry.id)}
               onRegenerate={() => handleRegenerate(entry.id)}
               busy={processing}
@@ -529,17 +530,24 @@ export default function GeneratorWorkbench() {
   );
 }
 
-function FileResultRow({ entry, mode, onRemove, onRegenerate, busy }) {
+function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy }) {
   const [copiedField, setCopiedField] = useState(null);
   const isPrompt = mode === 'img2prompt';
   const result = entry.result;
   const error = entry.error;
   const processing = entry.processing;
 
-  const titleValue = result?.title || '';
-  const keywordsValue = Array.isArray(result?.keywords) ? result.keywords.join(', ') : (result?.keywords || '');
-  const promptValue = result?.prompt || '';
-  const description = result?.description || '';
+  const cardFields = getCardFields(platform, mode);
+  const platformInfo = getPlatform(platform);
+
+  function fieldValue(field) {
+    if (!result) return '';
+    if (field === 'keywords') {
+      return Array.isArray(result.keywords) ? result.keywords.join(', ') : (result.keywords || '');
+    }
+    if (field === 'baseModel') return result.baseModel || 'leonardo';
+    return result[field] || '';
+  }
 
   function copy(text, field) {
     if (!text) return;
@@ -598,11 +606,9 @@ function FileResultRow({ entry, mode, onRemove, onRegenerate, busy }) {
                 <>
                   <Field
                     label="Creative Prompt"
-                    value={promptValue}
+                    value={fieldValue('prompt')}
                     placeholder="Prompt will appear here..."
                     rows={6}
-                    onCopy={() => copy(promptValue, 'prompt')}
-                    copied={copiedField === 'prompt'}
                   />
                   <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1.5">
                     Source: Based on image "{entry.file.name}"
@@ -610,25 +616,27 @@ function FileResultRow({ entry, mode, onRemove, onRegenerate, busy }) {
                 </>
               ) : (
                 <>
-                  <Field
-                    label="Title"
-                    value={titleValue}
-                    placeholder="Title will appear here..."
-                    rows={2}
-                    onCopy={() => copy(titleValue, 'title')}
-                    copied={copiedField === 'title'}
-                  />
-                  <Field
-                    label={`Keywords (${result?.keywords?.length || 0})`}
-                    value={keywordsValue}
-                    placeholder="Keywords will appear here..."
-                    rows={3}
-                    onCopy={() => copy(keywordsValue, 'keywords')}
-                    copied={copiedField === 'keywords'}
-                  />
-                  {description && (
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5 italic line-clamp-2">{description}</p>
-                  )}
+                  <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-2 flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-bold uppercase tracking-wider">{platformInfo.name}</span>
+                    <span className="truncate">format · {cardFields.map((f) => CARD_FIELD_LABELS[f] || f).join(' · ')}</span>
+                  </p>
+                  {cardFields.map((field) => {
+                    const value = fieldValue(field);
+                    const labelBase = CARD_FIELD_LABELS[field] || field;
+                    const label =
+                      field === 'keywords' ? `${labelBase} (${result?.keywords?.length || 0})` : labelBase;
+                    const placeholder = `${labelBase} will appear here...`;
+                    const rows = field === 'description' ? 3 : field === 'keywords' ? 3 : field === 'prompt' ? 4 : 2;
+                    return (
+                      <Field
+                        key={field}
+                        label={label}
+                        value={value}
+                        placeholder={placeholder}
+                        rows={rows}
+                      />
+                    );
+                  })}
                 </>
               )}
             </>
@@ -637,7 +645,7 @@ function FileResultRow({ entry, mode, onRemove, onRegenerate, busy }) {
           <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
             {isPrompt ? (
               <button
-                onClick={() => copy(promptValue, 'prompt')}
+                onClick={() => copy(fieldValue('prompt'), 'prompt')}
                 disabled={!result || processing}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
               >
@@ -645,27 +653,20 @@ function FileResultRow({ entry, mode, onRemove, onRegenerate, busy }) {
               </button>
             ) : (
               <>
-                <button
-                  onClick={() => copy(titleValue, 'title')}
-                  disabled={!result || processing || !titleValue}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
-                >
-                  {copiedField === 'title' ? <Check size={11} /> : <Copy size={11} />} Copy Title
-                </button>
-                <button
-                  onClick={() => copy(keywordsValue, 'keywords')}
-                  disabled={!result || processing || !keywordsValue}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
-                >
-                  {copiedField === 'keywords' ? <Check size={11} /> : <Copy size={11} />} Copy Keywords
-                </button>
-                <button
-                  onClick={() => copy(description, 'description')}
-                  disabled={!result || processing || !description}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
-                >
-                  {copiedField === 'description' ? <Check size={11} /> : <Copy size={11} />} Copy Description
-                </button>
+                {cardFields.map((field) => {
+                  const value = fieldValue(field);
+                  const labelBase = CARD_FIELD_LABELS[field] || field;
+                  return (
+                    <button
+                      key={field}
+                      onClick={() => copy(value, field)}
+                      disabled={!result || processing || !value}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
+                    >
+                      {copiedField === field ? <Check size={11} /> : <Copy size={11} />} Copy {labelBase}
+                    </button>
+                  );
+                })}
               </>
             )}
             <div className="flex-1" />
