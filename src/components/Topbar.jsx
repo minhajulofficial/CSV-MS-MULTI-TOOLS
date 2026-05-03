@@ -226,11 +226,11 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
 function ToolsDropdown() {
   const [open, setOpen] = useState(false);
   const items = [
-    { to: '/tools/bg-remover', label: 'BG Remover',     Icon: ImageMinus },
-    { to: '/tools/upscaler',   label: 'Image Upscaler', Icon: ZoomIn },
-    { to: '/tools/bento',      label: 'Bento Builder',  Icon: LayoutGrid },
-    { to: '/tools/palette',    label: 'Color Palette',  Icon: Palette },
-    { to: '/tools/ascii',      label: 'ASCII Vision',   Icon: Hash },
+    { to: '/tools/bg-remover', label: 'BG Remover',     Icon: ImageMinus, live: false },
+    { to: '/tools/upscaler',   label: 'Image Upscaler', Icon: ZoomIn,     live: true  },
+    { to: '/tools/bento',      label: 'Bento Builder',  Icon: LayoutGrid, live: false },
+    { to: '/tools/palette',    label: 'Color Palette',  Icon: Palette,    live: false },
+    { to: '/tools/ascii',      label: 'ASCII Vision',   Icon: Hash,       live: false },
   ];
   return (
     <div className="relative" onMouseLeave={() => setOpen(false)}>
@@ -244,7 +244,7 @@ function ToolsDropdown() {
       {open && (
         <div className="absolute left-0 top-full pt-2 w-56 z-50">
           <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg overflow-hidden">
-            {items.map(({ to, label, Icon }) => (
+            {items.map(({ to, label, Icon, live }) => (
               <Link
                 key={to}
                 to={to}
@@ -252,7 +252,11 @@ function ToolsDropdown() {
                 className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
               >
                 <span className="flex items-center gap-2"><Icon size={12} /> {label}</span>
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">Soon</span>
+                {live ? (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">New</span>
+                ) : (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">Soon</span>
+                )}
               </Link>
             ))}
           </div>
