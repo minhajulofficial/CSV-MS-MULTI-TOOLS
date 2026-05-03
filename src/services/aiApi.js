@@ -99,23 +99,32 @@ export const PROVIDERS = [
     name: 'Cloudflare Workers AI',
     model: 'Llama 4 Scout 17B (vision)',
     modelId: '@cf/meta/llama-4-scout-17b-16e-instruct',
-    description: 'Generous free tier (10k neurons/day). Paste as ACCOUNT_ID:API_TOKEN.',
+    // CORS: api.cloudflare.com returns 405 for OPTIONS preflight, so any
+    // browser fetch with an Authorization header is blocked before the
+    // actual POST is sent. This provider needs a server-side proxy
+    // (e.g. a Vercel function) to be usable from the browser.
+    description: 'Requires backend proxy (CORS not supported). Paste as ACCOUNT_ID:API_TOKEN.',
     docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     free: true,
     rpm: 60,
     keyPrefix: '',
     keyHint: 'ACCOUNT_ID:API_TOKEN',
+    needsProxy: true,
   },
   {
     id: 'nvidia',
     name: 'NVIDIA NIM',
     model: 'Llama 3.2 90B Vision',
     modelId: 'meta/llama-3.2-90b-vision-instruct',
-    description: '40 RPM free tier with multiple vision models',
+    // CORS: integrate.api.nvidia.com OPTIONS preflight returns 200 but
+    // omits Access-Control-Allow-Origin, so browsers reject the response.
+    // Same story as Cloudflare — needs a backend proxy.
+    description: 'Requires backend proxy (CORS not supported). 40 RPM free tier.',
     docsUrl: 'https://build.nvidia.com/explore/discover',
     free: true,
     rpm: 40,
     keyPrefix: 'nvapi-',
+    needsProxy: true,
   },
   {
     id: 'github',
@@ -486,6 +495,13 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
   providerOrder.forEach((providerId) => {
     if (providerId !== selectedProvider && !includeFallback) return;
     if (!isProviderEnabled(providerId)) return;
+    // Providers without CORS support fail in the browser unless a backend
+    // proxy is in place. Skip them during auto-fallback so we don't waste
+    // an attempt slot — they're still tried when the user explicitly
+    // selects them so the failure surfaces a clear error instead of being
+    // silently hidden.
+    const meta = getProvider(providerId);
+    if (meta?.needsProxy && providerId !== selectedProvider) return;
 
     // Admin-provisioned key has the highest priority within this provider.
     if (adminKeys[providerId]) {
@@ -1151,6 +1167,16 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
 }
 
 async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType) {
+  // Fail fast for providers whose APIs don't support CORS for browser
+  // direct calls. Without a backend proxy the browser blocks the POST
+  // anyway — surface a clear error so the fallback chain rotates to a
+  // provider that actually works instead of waiting on a network timeout.
+  const provider = getProvider(providerId);
+  if (provider?.needsProxy) {
+    throw new Error(
+      `${provider.name}: CORS not supported for browser-direct calls. Add a backend proxy (e.g. Vercel API route) to use this provider, or switch to another provider in the fallback chain.`,
+    );
+  }
   switch (providerId) {
     case 'groq':       return callGroq(apiKey, prompt, imageBase64, mimeType);
     case 'gemini':     return callGemini(apiKey, prompt, imageBase64, mimeType);

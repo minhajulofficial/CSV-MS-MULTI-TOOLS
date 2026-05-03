@@ -203,6 +203,11 @@ export default function ApiKeysModal({ open, onClose }) {
                   )}
                 </div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{provider.description}</p>
+                {provider.needsProxy && (
+                  <p className="text-[11px] mt-1.5 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                    <strong>Heads up:</strong> {provider.name}'s API doesn't allow direct browser calls (no CORS). Generation from this app will fail until a backend proxy is added. The key is still saved here for when proxy support lands.
+                  </p>
+                )}
               </div>
               <a
                 href={provider.docsUrl}
