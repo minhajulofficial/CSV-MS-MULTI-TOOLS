@@ -4,6 +4,7 @@ import {
   PROVIDERS, getProvider,
   listKeysMasked, addKey, removeKey, setActiveKey,
   getSelectedProvider, setSelectedProvider,
+  getAutoFallback, setAutoFallback,
 } from '../services/aiApi';
 import { useToast } from '../contexts/ToastContext';
 import useEscapeKey from '../hooks/useEscapeKey';
@@ -13,6 +14,7 @@ export default function ApiKeysModal({ open, onClose }) {
   const [keys, setKeys] = useState([]);
   const [newKey, setNewKey] = useState('');
   const [showKeyId, setShowKeyId] = useState(null);
+  const [autoFallback, setAutoFallbackState] = useState(getAutoFallback());
   const toast = useToast();
 
   useEscapeKey(open ? onClose : undefined);
@@ -21,7 +23,14 @@ export default function ApiKeysModal({ open, onClose }) {
     if (!open) return;
     setSelected(getSelectedProvider());
     refresh(getSelectedProvider());
+    setAutoFallbackState(getAutoFallback());
   }, [open]);
+
+  function handleToggleFallback() {
+    const next = !autoFallback;
+    setAutoFallbackState(next);
+    setAutoFallback(next);
+  }
 
   function refresh(provider) {
     setKeys(listKeysMasked(provider));
@@ -110,6 +119,22 @@ export default function ApiKeysModal({ open, onClose }) {
             <div className="px-4 pb-3 hidden md:block">
               <p className="text-[10px] text-gray-400 leading-relaxed">Keys are encrypted &amp; stored locally in your browser.</p>
             </div>
+            <div className="px-4 pb-4 hidden md:block">
+              <label className="flex items-start gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-green-500"
+                  checked={autoFallback}
+                  onChange={handleToggleFallback}
+                />
+                <span>
+                  <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">Auto-fallback</span>
+                  <span className="block text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
+                    When the active key fails (rate limit, quota, auth), automatically rotate to other keys and providers so generation never stops.
+                  </span>
+                </span>
+              </label>
+            </div>
           </aside>
 
           {/* Right: provider details */}
@@ -185,7 +210,7 @@ export default function ApiKeysModal({ open, onClose }) {
                   <span className="font-mono text-xs text-gray-700 dark:text-gray-200">
                     {showKeyId === k.id ? k.value : k.masked}
                   </span>
-                  <KeyStatusBadges status={k.status} />
+                  <KeyStatusBadges entry={k} />
                   <div className="flex-1" />
                   <button
                     onClick={() => handleActivate(k.id)}
@@ -239,30 +264,39 @@ export default function ApiKeysModal({ open, onClose }) {
   );
 }
 
-function KeyStatusBadges({ status }) {
-  if (status === 'unhealthy') {
-    return (
-      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400">
-        <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> Unhealthy
-      </span>
-    );
-  }
-  if (status === 'active') {
-    return (
-      <>
+function KeyStatusBadges({ entry }) {
+  const isActive = entry.status === 'active';
+  const isUnhealthy = entry.health === 'unhealthy' || entry.status === 'unhealthy';
+  // Cooldown—key auto-rehabs after 5 min in aiApi.
+  const cooldownLeft = isUnhealthy && entry.lastFailedAt
+    ? Math.max(0, 5 * 60 * 1000 - (Date.now() - entry.lastFailedAt))
+    : 0;
+  const inCooldown = cooldownLeft > 0;
+
+  return (
+    <>
+      {isActive && (
         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-green-600 dark:text-green-400">
           <CheckCircle2 size={11} /> Active
         </span>
+      )}
+      {inCooldown ? (
+        <span
+          title={`Skipped from rotation, will retry in ~${Math.ceil(cooldownLeft / 60000)} min`}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Cooling down
+        </span>
+      ) : isUnhealthy ? (
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400">
+          <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> Unhealthy
+        </span>
+      ) : (
         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
           <Heart size={11} /> Healthy
         </span>
-      </>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-gray-500">
-      <Heart size={11} /> Healthy
-    </span>
+      )}
+    </>
   );
 }
 

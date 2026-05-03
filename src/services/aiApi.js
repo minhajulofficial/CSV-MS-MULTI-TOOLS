@@ -20,7 +20,12 @@ import { ADMIN_EMAIL } from './userService';
 const STORAGE_KEY = 'csvtree_api_keys_v2';
 const LEGACY_STORAGE_KEY = 'csvtree_api_keys';
 const PROVIDER_KEY = 'csvtree_ai_provider';
+const AUTO_FALLBACK_KEY = 'csvtree_auto_fallback';
 const OBFUSCATION_SALT = 'csvtree-2026-key-store';
+
+// Unhealthy keys auto-recover after this much time so a transient blip
+// doesn't permanently exclude a key from rotation.
+const KEY_REHAB_MS = 5 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -244,12 +249,42 @@ function markKeyUnhealthy(provider, keyValue) {
   const list = store[provider] || [];
   list.forEach((k) => {
     if (deobfuscate(k.value) === keyValue) {
-      k.status = 'unhealthy';
+      // Don't downgrade the user-selected 'active' marker — only flip the
+      // health state. We track health on a separate field so reading a
+      // restored ('healthy after cooldown') key still preserves the
+      // active selection.
+      k.health = 'unhealthy';
       k.lastFailedAt = Date.now();
     }
   });
   store[provider] = list;
   writeRawStore(store);
+}
+
+function markKeyUsed(provider, keyValue) {
+  const store = readRawStore();
+  const list = store[provider] || [];
+  list.forEach((k) => {
+    if (deobfuscate(k.value) === keyValue) {
+      k.lastUsed = Date.now();
+      // Successful call rehabilitates the key.
+      if (k.health === 'unhealthy') k.health = 'healthy';
+      delete k.lastFailedAt;
+    }
+  });
+  store[provider] = list;
+  writeRawStore(store);
+}
+
+// True when the key currently can be used. Unhealthy keys older than
+// KEY_REHAB_MS are considered eligible again (best-effort retry).
+function isKeyEligible(k) {
+  // Backwards-compat: older entries used `status === 'unhealthy'`; treat
+  // it the same as the new `health === 'unhealthy'` flag.
+  const isUnhealthy = k.health === 'unhealthy' || k.status === 'unhealthy';
+  if (!isUnhealthy) return true;
+  if (!k.lastFailedAt) return true;
+  return Date.now() - k.lastFailedAt > KEY_REHAB_MS;
 }
 
 export function getSelectedProvider() {
@@ -258,6 +293,56 @@ export function getSelectedProvider() {
 
 export function setSelectedProvider(provider) {
   localStorage.setItem(PROVIDER_KEY, provider);
+}
+
+export function getAutoFallback() {
+  try {
+    const v = localStorage.getItem(AUTO_FALLBACK_KEY);
+    if (v === null) return true;
+    return v === '1' || v === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function setAutoFallback(enabled) {
+  try { localStorage.setItem(AUTO_FALLBACK_KEY, enabled ? '1' : '0'); } catch {}
+}
+
+// Build the ordered list of (providerId, keyValue, keyMasked) attempts
+// for a single generation. The ordering is:
+//   1. Selected provider's active key (if any)
+//   2. Selected provider's other eligible keys, least-recently-used first
+//   3. (only when auto-fallback is on) every other provider's keys,
+//      starting with that provider's active key, then LRU
+// Unhealthy keys still in cooldown are skipped at each level. If no key
+// is eligible we fall back to the cooldown'd ones as a last resort —
+// that handles the edge case where every key is sitting in cooldown.
+export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
+  const includeFallback = getAutoFallback();
+  const providerOrder = [
+    selectedProvider,
+    ...PROVIDERS.map((p) => p.id).filter((id) => id !== selectedProvider),
+  ];
+  const attempts = [];
+  const fallbacks = [];
+  providerOrder.forEach((providerId) => {
+    if (providerId !== selectedProvider && !includeFallback) return;
+    const all = listKeys(providerId);
+    if (!all.length) return;
+    const active = all.find((k) => k.status === 'active');
+    const others = all
+      .filter((k) => k !== active)
+      .sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
+    const ordered = active ? [active, ...others] : others;
+    ordered.forEach((k) => {
+      const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value) };
+      if (isKeyEligible(k)) attempts.push(entry);
+      else fallbacks.push(entry);
+    });
+  });
+  // Last-resort: try cooldown'd keys too if we have nothing else.
+  return [...attempts, ...fallbacks];
 }
 
 // ---------------------------------------------------------------------------
@@ -384,7 +469,10 @@ function sleep(ms) {
 // Retry wrapper with exponential backoff
 // ---------------------------------------------------------------------------
 
-const RETRY_DELAYS = [1000, 2500, 5500];
+// One quick retry per (provider,key) attempt. Any further fallback is
+// handled by the cross-provider rotation in generateMetadata, so we keep
+// the inner backoff tight to fail fast and rotate.
+const RETRY_DELAYS = [800];
 const REQUEST_TIMEOUT = 45_000;
 
 async function withRetry(providerId, fn) {
@@ -405,8 +493,25 @@ async function withRetry(providerId, fn) {
 function isRetryable(err) {
   const msg = String(err?.message || '').toLowerCase();
   if (err?.name === 'AbortError') return true;
-  if (/timeout|aborted|network|fetch|econn|temporarily|overloaded|rate.?limit|429|5\d\d/.test(msg)) return true;
+  if (/timeout|aborted|network|fetch|econn|temporarily|overloaded|5\d\d/.test(msg)) return true;
+  // Don't retry rate-limits inline — rotate to the next key/provider so we
+  // don't burn 45s waiting on a key that's already over quota.
   return false;
+}
+
+// Auth / quota errors are key-specific — mark the key unhealthy so the
+// rotation skips it for KEY_REHAB_MS. Anything else is just bad luck on
+// this attempt and the key is left untouched.
+function isKeyAuthError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  if (/invalid|incorrect|unauthorized|forbidden|401|403/.test(msg)) return true;
+  if (/insufficient_quota|exceeded.*quota|billing|payment|account.*disabled/.test(msg)) return true;
+  return false;
+}
+
+function isRateLimitError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return /rate.?limit|too.?many.?requests|429/.test(msg);
 }
 
 async function timedFetch(url, options) {
@@ -440,19 +545,32 @@ function buildPrompt(options) {
     return p;
   }
 
+  const isFreepik = platform === 'freepik';
+  const schema = [
+    `  "title": "descriptive title with ${titleMin}-${titleMax} words",`,
+    `  "description": "detailed description with ${descMin}-${descMax} words",`,
+    `  "keywords": ["keyword1", "keyword2", ...]`,
+  ];
+  if (isFreepik) {
+    schema.push('  ,"prompt": "single text-to-image prompt that could recreate this image, max 250 chars"');
+    schema.push('  ,"baseModel": "leonardo"');
+  }
+
   let prompt = `You are a microstock metadata expert. Analyze this image and generate metadata optimized for ${platform === 'general' ? 'all microstock platforms' : platform}.
 
 Generate the following in valid JSON format:
 {
-  "title": "descriptive title with ${titleMin}-${titleMax} words",
-  "description": "detailed description with ${descMin}-${descMax} words",
-  "keywords": ["keyword1", "keyword2", ...]
+${schema.join('\n')}
 }
 
 Requirements:
 - Title: ${titleMin} to ${titleMax} words, descriptive and SEO-friendly
 - Keywords: ${kwMin} to ${kwMax} keywords${singleWordKw ? ', prefer single-word keywords where possible' : ''}
-- Description: ${descMin} to ${descMax} words, natural and detailed`;
+- Description: ${descMin} to ${descMax} words, natural and detailed${
+    isFreepik
+      ? `\n- Prompt: a single creative text-to-image prompt (under 250 characters) that captures the subject, style, lighting and composition\n- Base model: always set to "leonardo"`
+      : ''
+  }`;
 
   if (silhouette) prompt += '\n- If the image contains silhouettes, include silhouette-related keywords';
   if (transparent) prompt += '\n- If the image has a transparent/white background, mention it in metadata';
@@ -641,19 +759,21 @@ function parseMetadataResponse(text) {
 }
 
 /**
- * Generate metadata for a single file.
+ * Generate metadata for a single file with cross-provider auto-fallback.
  *
- * @param {File} file - the original (uncompressed) file from the user
+ * Tries the selected provider's active key first, then other healthy keys
+ * for the same provider, then (when auto-fallback is on) every other
+ * provider that has at least one key. A failure on one (provider, key)
+ * pair never aborts the call — we always rotate to the next attempt.
+ *
+ * @param {File} file - original (uncompressed) file from the user
  * @param {object} options - prompt + UI options
- * @param {object} [callbacks] - optional onCompressed({original,compressed})
+ * @param {object} [callbacks]
+ *   - onCompressed({ originalSize, compressedSize, mimeType, blob })
+ *   - onAttempt({ providerId, providerName, keyMasked, attempt, total })
+ *   - onFallback({ from, to, reason })
  */
 export async function generateMetadata(file, options, callbacks = {}) {
-  const provider = getSelectedProvider();
-  const apiKey = getActiveKeyValue(provider);
-  if (!apiKey) {
-    throw new Error(`No API key configured for ${getProvider(provider).name}. Click "API Keys" to add one.`);
-  }
-
   const compressed = await compressImage(file);
   if (callbacks.onCompressed) {
     try { callbacks.onCompressed(compressed); } catch {}
@@ -662,28 +782,78 @@ export async function generateMetadata(file, options, callbacks = {}) {
   const mimeType = compressed.mimeType;
   const prompt = buildPrompt(options);
 
-  let responseText;
-  try {
-    responseText = await withRetry(provider, () =>
-      callProvider(provider, apiKey, prompt, imageBase64, mimeType)
-    );
-  } catch (err) {
-    markKeyUnhealthy(provider, apiKey);
-    throw err;
+  const selected = getSelectedProvider();
+  const plan = buildAttemptPlan(selected);
+  if (!plan.length) {
+    throw new Error(`No API key configured for ${getProvider(selected).name}. Click "API Keys" to add one.`);
   }
 
-  if (options.mode === 'img2prompt') {
+  const errors = [];
+  let lastSuccessfulProvider = null;
+  let lastSuccessfulKey = null;
+  for (let i = 0; i < plan.length; i++) {
+    const { providerId, keyValue, keyMasked } = plan[i];
+    const providerName = getProvider(providerId).name;
+    if (callbacks.onAttempt) {
+      try { callbacks.onAttempt({ providerId, providerName, keyMasked, attempt: i + 1, total: plan.length }); } catch {}
+    }
+    let responseText;
+    try {
+      responseText = await withRetry(providerId, () =>
+        callProvider(providerId, keyValue, prompt, imageBase64, mimeType)
+      );
+    } catch (err) {
+      const isAuth = isKeyAuthError(err);
+      const isRate = isRateLimitError(err);
+      if (isAuth || isRate) {
+        // Both should kick the key out of rotation for the cooldown.
+        markKeyUnhealthy(providerId, keyValue);
+      }
+      errors.push({ providerId, providerName, keyMasked, message: err.message || String(err) });
+      // Fallback callback fires only when we *will* try another attempt.
+      if (i + 1 < plan.length && callbacks.onFallback) {
+        const next = plan[i + 1];
+        try {
+          callbacks.onFallback({
+            from: { providerId, providerName, keyMasked },
+            to: { providerId: next.providerId, providerName: getProvider(next.providerId).name, keyMasked: next.keyMasked },
+            reason: err.message || String(err),
+          });
+        } catch {}
+      }
+      continue;
+    }
+    lastSuccessfulProvider = providerId;
+    lastSuccessfulKey = keyValue;
+    markKeyUsed(providerId, keyValue);
+
+    if (options.mode === 'img2prompt') {
+      return {
+        prompt: responseText.trim(),
+        _meta: {
+          originalSize: compressed.originalSize,
+          compressedSize: compressed.compressedSize,
+          provider: lastSuccessfulProvider,
+          fallback: lastSuccessfulProvider !== selected,
+        },
+      };
+    }
+    const parsed = parseMetadataResponse(responseText);
     return {
-      prompt: responseText.trim(),
-      _meta: { originalSize: compressed.originalSize, compressedSize: compressed.compressedSize, provider },
+      ...parsed,
+      _meta: {
+        originalSize: compressed.originalSize,
+        compressedSize: compressed.compressedSize,
+        provider: lastSuccessfulProvider,
+        fallback: lastSuccessfulProvider !== selected,
+      },
     };
   }
 
-  const parsed = parseMetadataResponse(responseText);
-  return {
-    ...parsed,
-    _meta: { originalSize: compressed.originalSize, compressedSize: compressed.compressedSize, provider },
-  };
+  // Every (provider, key) attempt failed.
+  void lastSuccessfulKey;
+  const summary = errors.map((e) => `${e.providerName} (${e.keyMasked}): ${e.message}`).join(' · ');
+  throw new Error(`All providers/keys failed. ${summary || 'See console for details.'}`);
 }
 
 /**

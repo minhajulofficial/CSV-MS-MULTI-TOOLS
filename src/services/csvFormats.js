@@ -84,6 +84,30 @@ export function getPlatform(id) {
 }
 
 /**
+ * Returns the field names the generation result card should render for
+ * the given platform + mode. The card mirrors the CSV export columns
+ * (minus `filename`, which is shown separately as the file label).
+ *
+ * Adobe Stock     → ['title', 'keywords']
+ * Shutterstock    → ['description', 'keywords']
+ * Freepik         → ['title', 'keywords', 'prompt', 'baseModel']
+ * General / etc.  → ['title', 'description', 'keywords']
+ */
+export function getCardFields(platformId, mode = 'metadata') {
+  if (mode === 'img2prompt') return ['prompt'];
+  const platform = getPlatform(platformId);
+  return (platform.fields || []).filter((f) => f !== 'filename');
+}
+
+export const CARD_FIELD_LABELS = {
+  title: 'Title',
+  description: 'Description',
+  keywords: 'Keywords',
+  prompt: 'Prompt',
+  baseModel: 'Base-Model',
+};
+
+/**
  * Replace the file extension (or add one if missing) with the supplied target.
  * `target` is given without a dot, e.g. 'eps'.
  */
