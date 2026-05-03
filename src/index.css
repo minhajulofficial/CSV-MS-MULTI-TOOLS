@@ -7,9 +7,17 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Use Noto Sans Bengali for any Bangla codepoint while keeping Inter for
+   Latin. The :lang(bn) selector takes care of explicitly tagged content;
+   the unicode-range fallback in body handles inline Bangla without tags. */
+:lang(bn),
+.font-bengali {
+  font-family: 'Noto Sans Bengali', 'Inter', system-ui, sans-serif;
 }
 
 ::-webkit-scrollbar { width: 5px; }

@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Lock } from 'lucide-react';
 import {
   PROVIDERS, getProvider,
   listKeysMasked, addKey, removeKey, setActiveKey,
   getSelectedProvider, setSelectedProvider,
   getAutoFallback, setAutoFallback,
+  isProviderEnabled, hasAdminKey,
 } from '../services/aiApi';
 import { useToast } from '../contexts/ToastContext';
 import useEscapeKey from '../hooks/useEscapeKey';
+import { useSiteSettings } from '../contexts/SettingsContext';
 
 export default function ApiKeysModal({ open, onClose }) {
   const [selectedProvider, setSelected] = useState(getSelectedProvider());
@@ -16,15 +18,34 @@ export default function ApiKeysModal({ open, onClose }) {
   const [showKeyId, setShowKeyId] = useState(null);
   const [autoFallback, setAutoFallbackState] = useState(getAutoFallback());
   const toast = useToast();
+  const { settings } = useSiteSettings();
+
+  // Filter PROVIDERS by what the admin has enabled site-wide. Keep providers
+  // for which the user has either a stored key or an admin-provided key
+  // even when disabled — those are still functional.
+  const enabledProviders = useMemo(() => {
+    return PROVIDERS.filter((p) => {
+      if (isProviderEnabled(p.id)) return true;
+      if (hasAdminKey(p.id)) return true;
+      return false;
+    });
+  }, [settings?.aiProviders]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEscapeKey(open ? onClose : undefined);
 
   useEffect(() => {
     if (!open) return;
-    setSelected(getSelectedProvider());
-    refresh(getSelectedProvider());
+    let initial = getSelectedProvider();
+    // If the previously-selected provider has been disabled, fall back to
+    // the first enabled one so the modal doesn't render an empty pane.
+    if (!enabledProviders.find((p) => p.id === initial) && enabledProviders[0]) {
+      initial = enabledProviders[0].id;
+      setSelectedProvider(initial);
+    }
+    setSelected(initial);
+    refresh(initial);
     setAutoFallbackState(getAutoFallback());
-  }, [open]);
+  }, [open, enabledProviders]);
 
   function handleToggleFallback() {
     const next = !autoFallback;
@@ -95,9 +116,10 @@ export default function ApiKeysModal({ open, onClose }) {
               </p>
             </div>
             <ul className="px-2 pb-3">
-              {PROVIDERS.map((p) => {
+              {enabledProviders.map((p) => {
                 const isActive = p.id === selectedProvider;
                 const hasKey = listKeysMasked(p.id).length > 0;
+                const adminProvided = hasAdminKey(p.id);
                 return (
                   <li key={p.id}>
                     <button
@@ -110,11 +132,23 @@ export default function ApiKeysModal({ open, onClose }) {
                         <ProviderIcon id={p.id} active={isActive} />
                         <span className="text-sm font-semibold">{p.name}</span>
                       </span>
-                      {hasKey && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
+                      <span className="flex items-center gap-1">
+                        {adminProvided && (
+                          <span title="Admin-provided key" className="inline-flex items-center text-blue-500">
+                            <Lock size={10} />
+                          </span>
+                        )}
+                        {hasKey && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
+                      </span>
                     </button>
                   </li>
                 );
               })}
+              {enabledProviders.length === 0 && (
+                <li className="px-3 py-2 text-[11px] text-gray-400 italic">
+                  No providers enabled. Contact admin.
+                </li>
+              )}
             </ul>
             <div className="px-4 pb-3 hidden md:block">
               <p className="text-[10px] text-gray-400 leading-relaxed">Keys are encrypted &amp; stored locally in your browser.</p>
@@ -128,9 +162,13 @@ export default function ApiKeysModal({ open, onClose }) {
                   onChange={handleToggleFallback}
                 />
                 <span>
-                  <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">Auto-fallback</span>
+                  <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">
+                    Auto-fallback {autoFallback ? '(ON)' : '(OFF)'}
+                  </span>
                   <span className="block text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
-                    When the active key fails (rate limit, quota, auth), automatically rotate to other keys and providers so generation never stops.
+                    {autoFallback
+                      ? 'Rotates across every provider when a key fails — generation never stops as long as one key works.'
+                      : `Use only ${getProvider(selectedProvider).name}. If every key for this provider fails, the generation will stop instead of switching providers.`}
                   </span>
                 </span>
               </label>
@@ -141,10 +179,15 @@ export default function ApiKeysModal({ open, onClose }) {
           <section className="flex-1 p-5 overflow-y-auto">
             <div className="flex items-start justify-between mb-3 gap-3 flex-wrap">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-xl font-bold">{provider.name}</h3>
                   {provider.free && (
                     <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">Free</span>
+                  )}
+                  {hasAdminKey(selectedProvider) && (
+                    <span className="text-[9px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold uppercase tracking-wider inline-flex items-center gap-1">
+                      <Lock size={9} /> Admin-provided
+                    </span>
                   )}
                 </div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{provider.description}</p>
@@ -192,8 +235,18 @@ export default function ApiKeysModal({ open, onClose }) {
               </div>
             </div>
 
+            {hasAdminKey(selectedProvider) && (
+              <div className="mb-3 px-3 py-2 rounded-lg border border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-900/20 text-[11px] text-blue-700 dark:text-blue-300 flex items-start gap-2">
+                <Lock size={12} className="mt-0.5 flex-shrink-0" />
+                <span>
+                  <span className="font-bold">An admin has provisioned a {provider.name} key for your account.</span>{' '}
+                  It will be used automatically before any key you add yourself. The key value is hidden for security.
+                </span>
+              </div>
+            )}
+
             <div className="mb-1">
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Stored Keys ({keys.length})</p>
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Your Stored Keys ({keys.length})</p>
             </div>
 
             <div className="space-y-2">

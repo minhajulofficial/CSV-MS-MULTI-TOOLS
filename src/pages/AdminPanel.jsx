@@ -26,6 +26,12 @@ import {
   X,
   Wrench,
   AlertTriangle,
+  KeyRound,
+  StickyNote,
+  Tag as TagIcon,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -40,6 +46,10 @@ import {
   deleteUserDoc,
   grantCredits,
   setUserCredits,
+  setUserNote,
+  setUserCategory,
+  setUserAdminApiKey,
+  removeUserAdminApiKey,
   getAppSettings,
   updateAppSettings,
   listPaymentRequests,
@@ -47,6 +57,7 @@ import {
   deletePaymentRequest,
   DEFAULT_SETTINGS,
 } from '../services/userService';
+import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import SiteMeta from '../components/SiteMeta';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -76,6 +87,7 @@ function mergeSettings(s) {
     adSlots: s?.adSlots || DEFAULT_SETTINGS.adSlots,
     notifications: s?.notifications || DEFAULT_SETTINGS.notifications,
     prices: { ...DEFAULT_SETTINGS.prices, ...(s?.prices || {}) },
+    aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
   };
 }
 
@@ -93,6 +105,7 @@ export default function AdminPanel() {
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [paymentReqs, setPaymentReqs] = useState([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [expandedUid, setExpandedUid] = useState(null);
 
   const admin = isAdmin(currentUser);
 
@@ -233,6 +246,50 @@ export default function AdminPanel() {
       toast.success('Credits updated.');
     } catch {
       toast.error('Failed to update credits.');
+    }
+  }
+
+  async function handleSaveNote(user, note) {
+    try {
+      await setUserNote(user.id, note);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, adminNote: note } : u)));
+      toast.success('Note saved.');
+    } catch {
+      toast.error('Failed to save note.');
+    }
+  }
+
+  async function handleSaveCategory(user, category) {
+    try {
+      await setUserCategory(user.id, category);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, category } : u)));
+      toast.success('Category saved.');
+    } catch {
+      toast.error('Failed to save category.');
+    }
+  }
+
+  async function handleSaveAdminKey(user, provider, value) {
+    try {
+      if (!value) {
+        await removeUserAdminApiKey(user.id, provider);
+        setUsers((prev) => prev.map((u) => {
+          if (u.id !== user.id) return u;
+          const next = { ...(u.adminApiKeys || {}) };
+          delete next[provider];
+          return { ...u, adminApiKeys: next };
+        }));
+        toast.success(`Removed ${provider} key.`);
+      } else {
+        await setUserAdminApiKey(user.id, provider, value);
+        setUsers((prev) => prev.map((u) => {
+          if (u.id !== user.id) return u;
+          return { ...u, adminApiKeys: { ...(u.adminApiKeys || {}), [provider]: value } };
+        }));
+        toast.success(`${provider} key saved for ${user.email}.`);
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to save key.');
     }
   }
 
@@ -410,56 +467,89 @@ export default function AdminPanel() {
             </div>
           ) : (
             <div className="space-y-2">
-              {filteredUsers.map((user) => (
-                <div key={user.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-3 flex-1 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-green-500 flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">
-                        {(user.displayName || user.email || 'U').charAt(0).toUpperCase()}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-medium truncate">{user.displayName || user.email || 'Unknown user'}</p>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 font-bold uppercase">{user.plan || 'free'}</span>
-                          {user.blocked && <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-500 font-bold uppercase">Blocked</span>}
+              {filteredUsers.map((user) => {
+                const isExpanded = expandedUid === user.id;
+                const adminKeyCount = Object.values(user.adminApiKeys || {}).filter(Boolean).length;
+                return (
+                  <div key={user.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-3 flex-1 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-green-500 flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">
+                          {(user.displayName || user.email || 'U').charAt(0).toUpperCase()}
                         </div>
-                        {user.displayName && <p className="text-xs text-gray-500 truncate">{user.email}</p>}
-                        <p className="text-[10px] text-gray-400 mt-0.5">
-                          <Coins size={9} className="inline-block mr-0.5 -mt-0.5 text-yellow-500" />
-                          {user.credits ?? 0} credits · {user.creditsUsed ?? 0} used · {user.generations ?? 0} gens
-                        </p>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-medium truncate">{user.displayName || user.email || 'Unknown user'}</p>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 font-bold uppercase">{user.plan || 'free'}</span>
+                            {user.category && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-300 font-bold uppercase inline-flex items-center gap-0.5">
+                                <TagIcon size={9} />{user.category}
+                              </span>
+                            )}
+                            {adminKeyCount > 0 && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 font-bold uppercase inline-flex items-center gap-0.5">
+                                <KeyRound size={9} />{adminKeyCount} admin {adminKeyCount === 1 ? 'key' : 'keys'}
+                              </span>
+                            )}
+                            {user.blocked && <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-500 font-bold uppercase">Blocked</span>}
+                          </div>
+                          {user.displayName && <p className="text-xs text-gray-500 truncate">{user.email}</p>}
+                          <p className="text-[10px] text-gray-400 mt-0.5">
+                            <Coins size={9} className="inline-block mr-0.5 -mt-0.5 text-yellow-500" />
+                            {user.credits ?? 0} credits · {user.creditsUsed ?? 0} used · {user.generations ?? 0} gens
+                          </p>
+                          {user.adminNote && (
+                            <p className="text-[10px] text-gray-500 dark:text-gray-400 italic mt-0.5 truncate flex items-center gap-1">
+                              <StickyNote size={9} />{user.adminNote}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <button onClick={() => handleGrant(user, 50)}
+                          className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Grant 50 credits">
+                          <Plus size={14} />
+                        </button>
+                        <button onClick={() => handleGrant(user, -50)}
+                          className="p-1.5 rounded-lg text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20" title="Remove 50 credits">
+                          <Minus size={14} />
+                        </button>
+                        <button onClick={() => handleSetCredits(user)}
+                          className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700" title="Set credits">
+                          <Coins size={14} />
+                        </button>
+                        <button onClick={() => togglePlan(user)}
+                          className="p-1.5 rounded-lg text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20" title="Cycle plan">
+                          <Crown size={14} />
+                        </button>
+                        <button onClick={() => toggleBlock(user)}
+                          className={`p-1.5 rounded-lg transition-colors ${user.blocked ? 'text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                          title={user.blocked ? 'Unblock' : 'Block'}>
+                          {user.blocked ? <UserCheck size={14} /> : <UserX size={14} />}
+                        </button>
+                        <button onClick={() => setExpandedUid(isExpanded ? null : user.id)}
+                          className={`p-1.5 rounded-lg transition-colors ${isExpanded ? 'bg-green-100 dark:bg-green-900/20 text-green-600' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                          title={isExpanded ? 'Collapse' : 'Note · Category · Admin keys'}>
+                          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </button>
+                        <button onClick={() => handleDeleteUser(user)}
+                          className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20" title="Delete record">
+                          <Trash2 size={14} />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 flex-wrap">
-                      <button onClick={() => handleGrant(user, 50)}
-                        className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Grant 50 credits">
-                        <Plus size={14} />
-                      </button>
-                      <button onClick={() => handleGrant(user, -50)}
-                        className="p-1.5 rounded-lg text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20" title="Remove 50 credits">
-                        <Minus size={14} />
-                      </button>
-                      <button onClick={() => handleSetCredits(user)}
-                        className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700" title="Set credits">
-                        <Coins size={14} />
-                      </button>
-                      <button onClick={() => togglePlan(user)}
-                        className="p-1.5 rounded-lg text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20" title="Cycle plan">
-                        <Crown size={14} />
-                      </button>
-                      <button onClick={() => toggleBlock(user)}
-                        className={`p-1.5 rounded-lg transition-colors ${user.blocked ? 'text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
-                        title={user.blocked ? 'Unblock' : 'Block'}>
-                        {user.blocked ? <UserCheck size={14} /> : <UserX size={14} />}
-                      </button>
-                      <button onClick={() => handleDeleteUser(user)}
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20" title="Delete record">
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
+
+                    {isExpanded && (
+                      <UserExtras
+                        user={user}
+                        onSaveNote={(v) => handleSaveNote(user, v)}
+                        onSaveCategory={(v) => handleSaveCategory(user, v)}
+                        onSaveAdminKey={(provider, value) => handleSaveAdminKey(user, provider, value)}
+                      />
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {filteredUsers.length === 0 && <p className="text-center text-sm text-gray-500 py-8">No users found.</p>}
             </div>
           )}
@@ -618,6 +708,49 @@ export default function AdminPanel() {
           </div>
 
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Cpu size={14} className="text-green-500" /> AI Providers</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+              Disable a provider to hide it from every user's API Keys modal. Existing keys for disabled
+              providers won't be used. Useful for retiring deprecated providers or restricting to a vetted set.
+            </p>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {PROVIDERS.map((p) => {
+                const enabled = settingsDraft.aiProviders?.[p.id] !== false;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSettingsDraft({
+                      ...settingsDraft,
+                      aiProviders: {
+                        ...(settingsDraft.aiProviders || {}),
+                        [p.id]: !enabled,
+                      },
+                    })}
+                    className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border transition-colors text-left ${
+                      enabled
+                        ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700'
+                        : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 opacity-60'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{p.name}</p>
+                      <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{p.model}</p>
+                    </div>
+                    <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
+                      enabled
+                        ? 'bg-green-500 text-white'
+                        : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
+                    }`}>
+                      {enabled ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h2 className="text-base font-bold mb-3">Pricing tiers</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Edit names, prices and credits. Saved values appear on /pricing and /credits immediately.</p>
             <div className="space-y-3">
@@ -732,6 +865,151 @@ function BoolField({ label, value, onChange }) {
       >
         <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
       </button>
+    </div>
+  );
+}
+
+const CATEGORY_OPTIONS = [
+  '',
+  'lifetime',
+  'student',
+  'vip',
+  'agency',
+  'partner',
+  'tester',
+  'refunded',
+];
+
+function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey }) {
+  const [note, setNote] = useState(user.adminNote || '');
+  const [category, setCategory] = useState(user.category || '');
+  const [keyInputs, setKeyInputs] = useState({});
+
+  // Re-sync local state if the user record changes upstream (e.g. another
+  // admin edits the same user concurrently).
+  useEffect(() => {
+    setNote(user.adminNote || '');
+    setCategory(user.category || '');
+  }, [user.adminNote, user.category, user.id]);
+
+  return (
+    <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
+      <div className="grid sm:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5 flex items-center gap-1">
+            <StickyNote size={10} /> Admin note
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. lifetime user, my student, refunded..."
+              className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+            />
+            <button
+              type="button"
+              onClick={() => onSaveNote(note)}
+              disabled={(note || '') === (user.adminNote || '')}
+              className="px-3 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+            >
+              <Save size={11} /> Save
+            </button>
+          </div>
+        </div>
+        <div>
+          <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5 flex items-center gap-1">
+            <TagIcon size={10} /> Category
+          </label>
+          <div className="flex items-center gap-2">
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+            >
+              {CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>{opt || '— none —'}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="custom..."
+              className="w-28 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500"
+            />
+            <button
+              type="button"
+              onClick={() => onSaveCategory(category)}
+              disabled={(category || '') === (user.category || '')}
+              className="px-3 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+            >
+              <Save size={11} /> Save
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5 flex items-center gap-1">
+          <KeyRound size={10} /> Admin-provided API keys
+        </label>
+        <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-2 italic">
+          The user can use these keys for generation but cannot view or remove them.
+          Keys live on the user's private Firestore doc.
+        </p>
+        <div className="space-y-1.5">
+          {PROVIDERS.map((p) => {
+            const existing = user.adminApiKeys?.[p.id] || '';
+            const masked = existing ? `${existing.slice(0, 6)}…${existing.slice(-4)}` : '';
+            const inputValue = keyInputs[p.id] ?? '';
+            return (
+              <div key={p.id} className="flex items-center gap-2 flex-wrap">
+                <span className="w-24 text-xs font-bold text-gray-600 dark:text-gray-300">{p.name}</span>
+                {existing && (
+                  <span className="text-[10px] font-mono px-2 py-1 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">
+                    {masked}
+                  </span>
+                )}
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={inputValue}
+                  onChange={(e) => setKeyInputs((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                  placeholder={existing ? 'Replace key…' : `Paste ${p.keyPrefix || p.name} key`}
+                  className="flex-1 min-w-[140px] px-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!inputValue) return;
+                    onSaveAdminKey(p.id, inputValue.trim());
+                    setKeyInputs((prev) => ({ ...prev, [p.id]: '' }));
+                  }}
+                  disabled={!inputValue}
+                  className="px-2.5 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                >
+                  <Save size={10} />
+                </button>
+                {existing && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Remove the admin-provided ${p.name} key for ${user.email}?`)) {
+                        onSaveAdminKey(p.id, '');
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"
+                    title="Remove key"
+                  >
+                    <Trash2 size={10} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

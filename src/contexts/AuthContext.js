@@ -18,6 +18,7 @@ import {
   updateUserProfile,
   subscribeToUserDoc,
 } from '../services/userService';
+import { setAdminKeys } from '../services/aiApi';
 
 const AuthContext = createContext();
 
@@ -40,10 +41,12 @@ export function AuthProvider({ children }) {
     const target = user || currentUser;
     if (!target) {
       setUserDoc(null);
+      setAdminKeys({});
       return null;
     }
     const data = await ensureUserDoc(target);
     setUserDoc(data);
+    setAdminKeys(data?.adminApiKeys || {});
     return data;
   }, [currentUser]);
 
@@ -123,17 +126,23 @@ export function AuthProvider({ children }) {
         try {
           const data = await ensureUserDoc(user);
           setUserDoc(data);
+          setAdminKeys(data?.adminApiKeys || {});
         } catch (err) {
           const data = await getUserDoc(user.uid).catch(() => null);
           setUserDoc(data);
+          setAdminKeys(data?.adminApiKeys || {});
         }
         // Live-subscribe so credit balance reflects admin grants and
         // self-decrements without requiring a manual refresh.
         unsubscribeDoc = subscribeToUserDoc(user.uid, (data) => {
-          if (data) setUserDoc(data);
+          if (data) {
+            setUserDoc(data);
+            setAdminKeys(data.adminApiKeys || {});
+          }
         });
       } else {
         setUserDoc(null);
+        setAdminKeys({});
       }
       setLoading(false);
     });

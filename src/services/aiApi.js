@@ -46,12 +46,16 @@ export const PROVIDERS = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    model: 'Gemini 2.0 Flash',
-    modelId: 'gemini-2.0-flash',
+    model: 'Gemini 2.5 Flash (auto-fallback)',
+    modelId: 'gemini-2.5-flash',
     description: 'Google Gemini multimodal vision',
     docsUrl: 'https://aistudio.google.com/app/apikey',
     free: true,
-    rpm: 12,
+    // Bumped from 12 → 60 because paid Gemini accounts have far higher
+    // server limits and the 12 RPM client-side throttle was the bottleneck
+    // for users with their own billing. Free-tier users are still
+    // protected by Gemini's own 429 — our fallback handles those.
+    rpm: 60,
     keyPrefix: 'AIza',
   },
   {
@@ -309,12 +313,67 @@ export function setAutoFallback(enabled) {
   try { localStorage.setItem(AUTO_FALLBACK_KEY, enabled ? '1' : '0'); } catch {}
 }
 
+// ---------------------------------------------------------------------------
+// Admin-injected keys (per-user, provisioned by admin from the AdminPanel).
+// These live on the user's Firestore doc and are pushed into this module
+// from AuthContext whenever the user doc updates. They take priority over
+// the user's own BYOK keys so premium users always burn admin quota first.
+// ---------------------------------------------------------------------------
+let adminKeys = {};
+
+export function setAdminKeys(map) {
+  // Accepts { groq: 'gsk_...', gemini: 'AIza...' } shape. Empty values
+  // remove the entry. Called from AuthContext whenever userDoc changes.
+  const clean = {};
+  Object.entries(map || {}).forEach(([provider, value]) => {
+    const v = String(value || '').trim();
+    if (v) clean[provider] = v;
+  });
+  adminKeys = clean;
+}
+
+export function getAdminKeys() {
+  return { ...adminKeys };
+}
+
+export function hasAdminKey(provider) {
+  return Boolean(adminKeys[provider]);
+}
+
+// ---------------------------------------------------------------------------
+// Enabled providers list (admin-controlled site-wide).
+// Pushed in from SettingsContext. Empty/undefined means "all enabled".
+// ---------------------------------------------------------------------------
+let enabledProviders = null;
+
+export function setEnabledProviders(map) {
+  if (!map) {
+    enabledProviders = null;
+    return;
+  }
+  const out = {};
+  Object.entries(map).forEach(([k, v]) => {
+    out[k] = v !== false;
+  });
+  enabledProviders = out;
+}
+
+export function isProviderEnabled(providerId) {
+  if (!enabledProviders) return true;
+  return enabledProviders[providerId] !== false;
+}
+
+export function listEnabledProviders() {
+  return PROVIDERS.filter((p) => isProviderEnabled(p.id));
+}
+
 // Build the ordered list of (providerId, keyValue, keyMasked) attempts
 // for a single generation. The ordering is:
+//   0. Admin-provisioned key for the selected provider (highest priority)
 //   1. Selected provider's active key (if any)
 //   2. Selected provider's other eligible keys, least-recently-used first
-//   3. (only when auto-fallback is on) every other provider's keys,
-//      starting with that provider's active key, then LRU
+//   3. (only when auto-fallback is on) every other enabled provider's
+//      admin keys + user keys, starting with admin, then active, then LRU
 // Unhealthy keys still in cooldown are skipped at each level. If no key
 // is eligible we fall back to the cooldown'd ones as a last resort —
 // that handles the edge case where every key is sitting in cooldown.
@@ -328,6 +387,18 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
   const fallbacks = [];
   providerOrder.forEach((providerId) => {
     if (providerId !== selectedProvider && !includeFallback) return;
+    if (!isProviderEnabled(providerId)) return;
+
+    // Admin-provisioned key has the highest priority within this provider.
+    if (adminKeys[providerId]) {
+      attempts.push({
+        providerId,
+        keyValue: adminKeys[providerId],
+        keyMasked: maskKey(adminKeys[providerId]),
+        adminProvided: true,
+      });
+    }
+
     const all = listKeys(providerId);
     if (!all.length) return;
     const active = all.find((k) => k.status === 'active');
@@ -682,7 +753,15 @@ async function callOpenRouter(apiKey, prompt, imageBase64, mimeType) {
 }
 
 async function callGemini(apiKey, prompt, imageBase64, mimeType) {
-  const models = ['gemini-2.0-flash', 'gemini-1.5-flash-latest', 'gemini-1.5-flash'];
+  // Try newer models first — Gemini 2.5 Flash has the highest free-tier
+  // limits and best vision quality. Falls back automatically when a model
+  // is unavailable on the user's account.
+  const models = [
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-1.5-flash-latest',
+    'gemini-1.5-flash',
+  ];
   let lastErr = null;
 
   for (const model of models) {
@@ -700,7 +779,13 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
               ],
             },
           ],
-          generationConfig: { temperature: 0.3, maxOutputTokens: 1024 },
+          generationConfig: {
+            temperature: 0.3,
+            // Bumped 1024 → 2048 so long keyword lists never get cut off.
+            maxOutputTokens: 2048,
+            // Forces JSON-only output — dramatically reduces parse errors.
+            responseMimeType: 'application/json',
+          },
         }),
       }
     );
@@ -708,8 +793,42 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
       const msg = err.error?.message || `Gemini API error: ${response.status}`;
-      if (response.status === 404 || /not found|deprecated|unsupported/i.test(msg)) {
+      // 404 / deprecated → try the next model. 400 with "unsupported" hints
+      // also belong here — Gemini sometimes returns 400 when a model
+      // isn't available on the requester's tier.
+      if (
+        response.status === 404 ||
+        /not found|deprecated|unsupported|not available|does not exist/i.test(msg) ||
+        (response.status === 400 && /response.*mime.?type|json/i.test(msg))
+      ) {
         lastErr = new Error(msg);
+        // For the JSON-mime-type rejection, retry once without it before
+        // falling through to the next model.
+        if (response.status === 400 && /response.*mime.?type|json/i.test(msg)) {
+          const retry = await timedFetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    parts: [
+                      { text: prompt },
+                      { inline_data: { mime_type: mimeType, data: imageBase64 } },
+                    ],
+                  },
+                ],
+                generationConfig: { temperature: 0.3, maxOutputTokens: 2048 },
+              }),
+            }
+          );
+          if (retry.ok) {
+            const data = await retry.json();
+            const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (text) return text;
+          }
+        }
         continue;
       }
       throw new Error(msg);

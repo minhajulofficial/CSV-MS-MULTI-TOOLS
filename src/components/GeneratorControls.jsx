@@ -106,10 +106,44 @@ export default function GeneratorControls({
 
             <div>
               <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">Options</p>
-              <Toggle label="Prefix"            checked={settings.usePrefix}     onChange={(v) => updateSetting('usePrefix', v)} />
-              <Toggle label="Suffix"            checked={settings.useSuffix}     onChange={(v) => updateSetting('useSuffix', v)} />
-              <Toggle label="Negative Title Words" icon={<Sparkles size={11} />}    checked={settings.useNegativeTitle}    onChange={(v) => updateSetting('useNegativeTitle', v)} />
-              <Toggle label="Negative Keywords"    icon={<Sparkles size={11} />}    checked={settings.useNegativeKeywords} onChange={(v) => updateSetting('useNegativeKeywords', v)} />
+              <ToggleWithInput
+                label="Prefix"
+                placeholder='e.g. "Premium · "'
+                hint="Always added to the start of every title."
+                checked={settings.usePrefix}
+                onToggle={(v) => updateSetting('usePrefix', v)}
+                value={settings.prefix || ''}
+                onChange={(v) => updateSetting('prefix', v)}
+              />
+              <ToggleWithInput
+                label="Suffix"
+                placeholder='e.g. " · 4K"'
+                hint="Always added to the end of every title."
+                checked={settings.useSuffix}
+                onToggle={(v) => updateSetting('useSuffix', v)}
+                value={settings.suffix || ''}
+                onChange={(v) => updateSetting('suffix', v)}
+              />
+              <ToggleWithInput
+                label="Negative Title Words"
+                icon={<Sparkles size={11} />}
+                placeholder="comma-separated, e.g. cheap, ugly, low quality"
+                hint="AI will avoid these words in the title."
+                checked={settings.useNegativeTitle}
+                onToggle={(v) => updateSetting('useNegativeTitle', v)}
+                value={settings.negativeTitleWords || ''}
+                onChange={(v) => updateSetting('negativeTitleWords', v)}
+              />
+              <ToggleWithInput
+                label="Negative Keywords"
+                icon={<Sparkles size={11} />}
+                placeholder="comma-separated, e.g. nsfw, brand names, logos"
+                hint="AI will avoid these as keywords."
+                checked={settings.useNegativeKeywords}
+                onToggle={(v) => updateSetting('useNegativeKeywords', v)}
+                value={settings.negativeKeywords || ''}
+                onChange={(v) => updateSetting('negativeKeywords', v)}
+              />
             </div>
 
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/30 text-[10px] text-amber-700 dark:text-amber-300">
@@ -134,9 +168,34 @@ export default function GeneratorControls({
 
             <div>
               <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">Options</p>
-              <Toggle label="Prefix"               checked={settings.usePrefix}             onChange={(v) => updateSetting('usePrefix', v)} />
-              <Toggle label="Suffix"               checked={settings.useSuffix}             onChange={(v) => updateSetting('useSuffix', v)} />
-              <Toggle icon={<Sparkles size={11} />} label="Negative Prompt Words" checked={settings.useNegativePrompt}     onChange={(v) => updateSetting('useNegativePrompt', v)} />
+              <ToggleWithInput
+                label="Prefix"
+                placeholder='Text to prepend to the prompt'
+                hint="Prepended to every generated prompt."
+                checked={settings.usePrefix}
+                onToggle={(v) => updateSetting('usePrefix', v)}
+                value={settings.prefix || ''}
+                onChange={(v) => updateSetting('prefix', v)}
+              />
+              <ToggleWithInput
+                label="Suffix"
+                placeholder='Text to append to the prompt'
+                hint="Appended to every generated prompt."
+                checked={settings.useSuffix}
+                onToggle={(v) => updateSetting('useSuffix', v)}
+                value={settings.suffix || ''}
+                onChange={(v) => updateSetting('suffix', v)}
+              />
+              <ToggleWithInput
+                label="Negative Prompt Words"
+                icon={<Sparkles size={11} />}
+                placeholder="comma-separated, e.g. blurry, lowres, watermark"
+                hint="AI will avoid these words in the prompt."
+                checked={settings.useNegativePrompt}
+                onToggle={(v) => updateSetting('useNegativePrompt', v)}
+                value={settings.negativePromptWords || ''}
+                onChange={(v) => updateSetting('negativePromptWords', v)}
+              />
             </div>
           </div>
         )}
@@ -203,6 +262,40 @@ function Toggle({ label, icon, checked, onChange }) {
       >
         <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
       </button>
+    </div>
+  );
+}
+
+// Toggle paired with an input that becomes editable when the toggle is on.
+// Without this, flipping the switch did nothing because the underlying
+// value (prefix / suffix / negative-list) was always empty.
+function ToggleWithInput({ label, icon, checked, onToggle, value, onChange, placeholder, hint }) {
+  return (
+    <div className="py-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+          {icon}{label}
+        </span>
+        <button
+          type="button"
+          onClick={() => onToggle(!checked)}
+          className={`w-9 h-5 rounded-full flex items-center transition-colors ${checked ? 'bg-green-500 justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}
+        >
+          <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
+        </button>
+      </div>
+      {checked && (
+        <div className="mt-1.5">
+          <input
+            type="text"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={placeholder}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 text-[11px] focus:outline-none focus:border-green-500 placeholder:text-gray-400"
+          />
+          {hint && <p className="text-[10px] text-gray-400 mt-1 leading-snug">{hint}</p>}
+        </div>
+      )}
     </div>
   );
 }
