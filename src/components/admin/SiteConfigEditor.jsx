@@ -177,7 +177,32 @@ export default function SiteConfigEditor({ draft, setDraft }) {
   const header = draft.header || {};
   const footer = draft.footer || {};
   const banners = draft.banners || [];
-  const adSlots = draft.adSlots || [];
+  // adSlots is stored as { slotId: config } so AdSlot.jsx can do an O(1)
+  // lookup. The editor needs an array of { slotId, ...config } to render
+  // each slot as a removable / re-orderable card. Convert in both directions.
+  const adSlotsObj =
+    draft.adSlots && typeof draft.adSlots === 'object' && !Array.isArray(draft.adSlots)
+      ? draft.adSlots
+      : {};
+  const adSlotsList = Object.entries(adSlotsObj).map(([slotId, cfg]) => ({
+    slotId,
+    ...(cfg || {}),
+  }));
+  function setAdSlots(list) {
+    const obj = {};
+    (list || []).forEach((item) => {
+      if (!item) return;
+      const id = ((item.slotId) || '').trim();
+      if (!id) return;
+      // Drop the array-row helpers (id from genId, slotId itself) before persisting.
+      const cfg = {};
+      Object.keys(item).forEach((k) => {
+        if (k !== 'id' && k !== 'slotId') cfg[k] = item[k];
+      });
+      obj[id] = cfg;
+    });
+    setDraft({ ...draft, adSlots: obj });
+  }
   const notifications = draft.notifications || [];
   const tutorial = draft.tutorial || { steps: [] };
   const developer = draft.developer || { links: {} };
@@ -274,18 +299,28 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       </Section>
 
       <Section id="adSlots" title="Ad slots" icon={ImageIcon} open={open} setOpen={setOpen}>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-          Place reserved ad slots. Each slot has a fixed <code>slotId</code> used in code. Available IDs:
-          <span className="font-mono ml-1">dashboard-mid · dashboard-bottom · pricing-top · sidebar-bottom · landing-mid · landing-bottom</span>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+          Place reserved ad slots used across the site. Each slot is keyed by
+          a fixed <code>slotId</code> referenced in code.
+        </p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+          Built-in positions:{' '}
+          <span className="font-mono">dashboard-mid</span> ·{' '}
+          <span className="font-mono">dashboard-bottom</span> ·{' '}
+          <span className="font-mono">pricing-top</span> ·{' '}
+          <span className="font-mono">sidebar-bottom</span> ·{' '}
+          <span className="font-mono">events-bottom</span>
         </p>
         <ListEditor
-          items={adSlots}
-          onChange={(list) => setList('adSlots', list)}
-          newItem={{ slotId: 'dashboard-mid', enabled: true, type: 'card', title: '', body: '', cta: 'Learn more', href: '', imageUrl: '', html: '' }}
+          items={adSlotsList}
+          onChange={setAdSlots}
+          newItem={{ slotId: 'dashboard-mid', enabled: true, type: 'card', title: '', body: '', cta: 'Learn more', href: '', imageUrl: '', html: '', label: 'Sponsored' }}
           addLabel="Add ad slot"
           renderItem={(slot, idx, update) => (
             <div className="grid md:grid-cols-2 gap-3">
-              <Field label="Slot ID"><Text value={slot.slotId} onChange={(v) => update({ slotId: v })} /></Field>
+              <Field label="Slot ID" hint="Must match the slotId used in <AdSlot slotId=...>.">
+                <Text value={slot.slotId} onChange={(v) => update({ slotId: v })} placeholder="dashboard-mid" />
+              </Field>
               <Field label="Type">
                 <select value={slot.type || 'card'} onChange={(e) => update({ type: e.target.value })}
                   className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
@@ -294,7 +329,12 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                   <option value="html">Raw HTML / ad network</option>
                 </select>
               </Field>
-              <div className="md:col-span-2"><Toggle value={slot.enabled !== false} onChange={(v) => update({ enabled: v })} label="Enabled" /></div>
+              <Field label="Sponsored label" hint="Tiny label above the ad. Defaults to 'Sponsored'.">
+                <Text value={slot.label} onChange={(v) => update({ label: v })} placeholder="Sponsored" />
+              </Field>
+              <div className="flex items-end">
+                <Toggle value={slot.enabled !== false} onChange={(v) => update({ enabled: v })} label="Enabled" />
+              </div>
               {slot.type === 'card' && (
                 <>
                   <Field label="Title"><Text value={slot.title} onChange={(v) => update({ title: v })} /></Field>
@@ -311,8 +351,8 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               )}
               {slot.type === 'html' && (
                 <div className="md:col-span-2">
-                  <Field label="HTML / embed code" hint="Be careful: this is rendered as-is. Trusted networks only.">
-                    <TextArea rows={6} value={slot.html} onChange={(v) => update({ html: v })} />
+                  <Field label="HTML / embed code" hint="Paste the full embed snippet from your ad network (AdSense, Adsterra, PropellerAds, etc.). Rendered as-is — trusted networks only.">
+                    <TextArea rows={7} value={slot.html} onChange={(v) => update({ html: v })} placeholder={'<script async src="..."></script>\n<ins class="adsbygoogle" ...></ins>'} />
                   </Field>
                 </div>
               )}
