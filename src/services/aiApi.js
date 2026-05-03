@@ -826,6 +826,32 @@ function withProxy(endpoint, headers, opts) {
   };
 }
 
+// Some OpenAI-compatible providers (notably Cloudflare Workers AI and a
+// few others) return the assistant message `content` as an array of
+// parts (`[{type:'text', text:'...'}, ...]`) instead of a plain string.
+// Normalise to a string so downstream parsers (`parseMetadataResponse`,
+// `extractImg2PromptText`) don't crash on `.replace is not a function`.
+function normaliseContent(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((p) => {
+        if (typeof p === 'string') return p;
+        if (p && typeof p === 'object') {
+          if (typeof p.text === 'string') return p.text;
+          if (typeof p.content === 'string') return p.content;
+        }
+        return '';
+      })
+      .join('');
+  }
+  if (content && typeof content === 'object') {
+    if (typeof content.text === 'string') return content.text;
+    if (typeof content.content === 'string') return content.content;
+  }
+  return '';
+}
+
 async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBase64, mimeType, opts) {
   const { url, headers: finalHeaders } = withProxy(endpoint, headers, opts);
   const response = await timedFetch(url, {
@@ -856,7 +882,7 @@ async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBas
     throw new Error(msg);
   }
   const data = await response.json();
-  const text = data.choices?.[0]?.message?.content;
+  const text = normaliseContent(data.choices?.[0]?.message?.content);
   if (!text) throw new Error('Empty response from provider.');
   return text;
 }
@@ -1026,7 +1052,7 @@ async function callCerebras(apiKey, prompt, imageBase64, mimeType) {
     throw new Error(err.error?.message || err.message || `Cerebras error: ${response.status}`);
   }
   const data = await response.json();
-  const text = data.choices?.[0]?.message?.content;
+  const text = normaliseContent(data.choices?.[0]?.message?.content);
   if (!text) throw new Error('Cerebras returned empty response.');
   return text;
 }
@@ -1061,11 +1087,8 @@ async function callCohere(apiKey, prompt, imageBase64, mimeType) {
   }
   const data = await response.json();
   // v2 chat returns { message: { content: [{ type: 'text', text }] } }.
-  const parts = data.message?.content;
-  if (Array.isArray(parts)) {
-    const text = parts.find((p) => p.type === 'text')?.text;
-    if (text) return text;
-  }
+  const text = normaliseContent(data.message?.content);
+  if (text) return text;
   if (typeof data.text === 'string') return data.text;
   throw new Error('Cohere returned empty response.');
 }
@@ -1205,7 +1228,13 @@ async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType) {
 // ---------------------------------------------------------------------------
 
 function parseMetadataResponse(text) {
-  const cleaned = text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
+  // Defensive: some providers return non-string content (array of parts,
+  // object). normaliseContent should already have stringified, but guard
+  // again here so we surface a clear error instead of "e.replace is not
+  // a function" if a future provider regresses.
+  const safe = typeof text === 'string' ? text : normaliseContent(text);
+  if (!safe) throw new Error('Provider returned empty response.');
+  const cleaned = safe.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
   try {
     return JSON.parse(cleaned);
   } catch {
