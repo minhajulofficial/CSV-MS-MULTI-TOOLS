@@ -1,21 +1,26 @@
-// AI image upscaler tool. Two execution modes:
+// AI image upscaler tool tuned for microstock contributors. Two
+// execution modes:
 //
 //  • Browser mode  – UpscalerJS (TensorFlow.js + ESRGAN-slim 2x/3x/4x/8x).
-//                    Runs entirely in the user's tab; private and free, but
-//                    slow on CPU and heavy on memory at 8x.
-//  • Cloud mode    – HuggingFace Inference API + Swin2SR (2x/4x). Real
-//                    GPU-class speed, but requires the user to paste a
-//                    free HF token from huggingface.co/settings/tokens.
+//                    Runs entirely in the user's tab; private and free,
+//                    but slow on CPU and heavy on memory at 8x.
+//  • Cloud mode    – Replicate's `nightmareai/real-esrgan` (Real-ESRGAN
+//                    x4plus, 2x/3x/4x). Sharper output, fewer
+//                    compression artifacts → microstock approval.
+//                    Pay-per-use; the user pastes their own free
+//                    Replicate API token. We do NOT enable
+//                    `face_enhance` (GFPGAN) since stock photos are
+//                    not the use case.
 //
-// Multiple images can be queued. They process sequentially so we never run
-// two upscalers at the same time (which would freeze the tab on browser
-// mode and burn API quota in cloud mode). The current item is abortable
-// via an AbortController; the rest of the queue stays untouched and can
-// be resumed by hitting "Upscale Queue" again.
+// Multiple images can be queued. They process sequentially so we never
+// run two upscalers at the same time (which would freeze the tab on
+// browser mode and burn token credit in cloud mode). The current item
+// is abortable via an AbortController; the rest of the queue stays
+// untouched and can be resumed by hitting "Upscale Queue" again.
 //
-// All heavy deps (`upscaler`, `@tensorflow/tfjs`, the chosen ESRGAN model
-// shard) are dynamically imported the first time a browser-mode upscale
-// is requested so the route's main JS chunk stays small.
+// All heavy deps (`upscaler`, `@tensorflow/tfjs`, the chosen ESRGAN
+// model shard) are dynamically imported the first time a browser-mode
+// upscale is requested so the route's main JS chunk stays small.
 
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -38,20 +43,21 @@ const SCALE_OPTIONS = [
   { value: 8, label: '8x', blurb: 'Max detail' },
 ];
 
-// Cloud mode only supports the scales we have a Swin2SR model for.
-const CLOUD_SCALES = new Set([2, 4]);
+// Cloud mode (Replicate) supports more scales than browser mode would
+// be quick at. We expose a sensible subset.
+const CLOUD_SCALES = new Set([2, 3, 4]);
 
-const HF_MODELS = {
-  2: 'caidas/swin2SR-classical-sr-x2-64',
-  4: 'caidas/swin2SR-classical-sr-x4-64',
-};
+const REPLICATE_MODEL_PATH =
+  '/v1/models/nightmareai/real-esrgan/predictions';
+const REPLICATE_PROXY_PATH = '/api/replicate-proxy';
+const REPLICATE_POLL_INTERVAL_MS = 1500;
+const REPLICATE_MAX_POLL_MS = 90_000;
 
-// Vercel hobby caps function bodies at ~4.5 MB. Cloud mode goes through
-// our /api/hf-proxy serverless function (HF doesn't allow CORS), so we
-// have to keep the upload below that limit even though browser-mode
-// uploads can go higher.
-const CLOUD_MAX_FILE_BYTES = 4 * 1024 * 1024;
-const HF_PROXY_PATH = '/api/hf-proxy';
+// Vercel hobby caps function bodies at ~4.5 MB. Cloud mode posts the
+// image as a base64 data URI through our serverless proxy (Replicate
+// doesn't allow browser CORS) which inflates by ~4/3, so we have to
+// keep the *raw* upload comfortably below the limit.
+const CLOUD_MAX_FILE_BYTES = 3 * 1024 * 1024;
 
 const DOWNLOAD_FORMATS = [
   { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  lossy: false, blurb: 'Lossless' },
@@ -71,7 +77,7 @@ const MAX_BATCH_FILES = 20;
 const PATCH_SIZE = 32;
 const PATCH_PADDING = 4;
 
-const HF_KEY_STORAGE = 'csvtree_hf_token';
+const REPLICATE_KEY_STORAGE = 'csvtree_replicate_token';
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -187,86 +193,138 @@ async function runBrowserUpscale({ file, scale, onProgress, signal }) {
   }
 }
 
-// Cloud-mode run via HuggingFace Inference API. Sends raw image bytes,
-// gets back a binary image. Handles the "model is loading" 503 with a
-// short retry loop because the first call after a cold start often
-// returns it.
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read the file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function callReplicate({ apiKey, method, path, body, signal }) {
+  const res = await fetch(REPLICATE_PROXY_PATH, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({ method, path, body }),
+    signal,
+  });
+
+  let json;
+  let text;
+  try {
+    text = await res.text();
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = { error: text || res.statusText };
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('Replicate rejected the token. Double-check the value at replicate.com/account/api-tokens.');
+  }
+  if (res.status === 402) {
+    throw new Error('Replicate says the account is out of credit. Top up at replicate.com/account/billing.');
+  }
+  if (res.status === 413) {
+    throw new Error(`Image too large for cloud mode (max ${formatBytes(CLOUD_MAX_FILE_BYTES)}). Resize first or switch to browser mode.`);
+  }
+  if (res.status === 429) {
+    throw new Error('Replicate rate-limited the request. Wait a minute and try again.');
+  }
+  if (!res.ok) {
+    const detail = json?.detail || json?.error || `${res.status} ${res.statusText}`;
+    throw new Error(`Replicate error: ${String(detail).slice(0, 200)}`);
+  }
+  return json;
+}
+
+// Cloud-mode run via Replicate's nightmareai/real-esrgan model. Submit
+// a prediction, poll its `urls.get` endpoint until status is final, then
+// fetch the result image. Real-ESRGAN x4plus produces sharp, denoised
+// output that microstock sites tend to approve.
 async function runCloudUpscale({ file, scale, apiKey, onProgress, signal }) {
-  const model = HF_MODELS[scale];
-  if (!model) {
-    throw new Error(`Cloud mode supports 2x and 4x only, not ${scale}x. Switch to browser mode for ${scale}x.`);
+  if (!CLOUD_SCALES.has(scale)) {
+    throw new Error(`Cloud mode supports ${[...CLOUD_SCALES].join('/')}x only. Switch to browser mode for ${scale}x.`);
   }
   if (!apiKey) {
-    throw new Error('Add your free HuggingFace token to use cloud mode.');
+    throw new Error('Add your Replicate API token to use cloud mode.');
   }
 
-  onProgress(8, 'Sending image to HuggingFace…');
-  const arrayBuffer = await file.arrayBuffer();
+  onProgress(4, 'Encoding image…');
+  const dataUrl = await fileToDataUrl(file);
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    onProgress(15 + attempt * 10, attempt > 0 ? 'Model warming up…' : 'Running Swin2SR on GPU…');
-    let res;
+  onProgress(10, 'Submitting to Replicate…');
+  const created = await callReplicate({
+    apiKey,
+    method: 'POST',
+    path: REPLICATE_MODEL_PATH,
+    body: {
+      input: {
+        image: dataUrl,
+        scale,
+        face_enhance: false,
+      },
+    },
+    signal,
+  });
+
+  const pollPath = (() => {
     try {
-      res = await fetch(HF_PROXY_PATH, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'X-HF-Model': model,
-          'Content-Type': file.type || 'image/jpeg',
-          Accept: 'image/png',
-        },
-        body: arrayBuffer,
-        signal,
-      });
-    } catch (err) {
-      if (err.name === 'AbortError') throw err;
-      throw new Error('Network error reaching the cloud upscaler. Check your connection.');
+      const u = new URL(created?.urls?.get || '');
+      return u.pathname;
+    } catch {
+      return null;
     }
-
-    if (res.ok) {
-      const blob = await res.blob();
-      if (!blob.type.startsWith('image/')) {
-        const text = await blob.text();
-        throw new Error(`HuggingFace returned an unexpected response: ${text.slice(0, 200)}`);
-      }
-      const url = URL.createObjectURL(blob);
-      const out = await loadImageElement(url);
-      onProgress(100, 'Done.');
-      return { url, blob, w: out.naturalWidth, h: out.naturalHeight };
-    }
-
-    if (res.status === 503) {
-      // Model loading. HF typically returns { error, estimated_time }.
-      let waitSec = 8;
-      try {
-        const info = await res.json();
-        if (info.estimated_time) waitSec = Math.min(20, Math.ceil(info.estimated_time));
-      } catch { /* body wasn't JSON */ }
-      onProgress(15 + attempt * 10, `Model warming up (${waitSec}s)…`);
-      await new Promise((r) => setTimeout(r, waitSec * 1000));
-      continue;
-    }
-
-    if (res.status === 401 || res.status === 403) {
-      throw new Error('HuggingFace rejected the token. Double-check the value at huggingface.co/settings/tokens.');
-    }
-    if (res.status === 404) {
-      throw new Error('Cloud model not available right now. Try browser mode.');
-    }
-    if (res.status === 413) {
-      throw new Error(`Image too large for cloud mode (max ${formatBytes(CLOUD_MAX_FILE_BYTES)}). Resize first or switch to browser mode.`);
-    }
-    if (res.status === 429) {
-      throw new Error('HuggingFace rate-limited the request. Wait a minute and try again.');
-    }
-
-    let text;
-    try { text = await res.text(); } catch { text = res.statusText; }
-    throw new Error(`HuggingFace error ${res.status}: ${text.slice(0, 200)}`);
+  })();
+  if (!pollPath) {
+    throw new Error('Replicate did not return a poll URL. Try again in a moment.');
   }
 
-  throw new Error('HuggingFace model is still loading after several retries. Try again in a minute.');
+  const startedAt = Date.now();
+  let prediction = created;
+
+  while (prediction.status !== 'succeeded' && prediction.status !== 'failed' && prediction.status !== 'canceled') {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (Date.now() - startedAt > REPLICATE_MAX_POLL_MS) {
+      throw new Error('Replicate took longer than expected. Try again in a moment.');
+    }
+    const elapsed = (Date.now() - startedAt) / 1000;
+    const pct = Math.min(85, 15 + Math.round(elapsed * 1.5));
+    onProgress(pct, prediction.status === 'starting' ? 'Replicate warming up…' : 'Real-ESRGAN running on GPU…');
+    await new Promise((r) => setTimeout(r, REPLICATE_POLL_INTERVAL_MS));
+    prediction = await callReplicate({ apiKey, method: 'GET', path: pollPath, signal });
+  }
+
+  if (prediction.status !== 'succeeded') {
+    const detail = prediction.error || prediction.status;
+    throw new Error(`Replicate ${prediction.status}: ${String(detail).slice(0, 200)}`);
+  }
+
+  const outputUrl = Array.isArray(prediction.output) ? prediction.output[0] : prediction.output;
+  if (!outputUrl || typeof outputUrl !== 'string') {
+    throw new Error('Replicate finished but returned no image.');
+  }
+
+  onProgress(92, 'Downloading result…');
+  let outRes;
+  try {
+    outRes = await fetch(outputUrl, { signal });
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    throw new Error('Could not download the upscaled image from Replicate.');
+  }
+  if (!outRes.ok) {
+    throw new Error(`Replicate result download failed (HTTP ${outRes.status}).`);
+  }
+  const blob = await outRes.blob();
+  const url = URL.createObjectURL(blob);
+  const out = await loadImageElement(url);
+  onProgress(100, 'Done.');
+  return { url, blob, w: out.naturalWidth, h: out.naturalHeight };
 }
 
 function statusBadge(status) {
@@ -288,8 +346,8 @@ export default function ToolUpscaler() {
   const [items, setItems] = useState([]);
   const [scale, setScale] = useState(4);
   const [mode, setMode] = useState('browser');
-  const [hfToken, setHfToken] = useState(() => {
-    try { return localStorage.getItem(HF_KEY_STORAGE) || ''; }
+  const [replicateToken, setReplicateToken] = useState(() => {
+    try { return localStorage.getItem(REPLICATE_KEY_STORAGE) || ''; }
     catch { return ''; }
   });
   const [showToken, setShowToken] = useState(false);
@@ -300,14 +358,14 @@ export default function ToolUpscaler() {
   const [sliderPos, setSliderPos] = useState(50);
   const [dragOver, setDragOver] = useState(false);
 
-  // Persist HF token across reloads. Stored in plain localStorage;
-  // it's the user's own token on their own device.
+  // Persist Replicate token across reloads. Stored in plain
+  // localStorage; it's the user's own token on their own device.
   useEffect(() => {
     try {
-      if (hfToken) localStorage.setItem(HF_KEY_STORAGE, hfToken);
-      else localStorage.removeItem(HF_KEY_STORAGE);
+      if (replicateToken) localStorage.setItem(REPLICATE_KEY_STORAGE, replicateToken);
+      else localStorage.removeItem(REPLICATE_KEY_STORAGE);
     } catch { /* private mode / disabled storage */ }
-  }, [hfToken]);
+  }, [replicateToken]);
 
   // Revoke object URLs on unmount so we don't leak blob memory across
   // navigations.
@@ -436,8 +494,8 @@ export default function ToolUpscaler() {
 
   async function runQueue() {
     if (processing) return;
-    if (mode === 'cloud' && !hfToken.trim()) {
-      toast.error('Add your HuggingFace token to use cloud mode.');
+    if (mode === 'cloud' && !replicateToken.trim()) {
+      toast.error('Add your Replicate API token to use cloud mode.');
       return;
     }
     if (mode === 'cloud' && !CLOUD_SCALES.has(scale)) {
@@ -486,7 +544,7 @@ export default function ToolUpscaler() {
             : await runCloudUpscale({
                 file: item.file,
                 scale,
-                apiKey: hfToken.trim(),
+                apiKey: replicateToken.trim(),
                 onProgress,
                 signal: abortRef.current.signal,
               });
@@ -567,7 +625,7 @@ export default function ToolUpscaler() {
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta
         title="Image Upscaler"
-        description="Free AI image upscaler. Enlarge photos 2x, 3x, 4x, or 8x in your browser using ESRGAN super-resolution — no signup, no API key. Optional HuggingFace cloud mode for GPU speed."
+        description="Free AI image upscaler for microstock contributors. Enlarge photos 2x, 3x, 4x, or 8x in your browser using ESRGAN super-resolution — no signup, no API key. Optional Replicate cloud mode for GPU-class Real-ESRGAN x4plus quality."
       />
       <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
 
@@ -584,7 +642,7 @@ export default function ToolUpscaler() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Upload a batch of images and enlarge them 2x to 8x with AI. Browser mode runs locally for free. Cloud mode uses HuggingFace GPUs for speed.
+                Upload a batch of images and enlarge them 2x to 8x with AI — sharper, denoised output that microstock sites accept. Browser mode runs locally for free. Cloud mode uses Replicate's Real-ESRGAN x4plus on GPU for the best quality.
               </p>
             </div>
           </header>
@@ -805,13 +863,13 @@ export default function ToolUpscaler() {
 
               {mode === 'cloud' && (
                 <div className="mb-4">
-                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">HuggingFace Token</p>
+                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Replicate API Token</p>
                   <div className="relative">
                     <input
                       type={showToken ? 'text' : 'password'}
-                      value={hfToken}
-                      onChange={(e) => setHfToken(e.target.value)}
-                      placeholder="hf_..."
+                      value={replicateToken}
+                      onChange={(e) => setReplicateToken(e.target.value)}
+                      placeholder="r8_..."
                       disabled={processing}
                       className="w-full px-2.5 py-1.5 pr-8 rounded-lg text-[11px] font-mono bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 focus:border-green-400 dark:focus:border-green-500 focus:outline-none disabled:opacity-50"
                     />
@@ -826,14 +884,17 @@ export default function ToolUpscaler() {
                     </button>
                   </div>
                   <a
-                    href="https://huggingface.co/settings/tokens"
+                    href="https://replicate.com/account/api-tokens"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-blue-600 dark:text-cyan-400 hover:underline"
                   >
-                    Create a free token <ExternalLink size={9} />
+                    Get your free token <ExternalLink size={9} />
                   </a>
-                  <p className="mt-2 text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
+                  <p className="mt-2 text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
+                    Replicate gives every account free monthly credit (~2,000 upscales). After that it's pay-as-you-go (~$0.0023/image). Token stays in your browser.
+                  </p>
+                  <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
                     Cloud mode caps uploads at {formatBytes(CLOUD_MAX_FILE_BYTES)} per image. Larger files: switch to Browser.
                   </p>
                 </div>
@@ -950,7 +1011,7 @@ export default function ToolUpscaler() {
                 </p>
                 <p>
                   <strong className="text-gray-700 dark:text-gray-300">Cloud mode:</strong>{' '}
-                  Swin2SR on HuggingFace GPU (2x or 4x). Free with your token but rate-limited; first call after a cold start has a short warm-up.
+                  Real-ESRGAN x4plus on Replicate GPU (2x/3x/4x). Sharper, denoised output that microstock sites tend to approve. Pay-as-you-go after monthly free credit; ~5–10 s per image.
                 </p>
                 <p>
                   <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}

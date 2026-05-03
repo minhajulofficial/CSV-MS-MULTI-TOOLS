@@ -1,30 +1,26 @@
-// Vercel serverless function that proxies binary image-in / image-out
-// requests to the HuggingFace Inference API. The HF Inference endpoint
-// (api-inference.huggingface.co) does not return CORS headers for
-// browser-direct calls, so the upscaler tool's Cloud mode forwards the
-// raw image through this endpoint instead.
+// Vercel serverless function that proxies the Image Upscaler tool's
+// Cloud-mode requests to Replicate. Replicate's API doesn't allow
+// cross-origin browser POSTs (no CORS headers), so the request needs
+// to be forwarded server-side.
 //
 // Security:
-//   * Only POST is accepted.
-//   * Origin must match the Vercel deployment or local dev host.
-//   * Only a small allowlist of HuggingFace model IDs can be targeted.
-//   * The user's HF token rides on the Authorization header and is
-//     forwarded unchanged. Vercel does not log function bodies by
+//   * Only POST is accepted (the route name on Replicate plus the
+//     forwarded HTTP method are encoded in the body).
+//   * Origin must match the deployment hostnames.
+//   * Only an explicit allowlist of Replicate paths can be hit. The
+//     proxy is not a general-purpose CORS bypass.
+//   * The user's Replicate token rides on the Authorization header and
+//     is forwarded unchanged. Vercel does not log function bodies by
 //     default, and we never read or store the token here.
-//   * Per-IP rate limit prevents abuse from a runaway browser.
-//
-// Limits:
-//   * Vercel hobby caps request bodies at ~4.5 MB. The client warns
-//     users before sending anything larger.
-//   * We bound the upstream call at 55 s so the function stays under
-//     Vercel's 60 s maxDuration ceiling.
+//   * Per-IP rate limit prevents runaway abuse from a misbehaving
+//     browser.
 
-const ALLOWED_MODELS = new Set([
-  'caidas/swin2SR-classical-sr-x2-64',
-  'caidas/swin2SR-classical-sr-x4-64',
-]);
+const ALLOWED_PATHS = [
+  /^\/v1\/models\/[a-z0-9-]+\/[a-z0-9.-]+\/predictions$/,
+  /^\/v1\/predictions\/[a-zA-Z0-9]+$/,
+];
 
-const RATE_LIMIT_PER_MIN = 30;
+const RATE_LIMIT_PER_MIN = 60;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const ipRequests = new Map();
 
@@ -58,13 +54,8 @@ function isAllowedOrigin(origin) {
   return false;
 }
 
-function readRawBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', (chunk) => chunks.push(chunk));
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
+function isAllowedPath(path) {
+  return ALLOWED_PATHS.some((re) => re.test(path));
 }
 
 async function handler(req, res) {
@@ -75,7 +66,7 @@ async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-HF-Model, Accept',
+      'Content-Type, Authorization',
     );
   }
 
@@ -103,31 +94,25 @@ async function handler(req, res) {
     return;
   }
 
-  const model = req.headers['x-hf-model'];
-  if (!model || typeof model !== 'string') {
-    res.status(400).json({ error: 'Missing X-HF-Model header.' });
-    return;
-  }
-  if (!ALLOWED_MODELS.has(model)) {
-    res.status(403).json({ error: `Model ${model} is not in the proxy allowlist.` });
-    return;
-  }
-
   const auth = req.headers.authorization;
-  if (!auth || !auth.toLowerCase().startsWith('bearer ')) {
+  if (!auth || !(auth.toLowerCase().startsWith('bearer ') || auth.toLowerCase().startsWith('token '))) {
     res.status(400).json({ error: 'Missing or malformed Authorization header.' });
     return;
   }
 
-  let body;
-  try {
-    body = await readRawBody(req);
-  } catch (err) {
-    res.status(400).json({ error: `Failed to read request body: ${err.message}` });
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const upstreamPath = body.path;
+  const upstreamMethod = (body.method || 'POST').toUpperCase();
+  const upstreamBody = body.body;
+
+  if (typeof upstreamPath !== 'string' || !isAllowedPath(upstreamPath)) {
+    res.status(403).json({
+      error: `Path "${upstreamPath || ''}" is not in the proxy allowlist.`,
+    });
     return;
   }
-  if (!body.length) {
-    res.status(400).json({ error: 'Empty request body.' });
+  if (upstreamMethod !== 'GET' && upstreamMethod !== 'POST') {
+    res.status(400).json({ error: 'Only GET and POST upstream methods are supported.' });
     return;
   }
 
@@ -136,29 +121,30 @@ async function handler(req, res) {
   const timeout = setTimeout(() => controller.abort(), upstreamTimeoutMs);
 
   try {
-    const upstream = await fetch(`https://api-inference.huggingface.co/models/${model}`, {
-      method: 'POST',
+    const init = {
+      method: upstreamMethod,
       headers: {
         Authorization: auth,
-        'Content-Type': req.headers['content-type'] || 'application/octet-stream',
-        Accept: req.headers.accept || 'image/png',
+        'Content-Type': 'application/json',
+        'User-Agent': 'csvtree-upscaler-proxy',
       },
-      body,
       signal: controller.signal,
-    });
+    };
+    if (upstreamMethod === 'POST') {
+      init.body = JSON.stringify(upstreamBody || {});
+    }
+
+    const upstream = await fetch(`https://api.replicate.com${upstreamPath}`, init);
+    const text = await upstream.text();
 
     res.status(upstream.status);
     const contentType = upstream.headers.get('content-type');
     if (contentType) res.setHeader('Content-Type', contentType);
-    const estimated = upstream.headers.get('x-compute-time');
-    if (estimated) res.setHeader('X-Compute-Time', estimated);
-
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    res.send(buf);
+    res.send(text);
   } catch (err) {
     const aborted = err.name === 'AbortError';
     res.status(aborted ? 504 : 502).json({
-      error: aborted ? 'HuggingFace upstream timed out.' : `Proxy error: ${err.message}`,
+      error: aborted ? 'Replicate upstream timed out.' : `Proxy error: ${err.message}`,
     });
   } finally {
     clearTimeout(timeout);
@@ -168,7 +154,7 @@ async function handler(req, res) {
 module.exports = handler;
 module.exports.config = {
   api: {
-    bodyParser: false,
+    bodyParser: { sizeLimit: '5mb' },
   },
   maxDuration: 60,
 };
