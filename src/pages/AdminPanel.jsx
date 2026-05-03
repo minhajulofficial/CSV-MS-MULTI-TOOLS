@@ -766,6 +766,26 @@ export default function AdminPanel() {
                 );
               })}
             </div>
+
+            <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-700/50">
+              <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider mb-1.5">
+                API Keys modal notice
+              </label>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
+                Shown as a banner at the top of every user's API Keys modal. Leave empty to hide.
+                Useful for announcements like "Free Gemini quota expires Nov 30" or "Use admin-provided
+                keys, do not share." Plain text — line breaks preserved.
+              </p>
+              <textarea
+                value={settingsDraft.apiKeysNotice ?? ''}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, apiKeysNotice: e.target.value })}
+                rows={3}
+                maxLength={500}
+                placeholder="e.g. Premium Gemini quota active until Nov 30. Contact admin for additional keys."
+                className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+              />
+              <p className="text-[10px] text-gray-400 mt-1">{(settingsDraft.apiKeysNotice || '').length} / 500 chars</p>
+            </div>
           </div>
 
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
