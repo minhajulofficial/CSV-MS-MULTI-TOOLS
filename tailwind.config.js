@@ -5,7 +5,10 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        // Inter renders Latin glyphs; Noto Sans Bengali falls in for any
+        // Bangla codepoints automatically, so the same class works for both
+        // languages without us tagging spans.
+        sans: ['Inter', '"Noto Sans Bengali"', 'system-ui', '-apple-system', 'sans-serif'],
       },
       colors: {
         brand: {

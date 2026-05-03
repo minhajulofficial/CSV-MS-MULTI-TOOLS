@@ -125,6 +125,80 @@ export async function setUserBlocked(uid, blocked) {
   await updateDoc(doc(db, 'users', uid), { blocked: !!blocked, updatedAt: serverTimestamp() });
 }
 
+// Admin-only: free-form note attached to a user (e.g. "lifetime", "my
+// student", "refunded"). Stored on the user doc — visible to the user
+// reading their own doc, but only writeable by admin per Firestore
+// rules (admin's bypass).
+export async function setUserNote(uid, note) {
+  await updateDoc(doc(db, 'users', uid), {
+    adminNote: String(note || ''),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// Admin-only: category tag for grouping users (e.g. "vip", "agency",
+// "student"). Free-form short string.
+export async function setUserCategory(uid, category) {
+  await updateDoc(doc(db, 'users', uid), {
+    category: String(category || ''),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// Admin-only: provision an API key for a specific user. The key lives
+// on the user's doc as `adminApiKeys[provider]`. The user's browser
+// will read it (since users can read their own doc) and use it for
+// generation, but the API Keys modal won't expose the value — just a
+// "Provided by admin" badge.
+export async function setUserAdminApiKey(uid, provider, keyValue) {
+  if (!provider) throw new Error('provider is required');
+  const ref = doc(db, 'users', uid);
+  if (!keyValue) {
+    // Empty value → remove the entry.
+    const snap = await getDoc(ref);
+    const existing = snap.exists() ? (snap.data().adminApiKeys || {}) : {};
+    const { [provider]: _removed, ...rest } = existing;
+    await updateDoc(ref, {
+      adminApiKeys: rest,
+      updatedAt: serverTimestamp(),
+    });
+    return;
+  }
+  // Use a path-style update so we don't clobber other providers.
+  await updateDoc(ref, {
+    [`adminApiKeys.${provider}`]: String(keyValue).trim(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function removeUserAdminApiKey(uid, provider) {
+  return setUserAdminApiKey(uid, provider, '');
+}
+
+// Admin-only: a short message attached to an admin-provisioned key. The
+// user sees this in their API Keys modal next to the "Admin-provided"
+// badge. Useful for things like "Validity: 30 days", "Premium account —
+// don't share", etc. Stored as adminApiKeyNotes[provider] on the user doc.
+export async function setUserAdminApiKeyNote(uid, provider, note) {
+  if (!provider) throw new Error('provider is required');
+  const ref = doc(db, 'users', uid);
+  const trimmed = String(note || '').slice(0, 280);
+  if (!trimmed) {
+    const snap = await getDoc(ref);
+    const existing = snap.exists() ? (snap.data().adminApiKeyNotes || {}) : {};
+    const { [provider]: _removed, ...rest } = existing;
+    await updateDoc(ref, {
+      adminApiKeyNotes: rest,
+      updatedAt: serverTimestamp(),
+    });
+    return;
+  }
+  await updateDoc(ref, {
+    [`adminApiKeyNotes.${provider}`]: trimmed,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function deleteUserDoc(uid) {
   await deleteDoc(doc(db, 'users', uid));
 }
@@ -166,6 +240,17 @@ export const DEFAULT_SETTINGS = {
   signupEnabled: true,
   maintenanceMode: false,
   announcement: '',
+  // Which AI providers are exposed to non-admin users in the API Keys
+  // modal. Admin can flip them on/off here. Defaults to every provider
+  // enabled — admin must explicitly disable any they don't trust /
+  // don't want users adding keys for.
+  aiProviders: {
+    groq: true,
+    gemini: true,
+    mistral: true,
+    openai: true,
+    openrouter: true,
+  },
   prices: {
     starter: { name: 'Starter', price: 9, credits: 500, perMonth: true },
     pro: { name: 'Pro', price: 29, credits: 2500, perMonth: true },

@@ -28,7 +28,13 @@ export default function BannerSlider({ className = '', autoplayMs }) {
   const current = slides[Math.min(active, slides.length - 1)] || slides[0];
 
   return (
-    <div className={`relative w-full h-32 md:h-40 rounded-2xl overflow-hidden mb-6 ${className}`}>
+    <div
+      className={`relative w-full rounded-xl sm:rounded-2xl overflow-hidden mb-4 sm:mb-6 ${className}`}
+      // Aspect-ratio scales the banner height with viewport width on mobile so
+      // copy never overflows the artwork. Min/max heights keep it readable on
+      // very small phones and prevent it from dominating widescreen layouts.
+      style={{ aspectRatio: '5 / 2', minHeight: '120px', maxHeight: '180px' }}
+    >
       {slides.map((slide, i) => (
         <Slide
           key={slide.id || i}
@@ -37,15 +43,15 @@ export default function BannerSlider({ className = '', autoplayMs }) {
         />
       ))}
 
-      <div className="absolute inset-0 flex flex-col justify-center px-5 md:px-7 pointer-events-none">
-        <div className="max-w-[70%] pointer-events-auto">
+      <div className="absolute inset-0 flex flex-col justify-center px-4 sm:px-5 md:px-7 pointer-events-none">
+        <div className="max-w-[80%] sm:max-w-[70%] pointer-events-auto">
           {current.title && (
-            <h2 className="text-base md:text-xl font-extrabold text-white drop-shadow-sm leading-tight">
+            <h2 className="text-sm sm:text-base md:text-xl font-extrabold text-white drop-shadow-sm leading-tight line-clamp-2">
               {current.title}
             </h2>
           )}
           {current.subtitle && (
-            <p className="hidden md:block mt-1 text-xs text-white/90 leading-snug">
+            <p className="hidden sm:block mt-1 text-[11px] md:text-xs text-white/90 leading-snug line-clamp-2">
               {current.subtitle}
             </p>
           )}
@@ -58,14 +64,14 @@ export default function BannerSlider({ className = '', autoplayMs }) {
       </div>
 
       {slides.length > 1 && (
-        <div className="absolute bottom-2 right-3 flex items-center gap-1.5 z-10">
+        <div className="absolute bottom-1.5 sm:bottom-2 right-2 sm:right-3 flex items-center gap-1 sm:gap-1.5 z-10">
           {slides.map((_, i) => (
             <button
               key={i}
               onClick={() => setActive(i)}
               aria-label={`Slide ${i + 1}`}
-              className={`h-1.5 rounded-full transition-all ${
-                i === active ? 'w-5 bg-white' : 'w-1.5 bg-white/50 hover:bg-white/80'
+              className={`h-1 sm:h-1.5 rounded-full transition-all ${
+                i === active ? 'w-4 sm:w-5 bg-white' : 'w-1 sm:w-1.5 bg-white/50 hover:bg-white/80'
               }`}
             />
           ))}

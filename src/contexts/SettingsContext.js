@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { DEFAULT_SETTINGS, getAppSettings, subscribeToAppSettings } from '../services/userService';
+import { setEnabledProviders } from '../services/aiApi';
 
 const SettingsContext = createContext({ settings: DEFAULT_SETTINGS, loading: true });
 
@@ -17,6 +18,7 @@ export function SettingsProvider({ children }) {
       .then((s) => {
         if (active) {
           setSettings(s);
+          setEnabledProviders(s?.aiProviders || null);
           setLoading(false);
         }
       })
@@ -25,7 +27,10 @@ export function SettingsProvider({ children }) {
       });
 
     const unsub = subscribeToAppSettings((s) => {
-      if (active) setSettings(s);
+      if (active) {
+        setSettings(s);
+        setEnabledProviders(s?.aiProviders || null);
+      }
     });
 
     return () => {
