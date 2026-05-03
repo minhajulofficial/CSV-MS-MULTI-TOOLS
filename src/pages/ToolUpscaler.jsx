@@ -1,26 +1,26 @@
-// AI image upscaler tool tuned for microstock contributors. Two
-// execution modes:
+// AI image upscaler tool tuned for microstock contributors.
 //
-//  • Browser mode  – UpscalerJS (TensorFlow.js + ESRGAN-slim 2x/3x/4x/8x).
-//                    Runs entirely in the user's tab; private and free,
-//                    but slow on CPU and heavy on memory at 8x.
-//  • Cloud mode    – Replicate's `nightmareai/real-esrgan` (Real-ESRGAN
-//                    x4plus, 2x/3x/4x). Sharper output, fewer
-//                    compression artifacts → microstock approval.
-//                    Pay-per-use; the user pastes their own free
-//                    Replicate API token. We do NOT enable
-//                    `face_enhance` (GFPGAN) since stock photos are
-//                    not the use case.
+// Runs entirely in the user's tab using UpscalerJS
+// (TensorFlow.js + ESRGAN). 100% free — no signup, no API key, no
+// server round-trip. Quality tier picks which ESRGAN variant to load:
+//
+//  • Fast    – ESRGAN-slim   (~1 MB, default)
+//  • Better  – ESRGAN-medium (~5 MB, sharper)
+//  • Best    – ESRGAN-thick  (~12 MB, sharpest, slow at 8x)
+//
+// Each tier supports 2x/3x/4x/8x scales. Output is denoised and
+// re-detailed enough that microstock sites usually clear it on first
+// pass.
 //
 // Multiple images can be queued. They process sequentially so we never
 // run two upscalers at the same time (which would freeze the tab on
-// browser mode and burn token credit in cloud mode). The current item
-// is abortable via an AbortController; the rest of the queue stays
-// untouched and can be resumed by hitting "Upscale Queue" again.
+// CPU). The current item is abortable via an AbortController; the rest
+// of the queue stays untouched and can be resumed by hitting "Upscale
+// Queue" again.
 //
 // All heavy deps (`upscaler`, `@tensorflow/tfjs`, the chosen ESRGAN
-// model shard) are dynamically imported the first time a browser-mode
-// upscale is requested so the route's main JS chunk stays small.
+// model shard) are dynamically imported the first time an upscale is
+// requested so the route's main JS chunk stays small.
 
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -28,8 +28,8 @@ import React, {
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Upload, ZoomIn, X, Download, Loader2,
-  Image as ImageIcon, Sparkles, Sliders, FileImage, Cloud, Cpu,
-  Eye, EyeOff, Trash2, StopCircle, Plus, CheckCircle2, ExternalLink,
+  Image as ImageIcon, Sparkles, Sliders, FileImage,
+  Eye, Trash2, StopCircle, Plus, CheckCircle2,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -43,21 +43,26 @@ const SCALE_OPTIONS = [
   { value: 8, label: '8x', blurb: 'Max detail' },
 ];
 
-// Cloud mode (Replicate) supports more scales than browser mode would
-// be quick at. We expose a sensible subset.
-const CLOUD_SCALES = new Set([2, 3, 4]);
-
-const REPLICATE_MODEL_PATH =
-  '/v1/models/nightmareai/real-esrgan/predictions';
-const REPLICATE_PROXY_PATH = '/api/replicate-proxy';
-const REPLICATE_POLL_INTERVAL_MS = 1500;
-const REPLICATE_MAX_POLL_MS = 90_000;
-
-// Vercel hobby caps function bodies at ~4.5 MB. Cloud mode posts the
-// image as a base64 data URI through our serverless proxy (Replicate
-// doesn't allow browser CORS) which inflates by ~4/3, so we have to
-// keep the *raw* upload comfortably below the limit.
-const CLOUD_MAX_FILE_BYTES = 3 * 1024 * 1024;
+const QUALITY_OPTIONS = [
+  {
+    id: 'fast',
+    label: 'Fast',
+    blurb: 'Lightest model, snappiest result',
+    pkg: 'esrgan-slim',
+  },
+  {
+    id: 'better',
+    label: 'Better',
+    blurb: 'Sharper details — stock-friendly',
+    pkg: 'esrgan-medium',
+  },
+  {
+    id: 'best',
+    label: 'Best',
+    blurb: 'Sharpest — slow at 8x',
+    pkg: 'esrgan-thick',
+  },
+];
 
 const DOWNLOAD_FORMATS = [
   { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  lossy: false, blurb: 'Lossless' },
@@ -65,19 +70,18 @@ const DOWNLOAD_FORMATS = [
   { id: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', lossy: true,  blurb: 'Modern' },
 ];
 
-// Cap input dimensions so a 4K source at 8x doesn't pin the tab. Cloud
-// mode also caps because HF charges by input pixel.
+// Cap input dimensions so a 4K source at 8x doesn't pin the tab.
 const MAX_INPUT_DIMENSION = 1280;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
 
-// UpscalerJS patch tile size. 32 is small enough that 8x ESRGAN-slim
-// runs without OOM on mid-range laptops at the cost of more overhead;
-// the alternative was browsers crashing on multi-MP inputs.
+// UpscalerJS patch tile size. 32 is small enough that 8x runs without
+// OOM on mid-range laptops at the cost of more overhead; the
+// alternative was browsers crashing on multi-MP inputs.
 const PATCH_SIZE = 32;
 const PATCH_PADDING = 4;
 
-const REPLICATE_KEY_STORAGE = 'csvtree_replicate_token';
+const QUALITY_STORAGE = 'csvtree_upscaler_quality';
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -130,7 +134,28 @@ async function reencodeImage(srcUrl, format, qualityPct) {
   return { blob, format: fmt };
 }
 
-async function loadModelForScale(scale) {
+// `import()` template literals don't get tree-shaken, so each
+// (quality, scale) variant has to be enumerated explicitly. UpscalerJS
+// publishes 2x/3x/4x/8x for each ESRGAN tier.
+async function loadModelForQuality(quality, scale) {
+  if (quality === 'best') {
+    switch (scale) {
+      case 2: return (await import('@upscalerjs/esrgan-thick/2x')).default;
+      case 3: return (await import('@upscalerjs/esrgan-thick/3x')).default;
+      case 4: return (await import('@upscalerjs/esrgan-thick/4x')).default;
+      case 8: return (await import('@upscalerjs/esrgan-thick/8x')).default;
+      default: throw new Error(`Unsupported scale ${scale}`);
+    }
+  }
+  if (quality === 'better') {
+    switch (scale) {
+      case 2: return (await import('@upscalerjs/esrgan-medium/2x')).default;
+      case 3: return (await import('@upscalerjs/esrgan-medium/3x')).default;
+      case 4: return (await import('@upscalerjs/esrgan-medium/4x')).default;
+      case 8: return (await import('@upscalerjs/esrgan-medium/8x')).default;
+      default: throw new Error(`Unsupported scale ${scale}`);
+    }
+  }
   switch (scale) {
     case 2: return (await import('@upscalerjs/esrgan-slim/2x')).default;
     case 3: return (await import('@upscalerjs/esrgan-slim/3x')).default;
@@ -140,15 +165,15 @@ async function loadModelForScale(scale) {
   }
 }
 
-// Browser-side run. Returns { url, blob, w, h }.
-async function runBrowserUpscale({ file, scale, onProgress, signal }) {
+// Browser-side upscale. Returns { url, blob, w, h }.
+async function runUpscale({ file, scale, quality, onProgress, signal }) {
   const objUrl = URL.createObjectURL(file);
   let upscaler;
   try {
     onProgress(2, 'Loading AI model…');
     const [{ default: Upscaler }, model] = await Promise.all([
       import('upscaler'),
-      loadModelForScale(scale),
+      loadModelForQuality(quality, scale),
     ]);
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
@@ -193,142 +218,6 @@ async function runBrowserUpscale({ file, scale, onProgress, signal }) {
   }
 }
 
-function fileToDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error('Could not read the file.'));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function callReplicate({ apiKey, method, path, body, signal }) {
-  const res = await fetch(REPLICATE_PROXY_PATH, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({ method, path, body }),
-    signal,
-  });
-
-  let json;
-  let text;
-  try {
-    text = await res.text();
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    json = { error: text || res.statusText };
-  }
-
-  if (res.status === 401 || res.status === 403) {
-    throw new Error('Replicate rejected the token. Double-check the value at replicate.com/account/api-tokens.');
-  }
-  if (res.status === 402) {
-    throw new Error(
-      'Replicate needs a payment method on file before it releases the monthly free credit. Add a card at replicate.com/account/billing and try again — you will not be charged while you are inside the free credit (~2,000 upscales/month).',
-    );
-  }
-  if (res.status === 413) {
-    throw new Error(`Image too large for cloud mode (max ${formatBytes(CLOUD_MAX_FILE_BYTES)}). Resize first or switch to browser mode.`);
-  }
-  if (res.status === 429) {
-    throw new Error('Replicate rate-limited the request. Wait a minute and try again.');
-  }
-  if (!res.ok) {
-    const detail = json?.detail || json?.error || `${res.status} ${res.statusText}`;
-    throw new Error(`Replicate error: ${String(detail).slice(0, 200)}`);
-  }
-  return json;
-}
-
-// Cloud-mode run via Replicate's nightmareai/real-esrgan model. Submit
-// a prediction, poll its `urls.get` endpoint until status is final, then
-// fetch the result image. Real-ESRGAN x4plus produces sharp, denoised
-// output that microstock sites tend to approve.
-async function runCloudUpscale({ file, scale, apiKey, onProgress, signal }) {
-  if (!CLOUD_SCALES.has(scale)) {
-    throw new Error(`Cloud mode supports ${[...CLOUD_SCALES].join('/')}x only. Switch to browser mode for ${scale}x.`);
-  }
-  if (!apiKey) {
-    throw new Error('Add your Replicate API token to use cloud mode.');
-  }
-
-  onProgress(4, 'Encoding image…');
-  const dataUrl = await fileToDataUrl(file);
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-  onProgress(10, 'Submitting to Replicate…');
-  const created = await callReplicate({
-    apiKey,
-    method: 'POST',
-    path: REPLICATE_MODEL_PATH,
-    body: {
-      input: {
-        image: dataUrl,
-        scale,
-        face_enhance: false,
-      },
-    },
-    signal,
-  });
-
-  const pollPath = (() => {
-    try {
-      const u = new URL(created?.urls?.get || '');
-      return u.pathname;
-    } catch {
-      return null;
-    }
-  })();
-  if (!pollPath) {
-    throw new Error('Replicate did not return a poll URL. Try again in a moment.');
-  }
-
-  const startedAt = Date.now();
-  let prediction = created;
-
-  while (prediction.status !== 'succeeded' && prediction.status !== 'failed' && prediction.status !== 'canceled') {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    if (Date.now() - startedAt > REPLICATE_MAX_POLL_MS) {
-      throw new Error('Replicate took longer than expected. Try again in a moment.');
-    }
-    const elapsed = (Date.now() - startedAt) / 1000;
-    const pct = Math.min(85, 15 + Math.round(elapsed * 1.5));
-    onProgress(pct, prediction.status === 'starting' ? 'Replicate warming up…' : 'Real-ESRGAN running on GPU…');
-    await new Promise((r) => setTimeout(r, REPLICATE_POLL_INTERVAL_MS));
-    prediction = await callReplicate({ apiKey, method: 'GET', path: pollPath, signal });
-  }
-
-  if (prediction.status !== 'succeeded') {
-    const detail = prediction.error || prediction.status;
-    throw new Error(`Replicate ${prediction.status}: ${String(detail).slice(0, 200)}`);
-  }
-
-  const outputUrl = Array.isArray(prediction.output) ? prediction.output[0] : prediction.output;
-  if (!outputUrl || typeof outputUrl !== 'string') {
-    throw new Error('Replicate finished but returned no image.');
-  }
-
-  onProgress(92, 'Downloading result…');
-  let outRes;
-  try {
-    outRes = await fetch(outputUrl, { signal });
-  } catch (err) {
-    if (err.name === 'AbortError') throw err;
-    throw new Error('Could not download the upscaled image from Replicate.');
-  }
-  if (!outRes.ok) {
-    throw new Error(`Replicate result download failed (HTTP ${outRes.status}).`);
-  }
-  const blob = await outRes.blob();
-  const url = URL.createObjectURL(blob);
-  const out = await loadImageElement(url);
-  onProgress(100, 'Done.');
-  return { url, blob, w: out.naturalWidth, h: out.naturalHeight };
-}
-
 function statusBadge(status) {
   switch (status) {
     case 'queued':     return { text: 'Queued',     cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
@@ -347,12 +236,13 @@ export default function ToolUpscaler() {
 
   const [items, setItems] = useState([]);
   const [scale, setScale] = useState(4);
-  const [mode, setMode] = useState('browser');
-  const [replicateToken, setReplicateToken] = useState(() => {
-    try { return localStorage.getItem(REPLICATE_KEY_STORAGE) || ''; }
-    catch { return ''; }
+  const [quality, setQuality] = useState(() => {
+    try {
+      const saved = localStorage.getItem(QUALITY_STORAGE);
+      if (saved && QUALITY_OPTIONS.some((q) => q.id === saved)) return saved;
+    } catch { /* private mode / disabled storage */ }
+    return 'fast';
   });
-  const [showToken, setShowToken] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [downloadFormat, setDownloadFormat] = useState('png');
   const [downloadQuality, setDownloadQuality] = useState(92);
@@ -360,14 +250,11 @@ export default function ToolUpscaler() {
   const [sliderPos, setSliderPos] = useState(50);
   const [dragOver, setDragOver] = useState(false);
 
-  // Persist Replicate token across reloads. Stored in plain
-  // localStorage; it's the user's own token on their own device.
+  // Persist quality picker across reloads.
   useEffect(() => {
-    try {
-      if (replicateToken) localStorage.setItem(REPLICATE_KEY_STORAGE, replicateToken);
-      else localStorage.removeItem(REPLICATE_KEY_STORAGE);
-    } catch { /* private mode / disabled storage */ }
-  }, [replicateToken]);
+    try { localStorage.setItem(QUALITY_STORAGE, quality); }
+    catch { /* private mode / disabled storage */ }
+  }, [quality]);
 
   // Revoke object URLs on unmount so we don't leak blob memory across
   // navigations.
@@ -380,12 +267,6 @@ export default function ToolUpscaler() {
       return [];
     });
   }, []);
-
-  // If the user switches to cloud mode while on an unsupported scale,
-  // bump to the nearest supported one so the Upscale button stays valid.
-  useEffect(() => {
-    if (mode === 'cloud' && !CLOUD_SCALES.has(scale)) setScale(4);
-  }, [mode, scale]);
 
   const queueCount = useMemo(() => items.filter((i) => i.status === 'queued').length, [items]);
   const doneCount  = useMemo(() => items.filter((i) => i.status === 'done').length, [items]);
@@ -496,14 +377,6 @@ export default function ToolUpscaler() {
 
   async function runQueue() {
     if (processing) return;
-    if (mode === 'cloud' && !replicateToken.trim()) {
-      toast.error('Add your Replicate API token to use cloud mode.');
-      return;
-    }
-    if (mode === 'cloud' && !CLOUD_SCALES.has(scale)) {
-      toast.error('Cloud mode supports 2x and 4x only.');
-      return;
-    }
 
     const queued = items.filter((it) => it.status === 'queued');
     if (!queued.length) {
@@ -520,15 +393,6 @@ export default function ToolUpscaler() {
           updateItem(item.id, { status: 'cancelled', stage: '' });
           continue;
         }
-        if (mode === 'cloud' && item.file.size > CLOUD_MAX_FILE_BYTES) {
-          updateItem(item.id, {
-            status: 'failed',
-            error: `Cloud mode caps uploads at ${formatBytes(CLOUD_MAX_FILE_BYTES)} (Vercel proxy limit). Use browser mode for this file.`,
-            stage: '',
-            progress: 0,
-          });
-          continue;
-        }
         updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
 
         const onProgress = (pct, stage) => {
@@ -536,20 +400,13 @@ export default function ToolUpscaler() {
         };
 
         try {
-          const result = mode === 'browser'
-            ? await runBrowserUpscale({
-                file: item.file,
-                scale,
-                onProgress,
-                signal: abortRef.current.signal,
-              })
-            : await runCloudUpscale({
-                file: item.file,
-                scale,
-                apiKey: replicateToken.trim(),
-                onProgress,
-                signal: abortRef.current.signal,
-              });
+          const result = await runUpscale({
+            file: item.file,
+            scale,
+            quality,
+            onProgress,
+            signal: abortRef.current.signal,
+          });
 
           updateItem(item.id, {
             status: 'done',
@@ -627,7 +484,7 @@ export default function ToolUpscaler() {
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta
         title="Image Upscaler"
-        description="Free AI image upscaler for microstock contributors. Enlarge photos 2x, 3x, 4x, or 8x in your browser using ESRGAN super-resolution — no signup, no API key. Optional Replicate cloud mode for GPU-class Real-ESRGAN x4plus quality."
+        description="100% free AI image upscaler for microstock contributors. Enlarge photos 2x, 3x, 4x, or 8x in your browser using ESRGAN super-resolution. Pick a quality tier (Fast / Better / Best) for sharper output that clears stock-site QC. No signup, no API key, no upload."
       />
       <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
 
@@ -644,7 +501,7 @@ export default function ToolUpscaler() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Upload a batch of images and enlarge them 2x to 8x with AI — sharper, denoised output that microstock sites accept. Browser mode runs locally for free. Cloud mode uses Replicate's Real-ESRGAN x4plus on GPU for the best quality.
+                Upload a batch of images and enlarge them 2x to 8x with AI — sharper, denoised output that microstock sites accept. Runs entirely in your browser: 100% free, private, no signup, no API key.
               </p>
             </div>
           </header>
@@ -837,114 +694,52 @@ export default function ToolUpscaler() {
                 <Sliders size={11} /> Settings
               </div>
 
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Mode</p>
-              <div className="grid grid-cols-2 gap-2 mb-4">
-                <button
-                  onClick={() => setMode('browser')}
-                  disabled={processing}
-                  className={`flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
-                    mode === 'browser'
-                      ? 'bg-green-500 border-green-500 text-white'
-                      : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
-                  } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
-                >
-                  <Cpu size={12} /> Browser
-                </button>
-                <button
-                  onClick={() => setMode('cloud')}
-                  disabled={processing}
-                  className={`flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
-                    mode === 'cloud'
-                      ? 'bg-green-500 border-green-500 text-white'
-                      : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
-                  } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
-                >
-                  <Cloud size={12} /> Cloud
-                </button>
-              </div>
-
-              {mode === 'cloud' && (
-                <div className="mb-4">
-                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Replicate API Token</p>
-                  <div className="relative">
-                    <input
-                      type={showToken ? 'text' : 'password'}
-                      value={replicateToken}
-                      onChange={(e) => setReplicateToken(e.target.value)}
-                      placeholder="r8_..."
-                      disabled={processing}
-                      className="w-full px-2.5 py-1.5 pr-8 rounded-lg text-[11px] font-mono bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 focus:border-green-400 dark:focus:border-green-500 focus:outline-none disabled:opacity-50"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowToken((v) => !v)}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-                      tabIndex={-1}
-                      title={showToken ? 'Hide token' : 'Show token'}
-                    >
-                      {showToken ? <EyeOff size={12} /> : <Eye size={12} />}
-                    </button>
-                  </div>
-                  <a
-                    href="https://replicate.com/account/api-tokens"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-blue-600 dark:text-cyan-400 hover:underline"
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Quality</p>
+              <div className="grid grid-cols-3 gap-2 mb-1">
+                {QUALITY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => setQuality(opt.id)}
+                    disabled={processing}
+                    className={`px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
+                      quality === opt.id
+                        ? 'bg-green-500 border-green-500 text-white'
+                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
+                    } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
-                    Get your token <ExternalLink size={9} />
-                  </a>
-                  <div className="mt-2 rounded-md border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20 p-2 text-[10px] text-amber-800 dark:text-amber-200 leading-snug">
-                    <p className="font-semibold mb-0.5">First time on Replicate?</p>
-                    <p>
-                      Replicate now requires a card on file before unlocking the monthly free credit. Add one at{' '}
-                      <a
-                        href="https://replicate.com/account/billing"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline font-medium"
-                      >
-                        replicate.com/account/billing
-                      </a>{' '}
-                      — you stay free up to ~2,000 upscales/month, then pay-as-you-go (~$0.0023/image).
-                    </p>
-                  </div>
-                  <p className="mt-1.5 text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
-                    Token stays in your browser; we never see it.
-                  </p>
-                  <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
-                    Cloud mode caps uploads at {formatBytes(CLOUD_MAX_FILE_BYTES)} per image. Larger files: switch to Browser.
-                  </p>
-                </div>
-              )}
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
+                {QUALITY_OPTIONS.find((q) => q.id === quality)?.blurb}
+                {' · '}
+                {quality === 'best' && 'first run downloads ~12 MB model'}
+                {quality === 'better' && 'first run downloads ~5 MB model'}
+                {quality === 'fast' && 'first run downloads ~1 MB model'}
+              </p>
 
               <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
               <div className="grid grid-cols-2 gap-2 mb-4">
-                {SCALE_OPTIONS.map((opt) => {
-                  const disabled = processing || (mode === 'cloud' && !CLOUD_SCALES.has(opt.value));
-                  const cloudUnsupported = mode === 'cloud' && !CLOUD_SCALES.has(opt.value);
-                  return (
-                    <button
-                      key={opt.value}
-                      onClick={() => setScale(opt.value)}
-                      disabled={disabled}
-                      title={cloudUnsupported ? 'Browser mode only' : ''}
-                      className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
-                        scale === opt.value && !cloudUnsupported
-                          ? 'bg-green-500 border-green-500 text-white'
-                          : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
-                      } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
-                    >
-                      <p className="text-base font-bold leading-none">{opt.label}</p>
-                      <p className={`text-[9px] mt-1 ${
-                        scale === opt.value && !cloudUnsupported
-                          ? 'text-green-100'
-                          : 'text-gray-400 dark:text-gray-500'
-                      }`}>
-                        {cloudUnsupported ? 'Browser only' : opt.blurb}
-                      </p>
-                    </button>
-                  );
-                })}
+                {SCALE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    onClick={() => setScale(opt.value)}
+                    disabled={processing}
+                    className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
+                      scale === opt.value
+                        ? 'bg-green-500 border-green-500 text-white'
+                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
+                    } ${processing ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  >
+                    <p className="text-base font-bold leading-none">{opt.label}</p>
+                    <p className={`text-[9px] mt-1 ${
+                      scale === opt.value ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'
+                    }`}>
+                      {opt.blurb}
+                    </p>
+                  </button>
+                ))}
               </div>
 
               <button
@@ -1023,16 +818,16 @@ export default function ToolUpscaler() {
 
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
                 <p>
-                  <strong className="text-gray-700 dark:text-gray-300">Browser mode:</strong>{' '}
-                  ESRGAN-slim via UpscalerJS. Free, private, but slow on CPU. 8x can take 1–2 min.
+                  <strong className="text-gray-700 dark:text-gray-300">100% free &amp; private:</strong>{' '}
+                  Everything runs in your browser via UpscalerJS + TensorFlow.js. Images never leave your device.
                 </p>
                 <p>
-                  <strong className="text-gray-700 dark:text-gray-300">Cloud mode:</strong>{' '}
-                  Real-ESRGAN x4plus on Replicate GPU (2x/3x/4x). Sharper, denoised output that microstock sites tend to approve. Pay-as-you-go after monthly free credit; ~5–10 s per image.
+                  <strong className="text-gray-700 dark:text-gray-300">Quality tiers:</strong>{' '}
+                  Fast = ESRGAN-slim, Better = ESRGAN-medium, Best = ESRGAN-thick. Higher tiers download a bigger model the first time and run slower, but produce sharper output that's closer to stock-site QC standards.
                 </p>
                 <p>
                   <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
-                  Start with 4x browser mode for the best speed/quality trade-off.
+                  Start with <em>Better @ 4x</em>. Move to <em>Best</em> if a stock site rejects sharpness; bump to 8x only on small inputs.
                 </p>
               </div>
             </aside>
