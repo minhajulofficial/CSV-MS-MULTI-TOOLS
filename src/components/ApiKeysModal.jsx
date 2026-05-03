@@ -10,6 +10,7 @@ import {
 import { useToast } from '../contexts/ToastContext';
 import useEscapeKey from '../hooks/useEscapeKey';
 import { useSiteSettings } from '../contexts/SettingsContext';
+import { useAuth } from '../contexts/AuthContext';
 
 export default function ApiKeysModal({ open, onClose }) {
   const [selectedProvider, setSelected] = useState(getSelectedProvider());
@@ -19,6 +20,8 @@ export default function ApiKeysModal({ open, onClose }) {
   const [autoFallback, setAutoFallbackState] = useState(getAutoFallback());
   const toast = useToast();
   const { settings } = useSiteSettings();
+  const { userDoc } = useAuth();
+  const adminKeyNotes = userDoc?.adminApiKeyNotes || {};
 
   // Filter PROVIDERS by what the admin has enabled site-wide. Keep providers
   // for which the user has either a stored key or an admin-provided key
@@ -241,6 +244,13 @@ export default function ApiKeysModal({ open, onClose }) {
                 <span>
                   <span className="font-bold">An admin has provisioned a {provider.name} key for your account.</span>{' '}
                   It will be used automatically before any key you add yourself. The key value is hidden for security.
+                  {adminKeyNotes[selectedProvider] && (
+                    <span className="block mt-2 px-2.5 py-1.5 rounded bg-white dark:bg-gray-900 border border-blue-200 dark:border-blue-900/60 text-blue-800 dark:text-blue-200">
+                      <span className="text-[9px] font-bold uppercase tracking-wider opacity-60">Note from admin</span>
+                      <br />
+                      {adminKeyNotes[selectedProvider]}
+                    </span>
+                  )}
                 </span>
               </div>
             )}

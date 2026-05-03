@@ -50,6 +50,7 @@ import {
   setUserCategory,
   setUserAdminApiKey,
   removeUserAdminApiKey,
+  setUserAdminApiKeyNote,
   getAppSettings,
   updateAppSettings,
   listPaymentRequests,
@@ -290,6 +291,22 @@ export default function AdminPanel() {
       }
     } catch (err) {
       toast.error(err?.message || 'Failed to save key.');
+    }
+  }
+
+  async function handleSaveAdminKeyNote(user, provider, note) {
+    try {
+      await setUserAdminApiKeyNote(user.id, provider, note);
+      setUsers((prev) => prev.map((u) => {
+        if (u.id !== user.id) return u;
+        const next = { ...(u.adminApiKeyNotes || {}) };
+        if (note) next[provider] = note;
+        else delete next[provider];
+        return { ...u, adminApiKeyNotes: next };
+      }));
+      toast.success(note ? 'Note saved — visible to user.' : 'Note removed.');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to save note.');
     }
   }
 
@@ -545,6 +562,7 @@ export default function AdminPanel() {
                         onSaveNote={(v) => handleSaveNote(user, v)}
                         onSaveCategory={(v) => handleSaveCategory(user, v)}
                         onSaveAdminKey={(provider, value) => handleSaveAdminKey(user, provider, value)}
+                        onSaveAdminKeyNote={(provider, note) => handleSaveAdminKeyNote(user, provider, note)}
                       />
                     )}
                   </div>
@@ -880,17 +898,19 @@ const CATEGORY_OPTIONS = [
   'refunded',
 ];
 
-function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey }) {
+function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAdminKeyNote }) {
   const [note, setNote] = useState(user.adminNote || '');
   const [category, setCategory] = useState(user.category || '');
   const [keyInputs, setKeyInputs] = useState({});
+  const [keyNoteDrafts, setKeyNoteDrafts] = useState(() => ({ ...(user.adminApiKeyNotes || {}) }));
 
   // Re-sync local state if the user record changes upstream (e.g. another
   // admin edits the same user concurrently).
   useEffect(() => {
     setNote(user.adminNote || '');
     setCategory(user.category || '');
-  }, [user.adminNote, user.category, user.id]);
+    setKeyNoteDrafts({ ...(user.adminApiKeyNotes || {}) });
+  }, [user.adminNote, user.category, user.adminApiKeyNotes, user.id]);
 
   return (
     <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
@@ -958,53 +978,80 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey }) {
           The user can use these keys for generation but cannot view or remove them.
           Keys live on the user's private Firestore doc.
         </p>
-        <div className="space-y-1.5">
+        <div className="space-y-3">
           {PROVIDERS.map((p) => {
             const existing = user.adminApiKeys?.[p.id] || '';
             const masked = existing ? `${existing.slice(0, 6)}…${existing.slice(-4)}` : '';
             const inputValue = keyInputs[p.id] ?? '';
+            const savedNote = user.adminApiKeyNotes?.[p.id] || '';
+            const draftNote = keyNoteDrafts[p.id] ?? '';
+            const noteDirty = (draftNote || '') !== (savedNote || '');
             return (
-              <div key={p.id} className="flex items-center gap-2 flex-wrap">
-                <span className="w-24 text-xs font-bold text-gray-600 dark:text-gray-300">{p.name}</span>
-                {existing && (
-                  <span className="text-[10px] font-mono px-2 py-1 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">
-                    {masked}
-                  </span>
-                )}
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={inputValue}
-                  onChange={(e) => setKeyInputs((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                  placeholder={existing ? 'Replace key…' : `Paste ${p.keyPrefix || p.name} key`}
-                  className="flex-1 min-w-[140px] px-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!inputValue) return;
-                    onSaveAdminKey(p.id, inputValue.trim());
-                    setKeyInputs((prev) => ({ ...prev, [p.id]: '' }));
-                  }}
-                  disabled={!inputValue}
-                  className="px-2.5 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
-                >
-                  <Save size={10} />
-                </button>
-                {existing && (
+              <div key={p.id} className="rounded-lg bg-gray-50 dark:bg-gray-900/40 border border-gray-100 dark:border-gray-800 p-2 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="w-24 text-xs font-bold text-gray-600 dark:text-gray-300">{p.name}</span>
+                  {existing && (
+                    <span className="text-[10px] font-mono px-2 py-1 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">
+                      {masked}
+                    </span>
+                  )}
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={inputValue}
+                    onChange={(e) => setKeyInputs((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                    placeholder={existing ? 'Replace key…' : `Paste ${p.keyPrefix || p.name} key`}
+                    className="flex-1 min-w-[140px] px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
+                  />
                   <button
                     type="button"
                     onClick={() => {
-                      if (window.confirm(`Remove the admin-provided ${p.name} key for ${user.email}?`)) {
-                        onSaveAdminKey(p.id, '');
-                      }
+                      if (!inputValue) return;
+                      onSaveAdminKey(p.id, inputValue.trim());
+                      setKeyInputs((prev) => ({ ...prev, [p.id]: '' }));
                     }}
-                    className="px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"
-                    title="Remove key"
+                    disabled={!inputValue}
+                    className="px-2.5 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
                   >
-                    <Trash2 size={10} />
+                    <Save size={10} />
                   </button>
-                )}
+                  {existing && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`Remove the admin-provided ${p.name} key for ${user.email}?`)) {
+                          onSaveAdminKey(p.id, '');
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"
+                      title="Remove key"
+                    >
+                      <Trash2 size={10} />
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-24 text-[10px] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1">
+                    <StickyNote size={10} /> Note
+                  </span>
+                  <input
+                    type="text"
+                    value={draftNote}
+                    onChange={(e) => setKeyNoteDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                    placeholder='Visible to user — e.g. "Validity: 30 days" or "Premium account"'
+                    maxLength={280}
+                    className="flex-1 px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onSaveAdminKeyNote(p.id, draftNote.trim())}
+                    disabled={!noteDirty}
+                    className="px-2.5 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                    title="Save note"
+                  >
+                    <Save size={10} />
+                  </button>
+                </div>
               </div>
             );
           })}

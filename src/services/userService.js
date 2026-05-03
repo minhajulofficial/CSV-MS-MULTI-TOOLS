@@ -175,6 +175,30 @@ export async function removeUserAdminApiKey(uid, provider) {
   return setUserAdminApiKey(uid, provider, '');
 }
 
+// Admin-only: a short message attached to an admin-provisioned key. The
+// user sees this in their API Keys modal next to the "Admin-provided"
+// badge. Useful for things like "Validity: 30 days", "Premium account —
+// don't share", etc. Stored as adminApiKeyNotes[provider] on the user doc.
+export async function setUserAdminApiKeyNote(uid, provider, note) {
+  if (!provider) throw new Error('provider is required');
+  const ref = doc(db, 'users', uid);
+  const trimmed = String(note || '').slice(0, 280);
+  if (!trimmed) {
+    const snap = await getDoc(ref);
+    const existing = snap.exists() ? (snap.data().adminApiKeyNotes || {}) : {};
+    const { [provider]: _removed, ...rest } = existing;
+    await updateDoc(ref, {
+      adminApiKeyNotes: rest,
+      updatedAt: serverTimestamp(),
+    });
+    return;
+  }
+  await updateDoc(ref, {
+    [`adminApiKeyNotes.${provider}`]: trimmed,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function deleteUserDoc(uid) {
   await deleteDoc(doc(db, 'users', uid));
 }
