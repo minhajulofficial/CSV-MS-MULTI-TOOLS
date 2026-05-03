@@ -251,6 +251,11 @@ export const DEFAULT_SETTINGS = {
     openai: true,
     openrouter: true,
   },
+  // Site-wide notice rendered at the top of the API Keys modal for every
+  // user. Admin-editable plain text (multi-line). Empty string hides the
+  // banner. Use it to communicate quota status, provider outages, terms
+  // of admin-provided keys, etc.
+  apiKeysNotice: '',
   prices: {
     starter: { name: 'Starter', price: 9, credits: 500, perMonth: true },
     pro: { name: 'Pro', price: 29, credits: 2500, perMonth: true },

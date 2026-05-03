@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Lock } from 'lucide-react';
+import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Lock, Megaphone } from 'lucide-react';
 import {
   PROVIDERS, getProvider,
   listKeysMasked, addKey, removeKey, setActiveKey,
@@ -109,6 +109,15 @@ export default function ApiKeysModal({ open, onClose }) {
             <X size={18} />
           </button>
         </div>
+
+        {settings?.apiKeysNotice && settings.apiKeysNotice.trim() && (
+          <div className="px-4 py-3 bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-900/40 flex items-start gap-2">
+            <Megaphone size={14} className="text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
+            <p className="text-[12px] text-amber-800 dark:text-amber-200 whitespace-pre-wrap leading-snug">
+              {settings.apiKeysNotice}
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-col md:flex-row min-h-0 flex-1">
           {/* Left: providers list */}
