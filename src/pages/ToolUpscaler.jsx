@@ -46,6 +46,13 @@ const HF_MODELS = {
   4: 'caidas/swin2SR-classical-sr-x4-64',
 };
 
+// Vercel hobby caps function bodies at ~4.5 MB. Cloud mode goes through
+// our /api/hf-proxy serverless function (HF doesn't allow CORS), so we
+// have to keep the upload below that limit even though browser-mode
+// uploads can go higher.
+const CLOUD_MAX_FILE_BYTES = 4 * 1024 * 1024;
+const HF_PROXY_PATH = '/api/hf-proxy';
+
 const DOWNLOAD_FORMATS = [
   { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  lossy: false, blurb: 'Lossless' },
   { id: 'jpeg', label: 'JPG',  ext: 'jpg',  mime: 'image/jpeg', lossy: true,  blurb: 'Smallest' },
@@ -201,10 +208,11 @@ async function runCloudUpscale({ file, scale, apiKey, onProgress, signal }) {
     onProgress(15 + attempt * 10, attempt > 0 ? 'Model warming up…' : 'Running Swin2SR on GPU…');
     let res;
     try {
-      res = await fetch(`https://api-inference.huggingface.co/models/${model}`, {
+      res = await fetch(HF_PROXY_PATH, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
+          'X-HF-Model': model,
           'Content-Type': file.type || 'image/jpeg',
           Accept: 'image/png',
         },
@@ -213,7 +221,7 @@ async function runCloudUpscale({ file, scale, apiKey, onProgress, signal }) {
       });
     } catch (err) {
       if (err.name === 'AbortError') throw err;
-      throw new Error('Network error reaching HuggingFace. Check your connection.');
+      throw new Error('Network error reaching the cloud upscaler. Check your connection.');
     }
 
     if (res.ok) {
@@ -247,7 +255,7 @@ async function runCloudUpscale({ file, scale, apiKey, onProgress, signal }) {
       throw new Error('Cloud model not available right now. Try browser mode.');
     }
     if (res.status === 413) {
-      throw new Error('Image too large for cloud mode. Resize and retry.');
+      throw new Error(`Image too large for cloud mode (max ${formatBytes(CLOUD_MAX_FILE_BYTES)}). Resize first or switch to browser mode.`);
     }
     if (res.status === 429) {
       throw new Error('HuggingFace rate-limited the request. Wait a minute and try again.');
@@ -450,6 +458,15 @@ export default function ToolUpscaler() {
       for (const item of queued) {
         if (abortRef.current?.signal.aborted) {
           updateItem(item.id, { status: 'cancelled', stage: '' });
+          continue;
+        }
+        if (mode === 'cloud' && item.file.size > CLOUD_MAX_FILE_BYTES) {
+          updateItem(item.id, {
+            status: 'failed',
+            error: `Cloud mode caps uploads at ${formatBytes(CLOUD_MAX_FILE_BYTES)} (Vercel proxy limit). Use browser mode for this file.`,
+            stage: '',
+            progress: 0,
+          });
           continue;
         }
         updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
@@ -816,6 +833,9 @@ export default function ToolUpscaler() {
                   >
                     Create a free token <ExternalLink size={9} />
                   </a>
+                  <p className="mt-2 text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
+                    Cloud mode caps uploads at {formatBytes(CLOUD_MAX_FILE_BYTES)} per image. Larger files: switch to Browser.
+                  </p>
                 </div>
               )}
 
