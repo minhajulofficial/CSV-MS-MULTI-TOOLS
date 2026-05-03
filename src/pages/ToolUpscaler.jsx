@@ -226,7 +226,9 @@ async function callReplicate({ apiKey, method, path, body, signal }) {
     throw new Error('Replicate rejected the token. Double-check the value at replicate.com/account/api-tokens.');
   }
   if (res.status === 402) {
-    throw new Error('Replicate says the account is out of credit. Top up at replicate.com/account/billing.');
+    throw new Error(
+      'Replicate needs a payment method on file before it releases the monthly free credit. Add a card at replicate.com/account/billing and try again — you will not be charged while you are inside the free credit (~2,000 upscales/month).',
+    );
   }
   if (res.status === 413) {
     throw new Error(`Image too large for cloud mode (max ${formatBytes(CLOUD_MAX_FILE_BYTES)}). Resize first or switch to browser mode.`);
@@ -889,10 +891,25 @@ export default function ToolUpscaler() {
                     rel="noopener noreferrer"
                     className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-blue-600 dark:text-cyan-400 hover:underline"
                   >
-                    Get your free token <ExternalLink size={9} />
+                    Get your token <ExternalLink size={9} />
                   </a>
-                  <p className="mt-2 text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
-                    Replicate gives every account free monthly credit (~2,000 upscales). After that it's pay-as-you-go (~$0.0023/image). Token stays in your browser.
+                  <div className="mt-2 rounded-md border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20 p-2 text-[10px] text-amber-800 dark:text-amber-200 leading-snug">
+                    <p className="font-semibold mb-0.5">First time on Replicate?</p>
+                    <p>
+                      Replicate now requires a card on file before unlocking the monthly free credit. Add one at{' '}
+                      <a
+                        href="https://replicate.com/account/billing"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline font-medium"
+                      >
+                        replicate.com/account/billing
+                      </a>{' '}
+                      — you stay free up to ~2,000 upscales/month, then pay-as-you-go (~$0.0023/image).
+                    </p>
+                  </div>
+                  <p className="mt-1.5 text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
+                    Token stays in your browser; we never see it.
                   </p>
                   <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
                     Cloud mode caps uploads at {formatBytes(CLOUD_MAX_FILE_BYTES)} per image. Larger files: switch to Browser.
