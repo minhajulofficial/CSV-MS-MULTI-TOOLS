@@ -94,6 +94,96 @@ export const PROVIDERS = [
     rpm: 20,
     keyPrefix: 'sk-or-',
   },
+  {
+    id: 'cloudflare',
+    name: 'Cloudflare Workers AI',
+    model: 'Llama 4 Scout 17B (vision)',
+    modelId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+    description: 'Generous free tier (10k neurons/day). Paste as ACCOUNT_ID:API_TOKEN.',
+    docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    free: true,
+    rpm: 60,
+    keyPrefix: '',
+    keyHint: 'ACCOUNT_ID:API_TOKEN',
+  },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    model: 'Llama 3.2 90B Vision',
+    modelId: 'meta/llama-3.2-90b-vision-instruct',
+    description: '40 RPM free tier with multiple vision models',
+    docsUrl: 'https://build.nvidia.com/explore/discover',
+    free: true,
+    rpm: 40,
+    keyPrefix: 'nvapi-',
+  },
+  {
+    id: 'github',
+    name: 'GitHub Models',
+    model: 'GPT-4o (vision)',
+    modelId: 'openai/gpt-4o',
+    description: 'Free vision via your GitHub PAT (50-150 RPD)',
+    docsUrl: 'https://github.com/marketplace/models',
+    free: true,
+    rpm: 15,
+    keyPrefix: 'ghp_',
+  },
+  {
+    id: 'cohere',
+    name: 'Cohere',
+    model: 'Command-A Vision',
+    modelId: 'command-a-vision-07-2025',
+    description: 'Permanent free tier: 20 RPM / 1000 req per month',
+    docsUrl: 'https://dashboard.cohere.com/api-keys',
+    free: true,
+    rpm: 20,
+    keyPrefix: '',
+  },
+  {
+    id: 'together',
+    name: 'Together AI',
+    model: 'Llama 3.2 11B Vision (free)',
+    modelId: 'meta-llama/Llama-Vision-Free',
+    description: 'Together free Llama Vision endpoint',
+    docsUrl: 'https://api.together.xyz/settings/api-keys',
+    free: true,
+    rpm: 6,
+    keyPrefix: '',
+  },
+  {
+    id: 'sambanova',
+    name: 'SambaNova Cloud',
+    model: 'Llama 3.2 90B Vision',
+    modelId: 'Llama-3.2-90B-Vision-Instruct',
+    description: 'Fast Llama Vision inference, free tier available',
+    docsUrl: 'https://cloud.sambanova.ai/apis',
+    free: true,
+    rpm: 10,
+    keyPrefix: '',
+  },
+  {
+    id: 'deepinfra',
+    name: 'DeepInfra',
+    model: 'Llama 3.2 90B Vision',
+    modelId: 'meta-llama/Llama-3.2-90B-Vision-Instruct',
+    description: 'OpenAI-compatible vision endpoint with starter credits',
+    docsUrl: 'https://deepinfra.com/dash/api_keys',
+    free: false,
+    rpm: 30,
+    keyPrefix: '',
+  },
+  {
+    id: 'cerebras',
+    name: 'Cerebras',
+    model: 'Llama 3.3 70B (text only)',
+    modelId: 'llama-3.3-70b',
+    description: 'Fastest free inference (1M tokens/day) — text fallback when vision providers exhausted',
+    docsUrl: 'https://cloud.cerebras.ai',
+    free: true,
+    rpm: 30,
+    keyPrefix: 'csk-',
+    textOnly: true,
+  },
 ];
 
 export function getProvider(id) {
@@ -801,6 +891,154 @@ async function callOpenRouter(apiKey, prompt, imageBase64, mimeType) {
   );
 }
 
+async function callCloudflare(apiKey, prompt, imageBase64, mimeType) {
+  // The user provides the key as "ACCOUNT_ID:API_TOKEN" because the URL
+  // requires the account id. Either order of identifier vs token would
+  // require parsing — colon-separated is the simplest format that doesn't
+  // collide with normal Cloudflare token character sets.
+  const sep = apiKey.indexOf(':');
+  if (sep <= 0) {
+    throw new Error('Cloudflare key must be formatted as "ACCOUNT_ID:API_TOKEN".');
+  }
+  const accountId = apiKey.slice(0, sep).trim();
+  const token = apiKey.slice(sep + 1).trim();
+  if (!accountId || !token) {
+    throw new Error('Cloudflare key must include both account id and token.');
+  }
+  return callOpenAICompatible(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`,
+    { Authorization: `Bearer ${token}` },
+    getProvider('cloudflare').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
+}
+
+async function callNvidia(apiKey, prompt, imageBase64, mimeType) {
+  return callOpenAICompatible(
+    'https://integrate.api.nvidia.com/v1/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('nvidia').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
+}
+
+async function callGitHub(apiKey, prompt, imageBase64, mimeType) {
+  return callOpenAICompatible(
+    'https://models.github.ai/inference/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('github').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
+}
+
+async function callTogether(apiKey, prompt, imageBase64, mimeType) {
+  return callOpenAICompatible(
+    'https://api.together.xyz/v1/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('together').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
+}
+
+async function callSambaNova(apiKey, prompt, imageBase64, mimeType) {
+  return callOpenAICompatible(
+    'https://api.sambanova.ai/v1/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('sambanova').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
+}
+
+async function callDeepInfra(apiKey, prompt, imageBase64, mimeType) {
+  return callOpenAICompatible(
+    'https://api.deepinfra.com/v1/openai/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('deepinfra').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+  );
+}
+
+async function callCerebras(apiKey, prompt, imageBase64, mimeType) {
+  // Cerebras hosts text-only models on the free tier — drop the image
+  // payload but keep the prompt. The deterministic post-processing in
+  // enforceUserSettings() still applies whatever the LLM returns.
+  void imageBase64; void mimeType;
+  const response = await timedFetch('https://api.cerebras.ai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: getProvider('cerebras').modelId,
+      messages: [
+        { role: 'user', content: prompt },
+      ],
+      temperature: 0.3,
+      max_tokens: 1024,
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.message || `Cerebras error: ${response.status}`);
+  }
+  const data = await response.json();
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) throw new Error('Cerebras returned empty response.');
+  return text;
+}
+
+async function callCohere(apiKey, prompt, imageBase64, mimeType) {
+  // Cohere v2 chat API has its own schema, but it accepts the same
+  // multipart user content shape used by OpenAI: { type: "text" } and
+  // { type: "image_url", image_url: { url: data-uri } }.
+  const response = await timedFetch('https://api.cohere.com/v2/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: getProvider('cohere').modelId,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+          ],
+        },
+      ],
+      temperature: 0.3,
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || err.error || `Cohere error: ${response.status}`);
+  }
+  const data = await response.json();
+  // v2 chat returns { message: { content: [{ type: 'text', text }] } }.
+  const parts = data.message?.content;
+  if (Array.isArray(parts)) {
+    const text = parts.find((p) => p.type === 'text')?.text;
+    if (text) return text;
+  }
+  if (typeof data.text === 'string') return data.text;
+  throw new Error('Cohere returned empty response.');
+}
+
 async function callGemini(apiKey, prompt, imageBase64, mimeType) {
   // Order is tuned for free-tier daily quotas: -lite variants have far
   // higher RPD allowances than the full models. We try them first so a
@@ -919,6 +1157,14 @@ async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType) {
     case 'mistral':    return callMistral(apiKey, prompt, imageBase64, mimeType);
     case 'openai':     return callOpenAI(apiKey, prompt, imageBase64, mimeType);
     case 'openrouter': return callOpenRouter(apiKey, prompt, imageBase64, mimeType);
+    case 'cloudflare': return callCloudflare(apiKey, prompt, imageBase64, mimeType);
+    case 'nvidia':     return callNvidia(apiKey, prompt, imageBase64, mimeType);
+    case 'github':     return callGitHub(apiKey, prompt, imageBase64, mimeType);
+    case 'cohere':     return callCohere(apiKey, prompt, imageBase64, mimeType);
+    case 'together':   return callTogether(apiKey, prompt, imageBase64, mimeType);
+    case 'sambanova':  return callSambaNova(apiKey, prompt, imageBase64, mimeType);
+    case 'deepinfra':  return callDeepInfra(apiKey, prompt, imageBase64, mimeType);
+    case 'cerebras':   return callCerebras(apiKey, prompt, imageBase64, mimeType);
     default: throw new Error(`Unknown provider: ${providerId}`);
   }
 }

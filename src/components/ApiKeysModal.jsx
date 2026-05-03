@@ -232,7 +232,7 @@ export default function ApiKeysModal({ open, onClose }) {
                     value={newKey}
                     onChange={(e) => setNewKey(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
-                    placeholder={`Enter ${provider.name} API key`}
+                    placeholder={provider.keyHint ? `Format: ${provider.keyHint}` : `Enter ${provider.name} API key`}
                     className="flex-1 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-mono focus:outline-none focus:border-green-500"
                   />
                   <button
