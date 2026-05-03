@@ -13,7 +13,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Upload, ZoomIn, X, Download, Loader2, AlertCircle,
-  Image as ImageIcon, Sparkles, Sliders,
+  Image as ImageIcon, Sparkles, Sliders, FileImage,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -25,6 +25,16 @@ const SCALE_OPTIONS = [
   { value: 3, label: '3x', blurb: 'Balanced' },
   { value: 4, label: '4x', blurb: 'High quality' },
   { value: 8, label: '8x', blurb: 'Slow · max detail' },
+];
+
+// Output formats the user can pick at download time. PNG is lossless
+// (largest), WebP gets the best compression with a quality knob, JPG is
+// the universal fallback. Quality only applies to lossy formats; PNG
+// ignores it.
+const DOWNLOAD_FORMATS = [
+  { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  lossy: false, blurb: 'Lossless' },
+  { id: 'jpeg', label: 'JPG',  ext: 'jpg',  mime: 'image/jpeg', lossy: true,  blurb: 'Smallest' },
+  { id: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', lossy: true,  blurb: 'Modern' },
 ];
 
 // Cap the input dimensions so an 8x upscale on a 4K source doesn't pin
@@ -73,6 +83,32 @@ async function dataUrlToBlob(dataUrl) {
   return res.blob();
 }
 
+// Re-encode the result image into the user's chosen format. JPEG can't
+// preserve transparency, so we paint a white background underneath
+// before drawing to avoid the default black fill.
+async function reencodeImage(srcUrl, format, qualityPct) {
+  const fmt = DOWNLOAD_FORMATS.find((f) => f.id === format) || DOWNLOAD_FORMATS[0];
+  const img = await loadImageElement(srcUrl);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  if (fmt.id === 'jpeg') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  ctx.drawImage(img, 0, 0);
+  const quality = fmt.lossy ? Math.max(0.1, Math.min(1, qualityPct / 100)) : undefined;
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Could not encode image.'))),
+      fmt.mime,
+      quality,
+    );
+  });
+  return { blob, format: fmt };
+}
+
 export default function ToolUpscaler() {
   const toast = useToast();
   const fileInputRef = useRef();
@@ -90,6 +126,10 @@ export default function ToolUpscaler() {
   const [errorMsg, setErrorMsg] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [sliderPos, setSliderPos] = useState(50);
+  const [downloadFormat, setDownloadFormat] = useState('png');
+  const [downloadQuality, setDownloadQuality] = useState(92);
+  const [estimatedSize, setEstimatedSize] = useState(null);
+  const [estimating, setEstimating] = useState(false);
 
   // Object-URL housekeeping. Revoke when the original is replaced or the
   // component unmounts so we don't leak blob memory across multiple
@@ -219,15 +259,57 @@ export default function ToolUpscaler() {
     }
   }
 
-  function handleDownload() {
+  // Recompute the estimated download size whenever the user changes
+  // format or quality. The PNG case can reuse the original blob size we
+  // captured during upscale, which avoids re-encoding the (often very
+  // large) bitmap on every slider tick.
+  useEffect(() => {
+    if (!resultUrl) {
+      setEstimatedSize(null);
+      return undefined;
+    }
+    if (downloadFormat === 'png' && resultSize) {
+      setEstimatedSize(resultSize);
+      setEstimating(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setEstimating(true);
+    const t = setTimeout(async () => {
+      try {
+        const { blob } = await reencodeImage(resultUrl, downloadFormat, downloadQuality);
+        if (!cancelled) setEstimatedSize(blob.size);
+      } catch {
+        if (!cancelled) setEstimatedSize(null);
+      } finally {
+        if (!cancelled) setEstimating(false);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [resultUrl, downloadFormat, downloadQuality, resultSize]);
+
+  async function handleDownload() {
     if (!resultUrl) return;
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    const baseName = (file?.name || 'image').replace(/\.[^.]+$/, '');
-    a.download = `${baseName}-upscaled-${scale}x.png`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    try {
+      const { blob, format } = await reencodeImage(resultUrl, downloadFormat, downloadQuality);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const baseName = (file?.name || 'image').replace(/\.[^.]+$/, '');
+      a.download = `${baseName}-upscaled-${scale}x.${format.ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // Revoke on the next tick — some browsers need the URL alive
+      // long enough for the click handler to grab it.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      const message = err?.message || 'Could not export image.';
+      toast.error(message);
+    }
   }
 
   return (
@@ -406,14 +488,65 @@ export default function ToolUpscaler() {
                 {processing ? 'Working…' : `Upscale ${scale}x`}
               </button>
 
-              <button
-                onClick={handleDownload}
-                disabled={!resultUrl || processing}
-                className="w-full mt-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
-              >
-                <Download size={14} />
-                Download PNG
-              </button>
+              {resultUrl && !processing && (
+                <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
+                    <FileImage size={11} /> Download Format
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 mb-3">
+                    {DOWNLOAD_FORMATS.map((fmt) => (
+                      <button
+                        key={fmt.id}
+                        onClick={() => setDownloadFormat(fmt.id)}
+                        className={`px-2 py-1.5 rounded-lg text-center transition-all border ${
+                          downloadFormat === fmt.id
+                            ? 'bg-green-500 border-green-500 text-white'
+                            : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
+                        }`}
+                      >
+                        <p className="text-[11px] font-bold leading-none">{fmt.label}</p>
+                        <p className={`text-[9px] mt-0.5 ${downloadFormat === fmt.id ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>
+                          {fmt.blurb}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+
+                  {DOWNLOAD_FORMATS.find((f) => f.id === downloadFormat)?.lossy && (
+                    <div className="mb-3">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Quality</span>
+                        <span className="text-[11px] font-bold text-gray-900 dark:text-white">{downloadQuality}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={downloadQuality}
+                        onChange={(e) => setDownloadQuality(Number(e.target.value))}
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-2">
+                    Estimated size:{' '}
+                    <span className="font-medium text-gray-700 dark:text-gray-200">
+                      {estimating ? '…' : (estimatedSize ? formatBytes(estimatedSize) : '—')}
+                    </span>
+                  </p>
+
+                  <button
+                    onClick={handleDownload}
+                    disabled={!resultUrl || processing}
+                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Download size={14} />
+                    Download {DOWNLOAD_FORMATS.find((f) => f.id === downloadFormat)?.label || 'Image'}
+                  </button>
+                </div>
+              )}
 
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
                 <p><strong className="text-gray-700 dark:text-gray-300">Privacy:</strong> images never leave your browser.</p>
