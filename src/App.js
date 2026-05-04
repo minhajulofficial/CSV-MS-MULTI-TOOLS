@@ -18,12 +18,15 @@ import Terms from './pages/Terms';
 import Contact from './pages/Contact';
 import Credits from './pages/Credits';
 import Events from './pages/Events';
-import ComingSoon from './pages/ComingSoon';
 import NotFound from './pages/NotFound';
 
-// The upscaler bundles ~3-4 MB of TensorFlow.js + ESRGAN model loaders.
-// Lazy-load it so users who never visit /tools/upscaler never download it.
-const ToolUpscaler = React.lazy(() => import('./pages/ToolUpscaler'));
+// Tools each bundle heavy AI / canvas dependencies (~3-40 MB). Lazy-load
+// them so users who never visit a tool route never download it.
+const ToolUpscaler  = React.lazy(() => import('./pages/ToolUpscaler'));
+const ToolBgRemover = React.lazy(() => import('./pages/ToolBgRemover'));
+const ToolPalette   = React.lazy(() => import('./pages/ToolPalette'));
+const ToolAscii     = React.lazy(() => import('./pages/ToolAscii'));
+const ToolBento     = React.lazy(() => import('./pages/ToolBento'));
 
 function ToolFallback() {
   return (
@@ -48,7 +51,14 @@ function App() {
                 <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
                 <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
                 <Route path="/events" element={<Events />} />
-                <Route path="/tools/bg-remover" element={<ComingSoon slug="bg-remover" />} />
+                <Route
+                  path="/tools/bg-remover"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <ToolBgRemover />
+                    </Suspense>
+                  }
+                />
                 <Route
                   path="/tools/upscaler"
                   element={
@@ -57,9 +67,30 @@ function App() {
                     </Suspense>
                   }
                 />
-                <Route path="/tools/bento"      element={<ComingSoon slug="bento" />} />
-                <Route path="/tools/palette"    element={<ComingSoon slug="palette" />} />
-                <Route path="/tools/ascii"      element={<ComingSoon slug="ascii" />} />
+                <Route
+                  path="/tools/bento"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <ToolBento />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/tools/palette"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <ToolPalette />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/tools/ascii"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <ToolAscii />
+                    </Suspense>
+                  }
+                />
                 <Route path="/pricing" element={<Pricing />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/privacy" element={<Privacy />} />

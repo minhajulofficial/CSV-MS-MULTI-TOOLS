@@ -71,15 +71,20 @@ const DOWNLOAD_FORMATS = [
 ];
 
 // Cap input dimensions so a 4K source at 8x doesn't pin the tab.
-const MAX_INPUT_DIMENSION = 1280;
+const MAX_INPUT_DIMENSION = 1600;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
 
-// UpscalerJS patch tile size. 32 is small enough that 8x runs without
-// OOM on mid-range laptops at the cost of more overhead; the
-// alternative was browsers crashing on multi-MP inputs.
-const PATCH_SIZE = 32;
-const PATCH_PADDING = 4;
+// UpscalerJS patch tile size. Patch=32 generated ~350 tiny patches per
+// 512px image and was dominated by per-patch overhead — a single
+// 4x upscale would take minutes on a fast laptop. 64/8 fits in WebGL
+// texture limits even at 8x scale (output patch 512px) while cutting
+// patch count ~4x for a real-world speed-up. 8x scale drops to a
+// smaller patch to stay safely under WebGL's MAX_TEXTURE_SIZE on
+// mid-range GPUs (output patch 384px).
+const PATCH_SIZE_DEFAULT = 64;
+const PATCH_SIZE_8X = 48;
+const PATCH_PADDING = 8;
 
 const QUALITY_STORAGE = 'csvtree_upscaler_quality';
 
@@ -165,6 +170,39 @@ async function loadModelForQuality(quality, scale) {
   }
 }
 
+// Force a WebGL backend on the first upscale call. Without this, TF.js
+// silently falls back to the CPU backend on browsers where WebGL fails
+// to initialise, which makes a single image take literally minutes
+// instead of seconds. We surface that condition as a real error
+// message rather than an apparent hang at 12%.
+let tfBackendReady = null;
+async function ensureWebGLBackend() {
+  if (tfBackendReady) return tfBackendReady;
+  tfBackendReady = (async () => {
+    const tf = await import('@tensorflow/tfjs');
+    try {
+      await tf.setBackend('webgl');
+      await tf.ready();
+    } catch {
+      // Fall through; tf.getBackend() will report what we actually got.
+    }
+    const backend = tf.getBackend();
+    if (backend !== 'webgl') {
+      throw new Error(
+        'WebGL is unavailable in this browser, so AI upscaling would take many minutes per image. Enable hardware acceleration in your browser settings (or try Chrome / Edge / Firefox) and reload.',
+      );
+    }
+    return backend;
+  })();
+  try {
+    return await tfBackendReady;
+  } catch (err) {
+    // Allow a retry on next call (user may have toggled hw accel).
+    tfBackendReady = null;
+    throw err;
+  }
+}
+
 // Browser-side upscale. Returns { url, blob, w, h }.
 async function runUpscale({ file, scale, quality, onProgress, signal }) {
   const objUrl = URL.createObjectURL(file);
@@ -174,6 +212,7 @@ async function runUpscale({ file, scale, quality, onProgress, signal }) {
     const [{ default: Upscaler }, model] = await Promise.all([
       import('upscaler'),
       loadModelForQuality(quality, scale),
+      ensureWebGLBackend(),
     ]);
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
@@ -188,9 +227,11 @@ async function runUpscale({ file, scale, quality, onProgress, signal }) {
     }
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
+    const patchSize = scale >= 8 ? PATCH_SIZE_8X : PATCH_SIZE_DEFAULT;
+
     onProgress(12, 'Upscaling…');
     const dataUrl = await upscaler.upscale(img, {
-      patchSize: PATCH_SIZE,
+      patchSize,
       padding: PATCH_PADDING,
       output: 'base64',
       progress: (rate) => {

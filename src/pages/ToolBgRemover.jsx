@@ -1,0 +1,707 @@
+// AI background remover for microstock contributors.
+//
+// Uses @imgly/background-removal (IS-Net ONNX model) running entirely
+// in the user's tab. Free, no signup, no API key, no upload — model
+// shards are fetched once from staticimgly.com and cached by the
+// browser.
+//
+// Multiple images can be queued and are processed sequentially so we
+// never run two segmentation passes at the same time (which would
+// freeze the tab on CPU).
+
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowLeft, Upload, ImageMinus, X, Download, Loader2,
+  Image as ImageIcon, Sparkles, Sliders, FileImage,
+  Eye, Trash2, StopCircle, Plus,
+} from 'lucide-react';
+import Topbar from '../components/Topbar';
+import Footer from '../components/Footer';
+import SiteMeta from '../components/SiteMeta';
+import { useToast } from '../contexts/ToastContext';
+
+const MODEL_OPTIONS = [
+  {
+    id: 'isnet_quint8',
+    label: 'Fast',
+    blurb: 'Quantised — ~40 MB, fastest',
+  },
+  {
+    id: 'isnet_fp16',
+    label: 'Balanced',
+    blurb: 'Half-precision — sharper edges',
+  },
+  {
+    id: 'isnet',
+    label: 'Best',
+    blurb: 'Full precision — sharpest matte',
+  },
+];
+
+const DOWNLOAD_FORMATS = [
+  { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  blurb: 'Transparent', alpha: true  },
+  { id: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', blurb: 'Smaller',     alpha: true  },
+];
+
+const BG_OPTIONS = [
+  { id: 'transparent', label: 'Transparent', color: null },
+  { id: 'white',       label: 'White',       color: '#ffffff' },
+  { id: 'black',       label: 'Black',       color: '#000000' },
+  { id: 'green',       label: 'Studio Green', color: '#00b140' },
+];
+
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_BATCH_FILES = 10;
+const MODEL_STORAGE = 'csvtree_bg_remover_model';
+
+function uid() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function formatBytes(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+// Composite the cut-out onto a coloured background and re-encode.
+async function composeWithBackground(srcBlobUrl, bg, format, qualityPct) {
+  const fmt = DOWNLOAD_FORMATS.find((f) => f.id === format) || DOWNLOAD_FORMATS[0];
+  const img = await loadImageElement(srcBlobUrl);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  if (bg && bg.color) {
+    ctx.fillStyle = bg.color;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  ctx.drawImage(img, 0, 0);
+  const quality = Math.max(0.4, Math.min(1, qualityPct / 100));
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Could not encode image.'))),
+      fmt.mime,
+      quality,
+    );
+  });
+  return { blob, format: fmt };
+}
+
+async function runRemoveBackground({ file, model, onProgress, signal }) {
+  const { removeBackground } = await import('@imgly/background-removal');
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const blob = await removeBackground(file, {
+    model,
+    output: { format: 'image/png', quality: 1 },
+    progress: (key, current, total) => {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      const stage = key.startsWith('fetch') ? 'Loading AI model…' : 'Removing background…';
+      const pct = total ? Math.min(95, Math.round((current / total) * 90) + 5) : 50;
+      onProgress(pct, stage);
+    },
+  });
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  return blob;
+}
+
+function statusBadge(status) {
+  switch (status) {
+    case 'queued':     return { text: 'Queued',    cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
+    case 'processing': return { text: 'Working',   cls: 'bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300' };
+    case 'done':       return { text: 'Done',      cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' };
+    case 'failed':     return { text: 'Failed',    cls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' };
+    case 'cancelled':  return { text: 'Cancelled', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' };
+    default:           return { text: status,      cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
+  }
+}
+
+export default function ToolBgRemover() {
+  const toast = useToast();
+  const fileInputRef = useRef();
+  const abortRef = useRef(null);
+
+  const [items, setItems] = useState([]);
+  const [model, setModel] = useState(() => {
+    try {
+      const saved = localStorage.getItem(MODEL_STORAGE);
+      if (saved && MODEL_OPTIONS.some((m) => m.id === saved)) return saved;
+    } catch { /* private mode */ }
+    return 'isnet_fp16';
+  });
+  const [bg, setBg] = useState('transparent');
+  const [downloadFormat, setDownloadFormat] = useState('png');
+  const [downloadQuality, setDownloadQuality] = useState(95);
+  const [processing, setProcessing] = useState(false);
+  const [expandedId, setExpandedId] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => {
+    try { localStorage.setItem(MODEL_STORAGE, model); } catch { /* */ }
+  }, [model]);
+
+  useEffect(() => () => {
+    setItems((curr) => {
+      curr.forEach((it) => {
+        if (it.originalUrl) URL.revokeObjectURL(it.originalUrl);
+        if (it.resultUrl)   URL.revokeObjectURL(it.resultUrl);
+      });
+      return [];
+    });
+  }, []);
+
+  const queueCount = useMemo(() => items.filter((i) => i.status === 'queued').length, [items]);
+  const doneCount  = useMemo(() => items.filter((i) => i.status === 'done').length, [items]);
+  const failedCount = useMemo(() => items.filter((i) => i.status === 'failed').length, [items]);
+  const expandedItem = useMemo(
+    () => items.find((i) => i.id === expandedId) || null,
+    [items, expandedId],
+  );
+  const bgChoice = useMemo(() => BG_OPTIONS.find((b) => b.id === bg) || BG_OPTIONS[0], [bg]);
+
+  const updateItem = useCallback((id, patch) => {
+    setItems((curr) => curr.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  }, []);
+
+  const addFiles = useCallback(async (rawFiles) => {
+    const valid = [];
+    for (const f of rawFiles) {
+      if (!f.type.startsWith('image/')) continue;
+      if (f.size > MAX_FILE_BYTES) {
+        toast.error(`${f.name}: file too large (max ${formatBytes(MAX_FILE_BYTES)}).`);
+        continue;
+      }
+      valid.push(f);
+    }
+    setItems((curr) => {
+      const remaining = MAX_BATCH_FILES - curr.length;
+      if (remaining <= 0) {
+        toast.error(`Queue full (max ${MAX_BATCH_FILES}). Remove a file first.`);
+        return curr;
+      }
+      const accepted = valid.slice(0, remaining);
+      if (valid.length > accepted.length) {
+        toast.error(`Only ${accepted.length} of ${valid.length} files added (queue limit ${MAX_BATCH_FILES}).`);
+      }
+      const next = accepted.map((file) => {
+        const originalUrl = URL.createObjectURL(file);
+        return {
+          id: uid(),
+          file,
+          originalUrl,
+          status: 'queued',
+          progress: 0,
+          stage: '',
+          resultUrl: null,
+          resultSize: null,
+          error: '',
+        };
+      });
+      return [...curr, ...next];
+    });
+  }, [toast]);
+
+  function onFileChange(e) {
+    const files = Array.from(e.target.files || []);
+    if (files.length) addFiles(files);
+    e.target.value = '';
+  }
+
+  function onDrop(e) {
+    e.preventDefault();
+    setDragOver(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length) addFiles(files);
+  }
+
+  function removeItem(id) {
+    setItems((curr) => curr.filter((it) => {
+      if (it.id !== id) return true;
+      if (it.originalUrl) URL.revokeObjectURL(it.originalUrl);
+      if (it.resultUrl)   URL.revokeObjectURL(it.resultUrl);
+      return false;
+    }));
+    if (expandedId === id) setExpandedId(null);
+  }
+
+  function clearAll() {
+    if (processing) return;
+    setItems((curr) => {
+      curr.forEach((it) => {
+        if (it.originalUrl) URL.revokeObjectURL(it.originalUrl);
+        if (it.resultUrl)   URL.revokeObjectURL(it.resultUrl);
+      });
+      return [];
+    });
+    setExpandedId(null);
+  }
+
+  async function runQueue() {
+    if (processing) return;
+    const queued = items.filter((it) => it.status === 'queued');
+    if (!queued.length) {
+      toast.error('Queue is empty. Drop some images first.');
+      return;
+    }
+    setProcessing(true);
+    abortRef.current = new AbortController();
+    try {
+      for (const item of queued) {
+        if (abortRef.current?.signal.aborted) {
+          updateItem(item.id, { status: 'cancelled', stage: '' });
+          continue;
+        }
+        updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
+        const onProgress = (pct, stage) => updateItem(item.id, { progress: pct, stage });
+        try {
+          const blob = await runRemoveBackground({
+            file: item.file,
+            model,
+            onProgress,
+            signal: abortRef.current.signal,
+          });
+          const url = URL.createObjectURL(blob);
+          updateItem(item.id, {
+            status: 'done',
+            progress: 100,
+            stage: 'Done.',
+            resultUrl: url,
+            resultSize: blob.size,
+          });
+        } catch (err) {
+          if (err?.name === 'AbortError' || err?.message === 'Aborted') {
+            updateItem(item.id, { status: 'cancelled', stage: '', progress: 0 });
+          } else {
+            updateItem(item.id, {
+              status: 'failed',
+              error: err?.message || 'Background removal failed.',
+              stage: '',
+              progress: 0,
+            });
+            toast.error(`${item.file.name}: ${err?.message || 'failed'}`);
+          }
+        }
+      }
+    } finally {
+      setProcessing(false);
+      abortRef.current = null;
+    }
+  }
+
+  function cancelQueue() {
+    abortRef.current?.abort();
+    setItems((curr) => curr.map((it) => (
+      it.status === 'queued' ? { ...it, status: 'cancelled' } : it
+    )));
+  }
+
+  async function downloadItem(item) {
+    if (!item.resultUrl) return;
+    try {
+      const { blob, format } = await composeWithBackground(item.resultUrl, bgChoice, downloadFormat, downloadQuality);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const baseName = (item.file?.name || 'image').replace(/\.[^.]+$/, '');
+      a.download = `${baseName}-no-bg.${format.ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      toast.error(err?.message || 'Could not export image.');
+    }
+  }
+
+  async function downloadAll() {
+    const ready = items.filter((it) => it.status === 'done' && it.resultUrl);
+    if (!ready.length) {
+      toast.error('No processed images yet.');
+      return;
+    }
+    for (const it of ready) {
+      // eslint-disable-next-line no-await-in-loop
+      await downloadItem(it);
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+
+  // Checker pattern background for the preview area so transparent
+  // results read as "transparent" rather than as black.
+  const checkerStyle = {
+    backgroundImage:
+      'linear-gradient(45deg, #2222 25%, transparent 25%), linear-gradient(-45deg, #2222 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2222 75%), linear-gradient(-45deg, transparent 75%, #2222 75%)',
+    backgroundSize: '16px 16px',
+    backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
+      <SiteMeta
+        title="Background Remover"
+        description="Free AI background remover for microstock contributors. Cut subjects out of any image in your browser using IS-Net ONNX. No signup, no API key, no upload — your photos never leave your device."
+      />
+      <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
+
+      <main className="flex-1 pt-[56px]">
+        <div className="max-w-[1100px] mx-auto px-3 md:px-5 py-6">
+          <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-4 transition-colors">
+            <ArrowLeft size={14} /> Back to Generator
+          </Link>
+
+          <header className="flex items-start gap-4 mb-6">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-400 to-fuchsia-600 text-white flex items-center justify-center shadow-lg shrink-0">
+              <ImageMinus size={22} />
+            </div>
+            <div>
+              <h1 className="text-2xl md:text-3xl font-bold">Background Remover</h1>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
+                Drop a batch of images and AI will cut the subject out and give you a clean transparent PNG. Runs entirely in your browser using IS-Net (ONNX). 100% free, private, no signup, no upload.
+              </p>
+            </div>
+          </header>
+
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
+              {items.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={onDrop}
+                  className={`w-full min-h-[260px] md:min-h-[360px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-center px-4 transition-colors ${
+                    dragOver
+                      ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/20'
+                      : 'border-gray-200 dark:border-gray-700 hover:border-pink-400 dark:hover:border-pink-500 hover:bg-gray-50 dark:hover:bg-gray-800/40'
+                  }`}
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-400 to-fuchsia-600 text-white flex items-center justify-center mb-3 shadow-md">
+                    <Upload size={20} />
+                  </div>
+                  <p className="text-sm font-bold mb-1">Drop images here or click to browse</p>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 max-w-md">
+                    PNG, JPG, or WebP · up to {formatBytes(MAX_FILE_BYTES)} each · {MAX_BATCH_FILES} images per batch
+                  </p>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={onFileChange}
+                    className="hidden"
+                  />
+                </button>
+              ) : (
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <p className="text-xs font-bold">
+                      Queue · {items.length} {items.length === 1 ? 'image' : 'images'}
+                      <span className="text-gray-500 dark:text-gray-400 font-normal ml-2">
+                        ({doneCount} done{failedCount ? `, ${failedCount} failed` : ''}{queueCount ? `, ${queueCount} pending` : ''})
+                      </span>
+                    </p>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={processing || items.length >= MAX_BATCH_FILES}
+                        className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <Plus size={11} /> Add
+                      </button>
+                      <button
+                        onClick={clearAll}
+                        disabled={processing}
+                        className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <Trash2 size={11} /> Clear
+                      </button>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={onFileChange}
+                        className="hidden"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {items.map((item) => {
+                      const badge = statusBadge(item.status);
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex items-stretch gap-3 p-2 rounded-xl border transition-colors ${
+                            expandedId === item.id
+                              ? 'border-pink-400 bg-pink-50/40 dark:bg-pink-900/10'
+                              : 'border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-700'
+                          }`}
+                        >
+                          <div className="w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
+                            {item.originalUrl
+                              ? <img src={item.originalUrl} alt={item.file.name} className="w-full h-full object-cover" />
+                              : <ImageIcon size={18} className="text-gray-400" />}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-medium truncate" title={item.file.name}>{item.file.name}</p>
+                              <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ${badge.cls}`}>
+                                {badge.text}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
+                              {formatBytes(item.file.size)}
+                              {item.resultSize && (
+                                <span className="text-pink-600 dark:text-pink-300 font-medium">
+                                  {' · '}cutout {formatBytes(item.resultSize)}
+                                </span>
+                              )}
+                            </p>
+                            {item.status === 'processing' && (
+                              <div className="mt-1.5">
+                                <div className="flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400 mb-0.5">
+                                  <span className="flex items-center gap-1">
+                                    <Loader2 size={10} className="animate-spin" /> {item.stage}
+                                  </span>
+                                  <span>{item.progress}%</span>
+                                </div>
+                                <div className="h-1 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                                  <div className="h-full bg-gradient-to-r from-pink-400 to-fuchsia-500 transition-all" style={{ width: `${item.progress}%` }} />
+                                </div>
+                              </div>
+                            )}
+                            {item.error && (
+                              <p className="mt-1 text-[10px] text-red-600 dark:text-red-400 line-clamp-2">{item.error}</p>
+                            )}
+                          </div>
+                          <div className="flex flex-col items-end justify-center gap-1 shrink-0">
+                            {item.resultUrl && (
+                              <button
+                                onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}
+                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex items-center gap-1"
+                                title="Preview cutout"
+                              >
+                                <Eye size={11} /> View
+                              </button>
+                            )}
+                            {item.resultUrl && (
+                              <button
+                                onClick={() => downloadItem(item)}
+                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-pink-600 dark:text-pink-300 hover:bg-pink-50 dark:hover:bg-pink-900/20 transition-colors flex items-center gap-1"
+                                title={`Download as ${downloadFormat.toUpperCase()}`}
+                              >
+                                <Download size={11} />
+                              </button>
+                            )}
+                            <button
+                              onClick={() => removeItem(item.id)}
+                              disabled={processing && item.status === 'processing'}
+                              className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
+                              title="Remove from queue"
+                            >
+                              <X size={11} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {expandedItem && expandedItem.resultUrl && (
+                    <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-bold truncate">{expandedItem.file.name}</p>
+                        <button
+                          onClick={() => setExpandedId(null)}
+                          className="p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                          title="Close preview"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <div
+                        className="relative w-full rounded-xl overflow-hidden border border-gray-100 dark:border-gray-800"
+                        style={{
+                          ...(bgChoice.color
+                            ? { backgroundColor: bgChoice.color }
+                            : checkerStyle),
+                        }}
+                      >
+                        <img
+                          src={expandedItem.resultUrl}
+                          alt="Cutout"
+                          className="block w-full h-auto max-h-[480px] object-contain mx-auto"
+                          draggable={false}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px]">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
+                <Sliders size={11} /> Settings
+              </div>
+
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Model</p>
+              <div className="grid grid-cols-3 gap-2 mb-1">
+                {MODEL_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => setModel(opt.id)}
+                    disabled={processing}
+                    className={`px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
+                      model === opt.id
+                        ? 'bg-pink-500 border-pink-500 text-white'
+                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
+                    } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
+                {MODEL_OPTIONS.find((m) => m.id === model)?.blurb}
+              </p>
+
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Background</p>
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                {BG_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => setBg(opt.id)}
+                    className={`px-2 py-2 rounded-lg text-left transition-all border flex items-center gap-2 ${
+                      bg === opt.id
+                        ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/20 text-gray-900 dark:text-white'
+                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
+                    }`}
+                  >
+                    <span
+                      className="w-4 h-4 rounded border border-gray-200 dark:border-gray-700"
+                      style={opt.color
+                        ? { backgroundColor: opt.color }
+                        : { backgroundImage: 'conic-gradient(#bbb 0 25%, transparent 0 50%, #bbb 0 75%, transparent 0 100%)', backgroundSize: '8px 8px' }}
+                    />
+                    <span className="text-[10px] font-bold uppercase tracking-wider">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <button
+                onClick={runQueue}
+                disabled={!queueCount || processing}
+                className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-500 text-white text-xs font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2"
+              >
+                {processing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                {processing
+                  ? 'Working…'
+                  : queueCount
+                    ? `Remove BG · ${queueCount} pending`
+                    : 'Remove Background'}
+              </button>
+
+              {processing && (
+                <button
+                  onClick={cancelQueue}
+                  className="w-full mt-2 px-4 py-2.5 rounded-xl border border-red-200 dark:border-red-700/60 text-red-600 dark:text-red-400 text-xs font-bold uppercase tracking-wider hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center justify-center gap-2"
+                >
+                  <StopCircle size={14} /> Stop Queue
+                </button>
+              )}
+
+              {doneCount > 0 && !processing && (
+                <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
+                    <FileImage size={11} /> Download Format
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 mb-3">
+                    {DOWNLOAD_FORMATS.map((fmt) => (
+                      <button
+                        key={fmt.id}
+                        onClick={() => setDownloadFormat(fmt.id)}
+                        className={`px-2 py-1.5 rounded-lg text-center transition-all border ${
+                          downloadFormat === fmt.id
+                            ? 'bg-pink-500 border-pink-500 text-white'
+                            : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
+                        }`}
+                      >
+                        <p className="text-[11px] font-bold leading-none">{fmt.label}</p>
+                        <p className={`text-[9px] mt-0.5 ${downloadFormat === fmt.id ? 'text-pink-100' : 'text-gray-400 dark:text-gray-500'}`}>
+                          {fmt.blurb}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+
+                  {downloadFormat === 'webp' && (
+                    <div className="mb-3">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Quality</span>
+                        <span className="text-[11px] font-bold text-gray-900 dark:text-white">{downloadQuality}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={50}
+                        max={100}
+                        step={1}
+                        value={downloadQuality}
+                        onChange={(e) => setDownloadQuality(Number(e.target.value))}
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    onClick={downloadAll}
+                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Download size={14} />
+                    Download All ({doneCount})
+                  </button>
+                </div>
+              )}
+
+              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">100% free &amp; private:</strong>{' '}
+                  Powered by IS-Net (ONNX) running in your browser. Images never leave your device.
+                </p>
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">First run:</strong>{' '}
+                  Downloads ~40&nbsp;MB of model weights from staticimgly.com (cached for next time).
+                </p>
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
+                  Use the studio-green background to drop the cut-out into other editors.
+                </p>
+              </div>
+            </aside>
+          </div>
+        </div>
+        <Footer />
+      </main>
+    </div>
+  );
+}

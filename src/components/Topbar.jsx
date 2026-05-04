@@ -226,11 +226,11 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
 function ToolsDropdown() {
   const [open, setOpen] = useState(false);
   const items = [
-    { to: '/tools/bg-remover', label: 'BG Remover',     Icon: ImageMinus, live: false },
-    { to: '/tools/upscaler',   label: 'Image Upscaler', Icon: ZoomIn,     live: true  },
-    { to: '/tools/bento',      label: 'Bento Builder',  Icon: LayoutGrid, live: false },
-    { to: '/tools/palette',    label: 'Color Palette',  Icon: Palette,    live: false },
-    { to: '/tools/ascii',      label: 'ASCII Vision',   Icon: Hash,       live: false },
+    { to: '/tools/bg-remover', label: 'BG Remover',     Icon: ImageMinus, live: true },
+    { to: '/tools/upscaler',   label: 'Image Upscaler', Icon: ZoomIn,     live: true },
+    { to: '/tools/bento',      label: 'Bento Builder',  Icon: LayoutGrid, live: true },
+    { to: '/tools/palette',    label: 'Color Palette',  Icon: Palette,    live: true },
+    { to: '/tools/ascii',      label: 'ASCII Vision',   Icon: Hash,       live: true },
   ];
   return (
     <div className="relative" onMouseLeave={() => setOpen(false)}>
