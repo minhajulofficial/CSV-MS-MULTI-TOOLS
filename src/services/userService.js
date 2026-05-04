@@ -22,12 +22,13 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'bento', 'palette', 'ascii'];
+export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii'];
 
 export const TOOL_META = {
   generator: { label: 'Metadata Generator', route: '/' },
   upscaler:  { label: 'Image Upscaler',     route: '/tools/upscaler' },
   bgRemover: { label: 'Background Remover', route: '/tools/bg-remover' },
+  converter: { label: 'File Converter',     route: '/tools/converter' },
   bento:     { label: 'Bento Builder',      route: '/tools/bento' },
   palette:   { label: 'Color Palette',      route: '/tools/palette' },
   ascii:     { label: 'ASCII Vision',       route: '/tools/ascii' },
@@ -35,14 +36,17 @@ export const TOOL_META = {
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
 // cost is credits charged per successful run (0 = unlimited / free of charge).
+// requireLogin gates the tool behind authentication regardless of cost; admin
+// can flip individual tools to public if they ever want to expose one.
 // Admin can override every value live from the admin panel.
 export const DEFAULT_TOOLS = {
-  generator: { enabled: true, accessLevel: 'free',    cost: 1 },
-  upscaler:  { enabled: true, accessLevel: 'free',    cost: 2 },
-  bgRemover: { enabled: true, accessLevel: 'free',    cost: 1 },
-  bento:     { enabled: true, accessLevel: 'free',    cost: 0 },
-  palette:   { enabled: true, accessLevel: 'free',    cost: 0 },
-  ascii:     { enabled: true, accessLevel: 'free',    cost: 0 },
+  generator: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
+  upscaler:  { enabled: true, accessLevel: 'free',    cost: 2, requireLogin: true },
+  bgRemover: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
+  converter: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  bento:     { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  palette:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  ascii:     { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
 };
 
 // Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.

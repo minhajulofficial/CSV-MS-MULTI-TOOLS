@@ -27,6 +27,7 @@ const ToolBgRemover = React.lazy(() => import('./pages/ToolBgRemover'));
 const ToolPalette   = React.lazy(() => import('./pages/ToolPalette'));
 const ToolAscii     = React.lazy(() => import('./pages/ToolAscii'));
 const ToolBento     = React.lazy(() => import('./pages/ToolBento'));
+const ToolConverter = React.lazy(() => import('./pages/ToolConverter'));
 
 function ToolFallback() {
   return (
@@ -88,6 +89,14 @@ function App() {
                   element={
                     <Suspense fallback={<ToolFallback />}>
                       <ToolAscii />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/tools/converter"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <ToolConverter />
                     </Suspense>
                   }
                 />

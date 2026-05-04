@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock,
 } from 'lucide-react';
 import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET } from '../../services/userService';
 
@@ -8,6 +8,7 @@ const ICONS = {
   generator: Sparkles,
   upscaler:  ZoomIn,
   bgRemover: ImageMinus,
+  converter: FileSymlink,
   bento:     LayoutGrid,
   palette:   Palette,
   ascii:     Hash,
@@ -50,8 +51,9 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         </h2>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
           Decide who gets each tool and how many credits a successful run costs. Changes apply live the moment
-          you hit <em>Save settings</em>. Disabling a tool hides it from the Tools dropdown for everyone except
-          the admin (you).
+          you hit <em>Save settings</em>. Every tool requires login by default — flip the <em>Login</em>{' '}
+          chip to <em>Public</em> if you want a tool reachable without signing in. Disabling a tool hides it
+          from the Tools dropdown for everyone except the admin (you).
         </p>
 
         <div className="grid gap-3">
@@ -62,6 +64,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
             const access = cfg.accessLevel || 'free';
             const cost = Number(cfg.cost) || 0;
             const enabled = cfg.enabled !== false;
+            const requireLogin = cfg.requireLogin !== false;
             return (
               <div
                 key={key}
@@ -76,6 +79,11 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     <span className={`text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase tracking-wider ${ACCESS_TONES[access] || ACCESS_TONES.free}`}>
                       {access}
                     </span>
+                    {requireLogin && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-bold uppercase tracking-wider inline-flex items-center gap-0.5">
+                        <Lock size={9} /> login
+                      </span>
+                    )}
                     {!enabled && (
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 font-bold uppercase tracking-wider">
                         off
@@ -102,7 +110,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                   ))}
                 </div>
 
-                <div className="col-span-2 sm:col-span-1 flex items-center gap-2">
+                <div className="col-span-2 sm:col-span-1 flex items-center gap-2 flex-wrap">
                   <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
                     <Coins size={10} /> Cost
                   </label>
@@ -114,6 +122,18 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     onChange={(e) => patchTool(key, { cost: Math.max(0, Number(e.target.value) || 0) })}
                     className="w-20 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none focus:border-green-500 transition-all"
                   />
+                  <button
+                    type="button"
+                    onClick={() => patchTool(key, { requireLogin: !requireLogin })}
+                    title={requireLogin ? 'Login required (click to make tool public)' : 'Tool is public (click to require login)'}
+                    className={`px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider border transition-all inline-flex items-center gap-1 ${
+                      requireLogin
+                        ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300 dark:border-blue-800/60'
+                        : 'bg-white text-gray-500 border-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-700'
+                    }`}
+                  >
+                    <Lock size={9} /> {requireLogin ? 'login' : 'public'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => patchTool(key, { enabled: !enabled })}
