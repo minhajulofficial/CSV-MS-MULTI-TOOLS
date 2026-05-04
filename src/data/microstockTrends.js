@@ -20,6 +20,44 @@ export const TREND_TIMEFRAMES = [
   { id: '90d', label: 'Last 90 days' },
 ];
 
+// Coarse media-type buckets used by the analyzer's filter pills. The
+// filter is content-type centric (what kind of file does the buyer get?)
+// not category-centric, so it cuts across every platform and category.
+export const MEDIA_TYPES = [
+  { id: 'all',    label: 'All',    matches: () => true },
+  { id: 'jpg',    label: 'JPG',    matches: (f) => /^jpe?g$/i.test(f) },
+  { id: 'png',    label: 'PNG',    matches: (f) => /^png$/i.test(f) },
+  { id: 'vector', label: 'Vector', matches: (f) => /\b(ai|eps|svg|psd)\b/i.test(f) },
+  { id: 'video',  label: 'Video',  matches: (f) => /\bmp4\b|\bmov\b|\bvideo\b/i.test(f) },
+];
+
+// Map a free-text format string (e.g. "JPEG", "AI/EPS", "4K MP4") onto
+// one of the MEDIA_TYPES ids. Falls back to 'all' for unknown formats
+// so the filter never accidentally hides them.
+export function mediaTypeFor(format) {
+  for (const t of MEDIA_TYPES) {
+    if (t.id === 'all') continue;
+    if (t.matches(format)) return t.id;
+  }
+  return 'all';
+}
+
+// Build a deep-search URL on the source platform for an asset title or
+// keyword. We can't link to a specific stock id from a curated dataset,
+// but a search URL is the standard "open on source" affordance every
+// microstock site supports and lands the user one click away from the
+// real listing.
+const PLATFORM_SEARCH_URL = {
+  adobestock:   (q) => `https://stock.adobe.com/search?k=${encodeURIComponent(q)}`,
+  shutterstock: (q) => `https://www.shutterstock.com/search/${encodeURIComponent(q)}`,
+  freepik:      (q) => `https://www.freepik.com/search?query=${encodeURIComponent(q)}`,
+};
+
+export function searchUrlFor(platformId, term) {
+  const fn = PLATFORM_SEARCH_URL[platformId];
+  return fn ? fn(term) : null;
+}
+
 // --- Adobe Stock ------------------------------------------------------
 
 const ADOBESTOCK = {
@@ -46,8 +84,10 @@ const ADOBESTOCK = {
     { title: 'Healthy bowl of grain salad on linen tablecloth',            category: 'Food & drink',          downloads: 5240, format: 'JPEG',   contributor: 'StudioGreen' },
     { title: 'Yoga at sunrise on empty beach, soft pastels',               category: 'Health & wellness',     downloads: 4780, format: 'JPEG',   contributor: 'BlueLight' },
     { title: 'Hand-drawn line icons set, business essentials',             category: 'Vector illustrations',  downloads: 4310, format: 'AI/EPS', contributor: 'IconLab' },
+    { title: 'Cinematic city timelapse 4K, neon traffic',                  category: 'Technology',            downloads: 4180, format: '4K MP4', contributor: 'NightLoop' },
     { title: 'Aurora over snowy mountain ridge, ultrawide',                category: 'Nature & landscapes',   downloads: 3920, format: 'JPEG',   contributor: 'NorthFrame' },
     { title: 'Cozy autumn home interior, warm tones',                      category: 'Lifestyle photography', downloads: 3650, format: 'JPEG',   contributor: 'OakAndPine' },
+    { title: 'Confetti burst transparent overlay PNG, multicolor',         category: 'Backgrounds & textures',downloads: 3450, format: 'PNG',    contributor: 'PartyPress' },
   ],
   keywords: [
     { term: 'ai generated',          searches: 184200, delta: 12.4 },
@@ -99,6 +139,7 @@ const SHUTTERSTOCK = {
     { title: 'Iso-flat icon pack: 80 finance icons',                        category: 'Vectors & illustrations',downloads: 4920, format: 'AI/EPS', contributor: 'GridPress' },
     { title: 'Top-down breakfast flatlay, marble counter',                  category: 'Food & beverages',       downloads: 4530, format: 'JPEG',   contributor: 'Lemonpath' },
     { title: 'Yoga retreat group on mountain top',                          category: 'Health & medical',       downloads: 4180, format: 'JPEG',   contributor: 'StillBreath' },
+    { title: 'Hand-lettered logo wordmark, transparent PNG',                category: 'Vectors & illustrations',downloads: 3520, format: 'PNG',    contributor: 'TypeFolk' },
   ],
   keywords: [
     { term: 'b-roll',              searches: 213600, delta:  7.3 },
@@ -150,6 +191,7 @@ const FREEPIK = {
     { title: 'Neo-grotesque poster bundle, editable text',               category: 'Posters & flyers',       downloads:  5210, format: 'AI/EPS',contributor: 'TypeRoom' },
     { title: 'Magnific anime style guide — 12 ready prompts',            category: 'AI prompts (Magnific)',  downloads:  4870, format: 'JPEG',  contributor: 'InkSpire' },
     { title: 'Instagram carousel templates — minimal mono',              category: 'Social media kits',      downloads:  4290, format: 'PSD',   contributor: 'GridStudio' },
+    { title: 'Sticker pack — kawaii icons, transparent PNG',             category: 'Icons & UI kits',        downloads:  5550, format: 'PNG',   contributor: 'StickerHaus' },
   ],
   keywords: [
     { term: 'magnific prompt',     searches: 178400, delta: 22.6 },
@@ -189,23 +231,27 @@ function thumbnailFor(title) {
   return `https://picsum.photos/seed/${thumbSeed(title)}/640/420`;
 }
 
-// Walk a platform snapshot and inject `image` URLs onto any top asset
-// that hasn't been hand-curated. Keeps the data file readable while
-// guaranteeing every card has a thumbnail to render.
-function withThumbnails(platform) {
+// Walk a platform snapshot and inject derived `image`, `mediaType` and
+// `sourceUrl` fields onto every top asset. Keeps the raw data file
+// readable while guaranteeing every card has a thumbnail to render, a
+// filterable media type, and a deep-link out to the source platform's
+// search results.
+function enrichAssets(platform, platformId) {
   return {
     ...platform,
     topAssets: platform.topAssets.map((a) => ({
       ...a,
-      image: a.image || thumbnailFor(a.title),
+      image:     a.image     || thumbnailFor(a.title),
+      mediaType: a.mediaType || mediaTypeFor(a.format),
+      sourceUrl: a.sourceUrl || searchUrlFor(platformId, a.title),
     })),
   };
 }
 
 const PLATFORM_DATA = {
-  adobestock:   withThumbnails(ADOBESTOCK),
-  shutterstock: withThumbnails(SHUTTERSTOCK),
-  freepik:      withThumbnails(FREEPIK),
+  adobestock:   enrichAssets(ADOBESTOCK,   'adobestock'),
+  shutterstock: enrichAssets(SHUTTERSTOCK, 'shutterstock'),
+  freepik:      enrichAssets(FREEPIK,      'freepik'),
 };
 
 export function getPlatformTrends(platformId) {
