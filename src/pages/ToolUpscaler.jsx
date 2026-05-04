@@ -98,9 +98,10 @@ const MODE_OPTIONS = [
 ];
 
 // External link the Browser-mode helper offers as an alternative to
-// the slow in-tab path. Opens the original Real-ESRGAN Colab notebook
-// the site's premium pipeline mirrors.
-const COLAB_NOTEBOOK_URL = 'https://colab.research.google.com/drive/11CwPNyERRRihS2tMIE1nofQkU-2YMpN-?usp=sharing';
+// the slow in-tab path. Opens csvtree's branded Real-ESRGAN notebook
+// straight from this repo via Colab's GitHub loader. Users can click
+// "Save a copy in Drive" inside Colab to make it their own.
+const COLAB_NOTEBOOK_URL = 'https://colab.research.google.com/github/minhajulofficial/microstock-metadata-generator-ui/blob/devin/initial-ui/colab/csvtree-upscaler.ipynb';
 
 const MODE_STORAGE = 'csvtree_upscaler_mode';
 const CLOUD_MODEL_STORAGE = 'csvtree_upscaler_cloud_model';
