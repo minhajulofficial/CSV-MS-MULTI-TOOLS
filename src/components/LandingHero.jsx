@@ -14,7 +14,7 @@ export default function LandingHero({ onSignIn }) {
         </h1>
         <p className="text-sm text-green-50 max-w-xl mb-4">
           Drop your images. Pick a microstock platform. We optimize the metadata for AdobeStock, Shutterstock,
-          Freepik and more — exportable straight to CSV.
+          Magnific and more — exportable straight to CSV.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button onClick={onSignIn}
