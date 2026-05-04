@@ -114,15 +114,16 @@ function mergeSettings(s) {
 const SIDEBAR_STORAGE_KEY = 'csvtree_admin_sidebar_collapsed';
 
 function readInitialSidebarState() {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined') return true;
   try {
     const v = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
     if (v === '1') return true;
     if (v === '0') return false;
   } catch { /* ignore */ }
-  // Default: collapsed on narrow viewports so the main content gets
-  // breathing room; expanded on desktop so labels are visible.
-  return typeof window.innerWidth === 'number' ? window.innerWidth < 1024 : false;
+  // Default to collapsed on first visit so the main content gets the
+  // full canvas. Admins who prefer the expanded sidebar can flip it
+  // and the choice is remembered in localStorage from then on.
+  return true;
 }
 
 export default function AdminPanel() {
