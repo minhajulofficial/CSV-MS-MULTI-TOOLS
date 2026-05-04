@@ -23,7 +23,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer'];
+export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator',         route: '/' },
@@ -34,6 +34,7 @@ export const TOOL_META = {
   palette:    { label: 'Color Palette',              route: '/tools/palette' },
   ascii:      { label: 'ASCII Vision',               route: '/tools/ascii' },
   vectorizer: { label: 'B&W Silhouette Vectorizer',  route: '/tools/vectorizer' },
+  analyzer:   { label: 'Microstock Analyzer',        route: '/tools/analyzer' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -50,6 +51,7 @@ export const DEFAULT_TOOLS = {
   palette:    { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   ascii:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  analyzer:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: false },
 };
 
 // Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.

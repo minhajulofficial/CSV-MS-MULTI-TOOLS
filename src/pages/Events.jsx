@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import AdSlot from '../components/AdSlot';
@@ -323,9 +324,10 @@ export default function Events() {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta title="Microstock Event Calendar" />
-      <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
+      <ToolNav />
+      <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px]">
+      <main className="flex-1 pt-[56px] lg:pl-[220px]">
         <div className="max-w-5xl mx-auto px-4 py-10">
           <div className="text-center mb-8">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs font-semibold text-gray-600 dark:text-gray-300">

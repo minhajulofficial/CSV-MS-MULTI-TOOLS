@@ -4,7 +4,7 @@ import { Globe, Settings2 } from 'lucide-react';
 const platforms = [
   { id: 'general', label: 'General', icon: Globe },
   { id: 'adobestock', label: 'AdobeStock', icon: Settings2, activeColor: 'bg-red-500 border-red-500 text-white' },
-  { id: 'freepik', label: 'Magnific', icon: Settings2 },
+  { id: 'freepik', label: 'Magnific (freepik)', icon: Settings2 },
   { id: 'shutterstock', label: 'Shutterstock', icon: Settings2 },
   { id: 'vecteezy', label: 'Vecteezy', icon: Settings2 },
   { id: 'depositphotos', label: 'Depositphotos', icon: Settings2 },

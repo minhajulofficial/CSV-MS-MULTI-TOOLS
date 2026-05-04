@@ -14,6 +14,7 @@ import {
   Sliders, Palette as PaletteIcon,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
@@ -251,9 +252,10 @@ export default function ToolAscii() {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta {...(getToolSeo('ascii') || {})} />
-      <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
+      <ToolNav />
+      <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px]">
+      <main className="flex-1 pt-[56px] lg:pl-[220px]">
         <div className="max-w-[1100px] mx-auto px-3 md:px-5 py-6">
           <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-4 transition-colors">
             <ArrowLeft size={14} /> Back to Generator

@@ -1,10 +1,10 @@
 // Free B&W silhouette vectorizer for microstock contributors.
 //
-// Loads an image entirely client-side, converts it to a binary mask
-// (luminance threshold + optional invert), traces contours via a small
-// marching-squares implementation, and emits a clean SVG with a single
-// black fill and transparent background. No server upload, no API key,
-// no signup.
+// Loads an image entirely client-side, runs an optional clean-up
+// pipeline (Gaussian blur denoise → contrast boost → luminance
+// threshold → despeckle small islands → fill tiny holes), traces
+// contours via marching-squares and emits a clean SVG / EPS / PNG.
+// No server, no upload, no API key.
 
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -13,16 +13,31 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Upload, Scissors, Download, Loader2, Wand2,
   Trash2, RotateCcw, Eye, FileImage, Layers, Image as ImageIcon,
-  CheckCircle2, AlertCircle, X, Package,
+  CheckCircle2, AlertCircle, X, Package, ZoomIn, ZoomOut, Move,
+  Sparkles, Sliders, FileType2, Gauge,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const MAX_TRACE_DIM = 1200; // longest side after downscale, keeps SVG fast
+const MAX_TRACE_DIM = 1200;
+
+const DEFAULT_OPTS = {
+  threshold: 128,
+  invert: false,
+  smoothing: 0.6,
+  color: '#0a1a0f',
+  transparentBg: true,
+  bgColor: '#ffffff',
+  blur: 0,
+  contrast: 0,
+  despeckle: 0,
+  fillHoles: 0,
+};
 
 function loadImageElement(src) {
   return new Promise((resolve, reject) => {
@@ -34,22 +49,18 @@ function loadImageElement(src) {
   });
 }
 
-// Marching-squares segment table. Cell corners are TL,TR,BR,BL packed
-// into a 4-bit code (TL=8, TR=4, BR=2, BL=1). Each segment lists the
-// edges crossed (0=top, 1=right, 2=bottom, 3=left) ordered so the ON
-// region sits on the right of the walk direction (screen y-down).
 const SEGMENT_TABLE = [
   [],
   [[3, 2]],
   [[2, 1]],
   [[3, 1]],
   [[1, 0]],
-  [[1, 0], [3, 2]], // saddle
+  [[1, 0], [3, 2]],
   [[2, 0]],
   [[3, 0]],
   [[0, 3]],
   [[0, 2]],
-  [[0, 3], [2, 1]], // saddle
+  [[0, 3], [2, 1]],
   [[0, 1]],
   [[1, 3]],
   [[1, 2]],
@@ -57,8 +68,6 @@ const SEGMENT_TABLE = [
   [],
 ];
 
-// Map an edge index of cell (cx, cy) to its midpoint in a 2x integer
-// grid so coordinates are unique and exact.
 function edgeMidpoint(cx, cy, edge) {
   switch (edge) {
     case 0: return [cx * 2 + 1, cy * 2];
@@ -68,33 +77,97 @@ function edgeMidpoint(cx, cy, edge) {
   }
 }
 
-function imageDataToBinary(imageData, threshold, invert) {
+// Pack imageData into a luminance buffer (Float32) with alpha multiplied
+// in so transparent pixels sit at white (255), keeping them out of the
+// silhouette regardless of threshold direction.
+function imageDataToLuma(imageData) {
   const { data, width, height } = imageData;
-  const out = new Uint8Array(width * height);
+  const out = new Float32Array(width * height);
   for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
     const a = data[i + 3];
-    let on;
-    if (a < 128) {
-      on = false;
-    } else {
-      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      on = lum < threshold;
+    if (a < 8) {
+      out[p] = 255;
+      continue;
     }
-    if (invert) on = !on;
-    out[p] = on ? 1 : 0;
+    out[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
   }
   return out;
 }
 
-function otsuThreshold(imageData) {
-  const { data } = imageData;
+// Separable box blur on a 1-channel buffer. Two passes approximate a
+// Gaussian well enough for silhouette work and avoid the cost of a full
+// kernel multiply.
+function boxBlur1D(src, dst, w, h, radius, horizontal) {
+  if (radius < 1) {
+    dst.set(src);
+    return;
+  }
+  const stride = horizontal ? 1 : w;
+  const lineLen = horizontal ? w : h;
+  const lines = horizontal ? h : w;
+  for (let line = 0; line < lines; line += 1) {
+    const lineStart = horizontal ? line * w : line;
+    let sum = 0;
+    for (let k = -radius; k <= radius; k += 1) {
+      const idx = Math.min(lineLen - 1, Math.max(0, k));
+      sum += src[lineStart + idx * stride];
+    }
+    const window = radius * 2 + 1;
+    for (let i = 0; i < lineLen; i += 1) {
+      dst[lineStart + i * stride] = sum / window;
+      const outIdx = Math.min(lineLen - 1, Math.max(0, i - radius));
+      const inIdx = Math.min(lineLen - 1, Math.max(0, i + radius + 1));
+      sum += src[lineStart + inIdx * stride] - src[lineStart + outIdx * stride];
+    }
+  }
+}
+
+function blurLuma(luma, w, h, radius) {
+  if (radius < 1) return luma;
+  const tmp = new Float32Array(luma.length);
+  const out = new Float32Array(luma.length);
+  boxBlur1D(luma, tmp, w, h, radius, true);
+  boxBlur1D(tmp, out, w, h, radius, false);
+  // Two passes for a smoother (Gaussian-ish) result on stronger blur.
+  if (radius >= 2) {
+    boxBlur1D(out, tmp, w, h, radius, true);
+    boxBlur1D(tmp, out, w, h, radius, false);
+  }
+  return out;
+}
+
+// Remap luminance around 128 to push darks darker / lights lighter.
+// amount in [-100, 100]; positive boosts contrast.
+function applyContrast(luma, amount) {
+  if (amount === 0) return luma;
+  const f = (amount + 100) / 100;
+  const out = new Float32Array(luma.length);
+  for (let i = 0; i < luma.length; i += 1) {
+    const v = (luma[i] - 128) * f + 128;
+    out[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+  }
+  return out;
+}
+
+function lumaToBinary(luma, w, h, threshold, invert) {
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < luma.length; i += 1) {
+    let on = luma[i] < threshold;
+    if (invert) on = !on;
+    out[i] = on ? 1 : 0;
+  }
+  return out;
+}
+
+function otsuFromLuma(luma) {
   const hist = new Array(256).fill(0);
   let total = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] < 128) continue;
-    const lum = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
-    hist[lum] += 1;
-    total += 1;
+  for (let i = 0; i < luma.length; i += 1) {
+    const v = Math.round(luma[i]);
+    if (v >= 0 && v <= 255) {
+      hist[v] += 1;
+      total += 1;
+    }
   }
   if (!total) return 128;
   let sumAll = 0;
@@ -118,6 +191,91 @@ function otsuThreshold(imageData) {
     }
   }
   return threshold;
+}
+
+// 4-connected flood fill labelling: returns labels[w*h] (0 = unset,
+// otherwise component id) and component sizes in pixels.
+function labelComponents(mask, w, h, target) {
+  const labels = new Int32Array(w * h);
+  const sizes = [0]; // index 0 unused
+  const queue = new Int32Array(w * h);
+  let nextId = 1;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const idx = y * w + x;
+      if (labels[idx] || mask[idx] !== target) continue;
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = idx;
+      labels[idx] = nextId;
+      let count = 0;
+      while (head < tail) {
+        const p = queue[head++];
+        count += 1;
+        const px = p % w;
+        const py = (p - px) / w;
+        if (px > 0) {
+          const n = p - 1;
+          if (!labels[n] && mask[n] === target) { labels[n] = nextId; queue[tail++] = n; }
+        }
+        if (px < w - 1) {
+          const n = p + 1;
+          if (!labels[n] && mask[n] === target) { labels[n] = nextId; queue[tail++] = n; }
+        }
+        if (py > 0) {
+          const n = p - w;
+          if (!labels[n] && mask[n] === target) { labels[n] = nextId; queue[tail++] = n; }
+        }
+        if (py < h - 1) {
+          const n = p + w;
+          if (!labels[n] && mask[n] === target) { labels[n] = nextId; queue[tail++] = n; }
+        }
+      }
+      sizes.push(count);
+      nextId += 1;
+    }
+  }
+  return { labels, sizes };
+}
+
+// Erase tiny ON-islands (< despeckleArea) and tiny OFF-holes that sit
+// inside ON regions (< fillHolesArea).
+function cleanMask(mask, w, h, despeckleArea, fillHolesArea) {
+  let out = mask;
+  if (despeckleArea > 0) {
+    const { labels, sizes } = labelComponents(out, w, h, 1);
+    const next = new Uint8Array(out);
+    for (let i = 0; i < next.length; i += 1) {
+      const id = labels[i];
+      if (id && sizes[id] < despeckleArea) next[i] = 0;
+    }
+    out = next;
+  }
+  if (fillHolesArea > 0) {
+    const { labels, sizes } = labelComponents(out, w, h, 0);
+    // Determine which 0-components touch the image border — those are
+    // background and should never be filled.
+    const touchesEdge = new Uint8Array(sizes.length);
+    for (let x = 0; x < w; x += 1) {
+      const top = labels[x];
+      const bot = labels[(h - 1) * w + x];
+      if (top) touchesEdge[top] = 1;
+      if (bot) touchesEdge[bot] = 1;
+    }
+    for (let y = 0; y < h; y += 1) {
+      const left = labels[y * w];
+      const right = labels[y * w + w - 1];
+      if (left) touchesEdge[left] = 1;
+      if (right) touchesEdge[right] = 1;
+    }
+    const next = new Uint8Array(out);
+    for (let i = 0; i < next.length; i += 1) {
+      const id = labels[i];
+      if (id && !touchesEdge[id] && sizes[id] < fillHolesArea) next[i] = 1;
+    }
+    out = next;
+  }
+  return out;
 }
 
 function tracePolygons(mask, w, h) {
@@ -199,17 +357,21 @@ function douglasPeucker(points, epsilon) {
   return [a, b];
 }
 
-function polygonsToSvgPath(polygons, simplifyTolerance) {
+function simplifyPolygons(polygons, simplifyTolerance) {
   return polygons
     .map((poly) => {
       let pts = poly.map(([x, y]) => [x * 0.5, y * 0.5]);
       if (simplifyTolerance > 0) pts = douglasPeucker(pts, simplifyTolerance);
-      if (pts.length < 3) return '';
-      return pts
-        .map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(2)} ${p[1].toFixed(2)}`)
-        .join(' ') + ' Z';
+      return pts;
     })
-    .filter(Boolean)
+    .filter((pts) => pts.length >= 3);
+}
+
+function polygonsToSvgPath(simplified) {
+  return simplified
+    .map((pts) => pts
+      .map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(2)} ${p[1].toFixed(2)}`)
+      .join(' ') + ' Z')
     .join(' ');
 }
 
@@ -231,15 +393,9 @@ function hexToRgb(hex) {
   ];
 }
 
-// PostScript origin sits at the bottom-left, SVG at the top-left, so
-// every y is flipped against the bounding box. Even-odd fill matches
-// SVG fill-rule="evenodd" so nested polygons render as holes.
-function polygonsToEpsCommands(polygons, simplifyTolerance, height) {
+function polygonsToEpsCommands(simplified, height) {
   const lines = [];
-  for (const poly of polygons) {
-    let pts = poly.map(([x, y]) => [x * 0.5, y * 0.5]);
-    if (simplifyTolerance > 0) pts = douglasPeucker(pts, simplifyTolerance);
-    if (pts.length < 3) continue;
+  for (const pts of simplified) {
     pts.forEach((p, i) => {
       const x = p[0].toFixed(2);
       const y = (height - p[1]).toFixed(2);
@@ -250,11 +406,11 @@ function polygonsToEpsCommands(polygons, simplifyTolerance, height) {
   return lines.join('\n');
 }
 
-function buildEpsString({ polygons, simplifyTolerance, width, height, color, transparentBg, bgColor, title }) {
+function buildEpsString({ simplified, width, height, color, transparentBg, bgColor, title }) {
   const [r, g, b] = hexToRgb(color);
   const safeTitle = (title || 'silhouette').replace(/[()\\]/g, '_').slice(0, 80);
   const date = new Date().toISOString();
-  const pathCmds = polygonsToEpsCommands(polygons, simplifyTolerance, height);
+  const pathCmds = polygonsToEpsCommands(simplified, height);
   let bg = '';
   if (!transparentBg) {
     const [br, bg2, bb] = hexToRgb(bgColor);
@@ -281,26 +437,89 @@ showpage
 `;
 }
 
-// Run the full trace pipeline on already-decoded ImageData and return
-// everything callers need (mask polygons + serialized SVG + EPS).
+// Rasterize an SVG string to a PNG blob at integer scale. Uses an
+// off-DOM Image + canvas so it stays fully client-side.
+function svgToPngBlob(svgString, width, height, scale = 2, transparentBg = true) {
+  return new Promise((resolve, reject) => {
+    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgString)}`;
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!transparentBg) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Could not encode PNG.'));
+      }, 'image/png');
+    };
+    img.onerror = () => reject(new Error('Could not rasterize SVG.'));
+    img.src = url;
+  });
+}
+
+// Quality score: rewards low jitter (few points relative to perimeter)
+// and a coverage that sits in a "sensible" silhouette range.
+function qualityScore({ pixelCoverage, polyCount, pointCount, area }) {
+  if (!area) return 0;
+  // Density of vertices per polygon (lower = cleaner edges).
+  const avgPts = polyCount ? pointCount / polyCount : 0;
+  const cleanness = Math.max(0, 1 - Math.min(1, (avgPts - 8) / 240));
+  // Coverage between 5% and 60% is the typical microstock sweet spot.
+  let cov = pixelCoverage;
+  if (cov < 0.02 || cov > 0.85) cov = 0.05;
+  const covScore = cov < 0.05 ? cov / 0.05
+    : cov > 0.6 ? Math.max(0, 1 - (cov - 0.6) / 0.4)
+    : 1;
+  // Penalize too many polygons (noise) but allow ornate silhouettes.
+  const polyPenalty = polyCount > 60 ? Math.max(0.4, 1 - (polyCount - 60) / 180) : 1;
+  return Math.round(Math.min(1, 0.55 * cleanness + 0.3 * covScore + 0.15 * polyPenalty) * 100);
+}
+
 function traceImageData(imageData, w, h, opts) {
+  const merged = { ...DEFAULT_OPTS, ...opts };
   const {
     threshold, invert, smoothing, color, transparentBg, bgColor, title,
-  } = opts;
-  const mask = imageDataToBinary(imageData, threshold, invert);
+    blur, contrast, despeckle, fillHoles,
+  } = merged;
+  let luma = imageDataToLuma(imageData);
+  if (blur > 0) luma = blurLuma(luma, w, h, Math.round(blur));
+  if (contrast !== 0) luma = applyContrast(luma, contrast);
+  let mask = lumaToBinary(luma, w, h, threshold, invert);
+  if (despeckle > 0 || fillHoles > 0) {
+    mask = cleanMask(mask, w, h, despeckle, fillHoles);
+  }
+  let onCount = 0;
+  for (let i = 0; i < mask.length; i += 1) if (mask[i]) onCount += 1;
   const polygons = tracePolygons(mask, w, h);
-  const pathData = polygonsToSvgPath(polygons, smoothing);
+  const simplified = simplifyPolygons(polygons, smoothing);
+  const pathData = polygonsToSvgPath(simplified);
   const svgString = buildSvgString({
     pathData, width: w, height: h, color, transparentBg, bgColor,
   });
   const epsString = buildEpsString({
-    polygons, simplifyTolerance: smoothing, width: w, height: h,
-    color, transparentBg, bgColor, title,
+    simplified, width: w, height: h, color, transparentBg, bgColor, title,
   });
-  return { polygons, svgString, epsString };
+  const pointCount = simplified.reduce((s, p) => s + p.length, 0);
+  const metrics = {
+    pixelCoverage: onCount / (w * h),
+    polyCount: simplified.length,
+    pointCount,
+    score: qualityScore({
+      pixelCoverage: onCount / (w * h),
+      polyCount: simplified.length,
+      pointCount,
+      area: w * h,
+    }),
+  };
+  return { polygons: simplified, svgString, epsString, metrics };
 }
 
-// Resize an HTMLImageElement onto a canvas capped at MAX_TRACE_DIM.
 function drawScaled(img) {
   const longest = Math.max(img.naturalWidth, img.naturalHeight);
   const scale = longest > MAX_TRACE_DIM ? MAX_TRACE_DIM / longest : 1;
@@ -325,6 +544,202 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const FORMATS = [
+  { id: 'svg', label: 'SVG', mime: 'image/svg+xml' },
+  { id: 'eps', label: 'EPS', mime: 'application/postscript' },
+  { id: 'png', label: 'PNG', mime: 'image/png' },
+];
+
+function ZoomablePreview({ src, alt, height = 360, busy = false, placeholder }) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const wrapRef = useRef(null);
+  const dragRef = useRef(null);
+
+  const reset = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
+
+  const onWheel = useCallback((e) => {
+    if (!src) return;
+    e.preventDefault();
+    setZoom((z) => {
+      const delta = e.deltaY < 0 ? 0.2 : -0.2;
+      return Math.min(8, Math.max(1, +(z + delta).toFixed(2)));
+    });
+  }, [src]);
+
+  const onPointerDown = (e) => {
+    if (zoom <= 1) return;
+    dragRef.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e) => {
+    if (!dragRef.current) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    setPan({ x: dragRef.current.panX + dx, y: dragRef.current.panY + dy });
+  };
+  const onPointerUp = (e) => {
+    dragRef.current = null;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) { /* noop */ }
+  };
+
+  return (
+    <div className="rounded-xl overflow-hidden bg-[conic-gradient(at_top_left,#eef_25%,#fff_25%_50%,#eef_50%_75%,#fff_75%)] dark:bg-gray-800 relative" style={{ backgroundSize: '20px 20px' }}>
+      <div
+        ref={wrapRef}
+        onWheel={onWheel}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onDoubleClick={reset}
+        className={`w-full overflow-hidden select-none ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`}
+        style={{ height, touchAction: 'none' }}
+      >
+        {busy ? (
+          <div className="flex items-center justify-center h-full text-gray-500">
+            <Loader2 size={18} className="animate-spin" />
+          </div>
+        ) : src ? (
+          <img
+            src={src}
+            alt={alt || ''}
+            draggable={false}
+            className="block w-full h-full object-contain mx-auto pointer-events-none"
+            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center center' }}
+          />
+        ) : (
+          <div className="flex items-center justify-center h-full text-gray-500 text-xs px-4 text-center">
+            {placeholder || 'No preview yet.'}
+          </div>
+        )}
+      </div>
+      {src && (
+        <div className="absolute bottom-2 right-2 flex items-center gap-1 bg-white/90 dark:bg-gray-900/90 backdrop-blur rounded-full border border-gray-200 dark:border-gray-700 px-1 py-0.5 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))}
+            className="p-1 rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            title="Zoom out"
+            aria-label="Zoom out"
+          >
+            <ZoomOut size={12} />
+          </button>
+          <input
+            type="range"
+            min="1"
+            max="8"
+            step="0.25"
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            className="w-20 accent-indigo-500"
+            aria-label="Zoom"
+          />
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(8, +(z + 0.25).toFixed(2)))}
+            className="p-1 rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            title="Zoom in"
+            aria-label="Zoom in"
+          >
+            <ZoomIn size={12} />
+          </button>
+          <span className="text-[9px] tabular-nums px-1 text-gray-500 dark:text-gray-400 font-mono">{zoom.toFixed(2)}x</span>
+          <button
+            type="button"
+            onClick={reset}
+            className="p-1 rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            title="Reset view"
+            aria-label="Reset view"
+          >
+            <RotateCcw size={12} />
+          </button>
+        </div>
+      )}
+      {src && zoom > 1 && (
+        <div className="absolute top-2 left-2 inline-flex items-center gap-1 bg-white/90 dark:bg-gray-900/90 backdrop-blur rounded-full border border-gray-200 dark:border-gray-700 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 shadow-sm">
+          <Move size={10} /> drag to pan
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QualityPanel({ metrics }) {
+  if (!metrics) return null;
+  const score = metrics.score;
+  const tone = score >= 75 ? 'green' : score >= 50 ? 'amber' : 'red';
+  const toneClasses = {
+    green: 'from-green-400 to-emerald-500 text-green-700 dark:text-green-300',
+    amber: 'from-amber-400 to-orange-500 text-amber-700 dark:text-amber-300',
+    red:   'from-red-400 to-rose-500 text-red-700 dark:text-red-300',
+  }[tone];
+  const label = score >= 75 ? 'Microstock-ready' : score >= 50 ? 'Decent — tweak settings' : 'Needs cleanup';
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
+          <Gauge size={11} /> Trace quality
+        </p>
+        <span className={`text-[10px] font-bold ${toneClasses.split(' ').slice(2).join(' ')}`}>{label}</span>
+      </div>
+      <div className="flex items-baseline gap-2 mb-2">
+        <span className="text-2xl font-bold tabular-nums">{score}</span>
+        <span className="text-[10px] text-gray-500 dark:text-gray-400 font-mono">/ 100</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden mb-3">
+        <div
+          className={`h-full bg-gradient-to-r ${toneClasses.split(' ').slice(0, 2).join(' ')}`}
+          style={{ width: `${score}%` }}
+        />
+      </div>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div>
+          <p className="text-[9px] uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Coverage</p>
+          <p className="text-[11px] font-bold tabular-nums">{(metrics.pixelCoverage * 100).toFixed(1)}%</p>
+        </div>
+        <div>
+          <p className="text-[9px] uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Shapes</p>
+          <p className="text-[11px] font-bold tabular-nums">{metrics.polyCount}</p>
+        </div>
+        <div>
+          <p className="text-[9px] uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Points</p>
+          <p className="text-[11px] font-bold tabular-nums">{metrics.pointCount.toLocaleString()}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FormatChecks({ value, onChange, includePng = true, compact = false }) {
+  const list = includePng ? FORMATS : FORMATS.filter((f) => f.id !== 'png');
+  return (
+    <div className={`flex flex-wrap gap-1.5 ${compact ? '' : 'mt-1'}`}>
+      {list.map((f) => {
+        const checked = value.includes(f.id);
+        return (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => {
+              if (checked) onChange(value.filter((v) => v !== f.id));
+              else onChange([...value, f.id]);
+            }}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border transition-colors ${
+              checked
+                ? 'border-indigo-500 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-indigo-400 dark:hover:border-indigo-500'
+            }`}
+            aria-pressed={checked}
+          >
+            <FileType2 size={10} /> {f.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function ToolVectorizer() {
   const toast = useToast();
   const fileInputRef = useRef();
@@ -334,40 +749,52 @@ export default function ToolVectorizer() {
   const [imageData, setImageData] = useState(null);
   const [traceDim, setTraceDim] = useState({ w: 0, h: 0 });
 
-  const [threshold, setThreshold] = useState(128);
-  const [invert, setInvert] = useState(false);
-  const [smoothing, setSmoothing] = useState(0.6);
-  const [color, setColor] = useState('#0a1a0f');
-  const [transparentBg, setTransparentBg] = useState(true);
-  const [bgColor, setBgColor] = useState('#ffffff');
+  const [threshold, setThreshold] = useState(DEFAULT_OPTS.threshold);
+  const [invert, setInvert] = useState(DEFAULT_OPTS.invert);
+  const [smoothing, setSmoothing] = useState(DEFAULT_OPTS.smoothing);
+  const [color, setColor] = useState(DEFAULT_OPTS.color);
+  const [transparentBg, setTransparentBg] = useState(DEFAULT_OPTS.transparentBg);
+  const [bgColor, setBgColor] = useState(DEFAULT_OPTS.bgColor);
+
+  const [blur, setBlur] = useState(DEFAULT_OPTS.blur);
+  const [contrast, setContrast] = useState(DEFAULT_OPTS.contrast);
+  const [despeckle, setDespeckle] = useState(DEFAULT_OPTS.despeckle);
+  const [fillHoles, setFillHoles] = useState(DEFAULT_OPTS.fillHoles);
 
   const [svgString, setSvgString] = useState('');
   const [epsString, setEpsString] = useState('');
+  const [metrics, setMetrics] = useState(null);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+
+  const [exportFormats, setExportFormats] = useState(['svg', 'eps']);
+  const [pngScale, setPngScale] = useState(2);
 
   const [mode, setMode] = useState('single');
   const [batchItems, setBatchItems] = useState([]);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchDragOver, setBatchDragOver] = useState(false);
+  const [batchExportFormats, setBatchExportFormats] = useState(['svg', 'eps']);
   const batchInputRef = useRef();
 
   useEffect(() => () => {
     if (imageUrl) URL.revokeObjectURL(imageUrl);
   }, [imageUrl]);
 
-  // Recompute SVG + EPS whenever knobs change.
+  // Recompute SVG + EPS whenever any knob changes.
   useEffect(() => {
     if (!imageData) return;
     const { w, h } = traceDim;
     if (!w || !h) return;
     const out = traceImageData(imageData, w, h, {
       threshold, invert, smoothing, color, transparentBg, bgColor,
+      blur, contrast, despeckle, fillHoles,
       title: imageFile?.name || 'silhouette',
     });
     setSvgString(out.svgString);
     setEpsString(out.epsString);
-  }, [imageData, traceDim, threshold, invert, smoothing, color, transparentBg, bgColor, imageFile]);
+    setMetrics(out.metrics);
+  }, [imageData, traceDim, threshold, invert, smoothing, color, transparentBg, bgColor, blur, contrast, despeckle, fillHoles, imageFile]);
 
   const onPickFile = useCallback(async (file) => {
     if (!file) return;
@@ -385,7 +812,8 @@ export default function ToolVectorizer() {
       const img = await loadImageElement(url);
       const { ctx, w, h } = drawScaled(img);
       const data = ctx.getImageData(0, 0, w, h);
-      const auto = otsuThreshold(data);
+      const luma = imageDataToLuma(data);
+      const auto = otsuFromLuma(luma);
       setImageUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return url;
@@ -416,7 +844,10 @@ export default function ToolVectorizer() {
 
   const onAutoThreshold = () => {
     if (!imageData) return;
-    setThreshold(otsuThreshold(imageData));
+    let luma = imageDataToLuma(imageData);
+    if (blur > 0) luma = blurLuma(luma, traceDim.w, traceDim.h, Math.round(blur));
+    if (contrast !== 0) luma = applyContrast(luma, contrast);
+    setThreshold(otsuFromLuma(luma));
   };
 
   const clearAll = () => {
@@ -426,6 +857,7 @@ export default function ToolVectorizer() {
     setImageData(null);
     setSvgString('');
     setEpsString('');
+    setMetrics(null);
     setTraceDim({ w: 0, h: 0 });
   };
 
@@ -434,25 +866,58 @@ export default function ToolVectorizer() {
     [imageFile],
   );
 
-  const onDownloadSvg = () => {
+  const onDownloadOne = useCallback(async (fmt) => {
     if (!svgString) return;
-    const blob = new Blob([svgString], { type: 'image/svg+xml' });
-    downloadBlob(blob, `${baseName}-silhouette.svg`);
-  };
+    if (fmt === 'svg') {
+      const blob = new Blob([svgString], { type: 'image/svg+xml' });
+      downloadBlob(blob, `${baseName}-silhouette.svg`);
+    } else if (fmt === 'eps') {
+      const blob = new Blob([epsString], { type: 'application/postscript' });
+      downloadBlob(blob, `${baseName}-silhouette.eps`);
+    } else if (fmt === 'png') {
+      try {
+        const blob = await svgToPngBlob(svgString, traceDim.w, traceDim.h, pngScale, transparentBg);
+        downloadBlob(blob, `${baseName}-silhouette@${pngScale}x.png`);
+      } catch (err) {
+        toast.error(err?.message || 'Could not export PNG.');
+      }
+    }
+  }, [svgString, epsString, baseName, traceDim, pngScale, transparentBg, toast]);
 
-  const onDownloadEps = () => {
-    if (!epsString) return;
-    const blob = new Blob([epsString], { type: 'application/postscript' });
-    downloadBlob(blob, `${baseName}-silhouette.eps`);
-  };
+  const onDownloadSelected = useCallback(async () => {
+    if (!exportFormats.length) {
+      toast.error('Pick at least one format.');
+      return;
+    }
+    if (exportFormats.length === 1) {
+      await onDownloadOne(exportFormats[0]);
+      return;
+    }
+    setBusy(true);
+    try {
+      const { default: JSZip } = await import('jszip');
+      const zip = new JSZip();
+      if (exportFormats.includes('svg')) zip.file(`${baseName}-silhouette.svg`, svgString);
+      if (exportFormats.includes('eps')) zip.file(`${baseName}-silhouette.eps`, epsString);
+      if (exportFormats.includes('png')) {
+        const blob = await svgToPngBlob(svgString, traceDim.w, traceDim.h, pngScale, transparentBg);
+        zip.file(`${baseName}-silhouette@${pngScale}x.png`, blob);
+      }
+      const out = await zip.generateAsync({ type: 'blob' });
+      downloadBlob(out, `${baseName}-silhouette-pack.zip`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not build the pack.');
+    } finally {
+      setBusy(false);
+    }
+  }, [exportFormats, onDownloadOne, baseName, svgString, epsString, traceDim, pngScale, transparentBg, toast]);
 
-  const traceBatchItem = useCallback(async (item, opts) => {
-    const { threshold: t, invert: inv, smoothing: sm, color: col, transparentBg: tr, bgColor: bgc } = opts;
+  // ---- batch ----
+  const traceBatchItem = useCallback((item, opts) => {
     const out = traceImageData(item.imageData, item.traceDim.w, item.traceDim.h, {
-      threshold: t, invert: inv, smoothing: sm, color: col,
-      transparentBg: tr, bgColor: bgc, title: item.name,
+      ...opts, title: item.name,
     });
-    return { ...item, svgString: out.svgString, epsString: out.epsString, status: 'done' };
+    return { ...item, svgString: out.svgString, epsString: out.epsString, metrics: out.metrics, status: 'done' };
   }, []);
 
   const onBatchPickFiles = useCallback(async (files) => {
@@ -463,7 +928,7 @@ export default function ToolVectorizer() {
     }
     const oversize = accepted.find((f) => f.size > MAX_FILE_BYTES);
     if (oversize) {
-      toast.error(`Skipped "${oversize.name}" — over 25 MB. Try smaller files.`);
+      toast.error(`Skipped "${oversize.name}" — over 25 MB.`);
     }
     const filtered = accepted.filter((f) => f.size <= MAX_FILE_BYTES);
     if (!filtered.length) return;
@@ -472,30 +937,25 @@ export default function ToolVectorizer() {
     for (const file of filtered) {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const item = {
-        id,
-        file,
-        name: file.name,
-        thumbUrl: '',
-        imageData: null,
-        traceDim: { w: 0, h: 0 },
-        autoThreshold: 128,
-        svgString: '',
-        epsString: '',
-        status: 'queued',
-        error: '',
+        id, file, name: file.name, thumbUrl: '',
+        imageData: null, traceDim: { w: 0, h: 0 }, autoThreshold: 128,
+        svgString: '', epsString: '', metrics: null,
+        status: 'queued', error: '',
       };
       try {
         const url = URL.createObjectURL(file);
         const img = await loadImageElement(url);
         const { ctx, w, h } = drawScaled(img);
         const data = ctx.getImageData(0, 0, w, h);
-        const auto = otsuThreshold(data);
+        const luma = imageDataToLuma(data);
+        const auto = otsuFromLuma(luma);
         item.thumbUrl = url;
         item.imageData = data;
         item.traceDim = { w, h };
         item.autoThreshold = auto;
-        const traced = await traceBatchItem(item, {
+        const traced = traceBatchItem(item, {
           threshold: auto, invert, smoothing, color, transparentBg, bgColor,
+          blur, contrast, despeckle, fillHoles,
         });
         next.push(traced);
       } catch (err) {
@@ -506,27 +966,27 @@ export default function ToolVectorizer() {
     }
     setBatchItems((prev) => [...prev, ...next]);
     setBatchBusy(false);
-  }, [toast, invert, smoothing, color, transparentBg, bgColor, traceBatchItem]);
+  }, [toast, invert, smoothing, color, transparentBg, bgColor, blur, contrast, despeckle, fillHoles, traceBatchItem]);
 
-  // Re-trace every batch item whenever shared knobs change. Auto-threshold
-  // per item is preserved so each photo keeps its Otsu starting point.
+  // Re-trace every batch item whenever shared knobs change.
   useEffect(() => {
     if (!batchItems.length) return;
     let cancelled = false;
     (async () => {
-      const updated = await Promise.all(batchItems.map(async (item) => {
+      const updated = batchItems.map((item) => {
         if (!item.imageData) return item;
         const out = traceImageData(item.imageData, item.traceDim.w, item.traceDim.h, {
           threshold: item.autoThreshold,
-          invert, smoothing, color, transparentBg, bgColor, title: item.name,
+          invert, smoothing, color, transparentBg, bgColor,
+          blur, contrast, despeckle, fillHoles, title: item.name,
         });
-        return { ...item, svgString: out.svgString, epsString: out.epsString, status: 'done' };
-      }));
+        return { ...item, svgString: out.svgString, epsString: out.epsString, metrics: out.metrics, status: 'done' };
+      });
       if (!cancelled) setBatchItems(updated);
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invert, smoothing, color, transparentBg, bgColor]);
+  }, [invert, smoothing, color, transparentBg, bgColor, blur, contrast, despeckle, fillHoles]);
 
   const onBatchFileChange = (e) => {
     const files = e.target.files;
@@ -556,22 +1016,31 @@ export default function ToolVectorizer() {
     setBatchItems([]);
   };
 
-  const onBatchDownloadOne = (item, kind) => {
-    if (kind === 'svg' && item.svgString) {
-      const base = item.name.replace(/\.[^.]+$/, '');
-      const blob = new Blob([item.svgString], { type: 'image/svg+xml' });
-      downloadBlob(blob, `${base}-silhouette.svg`);
-    } else if (kind === 'eps' && item.epsString) {
-      const base = item.name.replace(/\.[^.]+$/, '');
-      const blob = new Blob([item.epsString], { type: 'application/postscript' });
-      downloadBlob(blob, `${base}-silhouette.eps`);
+  const onBatchDownloadOne = async (item, fmt) => {
+    if (item.status !== 'done') return;
+    const base = item.name.replace(/\.[^.]+$/, '');
+    if (fmt === 'svg') {
+      downloadBlob(new Blob([item.svgString], { type: 'image/svg+xml' }), `${base}-silhouette.svg`);
+    } else if (fmt === 'eps') {
+      downloadBlob(new Blob([item.epsString], { type: 'application/postscript' }), `${base}-silhouette.eps`);
+    } else if (fmt === 'png') {
+      try {
+        const blob = await svgToPngBlob(item.svgString, item.traceDim.w, item.traceDim.h, pngScale, transparentBg);
+        downloadBlob(blob, `${base}-silhouette@${pngScale}x.png`);
+      } catch (err) {
+        toast.error(err?.message || 'Could not export PNG.');
+      }
     }
   };
 
   const onBatchDownloadZip = async () => {
-    const ready = batchItems.filter((i) => i.status === 'done' && i.svgString && i.epsString);
+    const ready = batchItems.filter((i) => i.status === 'done' && i.svgString);
     if (!ready.length) {
       toast.error('Nothing to download yet.');
+      return;
+    }
+    if (!batchExportFormats.length) {
+      toast.error('Pick at least one format for the ZIP.');
       return;
     }
     setBatchBusy(true);
@@ -579,14 +1048,19 @@ export default function ToolVectorizer() {
       const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const used = new Map();
-      ready.forEach((item) => {
+      for (const item of ready) {
         const base = item.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_\-. ]/g, '_').slice(0, 80) || 'silhouette';
         const count = (used.get(base) || 0) + 1;
         used.set(base, count);
         const stem = count === 1 ? base : `${base}-${count}`;
-        zip.file(`${stem}-silhouette.svg`, item.svgString);
-        zip.file(`${stem}-silhouette.eps`, item.epsString);
-      });
+        if (batchExportFormats.includes('svg')) zip.file(`${stem}-silhouette.svg`, item.svgString);
+        if (batchExportFormats.includes('eps')) zip.file(`${stem}-silhouette.eps`, item.epsString);
+        if (batchExportFormats.includes('png')) {
+          // eslint-disable-next-line no-await-in-loop
+          const blob = await svgToPngBlob(item.svgString, item.traceDim.w, item.traceDim.h, pngScale, transparentBg);
+          zip.file(`${stem}-silhouette@${pngScale}x.png`, blob);
+        }
+      }
       const blob = await zip.generateAsync({ type: 'blob' });
       const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       downloadBlob(blob, `silhouettes-batch-${ts}.zip`);
@@ -607,12 +1081,26 @@ export default function ToolVectorizer() {
     return `data:image/svg+xml;utf8,${encodeURIComponent(svgString)}`;
   }, [svgString]);
 
+  const onResetAll = () => {
+    setThreshold(DEFAULT_OPTS.threshold);
+    setInvert(DEFAULT_OPTS.invert);
+    setSmoothing(DEFAULT_OPTS.smoothing);
+    setColor(DEFAULT_OPTS.color);
+    setTransparentBg(DEFAULT_OPTS.transparentBg);
+    setBgColor(DEFAULT_OPTS.bgColor);
+    setBlur(DEFAULT_OPTS.blur);
+    setContrast(DEFAULT_OPTS.contrast);
+    setDespeckle(DEFAULT_OPTS.despeckle);
+    setFillHoles(DEFAULT_OPTS.fillHoles);
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta {...(getToolSeo('vectorizer') || {})} />
-      <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
+      <ToolNav />
+      <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px]">
+      <main className="flex-1 pt-[56px] lg:pl-[220px]">
         <div className="max-w-[1100px] mx-auto px-3 md:px-5 py-6">
           <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-4 transition-colors">
             <ArrowLeft size={14} /> Back to Generator
@@ -625,8 +1113,8 @@ export default function ToolVectorizer() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">B&amp;W Silhouette Vectorizer</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Drop a photo and trace it into a clean black &amp; white silhouette — download as SVG <em>or</em> EPS, perfect for microstock submission.
-                Runs entirely in your browser. Your image never leaves your device.
+                Drop a photo and trace it into a clean black &amp; white silhouette — denoise, despeckle, and tweak with live preview, then download as SVG, EPS or PNG.
+                Microstock-ready (Adobe Stock, Shutterstock, Vecteezy, Magnific (freepik)). Runs entirely in your browser.
               </p>
             </div>
           </header>
@@ -690,7 +1178,7 @@ export default function ToolVectorizer() {
               />
             </button>
           ) : mode === 'single' ? (
-            <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-5">
               <div className="space-y-4">
                 <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
                   <div className="flex items-center justify-between gap-2 mb-3">
@@ -726,44 +1214,62 @@ export default function ToolVectorizer() {
                       <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5 flex items-center gap-1">
                         <Eye size={10} /> Original
                       </p>
-                      <div className="rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800">
-                        <img
-                          src={imageUrl}
-                          alt={imageFile?.name || 'Source'}
-                          className="block w-full h-auto max-h-[360px] object-contain mx-auto"
-                        />
-                      </div>
+                      <ZoomablePreview src={imageUrl} alt={imageFile?.name || 'Source'} height={320} />
                     </div>
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5 flex items-center gap-1">
                         <Scissors size={10} /> SVG silhouette
                       </p>
-                      <div
-                        className="rounded-xl overflow-hidden bg-[conic-gradient(at_top_left,#eef_25%,#fff_25%_50%,#eef_50%_75%,#fff_75%)] dark:bg-gray-800"
-                        style={{ backgroundSize: '20px 20px' }}
-                      >
-                        {busy ? (
-                          <div className="flex items-center justify-center h-[280px] text-gray-500">
-                            <Loader2 size={18} className="animate-spin" />
-                          </div>
-                        ) : svgPreviewSrc ? (
-                          <img
-                            src={svgPreviewSrc}
-                            alt="Traced silhouette"
-                            className="block w-full h-auto max-h-[360px] object-contain mx-auto"
-                          />
-                        ) : (
-                          <div className="flex items-center justify-center h-[280px] text-gray-500 text-xs">
-                            Adjust the threshold to trace.
-                          </div>
-                        )}
-                      </div>
+                      <ZoomablePreview
+                        src={svgPreviewSrc}
+                        alt="Traced silhouette"
+                        height={320}
+                        busy={busy}
+                        placeholder="Adjust the threshold to trace."
+                      />
                     </div>
                   </div>
                 </div>
+
+                <QualityPanel metrics={metrics} />
               </div>
 
               <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 space-y-4 lg:sticky lg:top-[72px] h-fit">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
+                  <Sparkles size={11} /> Cleanup
+                </p>
+                <RangeRow
+                  label="Denoise (blur)"
+                  value={blur}
+                  setValue={setBlur}
+                  min={0} max={6} step={1} unit="px"
+                  hint="Smooths grainy edges before tracing."
+                />
+                <RangeRow
+                  label="Contrast"
+                  value={contrast}
+                  setValue={setContrast}
+                  min={-50} max={80} step={1} unit=""
+                  hint="Boost separation between subject and background."
+                />
+                <RangeRow
+                  label="Despeckle"
+                  value={despeckle}
+                  setValue={setDespeckle}
+                  min={0} max={400} step={5} unit="px²"
+                  hint="Drops tiny floating specks under this area."
+                />
+                <RangeRow
+                  label="Fill holes"
+                  value={fillHoles}
+                  setValue={setFillHoles}
+                  min={0} max={400} step={5} unit="px²"
+                  hint="Closes interior holes smaller than this area."
+                />
+
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1 pt-2 border-t border-gray-100 dark:border-gray-800">
+                  <Sliders size={11} /> Trace
+                </p>
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -787,26 +1293,14 @@ export default function ToolVectorizer() {
                   </button>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                      Smoothing
-                    </label>
-                    <span className="text-[11px] tabular-nums text-gray-700 dark:text-gray-200 font-mono">{smoothing.toFixed(1)} px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="3"
-                    step="0.1"
-                    value={smoothing}
-                    onChange={(e) => setSmoothing(Number(e.target.value))}
-                    className="w-full accent-indigo-500"
-                  />
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                    Higher values produce a smoother SVG with fewer points.
-                  </p>
-                </div>
+                <RangeRow
+                  label="Smoothing"
+                  value={smoothing}
+                  setValue={setSmoothing}
+                  min={0} max={3} step={0.1} unit="px"
+                  format={(v) => v.toFixed(1)}
+                  hint="Higher = fewer points, cleaner curves."
+                />
 
                 <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
                   <span className="text-[11px] font-bold">Invert</span>
@@ -871,32 +1365,37 @@ export default function ToolVectorizer() {
                 )}
 
                 <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
+                    <Download size={11} /> Export
+                  </p>
+                  <FormatChecks value={exportFormats} onChange={setExportFormats} />
+                  {exportFormats.includes('png') && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                        PNG scale
+                      </label>
+                      <select
+                        value={pngScale}
+                        onChange={(e) => setPngScale(Number(e.target.value))}
+                        className="text-[11px] px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 font-mono"
+                      >
+                        {[1, 2, 3, 4].map((s) => <option key={s} value={s}>{s}x</option>)}
+                      </select>
+                    </div>
+                  )}
                   <button
-                    onClick={onDownloadSvg}
-                    disabled={!svgString}
+                    onClick={onDownloadSelected}
+                    disabled={!svgString || !exportFormats.length || busy}
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[11px] font-bold uppercase tracking-wider shadow-md transition-all"
                   >
-                    <Download size={12} /> Download SVG
+                    {busy ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                    {exportFormats.length > 1 ? `Download ${exportFormats.length}-format pack` : `Download ${exportFormats[0]?.toUpperCase() || ''}`}
                   </button>
                   <button
-                    onClick={onDownloadEps}
-                    disabled={!epsString}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-indigo-400 dark:hover:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-bold uppercase tracking-wider transition-colors"
-                  >
-                    <Download size={12} /> Download EPS
-                  </button>
-                  <button
-                    onClick={() => {
-                      setThreshold(128);
-                      setInvert(false);
-                      setSmoothing(0.6);
-                      setColor('#0a1a0f');
-                      setTransparentBg(true);
-                      setBgColor('#ffffff');
-                    }}
+                    onClick={onResetAll}
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-400 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 transition-colors"
                   >
-                    <RotateCcw size={11} /> Reset
+                    <RotateCcw size={11} /> Reset settings
                   </button>
                 </div>
               </aside>
@@ -926,6 +1425,19 @@ export default function ToolVectorizer() {
               setTransparentBg={setTransparentBg}
               bgColor={bgColor}
               setBgColor={setBgColor}
+              blur={blur}
+              setBlur={setBlur}
+              contrast={contrast}
+              setContrast={setContrast}
+              despeckle={despeckle}
+              setDespeckle={setDespeckle}
+              fillHoles={fillHoles}
+              setFillHoles={setFillHoles}
+              exportFormats={batchExportFormats}
+              setExportFormats={setBatchExportFormats}
+              pngScale={pngScale}
+              setPngScale={setPngScale}
+              onResetAll={onResetAll}
             />
           )}
 
@@ -937,15 +1449,15 @@ export default function ToolVectorizer() {
               </p>
             </div>
             <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-4">
-              <p className="font-bold mb-1">SVG + EPS, microstock-ready</p>
+              <p className="font-bold mb-1">SVG · EPS · PNG, microstock-ready</p>
               <p className="text-gray-500 dark:text-gray-400 leading-relaxed">
-                Single-fill silhouette with transparent background and even-odd holes. EPS PostScript export accepted by AdobeStock, Shutterstock, Vecteezy and Magnific.
+                Single-fill silhouette with transparent background and even-odd holes. Accepted by Adobe Stock, Shutterstock, Vecteezy and Magnific (freepik).
               </p>
             </div>
             <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-4">
-              <p className="font-bold mb-1">Single or batch</p>
+              <p className="font-bold mb-1">Live preview, batch ZIP</p>
               <p className="text-gray-500 dark:text-gray-400 leading-relaxed">
-                Trace one image or queue dozens at once — batch mode bundles every silhouette as SVG + EPS into a single ZIP.
+                Zoom &amp; pan the preview, watch the trace-quality score react in real time, then bundle dozens of silhouettes into a ZIP.
               </p>
             </div>
           </section>
@@ -956,14 +1468,42 @@ export default function ToolVectorizer() {
   );
 }
 
+function RangeRow({ label, value, setValue, min, max, step, unit, hint, format }) {
+  const fmt = format || ((v) => `${v}`);
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+          {label}
+        </label>
+        <span className="text-[11px] tabular-nums text-gray-700 dark:text-gray-200 font-mono">{fmt(value)}{unit ? ` ${unit}` : ''}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => setValue(Number(e.target.value))}
+        className="w-full accent-indigo-500"
+      />
+      {hint && (
+        <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">{hint}</p>
+      )}
+    </div>
+  );
+}
+
 function BatchPanel({
   items, busy, dragOver, setDragOver, onDrop, onPickClick, onFileChange,
   onRemove, onClearAll, onDownloadOne, onDownloadZip, readyCount, fileInputRef,
   invert, setInvert, smoothing, setSmoothing,
   color, setColor, transparentBg, setTransparentBg, bgColor, setBgColor,
+  blur, setBlur, contrast, setContrast, despeckle, setDespeckle, fillHoles, setFillHoles,
+  exportFormats, setExportFormats, pngScale, setPngScale, onResetAll,
 }) {
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-5">
       <div className="space-y-4">
         <button
           type="button"
@@ -1022,6 +1562,14 @@ function BatchPanel({
                 const previewSrc = item.svgString
                   ? `data:image/svg+xml;utf8,${encodeURIComponent(item.svgString)}`
                   : null;
+                const score = item.metrics?.score;
+                const tone = score == null ? 'gray' : score >= 75 ? 'green' : score >= 50 ? 'amber' : 'red';
+                const toneText = {
+                  gray:  'text-gray-500',
+                  green: 'text-green-600 dark:text-green-300',
+                  amber: 'text-amber-600 dark:text-amber-300',
+                  red:   'text-red-600 dark:text-red-300',
+                }[tone];
                 return (
                   <div
                     key={item.id}
@@ -1039,11 +1587,18 @@ function BatchPanel({
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-[11px] font-bold truncate" title={item.name}>{item.name}</p>
-                        <div className="flex items-center gap-1 mt-1 text-[10px]">
+                        <div className="flex items-center gap-1 mt-1 text-[10px] flex-wrap">
                           {item.status === 'done' && (
-                            <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400">
-                              <CheckCircle2 size={10} /> Ready
-                            </span>
+                            <>
+                              <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400">
+                                <CheckCircle2 size={10} /> Ready
+                              </span>
+                              {score != null && (
+                                <span className={`inline-flex items-center gap-1 ${toneText} font-bold tabular-nums`}>
+                                  <Gauge size={10} /> {score}
+                                </span>
+                              )}
+                            </>
                           )}
                           {item.status === 'error' && (
                             <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400">
@@ -1066,30 +1621,31 @@ function BatchPanel({
                       </button>
                     </div>
 
-                    <div className="rounded-lg overflow-hidden bg-[conic-gradient(at_top_left,#eef_25%,#fff_25%_50%,#eef_50%_75%,#fff_75%)] dark:bg-gray-800 mb-2 aspect-square" style={{ backgroundSize: '14px 14px' }}>
-                      {previewSrc ? (
-                        <img src={previewSrc} alt={`${item.name} silhouette`} className="w-full h-full object-contain" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-gray-400">
-                          <Loader2 size={14} className="animate-spin" />
-                        </div>
-                      )}
+                    <div className="mb-2 aspect-square">
+                      <ZoomablePreview src={previewSrc} alt={`${item.name} silhouette`} height={'100%'} />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5 mt-auto">
+                    <div className="grid grid-cols-3 gap-1.5 mt-auto">
                       <button
                         onClick={() => onDownloadOne(item, 'svg')}
                         disabled={item.status !== 'done'}
                         className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-500 hover:bg-indigo-600 text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
-                        <Download size={10} /> SVG
+                        SVG
                       </button>
                       <button
                         onClick={() => onDownloadOne(item, 'eps')}
                         disabled={item.status !== 'done'}
                         className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider border border-gray-300 dark:border-gray-600 hover:border-indigo-400 dark:hover:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
-                        <Download size={10} /> EPS
+                        EPS
+                      </button>
+                      <button
+                        onClick={() => onDownloadOne(item, 'png')}
+                        disabled={item.status !== 'done'}
+                        className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider border border-gray-300 dark:border-gray-600 hover:border-indigo-400 dark:hover:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      >
+                        PNG
                       </button>
                     </div>
                   </div>
@@ -1105,26 +1661,21 @@ function BatchPanel({
           Shared settings
         </p>
         <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-          Threshold uses each image's auto (Otsu) value. The settings below apply to every image in the batch.
+          Threshold uses each image's own auto-Otsu. Settings below apply to every image in the batch and re-trace live.
         </p>
 
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              Smoothing
-            </label>
-            <span className="text-[11px] tabular-nums text-gray-700 dark:text-gray-200 font-mono">{smoothing.toFixed(1)} px</span>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="3"
-            step="0.1"
-            value={smoothing}
-            onChange={(e) => setSmoothing(Number(e.target.value))}
-            className="w-full accent-indigo-500"
-          />
-        </div>
+        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1 pt-2 border-t border-gray-100 dark:border-gray-800">
+          <Sparkles size={11} /> Cleanup
+        </p>
+        <RangeRow label="Denoise (blur)" value={blur} setValue={setBlur} min={0} max={6} step={1} unit="px" />
+        <RangeRow label="Contrast" value={contrast} setValue={setContrast} min={-50} max={80} step={1} unit="" />
+        <RangeRow label="Despeckle" value={despeckle} setValue={setDespeckle} min={0} max={400} step={5} unit="px²" />
+        <RangeRow label="Fill holes" value={fillHoles} setValue={setFillHoles} min={0} max={400} step={5} unit="px²" />
+
+        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1 pt-2 border-t border-gray-100 dark:border-gray-800">
+          <Sliders size={11} /> Trace
+        </p>
+        <RangeRow label="Smoothing" value={smoothing} setValue={setSmoothing} min={0} max={3} step={0.1} unit="px" format={(v) => v.toFixed(1)} />
 
         <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
           <span className="text-[11px] font-bold">Invert</span>
@@ -1189,17 +1740,41 @@ function BatchPanel({
         )}
 
         <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
+            <Package size={11} /> ZIP formats
+          </p>
+          <FormatChecks value={exportFormats} onChange={setExportFormats} />
+          {exportFormats.includes('png') && (
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                PNG scale
+              </label>
+              <select
+                value={pngScale}
+                onChange={(e) => setPngScale(Number(e.target.value))}
+                className="text-[11px] px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 font-mono"
+              >
+                {[1, 2, 3, 4].map((s) => <option key={s} value={s}>{s}x</option>)}
+              </select>
+            </div>
+          )}
           <button
             onClick={onDownloadZip}
-            disabled={!readyCount || busy}
+            disabled={!readyCount || busy || !exportFormats.length}
             className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[11px] font-bold uppercase tracking-wider shadow-md transition-all"
           >
             {busy ? <Loader2 size={12} className="animate-spin" /> : <Package size={12} />}
             Download ZIP ({readyCount})
           </button>
           <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-            Bundles SVG + EPS for every ready image into a single ZIP.
+            Bundles selected formats for every ready image into one ZIP.
           </p>
+          <button
+            onClick={onResetAll}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-gray-400 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 transition-colors"
+          >
+            <RotateCcw size={11} /> Reset settings
+          </button>
         </div>
       </aside>
     </div>

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Key } from 'lucide-react';
 import SiteMeta from '../components/SiteMeta';
 import Topbar from '../components/Topbar';
+import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import ApiKeysModal from '../components/ApiKeysModal';
 
@@ -12,8 +13,9 @@ export default function ApiSettings() {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta title="API Settings" noindex />
-      <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
-      <main className="flex-1 pt-[56px]">
+      <ToolNav />
+      <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
+      <main className="flex-1 pt-[56px] lg:pl-[220px]">
         <div className="max-w-3xl mx-auto px-4 py-10">
           <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-sm mb-6 transition-colors">
             <ArrowLeft size={16} /> Back to Dashboard
