@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft, BarChart3, Sparkles, TrendingUp, TrendingDown, Search,
   Download, Tag, Lightbulb, Flame, Layers, ArrowUpRight, Copy, Check,
+  ExternalLink, Filter,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -19,6 +20,7 @@ import { useToast } from '../contexts/ToastContext';
 import {
   ANALYZER_PLATFORMS,
   TREND_TIMEFRAMES,
+  MEDIA_TYPES,
   getPlatformTrends,
   getCrossPlatformHotKeywords,
   getTopAssetsByCategory,
@@ -65,6 +67,7 @@ export default function ToolMicrostockAnalyzer() {
   const [platformId, setPlatformId] = useState('adobestock');
   const [timeframe, setTimeframe] = useState('30d');
   const [query, setQuery] = useState('');
+  const [mediaType, setMediaType] = useState('all');
   const [copied, setCopied] = useState(null);
 
   const platform = ANALYZER_PLATFORMS.find((p) => p.id === platformId) || ANALYZER_PLATFORMS[0];
@@ -74,18 +77,27 @@ export default function ToolMicrostockAnalyzer() {
 
   const filteredCategoryGroups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return categoryGroups;
+    const matchesMedia = (a) => mediaType === 'all' || a.mediaType === mediaType;
     return categoryGroups
       .map((g) => ({
         ...g,
-        assets: g.assets.filter((a) =>
-          a.title.toLowerCase().includes(q) || g.category.name.toLowerCase().includes(q),
-        ),
+        assets: g.assets.filter((a) => {
+          if (!matchesMedia(a)) return false;
+          if (!q) return true;
+          return a.title.toLowerCase().includes(q) || g.category.name.toLowerCase().includes(q);
+        }),
       }))
-      .filter((g) => g.assets.length > 0);
-  }, [categoryGroups, query]);
+      .filter((g) => g.assets.length > 0)
+      .map((g) => ({
+        ...g,
+        totalDownloads: g.assets.reduce((s, x) => s + x.downloads, 0),
+      }));
+  }, [categoryGroups, query, mediaType]);
 
   const filteredKeywords = useMemo(() => {
+    // Keywords are platform-wide search trends and don't carry a media
+    // type, so the media-type pill only affects assets/galleries. The
+    // text query still narrows the list for both.
     if (!data) return [];
     const q = query.trim().toLowerCase();
     if (!q) return data.keywords;
@@ -95,15 +107,26 @@ export default function ToolMicrostockAnalyzer() {
   const filteredAssets = useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
-    if (!q) return data.topAssets;
-    return data.topAssets.filter((a) =>
-      a.title.toLowerCase().includes(q) || a.category.toLowerCase().includes(q),
-    );
-  }, [data, query]);
+    const matchesMedia = (a) => mediaType === 'all' || a.mediaType === mediaType;
+    return data.topAssets.filter((a) => {
+      if (!matchesMedia(a)) return false;
+      if (!q) return true;
+      return a.title.toLowerCase().includes(q) || a.category.toLowerCase().includes(q);
+    });
+  }, [data, query, mediaType]);
 
   const totalShare = data ? data.categories.reduce((s, c) => s + c.share, 0) : 0;
   const totalDownloads = data ? data.topAssets.reduce((s, a) => s + a.downloads, 0) : 0;
   const totalSearches = data ? data.keywords.reduce((s, k) => s + k.searches, 0) : 0;
+
+  // Click-through to the source platform's search results in a new tab.
+  // Used by both flat list rows and category gallery cards so the user
+  // can jump straight from "this is hot" to "buy/preview it on the
+  // platform".
+  function openSource(url) {
+    if (!url) return;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
 
   function copy(text, key) {
     try {
@@ -209,7 +232,7 @@ export default function ToolMicrostockAnalyzer() {
               </section>
 
               {/* Search */}
-              <div className="relative mb-5">
+              <div className="relative mb-3">
                 <Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-gray-400" />
                 <input
                   value={query}
@@ -217,6 +240,47 @@ export default function ToolMicrostockAnalyzer() {
                   placeholder={`Search ${platform.name} keywords or assets…`}
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-green-500/40"
                 />
+              </div>
+
+              {/* Media-type filter pills — apply to flat list, per-category gallery and (heuristically) hot keywords */}
+              <div className="flex items-center gap-1.5 mb-5 flex-wrap">
+                <span className="inline-flex items-center gap-1 text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-wider font-bold mr-1">
+                  <Filter size={10} /> Media
+                </span>
+                {MEDIA_TYPES.map((t) => {
+                  const active = mediaType === t.id;
+                  const count = t.id === 'all'
+                    ? data.topAssets.length
+                    : data.topAssets.filter((a) => a.mediaType === t.id).length;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => setMediaType(t.id)}
+                      disabled={count === 0 && t.id !== 'all'}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all ${
+                        active
+                          ? `${TONE_RING[platform.tone]} border-current shadow-sm`
+                          : count === 0 && t.id !== 'all'
+                            ? 'bg-gray-50 dark:bg-gray-900/40 border-gray-100 dark:border-gray-800 text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                            : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-300 hover:border-green-400'
+                      }`}
+                      title={count === 0 && t.id !== 'all' ? `No ${t.label} assets in this snapshot` : `${count} ${t.label} asset${count === 1 ? '' : 's'}`}
+                    >
+                      {t.label}
+                      <span className={`ml-1 text-[9px] tabular-nums ${active ? 'opacity-90' : 'text-gray-400 dark:text-gray-500'}`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+                {(mediaType !== 'all' || query) && (
+                  <button
+                    onClick={() => { setMediaType('all'); setQuery(''); }}
+                    className="ml-auto text-[10px] font-bold text-gray-500 dark:text-gray-400 hover:text-green-600 underline-offset-2 hover:underline"
+                  >
+                    Reset filters
+                  </button>
+                )}
               </div>
 
               <div className="grid lg:grid-cols-5 gap-5">
@@ -288,34 +352,41 @@ export default function ToolMicrostockAnalyzer() {
                     </div>
                   </div>
                   {filteredAssets.length === 0 ? (
-                    <p className="text-xs text-gray-400 italic py-6 text-center">No assets match your search.</p>
+                    <p className="text-xs text-gray-400 italic py-6 text-center">No assets match your filters.</p>
                   ) : (
                     <ul className="space-y-2">
                       {filteredAssets.map((a, i) => (
-                        <li
-                          key={`${a.title}-${i}`}
-                          className="grid grid-cols-[56px_1fr_auto] gap-3 items-center py-2 border-b border-gray-100 dark:border-gray-800 last:border-0"
-                        >
-                          <img
-                            src={a.image}
-                            alt={a.title}
-                            loading="lazy"
-                            className="w-14 h-14 rounded-lg object-cover bg-gray-100 dark:bg-gray-800 border border-gray-200/60 dark:border-gray-700/60"
-                            onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold leading-snug truncate">{a.title}</p>
-                            <div className="flex items-center gap-2 mt-1 flex-wrap">
-                              <span className={`inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${TONE_RING[platform.tone]} border`}>
-                                <Tag size={9} /> {a.category}
-                              </span>
-                              <span className="text-[10px] text-gray-400 dark:text-gray-500">{a.format} · {a.contributor}</span>
+                        <li key={`${a.title}-${i}`} className="border-b border-gray-100 dark:border-gray-800 last:border-0">
+                          <button
+                            type="button"
+                            onClick={() => openSource(a.sourceUrl)}
+                            className="w-full text-left grid grid-cols-[56px_1fr_auto] gap-3 items-center py-2 group cursor-pointer rounded-md hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
+                            title={`Open on ${platform.name}`}
+                          >
+                            <img
+                              src={a.image}
+                              alt={a.title}
+                              loading="lazy"
+                              className="w-14 h-14 rounded-lg object-cover bg-gray-100 dark:bg-gray-800 border border-gray-200/60 dark:border-gray-700/60"
+                              onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
+                            />
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold leading-snug truncate flex items-center gap-1">
+                                {a.title}
+                                <ExternalLink size={10} className="opacity-0 group-hover:opacity-70 transition-opacity text-green-500 shrink-0" />
+                              </p>
+                              <div className="flex items-center gap-2 mt-1 flex-wrap">
+                                <span className={`inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${TONE_RING[platform.tone]} border`}>
+                                  <Tag size={9} /> {a.category}
+                                </span>
+                                <span className="text-[10px] text-gray-400 dark:text-gray-500">{a.format} · {a.contributor}</span>
+                              </div>
                             </div>
-                          </div>
-                          <div className="text-right">
-                            <p className="text-xs font-extrabold tabular-nums">{fmt(a.downloads)}</p>
-                            <p className="text-[10px] text-gray-400 dark:text-gray-500">downloads</p>
-                          </div>
+                            <div className="text-right">
+                              <p className="text-xs font-extrabold tabular-nums">{fmt(a.downloads)}</p>
+                              <p className="text-[10px] text-gray-400 dark:text-gray-500">downloads</p>
+                            </div>
+                          </button>
                         </li>
                       ))}
                     </ul>
@@ -392,9 +463,16 @@ export default function ToolMicrostockAnalyzer() {
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                           {assets.map((a, i) => (
-                            <article
+                            <a
                               key={`${a.title}-${i}`}
-                              className="group rounded-xl overflow-hidden bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700 hover:border-green-400 transition-colors"
+                              href={a.sourceUrl || '#'}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => {
+                                if (!a.sourceUrl) e.preventDefault();
+                              }}
+                              className="group rounded-xl overflow-hidden bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700 hover:border-green-400 transition-colors cursor-pointer block"
+                              title={a.sourceUrl ? `Open "${a.title}" on ${platform.name}` : a.title}
                             >
                               <div className="relative aspect-[4/3] bg-gray-100 dark:bg-gray-800">
                                 <img
@@ -410,12 +488,15 @@ export default function ToolMicrostockAnalyzer() {
                                 <span className="absolute top-1.5 right-1.5 inline-flex items-center px-1.5 py-0.5 rounded-md bg-white/90 dark:bg-gray-900/80 text-[9px] font-bold tabular-nums">
                                   {a.format}
                                 </span>
+                                <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[9px] font-bold backdrop-blur-sm opacity-0 group-hover:opacity-100 transition-opacity">
+                                  Open <ExternalLink size={9} />
+                                </span>
                               </div>
                               <div className="p-2">
-                                <p className="text-[11px] font-semibold leading-snug line-clamp-2" title={a.title}>{a.title}</p>
+                                <p className="text-[11px] font-semibold leading-snug line-clamp-2 group-hover:text-green-600 dark:group-hover:text-green-400 transition-colors" title={a.title}>{a.title}</p>
                                 <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 truncate">by {a.contributor}</p>
                               </div>
-                            </article>
+                            </a>
                           ))}
                         </div>
                       </div>
