@@ -34,6 +34,7 @@ import {
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
+import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
@@ -552,10 +553,7 @@ export default function ToolUpscaler() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-      <SiteMeta
-        title="Image Upscaler"
-        description="100% free AI image upscaler for microstock contributors. Enlarge photos 2x, 3x, 4x, or 8x in your browser using ESRGAN super-resolution. Pick a quality tier (Fast / Better / Best) for sharper output that clears stock-site QC. No signup, no API key, no upload."
-      />
+      <SiteMeta {...(getToolSeo('upscaler') || {})} />
       <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px]">

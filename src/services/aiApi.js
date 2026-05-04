@@ -37,6 +37,21 @@ const MAX_REHAB_MS = 6 * 60 * 60 * 1000;        // never park a key longer than 
 
 export const PROVIDERS = [
   {
+    id: 'cloudflare',
+    name: 'Cloudflare Workers AI',
+    model: 'Llama 4 Scout 17B (vision)',
+    modelId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+    description: 'Llama 4 Vision on Cloudflare\'s edge. Routes through app proxy. Paste as ACCOUNT_ID:API_TOKEN.',
+    freeLimit: '10K neurons/day (~2K vision gens/day) · 60 RPM',
+    docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    free: true,
+    featured: true,
+    rpm: 60,
+    keyPrefix: '',
+    keyHint: 'ACCOUNT_ID:API_TOKEN',
+    proxied: true,
+  },
+  {
     id: 'groq',
     name: 'Groq',
     model: 'Llama 4 Scout',
@@ -98,20 +113,6 @@ export const PROVIDERS = [
     free: true,
     rpm: 20,
     keyPrefix: 'sk-or-',
-  },
-  {
-    id: 'cloudflare',
-    name: 'Cloudflare Workers AI',
-    model: 'Llama 4 Scout 17B (vision)',
-    modelId: '@cf/meta/llama-4-scout-17b-16e-instruct',
-    description: 'Llama 4 Vision on Cloudflare\'s edge. Routes through app proxy. Paste as ACCOUNT_ID:API_TOKEN.',
-    freeLimit: '10K neurons/day (~2K vision gens/day) · 60 RPM',
-    docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
-    free: true,
-    rpm: 60,
-    keyPrefix: '',
-    keyHint: 'ACCOUNT_ID:API_TOKEN',
-    proxied: true,
   },
   {
     id: 'nvidia',
@@ -202,7 +203,7 @@ export const PROVIDERS = [
 ];
 
 export function getProvider(id) {
-  return PROVIDERS.find((p) => p.id === id) || PROVIDERS[0];
+  return PROVIDERS.find((p) => p.id === id) || PROVIDERS.find((p) => p.id === 'groq') || PROVIDERS[0];
 }
 
 // Backwards-compatible alias kept for components that import the constant.
@@ -516,6 +517,51 @@ export function listEnabledProviders() {
   return PROVIDERS.filter((p) => isProviderEnabled(p.id));
 }
 
+// ---------------------------------------------------------------------------
+// Per-provider access tier (admin-controlled site-wide).
+//
+// Each enabled provider can be marked 'free' (every signed-in user can use
+// it) or 'pro' (only paid users — anyone whose plan is not 'free' — can
+// use it). Defaults to 'free'. Free-plan users still see/use a 'pro'
+// provider when an admin has provisioned a per-user override key for them.
+// ---------------------------------------------------------------------------
+let providerAccessMap = null;
+
+export function setProviderAccess(map) {
+  if (!map) {
+    providerAccessMap = null;
+    return;
+  }
+  const out = {};
+  Object.entries(map).forEach(([k, v]) => {
+    out[k] = v === 'pro' ? 'pro' : 'free';
+  });
+  providerAccessMap = out;
+}
+
+export function getProviderTier(providerId) {
+  if (!providerAccessMap) return 'free';
+  return providerAccessMap[providerId] === 'pro' ? 'pro' : 'free';
+}
+
+// True when a user on `plan` (defaults to the currently-signed-in user's
+// plan) is allowed to use `providerId`. Free users can use 'free'-tier
+// providers; 'pro'-tier providers require a paid plan. Per-user admin
+// keys bypass the check so an admin can hand a single user access without
+// upgrading their whole plan.
+export function canUseProviderOnPlan(providerId, plan = currentUserPlan) {
+  if (!isProviderEnabled(providerId)) return false;
+  const tier = getProviderTier(providerId);
+  if (tier === 'free') return true;
+  const normalized = String(plan || 'free').toLowerCase();
+  if (normalized !== 'free') return true;
+  // Free user — only allowed if a per-user admin override key is set
+  // for this provider. Tier-keys do not bypass tier gating (a free
+  // user with no per-user key shouldn't be able to consume the 'pro'
+  // tier admin pool).
+  return Boolean(adminKeys[providerId]);
+}
+
 // Build the ordered list of (providerId, keyValue, keyMasked) attempts
 // for a single generation. The ordering is:
 //   0. Admin-provisioned key for the selected provider (highest priority)
@@ -537,6 +583,12 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
   providerOrder.forEach((providerId) => {
     if (providerId !== selectedProvider && !includeFallback) return;
     if (!isProviderEnabled(providerId)) return;
+    // Tier gate: a free-plan user cannot consume a 'pro'-only provider
+    // unless an admin has provisioned a per-user key for it. This both
+    // hides the provider in the UI and (more importantly) keeps it out
+    // of the auto-fallback chain so paid quota isn't drained by free
+    // users when their own keys fail.
+    if (!canUseProviderOnPlan(providerId)) return;
 
     // Admin-provisioned key has the highest priority within this
     // provider. We consult both per-user adminKeys and the tier-scoped

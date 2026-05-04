@@ -361,11 +361,24 @@ export const DEFAULT_SETTINGS = {
   // enabled — admin must explicitly disable any they don't trust /
   // don't want users adding keys for.
   aiProviders: {
+    cloudflare: true,
     groq: true,
     gemini: true,
     mistral: true,
     openai: true,
     openrouter: true,
+  },
+  // Per-provider access tier. 'free' = visible to every signed-in user;
+  // 'pro' = hidden from free-plan users (only starter / pro / business
+  // plans see and can fall back to the provider). Defaults to 'free' so
+  // upgrading from a single-tier deployment doesn't lock anyone out.
+  providerAccess: {
+    cloudflare: 'free',
+    groq: 'free',
+    gemini: 'free',
+    mistral: 'free',
+    openai: 'free',
+    openrouter: 'free',
   },
   // Site-wide notice rendered at the top of the API Keys modal for every
   // user. Admin-editable plain text (multi-line). Empty string hides the
@@ -545,10 +558,21 @@ export async function updateAppSettings(patch) {
 // ───── Tier-scoped admin API keys ─────
 // Stored in a separate Firestore collection (`tier_api_keys/{tierId}`)
 // rather than the public settings doc. Firestore rules gate read access
-// per-tier so a user can only read keys for their own plan, and only
-// admin can write. Keys are silently injected into a user's generation
-// pipeline via aiApi.setTierAdminKeys.
-export const TIER_PLAN_IDS = ['free', 'starter', 'pro', 'business'];
+// per-tier so a user can only read keys for the tier their plan maps to,
+// and only admin can write. Keys are silently injected into a user's
+// generation pipeline via aiApi.setTierAdminKeys.
+//
+// We expose only two admin-managed tiers — 'free' and 'pro' — even
+// though users have richer plan IDs (free / starter / pro / business).
+// Any non-free plan maps to the 'pro' tier, so paid users share a single
+// pool of admin-provisioned keys regardless of which paid plan they're on.
+export const TIER_PLAN_IDS = ['free', 'pro'];
+
+// Map a user `plan` value to the tier_api_keys doc ID that should be
+// consulted for that user.  free → free; everything else → pro.
+export function planToTier(plan) {
+  return String(plan || 'free').toLowerCase() === 'free' ? 'free' : 'pro';
+}
 
 export async function getTierApiKeys(tier) {
   if (!TIER_PLAN_IDS.includes(tier)) return {};
@@ -588,12 +612,9 @@ export async function setTierApiKey(tier, provider, value) {
 }
 
 export function subscribeToTierApiKeys(tier, callback) {
-  if (!TIER_PLAN_IDS.includes(tier)) {
-    callback({});
-    return () => {};
-  }
+  const normalized = planToTier(tier);
   return onSnapshot(
-    doc(db, 'tier_api_keys', tier),
+    doc(db, 'tier_api_keys', normalized),
     (snap) => {
       const data = snap.exists() ? { ...(snap.data() || {}) } : {};
       delete data.updatedAt;

@@ -20,6 +20,7 @@ import {
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
+import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
@@ -530,10 +531,7 @@ export default function ToolConverter() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-      <SiteMeta
-        title="File Converter"
-        description="Free in-browser file converter. Convert PNG, JPG, WebP, BMP between formats; merge multiple images into one PDF; or split a PDF into per-page images. No upload, no signup."
-      />
+      <SiteMeta {...(getToolSeo('converter') || {})} />
       <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px]">

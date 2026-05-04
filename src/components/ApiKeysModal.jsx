@@ -1,17 +1,18 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Megaphone } from 'lucide-react';
+import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Megaphone, HelpCircle, Sparkles } from 'lucide-react';
 import {
   PROVIDERS, getProvider,
   listKeysMasked, addKey, removeKey, setActiveKey,
   getSelectedProvider, setSelectedProvider,
   getAutoFallback, setAutoFallback,
-  isProviderEnabled, hasAdminKey,
+  isProviderEnabled, hasAdminKey, canUseProviderOnPlan, getProviderTier,
 } from '../services/aiApi';
 import { useToast } from '../contexts/ToastContext';
 import useEscapeKey from '../hooks/useEscapeKey';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
 import { isAdmin } from '../services/userService';
+import HowToGetApiModal from './HowToGetApiModal';
 
 export default function ApiKeysModal({ open, onClose }) {
   const [selectedProvider, setSelected] = useState(getSelectedProvider());
@@ -19,21 +20,28 @@ export default function ApiKeysModal({ open, onClose }) {
   const [newKey, setNewKey] = useState('');
   const [showKeyId, setShowKeyId] = useState(null);
   const [autoFallback, setAutoFallbackState] = useState(getAutoFallback());
+  const [tutorialFor, setTutorialFor] = useState(null);
   const toast = useToast();
   const { settings } = useSiteSettings();
-  const { currentUser } = useAuth();
+  const { currentUser, userDoc } = useAuth();
   const isAdminUser = isAdmin(currentUser);
+  const userPlan = userDoc?.plan || 'free';
 
-  // Filter PROVIDERS by what the admin has enabled site-wide. Keep providers
-  // for which the user has either a stored key or an admin-provided key
-  // even when disabled — those are still functional.
+  // Filter PROVIDERS by what the admin has enabled site-wide AND by the
+  // current user's plan tier. Keep providers for which the user has
+  // either a stored key or an admin-provided key even when disabled —
+  // those are still functional. Admin sees every provider regardless of
+  // tier so they can preview the user experience.
   const enabledProviders = useMemo(() => {
     return PROVIDERS.filter((p) => {
-      if (isProviderEnabled(p.id)) return true;
+      if (isAdminUser) {
+        return isProviderEnabled(p.id) || hasAdminKey(p.id);
+      }
       if (hasAdminKey(p.id)) return true;
-      return false;
+      if (!isProviderEnabled(p.id)) return false;
+      return canUseProviderOnPlan(p.id, userPlan);
     });
-  }, [settings?.aiProviders]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings?.aiProviders, settings?.providerAccess, isAdminUser, userPlan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEscapeKey(open ? onClose : undefined);
 
@@ -132,22 +140,38 @@ export default function ApiKeysModal({ open, onClose }) {
               {enabledProviders.map((p) => {
                 const isActive = p.id === selectedProvider;
                 const hasKey = listKeysMasked(p.id).length > 0;
+                const tier = getProviderTier(p.id);
                 return (
-                  <li key={p.id}>
-                    <button
-                      onClick={() => handleSelectProvider(p.id)}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                  <li key={p.id} className="relative group">
+                    <div
+                      className={`w-full flex items-center justify-between gap-1 pl-3 pr-1 py-2 rounded-lg text-left transition-colors ${
                         isActive ? 'bg-green-100/60 dark:bg-green-900/30 text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
                       }`}
                     >
-                      <span className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleSelectProvider(p.id)}
+                        className="flex items-center gap-2 flex-1 min-w-0 text-left"
+                      >
                         <ProviderIcon id={p.id} active={isActive} />
-                        <span className="text-sm font-semibold">{p.name}</span>
-                      </span>
-                      <span className="flex items-center gap-1">
+                        <span className="text-sm font-semibold truncate">{p.name}</span>
+                        {p.featured && (
+                          <Sparkles size={10} className="text-amber-500 shrink-0" />
+                        )}
+                      </button>
+                      <span className="flex items-center gap-1 shrink-0">
+                        {tier === 'pro' && (
+                          <span className="text-[8px] px-1 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider">Pro</span>
+                        )}
                         {hasKey && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
+                        <button
+                          onClick={(e) => { e.stopPropagation(); setTutorialFor(p.id); }}
+                          title={`How to get a ${p.name} API key`}
+                          className="p-1 rounded text-gray-400 hover:text-green-600 dark:hover:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors"
+                        >
+                          <HelpCircle size={13} />
+                        </button>
                       </span>
-                    </button>
+                    </div>
                   </li>
                 );
               })}
@@ -188,8 +212,16 @@ export default function ApiKeysModal({ open, onClose }) {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-xl font-bold">{provider.name}</h3>
+                  {provider.featured && (
+                    <span className="inline-flex items-center gap-1 text-[9px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">
+                      <Sparkles size={9} /> Top AI
+                    </span>
+                  )}
                   {provider.free && (
                     <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">Free</span>
+                  )}
+                  {getProviderTier(provider.id) === 'pro' && (
+                    <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider">Pro plan</span>
                   )}
                 </div>
                 {isAdminUser && provider.description && (
@@ -201,14 +233,23 @@ export default function ApiKeysModal({ open, onClose }) {
                   </p>
                 )}
               </div>
-              <a
-                href={provider.docsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-              >
-                <ExternalLink size={12} /> Get API Key
-              </a>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  onClick={() => setTutorialFor(provider.id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold transition-colors"
+                  title="Step-by-step bilingual tutorial"
+                >
+                  <HelpCircle size={12} /> How to get it
+                </button>
+                <a
+                  href={provider.docsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <ExternalLink size={12} /> Open dashboard
+                </a>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
@@ -312,6 +353,13 @@ export default function ApiKeysModal({ open, onClose }) {
           </button>
         </div>
       </div>
+
+      <HowToGetApiModal
+        open={Boolean(tutorialFor)}
+        providerId={tutorialFor}
+        providerName={tutorialFor ? getProvider(tutorialFor).name : ''}
+        onClose={() => setTutorialFor(null)}
+      />
     </div>
   );
 }

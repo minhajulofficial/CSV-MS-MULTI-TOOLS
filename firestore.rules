@@ -21,6 +21,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    // Resolve the signed-in user's `plan` field (e.g. free / starter /
+    // pro / business). Used by tier_api_keys to gate per-tier reads.
+    function userPlan() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.plan;
+    }
+
     // Users can read/write their own user doc; admin can read/write any.
     // Self-updates are scoped to the consumption flow (consumeCredits ⇒
     // decrements credits, increments creditsUsed/generations) plus profile
@@ -60,15 +66,18 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Tier-scoped admin API keys. One doc per plan id (free / starter /
-    // pro / business). Admin can read & write any tier; a signed-in user
-    // can only read the doc that matches their own `plan` field. This
-    // lets the client silently inject the keys into the generation
-    // pipeline without exposing other tiers' keys.
+    // Tier-scoped admin API keys. Two docs are exposed: 'free' (visible
+    // to free-plan users) and 'pro' (visible to every paid plan —
+    // starter / pro / business). Admin can read & write any tier; a
+    // signed-in user can only read the doc that matches the tier their
+    // plan maps to. This lets the client silently inject the keys into
+    // the generation pipeline without exposing the other tier's keys.
     match /tier_api_keys/{tierId} {
       allow read: if isAdmin() || (
-        isSignedIn() &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.plan == tierId
+        isSignedIn() && (
+          (tierId == 'free' && userPlan() == 'free') ||
+          (tierId == 'pro' && userPlan() != 'free')
+        )
       );
       allow write: if isAdmin();
     }

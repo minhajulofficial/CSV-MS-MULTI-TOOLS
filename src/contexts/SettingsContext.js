@@ -1,11 +1,16 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { DEFAULT_SETTINGS, getAppSettings, subscribeToAppSettings } from '../services/userService';
-import { setEnabledProviders } from '../services/aiApi';
+import { setEnabledProviders, setProviderAccess } from '../services/aiApi';
 
 const SettingsContext = createContext({ settings: DEFAULT_SETTINGS, loading: true });
 
 export function useSiteSettings() {
   return useContext(SettingsContext);
+}
+
+function pushProviderConfig(s) {
+  setEnabledProviders(s?.aiProviders || null);
+  setProviderAccess(s?.providerAccess || null);
 }
 
 export function SettingsProvider({ children }) {
@@ -18,7 +23,7 @@ export function SettingsProvider({ children }) {
       .then((s) => {
         if (active) {
           setSettings(s);
-          setEnabledProviders(s?.aiProviders || null);
+          pushProviderConfig(s);
           setLoading(false);
         }
       })
@@ -29,7 +34,7 @@ export function SettingsProvider({ children }) {
     const unsub = subscribeToAppSettings((s) => {
       if (active) {
         setSettings(s);
-        setEnabledProviders(s?.aiProviders || null);
+        pushProviderConfig(s);
       }
     });
 
