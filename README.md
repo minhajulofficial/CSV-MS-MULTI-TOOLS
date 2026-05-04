@@ -5,7 +5,7 @@ AI-powered metadata generator for microstock assets. Generate optimized titles, 
 ## Features
 
 - **Multi-AI Provider Support** - Groq (Llama 3.2 Vision), Google Gemini 2.0 Flash, OpenAI GPT-4o Mini
-- **Platform Optimization** - Generate metadata optimized for AdobeStock, Shutterstock, Freepik, and more
+- **Platform Optimization** - Generate metadata optimized for AdobeStock, Shutterstock, Magnific, and more
 - **CSV Export** - Download generated metadata as CSV files
 - **Image to Prompt** - Extract text prompts from images
 - **Customizable Settings** - Control title length, keyword count, description length

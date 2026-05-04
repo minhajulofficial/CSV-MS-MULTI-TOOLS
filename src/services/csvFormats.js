@@ -31,7 +31,7 @@ export const PLATFORMS = [
   },
   {
     id: 'freepik',
-    name: 'Freepik',
+    name: 'Magnific',
     description: 'Semicolon-delimited; includes Prompt + Base-Model columns.',
     headers: ['File name', 'Title', 'Keywords', 'Prompt', 'Base-Model'],
     separator: ';',
@@ -90,7 +90,7 @@ export function getPlatform(id) {
  *
  * Adobe Stock     → ['title', 'keywords']
  * Shutterstock    → ['description', 'keywords']
- * Freepik         → ['title', 'keywords', 'prompt', 'baseModel']
+ * Magnific        → ['title', 'keywords', 'prompt', 'baseModel']
  * General / etc.  → ['title', 'description', 'keywords']
  */
 export function getCardFields(platformId, mode = 'metadata') {

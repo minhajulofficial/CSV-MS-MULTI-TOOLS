@@ -50,7 +50,7 @@ export default function Landing() {
               Generate <span className="text-green-500">titles, descriptions and keywords</span> in seconds.
             </h1>
             <p className="text-sm md:text-base text-gray-500 dark:text-gray-400 max-w-2xl mx-auto leading-relaxed mt-5">
-              {brand.description || "Drop your images. Pick a microstock platform. We optimize the metadata for AdobeStock, Shutterstock, Freepik, Vecteezy, Depositphotos, 123RF and Dreamstime — exportable straight to CSV."}
+              {brand.description || "Drop your images. Pick a microstock platform. We optimize the metadata for AdobeStock, Shutterstock, Magnific, Vecteezy, Depositphotos, 123RF and Dreamstime — exportable straight to CSV."}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 mt-7">
               <button
@@ -101,7 +101,7 @@ function ToolsShowcase({ tools }) {
     {
       key: 'generator', to: '/',                  label: 'AI Metadata Generator',
       Icon: Sparkles,   gradient: 'from-green-400 to-emerald-600',
-      blurb: 'AI-powered titles, descriptions and keywords in seconds. Optimized for AdobeStock, Shutterstock, Freepik, Vecteezy and 4 more platforms.',
+      blurb: 'AI-powered titles, descriptions and keywords in seconds. Optimized for AdobeStock, Shutterstock, Magnific, Vecteezy and 4 more platforms.',
       featured: true,
     },
     {
@@ -208,7 +208,7 @@ function ToolsShowcase({ tools }) {
 function FeatureGrid() {
   const items = [
     { icon: Zap, title: 'Sub-second inference', body: 'Powered by Groq Llama 4 vision, Google Gemini, OpenAI GPT-4o, Mistral Pixtral and OpenRouter.' },
-    { icon: Layers, title: '8 microstock platforms', body: 'AdobeStock, Shutterstock, Freepik, Vecteezy, Depositphotos, 123RF, Dreamstime, General.' },
+    { icon: Layers, title: '8 microstock platforms', body: 'AdobeStock, Shutterstock, Magnific, Vecteezy, Depositphotos, 123RF, Dreamstime, General.' },
     { icon: ImageIcon, title: 'Image-to-prompt', body: 'Reverse-engineer prompts from any image to recreate or remix the look.' },
     { icon: Download, title: 'CSV export', body: 'Export metadata in the exact column format each platform requires.' },
     { icon: SettingsIcon, title: 'Tunable output', body: 'Control title length, keyword count, description length, custom prompts.' },
@@ -230,7 +230,7 @@ function FeatureGrid() {
 }
 
 function PlatformsRow() {
-  const platforms = ['AdobeStock', 'Shutterstock', 'Freepik', 'Vecteezy', 'Depositphotos', '123RF', 'Dreamstime'];
+  const platforms = ['AdobeStock', 'Shutterstock', 'Magnific', 'Vecteezy', 'Depositphotos', '123RF', 'Dreamstime'];
   return (
     <section className="my-12 text-center">
       <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-gray-500 dark:text-gray-400 mb-4">Optimized for every major microstock platform</p>
