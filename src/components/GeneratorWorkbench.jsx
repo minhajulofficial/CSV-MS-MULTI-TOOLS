@@ -188,39 +188,81 @@ export default function GeneratorWorkbench() {
     setStats({ done: 0, total: files.length, success: 0, failed: 0, etaSec: estimateEta(files.length) });
 
     const options = buildOptions();
-    const fileObjects = files.map((f) => f.file);
+    const totalCount = files.length;
 
-    const { results } = await generateBulk(fileObjects, options, {
-      concurrency: 5,
-      shouldAbort: () => abortRef.current.aborted,
-      onCompressed: (idx, info) => {
-        setFiles((prev) => prev.map((f, i) => (i === idx ? { ...f, compressedSize: info.compressedSize } : f)));
-      },
-      onProgress: ({ done, total, success, failed, index, result }) => {
-        const elapsed = (Date.now() - processingStartRef.current) / 1000;
-        const remaining = total - done;
-        const etaSec = done === 0 ? estimateEta(total) : Math.round((elapsed / done) * remaining);
-        setStats({ done, total, success, failed, etaSec });
-        setFiles((prev) => prev.map((f, i) =>
-          i === index
-            ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null }
-            : f,
+    // After the initial pass, automatically retry the items that failed up
+    // to (MAX_PASSES - 1) more times before surfacing any error to the user.
+    // Successful results from earlier passes are kept in finalResults so we
+    // never re-charge or re-record them.
+    const finalResults = new Map(); // fileId -> result
+    let pending = files.map((f) => ({ id: f.id, file: f.file }));
+    const MAX_PASSES = 3;
+    let pass = 0;
+
+    while (pass < MAX_PASSES && pending.length > 0 && !abortRef.current.aborted) {
+      pass += 1;
+      const isRetry = pass > 1;
+
+      if (isRetry) {
+        const pendingIds = new Set(pending.map((p) => p.id));
+        setFiles((prev) => prev.map((f) =>
+          pendingIds.has(f.id) ? { ...f, processing: true, error: null } : f,
         ));
-      },
-    });
+        toast.info(`Retrying ${pending.length} failed file${pending.length === 1 ? '' : 's'} (attempt ${pass}/${MAX_PASSES})...`);
+      }
+
+      const inputFiles = pending.map((p) => p.file);
+      const passPending = pending; // captured for closures
+
+      const { results } = await generateBulk(inputFiles, options, {
+        concurrency: 5,
+        shouldAbort: () => abortRef.current.aborted,
+        onCompressed: (idx, info) => {
+          const targetId = passPending[idx].id;
+          setFiles((prev) => prev.map((f) => (f.id === targetId ? { ...f, compressedSize: info.compressedSize } : f)));
+        },
+        onProgress: ({ done, success, index, result }) => {
+          const cumulativeSuccess = finalResults.size + success;
+          const cumulativeDone = (totalCount - passPending.length) + done;
+          const cumulativeFailed = cumulativeDone - cumulativeSuccess;
+          const elapsed = (Date.now() - processingStartRef.current) / 1000;
+          const remaining = totalCount - cumulativeDone;
+          const etaSec = cumulativeDone === 0 ? estimateEta(totalCount) : Math.round((elapsed / cumulativeDone) * remaining);
+          setStats({ done: cumulativeDone, total: totalCount, success: cumulativeSuccess, failed: cumulativeFailed, etaSec });
+          const targetId = passPending[index].id;
+          setFiles((prev) => prev.map((f) =>
+            f.id === targetId
+              ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null }
+              : f,
+          ));
+        },
+      });
+
+      const nextPending = [];
+      pending.forEach((p, i) => {
+        const r = results[i];
+        if (r && !r.error) {
+          finalResults.set(p.id, r);
+        } else {
+          nextPending.push(p);
+        }
+      });
+      pending = nextPending;
+    }
 
     // Final settle: clear processing flag for any rows missed.
     setFiles((prev) => prev.map((f) => ({ ...f, processing: false })));
 
-    // Bookkeeping (credits + history).
-    const successCount = results.filter((r) => r && !r.error).length;
+    // Bookkeeping (credits + history) — based on final successful set so
+    // re-tries that succeeded are charged exactly once and earlier
+    // throw-away attempts are not.
+    const successCount = finalResults.size;
     if (!admin && successCount > 0) {
       for (let i = 0; i < successCount; i++) {
         try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); } catch {}
       }
     }
-    for (const r of results) {
-      if (!r || r.error) continue;
+    for (const r of finalResults.values()) {
       try {
         await recordHistory(currentUser.uid, {
           filename: r.filename,
@@ -240,12 +282,16 @@ export default function GeneratorWorkbench() {
     setProcessing(false);
     if (abortRef.current.aborted) {
       toast.info('Stopped. Partial results kept.');
-    } else if (successCount > 0) {
-      toast.success(`Generated ${successCount}/${results.length}.`);
+    } else if (successCount === totalCount) {
+      // Only surface the success / download popup when the whole batch
+      // is complete. Partial-success no longer triggers the modal.
+      toast.success(`Generated ${successCount}/${totalCount}.`);
       const skipModal = (() => {
         try { return localStorage.getItem('csvtree_hide_success_modal') === '1'; } catch { return false; }
       })();
       if (!skipModal) setShowSuccess(true);
+    } else if (successCount > 0) {
+      toast.info(`Generated ${successCount}/${totalCount}. ${totalCount - successCount} still failed after auto-retries.`);
     } else {
       toast.error('All generations failed. Check API keys.');
     }

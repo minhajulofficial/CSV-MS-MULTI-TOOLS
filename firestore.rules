@@ -60,6 +60,19 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Tier-scoped admin API keys. One doc per plan id (free / starter /
+    // pro / business). Admin can read & write any tier; a signed-in user
+    // can only read the doc that matches their own `plan` field. This
+    // lets the client silently inject the keys into the generation
+    // pipeline without exposing other tiers' keys.
+    match /tier_api_keys/{tierId} {
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.plan == tierId
+      );
+      allow write: if isAdmin();
+    }
+
     // Contact form submissions — anyone (including signed-out) can create,
     // only admin can read/update/delete.
     match /contact_messages/{messageId} {

@@ -449,8 +449,44 @@ export function getAdminKeys() {
   return { ...adminKeys };
 }
 
+// Tier-scoped admin keys. Shape: { [planId]: { [providerId]: value } }.
+// Pushed in from SettingsContext whenever app settings change. The user's
+// current plan is pushed in from AuthContext. Per-user adminKeys take
+// priority over tier keys; tier keys take priority over user-stored keys.
+let tierAdminKeysMap = {};
+let currentUserPlan = 'free';
+
+export function setTierAdminKeys(map) {
+  if (!map || typeof map !== 'object') {
+    tierAdminKeysMap = {};
+    return;
+  }
+  const out = {};
+  Object.entries(map).forEach(([tier, providerMap]) => {
+    if (!providerMap || typeof providerMap !== 'object') return;
+    const cleaned = {};
+    Object.entries(providerMap).forEach(([provider, value]) => {
+      const v = String(value || '').trim();
+      if (v) cleaned[provider] = v;
+    });
+    if (Object.keys(cleaned).length) out[String(tier).toLowerCase()] = cleaned;
+  });
+  tierAdminKeysMap = out;
+}
+
+export function setCurrentUserPlan(plan) {
+  currentUserPlan = String(plan || 'free').toLowerCase();
+}
+
+function getEffectiveAdminKey(providerId) {
+  if (adminKeys[providerId]) return adminKeys[providerId];
+  const tierKeys = tierAdminKeysMap[currentUserPlan];
+  if (tierKeys && tierKeys[providerId]) return tierKeys[providerId];
+  return null;
+}
+
 export function hasAdminKey(provider) {
-  return Boolean(adminKeys[provider]);
+  return Boolean(getEffectiveAdminKey(provider));
 }
 
 // ---------------------------------------------------------------------------
@@ -502,12 +538,15 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
     if (providerId !== selectedProvider && !includeFallback) return;
     if (!isProviderEnabled(providerId)) return;
 
-    // Admin-provisioned key has the highest priority within this provider.
-    if (adminKeys[providerId]) {
+    // Admin-provisioned key has the highest priority within this
+    // provider. We consult both per-user adminKeys and the tier-scoped
+    // map; per-user wins when both are set.
+    const effectiveAdminKey = getEffectiveAdminKey(providerId);
+    if (effectiveAdminKey) {
       attempts.push({
         providerId,
-        keyValue: adminKeys[providerId],
-        keyMasked: maskKey(adminKeys[providerId]),
+        keyValue: effectiveAdminKey,
+        keyMasked: maskKey(effectiveAdminKey),
         adminProvided: true,
       });
     }

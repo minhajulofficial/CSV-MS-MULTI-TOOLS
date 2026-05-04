@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Lock, Megaphone } from 'lucide-react';
+import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Megaphone } from 'lucide-react';
 import {
   PROVIDERS, getProvider,
   listKeysMasked, addKey, removeKey, setActiveKey,
@@ -11,6 +11,7 @@ import { useToast } from '../contexts/ToastContext';
 import useEscapeKey from '../hooks/useEscapeKey';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
+import { isAdmin } from '../services/userService';
 
 export default function ApiKeysModal({ open, onClose }) {
   const [selectedProvider, setSelected] = useState(getSelectedProvider());
@@ -20,8 +21,8 @@ export default function ApiKeysModal({ open, onClose }) {
   const [autoFallback, setAutoFallbackState] = useState(getAutoFallback());
   const toast = useToast();
   const { settings } = useSiteSettings();
-  const { userDoc } = useAuth();
-  const adminKeyNotes = userDoc?.adminApiKeyNotes || {};
+  const { currentUser } = useAuth();
+  const isAdminUser = isAdmin(currentUser);
 
   // Filter PROVIDERS by what the admin has enabled site-wide. Keep providers
   // for which the user has either a stored key or an admin-provided key
@@ -131,7 +132,6 @@ export default function ApiKeysModal({ open, onClose }) {
               {enabledProviders.map((p) => {
                 const isActive = p.id === selectedProvider;
                 const hasKey = listKeysMasked(p.id).length > 0;
-                const adminProvided = hasAdminKey(p.id);
                 return (
                   <li key={p.id}>
                     <button
@@ -145,11 +145,6 @@ export default function ApiKeysModal({ open, onClose }) {
                         <span className="text-sm font-semibold">{p.name}</span>
                       </span>
                       <span className="flex items-center gap-1">
-                        {adminProvided && (
-                          <span title="Admin-provided key" className="inline-flex items-center text-blue-500">
-                            <Lock size={10} />
-                          </span>
-                        )}
                         {hasKey && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
                       </span>
                     </button>
@@ -196,13 +191,10 @@ export default function ApiKeysModal({ open, onClose }) {
                   {provider.free && (
                     <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">Free</span>
                   )}
-                  {hasAdminKey(selectedProvider) && (
-                    <span className="text-[9px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold uppercase tracking-wider inline-flex items-center gap-1">
-                      <Lock size={9} /> Admin-provided
-                    </span>
-                  )}
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{provider.description}</p>
+                {isAdminUser && provider.description && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{provider.description}</p>
+                )}
                 {provider.freeLimit && (
                   <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 font-mono">
                     Limit: {provider.freeLimit}
@@ -251,23 +243,6 @@ export default function ApiKeysModal({ open, onClose }) {
                 </div>
               </div>
             </div>
-
-            {hasAdminKey(selectedProvider) && (
-              <div className="mb-3 px-3 py-2 rounded-lg border border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-900/20 text-[11px] text-blue-700 dark:text-blue-300 flex items-start gap-2">
-                <Lock size={12} className="mt-0.5 flex-shrink-0" />
-                <span>
-                  <span className="font-bold">An admin has provisioned a {provider.name} key for your account.</span>{' '}
-                  It will be used automatically before any key you add yourself. The key value is hidden for security.
-                  {adminKeyNotes[selectedProvider] && (
-                    <span className="block mt-2 px-2.5 py-1.5 rounded bg-white dark:bg-gray-900 border border-blue-200 dark:border-blue-900/60 text-blue-800 dark:text-blue-200">
-                      <span className="text-[9px] font-bold uppercase tracking-wider opacity-60">Note from admin</span>
-                      <br />
-                      {adminKeyNotes[selectedProvider]}
-                    </span>
-                  )}
-                </span>
-              </div>
-            )}
 
             <div className="mb-1">
               <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Your Stored Keys ({keys.length})</p>
