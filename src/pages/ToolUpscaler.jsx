@@ -1,26 +1,38 @@
 // AI image upscaler tool tuned for microstock contributors.
 //
-// Runs entirely in the user's tab using UpscalerJS
-// (TensorFlow.js + ESRGAN). 100% free — no signup, no API key, no
-// server round-trip. Quality tier picks which ESRGAN variant to load:
+// Two modes:
 //
-//  • Fast    – ESRGAN-slim   (~1 MB, default)
-//  • Better  – ESRGAN-medium (~5 MB, sharper)
-//  • Best    – ESRGAN-thick  (~12 MB, sharpest, slow at 8x)
+//   • Cloud  – Calls Replicate's Real-ESRGAN through the
+//                /api/upscale-proxy serverless function. The actual
+//                model runs on Replicate's GPU (~5–15 s/image at 4x),
+//                so the user's CPU/GPU stays idle and the tab does not
+//                slow down. Charges 1 tool credit per successful run.
+//                Requires the user to add a Replicate API token.
+//   • Browser – Legacy path: runs entirely in the user's tab using
+//                UpscalerJS (TensorFlow.js + ESRGAN). No signup, no
+//                server round-trip, but slow on consumer hardware
+//                because WebGL has to do all of the ML compute.
+//                Quality tier picks which ESRGAN variant to load:
+//                  - Fast    – ESRGAN-slim   (~1 MB, default)
+//                  - Better  – ESRGAN-medium (~5 MB, sharper)
+//                  - Best    – ESRGAN-thick  (~12 MB, sharpest, slow)
+//                Free, no credits charged.
 //
-// Each tier supports 2x/3x/4x/8x scales. Output is denoised and
+// Each mode supports 2x/3x/4x/8x scales. Output is denoised and
 // re-detailed enough that microstock sites usually clear it on first
 // pass.
 //
 // Multiple images can be queued. They process sequentially so we never
 // run two upscalers at the same time (which would freeze the tab on
-// CPU). The current item is abortable via an AbortController; the rest
-// of the queue stays untouched and can be resumed by hitting "Upscale
-// Queue" again.
+// CPU in Browser mode and burn redundant credits in Cloud mode). The
+// current item is abortable via an AbortController; the rest of the
+// queue stays untouched and can be resumed by hitting "Upscale Queue"
+// again.
 //
-// All heavy deps (`upscaler`, `@tensorflow/tfjs`, the chosen ESRGAN
-// model shard) are dynamically imported the first time an upscale is
-// requested so the route's main JS chunk stays small.
+// All heavy Browser-mode deps (`upscaler`, `@tensorflow/tfjs`, the
+// chosen ESRGAN model shard) are dynamically imported the first time
+// an upscale is requested so the route's main JS chunk stays small.
+// Cloud mode has no heavy client-side deps.
 
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -30,6 +42,7 @@ import {
   ArrowLeft, Upload, ZoomIn, X, Download, Loader2,
   Image as ImageIcon, Sparkles, Sliders, FileImage,
   Eye, Trash2, StopCircle, Plus, CheckCircle2,
+  Cloud, Cpu, Key, Check, ExternalLink,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -40,6 +53,15 @@ import { useToast } from '../contexts/ToastContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import AuthModal from '../components/AuthModal';
+import {
+  REPLICATE_MODELS,
+  runReplicateUpscale,
+  listReplicateKeysMasked,
+  addReplicateKey,
+  removeReplicateKey,
+  setActiveReplicateKey,
+  hasReplicateKey,
+} from '../services/replicateUpscale';
 
 const SCALE_OPTIONS = [
   { value: 2, label: '2x', blurb: 'Fast' },
@@ -47,6 +69,36 @@ const SCALE_OPTIONS = [
   { value: 4, label: '4x', blurb: 'High quality' },
   { value: 8, label: '8x', blurb: 'Max detail' },
 ];
+
+// Cloud mode skips the 3x option — Replicate's Real-ESRGAN integer
+// scale parameter still accepts it, but in practice users running on
+// the cloud GPU pick 2/4/8 (4 is the same default the Colab notebook
+// shipped with). Keeping the set small also makes the credit cost
+// predictable.
+const CLOUD_SCALE_OPTIONS = [
+  { value: 2, label: '2x', blurb: 'Fast' },
+  { value: 4, label: '4x', blurb: 'High quality' },
+  { value: 8, label: '8x', blurb: 'Max detail' },
+];
+
+const MODE_OPTIONS = [
+  {
+    id: 'cloud',
+    label: 'Cloud',
+    blurb: 'Real-ESRGAN on a GPU — fast, doesn\'t slow your PC',
+    Icon: Cloud,
+  },
+  {
+    id: 'browser',
+    label: 'Browser',
+    blurb: 'Runs in your tab — free, slow on big images',
+    Icon: Cpu,
+  },
+];
+
+const MODE_STORAGE = 'csvtree_upscaler_mode';
+const CLOUD_MODEL_STORAGE = 'csvtree_upscaler_cloud_model';
+const FACE_ENHANCE_STORAGE = 'csvtree_upscaler_face_enhance';
 
 const QUALITY_OPTIONS = [
   {
@@ -291,6 +343,33 @@ export default function ToolUpscaler() {
     } catch { /* private mode / disabled storage */ }
     return 'fast';
   });
+  // Mode picker. Default to Cloud when the user already has a Replicate
+  // key saved (returning user) and Browser otherwise so first-time
+  // visitors can still upscale without signing up for anything.
+  const [mode, setMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem(MODE_STORAGE);
+      if (saved === 'cloud' || saved === 'browser') return saved;
+    } catch { /* private mode / disabled storage */ }
+    return hasReplicateKey() ? 'cloud' : 'browser';
+  });
+  const [cloudModel, setCloudModel] = useState(() => {
+    try {
+      const saved = localStorage.getItem(CLOUD_MODEL_STORAGE);
+      if (saved && REPLICATE_MODELS.some((m) => m.id === saved)) return saved;
+    } catch { /* ignore */ }
+    return REPLICATE_MODELS[0].id;
+  });
+  const [faceEnhance, setFaceEnhance] = useState(() => {
+    try {
+      return localStorage.getItem(FACE_ENHANCE_STORAGE) === '1';
+    } catch { return false; }
+  });
+  // Re-read the masked Replicate key list whenever it changes so the
+  // sidebar reflects adds/removes immediately.
+  const [replicateKeys, setReplicateKeys] = useState(() => listReplicateKeysMasked());
+  const [showAddKey, setShowAddKey] = useState(false);
+  const [newKeyValue, setNewKeyValue] = useState('');
   const [processing, setProcessing] = useState(false);
   const [downloadFormat, setDownloadFormat] = useState('png');
   const [downloadQuality, setDownloadQuality] = useState(92);
@@ -298,11 +377,42 @@ export default function ToolUpscaler() {
   const [sliderPos, setSliderPos] = useState(50);
   const [dragOver, setDragOver] = useState(false);
 
+  const cloudModelMeta = useMemo(
+    () => REPLICATE_MODELS.find((m) => m.id === cloudModel) || REPLICATE_MODELS[0],
+    [cloudModel],
+  );
+  const cloudKeyReady = replicateKeys.length > 0;
+
+  function refreshReplicateKeys() {
+    setReplicateKeys(listReplicateKeysMasked());
+  }
+
   // Persist quality picker across reloads.
   useEffect(() => {
     try { localStorage.setItem(QUALITY_STORAGE, quality); }
     catch { /* private mode / disabled storage */ }
   }, [quality]);
+
+  useEffect(() => {
+    try { localStorage.setItem(MODE_STORAGE, mode); }
+    catch { /* ignore */ }
+    // Cloud mode only exposes 2/4/8x. If the user was on 3x in Browser
+    // mode and switches over, snap to 4x so the picker doesn't render
+    // an "orphan" selection.
+    if (mode === 'cloud' && !CLOUD_SCALE_OPTIONS.some((o) => o.value === scale)) {
+      setScale(4);
+    }
+  }, [mode, scale]);
+
+  useEffect(() => {
+    try { localStorage.setItem(CLOUD_MODEL_STORAGE, cloudModel); }
+    catch { /* ignore */ }
+  }, [cloudModel]);
+
+  useEffect(() => {
+    try { localStorage.setItem(FACE_ENHANCE_STORAGE, faceEnhance ? '1' : '0'); }
+    catch { /* ignore */ }
+  }, [faceEnhance]);
 
   // Revoke object URLs on unmount so we don't leak blob memory across
   // navigations.
@@ -423,6 +533,19 @@ export default function ToolUpscaler() {
     setExpandedId(null);
   }
 
+  // Mode-aware preflight. Browser mode is free, so we accept the run
+  // even when the credit gate would refuse for `out-of-credits`. We
+  // still respect login / disabled / blocked / premium gating from the
+  // shared hook because those are about *whether* the tool is available
+  // at all, not about pricing.
+  function preflightForMode(currentMode) {
+    const pre = gate.preflight();
+    if (currentMode === 'browser' && pre.reason === 'out-of-credits') {
+      return { allowed: true, reason: null, cost: 0 };
+    }
+    return pre;
+  }
+
   async function runQueue() {
     if (processing) return;
 
@@ -432,9 +555,15 @@ export default function ToolUpscaler() {
       return;
     }
 
+    if (mode === 'cloud' && !cloudKeyReady) {
+      toast.error('Add a Replicate API token in the sidebar to use Cloud mode, or switch to Browser.');
+      setShowAddKey(true);
+      return;
+    }
+
     // Pre-flight gate check — block here so the user sees the gate
     // banner reason rather than a generic toast.
-    const pre = gate.preflight();
+    const pre = preflightForMode(mode);
     if (!pre.allowed) {
       if (pre.reason === 'sign-in-required') setShowAuth(true);
       else toast.error('You can\'t run the upscaler right now. See the banner above for details.');
@@ -451,7 +580,7 @@ export default function ToolUpscaler() {
           continue;
         }
         // Re-check before each item — credits may have run out mid-batch.
-        const itemPre = gate.preflight();
+        const itemPre = preflightForMode(mode);
         if (!itemPre.allowed) {
           updateItem(item.id, {
             status: 'failed',
@@ -469,13 +598,22 @@ export default function ToolUpscaler() {
         };
 
         try {
-          const result = await runUpscale({
-            file: item.file,
-            scale,
-            quality,
-            onProgress,
-            signal: abortRef.current.signal,
-          });
+          const result = mode === 'cloud'
+            ? await runReplicateUpscale({
+                file: item.file,
+                scale,
+                model: cloudModel,
+                faceEnhance,
+                onProgress,
+                signal: abortRef.current.signal,
+              })
+            : await runUpscale({
+                file: item.file,
+                scale,
+                quality,
+                onProgress,
+                signal: abortRef.current.signal,
+              });
 
           updateItem(item.id, {
             status: 'done',
@@ -485,10 +623,15 @@ export default function ToolUpscaler() {
             resultDims: { w: result.w, h: result.h },
             resultSize: result.blob.size,
             scaleUsed: scale,
+            modeUsed: mode,
           });
 
-          // Charge credits only on success. Errors are free.
-          gate.charge({ scale, quality }).catch(() => {});
+          // Charge credits only on a successful Cloud run. Browser mode
+          // is free — the user paid in CPU cycles, no need to also
+          // charge them in tool credits.
+          if (mode === 'cloud') {
+            gate.charge({ scale, mode, model: cloudModel, faceEnhance }).catch(() => {});
+          }
         } catch (err) {
           if (err?.name === 'AbortError' || err?.message === 'Aborted') {
             updateItem(item.id, { status: 'cancelled', stage: '', progress: 0 });
@@ -506,6 +649,45 @@ export default function ToolUpscaler() {
     } finally {
       setProcessing(false);
       abortRef.current = null;
+    }
+  }
+
+  function handleAddReplicateKey() {
+    const trimmed = newKeyValue.trim();
+    if (!trimmed) {
+      toast.error('Paste your Replicate API token first.');
+      return;
+    }
+    try {
+      addReplicateKey(trimmed);
+      setNewKeyValue('');
+      setShowAddKey(false);
+      refreshReplicateKeys();
+      toast.success('Replicate token saved.');
+      // Auto-flip to Cloud mode the first time a key is added so the
+      // user immediately sees the new path light up.
+      setMode('cloud');
+    } catch (err) {
+      toast.error(err?.message || 'Could not save key.');
+    }
+  }
+
+  function handleRemoveReplicateKey(id) {
+    try {
+      removeReplicateKey(id);
+      refreshReplicateKeys();
+      toast.success('Replicate token removed.');
+    } catch (err) {
+      toast.error(err?.message || 'Could not remove key.');
+    }
+  }
+
+  function handleActivateReplicateKey(id) {
+    try {
+      setActiveReplicateKey(id);
+      refreshReplicateKeys();
+    } catch (err) {
+      toast.error(err?.message || 'Could not activate key.');
     }
   }
 
@@ -571,10 +753,17 @@ export default function ToolUpscaler() {
             <div className="flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
-                <CreditCostBadge cost={gate.cost} />
+                {mode === 'cloud'
+                  ? <CreditCostBadge cost={gate.cost} />
+                  : <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300 border border-gray-200 dark:border-gray-700">Free</span>}
+                {mode === 'browser' && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60">Legacy / slow</span>
+                )}
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Upload a batch of images and enlarge them 2x to 8x with AI — sharper, denoised output that microstock sites accept. Runs entirely in your browser: private, fast, no upload to any server.
+                {mode === 'cloud'
+                  ? 'Real-ESRGAN running on a cloud GPU — the same model the popular Colab notebooks use, without slowing down your browser. Charges 1 credit per successful upscale.'
+                  : 'Legacy in-browser path. UpscalerJS + TensorFlow.js do the heavy lifting in your tab — free, but slow on big images. Switch to Cloud for the fast path.'}
               </p>
             </div>
           </header>
@@ -769,53 +958,106 @@ export default function ToolUpscaler() {
                 <Sliders size={11} /> Settings
               </div>
 
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Quality</p>
-              <div className="grid grid-cols-3 gap-2 mb-1">
-                {QUALITY_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    onClick={() => setQuality(opt.id)}
-                    disabled={processing}
-                    className={`px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
-                      quality === opt.id
-                        ? 'bg-green-500 border-green-500 text-white'
-                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
-                    } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              {/* Mode picker (Cloud vs Browser). */}
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Mode</p>
+              <div className="grid grid-cols-2 gap-2 mb-2">
+                {MODE_OPTIONS.map((opt) => {
+                  const Icon = opt.Icon;
+                  const active = mode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      onClick={() => setMode(opt.id)}
+                      disabled={processing}
+                      className={`px-2 py-2 rounded-lg text-left transition-all border ${
+                        active
+                          ? 'bg-green-500 border-green-500 text-white'
+                          : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
+                      } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <Icon size={12} />
+                        <p className="text-[11px] font-bold leading-none">{opt.label}</p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
               <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
-                {QUALITY_OPTIONS.find((q) => q.id === quality)?.blurb}
-                {' · '}
-                {quality === 'best' && 'first run downloads ~12 MB model'}
-                {quality === 'better' && 'first run downloads ~5 MB model'}
-                {quality === 'fast' && 'first run downloads ~1 MB model'}
+                {MODE_OPTIONS.find((m) => m.id === mode)?.blurb}
               </p>
 
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
-              <div className="grid grid-cols-2 gap-2 mb-4">
-                {SCALE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    onClick={() => setScale(opt.value)}
-                    disabled={processing}
-                    className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
-                      scale === opt.value
-                        ? 'bg-green-500 border-green-500 text-white'
-                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
-                    } ${processing ? 'opacity-40 cursor-not-allowed' : ''}`}
-                  >
-                    <p className="text-base font-bold leading-none">{opt.label}</p>
-                    <p className={`text-[9px] mt-1 ${
-                      scale === opt.value ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'
-                    }`}>
-                      {opt.blurb}
-                    </p>
-                  </button>
-                ))}
-              </div>
+              {mode === 'cloud' ? (
+                <CloudSettings
+                  cloudModel={cloudModel}
+                  setCloudModel={setCloudModel}
+                  faceEnhance={faceEnhance}
+                  setFaceEnhance={setFaceEnhance}
+                  scale={scale}
+                  setScale={setScale}
+                  processing={processing}
+                  cloudModelMeta={cloudModelMeta}
+                  cloudKeyReady={cloudKeyReady}
+                  replicateKeys={replicateKeys}
+                  showAddKey={showAddKey}
+                  setShowAddKey={setShowAddKey}
+                  newKeyValue={newKeyValue}
+                  setNewKeyValue={setNewKeyValue}
+                  onAddKey={handleAddReplicateKey}
+                  onRemoveKey={handleRemoveReplicateKey}
+                  onActivateKey={handleActivateReplicateKey}
+                />
+              ) : (
+                <>
+                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Quality</p>
+                  <div className="grid grid-cols-3 gap-2 mb-1">
+                    {QUALITY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        onClick={() => setQuality(opt.id)}
+                        disabled={processing}
+                        className={`px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
+                          quality === opt.id
+                            ? 'bg-green-500 border-green-500 text-white'
+                            : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
+                        } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
+                    {QUALITY_OPTIONS.find((q) => q.id === quality)?.blurb}
+                    {' · '}
+                    {quality === 'best' && 'first run downloads ~12 MB model'}
+                    {quality === 'better' && 'first run downloads ~5 MB model'}
+                    {quality === 'fast' && 'first run downloads ~1 MB model'}
+                  </p>
+
+                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
+                  <div className="grid grid-cols-2 gap-2 mb-4">
+                    {SCALE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        onClick={() => setScale(opt.value)}
+                        disabled={processing}
+                        className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
+                          scale === opt.value
+                            ? 'bg-green-500 border-green-500 text-white'
+                            : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
+                        } ${processing ? 'opacity-40 cursor-not-allowed' : ''}`}
+                      >
+                        <p className="text-base font-bold leading-none">{opt.label}</p>
+                        <p className={`text-[9px] mt-1 ${
+                          scale === opt.value ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'
+                        }`}>
+                          {opt.blurb}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
 
               <button
                 onClick={runQueue}
@@ -827,7 +1069,7 @@ export default function ToolUpscaler() {
                   ? 'Working…'
                   : queueCount
                     ? `Upscale Queue · ${queueCount} pending`
-                    : `Upscale ${scale}x`}
+                    : `${mode === 'cloud' ? 'Cloud Upscale' : 'Browser Upscale'} ${scale}x`}
               </button>
 
               {processing && (
@@ -892,18 +1134,37 @@ export default function ToolUpscaler() {
               )}
 
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                <p>
-                  <strong className="text-gray-700 dark:text-gray-300">100% free &amp; private:</strong>{' '}
-                  Everything runs in your browser via UpscalerJS + TensorFlow.js. Images never leave your device.
-                </p>
-                <p>
-                  <strong className="text-gray-700 dark:text-gray-300">Quality tiers:</strong>{' '}
-                  Fast = ESRGAN-slim, Better = ESRGAN-medium, Best = ESRGAN-thick. Higher tiers download a bigger model the first time and run slower, but produce sharper output that's closer to stock-site QC standards.
-                </p>
-                <p>
-                  <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
-                  Start with <em>Better @ 4x</em>. Move to <em>Best</em> if a stock site rejects sharpness; bump to 8x only on small inputs.
-                </p>
+                {mode === 'cloud' ? (
+                  <>
+                    <p>
+                      <strong className="text-gray-700 dark:text-gray-300">Fast cloud GPU:</strong>{' '}
+                      Real-ESRGAN runs on Replicate — your CPU/GPU stays idle, no model downloads, no tab freeze. Typical 4x upscale finishes in 5–15 s per image.
+                    </p>
+                    <p>
+                      <strong className="text-gray-700 dark:text-gray-300">Pricing:</strong>{' '}
+                      1 credit per successful upscale. Replicate also bills your own account for the GPU seconds (~$0.01–$0.03 per 4x upscale).
+                    </p>
+                    <p>
+                      <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
+                      Toggle face-enhance on for portraits. Source images are auto-resized to 1600px before sending so very large files still work without timing out.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      <strong className="text-gray-700 dark:text-gray-300">100% free &amp; private:</strong>{' '}
+                      Everything runs in your browser via UpscalerJS + TensorFlow.js. Images never leave your device.
+                    </p>
+                    <p>
+                      <strong className="text-gray-700 dark:text-gray-300">Quality tiers:</strong>{' '}
+                      Fast = ESRGAN-slim, Better = ESRGAN-medium, Best = ESRGAN-thick. Higher tiers download a bigger model the first time and run slower, but produce sharper output that's closer to stock-site QC standards.
+                    </p>
+                    <p>
+                      <strong className="text-gray-700 dark:text-gray-300">Slower than Cloud mode:</strong>{' '}
+                      Browser ML is bottlenecked by WebGL on consumer hardware. Switch to Cloud above for the GPU-accelerated path.
+                    </p>
+                  </>
+                )}
               </div>
             </aside>
           </div>
@@ -996,5 +1257,219 @@ function BeforeAfter({ beforeUrl, afterUrl, sliderPos, onSliderChange }) {
         After
       </div>
     </div>
+  );
+}
+
+// Sidebar block shown when the user has Cloud mode selected. Lives in
+// this file because it's tightly coupled to the upscaler's state — the
+// abstraction wouldn't pay for itself outside of this page.
+function CloudSettings({
+  cloudModel, setCloudModel,
+  faceEnhance, setFaceEnhance,
+  scale, setScale,
+  processing,
+  cloudModelMeta,
+  cloudKeyReady,
+  replicateKeys,
+  showAddKey, setShowAddKey,
+  newKeyValue, setNewKeyValue,
+  onAddKey, onRemoveKey, onActivateKey,
+}) {
+  return (
+    <>
+      {/* Replicate API key block. Compact when a key is set, expanded
+          when the user has to add one. */}
+      <div className="mb-4">
+        <div className="flex items-center justify-between mb-2">
+          <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+            Replicate Token
+          </p>
+          {cloudKeyReady && !showAddKey && (
+            <button
+              onClick={() => setShowAddKey(true)}
+              className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400 hover:underline"
+            >
+              + Add another
+            </button>
+          )}
+        </div>
+        {!cloudKeyReady && !showAddKey && (
+          <div className="rounded-lg border border-amber-200 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20 p-3 mb-2">
+            <div className="flex items-start gap-2">
+              <Key size={12} className="text-amber-600 dark:text-amber-300 mt-0.5 shrink-0" />
+              <div className="text-[10px] leading-snug text-amber-800 dark:text-amber-200">
+                Cloud mode needs a Replicate API token. The token stays on
+                your device and is only sent to{' '}
+                <code className="px-0.5 rounded bg-amber-100 dark:bg-amber-900/40">/api/upscale-proxy</code>{' '}
+                to call Real-ESRGAN.
+              </div>
+            </div>
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                onClick={() => setShowAddKey(true)}
+                className="px-2 py-1 rounded-md bg-amber-500 text-white text-[10px] font-bold uppercase tracking-wider hover:opacity-90"
+              >
+                Add token
+              </button>
+              <a
+                href="https://replicate.com/account/api-tokens"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:underline"
+              >
+                Get one <ExternalLink size={10} />
+              </a>
+            </div>
+          </div>
+        )}
+        {cloudKeyReady && !showAddKey && (
+          <ul className="space-y-1.5">
+            {replicateKeys.map((k) => (
+              <li
+                key={k.id}
+                className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-md border text-[10px] ${
+                  k.status === 'active'
+                    ? 'border-green-500/60 bg-green-50 dark:bg-green-900/20'
+                    : 'border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {k.status === 'active'
+                    ? <Check size={10} className="text-green-600 dark:text-green-400 shrink-0" />
+                    : <Key size={10} className="text-gray-400 shrink-0" />}
+                  <code className="truncate font-mono text-[10px]">{k.masked}</code>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {k.status !== 'active' && (
+                    <button
+                      onClick={() => onActivateKey(k.id)}
+                      disabled={processing}
+                      className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 disabled:opacity-40"
+                    >
+                      Use
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onRemoveKey(k.id)}
+                    disabled={processing}
+                    className="p-1 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40"
+                    title="Remove token"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {showAddKey && (
+          <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-2">
+            <input
+              type="password"
+              autoFocus
+              value={newKeyValue}
+              onChange={(e) => setNewKeyValue(e.target.value)}
+              placeholder="r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              className="w-full px-2 py-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-mono text-gray-900 dark:text-gray-100"
+              onKeyDown={(e) => { if (e.key === 'Enter') onAddKey(); }}
+            />
+            <div className="flex items-center gap-1.5 mt-2">
+              <button
+                onClick={onAddKey}
+                className="flex-1 px-2 py-1 rounded-md bg-cyan-500 text-white text-[10px] font-bold uppercase tracking-wider hover:opacity-90"
+              >
+                Save
+              </button>
+              <button
+                onClick={() => { setShowAddKey(false); setNewKeyValue(''); }}
+                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="mt-1.5 text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
+              Get a token at{' '}
+              <a
+                href="https://replicate.com/account/api-tokens"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-cyan-600 dark:text-cyan-400 hover:underline inline-flex items-center gap-0.5"
+              >
+                replicate.com/account/api-tokens <ExternalLink size={9} />
+              </a>
+              . Tokens start with <code>r8_</code>.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Cloud model dropdown. */}
+      <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Model</p>
+      <div className="grid grid-cols-1 gap-2 mb-1">
+        {REPLICATE_MODELS.map((m) => (
+          <button
+            key={m.id}
+            onClick={() => setCloudModel(m.id)}
+            disabled={processing}
+            className={`px-2 py-2 rounded-lg text-left transition-all border ${
+              cloudModel === m.id
+                ? 'bg-green-500 border-green-500 text-white'
+                : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
+            } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+          >
+            <p className="text-[11px] font-bold leading-none">{m.label}</p>
+            <p className={`text-[9px] mt-1 ${cloudModel === m.id ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>
+              {m.blurb}
+            </p>
+          </button>
+        ))}
+      </div>
+      <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
+        Runs on Replicate GPU — ~5–15 s per image at 4x.
+      </p>
+
+      {/* Face Enhance toggle (only when the model supports it). */}
+      {cloudModelMeta?.supportsFaceEnhance && (
+        <label className="flex items-start gap-2 mb-4 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={faceEnhance}
+            onChange={(e) => setFaceEnhance(e.target.checked)}
+            disabled={processing}
+            className="mt-0.5 accent-green-500 disabled:opacity-50"
+          />
+          <span className="flex-1">
+            <span className="block text-[11px] font-bold text-gray-900 dark:text-gray-100">Face enhance</span>
+            <span className="block text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
+              Adds GFPGAN face restoration. Best for portraits; slightly slower.
+            </span>
+          </span>
+        </label>
+      )}
+
+      {/* Cloud scale (2/4/8). */}
+      <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
+      <div className="grid grid-cols-3 gap-2 mb-4">
+        {CLOUD_SCALE_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            onClick={() => setScale(opt.value)}
+            disabled={processing}
+            className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
+              scale === opt.value
+                ? 'bg-green-500 border-green-500 text-white'
+                : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
+            } ${processing ? 'opacity-40 cursor-not-allowed' : ''}`}
+          >
+            <p className="text-base font-bold leading-none">{opt.label}</p>
+            <p className={`text-[9px] mt-1 ${
+              scale === opt.value ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'
+            }`}>
+              {opt.blurb}
+            </p>
+          </button>
+        ))}
+      </div>
+    </>
   );
 }

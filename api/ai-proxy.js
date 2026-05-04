@@ -55,8 +55,9 @@ function isAllowedOrigin(origin) {
     const u = new URL(origin);
     if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true;
     if (u.hostname.endsWith('.vercel.app')) return true;
-    // Custom production hostname — adjust to match the live deployment.
+    // Custom production hostnames — adjust to match the live deployment.
     if (u.hostname === 'csvtree.vercel.app' || u.hostname.endsWith('.csvtree.app')) return true;
+    if (u.hostname === 'csvtree.pro.bd' || u.hostname.endsWith('.csvtree.pro.bd')) return true;
   } catch {
     return false;
   }
