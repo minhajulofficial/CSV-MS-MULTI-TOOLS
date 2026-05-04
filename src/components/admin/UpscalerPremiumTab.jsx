@@ -307,7 +307,7 @@ export default function UpscalerPremiumTab({ adminEmail }) {
                       <code className="text-[10px] font-mono text-gray-500 dark:text-gray-400 break-all">{m.id}</code>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-3 shrink-0">
                       {/* Tier picker (free/premium) */}
                       <div className="inline-flex rounded-md overflow-hidden border border-gray-200 dark:border-gray-700">
                         <button
@@ -336,18 +336,31 @@ export default function UpscalerPremiumTab({ adminEmail }) {
                         </button>
                       </div>
 
-                      {/* Enabled toggle */}
-                      <button
-                        onClick={() => patchModel(m.id, { enabled: !m.enabled })}
-                        className={`px-3 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider ${
-                          m.enabled
-                            ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900'
-                            : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
-                        }`}
-                        title={m.enabled ? 'Disable this model' : 'Enable this model'}
+                      {/* Enabled / disabled switch */}
+                      <label
+                        className="inline-flex items-center gap-2 cursor-pointer select-none"
+                        title={m.enabled ? 'Disable this model — it will disappear from the upscaler model picker' : 'Enable this model — users with the right tier can pick it from the upscaler model picker'}
                       >
-                        {m.enabled ? 'Enabled' : 'Disabled'}
-                      </button>
+                        <span className={`text-[10px] font-bold uppercase tracking-wider ${m.enabled ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'}`}>
+                          {m.enabled ? 'On' : 'Off'}
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={m.enabled}
+                          onClick={() => patchModel(m.id, { enabled: !m.enabled })}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-1 dark:focus:ring-offset-gray-900 ${
+                            m.enabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                              m.enabled ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </label>
                     </div>
                   </div>
                 );

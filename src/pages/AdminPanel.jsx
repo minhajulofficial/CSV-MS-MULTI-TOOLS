@@ -33,6 +33,8 @@ import {
   ChevronUp,
   Cpu,
   HelpCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -109,10 +111,25 @@ function mergeSettings(s) {
   };
 }
 
+const SIDEBAR_STORAGE_KEY = 'csvtree_admin_sidebar_collapsed';
+
+function readInitialSidebarState() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const v = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+    if (v === '1') return true;
+    if (v === '0') return false;
+  } catch { /* ignore */ }
+  // Default: collapsed on narrow viewports so the main content gets
+  // breathing room; expanded on desktop so labels are visible.
+  return typeof window.innerWidth === 'number' ? window.innerWidth < 1024 : false;
+}
+
 export default function AdminPanel() {
   const { currentUser } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readInitialSidebarState);
   const [users, setUsers] = useState([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -222,6 +239,12 @@ export default function AdminPanel() {
     if (admin && tab === 'messages') refreshMessages();
     if (admin && tab === 'payments') refreshPayments();
   }, [admin, tab, refreshMessages, refreshPayments]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? '1' : '0');
+    } catch { /* ignore */ }
+  }, [sidebarCollapsed]);
 
   const filteredUsers = users.filter((u) => {
     const q = search.toLowerCase();
@@ -456,21 +479,61 @@ export default function AdminPanel() {
         </div>
       )}
 
-      <div className="flex items-center gap-1 mb-6 border-b border-gray-200 dark:border-gray-800 overflow-x-auto">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap border-b-2 ${
-                active ? 'text-green-500 border-green-500' : 'text-gray-500 dark:text-gray-400 border-transparent hover:text-gray-700 dark:hover:text-gray-200'
-              }`}>
-              <Icon size={13} /> {t.label}
+      <div className="flex gap-4 lg:gap-6 items-start">
+        <aside
+          className={`shrink-0 transition-[width] duration-200 ease-out ${
+            sidebarCollapsed ? 'w-14' : 'w-52'
+          }`}
+        >
+          <div className="sticky top-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/50 p-1.5 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              title={sidebarCollapsed ? 'Show menu' : 'Hide menu'}
+              aria-label={sidebarCollapsed ? 'Show admin menu' : 'Hide admin menu'}
+              aria-expanded={!sidebarCollapsed}
+              className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800/60 ${
+                sidebarCollapsed ? 'justify-center' : 'justify-between'
+              }`}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen size={16} />
+              ) : (
+                <>
+                  <span className="text-[10px] font-bold uppercase tracking-wider">Hide menu</span>
+                  <PanelLeftClose size={16} />
+                </>
+              )}
             </button>
-          );
-        })}
-      </div>
+            <div className="h-px bg-gray-100 dark:bg-gray-800 mx-1 my-1" />
+            {TABS.map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  title={sidebarCollapsed ? t.label : undefined}
+                  aria-label={t.label}
+                  className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
+                    sidebarCollapsed ? 'justify-center' : ''
+                  } ${
+                    active
+                      ? 'bg-green-500/10 text-green-600 dark:text-green-400'
+                      : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'
+                  }`}
+                >
+                  <Icon size={14} className="shrink-0" />
+                  {!sidebarCollapsed && (
+                    <span className="truncate">{t.label}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </aside>
 
+        <div className="flex-1 min-w-0">
       {tab === 'overview' && (
         <div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -1058,6 +1121,9 @@ export default function AdminPanel() {
           )}
         </div>
       )}
+
+        </div>
+      </div>
 
       <HowToGetApiModal
         open={Boolean(tutorialFor)}
