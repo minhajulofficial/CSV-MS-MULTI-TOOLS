@@ -22,6 +22,9 @@ import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { useToast } from '../contexts/ToastContext';
+import { useToolGate } from '../hooks/useToolGate';
+import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
+import AuthModal from '../components/AuthModal';
 
 const MODEL_OPTIONS = [
   {
@@ -135,9 +138,11 @@ function statusBadge(status) {
 
 export default function ToolBgRemover() {
   const toast = useToast();
+  const gate = useToolGate('bgRemover');
   const fileInputRef = useRef();
   const abortRef = useRef(null);
 
+  const [showAuth, setShowAuth] = useState(false);
   const [items, setItems] = useState([]);
   const [model, setModel] = useState(() => {
     try {
@@ -260,12 +265,29 @@ export default function ToolBgRemover() {
       toast.error('Queue is empty. Drop some images first.');
       return;
     }
+    const pre = gate.preflight();
+    if (!pre.allowed) {
+      if (pre.reason === 'sign-in-required') setShowAuth(true);
+      else toast.error('You can\'t run BG Remover right now. See the banner above for details.');
+      return;
+    }
     setProcessing(true);
     abortRef.current = new AbortController();
     try {
       for (const item of queued) {
         if (abortRef.current?.signal.aborted) {
           updateItem(item.id, { status: 'cancelled', stage: '' });
+          continue;
+        }
+        const itemPre = gate.preflight();
+        if (!itemPre.allowed) {
+          updateItem(item.id, {
+            status: 'failed',
+            error: itemPre.reason === 'out-of-credits'
+              ? `Out of credits — need ${itemPre.cost}, have ${gate.credits}.`
+              : 'Locked. Please review the banner above.',
+            stage: '', progress: 0,
+          });
           continue;
         }
         updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
@@ -285,6 +307,7 @@ export default function ToolBgRemover() {
             resultUrl: url,
             resultSize: blob.size,
           });
+          gate.charge({ model }).catch(() => {});
         } catch (err) {
           if (err?.name === 'AbortError' || err?.message === 'Aborted') {
             updateItem(item.id, { status: 'cancelled', stage: '', progress: 0 });
@@ -371,13 +394,18 @@ export default function ToolBgRemover() {
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-400 to-fuchsia-600 text-white flex items-center justify-center shadow-lg shrink-0">
               <ImageMinus size={22} />
             </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold">Background Remover</h1>
+            <div className="flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl md:text-3xl font-bold">Background Remover</h1>
+                <CreditCostBadge cost={gate.cost} />
+              </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Drop a batch of images and AI will cut the subject out and give you a clean transparent PNG. Runs entirely in your browser using IS-Net (ONNX). 100% free, private, no signup, no upload.
+                Drop a batch of images and AI will cut the subject out and give you a clean transparent PNG. Runs entirely in your browser using IS-Net (ONNX) — private, fast, no upload to any server.
               </p>
             </div>
           </header>
+
+          <ToolGateBanner gate={gate} toolLabel="Background Remover" onSignIn={() => setShowAuth(true)} />
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
@@ -702,6 +730,8 @@ export default function ToolBgRemover() {
         </div>
         <Footer />
       </main>
+
+      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
     </div>
   );
 }

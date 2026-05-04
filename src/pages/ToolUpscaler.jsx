@@ -35,6 +35,9 @@ import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { useToast } from '../contexts/ToastContext';
+import { useToolGate } from '../hooks/useToolGate';
+import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
+import AuthModal from '../components/AuthModal';
 
 const SCALE_OPTIONS = [
   { value: 2, label: '2x', blurb: 'Fast' },
@@ -272,9 +275,11 @@ function statusBadge(status) {
 
 export default function ToolUpscaler() {
   const toast = useToast();
+  const gate = useToolGate('upscaler');
   const fileInputRef = useRef();
   const abortRef = useRef(null);
 
+  const [showAuth, setShowAuth] = useState(false);
   const [items, setItems] = useState([]);
   const [scale, setScale] = useState(4);
   const [quality, setQuality] = useState(() => {
@@ -425,6 +430,15 @@ export default function ToolUpscaler() {
       return;
     }
 
+    // Pre-flight gate check — block here so the user sees the gate
+    // banner reason rather than a generic toast.
+    const pre = gate.preflight();
+    if (!pre.allowed) {
+      if (pre.reason === 'sign-in-required') setShowAuth(true);
+      else toast.error('You can\'t run the upscaler right now. See the banner above for details.');
+      return;
+    }
+
     setProcessing(true);
     abortRef.current = new AbortController();
 
@@ -432,6 +446,18 @@ export default function ToolUpscaler() {
       for (const item of queued) {
         if (abortRef.current?.signal.aborted) {
           updateItem(item.id, { status: 'cancelled', stage: '' });
+          continue;
+        }
+        // Re-check before each item — credits may have run out mid-batch.
+        const itemPre = gate.preflight();
+        if (!itemPre.allowed) {
+          updateItem(item.id, {
+            status: 'failed',
+            error: itemPre.reason === 'out-of-credits'
+              ? `Out of credits — need ${itemPre.cost}, have ${gate.credits}.`
+              : 'Locked. Please review the banner above.',
+            stage: '', progress: 0,
+          });
           continue;
         }
         updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
@@ -458,6 +484,9 @@ export default function ToolUpscaler() {
             resultSize: result.blob.size,
             scaleUsed: scale,
           });
+
+          // Charge credits only on success. Errors are free.
+          gate.charge({ scale, quality }).catch(() => {});
         } catch (err) {
           if (err?.name === 'AbortError' || err?.message === 'Aborted') {
             updateItem(item.id, { status: 'cancelled', stage: '', progress: 0 });
@@ -539,13 +568,18 @@ export default function ToolUpscaler() {
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-400 to-cyan-600 text-white flex items-center justify-center shadow-lg shrink-0">
               <ZoomIn size={22} />
             </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
+            <div className="flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
+                <CreditCostBadge cost={gate.cost} />
+              </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Upload a batch of images and enlarge them 2x to 8x with AI — sharper, denoised output that microstock sites accept. Runs entirely in your browser: 100% free, private, no signup, no API key.
+                Upload a batch of images and enlarge them 2x to 8x with AI — sharper, denoised output that microstock sites accept. Runs entirely in your browser: private, fast, no upload to any server.
               </p>
             </div>
           </header>
+
+          <ToolGateBanner gate={gate} toolLabel="Image Upscaler" onSignIn={() => setShowAuth(true)} />
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
             {/* Main panel: uploader + queue */}
@@ -876,6 +910,8 @@ export default function ToolUpscaler() {
         </div>
         <Footer />
       </main>
+
+      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
     </div>
   );
 }

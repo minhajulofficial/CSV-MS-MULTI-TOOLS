@@ -1,0 +1,90 @@
+import { useMemo } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
+import {
+  consumeCredits,
+  recordHistory,
+  isAdmin,
+  DEFAULT_TOOLS,
+} from '../services/userService';
+
+/**
+ * Returns the gating state for a single tool, taking the live admin
+ * settings + the current user doc into account. Tools.jsx pages call
+ * `gate.canRun()` before doing work; if it returns false, they should
+ * render a `<ToolGateBanner />` and bail out. On success they call
+ * `gate.charge()` to deduct the configured cost.
+ *
+ * Admin always has access regardless of plan/balance/disabled flag — the
+ * point is to be able to test gating in production.
+ */
+export function useToolGate(toolKey) {
+  const { currentUser, userDoc } = useAuth();
+  const { settings } = useSiteSettings();
+
+  return useMemo(() => {
+    const allTools = settings?.tools || DEFAULT_TOOLS;
+    const toolConfig = { ...DEFAULT_TOOLS[toolKey], ...(allTools[toolKey] || {}) };
+    const cost = Number(toolConfig.cost) || 0;
+    const accessLevel = toolConfig.accessLevel || 'free';
+    const enabled = toolConfig.enabled !== false;
+    const admin = isAdmin(currentUser);
+    const credits = userDoc?.credits ?? 0;
+    const plan = userDoc?.plan || 'free';
+    const isPremium = plan && plan !== 'free';
+    const blocked = !!userDoc?.blocked;
+
+    // Reasons the user cannot run, in priority order. The first non-null
+    // reason wins. `null` means "go ahead".
+    let reason = null;
+    if (!admin) {
+      if (!enabled) reason = 'disabled';
+      else if (blocked) reason = 'blocked';
+      else if (accessLevel === 'disabled') reason = 'disabled';
+      else if (accessLevel === 'premium' && !isPremium) reason = 'premium-required';
+      else if (cost > 0 && !currentUser) reason = 'sign-in-required';
+      else if (cost > 0 && credits < cost) reason = 'out-of-credits';
+    }
+    const allowed = reason === null;
+
+    return {
+      enabled,
+      accessLevel,
+      cost,
+      allowed,
+      reason,
+      credits,
+      plan,
+      isPremium,
+      isSignedIn: !!currentUser,
+      isAdmin: admin,
+      meta: toolConfig,
+      /**
+       * Pre-flight check. Tools should call this before kicking off work.
+       * Returns the same shape as `useToolGate` so callers can read
+       * `.allowed` / `.reason` after the check.
+       */
+      preflight() {
+        return { allowed, reason, cost };
+      },
+      /**
+       * Deduct the configured cost. Idempotent against the same Firestore
+       * document, but callers should only invoke this once per successful
+       * run. Admins are not charged.
+       */
+      async charge(meta) {
+        if (admin) return;
+        if (!currentUser?.uid) return;
+        if (cost <= 0) return;
+        await consumeCredits(currentUser.uid, cost);
+        // Best-effort history entry; never block the user on it.
+        recordHistory(currentUser.uid, {
+          kind: 'tool-run',
+          tool: toolKey,
+          cost,
+          ...(meta || {}),
+        }).catch(() => {});
+      },
+    };
+  }, [toolKey, settings, currentUser, userDoc]);
+}

@@ -20,6 +20,42 @@ export const ADMIN_EMAIL = 'minhajulofficial.bd@gmail.com';
 export const DEFAULT_NEW_USER_CREDITS = 50;
 export const DEFAULT_GENERATION_COST = 1;
 
+// Canonical list of tool keys used everywhere (admin panel, gating hook,
+// Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
+export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'bento', 'palette', 'ascii'];
+
+export const TOOL_META = {
+  generator: { label: 'Metadata Generator', route: '/' },
+  upscaler:  { label: 'Image Upscaler',     route: '/tools/upscaler' },
+  bgRemover: { label: 'Background Remover', route: '/tools/bg-remover' },
+  bento:     { label: 'Bento Builder',      route: '/tools/bento' },
+  palette:   { label: 'Color Palette',      route: '/tools/palette' },
+  ascii:     { label: 'ASCII Vision',       route: '/tools/ascii' },
+};
+
+// Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
+// cost is credits charged per successful run (0 = unlimited / free of charge).
+// Admin can override every value live from the admin panel.
+export const DEFAULT_TOOLS = {
+  generator: { enabled: true, accessLevel: 'free',    cost: 1 },
+  upscaler:  { enabled: true, accessLevel: 'free',    cost: 2 },
+  bgRemover: { enabled: true, accessLevel: 'free',    cost: 1 },
+  bento:     { enabled: true, accessLevel: 'free',    cost: 0 },
+  palette:   { enabled: true, accessLevel: 'free',    cost: 0 },
+  ascii:     { enabled: true, accessLevel: 'free',    cost: 0 },
+};
+
+// Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.
+// Free vs premium amounts let the admin give paid users a bigger refill.
+export const DEFAULT_CREDIT_RESET = {
+  mode: 'monthly',     // 'off' | 'daily' | 'monthly'
+  freeAmount: 50,      // credits topped up to per cycle for plan='free'
+  premiumAmount: 1000, // credits topped up to per cycle for paid plans
+  // When true, top-up *adds* the amount; when false, it sets the balance to
+  // the amount (capped). 'set' is the typical "monthly allowance" model.
+  strategy: 'set',     // 'set' | 'add'
+};
+
 export function isAdmin(user) {
   return !!user && user.email === ADMIN_EMAIL;
 }
@@ -28,8 +64,8 @@ export async function ensureUserDoc(user) {
   if (!user) return null;
   const ref = doc(db, 'users', user.uid);
   const snap = await getDoc(ref);
+  const settings = await getAppSettings();
   if (!snap.exists()) {
-    const settings = await getAppSettings();
     const initialCredits = settings.defaultCredits ?? DEFAULT_NEW_USER_CREDITS;
     const data = {
       uid: user.uid,
@@ -42,6 +78,7 @@ export async function ensureUserDoc(user) {
       creditsUsed: 0,
       generations: 0,
       blocked: false,
+      lastCreditResetAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -56,12 +93,80 @@ export async function ensureUserDoc(user) {
   if (data.generations === undefined) patch.generations = 0;
   if (data.plan === undefined) patch.plan = 'free';
   if (data.blocked === undefined) patch.blocked = false;
+
+  // Apply the configured daily/monthly credit reset if it's due. This is
+  // *client-driven* because the project doesn't run Cloud Functions —
+  // every signed-in user's browser will check on session start. It's
+  // idempotent (records lastCreditResetAt) so two tabs racing won't
+  // double-credit.
+  const resetPatch = computeCreditResetPatch(data, settings?.creditReset);
+  Object.assign(patch, resetPatch);
+
   if (Object.keys(patch).length) {
     patch.updatedAt = serverTimestamp();
     await updateDoc(ref, patch);
-    return { ...data, ...patch };
+    // Strip serverTimestamp() sentinels from the in-memory copy we
+    // return to callers — they aren't real values until Firestore writes.
+    const echo = { ...data, ...patch };
+    if (resetPatch.lastCreditResetAt) echo.lastCreditResetAt = new Date();
+    return echo;
   }
   return data;
+}
+
+/**
+ * Decide whether the user's credit balance should be topped up based on the
+ * configured reset policy and the time of their last reset. Returns a
+ * patch object suitable for `updateDoc` (possibly empty).
+ */
+export function computeCreditResetPatch(user, policy) {
+  if (!user || !policy || policy.mode === 'off') return {};
+  const now = new Date();
+  const last = toDateOrNull(user.lastCreditResetAt) || toDateOrNull(user.createdAt) || now;
+  const isDue = (() => {
+    if (policy.mode === 'daily') {
+      // Different UTC date or simply >= 24 h since last reset, whichever
+      // is more generous.
+      const oneDayMs = 24 * 60 * 60 * 1000;
+      return now - last >= oneDayMs || now.toISOString().slice(0, 10) !== last.toISOString().slice(0, 10);
+    }
+    if (policy.mode === 'monthly') {
+      // First of a new calendar month or >=30 days since last reset.
+      return now.getUTCFullYear() !== last.getUTCFullYear()
+          || now.getUTCMonth() !== last.getUTCMonth();
+    }
+    return false;
+  })();
+  if (!isDue) return {};
+  const isPremium = user.plan && user.plan !== 'free';
+  const amount = Number(isPremium ? policy.premiumAmount : policy.freeAmount) || 0;
+  if (amount <= 0) return { lastCreditResetAt: serverTimestamp() };
+  const currentBalance = Number(user.credits) || 0;
+  if (policy.strategy === 'add') {
+    return {
+      credits: currentBalance + amount,
+      lastCreditResetAt: serverTimestamp(),
+    };
+  }
+  // 'set' strategy — top up to amount (don't drain users who already have more).
+  return {
+    credits: Math.max(currentBalance, amount),
+    lastCreditResetAt: serverTimestamp(),
+  };
+}
+
+function toDateOrNull(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  if (typeof value.toDate === 'function') {
+    try { return value.toDate(); } catch { return null; }
+  }
+  if (typeof value === 'number') return new Date(value);
+  if (typeof value === 'string') {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
 }
 
 export async function getUserDoc(uid) {
@@ -240,6 +345,12 @@ export const DEFAULT_SETTINGS = {
   signupEnabled: true,
   maintenanceMode: false,
   announcement: '',
+
+  // Per-tool gating (admin can flip free/premium/disabled and edit cost).
+  tools: DEFAULT_TOOLS,
+
+  // Daily / monthly credit top-up policy.
+  creditReset: DEFAULT_CREDIT_RESET,
   // Which AI providers are exposed to non-admin users in the API Keys
   // modal. Admin can flip them on/off here. Defaults to every provider
   // enabled — admin must explicitly disable any they don't trust /
