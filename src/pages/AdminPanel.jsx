@@ -65,6 +65,7 @@ import {
 import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
+import UpscalerPremiumTab from '../components/admin/UpscalerPremiumTab';
 import SiteMeta from '../components/SiteMeta';
 import HowToGetApiModal from '../components/HowToGetApiModal';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -74,6 +75,7 @@ const TABS = [
   { id: 'users', label: 'Users', icon: UsersIcon },
   { id: 'payments', label: 'Payments', icon: Wallet },
   { id: 'tools', label: 'Tools & Credits', icon: Wrench },
+  { id: 'upscaler', label: 'Premium Upscaler', icon: Sparkles },
   { id: 'announcements', label: 'Announcements', icon: Megaphone },
   { id: 'siteconfig', label: 'Site config', icon: Palette },
   { id: 'settings', label: 'Settings', icon: Sliders },
@@ -738,6 +740,10 @@ export default function AdminPanel() {
           onSave={handleSaveSettings}
           saving={savingSettings}
         />
+      )}
+
+      {tab === 'upscaler' && (
+        <UpscalerPremiumTab adminEmail={currentUser?.email || ''} />
       )}
 
       {tab === 'announcements' && settingsDraft && (
