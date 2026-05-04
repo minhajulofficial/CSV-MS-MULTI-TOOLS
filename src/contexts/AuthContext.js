@@ -17,8 +17,9 @@ import {
   getUserDoc,
   updateUserProfile,
   subscribeToUserDoc,
+  subscribeToTierApiKeys,
 } from '../services/userService';
-import { setAdminKeys } from '../services/aiApi';
+import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys } from '../services/aiApi';
 
 const AuthContext = createContext();
 
@@ -42,11 +43,14 @@ export function AuthProvider({ children }) {
     if (!target) {
       setUserDoc(null);
       setAdminKeys({});
+      setCurrentUserPlan('free');
+      setTierAdminKeys({});
       return null;
     }
     const data = await ensureUserDoc(target);
     setUserDoc(data);
     setAdminKeys(data?.adminApiKeys || {});
+    setCurrentUserPlan(data?.plan || 'free');
     return data;
   }, [currentUser]);
 
@@ -115,6 +119,28 @@ export function AuthProvider({ children }) {
       });
 
     let unsubscribeDoc = null;
+    let unsubscribeTier = null;
+    let currentTier = null;
+
+    // Switches the tier-keys subscription whenever the user's plan
+    // changes so we always inject the right tier-scoped admin keys
+    // (or none when signed out).
+    const syncTierSubscription = (plan) => {
+      const next = plan || null;
+      if (next === currentTier) return;
+      if (unsubscribeTier) {
+        try { unsubscribeTier(); } catch {}
+        unsubscribeTier = null;
+      }
+      currentTier = next;
+      if (!next) {
+        setTierAdminKeys({});
+        return;
+      }
+      unsubscribeTier = subscribeToTierApiKeys(next, (keys) => {
+        setTierAdminKeys({ [next]: keys || {} });
+      });
+    };
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
@@ -127,10 +153,14 @@ export function AuthProvider({ children }) {
           const data = await ensureUserDoc(user);
           setUserDoc(data);
           setAdminKeys(data?.adminApiKeys || {});
+          setCurrentUserPlan(data?.plan || 'free');
+          syncTierSubscription(data?.plan || 'free');
         } catch (err) {
           const data = await getUserDoc(user.uid).catch(() => null);
           setUserDoc(data);
           setAdminKeys(data?.adminApiKeys || {});
+          setCurrentUserPlan(data?.plan || 'free');
+          syncTierSubscription(data?.plan || 'free');
         }
         // Live-subscribe so credit balance reflects admin grants and
         // self-decrements without requiring a manual refresh.
@@ -138,16 +168,23 @@ export function AuthProvider({ children }) {
           if (data) {
             setUserDoc(data);
             setAdminKeys(data.adminApiKeys || {});
+            setCurrentUserPlan(data.plan || 'free');
+            syncTierSubscription(data.plan || 'free');
           }
         });
       } else {
         setUserDoc(null);
         setAdminKeys({});
+        setCurrentUserPlan('free');
+        syncTierSubscription(null);
       }
       setLoading(false);
     });
     return () => {
       if (unsubscribeDoc) unsubscribeDoc();
+      if (unsubscribeTier) {
+        try { unsubscribeTier(); } catch {}
+      }
       unsubscribe();
     };
   }, []);

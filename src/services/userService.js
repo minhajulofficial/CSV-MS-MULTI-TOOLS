@@ -13,6 +13,7 @@ import {
   serverTimestamp,
   increment,
   onSnapshot,
+  deleteField,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -539,6 +540,67 @@ export function subscribeToAppSettings(callback) {
 
 export async function updateAppSettings(patch) {
   await setDoc(SETTINGS_DOC, { ...patch, updatedAt: serverTimestamp() }, { merge: true });
+}
+
+// ───── Tier-scoped admin API keys ─────
+// Stored in a separate Firestore collection (`tier_api_keys/{tierId}`)
+// rather than the public settings doc. Firestore rules gate read access
+// per-tier so a user can only read keys for their own plan, and only
+// admin can write. Keys are silently injected into a user's generation
+// pipeline via aiApi.setTierAdminKeys.
+export const TIER_PLAN_IDS = ['free', 'starter', 'pro', 'business'];
+
+export async function getTierApiKeys(tier) {
+  if (!TIER_PLAN_IDS.includes(tier)) return {};
+  try {
+    const snap = await getDoc(doc(db, 'tier_api_keys', tier));
+    if (!snap.exists()) return {};
+    const data = snap.data() || {};
+    delete data.updatedAt;
+    return data;
+  } catch {
+    return {};
+  }
+}
+
+export async function getAllTierApiKeys() {
+  // Admin-only — relies on Firestore rules to deny non-admin reads of
+  // tiers the caller is not on. The admin panel uses this to render
+  // the management UI.
+  const out = {};
+  await Promise.all(TIER_PLAN_IDS.map(async (tier) => {
+    out[tier] = await getTierApiKeys(tier);
+  }));
+  return out;
+}
+
+export async function setTierApiKey(tier, provider, value) {
+  if (!TIER_PLAN_IDS.includes(tier)) throw new Error('Invalid tier.');
+  if (!provider) throw new Error('Provider is required.');
+  const ref = doc(db, 'tier_api_keys', tier);
+  const trimmed = String(value || '').trim();
+  if (!trimmed) {
+    // Remove the field (Firestore wipes it from the document).
+    await setDoc(ref, { [provider]: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
+  } else {
+    await setDoc(ref, { [provider]: trimmed, updatedAt: serverTimestamp() }, { merge: true });
+  }
+}
+
+export function subscribeToTierApiKeys(tier, callback) {
+  if (!TIER_PLAN_IDS.includes(tier)) {
+    callback({});
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'tier_api_keys', tier),
+    (snap) => {
+      const data = snap.exists() ? { ...(snap.data() || {}) } : {};
+      delete data.updatedAt;
+      callback(data);
+    },
+    () => callback({}),
+  );
 }
 
 /** Recursively merge defaults with the persisted snapshot. Plain objects only. */

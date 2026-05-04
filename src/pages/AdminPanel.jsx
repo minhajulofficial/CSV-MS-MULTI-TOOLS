@@ -56,6 +56,9 @@ import {
   listPaymentRequests,
   updatePaymentRequest,
   deletePaymentRequest,
+  getAllTierApiKeys,
+  setTierApiKey,
+  TIER_PLAN_IDS,
   DEFAULT_SETTINGS,
 } from '../services/userService';
 import { PROVIDERS } from '../services/aiApi';
@@ -117,6 +120,9 @@ export default function AdminPanel() {
   const [paymentReqs, setPaymentReqs] = useState([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [expandedUid, setExpandedUid] = useState(null);
+  const [tierKeys, setTierKeys] = useState({}); // { free: { groq: '...' }, ... }
+  const [tierKeyDrafts, setTierKeyDrafts] = useState({}); // local edits, same shape
+  const [savingTierKey, setSavingTierKey] = useState({}); // { 'free:groq': true }
 
   const admin = isAdmin(currentUser);
 
@@ -139,6 +145,41 @@ export default function AdminPanel() {
       toast.error('Failed to load settings.');
     }
   }, [toast]);
+
+  const refreshTierKeys = useCallback(async () => {
+    try {
+      const all = await getAllTierApiKeys();
+      setTierKeys(all);
+      setTierKeyDrafts(all);
+    } catch {
+      toast.error('Failed to load tier API keys.');
+    }
+  }, [toast]);
+
+  async function handleSaveTierKey(tier, provider) {
+    const draftValue = tierKeyDrafts[tier]?.[provider] ?? '';
+    const savedValue = tierKeys[tier]?.[provider] ?? '';
+    if (draftValue === savedValue) return;
+    const slot = `${tier}:${provider}`;
+    setSavingTierKey((prev) => ({ ...prev, [slot]: true }));
+    try {
+      await setTierApiKey(tier, provider, draftValue);
+      setTierKeys((prev) => {
+        const nextTier = { ...(prev[tier] || {}) };
+        if (draftValue) nextTier[provider] = draftValue;
+        else delete nextTier[provider];
+        return { ...prev, [tier]: nextTier };
+      });
+      toast.success(draftValue ? `${provider} key saved for ${tier} plan.` : `${provider} key removed for ${tier} plan.`);
+    } catch {
+      toast.error('Failed to save tier API key.');
+    }
+    setSavingTierKey((prev) => {
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
+  }
 
   const refreshPayments = useCallback(async () => {
     setPaymentsLoading(true);
@@ -169,7 +210,8 @@ export default function AdminPanel() {
     if (!admin) return;
     refreshUsers();
     refreshSettings();
-  }, [admin, refreshUsers, refreshSettings]);
+    refreshTierKeys();
+  }, [admin, refreshUsers, refreshSettings, refreshTierKeys]);
 
   useEffect(() => {
     if (admin && tab === 'messages') refreshMessages();
@@ -824,6 +866,66 @@ export default function AdminPanel() {
                 className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
               />
               <p className="text-[10px] text-gray-400 mt-1">{(settingsDraft.apiKeysNotice || '').length} / 500 chars</p>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><KeyRound size={14} className="text-green-500" /> Tier API keys</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+              Keys saved here are silently injected into every user on the matching plan — they never see the
+              keys but their generations use them and they auto-fallback alongside the user's own keys.
+              Per-user admin keys (set on the Users tab) take priority. Stored in the access-controlled
+              <code className="mx-1 px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">tier_api_keys</code>
+              collection — never in the public site config. Clear the field and click save to remove a key.
+            </p>
+            <div className="space-y-4">
+              {TIER_PLAN_IDS.map((tier) => {
+                const saved = tierKeys[tier] || {};
+                const draft = tierKeyDrafts[tier] || {};
+                const configuredCount = Object.values(saved).filter(Boolean).length;
+                return (
+                  <div key={tier} className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-200">{tier} plan</p>
+                      <p className="text-[10px] text-gray-400">{configuredCount} key{configuredCount === 1 ? '' : 's'} configured</p>
+                    </div>
+                    <div className="space-y-2">
+                      {PROVIDERS.map((p) => {
+                        const slot = `${tier}:${p.id}`;
+                        const draftValue = draft[p.id] ?? '';
+                        const savedValue = saved[p.id] ?? '';
+                        const dirty = draftValue !== savedValue;
+                        const saving = !!savingTierKey[slot];
+                        return (
+                          <div key={p.id} className="flex flex-col sm:flex-row sm:items-center gap-2">
+                            <label className="text-[11px] font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider sm:w-24 flex-shrink-0">
+                              {p.name}
+                            </label>
+                            <input
+                              type="password"
+                              value={draftValue}
+                              onChange={(e) => setTierKeyDrafts((prev) => ({
+                                ...prev,
+                                [tier]: { ...(prev[tier] || {}), [p.id]: e.target.value },
+                              }))}
+                              placeholder={p.keyHint ? `Format: ${p.keyHint}` : `Paste ${p.name} key`}
+                              className="flex-1 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
+                            />
+                            <button
+                              onClick={() => handleSaveTierKey(tier, p.id)}
+                              disabled={!dirty || saving}
+                              className="px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                            >
+                              {saving ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
+                              {savedValue && !draftValue ? 'Remove' : 'Save'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
