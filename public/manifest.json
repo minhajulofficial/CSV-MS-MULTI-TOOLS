@@ -1,7 +1,9 @@
 {
   "short_name": "CSV Tree",
   "name": "CSV Tree — AI Metadata Generator",
-  "description": "AI-powered metadata generator for microstock contributors.",
+  "description": "AI-powered metadata generator and creator toolkit for microstock contributors.",
+  "scope": "/",
+  "lang": "en",
   "icons": [
     {
       "src": "favicon.ico",
@@ -11,12 +13,14 @@
     {
       "src": "logo192.png",
       "type": "image/png",
-      "sizes": "192x192"
+      "sizes": "192x192",
+      "purpose": "any maskable"
     },
     {
       "src": "logo512.png",
       "type": "image/png",
-      "sizes": "512x512"
+      "sizes": "512x512",
+      "purpose": "any maskable"
     }
   ],
   "start_url": "/",
@@ -24,5 +28,5 @@
   "orientation": "portrait",
   "theme_color": "#10b981",
   "background_color": "#0a1a0f",
-  "categories": ["productivity", "business", "design"]
+  "categories": ["productivity", "business", "design", "utilities"]
 }

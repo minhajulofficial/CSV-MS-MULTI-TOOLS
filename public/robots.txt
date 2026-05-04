@@ -6,4 +6,15 @@ Disallow: /credits
 Disallow: /history
 Disallow: /settings
 
-Sitemap: https://microstock-metadata-generator-ui.vercel.app/sitemap.xml
+# Allow common search engine crawlers explicitly so they aren't accidentally
+# blocked by an aggressive User-agent rule on a CDN/edge layer.
+User-agent: Googlebot
+Allow: /
+
+User-agent: Googlebot-Image
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+Sitemap: https://csvtree.pro.bd/sitemap.xml

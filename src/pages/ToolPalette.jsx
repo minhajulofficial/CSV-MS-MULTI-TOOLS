@@ -16,6 +16,7 @@ import {
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
+import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -360,10 +361,7 @@ export default function ToolPalette() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-      <SiteMeta
-        title="Color Palette"
-        description="Free in-browser color palette extractor. Pull on-brand color palettes from any reference image and export as PNG, JSON or CSS variables. No signup, no upload."
-      />
+      <SiteMeta {...(getToolSeo('palette') || {})} />
       <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px]">

@@ -32,6 +32,7 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  HelpCircle,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -65,6 +66,7 @@ import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import SiteMeta from '../components/SiteMeta';
+import HowToGetApiModal from '../components/HowToGetApiModal';
 import { findSecretInTree } from '../utils/secretGuard';
 
 const TABS = [
@@ -123,6 +125,7 @@ export default function AdminPanel() {
   const [tierKeys, setTierKeys] = useState({}); // { free: { groq: '...' }, ... }
   const [tierKeyDrafts, setTierKeyDrafts] = useState({}); // local edits, same shape
   const [savingTierKey, setSavingTierKey] = useState({}); // { 'free:groq': true }
+  const [tutorialFor, setTutorialFor] = useState(null);
 
   const admin = isAdmin(currentUser);
 
@@ -789,36 +792,48 @@ export default function AdminPanel() {
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Cpu size={14} className="text-green-500" /> AI Providers</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              Click a card to enable/disable. Disabled providers are hidden from every user's API Keys modal
-              and excluded from the auto-fallback chain. Limits shown are the free-tier defaults — paid plans
-              vary per provider.
+              Each provider has two independent toggles: <strong>On / Off</strong> hides or shows the provider site-wide,
+              and <strong>Free / Pro</strong> controls who can use it — Free providers are visible to every signed-in user,
+              while Pro providers are limited to paid plans (starter / pro / business). Pro gating still respects
+              per-user admin keys you've provisioned, so a single free user can be granted access without upgrading
+              their plan.
             </p>
             <div className="grid sm:grid-cols-2 gap-2">
               {PROVIDERS.map((p) => {
                 const enabled = settingsDraft.aiProviders?.[p.id] !== false;
+                const tier = settingsDraft.providerAccess?.[p.id] === 'pro' ? 'pro' : 'free';
+                const setEnabled = (next) => setSettingsDraft({
+                  ...settingsDraft,
+                  aiProviders: {
+                    ...(settingsDraft.aiProviders || {}),
+                    [p.id]: next,
+                  },
+                });
+                const setTier = (next) => setSettingsDraft({
+                  ...settingsDraft,
+                  providerAccess: {
+                    ...(settingsDraft.providerAccess || {}),
+                    [p.id]: next,
+                  },
+                });
                 return (
-                  <button
+                  <div
                     key={p.id}
-                    type="button"
-                    onClick={() => setSettingsDraft({
-                      ...settingsDraft,
-                      aiProviders: {
-                        ...(settingsDraft.aiProviders || {}),
-                        [p.id]: !enabled,
-                      },
-                    })}
                     className={`flex flex-col gap-1.5 px-3 py-3 rounded-lg border transition-colors text-left ${
                       enabled
                         ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700'
-                        : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 opacity-60'
+                        : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 opacity-70'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <p className="text-sm font-bold truncate">{p.name}</p>
+                          {p.featured && (
+                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider shrink-0">Top AI</span>
+                          )}
                           {p.free && (
-                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider shrink-0">Free</span>
+                            <span className="text-[8px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider shrink-0">Free key</span>
                           )}
                           {p.textOnly && (
                             <span className="text-[8px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider shrink-0">Text only</span>
@@ -829,13 +844,18 @@ export default function AdminPanel() {
                         </div>
                         <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate mt-0.5">{p.model}</p>
                       </div>
-                      <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded shrink-0 ${
-                        enabled
-                          ? 'bg-green-500 text-white'
-                          : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
-                      }`}>
+                      <button
+                        type="button"
+                        onClick={() => setEnabled(!enabled)}
+                        className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded shrink-0 transition-colors ${
+                          enabled
+                            ? 'bg-green-500 hover:bg-green-600 text-white'
+                            : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-400'
+                        }`}
+                        title={enabled ? 'Click to disable' : 'Click to enable'}
+                      >
                         {enabled ? 'On' : 'Off'}
-                      </span>
+                      </button>
                     </div>
                     {p.description && (
                       <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-snug">{p.description}</p>
@@ -843,7 +863,34 @@ export default function AdminPanel() {
                     {p.freeLimit && (
                       <p className="text-[10px] text-gray-400 dark:text-gray-500 font-mono">{p.freeLimit}</p>
                     )}
-                  </button>
+                    <div className="flex items-center gap-1 pt-1.5 mt-1 border-t border-green-200/50 dark:border-green-900/40">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mr-1">Access</span>
+                      <button
+                        type="button"
+                        onClick={() => setTier('free')}
+                        className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                          tier === 'free'
+                            ? 'bg-green-500 text-white shadow-sm'
+                            : 'bg-white dark:bg-gray-800 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 border border-gray-200 dark:border-gray-700'
+                        }`}
+                        title="All signed-in users can use this provider"
+                      >
+                        Free
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTier('pro')}
+                        className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                          tier === 'pro'
+                            ? 'bg-purple-500 text-white shadow-sm'
+                            : 'bg-white dark:bg-gray-800 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 border border-gray-200 dark:border-gray-700'
+                        }`}
+                        title="Only paid-plan users (starter / pro / business) can use this provider"
+                      >
+                        Pro
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -872,9 +919,11 @@ export default function AdminPanel() {
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h2 className="text-base font-bold mb-1 flex items-center gap-2"><KeyRound size={14} className="text-green-500" /> Tier API keys</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              Keys saved here are silently injected into every user on the matching plan — they never see the
-              keys but their generations use them and they auto-fallback alongside the user's own keys.
-              Per-user admin keys (set on the Users tab) take priority. Stored in the access-controlled
+              Two pools — <strong>Free</strong> (used by every free-plan user) and <strong>Pro</strong>
+              (shared by every paid plan: starter, pro and business). Keys saved here are silently injected
+              into the matching tier's users — they never see the keys but their generations use them and
+              auto-fallback alongside the user's own keys. Per-user admin keys (set on the Users tab) still
+              take priority. Stored in the access-controlled
               <code className="mx-1 px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">tier_api_keys</code>
               collection — never in the public site config. Clear the field and click save to remove a key.
             </p>
@@ -886,7 +935,16 @@ export default function AdminPanel() {
                 return (
                   <div key={tier} className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-3">
                     <div className="flex items-center justify-between mb-2">
-                      <p className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-200">{tier} plan</p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-200 flex items-center gap-1.5">
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
+                          tier === 'pro'
+                            ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300'
+                            : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
+                        }`}>{tier}</span>
+                        <span className="text-[10px] font-normal text-gray-500 dark:text-gray-400 normal-case">
+                          {tier === 'pro' ? '(starter / pro / business plans)' : '(free plan)'}
+                        </span>
+                      </p>
                       <p className="text-[10px] text-gray-400">{configuredCount} key{configuredCount === 1 ? '' : 's'} configured</p>
                     </div>
                     <div className="space-y-2">
@@ -898,8 +956,9 @@ export default function AdminPanel() {
                         const saving = !!savingTierKey[slot];
                         return (
                           <div key={p.id} className="flex flex-col sm:flex-row sm:items-center gap-2">
-                            <label className="text-[11px] font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider sm:w-24 flex-shrink-0">
+                            <label className="text-[11px] font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider sm:w-28 flex-shrink-0 flex items-center gap-1">
                               {p.name}
+                              {p.featured && <Sparkles size={9} className="text-amber-500" />}
                             </label>
                             <input
                               type="password"
@@ -911,6 +970,14 @@ export default function AdminPanel() {
                               placeholder={p.keyHint ? `Format: ${p.keyHint}` : `Paste ${p.name} key`}
                               className="flex-1 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
                             />
+                            <button
+                              type="button"
+                              onClick={() => setTutorialFor(p.id)}
+                              title={`How to get a ${p.name} API key`}
+                              className="p-1.5 rounded-lg text-gray-500 hover:text-green-600 dark:hover:text-green-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                            >
+                              <HelpCircle size={14} />
+                            </button>
                             <button
                               onClick={() => handleSaveTierKey(tier, p.id)}
                               disabled={!dirty || saving}
@@ -985,6 +1052,13 @@ export default function AdminPanel() {
           )}
         </div>
       )}
+
+      <HowToGetApiModal
+        open={Boolean(tutorialFor)}
+        providerId={tutorialFor}
+        providerName={tutorialFor ? (PROVIDERS.find((p) => p.id === tutorialFor)?.name || '') : ''}
+        onClose={() => setTutorialFor(null)}
+      />
     </PageLayout>
   );
 }

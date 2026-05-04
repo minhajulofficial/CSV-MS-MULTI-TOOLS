@@ -1,0 +1,152 @@
+// Per-tool SEO metadata. Each entry exposes:
+//  - title (used as the <title> page suffix and OG title)
+//  - description (meta + OG description)
+//  - keywords (meta keywords)
+//  - jsonLd (SoftwareApplication / WebPage structured data)
+//
+// Building this in one file makes it trivial for the admin to extend tools
+// in the future without hunting for SiteMeta call-sites in every page.
+
+const SITE_URL = 'https://csvtree.pro.bd';
+
+function softwareLd({ name, slug, description, image }) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: `${name} | CSV Tree`,
+    applicationCategory: 'DesignApplication',
+    operatingSystem: 'Web',
+    url: `${SITE_URL}${slug}`,
+    description,
+    image: image || `${SITE_URL}/og-image.png`,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    creator: { '@type': 'Organization', name: 'CSV Tree' },
+  };
+}
+
+function breadcrumbLd(slug, name) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+      { '@type': 'ListItem', position: 2, name: 'Tools', item: `${SITE_URL}/welcome` },
+      { '@type': 'ListItem', position: 3, name, item: `${SITE_URL}${slug}` },
+    ],
+  };
+}
+
+export const TOOL_SEO = {
+  upscaler: {
+    title: 'Image Upscaler',
+    description:
+      'Free 100% in-browser AI image upscaler — enlarge photos 2x, 3x, 4x, or 8x with ESRGAN super-resolution. Pick a quality tier (Fast / Better / Best) for sharp microstock-quality output. No signup, no API key, no upload.',
+    keywords: [
+      'free image upscaler',
+      'AI image upscaler',
+      'ESRGAN online',
+      'enlarge photo without losing quality',
+      '4x upscaler',
+      '8x upscaler',
+      'microstock upscaler',
+      'super resolution',
+      'browser based image upscaler',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Image Upscaler', slug: '/tools/upscaler', description: 'Free in-browser AI image upscaler with ESRGAN super-resolution.' }),
+      breadcrumbLd('/tools/upscaler', 'Image Upscaler'),
+    ],
+  },
+  bgRemover: {
+    title: 'Background Remover',
+    description:
+      'Free in-browser AI background remover. Cut subjects out of any image instantly with IS-Net ONNX — no signup, no API key, no upload. Perfect for microstock contributors and product photos.',
+    keywords: [
+      'free background remover',
+      'AI background remover',
+      'remove background from image',
+      'IS-Net background remover',
+      'microstock background remover',
+      'transparent png maker',
+      'browser background eraser',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Background Remover', slug: '/tools/bg-remover', description: 'Free AI background remover that runs entirely in your browser.' }),
+      breadcrumbLd('/tools/bg-remover', 'Background Remover'),
+    ],
+  },
+  converter: {
+    title: 'File Converter',
+    description:
+      'Free in-browser file converter. Convert PNG, JPG, WebP, BMP between formats; merge multiple images into one PDF; or split a PDF into per-page images. No signup, no upload — files never leave your device.',
+    keywords: [
+      'free image converter',
+      'png to jpg',
+      'jpg to webp',
+      'webp converter',
+      'pdf to image',
+      'images to pdf',
+      'browser file converter',
+      'offline image converter',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'File Converter', slug: '/tools/converter', description: 'Free PNG / JPG / WebP / BMP / PDF converter that runs entirely in your browser.' }),
+      breadcrumbLd('/tools/converter', 'File Converter'),
+    ],
+  },
+  palette: {
+    title: 'Color Palette Extractor',
+    description:
+      'Free in-browser color palette extractor. Pull on-brand color palettes from any reference image and export them as PNG, JSON, or CSS variables — no signup, no upload, no API key.',
+    keywords: [
+      'free color palette generator',
+      'extract colors from image',
+      'image to palette',
+      'css variables palette',
+      'designer color palette',
+      'microstock color palette',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Color Palette', slug: '/tools/palette', description: 'Free in-browser color palette extractor with PNG, JSON and CSS export.' }),
+      breadcrumbLd('/tools/palette', 'Color Palette'),
+    ],
+  },
+  bento: {
+    title: 'Bento Grid Builder',
+    description:
+      'Free in-browser bento grid composer. Drop your microstock images into a template, tweak gaps and corners, and export a single high-resolution PNG. No upload, no signup.',
+    keywords: [
+      'bento grid builder',
+      'image collage maker',
+      'microstock collage',
+      'free bento grid generator',
+      'instagram grid maker',
+      'png collage builder',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Bento Builder', slug: '/tools/bento', description: 'Free in-browser bento grid composer.' }),
+      breadcrumbLd('/tools/bento', 'Bento Builder'),
+    ],
+  },
+  ascii: {
+    title: 'ASCII Vision',
+    description:
+      'Free in-browser image-to-ASCII art converter. Pick a charset, width, and color mode — download as .txt or .png. Runs entirely on your device, no upload required.',
+    keywords: [
+      'image to ascii',
+      'ascii art generator',
+      'free ascii art converter',
+      'photo to ascii',
+      'colorful ascii art',
+      'browser ascii art',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'ASCII Vision', slug: '/tools/ascii', description: 'Free in-browser image-to-ASCII converter.' }),
+      breadcrumbLd('/tools/ascii', 'ASCII Vision'),
+    ],
+  },
+};
+
+export function getToolSeo(toolKey) {
+  return TOOL_SEO[toolKey] || null;
+}

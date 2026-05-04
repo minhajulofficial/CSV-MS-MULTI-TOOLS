@@ -21,6 +21,7 @@ import {
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
+import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
@@ -378,10 +379,7 @@ export default function ToolBgRemover() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-      <SiteMeta
-        title="Background Remover"
-        description="Free AI background remover for microstock contributors. Cut subjects out of any image in your browser using IS-Net ONNX. No signup, no API key, no upload — your photos never leave your device."
-      />
+      <SiteMeta {...(getToolSeo('bgRemover') || {})} />
       <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px]">
