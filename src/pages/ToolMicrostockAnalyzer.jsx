@@ -21,6 +21,7 @@ import {
   TREND_TIMEFRAMES,
   getPlatformTrends,
   getCrossPlatformHotKeywords,
+  getTopAssetsByCategory,
 } from '../data/microstockTrends';
 
 const TONE_RING = {
@@ -69,6 +70,20 @@ export default function ToolMicrostockAnalyzer() {
   const platform = ANALYZER_PLATFORMS.find((p) => p.id === platformId) || ANALYZER_PLATFORMS[0];
   const data = getPlatformTrends(platformId);
   const crossKeywords = useMemo(() => getCrossPlatformHotKeywords(12), []);
+  const categoryGroups = useMemo(() => getTopAssetsByCategory(platformId), [platformId]);
+
+  const filteredCategoryGroups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return categoryGroups;
+    return categoryGroups
+      .map((g) => ({
+        ...g,
+        assets: g.assets.filter((a) =>
+          a.title.toLowerCase().includes(q) || g.category.name.toLowerCase().includes(q),
+        ),
+      }))
+      .filter((g) => g.assets.length > 0);
+  }, [categoryGroups, query]);
 
   const filteredKeywords = useMemo(() => {
     if (!data) return [];
@@ -279,8 +294,15 @@ export default function ToolMicrostockAnalyzer() {
                       {filteredAssets.map((a, i) => (
                         <li
                           key={`${a.title}-${i}`}
-                          className="grid grid-cols-[1fr_auto] gap-3 items-start py-2 border-b border-gray-100 dark:border-gray-800 last:border-0"
+                          className="grid grid-cols-[56px_1fr_auto] gap-3 items-center py-2 border-b border-gray-100 dark:border-gray-800 last:border-0"
                         >
+                          <img
+                            src={a.image}
+                            alt={a.title}
+                            loading="lazy"
+                            className="w-14 h-14 rounded-lg object-cover bg-gray-100 dark:bg-gray-800 border border-gray-200/60 dark:border-gray-700/60"
+                            onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
+                          />
                           <div className="min-w-0">
                             <p className="text-xs font-semibold leading-snug truncate">{a.title}</p>
                             <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -335,6 +357,72 @@ export default function ToolMicrostockAnalyzer() {
                   )}
                 </section>
               </div>
+
+              {/* Top downloads by category — visual leaderboard */}
+              <section className="mt-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 p-4">
+                <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                  <div>
+                    <p className="text-sm font-extrabold flex items-center gap-2">
+                      <Layers size={14} className="text-emerald-500" /> Top downloads by category
+                    </p>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                      Best-selling assets per category on {platform.name} · last {TREND_TIMEFRAMES.find((t) => t.id === timeframe)?.label.replace('Last ', '')}
+                    </p>
+                  </div>
+                  <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                    {filteredCategoryGroups.length} of {categoryGroups.length} categories
+                  </span>
+                </div>
+                {filteredCategoryGroups.length === 0 ? (
+                  <p className="text-xs text-gray-400 italic py-6 text-center">No category leaders match your search.</p>
+                ) : (
+                  <div className="space-y-5">
+                    {filteredCategoryGroups.map(({ category, assets, totalDownloads }) => (
+                      <div key={category.name}>
+                        <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${TONE_RING[platform.tone]} border`}>
+                              <Tag size={10} /> #{category.rank} {category.name}
+                            </span>
+                            <span className="text-[10px] text-gray-400 dark:text-gray-500 tabular-nums">{category.share.toFixed(1)}% share</span>
+                          </div>
+                          <span className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">
+                            <span className="font-bold text-gray-700 dark:text-gray-200">{fmt(totalDownloads)}</span> downloads · {assets.length} top asset{assets.length === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                          {assets.map((a, i) => (
+                            <article
+                              key={`${a.title}-${i}`}
+                              className="group rounded-xl overflow-hidden bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700 hover:border-green-400 transition-colors"
+                            >
+                              <div className="relative aspect-[4/3] bg-gray-100 dark:bg-gray-800">
+                                <img
+                                  src={a.image}
+                                  alt={a.title}
+                                  loading="lazy"
+                                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                                  onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
+                                />
+                                <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[9px] font-bold backdrop-blur-sm">
+                                  <Download size={9} /> {fmt(a.downloads)}
+                                </span>
+                                <span className="absolute top-1.5 right-1.5 inline-flex items-center px-1.5 py-0.5 rounded-md bg-white/90 dark:bg-gray-900/80 text-[9px] font-bold tabular-nums">
+                                  {a.format}
+                                </span>
+                              </div>
+                              <div className="p-2">
+                                <p className="text-[11px] font-semibold leading-snug line-clamp-2" title={a.title}>{a.title}</p>
+                                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 truncate">by {a.contributor}</p>
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
 
               {/* Cross-platform overlap */}
               <section className="mt-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 p-4">

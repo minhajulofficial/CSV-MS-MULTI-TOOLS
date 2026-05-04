@@ -173,10 +173,39 @@ const FREEPIK = {
   ],
 };
 
+// Slugify a title into a stable seed so thumbnail URLs stay deterministic
+// across renders. We use picsum.photos with a per-asset seed for fast,
+// reliably-loading visual thumbnails — they're not topical photos, but
+// they give the analyzer a real "see what's hot" gallery feel without
+// any external API dependency.
+function thumbSeed(title) {
+  return String(title).toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48) || 'asset';
+}
+
+function thumbnailFor(title) {
+  return `https://picsum.photos/seed/${thumbSeed(title)}/640/420`;
+}
+
+// Walk a platform snapshot and inject `image` URLs onto any top asset
+// that hasn't been hand-curated. Keeps the data file readable while
+// guaranteeing every card has a thumbnail to render.
+function withThumbnails(platform) {
+  return {
+    ...platform,
+    topAssets: platform.topAssets.map((a) => ({
+      ...a,
+      image: a.image || thumbnailFor(a.title),
+    })),
+  };
+}
+
 const PLATFORM_DATA = {
-  adobestock:   ADOBESTOCK,
-  shutterstock: SHUTTERSTOCK,
-  freepik:      FREEPIK,
+  adobestock:   withThumbnails(ADOBESTOCK),
+  shutterstock: withThumbnails(SHUTTERSTOCK),
+  freepik:      withThumbnails(FREEPIK),
 };
 
 export function getPlatformTrends(platformId) {
@@ -185,6 +214,29 @@ export function getPlatformTrends(platformId) {
 
 export function getAllPlatformIds() {
   return ANALYZER_PLATFORMS.map((p) => p.id);
+}
+
+// Group a platform's top assets by category, returning the category meta
+// alongside its top-downloaded assets. Used by the "Top downloads by
+// category" leaderboard so contributors can scan the visual mix per
+// bucket at a glance.
+export function getTopAssetsByCategory(platformId) {
+  const data = PLATFORM_DATA[platformId];
+  if (!data) return [];
+  const buckets = new Map();
+  for (const a of data.topAssets) {
+    const list = buckets.get(a.category) || [];
+    list.push(a);
+    buckets.set(a.category, list);
+  }
+  return data.categories
+    .map((c) => {
+      const assets = (buckets.get(c.name) || []).sort((x, y) => y.downloads - x.downloads);
+      const totalDownloads = assets.reduce((s, x) => s + x.downloads, 0);
+      return { category: c, assets, totalDownloads };
+    })
+    .filter((g) => g.assets.length > 0)
+    .sort((a, b) => b.totalDownloads - a.totalDownloads);
 }
 
 // Aggregate keyword overlap across the three platforms — useful for the
