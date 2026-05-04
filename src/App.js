@@ -23,12 +23,13 @@ import NotFound from './pages/NotFound';
 
 // Tools each bundle heavy AI / canvas dependencies (~3-40 MB). Lazy-load
 // them so users who never visit a tool route never download it.
-const ToolUpscaler  = React.lazy(() => import('./pages/ToolUpscaler'));
-const ToolBgRemover = React.lazy(() => import('./pages/ToolBgRemover'));
-const ToolPalette   = React.lazy(() => import('./pages/ToolPalette'));
-const ToolAscii     = React.lazy(() => import('./pages/ToolAscii'));
-const ToolBento     = React.lazy(() => import('./pages/ToolBento'));
-const ToolConverter = React.lazy(() => import('./pages/ToolConverter'));
+const ToolUpscaler   = React.lazy(() => import('./pages/ToolUpscaler'));
+const ToolBgRemover  = React.lazy(() => import('./pages/ToolBgRemover'));
+const ToolPalette    = React.lazy(() => import('./pages/ToolPalette'));
+const ToolAscii      = React.lazy(() => import('./pages/ToolAscii'));
+const ToolBento      = React.lazy(() => import('./pages/ToolBento'));
+const ToolConverter  = React.lazy(() => import('./pages/ToolConverter'));
+const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
 
 function ToolFallback() {
   return (
@@ -109,6 +110,16 @@ function App() {
                     <ToolGateGuard toolKey="converter">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolConverter />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/vectorizer"
+                  element={
+                    <ToolGateGuard toolKey="vectorizer">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolVectorizer />
                       </Suspense>
                     </ToolGateGuard>
                   }

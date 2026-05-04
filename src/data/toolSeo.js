@@ -145,6 +145,31 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/ascii', 'ASCII Vision'),
     ],
   },
+  vectorizer: {
+    title: 'B&W Silhouette Vectorizer',
+    description:
+      'Free in-browser image vectorizer. Convert any photo into a clean black & white silhouette SVG — perfect for microstock contributors. No signup, no API key, no upload — your image never leaves your device.',
+    keywords: [
+      'free image vectorizer',
+      'B&W silhouette vectorizer',
+      'image to SVG',
+      'silhouette maker online',
+      'raster to vector',
+      'black and white silhouette',
+      'microstock silhouette',
+      'browser based vectorizer',
+      'png to svg',
+      'jpg to svg',
+    ],
+    jsonLd: [
+      softwareLd({
+        name: 'B&W Silhouette Vectorizer',
+        slug: '/tools/vectorizer',
+        description: 'Free in-browser image-to-SVG vectorizer that produces clean black & white silhouettes.',
+      }),
+      breadcrumbLd('/tools/vectorizer', 'B&W Silhouette Vectorizer'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {
