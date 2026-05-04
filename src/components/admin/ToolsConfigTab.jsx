@@ -1,0 +1,223 @@
+import React from 'react';
+import {
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash,
+} from 'lucide-react';
+import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET } from '../../services/userService';
+
+const ICONS = {
+  generator: Sparkles,
+  upscaler:  ZoomIn,
+  bgRemover: ImageMinus,
+  bento:     LayoutGrid,
+  palette:   Palette,
+  ascii:     Hash,
+};
+
+const ACCESS_TONES = {
+  free:     'bg-green-50  text-green-700  border-green-200  dark:bg-green-900/20  dark:text-green-300  dark:border-green-800/60',
+  premium:  'bg-amber-50  text-amber-700  border-amber-200  dark:bg-amber-900/20  dark:text-amber-300  dark:border-amber-800/60',
+  disabled: 'bg-gray-100  text-gray-600   border-gray-200   dark:bg-gray-900/40   dark:text-gray-400    dark:border-gray-800',
+};
+
+/**
+ * Admin tab — controls per-tool gating and the daily/monthly credit
+ * reset policy. All values are kept in `settingsDraft` so the page's
+ * existing "Save settings" button persists them in one shot.
+ */
+export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave, saving }) {
+  const tools = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
+  const reset = { ...DEFAULT_CREDIT_RESET, ...(settingsDraft.creditReset || {}) };
+
+  function patchTool(key, patch) {
+    setSettingsDraft({
+      ...settingsDraft,
+      tools: { ...tools, [key]: { ...tools[key], ...patch } },
+    });
+  }
+
+  function patchReset(patch) {
+    setSettingsDraft({
+      ...settingsDraft,
+      creditReset: { ...reset, ...patch },
+    });
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+        <h2 className="text-base font-bold mb-1 flex items-center gap-2">
+          <Wrench size={14} className="text-green-500" /> Tool gating
+        </h2>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          Decide who gets each tool and how many credits a successful run costs. Changes apply live the moment
+          you hit <em>Save settings</em>. Disabling a tool hides it from the Tools dropdown for everyone except
+          the admin (you).
+        </p>
+
+        <div className="grid gap-3">
+          {TOOL_KEYS.map((key) => {
+            const cfg = { ...DEFAULT_TOOLS[key], ...tools[key] };
+            const Icon = ICONS[key] || Wrench;
+            const meta = TOOL_META[key] || { label: key };
+            const access = cfg.accessLevel || 'free';
+            const cost = Number(cfg.cost) || 0;
+            const enabled = cfg.enabled !== false;
+            return (
+              <div
+                key={key}
+                className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-3 grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto_auto] gap-3 items-center"
+              >
+                <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-green-500 to-emerald-600 text-white flex items-center justify-center shadow-md shrink-0">
+                  <Icon size={15} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold flex items-center gap-1.5 flex-wrap">
+                    {meta.label}
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase tracking-wider ${ACCESS_TONES[access] || ACCESS_TONES.free}`}>
+                      {access}
+                    </span>
+                    {!enabled && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 font-bold uppercase tracking-wider">
+                        off
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{meta.route}</p>
+                </div>
+
+                <div className="col-span-2 sm:col-span-1 flex items-center gap-1">
+                  {['free', 'premium', 'disabled'].map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => patchTool(key, { accessLevel: opt })}
+                      className={`px-2.5 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all border ${
+                        access === opt
+                          ? ACCESS_TONES[opt]
+                          : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-green-400'
+                      }`}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="col-span-2 sm:col-span-1 flex items-center gap-2">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                    <Coins size={10} /> Cost
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={cost}
+                    onChange={(e) => patchTool(key, { cost: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-20 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none focus:border-green-500 transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => patchTool(key, { enabled: !enabled })}
+                    title={enabled ? 'Turn tool off (hides it from non-admin users)' : 'Turn tool back on'}
+                    className={`w-10 h-5 rounded-full flex items-center transition-colors ${enabled ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}
+                  >
+                    <span className="block w-4 h-4 rounded-full bg-white shadow mx-0.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+        <h2 className="text-base font-bold mb-1 flex items-center gap-2">
+          <RefreshCw size={14} className="text-green-500" /> Credit auto-reset
+        </h2>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          Top up every user's balance on a schedule. <em>Daily</em> resets once per UTC day; <em>monthly</em> resets
+          on the 1st of every month. Set the reset to <em>off</em> if you only want manual top-ups. Premium plans
+          (<code className="px-1 rounded bg-gray-100 dark:bg-gray-800">starter</code>, <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">pro</code>,{' '}
+          <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">business</code>) get the larger amount.
+        </p>
+
+        <div className="grid sm:grid-cols-3 gap-3 mb-4">
+          {['off', 'daily', 'monthly'].map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => patchReset({ mode })}
+              className={`px-3 py-2.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-all ${
+                reset.mode === mode
+                  ? 'bg-green-500 text-white border-green-500 shadow'
+                  : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-green-400'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-3 mb-4">
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
+              Free plan amount
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={reset.freeAmount ?? 0}
+              onChange={(e) => patchReset({ freeAmount: Math.max(0, Number(e.target.value) || 0) })}
+              disabled={reset.mode === 'off'}
+              className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 disabled:opacity-50"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5 flex items-center gap-1">
+              <Crown size={10} /> Premium amount
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={reset.premiumAmount ?? 0}
+              onChange={(e) => patchReset({ premiumAmount: Math.max(0, Number(e.target.value) || 0) })}
+              disabled={reset.mode === 'off'}
+              className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 disabled:opacity-50"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Strategy</span>
+          {['set', 'add'].map((strat) => (
+            <button
+              key={strat}
+              type="button"
+              disabled={reset.mode === 'off'}
+              onClick={() => patchReset({ strategy: strat })}
+              className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all border disabled:opacity-50 ${
+                reset.strategy === strat
+                  ? 'bg-green-500 text-white border-green-500'
+                  : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-green-400'
+              }`}
+            >
+              {strat === 'set' ? 'Set to amount (allowance)' : 'Add to balance'}
+            </button>
+          ))}
+        </div>
+        <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-2 leading-relaxed">
+          <em>Set</em>: balance becomes max(current, amount) at reset — typical "monthly allowance".{' '}
+          <em>Add</em>: amount is added to whatever the user has — generous, can accumulate.
+        </p>
+      </div>
+
+      <button
+        onClick={onSave}
+        disabled={saving}
+        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40"
+      >
+        {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+        Save settings
+      </button>
+    </div>
+  );
+}

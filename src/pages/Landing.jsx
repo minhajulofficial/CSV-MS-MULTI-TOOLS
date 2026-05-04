@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Sparkles, Zap, Layers, ImageIcon, ArrowRight, Check, Cpu, Globe2, Shield, Crown, Building2,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
+  ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -68,6 +69,8 @@ export default function Landing() {
             <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-4 uppercase tracking-wider">No credit card required · Sign in with Google or email</p>
           </section>
 
+          <ToolsShowcase tools={settings?.tools} />
+
           <FeatureGrid />
 
           <AdSlot slotId="dashboard-mid" />
@@ -90,6 +93,89 @@ export default function Landing() {
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} initialMode={authMode} />}
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
     </div>
+  );
+}
+
+function ToolsShowcase({ tools }) {
+  const items = [
+    {
+      key: 'upscaler',  to: '/tools/upscaler',   label: 'Image Upscaler',
+      Icon: ZoomIn,     gradient: 'from-blue-400 to-cyan-600',
+      blurb: 'Enlarge photos 2x to 8x with ESRGAN super-resolution. Sharper, denoised output that microstock sites accept.',
+    },
+    {
+      key: 'bgRemover', to: '/tools/bg-remover', label: 'Background Remover',
+      Icon: ImageMinus, gradient: 'from-pink-400 to-fuchsia-600',
+      blurb: 'Cut subjects out cleanly with IS-Net (ONNX). Transparent PNGs in seconds, all in your browser.',
+    },
+    {
+      key: 'bento',     to: '/tools/bento',      label: 'Bento Builder',
+      Icon: LayoutGrid, gradient: 'from-orange-400 to-red-500',
+      blurb: 'Drop multiple photos into ready-made bento templates. Export a 1080² grid PNG ideal for Instagram.',
+    },
+    {
+      key: 'palette',   to: '/tools/palette',    label: 'Color Palette',
+      Icon: PaletteIcon, gradient: 'from-purple-400 to-pink-500',
+      blurb: 'Extract dominant colors from any photo. Export as PNG, JSON, CSS variables, or paste into Figma.',
+    },
+    {
+      key: 'ascii',     to: '/tools/ascii',      label: 'ASCII Vision',
+      Icon: Hash,       gradient: 'from-emerald-400 to-teal-600',
+      blurb: 'Turn images into rich, animated ASCII art. Tweak charset, width, color, contrast — export .txt or .png.',
+    },
+  ]
+    .map((t) => ({ ...t, cfg: tools?.[t.key] || {} }))
+    .filter((t) => t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled');
+
+  if (!items.length) return null;
+
+  return (
+    <section className="my-14">
+      <div className="text-center mb-8">
+        <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-2">
+          <Wrench size={12} /> Free creator tools
+        </div>
+        <h2 className="text-2xl md:text-3xl font-extrabold leading-tight">
+          A full toolkit beside the metadata generator.
+        </h2>
+        <p className="text-sm text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mt-3 leading-relaxed">
+          Every tool runs in your browser. No upload, no watermark, no signup required for the free ones.
+        </p>
+      </div>
+
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {items.map(({ key, to, label, Icon, gradient, blurb, cfg }) => {
+          const access = cfg.accessLevel || 'free';
+          const cost = Number(cfg.cost) || 0;
+          const badge = access === 'premium'
+            ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
+            : cost > 0
+              ? { text: `${cost} credits / run`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
+              : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
+          return (
+            <Link
+              key={key}
+              to={to}
+              className="group relative rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-5 hover:border-green-400 hover:shadow-lg hover:-translate-y-0.5 transition-all"
+            >
+              <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gradient} text-white flex items-center justify-center shadow-lg mb-3`}>
+                <Icon size={18} />
+              </div>
+              <div className="flex items-start justify-between gap-2 mb-1">
+                <p className="text-base font-extrabold tracking-tight">{label}</p>
+                <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider whitespace-nowrap ${badge.cls}`}>
+                  {badge.text}
+                </span>
+              </div>
+              <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{blurb}</p>
+              <div className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-green-500 group-hover:gap-2 transition-all">
+                Open tool <ArrowRight size={12} />
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

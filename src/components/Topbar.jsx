@@ -225,13 +225,23 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
 
 function ToolsDropdown() {
   const [open, setOpen] = useState(false);
+  const { settings } = useSiteSettings();
+  const { currentUser } = useAuth();
+  const admin = isAdmin(currentUser);
+  const tools = settings?.tools || {};
+
   const items = [
-    { to: '/tools/bg-remover', label: 'BG Remover',     Icon: ImageMinus, live: true },
-    { to: '/tools/upscaler',   label: 'Image Upscaler', Icon: ZoomIn,     live: true },
-    { to: '/tools/bento',      label: 'Bento Builder',  Icon: LayoutGrid, live: true },
-    { to: '/tools/palette',    label: 'Color Palette',  Icon: Palette,    live: true },
-    { to: '/tools/ascii',      label: 'ASCII Vision',   Icon: Hash,       live: true },
-  ];
+    { key: 'bgRemover', to: '/tools/bg-remover', label: 'BG Remover',     Icon: ImageMinus },
+    { key: 'upscaler',  to: '/tools/upscaler',   label: 'Image Upscaler', Icon: ZoomIn     },
+    { key: 'bento',     to: '/tools/bento',      label: 'Bento Builder',  Icon: LayoutGrid },
+    { key: 'palette',   to: '/tools/palette',    label: 'Color Palette',  Icon: Palette    },
+    { key: 'ascii',     to: '/tools/ascii',      label: 'ASCII Vision',   Icon: Hash       },
+  ]
+    .map((it) => ({ ...it, cfg: tools[it.key] || {} }))
+    // Hide disabled tools from non-admins; admin always sees everything
+    // so they can test gating in production.
+    .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
+
   return (
     <div className="relative" onMouseLeave={() => setOpen(false)}>
       <button
@@ -242,23 +252,35 @@ function ToolsDropdown() {
         Tools <ChevronDown size={11} />
       </button>
       {open && (
-        <div className="absolute left-0 top-full pt-2 w-56 z-50">
+        <div className="absolute left-0 top-full pt-2 w-60 z-50">
           <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg overflow-hidden">
-            {items.map(({ to, label, Icon, live }) => (
-              <Link
-                key={to}
-                to={to}
-                onClick={() => setOpen(false)}
-                className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-              >
-                <span className="flex items-center gap-2"><Icon size={12} /> {label}</span>
-                {live ? (
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">New</span>
-                ) : (
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">Soon</span>
-                )}
-              </Link>
-            ))}
+            {items.map(({ to, label, Icon, cfg }) => {
+              const access = cfg.accessLevel || 'free';
+              const cost = Number(cfg.cost) || 0;
+              const badge = access === 'premium'
+                ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
+                : cost > 0
+                  ? { text: `${cost} cr`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
+                  : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  onClick={() => setOpen(false)}
+                  className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <span className="flex items-center gap-2"><Icon size={12} /> {label}</span>
+                  <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${badge.cls}`}>
+                    {badge.text}
+                  </span>
+                </Link>
+              );
+            })}
+            {items.length === 0 && (
+              <div className="px-3 py-3 text-[11px] text-gray-500 dark:text-gray-400 text-center">
+                Tools temporarily off.
+              </div>
+            )}
           </div>
         </div>
       )}

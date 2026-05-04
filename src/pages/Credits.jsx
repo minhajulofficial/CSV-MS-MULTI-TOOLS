@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock } from 'lucide-react';
+import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock, RefreshCw } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
 import PaymentModal from '../components/PaymentModal';
 import { useAuth } from '../contexts/AuthContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
 import { getAppSettings, listMyPaymentRequests } from '../services/userService';
 
 export default function Credits() {
   const { currentUser, userDoc, loading } = useAuth();
+  const { settings } = useSiteSettings();
   const [packs, setPacks] = useState(null);
   const [paymentPlan, setPaymentPlan] = useState(null);
   const [history, setHistory] = useState([]);
@@ -82,6 +84,7 @@ export default function Credits() {
           <Stat label="Generations used" value={used.toLocaleString()} />
           <Stat label="Lifetime credits" value={lifetime.toLocaleString()} />
         </div>
+        <ResetHint policy={settings?.creditReset} plan={plan} />
       </div>
 
       <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Sparkles size={14} className="text-green-500" /> Top up</h2>
@@ -148,6 +151,23 @@ function Stat({ label, value }) {
     <div>
       <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{label}</p>
       <p className="text-lg font-bold mt-0.5">{value}</p>
+    </div>
+  );
+}
+
+function ResetHint({ policy, plan }) {
+  if (!policy || policy.mode === 'off') return null;
+  const isPremium = plan && plan !== 'free';
+  const amount = Number(isPremium ? policy.premiumAmount : policy.freeAmount) || 0;
+  if (amount <= 0) return null;
+  const cadence = policy.mode === 'daily' ? 'daily' : 'monthly';
+  const verb = policy.strategy === 'add' ? 'add' : 'top up to';
+  return (
+    <div className="mt-4 pt-4 border-t border-green-200 dark:border-green-900 flex items-start gap-2 text-[11px] text-gray-600 dark:text-gray-300">
+      <RefreshCw size={12} className="text-green-500 shrink-0 mt-0.5" />
+      <p className="leading-relaxed">
+        Auto-reset is <strong>{cadence}</strong> — we&apos;ll {verb} <strong>{amount}</strong> credits the next time you sign in {policy.mode === 'monthly' ? 'in a new month' : 'on a new day'}.
+      </p>
     </div>
   );
 }

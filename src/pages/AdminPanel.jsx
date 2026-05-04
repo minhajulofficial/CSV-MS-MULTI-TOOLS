@@ -60,6 +60,7 @@ import {
 } from '../services/userService';
 import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
+import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import SiteMeta from '../components/SiteMeta';
 import { findSecretInTree } from '../utils/secretGuard';
 
@@ -67,6 +68,7 @@ const TABS = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
   { id: 'users', label: 'Users', icon: UsersIcon },
   { id: 'payments', label: 'Payments', icon: Wallet },
+  { id: 'tools', label: 'Tools & Credits', icon: Wrench },
   { id: 'announcements', label: 'Announcements', icon: Megaphone },
   { id: 'siteconfig', label: 'Site config', icon: Palette },
   { id: 'settings', label: 'Settings', icon: Sliders },
@@ -74,6 +76,12 @@ const TABS = [
 ];
 
 function mergeSettings(s) {
+  const tools = { ...DEFAULT_SETTINGS.tools };
+  if (s?.tools) {
+    for (const key of Object.keys(tools)) {
+      tools[key] = { ...tools[key], ...(s.tools[key] || {}) };
+    }
+  }
   return {
     ...DEFAULT_SETTINGS,
     ...s,
@@ -89,6 +97,8 @@ function mergeSettings(s) {
     notifications: s?.notifications || DEFAULT_SETTINGS.notifications,
     prices: { ...DEFAULT_SETTINGS.prices, ...(s?.prices || {}) },
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
+    tools,
+    creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
   };
 }
 
@@ -674,6 +684,15 @@ export default function AdminPanel() {
             Save site config
           </button>
         </div>
+      )}
+
+      {tab === 'tools' && settingsDraft && (
+        <ToolsConfigTab
+          settingsDraft={settingsDraft}
+          setSettingsDraft={setSettingsDraft}
+          onSave={handleSaveSettings}
+          saving={savingSettings}
+        />
       )}
 
       {tab === 'announcements' && settingsDraft && (
