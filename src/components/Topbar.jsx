@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -231,12 +231,13 @@ function ToolsDropdown() {
   const tools = settings?.tools || {};
 
   const items = [
-    { key: 'bgRemover', to: '/tools/bg-remover', label: 'BG Remover',     Icon: ImageMinus  },
-    { key: 'upscaler',  to: '/tools/upscaler',   label: 'Image Upscaler', Icon: ZoomIn      },
-    { key: 'converter', to: '/tools/converter',  label: 'File Converter', Icon: FileSymlink },
-    { key: 'bento',     to: '/tools/bento',      label: 'Bento Builder',  Icon: LayoutGrid  },
-    { key: 'palette',   to: '/tools/palette',    label: 'Color Palette',  Icon: Palette     },
-    { key: 'ascii',     to: '/tools/ascii',      label: 'ASCII Vision',   Icon: Hash        },
+    { key: 'bgRemover',  to: '/tools/bg-remover', label: 'BG Remover',       Icon: ImageMinus  },
+    { key: 'upscaler',   to: '/tools/upscaler',   label: 'Image Upscaler',   Icon: ZoomIn      },
+    { key: 'vectorizer', to: '/tools/vectorizer', label: 'B&W Vectorizer',   Icon: Scissors    },
+    { key: 'converter',  to: '/tools/converter',  label: 'File Converter',   Icon: FileSymlink },
+    { key: 'bento',      to: '/tools/bento',      label: 'Bento Builder',    Icon: LayoutGrid  },
+    { key: 'palette',    to: '/tools/palette',    label: 'Color Palette',    Icon: Palette     },
+    { key: 'ascii',      to: '/tools/ascii',      label: 'ASCII Vision',     Icon: Hash        },
   ]
     .map((it) => ({ ...it, cfg: tools[it.key] || {} }))
     // Hide disabled tools from non-admins; admin always sees everything

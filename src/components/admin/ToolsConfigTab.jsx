@@ -1,17 +1,18 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors,
 } from 'lucide-react';
 import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET } from '../../services/userService';
 
 const ICONS = {
-  generator: Sparkles,
-  upscaler:  ZoomIn,
-  bgRemover: ImageMinus,
-  converter: FileSymlink,
-  bento:     LayoutGrid,
-  palette:   Palette,
-  ascii:     Hash,
+  generator:  Sparkles,
+  upscaler:   ZoomIn,
+  bgRemover:  ImageMinus,
+  converter:  FileSymlink,
+  bento:      LayoutGrid,
+  palette:    Palette,
+  ascii:      Hash,
+  vectorizer: Scissors,
 };
 
 const ACCESS_TONES = {

@@ -23,16 +23,17 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii'];
+export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer'];
 
 export const TOOL_META = {
-  generator: { label: 'Metadata Generator', route: '/' },
-  upscaler:  { label: 'Image Upscaler',     route: '/tools/upscaler' },
-  bgRemover: { label: 'Background Remover', route: '/tools/bg-remover' },
-  converter: { label: 'File Converter',     route: '/tools/converter' },
-  bento:     { label: 'Bento Builder',      route: '/tools/bento' },
-  palette:   { label: 'Color Palette',      route: '/tools/palette' },
-  ascii:     { label: 'ASCII Vision',       route: '/tools/ascii' },
+  generator:  { label: 'Metadata Generator',         route: '/' },
+  upscaler:   { label: 'Image Upscaler',             route: '/tools/upscaler' },
+  bgRemover:  { label: 'Background Remover',         route: '/tools/bg-remover' },
+  converter:  { label: 'File Converter',             route: '/tools/converter' },
+  bento:      { label: 'Bento Builder',              route: '/tools/bento' },
+  palette:    { label: 'Color Palette',              route: '/tools/palette' },
+  ascii:      { label: 'ASCII Vision',               route: '/tools/ascii' },
+  vectorizer: { label: 'B&W Silhouette Vectorizer',  route: '/tools/vectorizer' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -45,9 +46,10 @@ export const DEFAULT_TOOLS = {
   upscaler:  { enabled: true, accessLevel: 'free',    cost: 2, requireLogin: true },
   bgRemover: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
   converter: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
-  bento:     { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
-  palette:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
-  ascii:     { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  bento:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  palette:    { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  ascii:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
 };
 
 // Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.

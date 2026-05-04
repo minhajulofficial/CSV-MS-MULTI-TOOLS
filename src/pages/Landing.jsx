@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Sparkles, Zap, Layers, ImageIcon, ArrowRight, Check, Cpu, Globe2, Shield, Crown, Building2,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
-  ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink,
+  ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -99,6 +99,12 @@ export default function Landing() {
 function ToolsShowcase({ tools }) {
   const items = [
     {
+      key: 'generator', to: '/',                  label: 'AI Metadata Generator',
+      Icon: Sparkles,   gradient: 'from-green-400 to-emerald-600',
+      blurb: 'AI-powered titles, descriptions and keywords in seconds. Optimized for AdobeStock, Shutterstock, Freepik, Vecteezy and 4 more platforms.',
+      featured: true,
+    },
+    {
       key: 'upscaler',  to: '/tools/upscaler',   label: 'Image Upscaler',
       Icon: ZoomIn,     gradient: 'from-blue-400 to-cyan-600',
       blurb: 'Enlarge photos 2x to 8x with ESRGAN super-resolution. Sharper, denoised output that microstock sites accept.',
@@ -109,8 +115,13 @@ function ToolsShowcase({ tools }) {
       blurb: 'Cut subjects out cleanly with IS-Net (ONNX). Transparent PNGs in seconds, all in your browser.',
     },
     {
+      key: 'vectorizer', to: '/tools/vectorizer', label: 'B&W Silhouette Vectorizer',
+      Icon: Scissors,    gradient: 'from-indigo-400 to-purple-600',
+      blurb: 'Trace any photo into a clean black & white silhouette SVG. Free, in-browser — perfect for microstock contributors.',
+    },
+    {
       key: 'converter', to: '/tools/converter',  label: 'File Converter',
-      Icon: FileSymlink, gradient: 'from-indigo-400 to-blue-600',
+      Icon: FileSymlink, gradient: 'from-sky-400 to-blue-600',
       blurb: 'Convert PNG ↔ JPG ↔ WebP, merge multiple images into a single PDF, or split a PDF into per-page images.',
     },
     {
@@ -138,18 +149,19 @@ function ToolsShowcase({ tools }) {
     <section className="my-14">
       <div className="text-center mb-8">
         <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-2">
-          <Wrench size={12} /> Free creator tools
+          <Wrench size={12} /> Creator toolkit
         </div>
         <h2 className="text-2xl md:text-3xl font-extrabold leading-tight">
-          A full toolkit beside the metadata generator.
+          One workspace for every microstock task.
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mt-3 leading-relaxed">
-          Every tool runs in your browser — no upload, no watermark. Sign in once to unlock all of them; free accounts get 50 credits to start.
+          AI metadata generation alongside a full kit of free creator tools — every tool runs in your browser, no upload, no watermark.
+          Sign in once to unlock all of them; free accounts get 50 credits to start.
         </p>
       </div>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {items.map(({ key, to, label, Icon, gradient, blurb, cfg }) => {
+        {items.map(({ key, to, label, Icon, gradient, blurb, featured, cfg }) => {
           const access = cfg.accessLevel || 'free';
           const cost = Number(cfg.cost) || 0;
           const badge = access === 'premium'
@@ -161,8 +173,17 @@ function ToolsShowcase({ tools }) {
             <Link
               key={key}
               to={to}
-              className="group relative rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-5 hover:border-green-400 hover:shadow-lg hover:-translate-y-0.5 transition-all"
+              className={`group relative rounded-2xl border bg-white dark:bg-gray-900/50 p-5 hover:shadow-lg hover:-translate-y-0.5 transition-all ${
+                featured
+                  ? 'border-green-400 ring-1 ring-green-400/40 dark:border-green-500/60'
+                  : 'border-gray-200 dark:border-gray-800 hover:border-green-400'
+              }`}
             >
+              {featured && (
+                <span className="absolute -top-2 right-3 text-[9px] px-1.5 py-0.5 rounded bg-green-500 text-white font-bold uppercase tracking-wider shadow">
+                  Main app
+                </span>
+              )}
               <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gradient} text-white flex items-center justify-center shadow-lg mb-3`}>
                 <Icon size={18} />
               </div>
