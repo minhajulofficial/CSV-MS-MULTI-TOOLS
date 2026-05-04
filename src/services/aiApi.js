@@ -960,15 +960,72 @@ async function callCloudflare(apiKey, prompt, imageBase64, mimeType) {
   if (!accountId || !token) {
     throw new Error('Cloudflare key must include both account id and token.');
   }
-  return callOpenAICompatible(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`,
+
+  // Cloudflare's OpenAI-compatible endpoint (`/ai/v1/chat/completions`)
+  // silently drops `image_url` content parts for the Llama 4 Scout vision
+  // model — confirmed by a Cloudflare community report. The model then
+  // returns `choices[0].message.content === null` and we surface that as
+  // "Empty response from provider." Use the native `/ai/run/{model}`
+  // endpoint instead; it accepts the OpenAI-style multimodal content
+  // array and returns the assistant text under `result.response`.
+  //   https://community.cloudflare.com/t/openai-compatible-endpoint-ignores-image-url-content/876962
+  const modelId = getProvider('cloudflare').modelId;
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${modelId}`;
+  const { url, headers: finalHeaders } = withProxy(
+    endpoint,
     { Authorization: `Bearer ${token}` },
-    getProvider('cloudflare').modelId,
-    prompt,
-    imageBase64,
-    mimeType,
     { proxy: true },
   );
+  const response = await timedFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...finalHeaders },
+    body: JSON.stringify({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+          ],
+        },
+      ],
+      max_tokens: 1024,
+      temperature: 0.3,
+    }),
+  });
+
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    const cfErr = Array.isArray(errBody.errors) && errBody.errors.length
+      ? errBody.errors.map((e) => e.message || String(e)).join('; ')
+      : null;
+    const msg = cfErr || errBody.error?.message || errBody.message || `HTTP ${response.status}`;
+    throw new Error(msg);
+  }
+
+  const data = await response.json();
+  // The native endpoint can return 200 OK with `success: false` when the
+  // upstream model rejected the request — surface those errors instead
+  // of treating an empty body as a generic empty response.
+  if (data && data.success === false) {
+    const cfErr = Array.isArray(data.errors) && data.errors.length
+      ? data.errors.map((e) => e.message || String(e)).join('; ')
+      : 'Cloudflare returned success: false.';
+    throw new Error(cfErr);
+  }
+  // Native shape: `{ result: { response: "..." } }`. Some chat models on
+  // `/ai/run` also expose `result.choices[0].message.content` (OpenAI
+  // hybrid), and a handful return the OpenAI shape at the top level.
+  // Try each in order so we work across the model catalog.
+  const r = data.result || data;
+  const text =
+    (typeof r.response === 'string' && r.response) ||
+    normaliseContent(r.choices?.[0]?.message?.content) ||
+    normaliseContent(data.choices?.[0]?.message?.content);
+  if (!text) {
+    throw new Error('Empty response from Cloudflare Workers AI.');
+  }
+  return text;
 }
 
 async function callNvidia(apiKey, prompt, imageBase64, mimeType) {
