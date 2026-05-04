@@ -1150,25 +1150,94 @@ export default function ToolUpscaler() {
               )}
 
               {/* Public-facing helper: every signed-in user sees the
-                  Colab fallback link. The verbose admin notes about
-                  models, pricing, and pipeline internals are hidden
-                  behind the admin guard below so regular users see a
-                  clean sidebar. */}
+                  Colab option. It's framed as another way to upscale
+                  (free, on Google's GPU) and ships with an inline
+                  tutorial so a brand-new user can follow along without
+                  prior Colab experience. The admin notes block below
+                  is hidden from regular users so the sidebar stays
+                  clean. */}
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-3 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                <a
-                  href={COLAB_NOTEBOOK_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-amber-200 dark:border-amber-700/60 bg-amber-50/60 dark:bg-amber-900/20 hover:bg-amber-100/80 dark:hover:bg-amber-900/30 transition-colors"
-                >
-                  <div className="flex items-center gap-2">
-                    <BookOpen size={12} className="text-amber-600 dark:text-amber-300 shrink-0" />
-                    <span className="text-[11px] font-bold text-amber-800 dark:text-amber-200">
-                      Run on Free Colab Notebook
-                    </span>
+                <div className="rounded-xl border border-amber-200 dark:border-amber-700/60 bg-amber-50/60 dark:bg-amber-900/20 p-3 space-y-3">
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">
+                      Another way to upscale · Free
+                    </p>
+                    <p className="text-[12px] font-extrabold text-amber-900 dark:text-amber-100 mt-1 leading-snug">
+                      Upscale on a free Colab GPU
+                    </p>
+                    <p className="text-[10.5px] text-amber-900/80 dark:text-amber-100/80 mt-1.5 leading-relaxed">
+                      Runs the same <strong>Real-ESRGAN</strong> model the Premium mode uses, but on Google&apos;s free Colab GPU instead. No credits, no Replicate bill, no browser slowdown — just a one-minute one-time setup. Best for batch jobs of 10+ images.
+                    </p>
                   </div>
-                  <ExternalLink size={11} className="text-amber-600 dark:text-amber-300" />
-                </a>
+
+                  <a
+                    href={COLAB_NOTEBOOK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-400 text-white text-[11px] font-bold uppercase tracking-wider transition-colors shadow-sm"
+                  >
+                    <BookOpen size={13} />
+                    Open Colab Upscaler
+                    <ExternalLink size={11} />
+                  </a>
+
+                  <details className="group text-[10.5px] text-amber-900/85 dark:text-amber-100/85 leading-relaxed">
+                    <summary className="cursor-pointer list-none flex items-center justify-between gap-2 font-bold text-amber-800 dark:text-amber-200 hover:text-amber-900 dark:hover:text-amber-100 select-none">
+                      <span>How to use this · Step-by-step tutorial</span>
+                      <span className="text-[14px] leading-none transition-transform group-open:rotate-45 select-none" aria-hidden="true">+</span>
+                    </summary>
+
+                    <div className="mt-3 space-y-2.5 pl-0.5">
+                      <p>
+                        <strong className="text-amber-900 dark:text-amber-100">Who is this for?</strong>{' '}
+                        Anyone who wants to upscale images without spending credits or paying Replicate. You only need a free Google account.
+                      </p>
+
+                      <ol className="space-y-2 list-decimal pl-4 marker:font-bold marker:text-amber-700 dark:marker:text-amber-300">
+                        <li>
+                          <strong className="text-amber-900 dark:text-amber-100">Open the notebook.</strong>{' '}
+                          Click <em>Open Colab Upscaler</em> above. Google will ask you to sign in if you aren&apos;t already.
+                        </li>
+                        <li>
+                          <strong className="text-amber-900 dark:text-amber-100">Save your own copy.</strong>{' '}
+                          In Colab&apos;s top-left, click <em>File → Save a copy in Drive</em>. Now you have your personal editable copy that you can re-run anytime from your Google Drive.
+                        </li>
+                        <li>
+                          <strong className="text-amber-900 dark:text-amber-100">Switch to a GPU runtime.</strong>{' '}
+                          Top menu: <em>Runtime → Change runtime type → T4 GPU → Save</em>. Without a GPU it still works, but it is much slower.
+                        </li>
+                        <li>
+                          <strong className="text-amber-900 dark:text-amber-100">Run Step 1 — Setup.</strong>{' '}
+                          Click the ▶ button on the first cell. It installs Real-ESRGAN and (optionally) connects your Google Drive so results auto-save there. Takes about 60–90 seconds.
+                        </li>
+                        <li>
+                          <strong className="text-amber-900 dark:text-amber-100">Run Step 2 — Upload.</strong>{' '}
+                          Click ▶ on the upload cell. Drag in your image files (or a <code>.zip</code>), or paste a path to a file already inside your Google Drive.
+                        </li>
+                        <li>
+                          <strong className="text-amber-900 dark:text-amber-100">Run Step 3 — Upscale.</strong>{' '}
+                          Pick your model and scale on the right-hand form (use <strong>4x</strong> for most microstock work), then click ▶. Each image takes about 5–15 seconds on a T4 GPU. The notebook bundles every result into a ZIP, downloads it automatically, and also copies everything to your Google Drive if it&apos;s connected.
+                        </li>
+                      </ol>
+
+                      <div className="rounded-md border border-amber-300/60 dark:border-amber-600/40 bg-amber-100/60 dark:bg-amber-900/30 px-2.5 py-2 text-[10px] leading-relaxed">
+                        <strong className="text-amber-900 dark:text-amber-100">Tip:</strong>{' '}
+                        Colab spins up a fresh runtime every time, so Step 1 has to run once per session. Steps 2 and 3 can be re-run as many times as you like — upload more images, change settings, hit ▶ again.
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <div className="rounded-md bg-amber-100/50 dark:bg-amber-900/30 px-2 py-1.5">
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Pros</p>
+                          <p className="text-[10px] text-amber-900/85 dark:text-amber-100/85 mt-0.5">Free · Same model · Drive backup · Batch friendly</p>
+                        </div>
+                        <div className="rounded-md bg-amber-100/50 dark:bg-amber-900/30 px-2 py-1.5">
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Cons</p>
+                          <p className="text-[10px] text-amber-900/85 dark:text-amber-100/85 mt-0.5">Manual setup · Needs Google account · Colab can disconnect on long idles</p>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                </div>
 
                 {admin && (
                   <div className="space-y-2 pt-2 border-t border-dashed border-gray-200 dark:border-gray-800">
