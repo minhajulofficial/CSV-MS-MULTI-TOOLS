@@ -44,7 +44,7 @@ export const TOOL_META = {
 // Admin can override every value live from the admin panel.
 export const DEFAULT_TOOLS = {
   generator: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
-  upscaler:  { enabled: true, accessLevel: 'free',    cost: 2, requireLogin: true },
+  upscaler:  { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
   bgRemover: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
   converter: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   bento:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
