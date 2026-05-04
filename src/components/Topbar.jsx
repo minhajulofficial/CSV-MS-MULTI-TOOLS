@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,7 +17,12 @@ import DeveloperBioPopup from './popups/DeveloperBioPopup';
 import TutorialModal from './popups/TutorialModal';
 import PopoverBackdrop from './popups/PopoverBackdrop';
 
-export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarToggle = false }) {
+export default function Topbar({
+  sidebarCollapsed,
+  onToggleSidebar,
+  hideSidebarToggle = false,
+  withToolNav = false,
+}) {
   const { currentUser, userDoc, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { settings } = useSiteSettings();
@@ -41,9 +46,18 @@ export default function Topbar({ sidebarCollapsed, onToggleSidebar, hideSidebarT
 
   return (
     <>
-      <header className={`fixed top-0 right-0 ${hideSidebarToggle || sidebarCollapsed ? 'left-0' : 'left-0 lg:left-[200px]'} h-[56px] z-30 flex items-center justify-between px-4 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-100 dark:border-gray-800 transition-all duration-300`}>
-        <div className="flex items-center gap-2 pl-8 lg:pl-0">
-          <SiteBrand />
+      <header className={`fixed top-0 right-0 ${
+        withToolNav
+          ? 'left-0 lg:left-[220px]'
+          : hideSidebarToggle || sidebarCollapsed ? 'left-0' : 'left-0 lg:left-[200px]'
+      } h-[56px] z-30 flex items-center justify-between px-4 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-100 dark:border-gray-800 transition-all duration-300`}>
+        <div className={`flex items-center gap-2 ${withToolNav ? 'pl-10 lg:pl-0' : 'pl-8 lg:pl-0'}`}>
+          {!withToolNav && <SiteBrand />}
+          {withToolNav && (
+            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 hidden lg:inline">
+              {/* placeholder to keep height parity */}
+            </span>
+          )}
           {currentUser && !hideSidebarToggle && (
             <button onClick={onToggleSidebar} className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle sidebar">
               {sidebarCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
@@ -231,6 +245,7 @@ function ToolsDropdown() {
   const tools = settings?.tools || {};
 
   const items = [
+    { key: 'analyzer',   to: '/tools/analyzer',   label: 'Microstock Analyzer', Icon: BarChart3  },
     { key: 'bgRemover',  to: '/tools/bg-remover', label: 'BG Remover',       Icon: ImageMinus  },
     { key: 'upscaler',   to: '/tools/upscaler',   label: 'Image Upscaler',   Icon: ZoomIn      },
     { key: 'vectorizer', to: '/tools/vectorizer', label: 'B&W Vectorizer',   Icon: Scissors    },

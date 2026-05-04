@@ -30,6 +30,7 @@ const ToolAscii      = React.lazy(() => import('./pages/ToolAscii'));
 const ToolBento      = React.lazy(() => import('./pages/ToolBento'));
 const ToolConverter  = React.lazy(() => import('./pages/ToolConverter'));
 const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
+const ToolMicrostockAnalyzer = React.lazy(() => import('./pages/ToolMicrostockAnalyzer'));
 
 function ToolFallback() {
   return (
@@ -122,6 +123,14 @@ function App() {
                         <ToolVectorizer />
                       </Suspense>
                     </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/analyzer"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <ToolMicrostockAnalyzer />
+                    </Suspense>
                   }
                 />
                 <Route path="/pricing" element={<Pricing />} />

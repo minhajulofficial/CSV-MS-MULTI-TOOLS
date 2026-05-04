@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import Topbar from '../components/Topbar';
+import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import AnnouncementBanner from '../components/AnnouncementBanner';
 import BannerSlider from '../components/BannerSlider';
@@ -15,7 +16,6 @@ import { isAdmin } from '../services/userService';
 export default function Dashboard() {
   const { currentUser } = useAuth();
   const { settings: siteSettings } = useSiteSettings();
-  const [, setSidebarCollapsed] = useState(true);
 
   // Logged-out users see the public marketing landing page.
   if (!currentUser) {
@@ -26,8 +26,9 @@ export default function Dashboard() {
   if (siteSettings?.maintenanceMode && !isAdmin(currentUser)) {
     return (
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-        <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => {}} />
-        <main className="flex-1 pt-[56px] flex items-center justify-center">
+        <ToolNav />
+        <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
+        <main className="flex-1 pt-[56px] lg:pl-[220px] flex items-center justify-center">
           <MaintenanceScreen />
         </main>
         <Footer />
@@ -38,9 +39,10 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta />
-      <Topbar hideSidebarToggle sidebarCollapsed onToggleSidebar={() => setSidebarCollapsed((v) => !v)} />
+      <ToolNav />
+      <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px]">
+      <main className="flex-1 pt-[56px] lg:pl-[220px]">
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 py-5">
           <AnnouncementBanner />
           <BannerSlider />

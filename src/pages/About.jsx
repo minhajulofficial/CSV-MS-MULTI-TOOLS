@@ -21,7 +21,7 @@ export default function About() {
 
       <div className="grid md:grid-cols-3 gap-4 mb-10">
         <Stat icon={<Rocket size={16} />} title="Fast" body="Sub-second inference on Groq, Gemini, OpenAI, Mistral and OpenRouter vision models." />
-        <Stat icon={<Globe2 size={16} />} title="Cross-platform" body="AdobeStock, Shutterstock, Magnific, Vecteezy, Depositphotos, 123RF and Dreamstime." />
+        <Stat icon={<Globe2 size={16} />} title="Cross-platform" body="AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, Depositphotos, 123RF and Dreamstime." />
         <Stat icon={<Shield size={16} />} title="Private" body="Your keys stay in your browser. Generations are stored only when you ask." />
       </div>
 

@@ -5,7 +5,7 @@ import { getProvider, getSelectedProvider } from '../services/aiApi';
 const PLATFORM_TILES = [
   { id: 'adobestock',    name: 'Adobe Stock',   icon: 'St' },
   { id: 'shutterstock',  name: 'Shutterstock',  icon: 'Sh' },
-  { id: 'freepik',       name: 'Magnific',       icon: 'Mg' },
+  { id: 'freepik',       name: 'Magnific (freepik)', icon: 'Mg' },
   { id: 'vecteezy',      name: 'Vecteezy',      icon: 'Vc' },
   { id: 'pond5',         name: 'Pond5',         icon: 'P5' },
   { id: 'depositphotos', name: 'Depositphotos', icon: 'Dp' },
