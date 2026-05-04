@@ -39,7 +39,9 @@ export default function ToolGateBanner({ gate, onSignIn, toolLabel }) {
     case 'sign-in-required':
       icon = <LogIn size={16} />;
       title = `Sign in to use ${toolLabel || 'this tool'}`;
-      body = `Free accounts get ${gate.credits} credits to start. ${toolLabel || 'This tool'} costs ${gate.cost} credits per run.`;
+      body = gate.cost > 0
+        ? `Free accounts get 50 credits to start. ${toolLabel || 'This tool'} costs ${gate.cost} credits per run.`
+        : `${toolLabel || 'This tool'} is free for signed-in users — create a free account to unlock it.`;
       actions = (
         <button
           onClick={onSignIn}

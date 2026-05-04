@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Sparkles, Zap, Layers, ImageIcon, ArrowRight, Check, Cpu, Globe2, Shield, Crown, Building2,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
-  ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench,
+  ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -109,6 +109,11 @@ function ToolsShowcase({ tools }) {
       blurb: 'Cut subjects out cleanly with IS-Net (ONNX). Transparent PNGs in seconds, all in your browser.',
     },
     {
+      key: 'converter', to: '/tools/converter',  label: 'File Converter',
+      Icon: FileSymlink, gradient: 'from-indigo-400 to-blue-600',
+      blurb: 'Convert PNG ↔ JPG ↔ WebP, merge multiple images into a single PDF, or split a PDF into per-page images.',
+    },
+    {
       key: 'bento',     to: '/tools/bento',      label: 'Bento Builder',
       Icon: LayoutGrid, gradient: 'from-orange-400 to-red-500',
       blurb: 'Drop multiple photos into ready-made bento templates. Export a 1080² grid PNG ideal for Instagram.',
@@ -139,7 +144,7 @@ function ToolsShowcase({ tools }) {
           A full toolkit beside the metadata generator.
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mt-3 leading-relaxed">
-          Every tool runs in your browser. No upload, no watermark, no signup required for the free ones.
+          Every tool runs in your browser — no upload, no watermark. Sign in once to unlock all of them; free accounts get 50 credits to start.
         </p>
       </div>
 

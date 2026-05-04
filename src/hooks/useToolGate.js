@@ -36,11 +36,16 @@ export function useToolGate(toolKey) {
 
     // Reasons the user cannot run, in priority order. The first non-null
     // reason wins. `null` means "go ahead".
+    // requireLogin defaults to true — every tool is gated behind sign-in
+    // unless the admin explicitly flips it to public from the Tools tab.
+    const requireLogin = toolConfig.requireLogin !== false;
+
     let reason = null;
     if (!admin) {
       if (!enabled) reason = 'disabled';
       else if (blocked) reason = 'blocked';
       else if (accessLevel === 'disabled') reason = 'disabled';
+      else if (requireLogin && !currentUser) reason = 'sign-in-required';
       else if (accessLevel === 'premium' && !isPremium) reason = 'premium-required';
       else if (cost > 0 && !currentUser) reason = 'sign-in-required';
       else if (cost > 0 && credits < cost) reason = 'out-of-credits';

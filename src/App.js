@@ -6,6 +6,7 @@ import { ToastProvider } from './contexts/ToastContext';
 import { SettingsProvider } from './contexts/SettingsContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AdminRoute from './components/auth/AdminRoute';
+import ToolGateGuard from './components/ToolGateGuard';
 import Dashboard from './pages/Dashboard';
 import Landing from './pages/Landing';
 import ApiSettings from './pages/ApiSettings';
@@ -27,6 +28,7 @@ const ToolBgRemover = React.lazy(() => import('./pages/ToolBgRemover'));
 const ToolPalette   = React.lazy(() => import('./pages/ToolPalette'));
 const ToolAscii     = React.lazy(() => import('./pages/ToolAscii'));
 const ToolBento     = React.lazy(() => import('./pages/ToolBento'));
+const ToolConverter = React.lazy(() => import('./pages/ToolConverter'));
 
 function ToolFallback() {
   return (
@@ -54,41 +56,61 @@ function App() {
                 <Route
                   path="/tools/bg-remover"
                   element={
-                    <Suspense fallback={<ToolFallback />}>
-                      <ToolBgRemover />
-                    </Suspense>
+                    <ToolGateGuard toolKey="bgRemover">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolBgRemover />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route
                   path="/tools/upscaler"
                   element={
-                    <Suspense fallback={<ToolFallback />}>
-                      <ToolUpscaler />
-                    </Suspense>
+                    <ToolGateGuard toolKey="upscaler">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolUpscaler />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route
                   path="/tools/bento"
                   element={
-                    <Suspense fallback={<ToolFallback />}>
-                      <ToolBento />
-                    </Suspense>
+                    <ToolGateGuard toolKey="bento">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolBento />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route
                   path="/tools/palette"
                   element={
-                    <Suspense fallback={<ToolFallback />}>
-                      <ToolPalette />
-                    </Suspense>
+                    <ToolGateGuard toolKey="palette">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolPalette />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route
                   path="/tools/ascii"
                   element={
-                    <Suspense fallback={<ToolFallback />}>
-                      <ToolAscii />
-                    </Suspense>
+                    <ToolGateGuard toolKey="ascii">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolAscii />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/converter"
+                  element={
+                    <ToolGateGuard toolKey="converter">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolConverter />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route path="/pricing" element={<Pricing />} />
