@@ -97,15 +97,12 @@ const MODE_OPTIONS = [
   },
 ];
 
-// External link the Browser-mode helper offers as an alternative to
-// the slow in-tab path. Opens csvtree's branded Real-ESRGAN notebook
-// straight from this repo via Colab's GitHub loader. The branch name
-// `devin/initial-ui` contains a `/`, so it has to be URL-encoded as
-// `%2F` — otherwise Colab's URL parser splits the path at the first
-// slash and treats `devin` as the ref + `initial-ui/colab/...` as the
-// file path, which 404s. Users can click "Save a copy in Drive"
+// External link the sidebar Colab helper offers as a free, GPU-backed
+// alternative to the slow in-tab Browser path. Points at the canonical
+// csvtree-branded Real-ESRGAN notebook hosted on the maintainer's
+// Drive — anyone hitting this link can click "Save a copy in Drive"
 // inside Colab to make it their own.
-const COLAB_NOTEBOOK_URL = 'https://colab.research.google.com/github/minhajulofficial/microstock-metadata-generator-ui/blob/devin%2Finitial-ui/colab/csvtree-upscaler.ipynb';
+const COLAB_NOTEBOOK_URL = 'https://colab.research.google.com/drive/1qUsr1-ewsiCihydHHhjHdTx_Hb_U6D_3';
 
 const MODE_STORAGE = 'csvtree_upscaler_mode';
 const CLOUD_MODEL_STORAGE = 'csvtree_upscaler_cloud_model';
