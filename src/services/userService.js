@@ -69,6 +69,17 @@ export function isAdmin(user) {
   return !!user && user.email === ADMIN_EMAIL;
 }
 
+// True when the user is on a paid plan (or is the admin). Used by the
+// upscaler tool to gate premium-only models — admin counts as premium
+// so they can preview the locked options.
+export function isPremium(userOrDoc) {
+  if (!userOrDoc) return false;
+  if (userOrDoc.email === ADMIN_EMAIL) return true;
+  const plan = userOrDoc.plan;
+  if (typeof plan === 'string' && plan.toLowerCase() !== 'free') return true;
+  return false;
+}
+
 export async function ensureUserDoc(user) {
   if (!user) return null;
   const ref = doc(db, 'users', user.uid);
@@ -644,6 +655,156 @@ function mergeSettings(defaults, override) {
     }
   }
   return out;
+}
+
+// ───── Admin Replicate token (privileged) ─────
+//
+// The cloud upscaler (`api/upscale-proxy.js`) reads its Replicate API
+// token from `app_config/replicate.token`. Firestore rules deny non-
+// admin read/write — only the admin email can touch this doc from the
+// client. The proxy bypasses rules via the Firebase Admin SDK on the
+// server.
+
+const REPLICATE_CONFIG_REF = doc(db, 'app_config', 'replicate');
+
+export async function getAdminReplicateConfig() {
+  try {
+    const snap = await getDoc(REPLICATE_CONFIG_REF);
+    if (!snap.exists()) return { token: '', updatedAt: null, updatedBy: '' };
+    const data = snap.data() || {};
+    return {
+      token: typeof data.token === 'string' ? data.token : '',
+      updatedAt: data.updatedAt || null,
+      updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
+    };
+  } catch {
+    return { token: '', updatedAt: null, updatedBy: '' };
+  }
+}
+
+export async function setAdminReplicateToken(token, adminEmail = '') {
+  const trimmed = String(token || '').trim();
+  if (!trimmed) {
+    // Empty value clears the token — service will return 503 next call.
+    await setDoc(
+      REPLICATE_CONFIG_REF,
+      { token: deleteField(), updatedAt: serverTimestamp(), updatedBy: adminEmail || '' },
+      { merge: true },
+    );
+    return;
+  }
+  if (!trimmed.startsWith('r8_')) {
+    throw new Error('Replicate tokens start with `r8_…`. Double-check that you copied the right key.');
+  }
+  await setDoc(
+    REPLICATE_CONFIG_REF,
+    { token: trimmed, updatedAt: serverTimestamp(), updatedBy: adminEmail || '' },
+    { merge: true },
+  );
+}
+
+// Convenience wrapper used by the admin panel "remove token" button.
+// Re-uses setAdminReplicateToken with an empty value so we go through
+// the same write path (and the same audit fields get bumped).
+export async function clearAdminReplicateToken(adminEmail = '') {
+  return setAdminReplicateToken('', adminEmail);
+}
+
+// ───── Upscaler model registry (public) ─────
+//
+// Stored at `settings/upscaler_models` because every signed-in user
+// needs to know which models are enabled and which are premium-only
+// to render the picker correctly. Admin writes; everyone reads.
+
+const UPSCALER_MODELS_REF = doc(db, 'settings', 'upscaler_models');
+
+// Default model list mirrors REPLICATE_MODELS in
+// src/services/replicateUpscale.js. Used as the initial state of the
+// admin panel's model toggles when nothing has been saved yet.
+export const DEFAULT_UPSCALER_MODELS = [
+  {
+    id: 'nightmareai/real-esrgan',
+    label: 'Real-ESRGAN x4plus',
+    enabled: true,
+    accessLevel: 'free',
+  },
+  {
+    id: 'tencentarc/gfpgan',
+    label: 'GFPGAN (face restore)',
+    enabled: true,
+    accessLevel: 'premium',
+  },
+  {
+    id: 'sczhou/codeformer',
+    label: 'CodeFormer (best face)',
+    enabled: true,
+    accessLevel: 'premium',
+  },
+];
+
+export async function getUpscalerModels() {
+  try {
+    const snap = await getDoc(UPSCALER_MODELS_REF);
+    if (!snap.exists()) return DEFAULT_UPSCALER_MODELS;
+    const list = snap.data()?.list;
+    if (!Array.isArray(list) || list.length === 0) return DEFAULT_UPSCALER_MODELS;
+    // Merge with defaults so a saved doc that omits a known model still
+    // exposes it (admin can disable, but won't accidentally drop it
+    // from the registry by saving a partial list).
+    const byId = new Map(DEFAULT_UPSCALER_MODELS.map((m) => [m.id, { ...m }]));
+    for (const entry of list) {
+      if (!entry || typeof entry.id !== 'string') continue;
+      byId.set(entry.id, {
+        id: entry.id,
+        label: typeof entry.label === 'string' && entry.label ? entry.label : entry.id,
+        enabled: entry.enabled !== false,
+        accessLevel: entry.accessLevel === 'premium' ? 'premium' : 'free',
+      });
+    }
+    return Array.from(byId.values());
+  } catch {
+    return DEFAULT_UPSCALER_MODELS;
+  }
+}
+
+export async function setUpscalerModels(list) {
+  if (!Array.isArray(list)) throw new Error('list must be an array.');
+  const cleaned = list
+    .filter((m) => m && typeof m.id === 'string')
+    .map((m) => ({
+      id: m.id,
+      label: typeof m.label === 'string' && m.label ? m.label : m.id,
+      enabled: m.enabled !== false,
+      accessLevel: m.accessLevel === 'premium' ? 'premium' : 'free',
+    }));
+  await setDoc(
+    UPSCALER_MODELS_REF,
+    { list: cleaned, updatedAt: serverTimestamp() },
+    { merge: true },
+  );
+}
+
+export function subscribeToUpscalerModels(callback) {
+  return onSnapshot(
+    UPSCALER_MODELS_REF,
+    (snap) => {
+      if (!snap.exists()) return callback(DEFAULT_UPSCALER_MODELS);
+      const list = snap.data()?.list;
+      if (!Array.isArray(list) || list.length === 0) return callback(DEFAULT_UPSCALER_MODELS);
+      const byId = new Map(DEFAULT_UPSCALER_MODELS.map((m) => [m.id, { ...m }]));
+      for (const entry of list) {
+        if (!entry || typeof entry.id !== 'string') continue;
+        byId.set(entry.id, {
+          id: entry.id,
+          label: typeof entry.label === 'string' && entry.label ? entry.label : entry.id,
+          enabled: entry.enabled !== false,
+          accessLevel: entry.accessLevel === 'premium' ? 'premium' : 'free',
+        });
+      }
+      callback(Array.from(byId.values()));
+    },
+    () => callback(DEFAULT_UPSCALER_MODELS),
+  );
 }
 
 // ───── Payment requests ─────

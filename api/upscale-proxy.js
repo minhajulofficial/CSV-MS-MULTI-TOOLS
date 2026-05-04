@@ -11,13 +11,16 @@
 //     server-side so the client cannot redirect us at an arbitrary URL.
 //   * The Origin header is verified against the deployment host so
 //     other websites can't piggyback on this proxy from their pages.
-//   * No request bodies are logged. The user's Replicate token lives
-//     in the Authorization header which is forwarded as-is and never
-//     written anywhere.
+//   * No request bodies are logged. The admin-provisioned Replicate
+//     token lives in Firestore (`app_config/replicate.token`) and is
+//     read server-side via the Firebase Admin SDK — the client never
+//     sees it.
 //
-// The user's Replicate token never leaves their browser → this proxy →
-// Replicate, end of journey. Vercel does not log function request
-// bodies by default.
+// The Replicate token never leaves Firestore → this proxy → Replicate,
+// end of journey. Vercel does not log function request bodies by
+// default.
+
+const { getDb } = require('./_lib/firebaseAdmin');
 
 // Keep this in sync with `api/ai-proxy.js`. We accept localhost / any
 // vercel.app preview / the production hostnames the deployment uses.
@@ -62,20 +65,54 @@ function checkRateLimit(ip) {
   return true;
 }
 
-// Whitelist of Replicate models we'll allow callers to invoke through
-// this proxy. Refusing arbitrary model strings keeps the function from
-// being abused as a generic Replicate proxy and pins us to models that
-// match the upscale-tool input schema (image / scale / face_enhance).
-const ALLOWED_MODELS = new Set([
-  // Real-ESRGAN x4plus + GFPGAN face restore. The same model the Colab
-  // the user wants parity with uses (`RealESRGAN_x4plus.pth` in their
-  // notebook). New models require an entry both here and in
-  // `src/services/replicateUpscale.js` REPLICATE_MODELS.
+// Default whitelist of Replicate models we'll allow callers to invoke
+// through this proxy. The admin can extend this list in Firestore
+// (`settings/upscaler_models.list`); we union the Firestore list with
+// the defaults so a misconfiguration never disables the free tier.
+const DEFAULT_MODELS = [
   'nightmareai/real-esrgan',
-]);
+  'tencentarc/gfpgan',
+  'sczhou/codeformer',
+];
 
 const REPLICATE_HOST = 'api.replicate.com';
 const PREDICTION_ID_RE = /^[a-z0-9]{10,40}$/i;
+
+// In-memory cache for the admin Replicate token + the configured model
+// list. Refreshed at most once per CONFIG_TTL_MS so a hot function
+// instance doesn't hammer Firestore on every request.
+const CONFIG_TTL_MS = 60 * 1000;
+let cachedConfig = null;
+let cachedConfigAt = 0;
+
+async function loadConfig() {
+  const now = Date.now();
+  if (cachedConfig && now - cachedConfigAt < CONFIG_TTL_MS) {
+    return cachedConfig;
+  }
+  const db = getDb();
+  // Both reads happen in parallel; either can fail independently.
+  const [tokenSnap, modelsSnap] = await Promise.all([
+    db.doc('app_config/replicate').get().catch(() => null),
+    db.doc('settings/upscaler_models').get().catch(() => null),
+  ]);
+  const tokenDoc = tokenSnap && tokenSnap.exists ? tokenSnap.data() : null;
+  const modelsDoc = modelsSnap && modelsSnap.exists ? modelsSnap.data() : null;
+  const allowedModels = new Set(DEFAULT_MODELS);
+  if (modelsDoc && Array.isArray(modelsDoc.list)) {
+    for (const entry of modelsDoc.list) {
+      if (entry && entry.enabled !== false && typeof entry.id === 'string') {
+        allowedModels.add(entry.id);
+      }
+    }
+  }
+  cachedConfig = {
+    token: tokenDoc && typeof tokenDoc.token === 'string' ? tokenDoc.token.trim() : '',
+    allowedModels,
+  };
+  cachedConfigAt = now;
+  return cachedConfig;
+}
 
 function setCorsHeaders(res, origin) {
   if (isAllowedOrigin(origin)) {
@@ -110,6 +147,10 @@ async function forwardJson(res, url, init = {}) {
   }
 }
 
+function safeJsonParse(s) {
+  try { return JSON.parse(s); } catch { return {}; }
+}
+
 module.exports = async function handler(req, res) {
   const origin = req.headers.origin || '';
   setCorsHeaders(res, origin);
@@ -124,30 +165,39 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const auth = req.headers.authorization || '';
-  // Replicate accepts both `Token <key>` and `Bearer <key>`. Anything
-  // else is almost certainly a misconfiguration on the client side.
-  if (!auth || !/^(Token|Bearer)\s+\S+/i.test(auth)) {
-    res.status(401).json({
-      error: 'Missing Authorization header. Pass your Replicate API token as `Authorization: Token r8_...`.',
+  const ip = (req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+  if (!checkRateLimit(ip)) {
+    res.status(429).json({ error: 'Too many requests, slow down.' });
+    return;
+  }
+
+  // Resolve the admin-provisioned token. We deliberately ignore any
+  // Authorization header the client may send — historically clients
+  // brought their own token, but the upscaler is now an admin-funded
+  // service.
+  let config;
+  try {
+    config = await loadConfig();
+  } catch (err) {
+    res.status(503).json({
+      error: 'service_not_configured',
+      message: err && err.message ? err.message : 'Cloud upscaler is not configured.',
     });
     return;
   }
-
-  const ip =
-    (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
-    (req.socket && req.socket.remoteAddress) ||
-    'unknown';
-  if (!checkRateLimit(ip)) {
-    res.status(429).json({ error: 'Rate limit exceeded. Try again in a minute.' });
+  if (!config.token) {
+    res.status(503).json({
+      error: 'service_not_configured',
+      message: 'Cloud upscaler is offline. The admin has not configured a Replicate token yet.',
+    });
     return;
   }
+  const auth = `Token ${config.token}`;
 
-  // ---- POST: start a prediction --------------------------------------
   if (req.method === 'POST') {
     const body = typeof req.body === 'string' ? safeJsonParse(req.body) : req.body || {};
     const model = String(body.model || 'nightmareai/real-esrgan');
-    if (!ALLOWED_MODELS.has(model)) {
+    if (!config.allowedModels.has(model)) {
       res.status(400).json({ error: `Model "${model}" is not in the proxy allowlist.` });
       return;
     }
@@ -156,26 +206,36 @@ module.exports = async function handler(req, res) {
       res.status(400).json({ error: 'Missing `image` (data URI or https URL).' });
       return;
     }
-    // Sanity-check the image input. Either an `https://…` URL or a
-    // `data:image/…;base64,…` URI is acceptable; anything else is
-    // probably an accidental file path that would just hang Replicate.
     if (!/^https:\/\//i.test(image) && !/^data:image\/[a-z+.-]+;base64,/.test(image)) {
       res.status(400).json({ error: 'Image must be an https URL or a data:image/...;base64 URI.' });
       return;
     }
-
     const scale = Number(body.scale);
     const safeScale = Number.isFinite(scale) ? Math.max(2, Math.min(10, Math.round(scale))) : 4;
     const faceEnhance = !!body.face_enhance;
 
-    // Build per-model input. Real-ESRGAN takes `image`/`scale`/
-    // `face_enhance`. Once we add models with different schemas, branch
-    // on `model` here.
-    const input = {
-      image,
-      scale: safeScale,
-      face_enhance: faceEnhance,
-    };
+    // Build the input shape per model. Each model has its own schema —
+    // sending unsupported fields makes Replicate 422. The shared
+    // fields are the image and a way to express scale.
+    let input;
+    if (model === 'nightmareai/real-esrgan') {
+      input = { image, scale: safeScale, face_enhance: faceEnhance };
+    } else if (model === 'tencentarc/gfpgan') {
+      // GFPGAN is a face-restore model; "version" picks the variant.
+      // It only does 1x or 2x; we pin it to 2x for the upscaler use.
+      input = { img: image, version: 'v1.4', scale: 2 };
+    } else if (model === 'sczhou/codeformer') {
+      input = {
+        image,
+        upscale: safeScale,
+        face_upsample: true,
+        codeformer_fidelity: 0.7,
+      };
+    } else {
+      // For any other allowlisted model the admin added later, pass the
+      // common shape and hope it matches.
+      input = { image, scale: safeScale };
+    }
 
     const url = `https://${REPLICATE_HOST}/v1/models/${model}/predictions`;
     await forwardJson(res, url, {
@@ -189,11 +249,10 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // ---- GET: poll a prediction's status ------------------------------
   if (req.method === 'GET') {
-    const id = req.query && req.query.id;
-    if (!id || typeof id !== 'string' || !PREDICTION_ID_RE.test(id)) {
-      res.status(400).json({ error: 'Missing or invalid `id` query param.' });
+    const id = String(req.query?.id || '').trim();
+    if (!PREDICTION_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid prediction id.' });
       return;
     }
     const url = `https://${REPLICATE_HOST}/v1/predictions/${id}`;
@@ -204,11 +263,10 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // ---- DELETE: cancel a running prediction --------------------------
   if (req.method === 'DELETE') {
-    const id = req.query && req.query.id;
-    if (!id || typeof id !== 'string' || !PREDICTION_ID_RE.test(id)) {
-      res.status(400).json({ error: 'Missing or invalid `id` query param.' });
+    const id = String(req.query?.id || '').trim();
+    if (!PREDICTION_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid prediction id.' });
       return;
     }
     const url = `https://${REPLICATE_HOST}/v1/predictions/${id}/cancel`;
@@ -219,9 +277,5 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  res.status(405).json({ error: 'Method not allowed. Use POST, GET, or DELETE.' });
+  res.status(405).json({ error: `Method ${req.method} not allowed.` });
 };
-
-function safeJsonParse(s) {
-  try { return JSON.parse(s); } catch { return {}; }
-}

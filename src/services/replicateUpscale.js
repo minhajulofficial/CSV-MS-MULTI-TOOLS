@@ -1,42 +1,41 @@
-// Cloud upscale path. Hits Replicate's Real-ESRGAN model through the
+// Cloud upscale path. Hits Replicate's models through the
 // `/api/upscale-proxy` Vercel function so the user's GPU compute runs
 // on Replicate's hardware instead of in the browser tab.
 //
-// Why this is a separate file from `services/aiApi.js`:
-//   * Replicate is not a metadata-generation provider, so we deliberately
-//     do not register it in PROVIDERS — adding it there would pull it
-//     into the auto-fallback chain in `buildAttemptPlan`, which would
-//     try to drive the upscaler API as if it were a chat-completions
-//     vision endpoint.
-//   * Keeping the module separate also keeps the upscale-tool code
-//     isolated from the larger metadata pipeline so a refactor on one
-//     side can't accidentally break the other.
-//
-// Key storage piggy-backs on aiApi.js's `addKey/listKeys/...` because
-// those helpers are keyed by an arbitrary provider string — no need to
-// duplicate localStorage handling.
-
-import {
-  addKey, listKeys, listKeysMasked, removeKey, setActiveKey,
-} from './aiApi';
+// Authentication is now admin-provisioned: the Replicate token lives in
+// Firestore (`app_config/replicate.token`), the proxy reads it
+// server-side via the Firebase Admin SDK, and the client sends NO
+// Authorization header. Users are no longer required to bring their own
+// key.
 
 export const REPLICATE_PROVIDER_ID = 'replicate';
 
-// Models the proxy whitelists. Keep in sync with `api/upscale-proxy.js`.
-//   • `nightmareai/real-esrgan` — matches the Colab default
-//     (`RealESRGAN_x4plus.pth`). The `face_enhance` flag turns on GFPGAN
-//     face restoration, which is the closest equivalent the user gets
-//     to the Colab's optional AESRGAN model for portraits.
-//
-// More models can be added once we map their full input schemas. The
-// proxy enforces the same allowlist server-side so adding a new model
-// requires touching both files.
+// Models the proxy whitelists. Keep in sync with `api/upscale-proxy.js`
+// and the `settings/upscaler_models` Firestore doc that the admin
+// panel writes. `accessLevel` is the *default* gating; the admin panel
+// can override per-model.
 export const REPLICATE_MODELS = [
   {
     id: 'nightmareai/real-esrgan',
     label: 'Real-ESRGAN x4plus',
-    blurb: 'Same model the popular Real-ESRGAN Colab uses. Best for general photos.',
+    blurb: 'General-purpose upscaler. Same model the popular Real-ESRGAN Colab uses.',
+    accessLevel: 'free',
     supportsFaceEnhance: true,
+  },
+  {
+    id: 'tencentarc/gfpgan',
+    label: 'GFPGAN (face restore)',
+    blurb: 'Restores blurry / damaged faces. Great for portraits and old photos.',
+    accessLevel: 'premium',
+    supportsFaceEnhance: false,
+    fixedScale: 2,
+  },
+  {
+    id: 'sczhou/codeformer',
+    label: 'CodeFormer (best face)',
+    blurb: 'Highest-quality face restoration. Slower than GFPGAN but cleaner.',
+    accessLevel: 'premium',
+    supportsFaceEnhance: false,
   },
 ];
 
@@ -46,49 +45,6 @@ const PROXY_PATH = '/api/upscale-proxy';
 // (e.g. very rarely seen `canceled` typo before the typo was fixed
 // upstream) is treated as "still working".
 const TERMINAL_STATES = new Set(['succeeded', 'failed', 'canceled']);
-
-// ---------------------------------------------------------------------------
-// Key storage (delegates to the shared aiApi store).
-// ---------------------------------------------------------------------------
-
-export function listReplicateKeysMasked() {
-  return listKeysMasked(REPLICATE_PROVIDER_ID);
-}
-
-export function listReplicateKeys() {
-  return listKeys(REPLICATE_PROVIDER_ID);
-}
-
-export function addReplicateKey(value) {
-  // Same validation as aiApi.addKey, plus a soft check for the standard
-  // Replicate prefix so we can give the user an early error when they
-  // paste e.g. an OpenAI key by mistake.
-  const trimmed = String(value || '').trim();
-  if (!trimmed) throw new Error('API key is empty.');
-  if (!trimmed.startsWith('r8_')) {
-    throw new Error('Replicate tokens start with `r8_…`. Double-check that you copied the right key.');
-  }
-  return addKey(REPLICATE_PROVIDER_ID, trimmed);
-}
-
-export function removeReplicateKey(keyId) {
-  removeKey(REPLICATE_PROVIDER_ID, keyId);
-}
-
-export function setActiveReplicateKey(keyId) {
-  setActiveKey(REPLICATE_PROVIDER_ID, keyId);
-}
-
-export function getActiveReplicateKey() {
-  const all = listKeys(REPLICATE_PROVIDER_ID);
-  if (!all.length) return null;
-  const active = all.find((k) => k.status === 'active') || all[0];
-  return active ? active.value : null;
-}
-
-export function hasReplicateKey() {
-  return Boolean(getActiveReplicateKey());
-}
 
 // ---------------------------------------------------------------------------
 // Image preparation
@@ -190,35 +146,35 @@ async function prepareCloudInput(file, { maxDim = CLOUD_PREP_MAX_DIM } = {}) {
 
 // ---------------------------------------------------------------------------
 // Replicate API helpers (talk to /api/upscale-proxy).
+//
+// No Authorization header — the proxy uses an admin-provisioned token
+// from Firestore. If the admin hasn't set one yet, the proxy returns
+// 503 with `error: "service_not_configured"` which we surface as a
+// readable message.
 // ---------------------------------------------------------------------------
 
-function authHeader(apiKey) {
-  return `Token ${apiKey}`;
-}
-
-async function startPrediction({ apiKey, model, image, scale, face_enhance, signal }) {
+async function startPrediction({ model, image, scale, face_enhance, signal }) {
   const res = await fetch(PROXY_PATH, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: authHeader(apiKey),
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, image, scale, face_enhance }),
     signal,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = data?.detail || data?.error || data?.message || `HTTP ${res.status}`;
+    if (data?.error === 'service_not_configured') {
+      throw new Error(data.message || 'The cloud upscaler is offline. Contact the site admin.');
+    }
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
   }
   if (!data.id) throw new Error('Replicate did not return a prediction id.');
   return data;
 }
 
-async function getPrediction({ apiKey, id, signal }) {
+async function getPrediction({ id, signal }) {
   const res = await fetch(`${PROXY_PATH}?id=${encodeURIComponent(id)}`, {
     method: 'GET',
-    headers: { Authorization: authHeader(apiKey) },
     signal,
   });
   const data = await res.json().catch(() => ({}));
@@ -229,65 +185,37 @@ async function getPrediction({ apiKey, id, signal }) {
   return data;
 }
 
-async function cancelPrediction({ apiKey, id }) {
+async function cancelPrediction({ id }) {
   // Best-effort. Don't surface errors — the worst that happens is we
   // pay for a few extra seconds of compute we no longer want.
   try {
     await fetch(`${PROXY_PATH}?id=${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: { Authorization: authHeader(apiKey) },
     });
   } catch { /* swallow */ }
 }
 
-function pickOutputUrl(output) {
-  if (!output) return null;
-  if (typeof output === 'string') return output;
-  if (Array.isArray(output)) {
-    // Some Replicate models return an array of URLs (last frame is the
-    // final image); some return a single URL. Pick the last URL string.
-    for (let i = output.length - 1; i >= 0; i -= 1) {
-      if (typeof output[i] === 'string') return output[i];
-    }
-  }
-  if (typeof output === 'object') {
-    const candidate = output.image || output.url || output.output;
-    if (typeof candidate === 'string') return candidate;
-  }
-  return null;
-}
+// ---------------------------------------------------------------------------
+// Output download
+// ---------------------------------------------------------------------------
 
-function sleep(ms, signal) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const t = setTimeout(resolve, ms);
-    if (signal) {
-      signal.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(t);
-          reject(new DOMException('Aborted', 'AbortError'));
-        },
-        { once: true },
-      );
-    }
+async function downloadOutput(outputUrl, signal) {
+  const res = await fetch(outputUrl, { signal });
+  if (!res.ok) throw new Error(`Could not download upscaled image (HTTP ${res.status}).`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  const dims = await new Promise((resolve, reject) => {
+    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+    img.onerror = () => reject(new Error('Could not decode upscaled image.'));
+    img.src = url;
   });
+  return { url, blob, w: dims.w, h: dims.h };
 }
 
 // ---------------------------------------------------------------------------
-// Public entry point. Drop-in shape compatible with `runUpscale` in
-// `pages/ToolUpscaler.jsx` so the call-site can switch between local and
-// cloud paths with the same handler.
-//
-// Returns: { url, blob, w, h }.
+// Public entry point
 // ---------------------------------------------------------------------------
-
-const POLL_INTERVAL_MS = 1500;
-const POLL_TIMEOUT_MS = 4 * 60 * 1000;     // 4 min hard cap
-const PROGRESS_COMPLETE_AT_S = 25;          // most 4x upscales finish by here
 
 export async function runReplicateUpscale({
   file,
@@ -297,10 +225,6 @@ export async function runReplicateUpscale({
   onProgress = () => {},
   signal,
 }) {
-  const apiKey = getActiveReplicateKey();
-  if (!apiKey) {
-    throw new Error('No Replicate API token saved. Add one in the Settings panel of the upscaler.');
-  }
   const allowed = REPLICATE_MODELS.some((m) => m.id === model);
   if (!allowed) {
     throw new Error(`Model "${model}" is not supported.`);
@@ -312,7 +236,6 @@ export async function runReplicateUpscale({
 
   onProgress(8, 'Sending to cloud GPU…');
   const prediction = await startPrediction({
-    apiKey,
     model,
     image: prep.dataUrl,
     scale,
@@ -320,65 +243,62 @@ export async function runReplicateUpscale({
     signal,
   });
 
-  // Poll until terminal. Translate elapsed time into a 8-95% progress
-  // bar so the user has feedback even though Replicate only reports
-  // discrete state transitions, not percentage progress.
-  const startTs = Date.now();
-  let last = prediction;
-  for (;;) {
-    if (signal?.aborted) {
-      cancelPrediction({ apiKey, id: prediction.id });
-      throw new DOMException('Aborted', 'AbortError');
+  // Poll loop. Replicate's per-image latency is in the 5–30 s range so
+  // 1.5 s polling gives us responsive progress without melting the API.
+  const POLL_INTERVAL_MS = 1500;
+  const TIMEOUT_MS = 4 * 60 * 1000; // 4 minutes
+  const startedAt = Date.now();
+  let current = prediction;
+
+  // Visual progress: linearly ramp 8% → 95% over the first 30 s, then
+  // pin to 95% until the result actually arrives. Replicate doesn't
+  // expose a real progress signal so this is just a UX nicety.
+  function tickProgress() {
+    const elapsed = Date.now() - startedAt;
+    const pct = Math.min(95, 8 + Math.round((elapsed / 30000) * 87));
+    onProgress(pct, 'Upscaling on cloud GPU…');
+  }
+
+  try {
+    while (!TERMINAL_STATES.has(current?.status)) {
+      if (signal?.aborted) {
+        cancelPrediction({ id: current.id });
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      if (Date.now() - startedAt > TIMEOUT_MS) {
+        cancelPrediction({ id: current.id });
+        throw new Error('Cloud upscale timed out after 4 minutes.');
+      }
+      tickProgress();
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+      // eslint-disable-next-line no-await-in-loop
+      current = await getPrediction({ id: prediction.id, signal });
     }
-    if (Date.now() - startTs > POLL_TIMEOUT_MS) {
-      cancelPrediction({ apiKey, id: prediction.id });
-      throw new Error('Cloud upscale timed out after 4 minutes. Try a smaller image or a lower scale.');
+
+    if (current.status !== 'succeeded') {
+      const detail = current.error || current.logs || `Prediction ${current.status}.`;
+      throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
     }
 
-    const elapsedS = (Date.now() - startTs) / 1000;
-    const ratio = Math.min(1, elapsedS / PROGRESS_COMPLETE_AT_S);
-    onProgress(Math.round(8 + ratio * 87), prettyStage(last.status));
+    // `output` can be a string URL or an array of URLs depending on
+    // the model. Pick the last one (final iteration for multi-step
+    // models; single result for ESRGAN).
+    let outputUrl = current.output;
+    if (Array.isArray(outputUrl)) outputUrl = outputUrl[outputUrl.length - 1];
+    if (typeof outputUrl !== 'string') {
+      throw new Error('Replicate returned no upscaled output.');
+    }
 
-    if (TERMINAL_STATES.has(last.status)) break;
-
-    // eslint-disable-next-line no-await-in-loop
-    await sleep(POLL_INTERVAL_MS, signal);
-    // eslint-disable-next-line no-await-in-loop
-    last = await getPrediction({ apiKey, id: prediction.id, signal });
-  }
-
-  if (last.status !== 'succeeded') {
-    const reason = last.error || last.logs?.split('\n').slice(-3).join(' ') || `Prediction ${last.status}.`;
-    throw new Error(`Cloud upscale failed: ${reason}`);
-  }
-
-  const outputUrl = pickOutputUrl(last.output);
-  if (!outputUrl) {
-    throw new Error('Cloud upscale finished but did not return an image URL.');
-  }
-
-  onProgress(96, 'Downloading upscaled image…');
-  const imgRes = await fetch(outputUrl, { signal });
-  if (!imgRes.ok) {
-    throw new Error(`Could not download upscaled image (HTTP ${imgRes.status}).`);
-  }
-  const blob = await imgRes.blob();
-  const url = URL.createObjectURL(blob);
-
-  // Read final dimensions back so the caller can report w×h to the user.
-  const out = await loadImageElement(url);
-
-  onProgress(100, 'Done.');
-  return { url, blob, w: out.naturalWidth, h: out.naturalHeight };
-}
-
-function prettyStage(status) {
-  switch (status) {
-    case 'starting':   return 'Booting GPU…';
-    case 'processing': return 'Upscaling on cloud GPU…';
-    case 'succeeded':  return 'Done.';
-    case 'failed':     return 'Failed.';
-    case 'canceled':   return 'Cancelled.';
-    default:           return 'Working…';
+    onProgress(96, 'Downloading result…');
+    const downloaded = await downloadOutput(outputUrl, signal);
+    onProgress(100, 'Done.');
+    return downloaded;
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      // best-effort cancel so we don't keep paying for compute
+      if (current?.id) cancelPrediction({ id: current.id });
+    }
+    throw err;
   }
 }
