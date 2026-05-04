@@ -255,7 +255,11 @@ export function getCrossPlatformHotKeywords(limit = 12) {
     }
   }
   return [...map.values()]
-    .map((kw) => ({ ...kw, platforms: [...kw.platforms], delta: kw.delta / kw.platforms.length }))
+    .map((kw) => {
+      const platforms = [...kw.platforms];
+      const count = platforms.length || 1;
+      return { ...kw, platforms, delta: kw.delta / count };
+    })
     .sort((a, b) => b.searches - a.searches)
     .slice(0, limit);
 }
