@@ -1013,15 +1013,25 @@ async function callCloudflare(apiKey, prompt, imageBase64, mimeType) {
       : 'Cloudflare returned success: false.';
     throw new Error(cfErr);
   }
-  // Native shape: `{ result: { response: "..." } }`. Some chat models on
-  // `/ai/run` also expose `result.choices[0].message.content` (OpenAI
-  // hybrid), and a handful return the OpenAI shape at the top level.
-  // Try each in order so we work across the model catalog.
+  // Native shape: `{ result: { response: "..." } }`. When the prompt asks
+  // for JSON output, Llama 4 Scout on `/ai/run` returns `result.response`
+  // as a parsed object (e.g. `{ title, description, keywords }`) rather
+  // than a string — so checking only for `typeof === 'string'` falls
+  // through to "Empty response from Cloudflare Workers AI." even on a
+  // perfectly valid generation. Stringify objects so downstream
+  // `parseMetadataResponse` / `extractImg2PromptText` can re-parse them.
+  // Some chat models on `/ai/run` also expose
+  // `result.choices[0].message.content` (OpenAI hybrid), and a handful
+  // return the OpenAI shape at the top level — try each in order.
   const r = data.result || data;
-  const text =
-    (typeof r.response === 'string' && r.response) ||
-    normaliseContent(r.choices?.[0]?.message?.content) ||
-    normaliseContent(data.choices?.[0]?.message?.content);
+  let text = '';
+  if (typeof r.response === 'string') {
+    text = r.response;
+  } else if (r.response && typeof r.response === 'object') {
+    try { text = JSON.stringify(r.response); } catch { text = ''; }
+  }
+  if (!text) text = normaliseContent(r.choices?.[0]?.message?.content);
+  if (!text) text = normaliseContent(data.choices?.[0]?.message?.content);
   if (!text) {
     throw new Error('Empty response from Cloudflare Workers AI.');
   }
