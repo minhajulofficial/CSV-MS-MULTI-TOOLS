@@ -43,7 +43,7 @@ export default function Dashboard() {
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px] lg:pl-[220px]">
-        <div className="max-w-[1400px] mx-auto px-3 md:px-5 py-5">
+        <div className="max-w-[1400px] mx-auto px-3 md:px-5 py-5 page-enter">
           <AnnouncementBanner />
           <BannerSlider />
           <GeneratorWorkbench />

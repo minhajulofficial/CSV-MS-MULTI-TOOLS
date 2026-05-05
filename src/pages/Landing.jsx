@@ -42,12 +42,12 @@ export default function Landing() {
           <AnnouncementBanner />
           <BannerSlider />
 
-          <section className="text-center pt-6 pb-10">
+          <section className="text-center pt-6 pb-10 animate-fade-in">
             <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-4 px-3 py-1 rounded-full bg-green-50 dark:bg-green-900/20">
               <Sparkles size={12} /> {brand.tagline || 'AI Metadata Generator'}
             </div>
             <h1 className="text-3xl md:text-5xl font-extrabold leading-[1.1] tracking-tight max-w-3xl mx-auto">
-              Generate <span className="text-green-500">titles, descriptions and keywords</span> in seconds.
+              Generate <span className="shimmer-text">titles, descriptions and keywords</span> in seconds.
             </h1>
             <p className="text-sm md:text-base text-gray-500 dark:text-gray-400 max-w-2xl mx-auto leading-relaxed mt-5">
               {brand.description || "Drop your images. Pick a microstock platform. We optimize the metadata for AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, Depositphotos, 123RF and Dreamstime — exportable straight to CSV."}
@@ -55,7 +55,7 @@ export default function Landing() {
             <div className="flex flex-wrap items-center justify-center gap-3 mt-7">
               <button
                 onClick={() => openAuth('signup')}
-                className="px-5 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20 inline-flex items-center gap-1.5"
+                className="px-5 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20 inline-flex items-center gap-1.5 glow-pulse"
               >
                 Get 50 free credits <ArrowRight size={12} />
               </button>
@@ -165,7 +165,7 @@ function ToolsShowcase({ tools }) {
         </p>
       </div>
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 stagger-children">
         {items.map(({ key, to, label, Icon, gradient, blurb, featured, cfg }) => {
           const access = cfg.accessLevel || 'free';
           const cost = Number(cfg.cost) || 0;
@@ -178,7 +178,7 @@ function ToolsShowcase({ tools }) {
             <Link
               key={key}
               to={to}
-              className={`group relative rounded-2xl border bg-white dark:bg-gray-900/50 p-5 hover:shadow-lg hover:-translate-y-0.5 transition-all ${
+              className={`group relative rounded-2xl border bg-white dark:bg-gray-900/50 p-5 hover-lift transition-all ${
                 featured
                   ? 'border-green-400 ring-1 ring-green-400/40 dark:border-green-500/60'
                   : 'border-gray-200 dark:border-gray-800 hover:border-green-400'
@@ -220,9 +220,9 @@ function FeatureGrid() {
     { icon: Shield, title: 'Bring your own key', body: 'Plug in your Groq, Gemini, OpenAI, Mistral or OpenRouter key — your data, your bill.' },
   ];
   return (
-    <section className="grid md:grid-cols-3 gap-4 my-12">
+    <section className="grid md:grid-cols-3 gap-4 my-12 stagger-children">
       {items.map(({ icon: Icon, title, body }) => (
-        <div key={title} className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-5 hover:border-green-400 transition-all">
+        <div key={title} className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-5 hover:border-green-400 hover-lift transition-all">
           <div className="w-9 h-9 rounded-lg bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 flex items-center justify-center mb-3">
             <Icon size={16} />
           </div>
@@ -264,9 +264,9 @@ function HowItWorks({ onLearnMore }) {
         </div>
         <h2 className="text-2xl md:text-3xl font-extrabold">Three steps from raw asset to upload-ready CSV.</h2>
       </div>
-      <div className="grid md:grid-cols-3 gap-4">
+      <div className="grid md:grid-cols-3 gap-4 stagger-children">
         {steps.map(({ icon: Icon, title, body }, i) => (
-          <div key={title} className="relative rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6">
+          <div key={title} className="relative rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 hover-lift">
             <span className="absolute -top-3 left-6 px-2.5 py-0.5 rounded-full bg-green-500 text-white text-[10px] font-bold uppercase tracking-wider">
               Step {i + 1}
             </span>
@@ -380,7 +380,7 @@ function FAQ() {
 function FinalCTA({ onSignIn }) {
   return (
     <section className="my-12">
-      <div className="rounded-3xl border border-green-200 dark:border-green-900 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-900/30 p-8 md:p-12 text-center">
+      <div className="rounded-3xl border border-green-200 dark:border-green-900 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-900/30 p-8 md:p-12 text-center floating-dots animate-scale-in">
         <Globe2 size={28} className="mx-auto text-green-500 mb-3" />
         <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">Ready to generate metadata in seconds?</h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl mx-auto">Sign up free, get 50 credits, and ship your next batch tonight.</p>

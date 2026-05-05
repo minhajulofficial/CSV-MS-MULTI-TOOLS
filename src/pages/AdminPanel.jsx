@@ -534,16 +534,16 @@ export default function AdminPanel() {
           </div>
         </aside>
 
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 page-enter">
       {tab === 'overview' && (
         <div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6 stagger-children">
             <StatCard label="Total Users" value={stats.total} icon={<UsersIcon size={16}/>} color="green" />
             <StatCard label="Paid Users" value={stats.starter + stats.pro + stats.business} icon={<Crown size={16}/>} color="yellow" sub={`${stats.starter}S · ${stats.pro}P · ${stats.business}B`} />
             <StatCard label="Blocked" value={stats.blocked} icon={<Ban size={16}/>} color="red" />
             <StatCard label="Generations" value={stats.totalGen} icon={<Sparkles size={16}/>} color="blue" />
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-8 stagger-children">
             <StatCard label="Credits in Circulation" value={stats.totalCredits} icon={<Coins size={16}/>} color="green" />
             <StatCard label="Credits Used (lifetime)" value={stats.totalUsed} icon={<Coins size={16}/>} color="purple" />
           </div>
@@ -558,7 +558,7 @@ export default function AdminPanel() {
               })
               .slice(0, 5)
               .map((u) => (
-                <div key={u.id} className="flex items-center justify-between p-3 rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+                <div key={u.id} className="flex items-center justify-between p-3 rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 hover-lift">
                   <div>
                     <p className="text-sm font-medium">{u.displayName || u.email}</p>
                     <p className="text-xs text-gray-500">{u.email}</p>
@@ -1154,7 +1154,7 @@ function StatCard({ label, value, icon, color = 'green', sub }) {
     purple: 'bg-purple-100 dark:bg-purple-900/30 text-purple-500',
   };
   return (
-    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 hover-lift">
       <div className="flex items-center gap-2 mb-2">
         <div className={`p-1.5 rounded-lg ${colors[color]}`}>{icon}</div>
         <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{label}</span>

@@ -84,7 +84,7 @@ export default function ToolNav() {
 
         <nav className="flex-1 overflow-y-auto py-3">
           <p className="px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">Menu</p>
-          <ul className="space-y-1 px-2">
+          <ul className="space-y-1 px-2 stagger-children">
             {items.map(({ key, to, label, Icon, cfg }) => {
               const access = cfg.accessLevel || 'free';
               const cost = Number(cfg.cost) || 0;
@@ -97,7 +97,7 @@ export default function ToolNav() {
                   <Link
                     to={to}
                     onClick={close}
-                    className={`group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                    className={`group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
                       isActive
                         ? 'bg-green-500 text-white shadow-sm'
                         : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
