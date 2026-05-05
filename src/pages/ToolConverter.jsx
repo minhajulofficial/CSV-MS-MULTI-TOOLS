@@ -586,7 +586,7 @@ export default function ToolConverter() {
             })}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
             {/* Drop zone + queue */}
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
               {items.length === 0 ? (

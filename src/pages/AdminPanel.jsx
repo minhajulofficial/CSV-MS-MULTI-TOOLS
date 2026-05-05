@@ -112,6 +112,7 @@ function mergeSettings(s) {
 }
 
 const SIDEBAR_STORAGE_KEY = 'csvtree_admin_sidebar_collapsed';
+const GLOBAL_NAV_STORAGE_KEY = 'csvtree_admin_global_nav_hidden';
 
 function readInitialSidebarState() {
   if (typeof window === 'undefined') return true;
@@ -126,11 +127,25 @@ function readInitialSidebarState() {
   return true;
 }
 
+function readInitialGlobalNavHidden() {
+  if (typeof window === 'undefined') return true;
+  try {
+    const v = window.localStorage.getItem(GLOBAL_NAV_STORAGE_KEY);
+    if (v === '1') return true;
+    if (v === '0') return false;
+  } catch { /* ignore */ }
+  // Default to hidden — admins want the full canvas for tables, payments,
+  // settings, etc. They can re-show it from the toggle in the admin
+  // sidebar header at any time.
+  return true;
+}
+
 export default function AdminPanel() {
   const { currentUser } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readInitialSidebarState);
+  const [globalNavHidden, setGlobalNavHidden] = useState(readInitialGlobalNavHidden);
   const [users, setUsers] = useState([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -246,6 +261,12 @@ export default function AdminPanel() {
       window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? '1' : '0');
     } catch { /* ignore */ }
   }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(GLOBAL_NAV_STORAGE_KEY, globalNavHidden ? '1' : '0');
+    } catch { /* ignore */ }
+  }, [globalNavHidden]);
 
   const filteredUsers = users.filter((u) => {
     const q = search.toLowerCase();
@@ -439,7 +460,7 @@ export default function AdminPanel() {
   }
 
   return (
-    <PageLayout maxWidth="max-w-6xl">
+    <PageLayout maxWidth="max-w-6xl" hideToolNav={globalNavHidden}>
       <SiteMeta title="Admin panel" noindex />
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div className="flex items-center gap-3">
@@ -451,10 +472,22 @@ export default function AdminPanel() {
             <p className="text-gray-500 dark:text-gray-400 text-sm">Manage users, credits, and platform settings</p>
           </div>
         </div>
-        <button onClick={() => { refreshUsers(); refreshSettings(); }}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all">
-          <RefreshCw size={12} /> Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setGlobalNavHidden((v) => !v)}
+            title={globalNavHidden ? 'Show site sidebar' : 'Hide site sidebar'}
+            aria-label={globalNavHidden ? 'Show site sidebar' : 'Hide site sidebar'}
+            aria-pressed={globalNavHidden}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all">
+            {globalNavHidden ? <PanelLeftOpen size={12} /> : <PanelLeftClose size={12} />}
+            <span className="hidden sm:inline">{globalNavHidden ? 'Show sidebar' : 'Hide sidebar'}</span>
+          </button>
+          <button onClick={() => { refreshUsers(); refreshSettings(); }}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all">
+            <RefreshCw size={12} /> Refresh
+          </button>
+        </div>
       </div>
 
       {settingsDraft?.maintenanceMode && (

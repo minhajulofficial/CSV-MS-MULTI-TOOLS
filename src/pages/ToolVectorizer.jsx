@@ -1178,15 +1178,15 @@ export default function ToolVectorizer() {
               />
             </button>
           ) : mode === 'single' ? (
-            <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-5">
               <div className="space-y-4">
                 <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <p className="text-xs font-bold truncate flex items-center gap-1.5">
-                      <FileImage size={12} className="text-indigo-500" />
-                      {imageFile?.name}
+                    <p className="text-xs font-bold flex items-center gap-1.5 min-w-0 flex-1">
+                      <FileImage size={12} className="text-indigo-500 shrink-0" />
+                      <span className="truncate">{imageFile?.name}</span>
                     </p>
-                    <div className="flex gap-1.5">
+                    <div className="flex gap-1.5 shrink-0">
                       <button
                         onClick={() => fileInputRef.current?.click()}
                         className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
@@ -1503,7 +1503,7 @@ function BatchPanel({
   exportFormats, setExportFormats, pngScale, setPngScale, onResetAll,
 }) {
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-5">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-5">
       <div className="space-y-4">
         <button
           type="button"
