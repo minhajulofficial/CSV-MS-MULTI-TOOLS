@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Sparkles, ArrowRight } from 'lucide-react';
 import { useSiteSettings } from '../contexts/SettingsContext';
+import { injectHtmlWithScripts } from '../utils/injectHtmlScripts';
 
 /**
  * Generic ad slot. Configured per-position from the admin panel
@@ -26,14 +27,11 @@ export default function AdSlot({ slotId, className = '', variant = 'default' }) 
 
   let inner = null;
   if (slot.type === 'html' && slot.html) {
-    // Trusted by admin only. Used for ad-network embeds.
-    // eslint-disable-next-line react/no-danger
-    inner = (
-      <div
-        className="ad-slot-html overflow-hidden"
-        dangerouslySetInnerHTML={{ __html: slot.html }}
-      />
-    );
+    // Ad-network embed (Adsterra banner / native banner, AdSense, etc.).
+    // Cannot use dangerouslySetInnerHTML because the browser does not
+    // execute <script> tags inserted via innerHTML — see
+    // src/utils/injectHtmlScripts.js for the workaround.
+    inner = <AdHtml html={slot.html} />;
   } else if (slot.type === 'image' && slot.imageUrl) {
     const img = (
       <img
@@ -142,4 +140,14 @@ export default function AdSlot({ slotId, className = '', variant = 'default' }) 
       </div>
     </div>
   );
+}
+
+// Mounts an ad-network HTML snippet so its <script> tags actually run.
+// Re-mounts whenever the html string changes.
+function AdHtml({ html }) {
+  const containerRef = useRef(null);
+  useEffect(() => {
+    return injectHtmlWithScripts(containerRef.current, html);
+  }, [html]);
+  return <div ref={containerRef} className="ad-slot-html overflow-hidden" />;
 }

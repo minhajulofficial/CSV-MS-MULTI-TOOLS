@@ -109,6 +109,7 @@ function mergeSettings(s) {
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
+    globalScripts: { ...DEFAULT_SETTINGS.globalScripts, ...(s?.globalScripts || {}) },
     pages: {
       ...DEFAULT_SETTINGS.pages,
       ...(s?.pages || {}),

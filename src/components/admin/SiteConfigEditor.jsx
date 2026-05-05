@@ -21,6 +21,7 @@ import {
   PartyPopper,
   FileText,
   ExternalLink,
+  Code2,
 } from 'lucide-react';
 import { detectSecret } from '../../utils/secretGuard';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -31,6 +32,7 @@ const SECTIONS = [
   { id: 'footer', label: 'Footer', icon: PanelBottom },
   { id: 'banners', label: 'Banner slides', icon: ImageIcon },
   { id: 'adSlots', label: 'Ad slots', icon: ImageIcon },
+  { id: 'globalScripts', label: 'Site-wide scripts', icon: Code2 },
   { id: 'notifications', label: 'Notifications', icon: Megaphone },
   { id: 'tutorial', label: 'Tutorial', icon: BookOpen },
   { id: 'successModal', label: 'Success popup', icon: PartyPopper },
@@ -294,6 +296,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
   const developer = draft.developer || { links: {} };
   const payments = draft.payments || { methods: {} };
   const seo = draft.seo || {};
+  const globalScripts = draft.globalScripts || {};
   // 20 fixed page slots. mergeSettings() in AdminPanel guarantees the
   // array is always exactly 20 long, so editing by index is safe.
   const pageItems = (draft.pages && Array.isArray(draft.pages.items))
@@ -399,7 +402,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           Place reserved ad slots used across the site. Each slot is keyed by
           a fixed <code>slotId</code> referenced in code.
         </p>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
           Built-in positions:{' '}
           <span className="font-mono">dashboard-mid</span> ·{' '}
           <span className="font-mono">dashboard-bottom</span> ·{' '}
@@ -407,6 +410,11 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <span className="font-mono">sidebar-bottom</span> ·{' '}
           <span className="font-mono">events-bottom</span>
         </p>
+        <div className="mb-3 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700/40 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
+          <strong>Adsterra:</strong> use type <em>Raw HTML / ad network</em> and paste the <strong>Banner</strong> or <strong>Native Banner</strong> snippet
+          here. <strong>Popunder</strong> and <strong>Social Bar</strong> formats do <em>not</em> belong in slots — paste those
+          into <em>Site-wide scripts</em> below instead, otherwise they will not load.
+        </div>
         <ListEditor
           items={adSlotsList}
           onChange={setAdSlots}
@@ -455,6 +463,54 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             </div>
           )}
         />
+      </Section>
+
+      <Section id="globalScripts" title="Site-wide scripts" icon={Code2} open={open} setOpen={setOpen}>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+          Snippets injected into every page exactly once. Use this for ad-network scripts that load themselves
+          (Adsterra <strong>Popunder</strong> / <strong>Social Bar</strong>, AdSense{' '}
+          <span className="font-mono">pagead.js</span>, GTM bootstrap, search-console verification
+          meta tags, etc.). Inline <code className="text-[10px]">&lt;script&gt;</code>{' '}
+          and external <code className="text-[10px]">&lt;script src="..."&gt;</code> tags both run.
+        </p>
+        <div className="mb-4 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+          <strong>Public document.</strong> Anything pasted here runs on every visitor's browser. Paste
+          embed snippets from trusted networks only — never API keys, server credentials, or any
+          script that could compromise users.
+        </div>
+        <div className="grid gap-3">
+          <Toggle
+            value={globalScripts.enabled === true}
+            onChange={(v) => patch('globalScripts', { enabled: v })}
+            label="Enable site-wide scripts"
+          />
+          <Field
+            label="Head scripts / meta tags"
+            hint="Loaded into <head>. Good for verification meta tags and analytics bootstrap."
+          >
+            <TextArea
+              rows={6}
+              value={globalScripts.head}
+              onChange={(v) => patch('globalScripts', { head: v })}
+              placeholder={'<meta name="google-site-verification" content="..." />\n<script>...</script>'}
+            />
+          </Field>
+          <Field
+            label="Body scripts (Adsterra Popunder / Social Bar, AdSense pagead, etc.)"
+            hint="Loaded at end of <body>. Paste the full snippet — invoke.js loaders run automatically."
+          >
+            <TextArea
+              rows={8}
+              value={globalScripts.body}
+              onChange={(v) => patch('globalScripts', { body: v })}
+              placeholder={'<script type="text/javascript" src="//pl12345.profitablecpmrate.com/abc/invoke.js"></script>'}
+            />
+          </Field>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400">
+            Tip: enabling Adsterra Popunder / Social Bar typically takes a few minutes after saving — clear cache
+            and visit the site in a private window if it doesn't show up immediately.
+          </p>
+        </div>
       </Section>
 
       <Section id="notifications" title="Notifications" icon={Megaphone} open={open} setOpen={setOpen}>
