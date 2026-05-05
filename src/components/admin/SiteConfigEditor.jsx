@@ -106,7 +106,10 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...' }) {
       const storage = getStorage();
       const path = `admin-uploads/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
       const sRef = storageRef(storage, path);
-      await uploadBytes(sRef, file);
+      const timeout = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Upload timed out')), 8000)
+      );
+      await Promise.race([uploadBytes(sRef, file), timeout]);
       const url = await getDownloadURL(sRef);
       onChange(url);
     } catch (err) {
