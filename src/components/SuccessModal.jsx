@@ -1,26 +1,61 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Copy, Check, Download, MessageCircle } from 'lucide-react';
 import { Twitter, Facebook, Linkedin } from './icons/SocialIcons';
 import useEscapeKey from '../hooks/useEscapeKey';
+import { useSiteSettings } from '../contexts/SettingsContext';
 
 const DEFAULT_SHARE_URL = 'https://csvtree.app';
-const SHARE_TEXT = 'I just generated metadata in seconds with CSV Tree — try it free:';
+const FALLBACK_SHARE_TEXT = 'I just generated metadata in seconds with CSV Tree — try it free:';
+
+function interpolate(template, vars) {
+  if (typeof template !== 'string') return '';
+  return template.replace(/\{(\w+)\}/g, (_, key) =>
+    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : `{${key}}`
+  );
+}
 
 export default function SuccessModal({ open, mode = 'metadata', onClose, onDownload, count = 0 }) {
   const [copied, setCopied] = useState(false);
   const [hideForever, setHideForever] = useState(false);
+  const { settings } = useSiteSettings();
+  const cfg = settings?.successModal || {};
 
   useEscapeKey(open ? onClose : undefined);
 
   if (!open) return null;
-
-  const url = (typeof window !== 'undefined' && window.location?.origin) || DEFAULT_SHARE_URL;
-  const shareUrl = encodeURIComponent(url);
-  const shareText = encodeURIComponent(SHARE_TEXT);
+  if (typeof document === 'undefined') return null;
 
   const isPrompt = mode === 'img2prompt';
-  const title = isPrompt ? 'Prompts Generated!' : 'Metadata Generated!';
-  const subtitle = `Successfully generated ${count} ${isPrompt ? 'prompt' : 'metadata set'}${count === 1 ? '' : 's'}.`;
+  const url =
+    (cfg.shareUrl && cfg.shareUrl.trim()) ||
+    (typeof window !== 'undefined' && window.location?.origin) ||
+    DEFAULT_SHARE_URL;
+  const shareUrl = encodeURIComponent(url);
+  const shareText = encodeURIComponent(cfg.shareText || FALLBACK_SHARE_TEXT);
+
+  const title = isPrompt
+    ? (cfg.promptTitle || 'Prompts Generated!')
+    : (cfg.title || 'Metadata Generated!');
+  const subtitleTemplate = isPrompt
+    ? (cfg.promptSubtitleTemplate || `Successfully generated {count} prompt${count === 1 ? '' : 's'}.`)
+    : (cfg.subtitleTemplate || `Successfully generated {count} metadata set${count === 1 ? '' : 's'}.`);
+  const subtitle = interpolate(subtitleTemplate, { count });
+
+  const showSocialShare = cfg.showSocialShare !== false;
+  const showShareLink = cfg.showShareLink !== false;
+  const showWhatsApp = cfg.showWhatsApp !== false;
+  const showDownload = cfg.showDownload !== false;
+  const showDontShowAgain = cfg.showDontShowAgain !== false;
+  const showEngageSection = showWhatsApp || showDownload;
+
+  const shareSectionTitle = cfg.shareSectionTitle || 'Share with your network';
+  const shareLinkSectionTitle = cfg.shareLinkSectionTitle || 'Share CSV Tree';
+  const engageSectionTitle = cfg.engageSectionTitle || 'More ways to engage';
+  const whatsappUrl = cfg.whatsappUrl || 'https://chat.whatsapp.com/';
+  const whatsappTitle = cfg.whatsappTitle || 'Join our WhatsApp Group';
+  const whatsappDescription = cfg.whatsappDescription || 'Get support, share tips, and connect with other users.';
+  const downloadDescription = cfg.downloadDescription || 'Export your generated content.';
 
   function copyLink() {
     navigator.clipboard.writeText(url);
@@ -35,10 +70,16 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
     onClose();
   }
 
-  return (
-    <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={close}>
+  // Render via a portal to document.body so the fixed-position overlay is
+  // not contained inside any ancestor that establishes a transform/filter
+  // stacking context (e.g. `.page-enter` whose final keyframe leaves a
+  // `transform: translateY(0)` on the parent and would otherwise turn this
+  // `fixed` element into an `absolute`-positioned one — making the modal
+  // appear far below the viewport when the page has many results.
+  return createPortal(
+    <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 modal-overlay" onClick={close}>
       <div
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden"
+        className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden modal-content max-h-[calc(100vh-2rem)] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 pt-5 pb-3 flex items-start justify-between">
@@ -51,66 +92,79 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
           </button>
         </div>
 
-        <div className="px-5 pb-3">
-          <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Share with your network</p>
-          <div className="grid grid-cols-3 gap-2">
-            <ShareButton href={`https://twitter.com/intent/tweet?text=${shareText}&url=${shareUrl}`} label="Twitter" icon={<Twitter size={16} />} />
-            <ShareButton href={`https://www.facebook.com/sharer/sharer.php?u=${shareUrl}`} label="Facebook" icon={<Facebook size={16} />} />
-            <ShareButton href={`https://www.linkedin.com/sharing/share-offsite/?url=${shareUrl}`} label="LinkedIn" icon={<Linkedin size={16} />} />
-          </div>
-        </div>
-
-        <div className="px-5 pb-3">
-          <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Share CSV Tree</p>
-          <div className="flex gap-2">
-            <input value={url} readOnly className="flex-1 px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-xs font-mono text-gray-600 dark:text-gray-300 border border-transparent focus:outline-none" />
-            <button onClick={copyLink} className="px-3 py-2 rounded-lg bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-xs font-bold uppercase tracking-wider hover:opacity-90 transition-opacity inline-flex items-center gap-1.5">
-              {copied ? <Check size={13} /> : <Copy size={13} />} Copy Link
-            </button>
-          </div>
-        </div>
-
-        <div className="px-5 pb-3">
-          <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">More ways to engage</p>
-          <a
-            href="https://chat.whatsapp.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors mb-2"
-          >
-            <div className="flex items-center gap-2">
-              <MessageCircle size={14} className="text-green-500" />
-              <div>
-                <p className="text-sm font-semibold">Join our WhatsApp Group</p>
-                <p className="text-[10px] text-gray-500 dark:text-gray-400">Get support, share tips, and connect with other users.</p>
-              </div>
+        {showSocialShare && (
+          <div className="px-5 pb-3">
+            <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{shareSectionTitle}</p>
+            <div className="grid grid-cols-3 gap-2">
+              <ShareButton href={`https://twitter.com/intent/tweet?text=${shareText}&url=${shareUrl}`} label="Twitter" icon={<Twitter size={16} />} />
+              <ShareButton href={`https://www.facebook.com/sharer/sharer.php?u=${shareUrl}`} label="Facebook" icon={<Facebook size={16} />} />
+              <ShareButton href={`https://www.linkedin.com/sharing/share-offsite/?url=${shareUrl}`} label="LinkedIn" icon={<Linkedin size={16} />} />
             </div>
-          </a>
-          <button
-            onClick={() => { onDownload?.(); close(); }}
-            className="block w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors text-left"
-          >
-            <div className="flex items-center gap-2">
-              <Download size={14} className="text-blue-500" />
-              <div>
-                <p className="text-sm font-semibold">Download {isPrompt ? 'Prompts' : 'Metadata'} CSV</p>
-                <p className="text-[10px] text-gray-500 dark:text-gray-400">Export your generated content.</p>
-              </div>
+          </div>
+        )}
+
+        {showShareLink && (
+          <div className="px-5 pb-3">
+            <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{shareLinkSectionTitle}</p>
+            <div className="flex gap-2">
+              <input value={url} readOnly className="flex-1 px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-xs font-mono text-gray-600 dark:text-gray-300 border border-transparent focus:outline-none" />
+              <button onClick={copyLink} className="px-3 py-2 rounded-lg bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-xs font-bold uppercase tracking-wider hover:opacity-90 transition-opacity inline-flex items-center gap-1.5">
+                {copied ? <Check size={13} /> : <Copy size={13} />} Copy Link
+              </button>
             </div>
-          </button>
-        </div>
+          </div>
+        )}
+
+        {showEngageSection && (
+          <div className="px-5 pb-3">
+            <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{engageSectionTitle}</p>
+            {showWhatsApp && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors mb-2"
+              >
+                <div className="flex items-center gap-2">
+                  <MessageCircle size={14} className="text-green-500" />
+                  <div>
+                    <p className="text-sm font-semibold">{whatsappTitle}</p>
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400">{whatsappDescription}</p>
+                  </div>
+                </div>
+              </a>
+            )}
+            {showDownload && (
+              <button
+                onClick={() => { onDownload?.(); close(); }}
+                className="block w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors text-left"
+              >
+                <div className="flex items-center gap-2">
+                  <Download size={14} className="text-blue-500" />
+                  <div>
+                    <p className="text-sm font-semibold">Download {isPrompt ? 'Prompts' : 'Metadata'} CSV</p>
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400">{downloadDescription}</p>
+                  </div>
+                </div>
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="px-5 py-3 flex items-center justify-between border-t border-gray-100 dark:border-gray-800">
-          <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
-            <input type="checkbox" checked={hideForever} onChange={(e) => setHideForever(e.target.checked)} className="accent-green-500" />
-            Don't show again
-          </label>
+          {showDontShowAgain ? (
+            <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
+              <input type="checkbox" checked={hideForever} onChange={(e) => setHideForever(e.target.checked)} className="accent-green-500" />
+              Don't show again
+            </label>
+          ) : <span />}
           <button onClick={close} className="px-5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
             Close
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

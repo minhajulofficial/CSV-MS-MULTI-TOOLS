@@ -98,6 +98,7 @@ function mergeSettings(s) {
     header: { ...DEFAULT_SETTINGS.header, ...(s?.header || {}) },
     footer: { ...DEFAULT_SETTINGS.footer, ...(s?.footer || {}), socials: { ...(DEFAULT_SETTINGS.footer?.socials || {}), ...(s?.footer?.socials || {}) } },
     tutorial: { ...DEFAULT_SETTINGS.tutorial, ...(s?.tutorial || {}) },
+    successModal: { ...DEFAULT_SETTINGS.successModal, ...(s?.successModal || {}) },
     developer: { ...DEFAULT_SETTINGS.developer, ...(s?.developer || {}), links: { ...(DEFAULT_SETTINGS.developer?.links || {}), ...(s?.developer?.links || {}) } },
     payments: { ...DEFAULT_SETTINGS.payments, ...(s?.payments || {}), methods: { ...(DEFAULT_SETTINGS.payments?.methods || {}), ...(s?.payments?.methods || {}) } },
     seo: { ...DEFAULT_SETTINGS.seo, ...(s?.seo || {}) },

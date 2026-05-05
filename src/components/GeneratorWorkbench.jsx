@@ -10,6 +10,7 @@ import {
 } from '../services/aiApi';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST } from '../services/userService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
 import GeneratorControls from './GeneratorControls';
@@ -41,6 +42,7 @@ const DEFAULT_SETTINGS = {
 export default function GeneratorWorkbench() {
   const { currentUser, userDoc, refreshUserDoc } = useAuth();
   const toast = useToast();
+  const { settings: siteSettings } = useSiteSettings();
 
   const [mode, setMode] = useState('metadata');
   const [platform, setPlatform] = useState('adobestock');
@@ -286,10 +288,11 @@ export default function GeneratorWorkbench() {
       // Only surface the success / download popup when the whole batch
       // is complete. Partial-success no longer triggers the modal.
       toast.success(`Generated ${successCount}/${totalCount}.`);
-      const skipModal = (() => {
+      const adminDisabled = siteSettings?.successModal?.enabled === false;
+      const userHidden = (() => {
         try { return localStorage.getItem('csvtree_hide_success_modal') === '1'; } catch { return false; }
       })();
-      if (!skipModal) setShowSuccess(true);
+      if (!adminDisabled && !userHidden) setShowSuccess(true);
     } else if (successCount > 0) {
       toast.info(`Generated ${successCount}/${totalCount}. ${totalCount - successCount} still failed after auto-retries.`);
     } else {

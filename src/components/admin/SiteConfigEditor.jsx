@@ -18,6 +18,7 @@ import {
   Upload,
   Loader2,
   X as XIcon,
+  PartyPopper,
 } from 'lucide-react';
 import { detectSecret } from '../../utils/secretGuard';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -30,6 +31,7 @@ const SECTIONS = [
   { id: 'adSlots', label: 'Ad slots', icon: ImageIcon },
   { id: 'notifications', label: 'Notifications', icon: Megaphone },
   { id: 'tutorial', label: 'Tutorial', icon: BookOpen },
+  { id: 'successModal', label: 'Success popup', icon: PartyPopper },
   { id: 'developer', label: 'Developer bio', icon: UserCircle },
   { id: 'payments', label: 'Payments', icon: Wallet },
   { id: 'seo', label: 'SEO', icon: Globe },
@@ -285,6 +287,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
   }
   const notifications = draft.notifications || [];
   const tutorial = draft.tutorial || { steps: [] };
+  const successModal = draft.successModal || {};
   const developer = draft.developer || { links: {} };
   const payments = draft.payments || { methods: {} };
   const seo = draft.seo || {};
@@ -489,6 +492,113 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             </div>
           )}
         />
+      </Section>
+
+      <Section id="successModal" title="Success popup (post-generation)" icon={PartyPopper} open={open} setOpen={setOpen}>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+          Shown after a metadata or prompt batch finishes successfully. Toggle off to suppress entirely (downloads still work via the toolbar buttons). Use <code>{'{count}'}</code> in the subtitle templates — it's replaced with the number of generated rows.
+        </p>
+        <div className="grid md:grid-cols-2 gap-4">
+          <div className="md:col-span-2">
+            <Toggle
+              value={successModal.enabled !== false}
+              onChange={(v) => patch('successModal', { enabled: v })}
+              label="Show success popup after generation"
+            />
+          </div>
+
+          <Field label="Title (metadata mode)">
+            <Text value={successModal.title} onChange={(v) => patch('successModal', { title: v })} placeholder="Metadata Generated!" />
+          </Field>
+          <Field label="Title (prompt mode)">
+            <Text value={successModal.promptTitle} onChange={(v) => patch('successModal', { promptTitle: v })} placeholder="Prompts Generated!" />
+          </Field>
+          <Field label="Subtitle template (metadata)" hint="Use {count} for the row count.">
+            <Text value={successModal.subtitleTemplate} onChange={(v) => patch('successModal', { subtitleTemplate: v })} placeholder="Successfully generated {count} metadata sets." />
+          </Field>
+          <Field label="Subtitle template (prompt)" hint="Use {count} for the row count.">
+            <Text value={successModal.promptSubtitleTemplate} onChange={(v) => patch('successModal', { promptSubtitleTemplate: v })} placeholder="Successfully generated {count} prompts." />
+          </Field>
+
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">Social share</h4>
+          <div className="md:col-span-2">
+            <Toggle
+              value={successModal.showSocialShare !== false}
+              onChange={(v) => patch('successModal', { showSocialShare: v })}
+              label="Show Twitter / Facebook / LinkedIn share row"
+            />
+          </div>
+          <Field label="Social share section title">
+            <Text value={successModal.shareSectionTitle} onChange={(v) => patch('successModal', { shareSectionTitle: v })} placeholder="Share with your network" />
+          </Field>
+          <Field label="Share text">
+            <Text value={successModal.shareText} onChange={(v) => patch('successModal', { shareText: v })} placeholder="I just generated metadata in seconds with CSV Tree — try it free:" />
+          </Field>
+          <div className="md:col-span-2">
+            <Field label="Share URL" hint="Leave empty to auto-use the current site URL.">
+              <Text value={successModal.shareUrl} onChange={(v) => patch('successModal', { shareUrl: v })} placeholder="https://csvtree.pro.bd" />
+            </Field>
+          </div>
+
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">Copy-link block</h4>
+          <div className="md:col-span-2">
+            <Toggle
+              value={successModal.showShareLink !== false}
+              onChange={(v) => patch('successModal', { showShareLink: v })}
+              label="Show 'Share CSV Tree' copy-link block"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <Field label="Copy-link section title">
+              <Text value={successModal.shareLinkSectionTitle} onChange={(v) => patch('successModal', { shareLinkSectionTitle: v })} placeholder="Share CSV Tree" />
+            </Field>
+          </div>
+
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">More ways to engage</h4>
+          <div className="md:col-span-2">
+            <Field label="Section title">
+              <Text value={successModal.engageSectionTitle} onChange={(v) => patch('successModal', { engageSectionTitle: v })} placeholder="More ways to engage" />
+            </Field>
+          </div>
+          <div>
+            <Toggle
+              value={successModal.showWhatsApp !== false}
+              onChange={(v) => patch('successModal', { showWhatsApp: v })}
+              label="Show WhatsApp invite card"
+            />
+          </div>
+          <div>
+            <Toggle
+              value={successModal.showDownload !== false}
+              onChange={(v) => patch('successModal', { showDownload: v })}
+              label="Show CSV download card"
+            />
+          </div>
+          <Field label="WhatsApp URL">
+            <Text value={successModal.whatsappUrl} onChange={(v) => patch('successModal', { whatsappUrl: v })} placeholder="https://chat.whatsapp.com/..." />
+          </Field>
+          <Field label="WhatsApp card title">
+            <Text value={successModal.whatsappTitle} onChange={(v) => patch('successModal', { whatsappTitle: v })} placeholder="Join our WhatsApp Group" />
+          </Field>
+          <div className="md:col-span-2">
+            <Field label="WhatsApp card description">
+              <Text value={successModal.whatsappDescription} onChange={(v) => patch('successModal', { whatsappDescription: v })} placeholder="Get support, share tips, and connect with other users." />
+            </Field>
+          </div>
+          <div className="md:col-span-2">
+            <Field label="Download card description">
+              <Text value={successModal.downloadDescription} onChange={(v) => patch('successModal', { downloadDescription: v })} placeholder="Export your generated content." />
+            </Field>
+          </div>
+
+          <div className="md:col-span-2 mt-2">
+            <Toggle
+              value={successModal.showDontShowAgain !== false}
+              onChange={(v) => patch('successModal', { showDontShowAgain: v })}
+              label="Show 'Don't show again' checkbox"
+            />
+          </div>
+        </div>
       </Section>
 
       <Section id="developer" title="Developer bio" icon={UserCircle} open={open} setOpen={setOpen}>
