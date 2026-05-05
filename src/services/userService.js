@@ -571,6 +571,23 @@ export const DEFAULT_SETTINGS = {
     lastUpdated: 'May 2026',
   },
 
+  // Site-wide raw <script> / <meta> snippets injected into the document
+  // exactly once, no matter how many AdSlots are on the page. This is
+  // where Adsterra Social Bar / Popunder, GTM, search-console
+  // verification meta tags, etc. should go — they don't belong inside a
+  // visible AdSlot. Anything pasted here is executed via DOM injection,
+  // so <script src="..."></script> + inline scripts both work.
+  globalScripts: {
+    enabled: false,
+    // Loaded into <head>. Use for verification meta tags and analytics
+    // bootstrap (gtag, etc.).
+    head: '',
+    // Loaded at the end of <body>. Use for Adsterra Social Bar /
+    // Popunder, AdSense pagead, and similar "load once, attaches
+    // itself" scripts.
+    body: '',
+  },
+
   // Custom admin-managed pages (tutorials, events, offers, etc.).
   // 20 reusable slots — each is disabled by default. Admin enables,
   // sets a slug, fills in markdown, and the page is reachable at

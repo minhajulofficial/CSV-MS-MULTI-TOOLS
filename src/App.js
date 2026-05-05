@@ -7,6 +7,7 @@ import { SettingsProvider } from './contexts/SettingsContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AdminRoute from './components/auth/AdminRoute';
 import ToolGateGuard from './components/ToolGateGuard';
+import GlobalScripts from './components/GlobalScripts';
 import Dashboard from './pages/Dashboard';
 import Landing from './pages/Landing';
 import ApiSettings from './pages/ApiSettings';
@@ -48,6 +49,7 @@ function App() {
         <ToastProvider>
           <AuthProvider>
             <SettingsProvider>
+              <GlobalScripts />
               <Routes>
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/welcome" element={<Landing />} />
