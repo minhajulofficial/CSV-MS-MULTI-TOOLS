@@ -570,6 +570,25 @@ export const DEFAULT_SETTINGS = {
     contactEmail: 'minhajulofficial.bd@gmail.com',
     lastUpdated: 'May 2026',
   },
+
+  // Custom admin-managed pages (tutorials, events, offers, etc.).
+  // 20 reusable slots — each is disabled by default. Admin enables,
+  // sets a slug, fills in markdown, and the page is reachable at
+  // `/p/<slug>`. URLs are NOT auto-injected anywhere on the site;
+  // admins drop the `/p/<slug>` link wherever they want
+  // (banner slider, notifications, footer, etc.).
+  pages: {
+    items: Array.from({ length: 20 }, (_, i) => ({
+      id: i + 1,
+      enabled: false,
+      slug: '',
+      title: '',
+      subtitle: '',
+      bannerImage: '',
+      body: '',
+      noindex: false,
+    })),
+  },
 };
 
 export async function getAppSettings() {

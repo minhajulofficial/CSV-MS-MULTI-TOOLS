@@ -109,6 +109,17 @@ function mergeSettings(s) {
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
+    pages: {
+      ...DEFAULT_SETTINGS.pages,
+      ...(s?.pages || {}),
+      // Always normalise to exactly 20 slots so the editor has stable
+      // indexes even if the saved doc has fewer / extra entries.
+      items: Array.from({ length: 20 }, (_, i) => {
+        const def = DEFAULT_SETTINGS.pages.items[i];
+        const saved = (s?.pages?.items || [])[i];
+        return { ...def, ...(saved || {}) };
+      }),
+    },
   };
 }
 
