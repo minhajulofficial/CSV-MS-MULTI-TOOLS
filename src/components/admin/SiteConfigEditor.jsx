@@ -27,20 +27,48 @@ import { detectSecret } from '../../utils/secretGuard';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 const SECTIONS = [
-  { id: 'brand', label: 'Branding', icon: Palette },
-  { id: 'header', label: 'Header', icon: PanelTop },
-  { id: 'footer', label: 'Footer', icon: PanelBottom },
-  { id: 'banners', label: 'Banner slides', icon: ImageIcon },
-  { id: 'adSlots', label: 'Ad slots', icon: ImageIcon },
-  { id: 'globalScripts', label: 'Site-wide scripts', icon: Code2 },
-  { id: 'notifications', label: 'Notifications', icon: Megaphone },
-  { id: 'tutorial', label: 'Tutorial', icon: BookOpen },
-  { id: 'successModal', label: 'Success popup', icon: PartyPopper },
-  { id: 'developer', label: 'Developer bio', icon: UserCircle },
-  { id: 'payments', label: 'Payments', icon: Wallet },
-  { id: 'seo', label: 'SEO', icon: Globe },
-  { id: 'pages', label: 'Pages', icon: FileText },
+  { id: 'brand', label: 'Branding & logo', icon: Palette, keywords: 'logo name tagline favicon' },
+  { id: 'header', label: 'Header / Top bar', icon: PanelTop, keywords: 'topbar nav menu pricing about contact' },
+  { id: 'footer', label: 'Footer', icon: PanelBottom, keywords: 'social links copyright credit version' },
+  { id: 'banners', label: 'Banner slides', icon: ImageIcon, keywords: 'hero slider carousel slide' },
+  { id: 'adSlots', label: 'Ad slots', icon: ImageIcon, keywords: 'ads adsterra adsense banner native html embed' },
+  { id: 'globalScripts', label: 'Site-wide scripts', icon: Code2, keywords: 'adsterra popunder social bar gtm analytics verification' },
+  { id: 'notifications', label: 'Notifications', icon: Megaphone, keywords: 'announcements alerts updates' },
+  { id: 'tutorial', label: 'Tutorial / Guide', icon: BookOpen, keywords: 'onboarding steps how-to' },
+  { id: 'successModal', label: 'Success popup (post-generation)', icon: PartyPopper, keywords: 'confirmation share download whatsapp' },
+  { id: 'developer', label: 'Developer bio', icon: UserCircle, keywords: 'author about credit me' },
+  { id: 'payments', label: 'Payments (bKash / Nagad)', icon: Wallet, keywords: 'bkash nagad mfs payment numbers' },
+  { id: 'seo', label: 'SEO', icon: Globe, keywords: 'meta description keywords twitter og search' },
+  { id: 'pages', label: 'Pages (tutorials / events / offers)', icon: FileText, keywords: 'custom pages markdown slug url events offers' },
 ];
+
+// Visual grouping for the 13 sub-sections. Sections appear in their
+// existing JSX order; the active category just filters which ones are
+// visible, so we don't have to reshuffle hundreds of lines of JSX.
+const CATEGORIES = [
+  {
+    id: 'layout',
+    label: 'Branding & Layout',
+    description: 'Logo, header, footer and SEO metadata.',
+    sections: ['brand', 'header', 'footer', 'seo'],
+  },
+  {
+    id: 'content',
+    label: 'Content & Pages',
+    description: 'Banners, custom pages, tutorial, notifications, popups and bio.',
+    sections: ['banners', 'pages', 'notifications', 'tutorial', 'successModal', 'developer'],
+  },
+  {
+    id: 'monetization',
+    label: 'Monetization & Ads',
+    description: 'Payment methods, ad slots and site-wide ad scripts.',
+    sections: ['payments', 'adSlots', 'globalScripts'],
+  },
+];
+
+function categoryForSection(sectionId) {
+  return CATEGORIES.find((c) => c.sections.includes(sectionId));
+}
 
 function genId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -185,7 +213,8 @@ function Toggle({ value, onChange, label }) {
   );
 }
 
-function Section({ id, title, icon: Icon, open, setOpen, children }) {
+function Section({ id, title, icon: Icon, open, setOpen, children, hidden, badge }) {
+  if (hidden) return null;
   return (
     <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
       <button
@@ -193,11 +222,16 @@ function Section({ id, title, icon: Icon, open, setOpen, children }) {
         onClick={() => setOpen(open === id ? null : id)}
         className="w-full flex items-center justify-between px-5 py-3.5 text-left"
       >
-        <span className="flex items-center gap-2.5">
-          <Icon size={14} className="text-green-500" />
-          <span className="text-sm font-bold">{title}</span>
+        <span className="flex items-center gap-2.5 min-w-0">
+          <Icon size={14} className="text-green-500 flex-shrink-0" />
+          <span className="text-sm font-bold truncate">{title}</span>
+          {badge && (
+            <span className="ml-1 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400">
+              {badge}
+            </span>
+          )}
         </span>
-        {open === id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        {open === id ? <ChevronDown size={14} className="flex-shrink-0" /> : <ChevronRight size={14} className="flex-shrink-0" />}
       </button>
       {open === id && <div className="px-5 pb-5 border-t border-gray-100 dark:border-gray-800 pt-4">{children}</div>}
     </div>
@@ -252,6 +286,23 @@ function ListEditor({ items = [], onChange, renderItem, newItem, addLabel = 'Add
 
 export default function SiteConfigEditor({ draft, setDraft }) {
   const [open, setOpen] = useState('brand');
+  const [activeCategory, setActiveCategory] = useState('layout');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // A section is visible when (a) it lives in the active category OR a
+  // search query is active, AND (b) the search query (if any) matches
+  // its label or keywords. Empty query → category filter only.
+  const normQuery = searchQuery.trim().toLowerCase();
+  function isSectionVisible(id) {
+    const meta = SECTIONS.find((s) => s.id === id);
+    if (normQuery) {
+      const hay = `${meta?.label || ''} ${meta?.keywords || ''}`.toLowerCase();
+      return hay.includes(normQuery);
+    }
+    if (activeCategory === 'all') return true;
+    return categoryForSection(id)?.id === activeCategory;
+  }
+  const visibleCount = SECTIONS.filter((s) => isSectionVisible(s.id)).length;
 
   function patch(section, value) {
     setDraft({ ...draft, [section]: { ...(draft[section] || {}), ...value } });
@@ -323,9 +374,68 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </span>
       </div>
 
-      {SECTIONS.map((s) => null)}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex-1 flex items-center gap-1 flex-wrap">
+            {[{ id: 'all', label: 'All' }, ...CATEGORIES].map((c) => {
+              const isActive = !normQuery && activeCategory === c.id;
+              const count = c.id === 'all'
+                ? SECTIONS.length
+                : (CATEGORIES.find((x) => x.id === c.id)?.sections.length || 0);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => { setActiveCategory(c.id); setSearchQuery(''); }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5 ${
+                    isActive
+                      ? 'bg-green-500 text-white'
+                      : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                  }`}
+                >
+                  {c.label}
+                  <span className={`text-[9px] font-bold px-1 rounded ${isActive ? 'bg-white/25' : 'bg-white dark:bg-gray-900 text-gray-400 dark:text-gray-500'}`}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="relative sm:w-72">
+            <SearchIcon size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search settings… (e.g. adsterra, slug, footer)"
+              className="w-full pl-7 pr-7 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-full text-xs focus:outline-none focus:border-green-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+                aria-label="Clear search"
+              >
+                <XIcon size={12} />
+              </button>
+            )}
+          </div>
+        </div>
 
-      <Section id="brand" title="Branding & logo" icon={Palette} open={open} setOpen={setOpen}>
+        {!normQuery && activeCategory !== 'all' && (
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 px-1">
+            {CATEGORIES.find((c) => c.id === activeCategory)?.description}
+          </p>
+        )}
+        {normQuery && (
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 px-1">
+            {visibleCount === 0
+              ? <>No settings match <span className="font-mono">&quot;{searchQuery}&quot;</span>.</>
+              : <>{visibleCount} section{visibleCount === 1 ? '' : 's'} matching <span className="font-mono">&quot;{searchQuery}&quot;</span>.</>}
+          </p>
+        )}
+      </div>
+
+      <Section id="brand" title="Branding & logo" icon={Palette} open={open} setOpen={setOpen} hidden={!isSectionVisible('brand')}>
         <div className="grid md:grid-cols-2 gap-4">
           <Field label="Brand name"><Text value={brand.name} onChange={(v) => patch('brand', { name: v })} /></Field>
           <Field label="Tagline"><Text value={brand.tagline} onChange={(v) => patch('brand', { tagline: v })} /></Field>
@@ -339,7 +449,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="header" title="Header / Top bar" icon={PanelTop} open={open} setOpen={setOpen}>
+      <Section id="header" title="Header / Top bar" icon={PanelTop} open={open} setOpen={setOpen} hidden={!isSectionVisible('header')}>
         <div className="grid md:grid-cols-2 gap-4">
           <Field label="Status label" hint="Tooltip on the green status dot"><Text value={header.statusLabel} onChange={(v) => patch('header', { statusLabel: v })} /></Field>
           <Field label="Source link label"><Text value={header.sourceLabel} onChange={(v) => patch('header', { sourceLabel: v })} /></Field>
@@ -355,7 +465,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="footer" title="Footer" icon={PanelBottom} open={open} setOpen={setOpen}>
+      <Section id="footer" title="Footer" icon={PanelBottom} open={open} setOpen={setOpen} hidden={!isSectionVisible('footer')}>
         <div className="grid md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
             <Field label="Footer blurb"><TextArea value={footer.blurb} onChange={(v) => patch('footer', { blurb: v })} /></Field>
@@ -377,7 +487,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="banners" title="Banner slides" icon={ImageIcon} open={open} setOpen={setOpen}>
+      <Section id="banners" title="Banner slides" icon={ImageIcon} open={open} setOpen={setOpen} hidden={!isSectionVisible('banners')}>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Auto-rotating slides shown above the dashboard. Leave empty to show a default gradient.</p>
         <ListEditor
           items={banners}
@@ -397,7 +507,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         />
       </Section>
 
-      <Section id="adSlots" title="Ad slots" icon={ImageIcon} open={open} setOpen={setOpen}>
+      <Section id="adSlots" title="Ad slots" icon={ImageIcon} open={open} setOpen={setOpen} hidden={!isSectionVisible('adSlots')}>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
           Place reserved ad slots used across the site. Each slot is keyed by
           a fixed <code>slotId</code> referenced in code.
@@ -465,7 +575,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         />
       </Section>
 
-      <Section id="globalScripts" title="Site-wide scripts" icon={Code2} open={open} setOpen={setOpen}>
+      <Section id="globalScripts" title="Site-wide scripts" icon={Code2} open={open} setOpen={setOpen} hidden={!isSectionVisible('globalScripts')}>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
           Snippets injected into every page exactly once. Use this for ad-network scripts that load themselves
           (Adsterra <strong>Popunder</strong> / <strong>Social Bar</strong>, AdSense{' '}
@@ -513,7 +623,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="notifications" title="Notifications" icon={Megaphone} open={open} setOpen={setOpen}>
+      <Section id="notifications" title="Notifications" icon={Megaphone} open={open} setOpen={setOpen} hidden={!isSectionVisible('notifications')}>
         <ListEditor
           items={notifications}
           onChange={(list) => setList('notifications', list)}
@@ -539,7 +649,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         />
       </Section>
 
-      <Section id="tutorial" title="Tutorial / Guide" icon={BookOpen} open={open} setOpen={setOpen}>
+      <Section id="tutorial" title="Tutorial / Guide" icon={BookOpen} open={open} setOpen={setOpen} hidden={!isSectionVisible('tutorial')}>
         <div className="grid md:grid-cols-2 gap-3 mb-4">
           <div className="md:col-span-2">
             <Toggle value={tutorial.enabled !== false} onChange={(v) => patch('tutorial', { enabled: v })} label="Show tutorial button in topbar" />
@@ -563,7 +673,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         />
       </Section>
 
-      <Section id="successModal" title="Success popup (post-generation)" icon={PartyPopper} open={open} setOpen={setOpen}>
+      <Section id="successModal" title="Success popup (post-generation)" icon={PartyPopper} open={open} setOpen={setOpen} hidden={!isSectionVisible('successModal')}>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
           Shown after a metadata or prompt batch finishes successfully. Toggle off to suppress entirely (downloads still work via the toolbar buttons). Use <code>{'{count}'}</code> in the subtitle templates — it's replaced with the number of generated rows.
         </p>
@@ -670,7 +780,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="developer" title="Developer bio" icon={UserCircle} open={open} setOpen={setOpen}>
+      <Section id="developer" title="Developer bio" icon={UserCircle} open={open} setOpen={setOpen} hidden={!isSectionVisible('developer')}>
         <div className="grid md:grid-cols-2 gap-3">
           <Field label="Show developer popup">
             <Toggle value={developer.enabled !== false} onChange={(v) => patch('developer', { enabled: v })} label="Visible in topbar" />
@@ -692,7 +802,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="payments" title="Payments (bKash / Nagad)" icon={Wallet} open={open} setOpen={setOpen}>
+      <Section id="payments" title="Payments (bKash / Nagad)" icon={Wallet} open={open} setOpen={setOpen} hidden={!isSectionVisible('payments')}>
         <div className="grid md:grid-cols-2 gap-3 mb-4">
           <Field label="Currency"><Text value={payments.currency} onChange={(v) => patch('payments', { currency: v })} placeholder="BDT" /></Field>
           <Field label="USD → BDT rate"><Text type="number" value={payments.fxRate} onChange={(v) => patch('payments', { fxRate: v })} placeholder="120" /></Field>
@@ -730,7 +840,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         })}
       </Section>
 
-      <Section id="seo" title="SEO" icon={SearchIcon} open={open} setOpen={setOpen}>
+      <Section id="seo" title="SEO" icon={SearchIcon} open={open} setOpen={setOpen} hidden={!isSectionVisible('seo')}>
         <div className="grid md:grid-cols-2 gap-4">
           <Field label="Default title"><Text value={seo.title} onChange={(v) => patch('seo', { title: v })} /></Field>
           <Field label="Title template" hint="Use %s as the page title placeholder"><Text value={seo.titleTemplate} onChange={(v) => patch('seo', { titleTemplate: v })} placeholder="%s · CSV Tree" /></Field>
@@ -744,7 +854,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="pages" title="Pages (tutorials / events / offers)" icon={FileText} open={open} setOpen={setOpen}>
+      <Section id="pages" title="Pages (tutorials / events / offers)" icon={FileText} open={open} setOpen={setOpen} hidden={!isSectionVisible('pages')}>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
           20 reusable content slots. Enable a slot, set a slug and write Markdown content — the page goes live at{' '}
           <code className="text-[10px]">/p/&lt;slug&gt;</code>. <strong>Links are not auto-injected anywhere</strong>;

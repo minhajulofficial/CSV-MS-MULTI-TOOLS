@@ -72,16 +72,38 @@ import SiteMeta from '../components/SiteMeta';
 import HowToGetApiModal from '../components/HowToGetApiModal';
 import { findSecretInTree } from '../utils/secretGuard';
 
-const TABS = [
-  { id: 'overview', label: 'Overview', icon: BarChart3 },
-  { id: 'users', label: 'Users', icon: UsersIcon },
-  { id: 'payments', label: 'Payments', icon: Wallet },
-  { id: 'tools', label: 'Tools & Credits', icon: Wrench },
-  { id: 'upscaler', label: 'Premium Upscaler', icon: Sparkles },
-  { id: 'announcements', label: 'Announcements', icon: Megaphone },
-  { id: 'siteconfig', label: 'Site config', icon: Palette },
-  { id: 'settings', label: 'Settings', icon: Sliders },
-  { id: 'messages', label: 'Messages', icon: Mail },
+// Sidebar tabs grouped into thematic sections so the admin panel
+// scales as new options get added.
+const TAB_GROUPS = [
+  {
+    label: 'Overview',
+    items: [
+      { id: 'overview', label: 'Overview', icon: BarChart3 },
+      { id: 'messages', label: 'Messages', icon: Mail },
+    ],
+  },
+  {
+    label: 'Users & Money',
+    items: [
+      { id: 'users', label: 'Users', icon: UsersIcon },
+      { id: 'payments', label: 'Payments', icon: Wallet },
+      { id: 'upscaler', label: 'Premium Upscaler', icon: Sparkles },
+    ],
+  },
+  {
+    label: 'Content',
+    items: [
+      { id: 'siteconfig', label: 'Site config', icon: Palette },
+      { id: 'announcements', label: 'Announcements', icon: Megaphone },
+    ],
+  },
+  {
+    label: 'System',
+    items: [
+      { id: 'tools', label: 'Tools & Credits', icon: Wrench },
+      { id: 'settings', label: 'Settings', icon: Sliders },
+    ],
+  },
 ];
 
 function mergeSettings(s) {
@@ -553,30 +575,42 @@ export default function AdminPanel() {
               )}
             </button>
             <div className="h-px bg-gray-100 dark:bg-gray-800 mx-1 my-1" />
-            {TABS.map((t) => {
-              const Icon = t.icon;
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  title={sidebarCollapsed ? t.label : undefined}
-                  aria-label={t.label}
-                  className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
-                    sidebarCollapsed ? 'justify-center' : ''
-                  } ${
-                    active
-                      ? 'bg-green-500/10 text-green-600 dark:text-green-400'
-                      : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'
-                  }`}
-                >
-                  <Icon size={14} className="shrink-0" />
-                  {!sidebarCollapsed && (
-                    <span className="truncate">{t.label}</span>
-                  )}
-                </button>
-              );
-            })}
+            {TAB_GROUPS.map((group, groupIdx) => (
+              <React.Fragment key={group.label}>
+                {!sidebarCollapsed && (
+                  <p className={`px-3 ${groupIdx === 0 ? 'pt-1.5' : 'pt-3'} pb-1 text-[9px] font-bold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500`}>
+                    {group.label}
+                  </p>
+                )}
+                {sidebarCollapsed && groupIdx > 0 && (
+                  <div className="h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />
+                )}
+                {group.items.map((t) => {
+                  const Icon = t.icon;
+                  const active = tab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => setTab(t.id)}
+                      title={sidebarCollapsed ? t.label : undefined}
+                      aria-label={t.label}
+                      className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
+                        sidebarCollapsed ? 'justify-center' : ''
+                      } ${
+                        active
+                          ? 'bg-green-500/10 text-green-600 dark:text-green-400'
+                          : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'
+                      }`}
+                    >
+                      <Icon size={14} className="shrink-0" />
+                      {!sidebarCollapsed && (
+                        <span className="truncate">{t.label}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </React.Fragment>
+            ))}
           </div>
         </aside>
 
