@@ -14,6 +14,7 @@ import AuthModal from '../components/AuthModal';
 import SiteMeta from '../components/SiteMeta';
 import TutorialModal from '../components/popups/TutorialModal';
 import { useSiteSettings } from '../contexts/SettingsContext';
+import { DEFAULT_TOOLS } from '../services/userService';
 
 export default function Landing() {
   const { settings } = useSiteSettings();
@@ -145,7 +146,7 @@ function ToolsShowcase({ tools }) {
       blurb: 'See trending categories, top-downloaded assets and hot search keywords on Adobe Stock, Shutterstock and Magnific (freepik). Know what sells before you shoot.',
     },
   ]
-    .map((t) => ({ ...t, cfg: tools?.[t.key] || {} }))
+    .map((t) => ({ ...t, cfg: { ...DEFAULT_TOOLS[t.key], ...(tools?.[t.key] || {}) } }))
     .filter((t) => t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled');
 
   if (!items.length) return null;
