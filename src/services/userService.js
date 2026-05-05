@@ -491,6 +491,31 @@ export const DEFAULT_SETTINGS = {
     },
   },
 
+  // Post-generation success popup (Metadata / Prompt download share modal).
+  // Admin can toggle it off entirely or edit every visible field. The
+  // fields with `…Template` are interpolated with `{count}` at render time.
+  successModal: {
+    enabled: true,
+    title: 'Metadata Generated!',
+    promptTitle: 'Prompts Generated!',
+    subtitleTemplate: 'Successfully generated {count} metadata sets.',
+    promptSubtitleTemplate: 'Successfully generated {count} prompts.',
+    shareUrl: '', // empty → falls back to window.location.origin
+    shareText: 'I just generated metadata in seconds with CSV Tree — try it free:',
+    showSocialShare: true,
+    shareSectionTitle: 'Share with your network',
+    showShareLink: true,
+    shareLinkSectionTitle: 'Share CSV Tree',
+    engageSectionTitle: 'More ways to engage',
+    showWhatsApp: true,
+    whatsappUrl: 'https://chat.whatsapp.com/',
+    whatsappTitle: 'Join our WhatsApp Group',
+    whatsappDescription: 'Get support, share tips, and connect with other users.',
+    showDownload: true,
+    downloadDescription: 'Export your generated content.',
+    showDontShowAgain: true,
+  },
+
   // In-app tutorial / guide center steps.
   tutorial: {
     enabled: true,
