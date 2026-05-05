@@ -19,6 +19,7 @@ import Terms from './pages/Terms';
 import Contact from './pages/Contact';
 import Credits from './pages/Credits';
 import Events from './pages/Events';
+import CustomPage from './pages/CustomPage';
 import NotFound from './pages/NotFound';
 
 // Tools each bundle heavy AI / canvas dependencies (~3-40 MB). Lazy-load
@@ -138,6 +139,7 @@ function App() {
                 <Route path="/privacy" element={<Privacy />} />
                 <Route path="/terms" element={<Terms />} />
                 <Route path="/contact" element={<Contact />} />
+                <Route path="/p/:slug" element={<CustomPage />} />
                 <Route path="/login" element={<Navigate to="/" replace />} />
                 <Route path="/signup" element={<Navigate to="/" replace />} />
                 <Route path="*" element={<NotFound />} />

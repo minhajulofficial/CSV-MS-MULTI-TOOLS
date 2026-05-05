@@ -19,6 +19,8 @@ import {
   Loader2,
   X as XIcon,
   PartyPopper,
+  FileText,
+  ExternalLink,
 } from 'lucide-react';
 import { detectSecret } from '../../utils/secretGuard';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -35,6 +37,7 @@ const SECTIONS = [
   { id: 'developer', label: 'Developer bio', icon: UserCircle },
   { id: 'payments', label: 'Payments', icon: Wallet },
   { id: 'seo', label: 'SEO', icon: Globe },
+  { id: 'pages', label: 'Pages', icon: FileText },
 ];
 
 function genId() {
@@ -291,6 +294,16 @@ export default function SiteConfigEditor({ draft, setDraft }) {
   const developer = draft.developer || { links: {} };
   const payments = draft.payments || { methods: {} };
   const seo = draft.seo || {};
+  // 20 fixed page slots. mergeSettings() in AdminPanel guarantees the
+  // array is always exactly 20 long, so editing by index is safe.
+  const pageItems = (draft.pages && Array.isArray(draft.pages.items))
+    ? draft.pages.items
+    : [];
+  function patchPage(idx, value) {
+    const next = pageItems.slice();
+    next[idx] = { ...(next[idx] || {}), ...value };
+    setDraft({ ...draft, pages: { ...(draft.pages || {}), items: next } });
+  }
 
   return (
     <div className="space-y-3">
@@ -672,6 +685,92 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Field label="Canonical site URL"><Text value={seo.siteUrl} onChange={(v) => patch('seo', { siteUrl: v })} placeholder="https://..." /></Field>
           <Field label="OG image URL"><Text value={seo.ogImage} onChange={(v) => patch('seo', { ogImage: v })} placeholder="https://..." /></Field>
           <Field label="Twitter handle"><Text value={seo.twitter} onChange={(v) => patch('seo', { twitter: v })} placeholder="@yourhandle" /></Field>
+        </div>
+      </Section>
+
+      <Section id="pages" title="Pages (tutorials / events / offers)" icon={FileText} open={open} setOpen={setOpen}>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+          20 reusable content slots. Enable a slot, set a slug and write Markdown content — the page goes live at{' '}
+          <code className="text-[10px]">/p/&lt;slug&gt;</code>. <strong>Links are not auto-injected anywhere</strong>;
+          paste the URL into a banner, notification, footer, etc. as you want.
+        </p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-4">
+          Markdown quick-ref: <code className="text-[10px]"># H1</code>, <code className="text-[10px]">**bold**</code>,{' '}
+          <code className="text-[10px]">[link](https://...)</code>, <code className="text-[10px]">![alt](image-url)</code>,{' '}
+          <code className="text-[10px]">- list item</code>, <code className="text-[10px]">&gt; quote</code>.
+        </p>
+        <div className="space-y-3">
+          {pageItems.map((p, idx) => {
+            const slot = p || {};
+            const isEnabled = slot.enabled === true;
+            const summary = slot.title || slot.slug || `Empty slot #${idx + 1}`;
+            const slug = (slot.slug || '').trim();
+            return (
+              <details key={idx} className="rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                <summary className="cursor-pointer flex items-center justify-between px-3 py-2.5 text-xs font-bold uppercase tracking-wider list-none">
+                  <span className="flex items-center gap-2 truncate">
+                    <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isEnabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
+                    <span className="text-gray-400 dark:text-gray-500 font-mono text-[10px]">#{idx + 1}</span>
+                    <span className="truncate">{summary}</span>
+                  </span>
+                  {isEnabled && slug && (
+                    <a
+                      href={`/p/${slug}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="ml-2 flex-shrink-0 inline-flex items-center gap-1 text-[10px] text-green-600 dark:text-green-400 hover:underline normal-case font-semibold"
+                      title={`Open /p/${slug}`}
+                    >
+                      <ExternalLink size={10} /> open
+                    </a>
+                  )}
+                </summary>
+                <div className="px-3 pb-3 pt-1 grid md:grid-cols-2 gap-3">
+                  <div className="md:col-span-2">
+                    <Toggle value={isEnabled} onChange={(v) => patchPage(idx, { enabled: v })} label="Enable this page" />
+                  </div>
+                  <Field label="Slug" hint={slug ? `URL: /p/${slug}` : 'Lowercase, dashes only. Example: diwali-offer'}>
+                    <Text
+                      value={slot.slug}
+                      onChange={(v) => patchPage(idx, { slug: (v || '').toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-') })}
+                      placeholder="diwali-offer"
+                    />
+                  </Field>
+                  <Field label="Title">
+                    <Text value={slot.title} onChange={(v) => patchPage(idx, { title: v })} placeholder="Diwali offer 2025" />
+                  </Field>
+                  <div className="md:col-span-2">
+                    <Field label="Subtitle (optional)">
+                      <Text value={slot.subtitle} onChange={(v) => patchPage(idx, { subtitle: v })} placeholder="Limited-time bonus credits" />
+                    </Field>
+                  </div>
+                  <div className="md:col-span-2">
+                    <Field label="Banner image (optional)" hint="Shown above the title.">
+                      <ImageUploadField value={slot.bannerImage} onChange={(v) => patchPage(idx, { bannerImage: v })} />
+                    </Field>
+                  </div>
+                  <div className="md:col-span-2">
+                    <Field label="Body (Markdown)" hint="Headings, bold, links, images, lists, blockquote, code.">
+                      <TextArea
+                        rows={10}
+                        value={slot.body}
+                        onChange={(v) => patchPage(idx, { body: v })}
+                        placeholder={'# Welcome\n\nThis is **markdown**.\n\n- list item\n- another\n\n[Visit our site](https://example.com)'}
+                      />
+                    </Field>
+                  </div>
+                  <div className="md:col-span-2">
+                    <Toggle
+                      value={!!slot.noindex}
+                      onChange={(v) => patchPage(idx, { noindex: v })}
+                      label="Hide from search engines (noindex,nofollow)"
+                    />
+                  </div>
+                </div>
+              </details>
+            );
+          })}
         </div>
       </Section>
     </div>
