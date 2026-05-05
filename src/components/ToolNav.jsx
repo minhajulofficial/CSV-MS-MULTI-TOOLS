@@ -17,7 +17,6 @@ import { isAdmin, DEFAULT_TOOLS } from '../services/userService';
 
 const NAV_ITEMS = [
   { key: 'generator',  to: '/',                  label: 'Generator',          Icon: Sparkles    },
-  { key: 'analyzer',   to: '/tools/analyzer',    label: 'Microstock Analyzer', Icon: BarChart3   },
   { key: 'vectorizer', to: '/tools/vectorizer',  label: 'Vectorizer',         Icon: Scissors    },
   { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },
   { key: 'upscaler',   to: '/tools/upscaler',    label: 'Image Upscaler',     Icon: ZoomIn      },
@@ -25,6 +24,13 @@ const NAV_ITEMS = [
   { key: 'bento',      to: '/tools/bento',       label: 'Bento Builder',      Icon: LayoutGrid  },
   { key: 'palette',    to: '/tools/palette',     label: 'Color Palette',      Icon: Palette     },
   { key: 'ascii',      to: '/tools/ascii',       label: 'ASCII Vision',       Icon: Hash        },
+];
+
+// Tools listed under the "More" section instead of the main Menu rail.
+// Currently only Microstock Analyzer — kept as a list so it's trivial to
+// move other tools into / out of the secondary section later.
+const MORE_TOOLS = [
+  { key: 'analyzer', to: '/tools/analyzer', label: 'Microstock Analyzer', Icon: BarChart3 },
 ];
 
 export default function ToolNav() {
@@ -37,13 +43,18 @@ export default function ToolNav() {
   const tools = settings?.tools || {};
   const credits = userDoc?.credits ?? 0;
 
-  const items = NAV_ITEMS.map((it) => {
-    const cfg = { ...DEFAULT_TOOLS[it.key], ...(tools[it.key] || {}) };
-    return { ...it, cfg };
-  })
-    // Hide disabled tools from non-admins; admin always sees everything
-    // so they can test gating in production.
-    .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
+  function withCfg(list) {
+    return list.map((it) => {
+      const cfg = { ...DEFAULT_TOOLS[it.key], ...(tools[it.key] || {}) };
+      return { ...it, cfg };
+    })
+      // Hide disabled tools from non-admins; admin always sees everything
+      // so they can test gating in production.
+      .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
+  }
+
+  const items = withCfg(NAV_ITEMS);
+  const moreTools = withCfg(MORE_TOOLS);
 
   function close() { setOpen(false); }
 
@@ -85,55 +96,30 @@ export default function ToolNav() {
         <nav className="flex-1 overflow-y-auto py-3">
           <p className="px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">Menu</p>
           <ul className="space-y-1 px-2 stagger-children">
-            {items.map(({ key, to, label, Icon, cfg }) => {
-              const access = cfg.accessLevel || 'free';
-              const cost = Number(cfg.cost) || 0;
-              const requireLogin = cfg.requireLogin !== false;
-              const locked = !admin && requireLogin && !currentUser;
-              const isActive = location.pathname === to
-                || (to !== '/' && location.pathname.startsWith(to));
-              return (
-                <li key={key}>
-                  <Link
-                    to={to}
-                    onClick={close}
-                    className={`group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-                      isActive
-                        ? 'bg-green-500 text-white shadow-sm'
-                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white'
-                    }`}>
-                      <Icon size={13} />
-                    </span>
-                    <span className="flex-1 truncate">{label}</span>
-                    {access === 'premium' && (
-                      <Crown size={11} className={isActive ? 'text-white' : 'text-amber-500'} aria-label="Premium" />
-                    )}
-                    {locked && (
-                      <Lock size={11} className={isActive ? 'text-white/80' : 'text-gray-400'} aria-label="Sign-in required" />
-                    )}
-                    {!locked && cost > 0 && access !== 'premium' && (
-                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                        isActive
-                          ? 'bg-white/20 text-white'
-                          : 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
-                      }`}>
-                        {cost}cr
-                      </span>
-                    )}
-                  </Link>
-                </li>
-              );
-            })}
+            {items.map((it) => (
+              <ToolLink
+                key={it.key}
+                item={it}
+                location={location}
+                admin={admin}
+                currentUser={currentUser}
+                onNavigate={close}
+              />
+            ))}
           </ul>
 
           <p className="mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">More</p>
           <ul className="space-y-1 px-2">
+            {moreTools.map((it) => (
+              <ToolLink
+                key={it.key}
+                item={it}
+                location={location}
+                admin={admin}
+                currentUser={currentUser}
+                onNavigate={close}
+              />
+            ))}
             <li>
               <Link
                 to="/events"
@@ -169,5 +155,55 @@ export default function ToolNav() {
         </div>
       </aside>
     </>
+  );
+}
+
+// Single tool link row used by both the main "Menu" rail and the
+// secondary "More" section. Keeps badge / lock / cost rendering
+// identical no matter where the tool lives.
+function ToolLink({ item, location, admin, currentUser, onNavigate }) {
+  const { key, to, label, Icon, cfg } = item;
+  const access = cfg.accessLevel || 'free';
+  const cost = Number(cfg.cost) || 0;
+  const requireLogin = cfg.requireLogin !== false;
+  const locked = !admin && requireLogin && !currentUser;
+  const isActive = location.pathname === to
+    || (to !== '/' && location.pathname.startsWith(to));
+  return (
+    <li key={key}>
+      <Link
+        to={to}
+        onClick={onNavigate}
+        className={`group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
+          isActive
+            ? 'bg-green-500 text-white shadow-sm'
+            : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+        }`}
+      >
+        <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+          isActive
+            ? 'bg-white/20 text-white'
+            : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white'
+        }`}>
+          <Icon size={13} />
+        </span>
+        <span className="flex-1 truncate">{label}</span>
+        {access === 'premium' && (
+          <Crown size={11} className={isActive ? 'text-white' : 'text-amber-500'} aria-label="Premium" />
+        )}
+        {locked && (
+          <Lock size={11} className={isActive ? 'text-white/80' : 'text-gray-400'} aria-label="Sign-in required" />
+        )}
+        {!locked && cost > 0 && access !== 'premium' && (
+          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+            isActive
+              ? 'bg-white/20 text-white'
+              : 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
+          }`}>
+            {cost}cr
+          </span>
+        )}
+      </Link>
+    </li>
   );
 }
