@@ -16,7 +16,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Upload, ImageMinus, X, Download, Loader2,
   Image as ImageIcon, Sparkles, Sliders, FileImage,
-  Eye, Trash2, StopCircle, Plus,
+  Eye, Trash2, StopCircle, Plus, SplitSquareHorizontal,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -59,7 +59,7 @@ const BG_OPTIONS = [
 ];
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const MAX_BATCH_FILES = 10;
+const MAX_BATCH_FILES = 20;
 const MODEL_STORAGE = 'csvtree_bg_remover_model';
 
 function uid() {
@@ -136,6 +136,79 @@ function statusBadge(status) {
     case 'cancelled':  return { text: 'Cancelled', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' };
     default:           return { text: status,      cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
   }
+}
+
+function CompareSlider({ originalUrl, resultUrl, bgChoice, checkerStyle }) {
+  const containerRef = useRef(null);
+  const [sliderPos, setSliderPos] = useState(50);
+  const dragging = useRef(false);
+
+  const updatePos = useCallback((clientX) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = Math.max(0, Math.min(clientX - rect.left, rect.width));
+    setSliderPos((x / rect.width) * 100);
+  }, []);
+
+  const onPointerDown = useCallback((e) => {
+    dragging.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    updatePos(e.clientX);
+  }, [updatePos]);
+
+  const onPointerMove = useCallback((e) => {
+    if (!dragging.current) return;
+    updatePos(e.clientX);
+  }, [updatePos]);
+
+  const onPointerUp = useCallback(() => {
+    dragging.current = false;
+  }, []);
+
+  return (
+    <div
+      ref={containerRef}
+      className="compare-slider relative w-full rounded-xl overflow-hidden border border-gray-100 dark:border-gray-800 cursor-col-resize select-none"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+    >
+      {/* Original (full width behind) */}
+      <img
+        src={originalUrl}
+        alt="Original"
+        className="block w-full h-auto max-h-[480px] object-contain mx-auto"
+        draggable={false}
+      />
+      {/* Result overlay clipped at slider */}
+      <div
+        className="compare-slider__overlay"
+        style={{
+          clipPath: `inset(0 ${100 - sliderPos}% 0 0)`,
+          ...(bgChoice.color ? { backgroundColor: bgChoice.color } : checkerStyle),
+        }}
+      >
+        <img
+          src={resultUrl}
+          alt="Result"
+          className="block w-full h-auto max-h-[480px] object-contain mx-auto"
+          draggable={false}
+        />
+      </div>
+      {/* Slider handle */}
+      <div
+        className="compare-slider__handle"
+        style={{ left: `${sliderPos}%`, transform: 'translateX(-50%)' }}
+      />
+      {/* Labels */}
+      <span className="absolute top-2 left-2 text-[9px] font-bold uppercase tracking-wider bg-black/50 text-white px-2 py-0.5 rounded pointer-events-none">
+        Original
+      </span>
+      <span className="absolute top-2 right-2 text-[9px] font-bold uppercase tracking-wider bg-pink-500/80 text-white px-2 py-0.5 rounded pointer-events-none">
+        Result
+      </span>
+    </div>
+  );
 }
 
 export default function ToolBgRemover() {
@@ -390,7 +463,7 @@ export default function ToolBgRemover() {
             <ArrowLeft size={14} /> Back to Generator
           </Link>
 
-          <header className="flex items-start gap-4 mb-6">
+          <header className="flex items-start gap-4 mb-6 animate-slide-up">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-400 to-fuchsia-600 text-white flex items-center justify-center shadow-lg shrink-0">
               <ImageMinus size={22} />
             </div>
@@ -473,7 +546,7 @@ export default function ToolBgRemover() {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-2 stagger-children">
                     {items.map((item) => {
                       const badge = statusBadge(item.status);
                       return (
@@ -556,32 +629,32 @@ export default function ToolBgRemover() {
                   </div>
 
                   {expandedItem && expandedItem.resultUrl && (
-                    <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                    <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 animate-slide-up">
                       <div className="flex items-center justify-between mb-2">
-                        <p className="text-xs font-bold truncate">{expandedItem.file.name}</p>
-                        <button
-                          onClick={() => setExpandedId(null)}
-                          className="p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-                          title="Close preview"
-                        >
-                          <X size={14} />
-                        </button>
+                        <p className="text-xs font-bold truncate flex items-center gap-1.5">
+                          <SplitSquareHorizontal size={13} className="text-pink-500" />
+                          {expandedItem.file.name}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1 text-[9px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                            <span className="w-2.5 h-2.5 rounded-full bg-gray-300 dark:bg-gray-600" /> Original
+                            <span className="w-2.5 h-2.5 rounded-full bg-pink-400 ml-1" /> Result
+                          </div>
+                          <button
+                            onClick={() => setExpandedId(null)}
+                            className="p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                            title="Close preview"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
                       </div>
-                      <div
-                        className="relative w-full rounded-xl overflow-hidden border border-gray-100 dark:border-gray-800"
-                        style={{
-                          ...(bgChoice.color
-                            ? { backgroundColor: bgChoice.color }
-                            : checkerStyle),
-                        }}
-                      >
-                        <img
-                          src={expandedItem.resultUrl}
-                          alt="Cutout"
-                          className="block w-full h-auto max-h-[480px] object-contain mx-auto"
-                          draggable={false}
-                        />
-                      </div>
+                      <CompareSlider
+                        originalUrl={expandedItem.originalUrl}
+                        resultUrl={expandedItem.resultUrl}
+                        bgChoice={bgChoice}
+                        checkerStyle={checkerStyle}
+                      />
                     </div>
                   )}
                 </div>

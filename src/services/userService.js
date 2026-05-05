@@ -47,7 +47,7 @@ export const DEFAULT_TOOLS = {
   upscaler:  { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
   bgRemover: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
   converter: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
-  bento:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  bento:      { enabled: false, accessLevel: 'free',    cost: 0, requireLogin: true },
   palette:    { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   ascii:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },

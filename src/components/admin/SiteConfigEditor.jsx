@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Palette,
   PanelTop,
@@ -15,8 +15,12 @@ import {
   ChevronRight,
   Search as SearchIcon,
   AlertTriangle,
+  Upload,
+  Loader2,
+  X as XIcon,
 } from 'lucide-react';
 import { detectSecret } from '../../utils/secretGuard';
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 const SECTIONS = [
   { id: 'brand', label: 'Branding', icon: Palette },
@@ -85,6 +89,79 @@ function TextArea({ value, onChange, placeholder, rows = 3 }) {
         className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 resize-y"
       />
       <SecretWarning value={value} />
+    </div>
+  );
+}
+
+function ImageUploadField({ value, onChange, placeholder = 'https://...' }) {
+  const inputRef = useRef(null);
+  const [uploading, setUploading] = useState(false);
+
+  async function handleFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return;
+    setUploading(true);
+    try {
+      const storage = getStorage();
+      const path = `admin-uploads/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const sRef = storageRef(storage, path);
+      await uploadBytes(sRef, file);
+      const url = await getDownloadURL(sRef);
+      onChange(url);
+    } catch (err) {
+      const url = URL.createObjectURL(file);
+      onChange(url);
+    }
+    setUploading(false);
+    if (inputRef.current) inputRef.current.value = '';
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={value ?? ''}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className="flex-1 px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+        />
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={uploading}
+          className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-40"
+        >
+          {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+          {uploading ? 'Uploading…' : 'Upload'}
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleFile}
+          className="hidden"
+        />
+      </div>
+      {value && (
+        <div className="relative inline-block group">
+          <img
+            src={value}
+            alt="Preview"
+            className="h-16 w-auto rounded-lg border border-gray-200 dark:border-gray-700 object-cover"
+            onError={(e) => { e.target.style.display = 'none'; }}
+          />
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-red-500 text-white opacity-0 group-hover:opacity-100 transition-opacity"
+            title="Remove image"
+          >
+            <XIcon size={10} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -232,8 +309,8 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Field label="Tagline"><Text value={brand.tagline} onChange={(v) => patch('brand', { tagline: v })} /></Field>
           <Field label="Accent text" hint="Coloured prefix in logo (e.g. CSV)"><Text value={brand.nameAccent} onChange={(v) => patch('brand', { nameAccent: v })} /></Field>
           <Field label="Plain text" hint="Rest of logo (e.g. TREE)"><Text value={brand.nameRest} onChange={(v) => patch('brand', { nameRest: v })} /></Field>
-          <Field label="Logo image URL" hint="Optional. If set, replaces the text logo."><Text value={brand.logoUrl} onChange={(v) => patch('brand', { logoUrl: v })} placeholder="https://..." /></Field>
-          <Field label="Favicon URL"><Text value={brand.favicon} onChange={(v) => patch('brand', { favicon: v })} placeholder="https://..." /></Field>
+          <Field label="Logo image" hint="Upload or paste URL. Replaces text logo."><ImageUploadField value={brand.logoUrl} onChange={(v) => patch('brand', { logoUrl: v })} /></Field>
+          <Field label="Favicon" hint="Upload or paste URL."><ImageUploadField value={brand.favicon} onChange={(v) => patch('brand', { favicon: v })} /></Field>
           <div className="md:col-span-2">
             <Field label="Site description"><TextArea value={brand.description} onChange={(v) => patch('brand', { description: v })} /></Field>
           </div>
@@ -291,7 +368,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               <Field label="Subtitle"><Text value={slide.subtitle} onChange={(v) => update({ subtitle: v })} /></Field>
               <Field label="CTA label"><Text value={slide.cta} onChange={(v) => update({ cta: v })} /></Field>
               <Field label="CTA URL"><Text value={slide.href} onChange={(v) => update({ href: v })} placeholder="https://..." /></Field>
-              <Field label="Image URL (optional)"><Text value={slide.imageUrl} onChange={(v) => update({ imageUrl: v })} placeholder="https://..." /></Field>
+              <Field label="Image (upload or URL)" hint="Upload an image or paste a URL"><ImageUploadField value={slide.imageUrl} onChange={(v) => update({ imageUrl: v })} /></Field>
               <Field label="Tailwind gradient" hint="e.g. from-emerald-400 to-cyan-400"><Text value={slide.gradient} onChange={(v) => update({ gradient: v })} /></Field>
             </div>
           )}
@@ -345,7 +422,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               )}
               {slot.type === 'image' && (
                 <>
-                  <Field label="Image URL"><Text value={slot.imageUrl} onChange={(v) => update({ imageUrl: v })} placeholder="https://..." /></Field>
+                  <Field label="Image (upload or URL)"><ImageUploadField value={slot.imageUrl} onChange={(v) => update({ imageUrl: v })} /></Field>
                   <Field label="Click URL"><Text value={slot.href} onChange={(v) => update({ href: v })} placeholder="https://..." /></Field>
                 </>
               )}
