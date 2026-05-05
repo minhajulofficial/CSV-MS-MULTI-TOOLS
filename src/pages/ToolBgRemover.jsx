@@ -480,7 +480,7 @@ export default function ToolBgRemover() {
 
           <ToolGateBanner gate={gate} toolLabel="Background Remover" onSignIn={() => setShowAuth(true)} />
 
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
               {items.length === 0 ? (
                 <button
@@ -630,12 +630,12 @@ export default function ToolBgRemover() {
 
                   {expandedItem && expandedItem.resultUrl && (
                     <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 animate-slide-up">
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="text-xs font-bold truncate flex items-center gap-1.5">
-                          <SplitSquareHorizontal size={13} className="text-pink-500" />
-                          {expandedItem.file.name}
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <p className="text-xs font-bold flex items-center gap-1.5 min-w-0 flex-1">
+                          <SplitSquareHorizontal size={13} className="text-pink-500 shrink-0" />
+                          <span className="truncate">{expandedItem.file.name}</span>
                         </p>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                           <div className="flex items-center gap-1 text-[9px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
                             <span className="w-2.5 h-2.5 rounded-full bg-gray-300 dark:bg-gray-600" /> Original
                             <span className="w-2.5 h-2.5 rounded-full bg-pink-400 ml-1" /> Result
