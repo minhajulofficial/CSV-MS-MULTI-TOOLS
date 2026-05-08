@@ -1049,7 +1049,10 @@ function Card({ card, onCancel, onRegenerate, onRemove, onDownload }) {
   const isRunning = card.status === CARD_STATUS.RUNNING || card.status === CARD_STATUS.QUEUED;
   const isDone = card.status === CARD_STATUS.DONE;
   const isFailed = card.status === CARD_STATUS.FAILED;
-  const failoverUsed = card.usedModel && card.usedModel !== card.model;
+  // Only show the "Backup" badge when failover actually delivered a
+  // result. On a failed card the orange badge next to the red "Failed"
+  // message is misleading — the backup didn't help.
+  const failoverUsed = card.usedModel && card.usedModel !== card.model && isDone;
 
   return (
     <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 overflow-hidden flex flex-col group">

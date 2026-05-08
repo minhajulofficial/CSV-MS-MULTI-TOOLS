@@ -245,6 +245,18 @@ function isFailoverEligible(err) {
   return false;
 }
 
+// Whether to park a model after a failover-eligible failure. Permanent
+// errors (missing token, malformed request) shouldn't poison the
+// cooldown table — they aren't going to fix themselves in 5 min and
+// would otherwise lock the user out of every model in the chain.
+function shouldParkOnFailover(err) {
+  if (!err) return false;
+  if (err.code === 'service_not_configured') return false;
+  const status = Number(err.status);
+  if (status >= 400 && status < 500 && status !== 429) return false;
+  return true;
+}
+
 // Single-attempt run against one model. `runVideoGen` wraps this with
 // failover logic. Polling cadence is slower than image gen because
 // video models are typically 30 s – 4 min per prediction.
@@ -340,17 +352,40 @@ export async function runVideoGen({
   if (!prompt || !prompt.trim()) {
     throw new Error('Prompt is required.');
   }
-  const chain = (modelChain && modelChain.length ? modelChain : ['minimax/hailuo-02'])
-    .filter((m) => !isVideoModelInCooldown(m));
+  const baseChain = (modelChain && modelChain.length ? modelChain : ['minimax/hailuo-02']);
+  let chain = baseChain.filter((m) => !isVideoModelInCooldown(m));
+  // Self-heal: if every model in the requested chain is in cooldown,
+  // it's almost always because of a previous run that hit a config
+  // error and poisoned the table. Clear it and try again so the user
+  // isn't permanently locked out.
+  if (!chain.length && baseChain.length) {
+    clearVideoCooldowns();
+    chain = [...baseChain];
+  }
   if (!chain.length) {
     throw new Error('All configured video-gen models are cooling down. Try again in a few minutes.');
   }
 
   const attempts = [];
   let lastErr = null;
+  // Video gen routes everything through Replicate, so a single
+  // `service_not_configured` from the proxy means the whole provider
+  // is offline — short-circuit the chain instead of making N
+  // identical 503 round-trips.
+  let providerOffline = false;
+  let allConfigErrors = true;
 
   for (let i = 0; i < chain.length; i += 1) {
     const model = chain[i];
+    if (providerOffline) {
+      attempts.push({
+        model,
+        ok: false,
+        skipped: true,
+        error: 'Replicate is offline — skipped.',
+      });
+      continue;
+    }
     try {
       const result = await runOnce({
         model,
@@ -372,10 +407,24 @@ export async function runVideoGen({
       if (!autoFailover) throw err;
       if (err?.name === 'AbortError') throw err;
       if (!isFailoverEligible(err)) throw err;
-      parkVideoModel(model);
+      if (err?.code === 'service_not_configured') {
+        providerOffline = true;
+      } else {
+        allConfigErrors = false;
+      }
+      if (shouldParkOnFailover(err)) parkVideoModel(model);
       onProgress(0, `Backup model engaged (was: ${model})`, { model, failover: true });
       // continue to next model
     }
+  }
+  if (allConfigErrors && lastErr?.code === 'service_not_configured') {
+    const friendly = new Error(
+      'Replicate is offline. Add your own Replicate token in Settings → API Keys, or ask the admin to configure one.',
+    );
+    friendly.code = 'service_not_configured';
+    friendly.status = lastErr.status;
+    friendly.attempts = attempts;
+    throw friendly;
   }
   throw lastErr || new Error('Video generation failed across all models.');
 }
