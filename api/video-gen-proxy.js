@@ -103,8 +103,15 @@ function setCorsHeaders(res, origin) {
     res.setHeader('Access-Control-Allow-Origin', origin || '*');
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-User-Replicate-Token');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Used-User-Token');
   }
+}
+
+// Light shape check on a candidate user-supplied Replicate token.
+// See image-gen-proxy.js for the full rationale.
+function isPlausibleToken(t) {
+  return typeof t === 'string' && t.length >= 16 && t.length <= 200 && /^[A-Za-z0-9_.-]+$/.test(t);
 }
 
 async function forwardJson(res, url, init = {}) {
@@ -246,14 +253,27 @@ module.exports = async function handler(req, res) {
     });
     return;
   }
-  if (!config.token) {
+
+  // BYOK: same envelope as image-gen-proxy. User supplies their token
+  // in the `X-User-Replicate-Token` header → it takes priority and
+  // we echo `X-Used-User-Token: 1` so the client skips the credit
+  // charge for this run.
+  const userTokenHeaderRaw = req.headers['x-user-replicate-token'];
+  const userTokenHeader = Array.isArray(userTokenHeaderRaw) ? userTokenHeaderRaw[0] : userTokenHeaderRaw;
+  const userToken = typeof userTokenHeader === 'string' ? userTokenHeader.trim() : '';
+  const useUserToken = userToken && isPlausibleToken(userToken);
+
+  if (!useUserToken && !config.token) {
     res.status(503).json({
       error: 'service_not_configured',
-      message: 'Video generator is offline. The admin has not configured a Replicate token yet.',
+      message: 'Video generator is offline. Add your own Replicate token in API Keys, or ask the admin to configure one.',
     });
     return;
   }
-  const auth = `Token ${config.token}`;
+  const auth = `Token ${useUserToken ? userToken : config.token}`;
+  if (useUserToken) {
+    res.setHeader('X-Used-User-Token', '1');
+  }
 
   if (req.method === 'POST') {
     const body = typeof req.body === 'string' ? safeJsonParse(req.body) : req.body || {};

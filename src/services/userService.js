@@ -328,6 +328,34 @@ export async function setUserAdminApiKeyNote(uid, provider, note) {
   });
 }
 
+// User-side Replicate BYOK. Stored on the user's own doc as
+// `replicateToken` so the value travels with their account across
+// devices. When set, the AI Image Generator and AI Video Generator
+// proxies forward it as `Authorization: Token <user-token>` instead
+// of the admin token, and the UI charges 0 credits for those runs
+// (because the cost lands on the user's own Replicate account).
+export async function setUserReplicateToken(uid, token) {
+  if (!uid) throw new Error('uid is required');
+  const trimmed = String(token || '').trim();
+  await updateDoc(doc(db, 'users', uid), {
+    replicateToken: trimmed,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function clearUserReplicateToken(uid) {
+  return setUserReplicateToken(uid, '');
+}
+
+// Light shape check — Replicate's tokens currently start with `r8_`
+// followed by ~40 base62 characters. We accept anything ≥ 16 chars
+// here so the validator won't break if Replicate changes their
+// format; the actual auth check happens at Replicate's side.
+export function isPlausibleReplicateToken(token) {
+  const t = String(token || '').trim();
+  return t.length >= 16 && /^[A-Za-z0-9_-]+$/.test(t);
+}
+
 export async function deleteUserDoc(uid) {
   await deleteDoc(doc(db, 'users', uid));
 }
