@@ -1,20 +1,26 @@
 // Vercel serverless proxy for AI image generation.
 //
-// Mirrors api/upscale-proxy.js but routes to Replicate's text-to-image
-// model endpoints (Flux, Imagen, Recraft, Nano Banana, etc.) instead
-// of upscalers.
+// Routes requests to one of three providers depending on the model id:
+//   - `openai:<model>`         → OpenAI direct      (sync; one POST returns the image bytes)
+//   - `gemini:<model>`         → Gemini direct      (sync; one POST returns the image bytes)
+//   - anything else (`a/b`)    → Replicate          (async; POST returns prediction id, client polls)
 //
-// Auth: admin-provisioned Replicate token in `app_config/replicate.token`
-// (the same doc the upscaler proxy already reads). The browser never
-// sees the token. CORS is locked to the project's hostnames. Rate
-// limit is 30 req/min per source IP — same envelope as upscale-proxy.
+// For the two sync providers, we wrap the upstream response in a
+// synthetic Replicate-style prediction `{id, status: 'succeeded',
+// output: [<data-uri>]}` so the browser-side runOnce loop in
+// src/services/imageGen.js doesn't have to know whether the model is
+// sync or async — it just sees a terminal state on the first poll
+// and exits.
 //
-// The proxy accepts a normalized client payload
-//   { model, prompt, aspectRatio, format, numOutputs, seed, image }
-// and translates it into the model-specific Replicate input shape
-// server-side. This keeps the browser bundle free of model-specific
-// quirks (and prevents a malicious client from injecting unsupported
-// fields directly into the upstream request).
+// Auth (priority order, per request):
+//   1. User BYOK token in `X-User-{Replicate,OpenAI,Gemini}-Token`
+//      (signed-in users who paste their own token in /settings).
+//      When this is used, the proxy echoes `X-Used-User-Token: 1`
+//      and the page-level `gate.charge()` is skipped.
+//   2. Admin token in Firestore (`app_config/{replicate,openai,gemini}.token`).
+//      The browser never sees this value.
+//
+// Rate limit is 30 req/min per source IP.
 
 const { getDb } = require('./_lib/firebaseAdmin');
 
@@ -55,20 +61,24 @@ function checkRateLimit(ip) {
   return true;
 }
 
-// Default whitelist of Replicate text-to-image models. Admin can
-// extend in `settings/image_gen_models.list`. The `id` is the
-// Replicate model owner/name slug; the proxy posts to
-// `/v1/models/<id>/predictions`.
+// Default whitelist of models. Admin can extend in
+// `settings/image_gen_models.list`.
 const DEFAULT_MODELS = [
+  // Replicate-routed
   'black-forest-labs/flux-schnell',
   'black-forest-labs/flux-dev',
   'black-forest-labs/flux-1.1-pro',
   'recraft-ai/recraft-v3',
   'google/imagen-4-fast',
   'google/nano-banana',
+  // Direct providers (colon-prefixed routing)
+  'openai:gpt-image-1',
+  'gemini:gemini-2.5-flash-image-preview',
 ];
 
 const REPLICATE_HOST = 'api.replicate.com';
+const OPENAI_HOST = 'api.openai.com';
+const GEMINI_HOST = 'generativelanguage.googleapis.com';
 const PREDICTION_ID_RE = /^[a-z0-9]{10,40}$/i;
 
 const CONFIG_TTL_MS = 60 * 1000;
@@ -81,11 +91,16 @@ async function loadConfig() {
     return cachedConfig;
   }
   const db = getDb();
-  const [tokenSnap, modelsSnap] = await Promise.all([
+  const [replicateSnap, openaiSnap, geminiSnap, modelsSnap] = await Promise.all([
     db.doc('app_config/replicate').get().catch(() => null),
+    db.doc('app_config/openai').get().catch(() => null),
+    db.doc('app_config/gemini').get().catch(() => null),
     db.doc('settings/image_gen_models').get().catch(() => null),
   ]);
-  const tokenDoc = tokenSnap && tokenSnap.exists ? tokenSnap.data() : null;
+  function readToken(snap) {
+    const data = snap && snap.exists ? snap.data() : null;
+    return data && typeof data.token === 'string' ? data.token.trim() : '';
+  }
   const modelsDoc = modelsSnap && modelsSnap.exists ? modelsSnap.data() : null;
   const allowedModels = new Set(DEFAULT_MODELS);
   if (modelsDoc && Array.isArray(modelsDoc.list)) {
@@ -96,7 +111,9 @@ async function loadConfig() {
     }
   }
   cachedConfig = {
-    token: tokenDoc && typeof tokenDoc.token === 'string' ? tokenDoc.token.trim() : '',
+    replicateToken: readToken(replicateSnap),
+    openaiToken:    readToken(openaiSnap),
+    geminiToken:    readToken(geminiSnap),
     allowedModels,
   };
   cachedConfigAt = now;
@@ -108,18 +125,26 @@ function setCorsHeaders(res, origin) {
     res.setHeader('Access-Control-Allow-Origin', origin || '*');
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-User-Replicate-Token');
-    res.setHeader('Access-Control-Expose-Headers', 'X-Used-User-Token');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, X-User-Replicate-Token, X-User-OpenAI-Token, X-User-Gemini-Token',
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'X-Used-User-Token, X-Provider');
   }
 }
 
-// Light shape check on a candidate user-supplied Replicate token.
-// We don't validate cryptographically — Replicate will reject
-// malformed tokens with 401 when forwarded — but we refuse anything
-// that's too short or contains characters that couldn't possibly be
-// in a Bearer-style token, so we don't pass garbage upstream.
+// Light shape check on a candidate user-supplied token — same shape
+// envelope works for all three providers (alnum + a few separators,
+// at least 16 chars). The actual auth happens upstream.
 function isPlausibleToken(t) {
   return typeof t === 'string' && t.length >= 16 && t.length <= 200 && /^[A-Za-z0-9_.-]+$/.test(t);
+}
+
+function detectProvider(modelId) {
+  if (typeof modelId !== 'string') return 'replicate';
+  if (modelId.startsWith('openai:')) return 'openai';
+  if (modelId.startsWith('gemini:')) return 'gemini';
+  return 'replicate';
 }
 
 async function forwardJson(res, url, init = {}) {
@@ -180,7 +205,22 @@ const IMAGEN_ASPECT_FALLBACK = {
   '3:2':  '4:3',
 };
 
-function buildModelInput(model, payload) {
+// gpt-image-1 only supports these three sizes. Map our standard
+// aspect ratios to the closest one.
+const OPENAI_SIZE_BY_ASPECT = {
+  '1:1':  '1024x1024',
+  '16:9': '1536x1024',
+  '21:9': '1536x1024',
+  '3:2':  '1536x1024',
+  '4:3':  '1536x1024',
+  '5:4':  '1536x1024',
+  '9:16': '1024x1536',
+  '2:3':  '1024x1536',
+  '3:4':  '1024x1536',
+  '4:5':  '1024x1536',
+};
+
+function buildReplicateInput(model, payload) {
   const prompt = String(payload.prompt || '').trim();
   const aspectRatio = ALLOWED_ASPECT.has(payload.aspectRatio) ? payload.aspectRatio : '1:1';
   const format = ALLOWED_FORMAT.has((payload.format || '').toLowerCase())
@@ -222,8 +262,6 @@ function buildModelInput(model, payload) {
     return {
       prompt,
       size: RECRAFT_SIZE_BY_ASPECT[aspectRatio] || '1024x1024',
-      // recraft style hint — let the model auto-pick by default;
-      // future Pro UI may expose this.
       style: 'any',
       ...(transparent ? { background: 'transparent' } : {}),
     };
@@ -244,8 +282,156 @@ function buildModelInput(model, payload) {
       ...(image ? { image_input: [image] } : {}),
     };
   }
-  // Unknown allowlisted model → pass-through best guess.
   return { prompt, aspect_ratio: aspectRatio, output_format: format };
+}
+
+// Build a synthetic Replicate-style prediction envelope for sync
+// providers. The client's runOnce loop sees `status: 'succeeded'`
+// on the first iteration, exits, and reads `output[]` directly.
+function syncPrediction(model, urls) {
+  const id = `sync_${Math.random().toString(36).slice(2, 14)}`;
+  return {
+    id,
+    model,
+    version: model,
+    status: 'succeeded',
+    input: {},
+    output: urls,
+    created_at: new Date().toISOString(),
+    started_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    urls: {},
+  };
+}
+
+async function callOpenAIImage(token, payload, res) {
+  const prompt = String(payload.prompt || '').trim();
+  const aspectRatio = ALLOWED_ASPECT.has(payload.aspectRatio) ? payload.aspectRatio : '1:1';
+  const numOutputs = Math.max(1, Math.min(4, Number(payload.numOutputs) || 1));
+  const transparent = !!payload.transparent;
+  const formatRaw = (payload.format || 'png').toLowerCase();
+  const output_format = formatRaw === 'jpg' ? 'jpeg' : formatRaw;
+
+  const body = {
+    model: 'gpt-image-1',
+    prompt,
+    n: numOutputs,
+    size: OPENAI_SIZE_BY_ASPECT[aspectRatio] || '1024x1024',
+    output_format,
+    background: transparent && output_format === 'png' ? 'transparent' : 'opaque',
+    quality: 'high',
+  };
+
+  let upstream;
+  try {
+    upstream = await fetch(`https://${OPENAI_HOST}/v1/images/generations`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: 'upstream_unreachable',
+      message: err && err.message ? err.message : 'OpenAI is unreachable.',
+    });
+    return;
+  }
+
+  const data = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) {
+    res.status(upstream.status).json({
+      error: data?.error?.code || 'openai_error',
+      detail: data?.error?.message || `OpenAI returned HTTP ${upstream.status}.`,
+    });
+    return;
+  }
+
+  const items = Array.isArray(data?.data) ? data.data : [];
+  const urls = items
+    .map((item) => {
+      if (item?.url) return String(item.url);
+      if (item?.b64_json) return `data:image/${output_format};base64,${item.b64_json}`;
+      return '';
+    })
+    .filter((u) => !!u);
+
+  if (!urls.length) {
+    res.status(502).json({ error: 'openai_empty', detail: 'OpenAI returned no images.' });
+    return;
+  }
+  res.status(200).json(syncPrediction('openai:gpt-image-1', urls));
+}
+
+async function callGeminiImage(token, payload, res) {
+  const prompt = String(payload.prompt || '').trim();
+  const image = typeof payload.image === 'string' && payload.image.length ? payload.image : '';
+
+  const parts = [{ text: prompt }];
+  // Optional reference image — Gemini supports inline image input
+  // for image-to-image, encoded as inline_data with mimeType + data.
+  if (image && image.startsWith('data:image/')) {
+    const m = image.match(/^data:(image\/[a-z+.-]+);base64,(.+)$/i);
+    if (m) {
+      parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
+    }
+  }
+
+  const body = {
+    contents: [{ parts }],
+    generationConfig: {
+      responseModalities: ['IMAGE', 'TEXT'],
+    },
+  };
+
+  let upstream;
+  try {
+    upstream = await fetch(
+      `https://${GEMINI_HOST}/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${encodeURIComponent(token)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    );
+  } catch (err) {
+    res.status(502).json({
+      error: 'upstream_unreachable',
+      message: err && err.message ? err.message : 'Gemini is unreachable.',
+    });
+    return;
+  }
+
+  const data = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) {
+    res.status(upstream.status).json({
+      error: data?.error?.status || 'gemini_error',
+      detail: data?.error?.message || `Gemini returned HTTP ${upstream.status}.`,
+    });
+    return;
+  }
+
+  // Walk every candidate's parts and pull every inline image out.
+  const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+  const urls = [];
+  for (const cand of candidates) {
+    const cParts = cand?.content?.parts;
+    if (!Array.isArray(cParts)) continue;
+    for (const p of cParts) {
+      const inline = p?.inlineData || p?.inline_data;
+      if (inline && inline.data) {
+        const mime = inline.mimeType || inline.mime_type || 'image/png';
+        urls.push(`data:${mime};base64,${inline.data}`);
+      }
+    }
+  }
+  if (!urls.length) {
+    res.status(502).json({ error: 'gemini_empty', detail: 'Gemini returned no image data.' });
+    return;
+  }
+  res.status(200).json(syncPrediction('gemini:gemini-2.5-flash-image-preview', urls));
 }
 
 module.exports = async function handler(req, res) {
@@ -279,26 +465,29 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // BYOK: a signed-in user can attach their own Replicate token in
-  // the `X-User-Replicate-Token` header. When present (and shaped
-  // like a token) it takes priority over the admin token, and the
-  // proxy echoes `X-Used-User-Token: 1` so the client knows to skip
-  // its credit charge for this run.
-  const userTokenHeaderRaw = req.headers['x-user-replicate-token'];
-  const userTokenHeader = Array.isArray(userTokenHeaderRaw) ? userTokenHeaderRaw[0] : userTokenHeaderRaw;
-  const userToken = typeof userTokenHeader === 'string' ? userTokenHeader.trim() : '';
-  const useUserToken = userToken && isPlausibleToken(userToken);
-
-  if (!useUserToken && !config.token) {
-    res.status(503).json({
-      error: 'service_not_configured',
-      message: 'Image generator is offline. Add your own Replicate token in API Keys, or ask the admin to configure one.',
-    });
-    return;
+  function pickHeaderToken(name) {
+    const raw = req.headers[name];
+    const v = Array.isArray(raw) ? raw[0] : raw;
+    return typeof v === 'string' ? v.trim() : '';
   }
-  const auth = `Token ${useUserToken ? userToken : config.token}`;
-  if (useUserToken) {
-    res.setHeader('X-Used-User-Token', '1');
+  const userReplicate = pickHeaderToken('x-user-replicate-token');
+  const userOpenAI = pickHeaderToken('x-user-openai-token');
+  const userGemini = pickHeaderToken('x-user-gemini-token');
+
+  function resolveToken(provider) {
+    if (provider === 'openai') {
+      if (isPlausibleToken(userOpenAI)) return { token: userOpenAI, byok: true };
+      if (config.openaiToken) return { token: config.openaiToken, byok: false };
+      return { token: '', byok: false };
+    }
+    if (provider === 'gemini') {
+      if (isPlausibleToken(userGemini)) return { token: userGemini, byok: true };
+      if (config.geminiToken) return { token: config.geminiToken, byok: false };
+      return { token: '', byok: false };
+    }
+    if (isPlausibleToken(userReplicate)) return { token: userReplicate, byok: true };
+    if (config.replicateToken) return { token: config.replicateToken, byok: false };
+    return { token: '', byok: false };
   }
 
   if (req.method === 'POST') {
@@ -327,43 +516,76 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    const input = buildModelInput(model, body);
+    const provider = detectProvider(model);
+    const { token, byok } = resolveToken(provider);
+    if (!token) {
+      res.status(503).json({
+        error: 'service_not_configured',
+        message: `${provider === 'openai' ? 'OpenAI' : provider === 'gemini' ? 'Gemini' : 'Replicate'} is offline. Add your own token in /settings, or ask the admin to configure one.`,
+      });
+      return;
+    }
+    if (byok) res.setHeader('X-Used-User-Token', '1');
+    res.setHeader('X-Provider', provider);
+
+    if (provider === 'openai') {
+      await callOpenAIImage(token, body, res);
+      return;
+    }
+    if (provider === 'gemini') {
+      await callGeminiImage(token, body, res);
+      return;
+    }
+
+    // Replicate (existing async flow).
+    const input = buildReplicateInput(model, body);
     const url = `https://${REPLICATE_HOST}/v1/models/${model}/predictions`;
     await forwardJson(res, url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: auth,
+        Authorization: `Token ${token}`,
       },
       body: JSON.stringify({ input }),
     });
     return;
   }
 
-  if (req.method === 'GET') {
+  // GET / DELETE only make sense for Replicate (sync providers return
+  // a `sync_*` synthetic id, and the client never polls because the
+  // response is already in a terminal state). If a synthetic id ever
+  // sneaks in here, return 410 — it's already been delivered.
+  if (req.method === 'GET' || req.method === 'DELETE') {
     const id = String(req.query?.id || '').trim();
+    if (id.startsWith('sync_')) {
+      res.status(410).json({ error: 'sync_prediction_finalized', detail: 'This prediction was synchronous and is no longer queryable.' });
+      return;
+    }
     if (!PREDICTION_ID_RE.test(id)) {
       res.status(400).json({ error: 'Invalid prediction id.' });
       return;
     }
-    const url = `https://${REPLICATE_HOST}/v1/predictions/${id}`;
-    await forwardJson(res, url, {
-      method: 'GET',
-      headers: { Authorization: auth },
-    });
-    return;
-  }
-
-  if (req.method === 'DELETE') {
-    const id = String(req.query?.id || '').trim();
-    if (!PREDICTION_ID_RE.test(id)) {
-      res.status(400).json({ error: 'Invalid prediction id.' });
+    // GET / DELETE always go through Replicate (only async provider).
+    const { token } = resolveToken('replicate');
+    if (!token) {
+      res.status(503).json({
+        error: 'service_not_configured',
+        message: 'Replicate is offline. Add your own token in /settings, or ask the admin to configure one.',
+      });
+      return;
+    }
+    if (req.method === 'GET') {
+      const url = `https://${REPLICATE_HOST}/v1/predictions/${id}`;
+      await forwardJson(res, url, {
+        method: 'GET',
+        headers: { Authorization: `Token ${token}` },
+      });
       return;
     }
     const url = `https://${REPLICATE_HOST}/v1/predictions/${id}/cancel`;
     await forwardJson(res, url, {
       method: 'POST',
-      headers: { Authorization: auth },
+      headers: { Authorization: `Token ${token}` },
     });
     return;
   }

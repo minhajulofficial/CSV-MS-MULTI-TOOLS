@@ -356,6 +356,53 @@ export function isPlausibleReplicateToken(token) {
   return t.length >= 16 && /^[A-Za-z0-9_-]+$/.test(t);
 }
 
+// User-side OpenAI BYOK. Same envelope as Replicate above, but stored
+// under `openaiToken` so the AI Image Generator can route OpenAI
+// (gpt-image-1) requests through the user's own account when present.
+export async function setUserOpenAIToken(uid, token) {
+  if (!uid) throw new Error('uid is required');
+  const trimmed = String(token || '').trim();
+  await updateDoc(doc(db, 'users', uid), {
+    openaiToken: trimmed,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function clearUserOpenAIToken(uid) {
+  return setUserOpenAIToken(uid, '');
+}
+
+// OpenAI keys today start with `sk-` (or `sk-proj-`) followed by ≥40
+// chars; we accept anything ≥ 20 chars to avoid being too tight if
+// OpenAI changes their format.
+export function isPlausibleOpenAIToken(token) {
+  const t = String(token || '').trim();
+  return t.length >= 20 && /^[A-Za-z0-9_-]+$/.test(t);
+}
+
+// User-side Gemini (Google AI Studio) BYOK. Stored on `geminiToken`.
+// The free tier covers ~250 image generations / day — more than
+// enough for most users to never see a paid charge.
+export async function setUserGeminiToken(uid, token) {
+  if (!uid) throw new Error('uid is required');
+  const trimmed = String(token || '').trim();
+  await updateDoc(doc(db, 'users', uid), {
+    geminiToken: trimmed,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function clearUserGeminiToken(uid) {
+  return setUserGeminiToken(uid, '');
+}
+
+// Gemini AI Studio keys are typically 39 chars and start with `AIza`,
+// but again we just check shape loosely — Google validates upstream.
+export function isPlausibleGeminiToken(token) {
+  const t = String(token || '').trim();
+  return t.length >= 20 && /^[A-Za-z0-9_-]+$/.test(t);
+}
+
 export async function deleteUserDoc(uid) {
   await deleteDoc(doc(db, 'users', uid));
 }
@@ -833,6 +880,79 @@ export async function setAdminReplicateToken(token, adminEmail = '') {
 // the same write path (and the same audit fields get bumped).
 export async function clearAdminReplicateToken(adminEmail = '') {
   return setAdminReplicateToken('', adminEmail);
+}
+
+// ───── Admin OpenAI + Gemini config (single token each, app-wide) ─────
+//
+// These mirror the Replicate admin token above. They live in
+// `app_config/openai` and `app_config/gemini` and are read by the
+// image-gen proxy when no user-supplied token is present.
+
+const OPENAI_CONFIG_REF = doc(db, 'app_config', 'openai');
+const GEMINI_CONFIG_REF = doc(db, 'app_config', 'gemini');
+
+async function getProviderConfig(ref) {
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return { token: '', updatedAt: null, updatedBy: '' };
+    const data = snap.data() || {};
+    return {
+      token: typeof data.token === 'string' ? data.token : '',
+      updatedAt: data.updatedAt || null,
+      updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
+    };
+  } catch {
+    return { token: '', updatedAt: null, updatedBy: '' };
+  }
+}
+
+async function setProviderToken(ref, token, adminEmail) {
+  const trimmed = String(token || '').trim();
+  if (!trimmed) {
+    await setDoc(
+      ref,
+      { token: deleteField(), updatedAt: serverTimestamp(), updatedBy: adminEmail || '' },
+      { merge: true },
+    );
+    return;
+  }
+  await setDoc(
+    ref,
+    { token: trimmed, updatedAt: serverTimestamp(), updatedBy: adminEmail || '' },
+    { merge: true },
+  );
+}
+
+export async function getAdminOpenAIConfig() {
+  return getProviderConfig(OPENAI_CONFIG_REF);
+}
+
+export async function setAdminOpenAIToken(token, adminEmail = '') {
+  const trimmed = String(token || '').trim();
+  if (trimmed && !trimmed.startsWith('sk-')) {
+    throw new Error('OpenAI tokens start with `sk-…`. Double-check that you copied the right key.');
+  }
+  return setProviderToken(OPENAI_CONFIG_REF, trimmed, adminEmail);
+}
+
+export async function clearAdminOpenAIToken(adminEmail = '') {
+  return setAdminOpenAIToken('', adminEmail);
+}
+
+export async function getAdminGeminiConfig() {
+  return getProviderConfig(GEMINI_CONFIG_REF);
+}
+
+export async function setAdminGeminiToken(token, adminEmail = '') {
+  const trimmed = String(token || '').trim();
+  if (trimmed && !trimmed.startsWith('AIza')) {
+    throw new Error('Gemini AI Studio keys start with `AIza…`. Double-check that you copied the right key.');
+  }
+  return setProviderToken(GEMINI_CONFIG_REF, trimmed, adminEmail);
+}
+
+export async function clearAdminGeminiToken(adminEmail = '') {
+  return setAdminGeminiToken('', adminEmail);
 }
 
 // ───── Upscaler model registry (public) ─────

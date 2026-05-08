@@ -17,69 +17,36 @@
 // shows the current token state masked so the admin can verify it's
 // configured without exposing the plaintext value.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  KeyRound, Loader2, Save, Eye, EyeOff, Sparkles,
-  Lock, Unlock, Check, AlertTriangle, ExternalLink, Trash2,
+  Loader2, Save, Sparkles,
+  Lock, Unlock,
 } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import {
   getAdminReplicateConfig,
   setAdminReplicateToken,
   clearAdminReplicateToken,
+  getAdminOpenAIConfig,
+  setAdminOpenAIToken,
+  clearAdminOpenAIToken,
+  getAdminGeminiConfig,
+  setAdminGeminiToken,
+  clearAdminGeminiToken,
   getUpscalerModels,
   setUpscalerModels,
   DEFAULT_UPSCALER_MODELS,
 } from '../../services/userService';
-
-function maskToken(t) {
-  if (!t || typeof t !== 'string') return '';
-  if (t.length <= 10) return `${t.slice(0, 3)}…${t.slice(-2)}`;
-  return `${t.slice(0, 4)}…${t.slice(-4)}`;
-}
-
-function formatTimestamp(ts) {
-  if (!ts) return '—';
-  try {
-    // Firestore Timestamp or millis or Date
-    if (typeof ts.toDate === 'function') return ts.toDate().toLocaleString();
-    if (typeof ts === 'number') return new Date(ts).toLocaleString();
-    if (ts instanceof Date) return ts.toLocaleString();
-    if (typeof ts === 'string') return new Date(ts).toLocaleString();
-  } catch { /* ignore */ }
-  return '—';
-}
+import AdminProviderTokenBlock from './AdminProviderTokenBlock';
 
 export default function UpscalerPremiumTab({ adminEmail }) {
   const toast = useToast();
-
-  // ─── Replicate token state ───
-  const [tokenLoading, setTokenLoading] = useState(true);
-  const [tokenSaving, setTokenSaving] = useState(false);
-  const [tokenClearing, setTokenClearing] = useState(false);
-  const [tokenInfo, setTokenInfo] = useState(null);
-  const [tokenDraft, setTokenDraft] = useState('');
-  const [showToken, setShowToken] = useState(false);
 
   // ─── Models state ───
   const [models, setModels] = useState(DEFAULT_UPSCALER_MODELS);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsDirty, setModelsDirty] = useState(false);
   const [modelsSaving, setModelsSaving] = useState(false);
-
-  const refreshTokenInfo = async () => {
-    setTokenLoading(true);
-    try {
-      const cfg = await getAdminReplicateConfig();
-      setTokenInfo(cfg);
-    } catch (err) {
-      // Non-admin users shouldn't even see this tab, but if Firestore
-      // rules deny the read for any reason we just blank it out.
-      setTokenInfo(null);
-      toast.error(err?.message || 'Could not load Replicate config.');
-    }
-    setTokenLoading(false);
-  };
 
   const refreshModels = async () => {
     setModelsLoading(true);
@@ -94,46 +61,9 @@ export default function UpscalerPremiumTab({ adminEmail }) {
   };
 
   useEffect(() => {
-    refreshTokenInfo();
     refreshModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const tokenConfigured = !!tokenInfo?.token;
-  const maskedToken = useMemo(() => maskToken(tokenInfo?.token), [tokenInfo]);
-
-  async function handleSaveToken() {
-    const trimmed = tokenDraft.trim();
-    if (!trimmed) {
-      toast.error('Paste a Replicate token first.');
-      return;
-    }
-    setTokenSaving(true);
-    try {
-      await setAdminReplicateToken(trimmed, adminEmail);
-      toast.success('Replicate token saved.');
-      setTokenDraft('');
-      setShowToken(false);
-      await refreshTokenInfo();
-    } catch (err) {
-      toast.error(err?.message || 'Could not save token.');
-    }
-    setTokenSaving(false);
-  }
-
-  async function handleClearToken() {
-    if (!tokenConfigured) return;
-    if (!window.confirm('Remove the Replicate token? Premium upscaler will go offline until a new token is saved.')) return;
-    setTokenClearing(true);
-    try {
-      await clearAdminReplicateToken(adminEmail);
-      toast.success('Replicate token cleared.');
-      await refreshTokenInfo();
-    } catch (err) {
-      toast.error(err?.message || 'Could not clear token.');
-    }
-    setTokenClearing(false);
-  }
 
   function patchModel(id, patch) {
     setModels((curr) => curr.map((m) => (m.id === id ? { ...m, ...patch } : m)));
@@ -161,104 +91,64 @@ export default function UpscalerPremiumTab({ adminEmail }) {
   return (
     <div className="space-y-4">
       {/* ─── Replicate Token block ─── */}
-      <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-        <div className="flex items-start gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white flex items-center justify-center shrink-0">
-            <KeyRound size={18} />
-          </div>
-          <div className="flex-1">
-            <h3 className="text-base font-bold text-gray-900 dark:text-white">Replicate API token</h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mt-0.5">
-              Powers the Premium image upscaler. The token is saved to
-              Firestore and read server-side by{' '}
-              <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/upscale-proxy</code>.
-              No Vercel redeploy needed. Get one at{' '}
-              <a
-                href="https://replicate.com/account/api-tokens"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-cyan-600 dark:text-cyan-400 hover:underline inline-flex items-center gap-0.5"
-              >
-                replicate.com/account/api-tokens <ExternalLink size={11} />
-              </a>
-              .
-            </p>
-          </div>
-        </div>
-
-        {tokenLoading ? (
-          <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-            <Loader2 size={14} className="animate-spin" /> Loading current token…
-          </div>
-        ) : (
-          <>
-            <div className={`mb-4 px-3 py-2 rounded-lg border text-xs flex items-center gap-2 ${
-              tokenConfigured
-                ? 'border-green-300 dark:border-green-700/60 bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-200'
-                : 'border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200'
-            }`}>
-              {tokenConfigured ? <Check size={14} /> : <AlertTriangle size={14} />}
-              <div className="flex-1">
-                <p className="font-bold">
-                  {tokenConfigured ? 'Premium upscaler is online.' : 'Premium upscaler is offline — no token configured.'}
-                </p>
-                {tokenConfigured && (
-                  <p className="text-[11px] opacity-80 mt-0.5">
-                    Current token: <code className="font-mono">{maskedToken}</code> ·
-                    Updated {formatTimestamp(tokenInfo?.updatedAt)}
-                    {tokenInfo?.updatedBy ? ` by ${tokenInfo.updatedBy}` : ''}.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-stretch gap-2">
-              <div className="flex-1 relative">
-                <input
-                  type={showToken ? 'text' : 'password'}
-                  value={tokenDraft}
-                  onChange={(e) => setTokenDraft(e.target.value)}
-                  placeholder="r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                  className="w-full pl-3 pr-9 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm font-mono text-gray-900 dark:text-gray-100"
-                  disabled={tokenSaving}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSaveToken(); }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowToken((v) => !v)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-                  title={showToken ? 'Hide token' : 'Show token'}
-                >
-                  {showToken ? <EyeOff size={14} /> : <Eye size={14} />}
-                </button>
-              </div>
-              <button
-                onClick={handleSaveToken}
-                disabled={tokenSaving || !tokenDraft.trim()}
-                className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2"
-              >
-                {tokenSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                Save
-              </button>
-              {tokenConfigured && (
-                <button
-                  onClick={handleClearToken}
-                  disabled={tokenClearing}
-                  className="px-3 py-2 rounded-lg border border-red-200 dark:border-red-700/60 text-red-600 dark:text-red-400 text-xs font-bold uppercase tracking-wider hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40 flex items-center gap-2"
-                  title="Remove token"
-                >
-                  {tokenClearing ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                </button>
-              )}
-            </div>
-            <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400 leading-snug">
-              Tokens start with <code>r8_</code>. Saved instantly — no
-              Vercel redeploy. The proxy caches the token for 60 s, so a
-              new token takes effect within a minute.
-            </p>
-          </>
+      <AdminProviderTokenBlock
+        adminEmail={adminEmail}
+        title="Replicate API token"
+        description={(
+          <>Powers the Premium image upscaler, the AI Image Generator and the AI Video Generator. The token is saved to Firestore and read server-side by <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/upscale-proxy</code>, <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/image-gen-proxy</code> and <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/video-gen-proxy</code>. No Vercel redeploy needed.</>
         )}
-      </div>
+        dashboardLabel="replicate.com/account/api-tokens"
+        dashboardUrl="https://replicate.com/account/api-tokens"
+        inputPlaceholder="r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        inputHelp={(<>Tokens start with <code>r8_</code>. Saved instantly — no Vercel redeploy. The proxy caches the token for 60 s, so a new token takes effect within a minute.</>)}
+        iconGradient="from-cyan-500 to-blue-600"
+        saveBtnTone="bg-cyan-500 hover:bg-cyan-600"
+        onlineLabel="Premium upscaler + image/video gen are online (Replicate)."
+        offlineLabel="Replicate is offline — no token configured."
+        getConfig={getAdminReplicateConfig}
+        setToken={setAdminReplicateToken}
+        clearToken={clearAdminReplicateToken}
+      />
+
+      {/* ─── OpenAI Token block ─── */}
+      <AdminProviderTokenBlock
+        adminEmail={adminEmail}
+        title="OpenAI API token"
+        description={(
+          <>Powers <strong>direct</strong> OpenAI image generation (gpt-image-1) in <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/tools/image-gen</code>. Without this, the OpenAI model falls back to BYOK only (or 503 if the user has no key either).</>
+        )}
+        dashboardLabel="platform.openai.com/api-keys"
+        dashboardUrl="https://platform.openai.com/api-keys"
+        inputPlaceholder="sk-xxxxxxxxxxxxxxxxxxxxxxxx"
+        inputHelp={(<>Tokens start with <code>sk-</code> (or <code>sk-proj-</code>). gpt-image-1 costs ~$0.04–$0.16 per image, billed to your OpenAI account.</>)}
+        iconGradient="from-emerald-500 to-teal-600"
+        saveBtnTone="bg-emerald-500 hover:bg-emerald-600"
+        onlineLabel="OpenAI image generation is online."
+        offlineLabel="OpenAI is offline — admin token not set (users can still BYOK)."
+        getConfig={getAdminOpenAIConfig}
+        setToken={setAdminOpenAIToken}
+        clearToken={clearAdminOpenAIToken}
+      />
+
+      {/* ─── Gemini Token block ─── */}
+      <AdminProviderTokenBlock
+        adminEmail={adminEmail}
+        title="Gemini (AI Studio) API token"
+        description={(
+          <>Powers <strong>direct</strong> Google Nano Banana (gemini-2.5-flash-image) in <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/tools/image-gen</code>. AI Studio includes a free tier of ~250 images / day. Without this, the Direct Gemini model falls back to BYOK only.</>
+        )}
+        dashboardLabel="aistudio.google.com/apikey"
+        dashboardUrl="https://aistudio.google.com/apikey"
+        inputPlaceholder="AIzaxxxxxxxxxxxxxxxxxxxxxxxx"
+        inputHelp={(<>Keys start with <code>AIza</code>. The free tier covers ~250 imgs/day; paid is $0.039/image.</>)}
+        iconGradient="from-amber-500 to-orange-600"
+        saveBtnTone="bg-amber-500 hover:bg-amber-600"
+        onlineLabel="Gemini Direct image generation is online."
+        offlineLabel="Gemini Direct is offline — admin token not set (users can still BYOK)."
+        getConfig={getAdminGeminiConfig}
+        setToken={setAdminGeminiToken}
+        clearToken={clearAdminGeminiToken}
+      />
 
       {/* ─── Models block ─── */}
       <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">

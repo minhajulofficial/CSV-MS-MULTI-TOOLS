@@ -1,17 +1,18 @@
-// User-facing BYOK panel for the Replicate-backed image + video gen
-// tools. The token is saved to the user's own Firestore doc as
-// `replicateToken`, and the AI Image / Video Generator pages send it
-// as the `X-User-Replicate-Token` header on each proxy request.
+// Generic per-user "bring your own key" card for the AI Image / Video
+// Generator tools. Same UI shape for all 3 providers (Replicate,
+// OpenAI, Gemini) — caller supplies the provider-specific copy,
+// branding, validator and persistence helpers.
 //
-// When a token is present:
-//   - The proxy authenticates as the user (not the admin) so the cost
-//     lands on the user's own Replicate account.
-//   - The tool pages skip the per-run credit charge.
-//   - The cost badge on each tool flips to a green "BYOK · Free" pill.
+// When a user has a token saved here:
+//   - The matching tool route (image-gen or video-gen) sends the
+//     token in the corresponding `X-User-<Provider>-Token` header.
+//   - The proxy authenticates upstream as the user, not the admin.
+//   - The tool page skips the per-run credit charge for that run.
+//   - The cost badge flips to a green "BYOK · Free" pill.
 //
 // We keep a separate UI from the Metadata-Generator key manager
 // because the underlying flow is different (proxy vs direct call) and
-// because Replicate is a single token, not a rotating pool.
+// because each of these slots is a single token, not a rotating pool.
 
 import React, { useState } from 'react';
 import {
@@ -19,13 +20,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import {
-  setUserReplicateToken,
-  clearUserReplicateToken,
-  isPlausibleReplicateToken,
-} from '../services/userService';
 
-// Show first/last 4 chars only.
 function maskToken(t) {
   if (!t) return '';
   const s = String(t);
@@ -33,11 +28,33 @@ function maskToken(t) {
   return `${s.slice(0, 4)}${'•'.repeat(Math.max(4, s.length - 8))}${s.slice(-4)}`;
 }
 
-export default function ReplicateBYOKCard() {
+export default function UserBYOKCard({
+  // ─── Branding / copy ───
+  providerLabel,             // e.g. "Replicate", "OpenAI", "Gemini (AI Studio)"
+  cardTitle,                 // e.g. "Image + Video Generator (Replicate BYOK)"
+  description,               // JSX explaining what this provider powers
+  dashboardLabel,            // e.g. "replicate.com/account/api-tokens"
+  dashboardUrl,              // e.g. "https://replicate.com/account/api-tokens"
+  inputPlaceholder,          // e.g. "r8_xxxxxxxxxxx"
+  iconGradient,              // e.g. "from-fuchsia-500 to-purple-600"
+  saveBtnGradient,           // e.g. "from-fuchsia-500 to-purple-600 hover:from-fuchsia-600 hover:to-purple-700"
+  headerLinkColor,           // e.g. "text-fuchsia-600 dark:text-fuchsia-400"
+  // ─── Header tag (optional) ───
+  freeBadge,                 // optional small JSX shown next to the title (e.g. "Free tier")
+  // ─── Storage ───
+  userDocFieldName,          // e.g. "replicateToken" / "openaiToken" / "geminiToken"
+  headerName,                // e.g. "X-User-Replicate-Token"
+  // ─── Persistence helpers ───
+  setToken,                  // (uid, token) => Promise<void>
+  clearToken,                // (uid) => Promise<void>
+  isPlausible,               // (token) => boolean
+  // ─── Misc ───
+  successCopy,               // success toast after save
+}) {
   const toast = useToast();
   const { currentUser, userDoc } = useAuth();
 
-  const stored = String(userDoc?.replicateToken || '').trim();
+  const stored = String(userDoc?.[userDocFieldName] || '').trim();
   const isSet = !!stored;
 
   const [draft, setDraft] = useState('');
@@ -50,21 +67,21 @@ export default function ReplicateBYOKCard() {
   async function handleSave() {
     const trimmed = draft.trim();
     if (!isSignedIn) {
-      toast.error('Sign in first to save your Replicate token.');
+      toast.error(`Sign in first to save your ${providerLabel} token.`);
       return;
     }
     if (!trimmed) {
-      toast.error('Paste a Replicate token first.');
+      toast.error(`Paste a ${providerLabel} token first.`);
       return;
     }
-    if (!isPlausibleReplicateToken(trimmed)) {
-      toast.error('That doesn\'t look like a Replicate token.');
+    if (isPlausible && !isPlausible(trimmed)) {
+      toast.error(`That doesn't look like a ${providerLabel} token.`);
       return;
     }
     setSaving(true);
     try {
-      await setUserReplicateToken(currentUser.uid, trimmed);
-      toast.success('Replicate token saved. Image + video gen will now bill your account.');
+      await setToken(currentUser.uid, trimmed);
+      toast.success(successCopy || `${providerLabel} token saved.`);
       setDraft('');
       setReveal(false);
     } catch (err) {
@@ -76,11 +93,11 @@ export default function ReplicateBYOKCard() {
 
   async function handleClear() {
     if (!isSignedIn) return;
-    if (!window.confirm('Remove your Replicate token? Image + video gen will fall back to site credits.')) return;
+    if (!window.confirm(`Remove your ${providerLabel} token? Image gen will fall back to site credits or the admin token.`)) return;
     setClearing(true);
     try {
-      await clearUserReplicateToken(currentUser.uid);
-      toast.success('Replicate token removed.');
+      await clearToken(currentUser.uid);
+      toast.success(`${providerLabel} token removed.`);
     } catch (err) {
       toast.error(err?.message || 'Could not remove the token.');
     } finally {
@@ -91,28 +108,30 @@ export default function ReplicateBYOKCard() {
   return (
     <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6">
       <div className="flex items-start gap-3 mb-4">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-fuchsia-500 to-purple-600 text-white flex items-center justify-center shrink-0 shadow">
+        <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${iconGradient} text-white flex items-center justify-center shrink-0 shadow`}>
           <Server size={18} />
         </div>
         <div className="flex-1 min-w-0">
-          <h2 className="text-base font-bold text-gray-900 dark:text-white">
-            Image + Video Generator (Replicate BYOK)
-          </h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-base font-bold text-gray-900 dark:text-white">
+              {cardTitle}
+            </h2>
+            {freeBadge}
+          </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mt-0.5">
-            Optional. Paste your own Replicate API token and the AI Image
-            Generator and AI Video Generator will route runs through your
-            account instead of the shared admin token. Replicate bills you
-            directly for each run, and we don't charge any site credits.
-            Get a token at{' '}
-            <a
-              href="https://replicate.com/account/api-tokens"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-fuchsia-600 dark:text-fuchsia-400 hover:underline inline-flex items-center gap-0.5"
-            >
-              replicate.com/account/api-tokens <ExternalLink size={11} />
-            </a>
-            .
+            {description}{' '}
+            {dashboardUrl && (
+              <>Get a token at{' '}
+                <a
+                  href={dashboardUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${headerLinkColor || 'text-fuchsia-600 dark:text-fuchsia-400'} hover:underline inline-flex items-center gap-0.5`}
+                >
+                  {dashboardLabel || dashboardUrl} <ExternalLink size={11} />
+                </a>.
+              </>
+            )}
           </p>
         </div>
       </div>
@@ -121,8 +140,9 @@ export default function ReplicateBYOKCard() {
         <div className="rounded-xl border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-900/20 p-3 flex items-start gap-2 mb-4">
           <AlertTriangle size={14} className="text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
           <p className="text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
-            Sign in to save a Replicate token to your account. The token
-            is stored on your user profile, encrypted at rest by Firebase.
+            Sign in to save a {providerLabel} token to your account. The
+            token is stored on your user profile, encrypted at rest by
+            Firebase.
           </p>
         </div>
       )}
@@ -132,7 +152,7 @@ export default function ReplicateBYOKCard() {
           <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
           <div className="flex-1 min-w-0">
             <p className="text-[12px] font-semibold text-emerald-800 dark:text-emerald-200">
-              Token active — image + video gen are running on your account.
+              Token active — {providerLabel} runs are billed to your account.
             </p>
             <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 mt-0.5 font-mono truncate">
               {reveal ? stored : maskToken(stored)}
@@ -159,7 +179,7 @@ export default function ReplicateBYOKCard() {
       )}
 
       <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
-        {isSet ? 'Replace token' : 'Replicate API token'}
+        {isSet ? 'Replace token' : `${providerLabel} API token`}
       </label>
       <div className="flex items-stretch gap-2">
         <div className="flex-1 flex items-center rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 focus-within:border-fuchsia-500 transition-colors">
@@ -170,7 +190,7 @@ export default function ReplicateBYOKCard() {
             type={reveal ? 'text' : 'password'}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            placeholder={inputPlaceholder}
             className="flex-1 bg-transparent px-2 py-2 text-xs font-mono outline-none"
             autoComplete="off"
             spellCheck="false"
@@ -188,16 +208,16 @@ export default function ReplicateBYOKCard() {
           type="button"
           onClick={handleSave}
           disabled={saving || !draft.trim() || !isSignedIn}
-          className="inline-flex items-center gap-1.5 px-4 rounded-xl bg-gradient-to-br from-fuchsia-500 to-purple-600 hover:from-fuchsia-600 hover:to-purple-700 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+          className={`inline-flex items-center gap-1.5 px-4 rounded-xl bg-gradient-to-br ${saveBtnGradient || 'from-fuchsia-500 to-purple-600 hover:from-fuchsia-600 hover:to-purple-700'} text-white text-xs font-bold uppercase tracking-wider disabled:opacity-50 disabled:cursor-not-allowed transition-all`}
         >
           <Save size={14} /> {saving ? 'Saving…' : 'Save'}
         </button>
       </div>
 
       <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-2 leading-relaxed">
-        Stored on your own user profile in Firestore. Sent to the
-        proxy as <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">X-User-Replicate-Token</code>{' '}
-        only when running image / video gen.
+        Stored on your own user profile in Firestore. Sent to the proxy
+        as <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">{headerName}</code>{' '}
+        only when running image gen.
       </p>
     </div>
   );
