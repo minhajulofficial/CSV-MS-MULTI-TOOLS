@@ -6,6 +6,7 @@ import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import ApiKeysModal from '../components/ApiKeysModal';
+import ReplicateBYOKCard from '../components/ReplicateBYOKCard';
 
 export default function ApiSettings() {
   const [open, setOpen] = useState(true);
@@ -16,8 +17,8 @@ export default function ApiSettings() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
       <main className="flex-1 pt-[56px] lg:pl-[220px]">
-        <div className="max-w-3xl mx-auto px-4 py-10">
-          <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-sm mb-6 transition-colors">
+        <div className="max-w-3xl mx-auto px-4 py-10 space-y-6">
+          <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-sm transition-colors">
             <ArrowLeft size={16} /> Back to Dashboard
           </Link>
 
@@ -25,9 +26,9 @@ export default function ApiSettings() {
             <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-green-100 dark:bg-green-900/30 mb-3">
               <Key size={22} className="text-green-600 dark:text-green-400" />
             </div>
-            <h1 className="text-2xl font-bold mb-1">API Keys</h1>
+            <h1 className="text-2xl font-bold mb-1">Metadata Generator Keys</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-5 max-w-md mx-auto">
-              Configure your AI provider API keys. Multiple keys per provider are rotated automatically when one hits a rate limit.
+              Configure your AI provider API keys for the Metadata Generator. Multiple keys per provider are rotated automatically when one hits a rate limit.
             </p>
             <button
               onClick={() => setOpen(true)}
@@ -36,6 +37,8 @@ export default function ApiSettings() {
               Manage Keys
             </button>
           </div>
+
+          <ReplicateBYOKCard />
         </div>
         <Footer />
       </main>

@@ -151,10 +151,17 @@ export function clearCooldowns() {
 
 const TERMINAL_STATES = new Set(['succeeded', 'failed', 'canceled']);
 
-async function startPrediction({ model, prompt, aspectRatio, format, numOutputs, seed, image, transparent, signal }) {
+// Build optional `X-User-Replicate-Token` header for BYOK runs.
+function authHeaders(userToken) {
+  if (!userToken) return {};
+  const trimmed = String(userToken).trim();
+  return trimmed ? { 'X-User-Replicate-Token': trimmed } : {};
+}
+
+async function startPrediction({ model, prompt, aspectRatio, format, numOutputs, seed, image, transparent, userToken, signal }) {
   const res = await fetch(PROXY_PATH, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders(userToken) },
     body: JSON.stringify({ model, prompt, aspectRatio, format, numOutputs, seed, image, transparent }),
     signal,
   });
@@ -167,12 +174,16 @@ async function startPrediction({ model, prompt, aspectRatio, format, numOutputs,
     throw err;
   }
   if (!data.id) throw new Error('Replicate did not return a prediction id.');
+  // Echo the proxy's `X-Used-User-Token` flag so the caller can
+  // skip the credit charge when the user's own token was used.
+  data.__usedUserToken = res.headers.get('X-Used-User-Token') === '1';
   return data;
 }
 
-async function getPrediction({ id, signal }) {
+async function getPrediction({ id, userToken, signal }) {
   const res = await fetch(`${PROXY_PATH}?id=${encodeURIComponent(id)}`, {
     method: 'GET',
+    headers: { ...authHeaders(userToken) },
     signal,
   });
   const data = await res.json().catch(() => ({}));
@@ -210,12 +221,13 @@ function isFailoverEligible(err) {
 // failover logic.
 async function runOnce({
   model, prompt, aspectRatio, format, numOutputs, seed, image, transparent,
-  onProgress, signal,
+  userToken, onProgress, signal,
 }) {
   onProgress(4, 'Submitting…');
   const prediction = await startPrediction({
-    model, prompt, aspectRatio, format, numOutputs, seed, image, transparent, signal,
+    model, prompt, aspectRatio, format, numOutputs, seed, image, transparent, userToken, signal,
   });
+  const usedUserToken = !!prediction.__usedUserToken;
 
   const POLL_INTERVAL_MS = 1500;
   const TIMEOUT_MS = 4 * 60 * 1000;
@@ -242,7 +254,7 @@ async function runOnce({
       // eslint-disable-next-line no-await-in-loop
       await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
       // eslint-disable-next-line no-await-in-loop
-      current = await getPrediction({ id: prediction.id, signal });
+      current = await getPrediction({ id: prediction.id, userToken, signal });
     }
     if (current.status !== 'succeeded') {
       const detail = current.error || current.logs || `Prediction ${current.status}.`;
@@ -257,7 +269,7 @@ async function runOnce({
     const urls = output.filter((u) => typeof u === 'string' && u.length);
     if (!urls.length) throw new Error('Replicate returned no output URL.');
     onProgress(100, 'Done.');
-    return { urls, model, predictionId: prediction.id };
+    return { urls, model, predictionId: prediction.id, usedUserToken };
   } catch (err) {
     if (err?.name !== 'AbortError' && current?.id) {
       cancelPrediction({ id: current.id });
@@ -291,6 +303,7 @@ export async function runImageGen({
   numOutputs = 1,
   seed,
   image,
+  userToken,
   modelChain,
   autoFailover = true,
   onProgress = () => {},
@@ -320,6 +333,7 @@ export async function runImageGen({
         seed,
         image,
         transparent,
+        userToken,
         onProgress: (pct, msg) => onProgress(pct, msg, { model, attempt: i + 1 }),
         signal,
       });

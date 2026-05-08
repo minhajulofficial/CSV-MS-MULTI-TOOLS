@@ -132,6 +132,7 @@ export default function ToolImageGen() {
   const maxConcurrent = Math.max(1, Math.min(5, Number(adminCfg.maxConcurrent) || 3));
 
   const userIsPremium = isPremium(userDoc) || gate.isAdmin;
+  const hasUserReplicateToken = !!(userDoc?.replicateToken && String(userDoc.replicateToken).trim());
 
   // ----------------------- UI state ----------------------------------------
   const [mode, setMode] = useState('single'); // 'single' | 'bulk'
@@ -251,6 +252,7 @@ export default function ToolImageGen() {
         transparent: card.transparent,
         numOutputs:  card.numOutputs,
         seed:        card.seed,
+        userToken:   userDoc?.replicateToken || '',
         modelChain:  chain,
         autoFailover,
         onProgress:  (pct, msg, ctx) => {
@@ -268,9 +270,13 @@ export default function ToolImageGen() {
         urls: result.urls,
         usedModel: result.model,
         attempts: result.attempts,
+        usedUserToken: !!result.usedUserToken,
       });
-      // Charge once per successful card, fire-and-forget.
-      gate.charge({ prompt: card.prompt, model: result.model }).catch(() => {});
+      // Skip the credit charge when the user supplied their own
+      // Replicate token — Replicate billed their account, not ours.
+      if (!result.usedUserToken) {
+        gate.charge({ prompt: card.prompt, model: result.model }).catch(() => {});
+      }
     } catch (err) {
       if (err?.name === 'AbortError') {
         updateCard(card.id, { status: CARD_STATUS.FAILED, error: 'Cancelled.' });
@@ -286,7 +292,7 @@ export default function ToolImageGen() {
       concurrencyRef.current.running -= 1;
       pumpQueueRef.current?.();
     }
-  }, [autoFailover, failoverChain, gate, updateCard]);
+  }, [autoFailover, failoverChain, gate, updateCard, userDoc?.replicateToken]);
 
   const pumpQueueRef = useRef(null);
   pumpQueueRef.current = () => {
@@ -316,8 +322,10 @@ export default function ToolImageGen() {
       toast.error(`Cannot generate: ${gate.reason}.`);
       return false;
     }
+    // BYOK runs are billed by Replicate on the user's own account,
+    // so we skip the site-credit balance check entirely.
     const totalCost = gate.cost * promptCount;
-    if (gate.cost > 0 && !gate.isAdmin && (gate.credits < totalCost)) {
+    if (!hasUserReplicateToken && gate.cost > 0 && !gate.isAdmin && (gate.credits < totalCost)) {
       toast.error(`Need ${totalCost} credits — you have ${gate.credits}.`);
       return false;
     }
@@ -506,7 +514,17 @@ export default function ToolImageGen() {
               <ArrowLeft size={14} /> Back to Generator
             </Link>
             <div className="flex items-center gap-2">
-              <CreditCostBadge cost={gate.cost} />
+              {hasUserReplicateToken ? (
+                <Link
+                  to="/settings"
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 hover:opacity-90 transition-opacity"
+                  title="Replicate runs are billed to your own token — no site credits charged"
+                >
+                  <Sparkles size={12} /> BYOK · Free
+                </Link>
+              ) : (
+                <CreditCostBadge cost={gate.cost} />
+              )}
             </div>
           </div>
 
@@ -544,6 +562,7 @@ export default function ToolImageGen() {
                     fileInputRef={fileInputRef}
                     onBulkInputChange={onBulkInputChange}
                     cost={gate.cost}
+                    byok={hasUserReplicateToken}
                     runningCount={runningCount}
                     maxBulkPrompts={maxBulkPrompts}
                   />
@@ -599,7 +618,7 @@ export default function ToolImageGen() {
 function ModeAndPrompt({
   mode, setMode, prompt, setPrompt, bulkPrompts, bulkSourceName,
   onPickBulk, onClearBulk, onGenerateSingle, onGenerateBulk,
-  fileInputRef, onBulkInputChange, cost, runningCount, maxBulkPrompts,
+  fileInputRef, onBulkInputChange, cost, byok, runningCount, maxBulkPrompts,
 }) {
   return (
     <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 p-4 shadow-sm">
@@ -656,7 +675,7 @@ function ModeAndPrompt({
               disabled={!prompt.trim()}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-br from-fuchsia-500 to-purple-600 hover:from-fuchsia-600 hover:to-purple-700 disabled:from-gray-300 disabled:to-gray-400 disabled:dark:from-gray-700 disabled:dark:to-gray-800 disabled:cursor-not-allowed text-white text-xs font-bold tracking-wide shadow transition-all"
             >
-              <Sparkles size={14} /> Generate · {cost} cr
+              <Sparkles size={14} /> Generate · {byok ? 'Free' : `${cost} cr`}
             </button>
           </div>
         </div>
@@ -725,7 +744,7 @@ function ModeAndPrompt({
               disabled={!bulkPrompts.length}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-br from-fuchsia-500 to-purple-600 hover:from-fuchsia-600 hover:to-purple-700 disabled:from-gray-300 disabled:to-gray-400 disabled:dark:from-gray-700 disabled:dark:to-gray-800 disabled:cursor-not-allowed text-white text-xs font-bold tracking-wide shadow transition-all"
             >
-              <Sparkles size={14} /> Generate {bulkPrompts.length || ''} · {cost * (bulkPrompts.length || 0)} cr
+              <Sparkles size={14} /> Generate {bulkPrompts.length || ''} · {byok ? 'Free' : `${cost * (bulkPrompts.length || 0)} cr`}
             </button>
           </div>
         </div>
