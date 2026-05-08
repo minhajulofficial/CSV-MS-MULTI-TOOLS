@@ -34,6 +34,7 @@ const ToolConverter  = React.lazy(() => import('./pages/ToolConverter'));
 const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
 const ToolMicrostockAnalyzer = React.lazy(() => import('./pages/ToolMicrostockAnalyzer'));
 const ToolImageGen   = React.lazy(() => import('./pages/ToolImageGen'));
+const ToolVideoGen   = React.lazy(() => import('./pages/ToolVideoGen'));
 
 function ToolFallback() {
   return (
@@ -143,6 +144,16 @@ function App() {
                     <ToolGateGuard toolKey="imageGen">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolImageGen />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/video-gen"
+                  element={
+                    <ToolGateGuard toolKey="videoGen">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolVideoGen />
                       </Suspense>
                     </ToolGateGuard>
                   }

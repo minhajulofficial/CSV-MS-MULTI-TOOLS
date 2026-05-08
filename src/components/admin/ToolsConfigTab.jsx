@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Wand2,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Wand2, Film,
 } from 'lucide-react';
 import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET } from '../../services/userService';
 
@@ -15,6 +15,7 @@ const ICONS = {
   vectorizer: Scissors,
   analyzer:   BarChart3,
   imageGen:   Wand2,
+  videoGen:   Film,
 };
 
 const ACCESS_TONES = {

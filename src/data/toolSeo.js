@@ -222,6 +222,33 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/image-gen', 'AI Image Generator'),
     ],
   },
+  videoGen: {
+    title: 'AI Video Generator',
+    description:
+      'Generate AI videos from text prompts or starting images — Hailuo 02, Seedance, Kling v2.1, Veo 3 Fast, Wan i2v. Single or bulk from a TXT file, multiple aspect ratios, durations from 5–10 seconds, up to 1080p, bulk download as ZIP, automatic provider failover.',
+    keywords: [
+      'AI video generator',
+      'text to video',
+      'image to video',
+      'hailuo 02',
+      'seedance',
+      'kling v2.1',
+      'veo 3 fast',
+      'wan video',
+      'bulk video generation',
+      'multi provider video AI',
+      'auto failover video generator',
+      'microstock video generator',
+    ],
+    jsonLd: [
+      softwareLd({
+        name: 'AI Video Generator',
+        slug: '/tools/video-gen',
+        description: 'Multi-provider AI video generation (Hailuo, Seedance, Kling, Veo, Wan) with text-to-video and image-to-video modes, single + bulk runs, and automatic failover.',
+      }),
+      breadcrumbLd('/tools/video-gen', 'AI Video Generator'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {
