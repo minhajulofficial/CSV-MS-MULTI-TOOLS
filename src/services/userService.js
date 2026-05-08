@@ -23,7 +23,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer'];
+export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'imageGen'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator',         route: '/' },
@@ -35,6 +35,7 @@ export const TOOL_META = {
   ascii:      { label: 'ASCII Vision',               route: '/tools/ascii' },
   vectorizer: { label: 'B&W Silhouette Vectorizer',  route: '/tools/vectorizer' },
   analyzer:   { label: 'Microstock Analyzer',        route: '/tools/analyzer' },
+  imageGen:   { label: 'AI Image Generator',         route: '/tools/image-gen' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -52,6 +53,7 @@ export const DEFAULT_TOOLS = {
   ascii:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   analyzer:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: false },
+  imageGen:   { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
 };
 
 // Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.
@@ -368,6 +370,23 @@ export const DEFAULT_SETTINGS = {
 
   // Per-tool gating (admin can flip free/premium/disabled and edit cost).
   tools: DEFAULT_TOOLS,
+
+  // AI Image Generator (Replicate-backed). The proxy reads
+  // `settings/image_gen_models.list` to extend the model allowlist;
+  // this block stores the *user-facing* defaults (which model is
+  // pre-selected, how many concurrent jobs in bulk, max prompts).
+  imageGen: {
+    defaultModel: 'black-forest-labs/flux-schnell',
+    autoFailover: true,
+    maxBulkPrompts: 50,
+    maxConcurrent: 3,
+    failoverChain: [
+      'black-forest-labs/flux-schnell',
+      'black-forest-labs/flux-dev',
+      'google/imagen-4-fast',
+      'google/nano-banana',
+    ],
+  },
 
   // Daily / monthly credit top-up policy.
   creditReset: DEFAULT_CREDIT_RESET,
