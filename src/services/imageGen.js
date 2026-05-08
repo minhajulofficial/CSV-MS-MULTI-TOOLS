@@ -259,6 +259,34 @@ function isFailoverEligible(err) {
   return false;
 }
 
+// Whether to park a model after a failover-eligible failure. Permanent
+// errors (missing token, malformed request) shouldn't poison the
+// cooldown table — they aren't going to fix themselves in 5 min and
+// would otherwise lock the user out of every model in the chain.
+function shouldParkOnFailover(err) {
+  if (!err) return false;
+  if (err.code === 'service_not_configured') return false;
+  const status = Number(err.status);
+  if (status >= 400 && status < 500 && status !== 429) return false;
+  return true;
+}
+
+// Map a model id to one of the three known provider buckets. The proxy
+// uses the same prefix scheme — `openai:*` and `gemini:*` route to the
+// direct providers, anything else goes through Replicate.
+function providerForModel(modelId) {
+  if (typeof modelId !== 'string') return 'replicate';
+  if (modelId.startsWith('openai:')) return 'openai';
+  if (modelId.startsWith('gemini:')) return 'gemini';
+  return 'replicate';
+}
+
+function friendlyProviderName(p) {
+  if (p === 'openai') return 'OpenAI';
+  if (p === 'gemini') return 'Gemini';
+  return 'Replicate';
+}
+
 // Single-attempt run against one model. `runImageGen` wraps this with
 // failover logic.
 async function runOnce({
@@ -354,17 +382,42 @@ export async function runImageGen({
   if (!prompt || !prompt.trim()) {
     throw new Error('Prompt is required.');
   }
-  const chain = (modelChain && modelChain.length ? modelChain : ['black-forest-labs/flux-schnell'])
-    .filter((m) => !isModelInCooldown(m));
+  const baseChain = (modelChain && modelChain.length ? modelChain : ['black-forest-labs/flux-schnell']);
+  let chain = baseChain.filter((m) => !isModelInCooldown(m));
+  // Self-heal: if every model in the requested chain is in cooldown,
+  // it's almost always because of a previous run that hit a config
+  // error and poisoned the table. Clear it and try again so the user
+  // isn't permanently locked out.
+  if (!chain.length && baseChain.length) {
+    clearCooldowns();
+    chain = [...baseChain];
+  }
   if (!chain.length) {
     throw new Error('All configured image-gen models are cooling down. Try again in a few minutes.');
   }
 
   const attempts = [];
   let lastErr = null;
+  // Once a provider returns `service_not_configured`, every other
+  // model that routes through it will fail the same way. Track which
+  // providers we've ruled out and skip remaining same-provider models
+  // so the user fails over to a working provider instead of waiting
+  // through 5+ identical 503s.
+  const offlineProviders = new Set();
+  let allConfigErrors = true;
 
   for (let i = 0; i < chain.length; i += 1) {
     const model = chain[i];
+    const provider = providerForModel(model);
+    if (offlineProviders.has(provider)) {
+      attempts.push({
+        model,
+        ok: false,
+        skipped: true,
+        error: `${friendlyProviderName(provider)} is offline — skipped.`,
+      });
+      continue;
+    }
     try {
       const result = await runOnce({
         model,
@@ -387,10 +440,25 @@ export async function runImageGen({
       if (!autoFailover) throw err;
       if (err?.name === 'AbortError') throw err;
       if (!isFailoverEligible(err)) throw err;
-      parkModel(model);
+      if (err?.code === 'service_not_configured') {
+        offlineProviders.add(provider);
+      } else {
+        allConfigErrors = false;
+      }
+      if (shouldParkOnFailover(err)) parkModel(model);
       onProgress(0, `Backup model engaged (was: ${model})`, { model, failover: true });
       // continue to next model
     }
+  }
+  if (allConfigErrors && lastErr?.code === 'service_not_configured') {
+    const offline = [...offlineProviders].map(friendlyProviderName).join(', ') || 'AI image';
+    const friendly = new Error(
+      `${offline} ${offlineProviders.size > 1 ? 'are' : 'is'} offline. Add your own provider token in Settings → API Keys, or ask the admin to configure one.`,
+    );
+    friendly.code = 'service_not_configured';
+    friendly.status = lastErr.status;
+    friendly.attempts = attempts;
+    throw friendly;
   }
   throw lastErr || new Error('Image generation failed across all models.');
 }
