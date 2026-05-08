@@ -99,13 +99,30 @@ export default function ToolVideoGen() {
   const toast = useToast();
 
   const adminCfg = useMemo(() => settings?.videoGen || {}, [settings]);
+  // Per-provider on/off toggles. Video gen is Replicate-only today,
+  // so this is effectively a single switch — admin can take video
+  // generation offline without touching the Replicate token.
+  const providerToggles = useMemo(() => {
+    const raw = settings?.videoGenProviders || {};
+    return { replicate: raw.replicate !== false };
+  }, [settings]);
+  const disabledProviders = useMemo(() => {
+    const out = new Set();
+    if (!providerToggles.replicate) out.add('replicate');
+    return out;
+  }, [providerToggles]);
+  const replicateDisabled = !providerToggles.replicate;
   const allowedModelIds = useMemo(() => new Set(VIDEO_GEN_MODELS.map((m) => m.id)), []);
   const failoverChain = useMemo(() => {
     const list = Array.isArray(adminCfg.failoverChain) && adminCfg.failoverChain.length
       ? adminCfg.failoverChain
       : VIDEO_GEN_MODELS.map((m) => m.id);
+    // Every video model routes through Replicate today, so disabling
+    // the Replicate provider empties the chain. The runner surfaces
+    // a friendly admin-disabled error in that case.
+    if (replicateDisabled) return [];
     return list.filter((id) => allowedModelIds.has(id));
-  }, [adminCfg, allowedModelIds]);
+  }, [adminCfg, allowedModelIds, replicateDisabled]);
   const maxBulkPrompts = Number(adminCfg.maxBulkPrompts) || 10;
   const maxConcurrent = Math.max(1, Math.min(3, Number(adminCfg.maxConcurrent) || 1));
 
@@ -270,6 +287,7 @@ export default function ToolVideoGen() {
         userToken:   userDoc?.replicateToken || '',
         modelChain:  chain,
         autoFailover,
+        disabledProviders,
         onProgress:  (pct, msg, ctx) => {
           updateCard(card.id, {
             progress: pct,
@@ -306,7 +324,7 @@ export default function ToolVideoGen() {
       concurrencyRef.current.running -= 1;
       pumpQueueRef.current?.();
     }
-  }, [autoFailover, failoverChain, gate, updateCard, userDoc?.replicateToken]);
+  }, [autoFailover, failoverChain, gate, updateCard, userDoc?.replicateToken, disabledProviders]);
 
   const pumpQueueRef = useRef(null);
   pumpQueueRef.current = () => {

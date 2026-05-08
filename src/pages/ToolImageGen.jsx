@@ -121,13 +121,49 @@ export default function ToolImageGen() {
   const toast = useToast();
 
   const adminCfg = useMemo(() => settings?.imageGen || {}, [settings]);
+  // Per-provider on/off toggles from `settings/app.imageGenProviders`
+  // (admin sets in /admin → Upscaler & Premium APIs). Anything not
+  // explicitly set to `false` is treated as on so older deployments
+  // and missing fields stay backwards-compatible.
+  const providerToggles = useMemo(() => {
+    const raw = settings?.imageGenProviders || {};
+    return {
+      replicate: raw.replicate !== false,
+      openai:    raw.openai    !== false,
+      gemini:    raw.gemini    !== false,
+    };
+  }, [settings]);
+  const disabledProviders = useMemo(() => {
+    const out = new Set();
+    if (!providerToggles.replicate) out.add('replicate');
+    if (!providerToggles.openai)    out.add('openai');
+    if (!providerToggles.gemini)    out.add('gemini');
+    return out;
+  }, [providerToggles]);
+  // The same provider-prefix routing the proxy uses, kept here so we
+  // can grey out / hide models from switched-off providers in the
+  // picker without crawling every catalog entry.
+  const modelProvider = useCallback((id) => {
+    if (typeof id !== 'string') return 'replicate';
+    if (id.startsWith('openai:')) return 'openai';
+    if (id.startsWith('gemini:')) return 'gemini';
+    return 'replicate';
+  }, []);
   const allowedModelIds = useMemo(() => new Set(IMAGE_GEN_MODELS.map((m) => m.id)), []);
   const failoverChain = useMemo(() => {
     const list = Array.isArray(adminCfg.failoverChain) && adminCfg.failoverChain.length
       ? adminCfg.failoverChain
       : IMAGE_GEN_MODELS.map((m) => m.id);
-    return list.filter((id) => allowedModelIds.has(id));
-  }, [adminCfg, allowedModelIds]);
+    return list
+      .filter((id) => allowedModelIds.has(id))
+      .filter((id) => !disabledProviders.has(modelProvider(id)));
+  }, [adminCfg, allowedModelIds, disabledProviders, modelProvider]);
+  // Models the picker shows. Disabled-provider models are stripped so
+  // a Gemini-only deployment doesn't expose Replicate/OpenAI options.
+  const visibleModels = useMemo(
+    () => IMAGE_GEN_MODELS.filter((m) => !disabledProviders.has(modelProvider(m.id))),
+    [disabledProviders, modelProvider],
+  );
   const maxBulkPrompts = Number(adminCfg.maxBulkPrompts) || 50;
   const maxConcurrent = Math.max(1, Math.min(5, Number(adminCfg.maxConcurrent) || 3));
 
@@ -167,6 +203,15 @@ export default function ToolImageGen() {
     if (stored && allowedModelIds.has(stored)) return stored;
     return adminCfg.defaultModel || 'gemini:gemini-2.5-flash-image-preview';
   });
+
+  // If the admin has switched OFF the provider that owns the
+  // currently selected model, snap to the first still-available
+  // model. Without this the picker would show no active row at all.
+  useEffect(() => {
+    if (!disabledProviders.has(modelProvider(model))) return;
+    const next = visibleModels[0]?.id;
+    if (next && next !== model) setModel(next);
+  }, [disabledProviders, modelProvider, visibleModels, model]);
   const [aspectRatio, setAspectRatio] = useState(() => readStored(STORAGE.aspectRatio, '1:1'));
   const [format, setFormat] = useState(() => readStored(STORAGE.format, 'jpg'));
   const [numOutputs, setNumOutputs] = useState(() => Math.max(1, Math.min(4, Number(readStored(STORAGE.numOutputs, '1')) || 1)));
@@ -277,6 +322,7 @@ export default function ToolImageGen() {
         userToken:   userTokens,
         modelChain:  chain,
         autoFailover,
+        disabledProviders,
         onProgress:  (pct, msg, ctx) => {
           updateCard(card.id, {
             progress: pct,
@@ -314,7 +360,7 @@ export default function ToolImageGen() {
       concurrencyRef.current.running -= 1;
       pumpQueueRef.current?.();
     }
-  }, [autoFailover, failoverChain, gate, updateCard, userTokens]);
+  }, [autoFailover, failoverChain, gate, updateCard, userTokens, disabledProviders]);
 
   const pumpQueueRef = useRef(null);
   pumpQueueRef.current = () => {
@@ -610,6 +656,7 @@ export default function ToolImageGen() {
                   selectedModel={selectedModel}
                   model={model}
                   setModel={setModel}
+                  visibleModels={visibleModels}
                   userIsPremium={userIsPremium}
                   aspectRatio={aspectRatio}
                   setAspectRatio={setAspectRatio}
@@ -781,6 +828,7 @@ function SettingsPanel({
   show, onToggle,
   selectedModel,
   model, setModel,
+  visibleModels,
   userIsPremium,
   aspectRatio, setAspectRatio,
   format, setFormat,
@@ -810,7 +858,12 @@ function SettingsPanel({
               Model
             </label>
             <div className="space-y-1">
-              {IMAGE_GEN_MODELS.map((m) => {
+              {visibleModels.length === 0 && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 px-2 py-2 rounded border border-amber-200 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20">
+                  Every image-gen provider is switched OFF in the admin panel. Ask the admin to re-enable Replicate, OpenAI or Gemini.
+                </p>
+              )}
+              {visibleModels.map((m) => {
                 const cooldown = isModelInCooldown(m.id);
                 const locked = m.accessLevel === 'premium' && !userIsPremium;
                 const active = model === m.id;
