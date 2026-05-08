@@ -10,6 +10,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
+  Wand2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -17,6 +18,7 @@ import { isAdmin, DEFAULT_TOOLS } from '../services/userService';
 
 const NAV_ITEMS = [
   { key: 'generator',  to: '/',                  label: 'Generator',          Icon: Sparkles    },
+  { key: 'imageGen',   to: '/tools/image-gen',   label: 'AI Image Generator', Icon: Wand2       },
   { key: 'vectorizer', to: '/tools/vectorizer',  label: 'Vectorizer',         Icon: Scissors    },
   { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },
   { key: 'upscaler',   to: '/tools/upscaler',    label: 'Image Upscaler',     Icon: ZoomIn      },

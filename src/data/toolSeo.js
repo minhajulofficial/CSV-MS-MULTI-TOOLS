@@ -195,6 +195,33 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/analyzer', 'Microstock Analyzer'),
     ],
   },
+  imageGen: {
+    title: 'AI Image Generator',
+    description:
+      'Generate AI images from text prompts — Flux Schnell, Flux Dev, Imagen 4, Recraft (transparent PNG) and Nano Banana (Gemini 2.5 Flash Image). Single or bulk from a TXT file, multiple aspect ratios, JPG / PNG / transparent PNG, regenerate any card, bulk download as ZIP, automatic provider failover.',
+    keywords: [
+      'AI image generator',
+      'text to image',
+      'flux schnell',
+      'flux dev',
+      'imagen 4',
+      'recraft transparent png',
+      'nano banana',
+      'gemini 2.5 flash image',
+      'bulk image generation',
+      'multi provider image AI',
+      'auto failover image generator',
+      'microstock image generator',
+    ],
+    jsonLd: [
+      softwareLd({
+        name: 'AI Image Generator',
+        slug: '/tools/image-gen',
+        description: 'Multi-provider AI image generation (Flux, Imagen, Recraft, Nano Banana) with single + bulk modes, transparent PNG support, and automatic failover.',
+      }),
+      breadcrumbLd('/tools/image-gen', 'AI Image Generator'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {

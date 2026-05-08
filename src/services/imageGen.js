@@ -1,0 +1,349 @@
+// Client-side AI image generation service. Routes through the
+// `/api/image-gen-proxy` Vercel function which forwards to Replicate
+// using an admin-provisioned token. Mirrors the patterns in
+// `replicateUpscale.js` (single source of poll loop, error mapping,
+// abort propagation).
+//
+// `runImageGen()` is the public entry point and supports an optional
+// auto-failover list — when the primary model returns 429 / 5xx /
+// quota / "model not available", it transparently retries on the next
+// allowlisted model (skipping any that are currently in cooldown).
+
+const PROXY_PATH = '/api/image-gen-proxy';
+
+export const IMAGE_GEN_PROVIDER_ID = 'replicate';
+
+// Aspect ratios we expose to the user. Each model declares which
+// subset it supports; the UI greys out unsupported ones.
+export const ASPECT_RATIOS = [
+  { id: '1:1',  label: '1:1',  blurb: 'Square'      },
+  { id: '4:5',  label: '4:5',  blurb: 'Portrait'    },
+  { id: '5:4',  label: '5:4',  blurb: 'Landscape'   },
+  { id: '3:4',  label: '3:4',  blurb: 'Tall'        },
+  { id: '4:3',  label: '4:3',  blurb: 'Wide'        },
+  { id: '2:3',  label: '2:3',  blurb: 'Portrait'    },
+  { id: '3:2',  label: '3:2',  blurb: 'Landscape'   },
+  { id: '16:9', label: '16:9', blurb: 'Wide'        },
+  { id: '9:16', label: '9:16', blurb: 'Vertical'    },
+  { id: '21:9', label: '21:9', blurb: 'Cinematic'   },
+];
+
+export const OUTPUT_FORMATS = [
+  { id: 'jpg', label: 'JPG',          blurb: 'Smallest, no transparency' },
+  { id: 'png', label: 'PNG',          blurb: 'Lossless'                  },
+  { id: 'png-transparent', label: 'PNG (transparent)', blurb: 'Alpha background — Recraft only' },
+];
+
+// Built-in model catalog. Admin can extend via the
+// `settings/image_gen_models.list` Firestore doc, which the proxy
+// merges into its allowlist. The UI reads the same list to populate
+// the model picker.
+export const IMAGE_GEN_MODELS = [
+  {
+    id: 'black-forest-labs/flux-schnell',
+    label: 'Flux Schnell',
+    blurb: 'Fastest. 1–4 outputs/call. Best default for bulk runs.',
+    accessLevel: 'free',
+    costMultiplier: 1,
+    aspects: ['1:1', '16:9', '9:16', '21:9', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4'],
+    formats: ['jpg', 'png', 'webp'],
+    transparentPng: false,
+    maxOutputs: 4,
+  },
+  {
+    id: 'black-forest-labs/flux-dev',
+    label: 'Flux Dev',
+    blurb: 'Sharper, slower. Best for detailed prompts.',
+    accessLevel: 'free',
+    costMultiplier: 2,
+    aspects: ['1:1', '16:9', '9:16', '21:9', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4'],
+    formats: ['jpg', 'png', 'webp'],
+    transparentPng: false,
+    maxOutputs: 4,
+  },
+  {
+    id: 'recraft-ai/recraft-v3',
+    label: 'Recraft v3',
+    blurb: 'Logos, icons, illustrations. Native transparent PNG.',
+    accessLevel: 'premium',
+    costMultiplier: 3,
+    aspects: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '4:5', '5:4'],
+    formats: ['png', 'webp'],
+    transparentPng: true,
+    maxOutputs: 1,
+  },
+  {
+    id: 'google/imagen-4-fast',
+    label: 'Imagen 4 Fast',
+    blurb: 'Google\'s photorealistic generator. Fast.',
+    accessLevel: 'free',
+    costMultiplier: 2,
+    aspects: ['1:1', '16:9', '9:16', '4:3', '3:4'],
+    formats: ['jpg', 'png'],
+    transparentPng: false,
+    maxOutputs: 1,
+  },
+  {
+    id: 'google/nano-banana',
+    label: 'Nano Banana',
+    blurb: 'Gemini 2.5 Flash Image. Fast multimodal generator.',
+    accessLevel: 'free',
+    costMultiplier: 3,
+    aspects: ['1:1', '4:3', '3:4', '16:9', '9:16'],
+    formats: ['png', 'jpg'],
+    transparentPng: false,
+    maxOutputs: 1,
+  },
+];
+
+export function findModel(id) {
+  return IMAGE_GEN_MODELS.find((m) => m.id === id) || null;
+}
+
+// Light per-tab cooldown table: when a model fails with a transient
+// or quota error, we park it for `KEY_REHAB_MS` so subsequent calls
+// in the same session route around it. Persisted to localStorage so
+// reloading the tool tab doesn't reset the cooldown.
+const COOLDOWN_KEY = 'csvtree_image_gen_cooldowns_v1';
+const KEY_REHAB_MS = 5 * 60 * 1000;
+
+function readCooldowns() {
+  try {
+    const raw = localStorage.getItem(COOLDOWN_KEY);
+    if (!raw) return {};
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object') return {};
+    const now = Date.now();
+    const live = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (typeof v === 'number' && v > now) live[k] = v;
+    }
+    return live;
+  } catch {
+    return {};
+  }
+}
+
+function writeCooldowns(map) {
+  try {
+    localStorage.setItem(COOLDOWN_KEY, JSON.stringify(map));
+  } catch { /* storage full / disabled — ignore */ }
+}
+
+export function isModelInCooldown(modelId) {
+  const map = readCooldowns();
+  return !!map[modelId] && map[modelId] > Date.now();
+}
+
+export function parkModel(modelId, ms = KEY_REHAB_MS) {
+  const map = readCooldowns();
+  map[modelId] = Date.now() + ms;
+  writeCooldowns(map);
+}
+
+export function clearCooldowns() {
+  writeCooldowns({});
+}
+
+// ---------------------------------------------------------------------------
+// Replicate prediction lifecycle
+// ---------------------------------------------------------------------------
+
+const TERMINAL_STATES = new Set(['succeeded', 'failed', 'canceled']);
+
+async function startPrediction({ model, prompt, aspectRatio, format, numOutputs, seed, image, transparent, signal }) {
+  const res = await fetch(PROXY_PATH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, prompt, aspectRatio, format, numOutputs, seed, image, transparent }),
+    signal,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = data?.detail || data?.error || data?.message || `HTTP ${res.status}`;
+    const err = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    err.status = res.status;
+    err.code = data?.error;
+    throw err;
+  }
+  if (!data.id) throw new Error('Replicate did not return a prediction id.');
+  return data;
+}
+
+async function getPrediction({ id, signal }) {
+  const res = await fetch(`${PROXY_PATH}?id=${encodeURIComponent(id)}`, {
+    method: 'GET',
+    signal,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = data?.detail || data?.error || data?.message || `HTTP ${res.status}`;
+    const err = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+async function cancelPrediction({ id }) {
+  try {
+    await fetch(`${PROXY_PATH}?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch { /* swallow */ }
+}
+
+function isFailoverEligible(err) {
+  if (!err) return false;
+  if (err.name === 'AbortError') return false;
+  const status = Number(err.status);
+  if (status === 429) return true;
+  if (status >= 500 && status < 600) return true;
+  if (err.code === 'service_not_configured') return true;
+  const msg = String(err.message || '').toLowerCase();
+  if (msg.includes('quota')) return true;
+  if (msg.includes('not available')) return true;
+  if (msg.includes('insufficient')) return true;
+  if (msg.includes('temporarily unavailable')) return true;
+  return false;
+}
+
+// Single-attempt run against one model. `runImageGen` wraps this with
+// failover logic.
+async function runOnce({
+  model, prompt, aspectRatio, format, numOutputs, seed, image, transparent,
+  onProgress, signal,
+}) {
+  onProgress(4, 'Submitting…');
+  const prediction = await startPrediction({
+    model, prompt, aspectRatio, format, numOutputs, seed, image, transparent, signal,
+  });
+
+  const POLL_INTERVAL_MS = 1500;
+  const TIMEOUT_MS = 4 * 60 * 1000;
+  const startedAt = Date.now();
+  let current = prediction;
+
+  function tickProgress() {
+    const elapsed = Date.now() - startedAt;
+    const pct = Math.min(95, 8 + Math.round((elapsed / 25000) * 87));
+    onProgress(pct, 'Generating…');
+  }
+
+  try {
+    while (!TERMINAL_STATES.has(current?.status)) {
+      if (signal?.aborted) {
+        cancelPrediction({ id: current.id });
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      if (Date.now() - startedAt > TIMEOUT_MS) {
+        cancelPrediction({ id: current.id });
+        throw new Error('Image generation timed out after 4 minutes.');
+      }
+      tickProgress();
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+      // eslint-disable-next-line no-await-in-loop
+      current = await getPrediction({ id: prediction.id, signal });
+    }
+    if (current.status !== 'succeeded') {
+      const detail = current.error || current.logs || `Prediction ${current.status}.`;
+      const err = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+      err.status = current.status === 'failed' ? 500 : 400;
+      throw err;
+    }
+
+    let output = current.output;
+    if (typeof output === 'string') output = [output];
+    if (!Array.isArray(output)) output = [];
+    const urls = output.filter((u) => typeof u === 'string' && u.length);
+    if (!urls.length) throw new Error('Replicate returned no output URL.');
+    onProgress(100, 'Done.');
+    return { urls, model, predictionId: prediction.id };
+  } catch (err) {
+    if (err?.name !== 'AbortError' && current?.id) {
+      cancelPrediction({ id: current.id });
+    }
+    throw err;
+  }
+}
+
+/**
+ * Run image generation with optional auto-failover.
+ *
+ * @param {object} args
+ * @param {string} args.prompt
+ * @param {string} args.aspectRatio
+ * @param {string} args.format - 'jpg' | 'png' | 'webp'
+ * @param {boolean} [args.transparent] - whether to request transparent background
+ * @param {number} [args.numOutputs]
+ * @param {number} [args.seed]
+ * @param {string} [args.image] - optional input image (https URL or data URI) for img2img
+ * @param {string[]} args.modelChain - ordered list of model ids to try
+ * @param {boolean} [args.autoFailover=true]
+ * @param {(pct:number, msg?:string, ctx?:object)=>void} [args.onProgress]
+ * @param {AbortSignal} [args.signal]
+ * @returns {Promise<{urls:string[], model:string, predictionId:string, attempts:Array}>}
+ */
+export async function runImageGen({
+  prompt,
+  aspectRatio = '1:1',
+  format = 'jpg',
+  transparent = false,
+  numOutputs = 1,
+  seed,
+  image,
+  modelChain,
+  autoFailover = true,
+  onProgress = () => {},
+  signal,
+}) {
+  if (!prompt || !prompt.trim()) {
+    throw new Error('Prompt is required.');
+  }
+  const chain = (modelChain && modelChain.length ? modelChain : ['black-forest-labs/flux-schnell'])
+    .filter((m) => !isModelInCooldown(m));
+  if (!chain.length) {
+    throw new Error('All configured image-gen models are cooling down. Try again in a few minutes.');
+  }
+
+  const attempts = [];
+  let lastErr = null;
+
+  for (let i = 0; i < chain.length; i += 1) {
+    const model = chain[i];
+    try {
+      const result = await runOnce({
+        model,
+        prompt,
+        aspectRatio,
+        format,
+        numOutputs,
+        seed,
+        image,
+        transparent,
+        onProgress: (pct, msg) => onProgress(pct, msg, { model, attempt: i + 1 }),
+        signal,
+      });
+      attempts.push({ model, ok: true });
+      return { ...result, attempts };
+    } catch (err) {
+      attempts.push({ model, ok: false, error: err?.message || String(err) });
+      lastErr = err;
+      if (!autoFailover) throw err;
+      if (err?.name === 'AbortError') throw err;
+      if (!isFailoverEligible(err)) throw err;
+      parkModel(model);
+      onProgress(0, `Backup model engaged (was: ${model})`, { model, failover: true });
+      // continue to next model
+    }
+  }
+  throw lastErr || new Error('Image generation failed across all models.');
+}
+
+// Helper to download a remote provider URL into a Blob (so we can
+// regenerate ObjectURLs after the provider's CDN expires the source
+// link, and so the bulk-download ZIP can include the bytes).
+export async function downloadAsBlob(url, signal) {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`Could not download generated image (HTTP ${res.status}).`);
+  return res.blob();
+}
