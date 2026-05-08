@@ -38,68 +38,30 @@ export const OUTPUT_FORMATS = [
 // `settings/image_gen_models.list` Firestore doc, which the proxy
 // merges into its allowlist. The UI reads the same list to populate
 // the model picker.
+//
+// Order matters: the first entry is the default selection, and when
+// auto-failover is on the chain is built from this order (with the
+// user-picked primary moved to the front). Google AI direct sits at
+// the top so a Gemini-only setup works out of the box; Replicate
+// stays as an optional fallback further down the list.
 export const IMAGE_GEN_MODELS = [
-  {
-    id: 'black-forest-labs/flux-schnell',
-    label: 'Flux Schnell',
-    blurb: 'Fastest. 1–4 outputs/call. Best default for bulk runs.',
-    accessLevel: 'free',
-    costMultiplier: 1,
-    aspects: ['1:1', '16:9', '9:16', '21:9', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4'],
-    formats: ['jpg', 'png', 'webp'],
-    transparentPng: false,
-    maxOutputs: 4,
-  },
-  {
-    id: 'black-forest-labs/flux-dev',
-    label: 'Flux Dev',
-    blurb: 'Sharper, slower. Best for detailed prompts.',
-    accessLevel: 'free',
-    costMultiplier: 2,
-    aspects: ['1:1', '16:9', '9:16', '21:9', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4'],
-    formats: ['jpg', 'png', 'webp'],
-    transparentPng: false,
-    maxOutputs: 4,
-  },
-  {
-    id: 'recraft-ai/recraft-v3',
-    label: 'Recraft v3',
-    blurb: 'Logos, icons, illustrations. Native transparent PNG.',
-    accessLevel: 'premium',
-    costMultiplier: 3,
-    aspects: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '4:5', '5:4'],
-    formats: ['png', 'webp'],
-    transparentPng: true,
-    maxOutputs: 1,
-  },
-  {
-    id: 'google/imagen-4-fast',
-    label: 'Imagen 4 Fast',
-    blurb: 'Google\'s photorealistic generator. Fast.',
-    accessLevel: 'free',
-    costMultiplier: 2,
-    aspects: ['1:1', '16:9', '9:16', '4:3', '3:4'],
-    formats: ['jpg', 'png'],
-    transparentPng: false,
-    maxOutputs: 1,
-  },
-  {
-    id: 'google/nano-banana',
-    label: 'Nano Banana',
-    blurb: 'Gemini 2.5 Flash Image. Fast multimodal generator.',
-    accessLevel: 'free',
-    costMultiplier: 3,
-    aspects: ['1:1', '4:3', '3:4', '16:9', '9:16'],
-    formats: ['png', 'jpg'],
-    transparentPng: false,
-    maxOutputs: 1,
-  },
   // ─── Direct providers (BYOK-friendly) ────────────────────────────
   // Routed through `/api/image-gen-proxy` but with `openai:` /
   // `gemini:` model id prefixes so the proxy hits the upstream
   // provider directly instead of going through Replicate. Users
   // who paste their own OpenAI / AI-Studio key in /settings get
   // these for free (Gemini's free tier is ~250 imgs/day).
+  {
+    id: 'gemini:gemini-2.5-flash-image-preview',
+    label: 'Nano Banana (Direct)',
+    blurb: 'Google AI Studio direct. Free tier ~250 imgs/day with your own key. Default.',
+    accessLevel: 'free',
+    costMultiplier: 1,
+    aspects: ['1:1', '4:3', '3:4', '16:9', '9:16'],
+    formats: ['png', 'jpg'],
+    transparentPng: false,
+    maxOutputs: 1,
+  },
   {
     id: 'openai:gpt-image-1',
     label: 'GPT Image 1',
@@ -111,15 +73,60 @@ export const IMAGE_GEN_MODELS = [
     transparentPng: true,
     maxOutputs: 4,
   },
+  // ─── Replicate-routed (admin-token only, optional fallback) ──────
   {
-    id: 'gemini:gemini-2.5-flash-image-preview',
-    label: 'Nano Banana (Direct)',
-    blurb: 'Google AI Studio direct. Free tier ~250 imgs/day with your own key.',
+    id: 'google/nano-banana',
+    label: 'Nano Banana',
+    blurb: 'Gemini 2.5 Flash Image via Replicate. Fast multimodal generator.',
     accessLevel: 'free',
-    costMultiplier: 1,
+    costMultiplier: 3,
     aspects: ['1:1', '4:3', '3:4', '16:9', '9:16'],
     formats: ['png', 'jpg'],
     transparentPng: false,
+    maxOutputs: 1,
+  },
+  {
+    id: 'google/imagen-4-fast',
+    label: 'Imagen 4 Fast',
+    blurb: 'Google\'s photorealistic generator via Replicate. Fast.',
+    accessLevel: 'free',
+    costMultiplier: 2,
+    aspects: ['1:1', '16:9', '9:16', '4:3', '3:4'],
+    formats: ['jpg', 'png'],
+    transparentPng: false,
+    maxOutputs: 1,
+  },
+  {
+    id: 'black-forest-labs/flux-schnell',
+    label: 'Flux Schnell',
+    blurb: 'Fastest Replicate model. 1–4 outputs/call. Good for bulk runs.',
+    accessLevel: 'free',
+    costMultiplier: 1,
+    aspects: ['1:1', '16:9', '9:16', '21:9', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4'],
+    formats: ['jpg', 'png', 'webp'],
+    transparentPng: false,
+    maxOutputs: 4,
+  },
+  {
+    id: 'black-forest-labs/flux-dev',
+    label: 'Flux Dev',
+    blurb: 'Sharper Replicate Flux. Slower. Best for detailed prompts.',
+    accessLevel: 'free',
+    costMultiplier: 2,
+    aspects: ['1:1', '16:9', '9:16', '21:9', '3:2', '2:3', '4:3', '3:4', '4:5', '5:4'],
+    formats: ['jpg', 'png', 'webp'],
+    transparentPng: false,
+    maxOutputs: 4,
+  },
+  {
+    id: 'recraft-ai/recraft-v3',
+    label: 'Recraft v3',
+    blurb: 'Logos, icons, illustrations via Replicate. Native transparent PNG.',
+    accessLevel: 'premium',
+    costMultiplier: 3,
+    aspects: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '4:5', '5:4'],
+    formats: ['png', 'webp'],
+    transparentPng: true,
     maxOutputs: 1,
   },
 ];
@@ -382,7 +389,7 @@ export async function runImageGen({
   if (!prompt || !prompt.trim()) {
     throw new Error('Prompt is required.');
   }
-  const baseChain = (modelChain && modelChain.length ? modelChain : ['black-forest-labs/flux-schnell']);
+  const baseChain = (modelChain && modelChain.length ? modelChain : ['gemini:gemini-2.5-flash-image-preview']);
   let chain = baseChain.filter((m) => !isModelInCooldown(m));
   // Self-heal: if every model in the requested chain is in cooldown,
   // it's almost always because of a previous run that hit a config

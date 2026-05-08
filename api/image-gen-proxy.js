@@ -492,7 +492,7 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'POST') {
     const body = typeof req.body === 'string' ? safeJsonParse(req.body) : req.body || {};
-    const model = String(body.model || 'black-forest-labs/flux-schnell');
+    const model = String(body.model || 'gemini:gemini-2.5-flash-image-preview');
     if (!config.allowedModels.has(model)) {
       res.status(400).json({ error: `Model "${model}" is not in the proxy allowlist.` });
       return;
