@@ -453,15 +453,21 @@ export const DEFAULT_SETTINGS = {
   // this block stores the *user-facing* defaults (which model is
   // pre-selected, how many concurrent jobs in bulk, max prompts).
   imageGen: {
-    defaultModel: 'black-forest-labs/flux-schnell',
+    defaultModel: 'gemini:gemini-2.5-flash-image-preview',
     autoFailover: true,
     maxBulkPrompts: 50,
     maxConcurrent: 3,
     failoverChain: [
+      // Google AI direct first (uses the gemini token in app_config or
+      // user BYOK), then OpenAI direct, then Replicate-routed models
+      // as optional fallback for sites that have an admin Replicate
+      // token configured.
+      'gemini:gemini-2.5-flash-image-preview',
+      'openai:gpt-image-1',
+      'google/nano-banana',
+      'google/imagen-4-fast',
       'black-forest-labs/flux-schnell',
       'black-forest-labs/flux-dev',
-      'google/imagen-4-fast',
-      'google/nano-banana',
     ],
   },
 

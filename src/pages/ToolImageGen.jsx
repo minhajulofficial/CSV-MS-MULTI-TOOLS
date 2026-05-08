@@ -165,7 +165,7 @@ export default function ToolImageGen() {
   const [model, setModel] = useState(() => {
     const stored = readStored(STORAGE.model, '');
     if (stored && allowedModelIds.has(stored)) return stored;
-    return adminCfg.defaultModel || 'black-forest-labs/flux-schnell';
+    return adminCfg.defaultModel || 'gemini:gemini-2.5-flash-image-preview';
   });
   const [aspectRatio, setAspectRatio] = useState(() => readStored(STORAGE.aspectRatio, '1:1'));
   const [format, setFormat] = useState(() => readStored(STORAGE.format, 'jpg'));
