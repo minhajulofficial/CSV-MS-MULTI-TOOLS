@@ -94,6 +94,34 @@ export const IMAGE_GEN_MODELS = [
     transparentPng: false,
     maxOutputs: 1,
   },
+  // ─── Direct providers (BYOK-friendly) ────────────────────────────
+  // Routed through `/api/image-gen-proxy` but with `openai:` /
+  // `gemini:` model id prefixes so the proxy hits the upstream
+  // provider directly instead of going through Replicate. Users
+  // who paste their own OpenAI / AI-Studio key in /settings get
+  // these for free (Gemini's free tier is ~250 imgs/day).
+  {
+    id: 'openai:gpt-image-1',
+    label: 'GPT Image 1',
+    blurb: 'OpenAI direct. Native transparent PNG, sharpest text rendering. Premium quality.',
+    accessLevel: 'premium',
+    costMultiplier: 4,
+    aspects: ['1:1', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4'],
+    formats: ['png', 'jpg', 'webp'],
+    transparentPng: true,
+    maxOutputs: 4,
+  },
+  {
+    id: 'gemini:gemini-2.5-flash-image-preview',
+    label: 'Nano Banana (Direct)',
+    blurb: 'Google AI Studio direct. Free tier ~250 imgs/day with your own key.',
+    accessLevel: 'free',
+    costMultiplier: 1,
+    aspects: ['1:1', '4:3', '3:4', '16:9', '9:16'],
+    formats: ['png', 'jpg'],
+    transparentPng: false,
+    maxOutputs: 1,
+  },
 ];
 
 export function findModel(id) {
@@ -151,11 +179,25 @@ export function clearCooldowns() {
 
 const TERMINAL_STATES = new Set(['succeeded', 'failed', 'canceled']);
 
-// Build optional `X-User-Replicate-Token` header for BYOK runs.
-function authHeaders(userToken) {
-  if (!userToken) return {};
-  const trimmed = String(userToken).trim();
-  return trimmed ? { 'X-User-Replicate-Token': trimmed } : {};
+// Build optional BYOK headers. Accepts either a legacy string
+// (treated as a Replicate token for backwards compat) or an object
+// `{replicate, openai, gemini}` and emits one header per non-empty
+// token. The proxy decides which one to use per-request based on
+// the model id, but it's harmless to send all three on every call.
+function authHeaders(tokens) {
+  if (!tokens) return {};
+  if (typeof tokens === 'string') {
+    const t = tokens.trim();
+    return t ? { 'X-User-Replicate-Token': t } : {};
+  }
+  const out = {};
+  const r = String(tokens.replicate || '').trim();
+  const o = String(tokens.openai || '').trim();
+  const g = String(tokens.gemini || '').trim();
+  if (r) out['X-User-Replicate-Token'] = r;
+  if (o) out['X-User-OpenAI-Token'] = o;
+  if (g) out['X-User-Gemini-Token'] = g;
+  return out;
 }
 
 async function startPrediction({ model, prompt, aspectRatio, format, numOutputs, seed, image, transparent, userToken, signal }) {

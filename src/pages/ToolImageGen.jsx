@@ -132,7 +132,29 @@ export default function ToolImageGen() {
   const maxConcurrent = Math.max(1, Math.min(5, Number(adminCfg.maxConcurrent) || 3));
 
   const userIsPremium = isPremium(userDoc) || gate.isAdmin;
-  const hasUserReplicateToken = !!(userDoc?.replicateToken && String(userDoc.replicateToken).trim());
+
+  // BYOK flags — one per provider. The proxy picks the right token
+  // for each request based on the model id (`openai:*` → OpenAI,
+  // `gemini:*` → Gemini, otherwise Replicate). When the user has
+  // a token that matches the *currently selected* model, we treat
+  // the run as free (the upstream provider bills their account).
+  const userTokens = useMemo(
+    () => ({
+      replicate: userDoc?.replicateToken || '',
+      openai: userDoc?.openaiToken || '',
+      gemini: userDoc?.geminiToken || '',
+    }),
+    [userDoc?.replicateToken, userDoc?.openaiToken, userDoc?.geminiToken],
+  );
+  const hasUserReplicateToken = !!String(userTokens.replicate).trim();
+  const hasUserOpenAIToken = !!String(userTokens.openai).trim();
+  const hasUserGeminiToken = !!String(userTokens.gemini).trim();
+  const modelHasMatchingByok = useCallback((modelId) => {
+    if (typeof modelId !== 'string') return false;
+    if (modelId.startsWith('openai:')) return hasUserOpenAIToken;
+    if (modelId.startsWith('gemini:')) return hasUserGeminiToken;
+    return hasUserReplicateToken;
+  }, [hasUserReplicateToken, hasUserOpenAIToken, hasUserGeminiToken]);
 
   // ----------------------- UI state ----------------------------------------
   const [mode, setMode] = useState('single'); // 'single' | 'bulk'
@@ -252,7 +274,7 @@ export default function ToolImageGen() {
         transparent: card.transparent,
         numOutputs:  card.numOutputs,
         seed:        card.seed,
-        userToken:   userDoc?.replicateToken || '',
+        userToken:   userTokens,
         modelChain:  chain,
         autoFailover,
         onProgress:  (pct, msg, ctx) => {
@@ -292,7 +314,7 @@ export default function ToolImageGen() {
       concurrencyRef.current.running -= 1;
       pumpQueueRef.current?.();
     }
-  }, [autoFailover, failoverChain, gate, updateCard, userDoc?.replicateToken]);
+  }, [autoFailover, failoverChain, gate, updateCard, userTokens]);
 
   const pumpQueueRef = useRef(null);
   pumpQueueRef.current = () => {
@@ -322,10 +344,12 @@ export default function ToolImageGen() {
       toast.error(`Cannot generate: ${gate.reason}.`);
       return false;
     }
-    // BYOK runs are billed by Replicate on the user's own account,
-    // so we skip the site-credit balance check entirely.
+    // BYOK runs are billed by the upstream provider on the user's own
+    // account, so we skip the site-credit balance check entirely
+    // when the user has a matching token for the selected model.
     const totalCost = gate.cost * promptCount;
-    if (!hasUserReplicateToken && gate.cost > 0 && !gate.isAdmin && (gate.credits < totalCost)) {
+    const byokForPrimary = modelHasMatchingByok(model);
+    if (!byokForPrimary && gate.cost > 0 && !gate.isAdmin && (gate.credits < totalCost)) {
       toast.error(`Need ${totalCost} credits — you have ${gate.credits}.`);
       return false;
     }
@@ -514,11 +538,11 @@ export default function ToolImageGen() {
               <ArrowLeft size={14} /> Back to Generator
             </Link>
             <div className="flex items-center gap-2">
-              {hasUserReplicateToken ? (
+              {modelHasMatchingByok(model) ? (
                 <Link
                   to="/settings"
                   className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 hover:opacity-90 transition-opacity"
-                  title="Replicate runs are billed to your own token — no site credits charged"
+                  title="This run will be billed to your own provider token — no site credits charged"
                 >
                   <Sparkles size={12} /> BYOK · Free
                 </Link>
@@ -562,7 +586,7 @@ export default function ToolImageGen() {
                     fileInputRef={fileInputRef}
                     onBulkInputChange={onBulkInputChange}
                     cost={gate.cost}
-                    byok={hasUserReplicateToken}
+                    byok={modelHasMatchingByok(model)}
                     runningCount={runningCount}
                     maxBulkPrompts={maxBulkPrompts}
                   />
