@@ -383,6 +383,12 @@ export async function runImageGen({
   userToken,
   modelChain,
   autoFailover = true,
+  // Set of provider IDs the admin has switched OFF in the panel
+  // (e.g. `new Set(['replicate'])`). Models that route through a
+  // disabled provider are stripped from the chain before any network
+  // call — saves a 503 round-trip and keeps the failed-attempts list
+  // accurate. The proxy enforces the same toggle as defense in depth.
+  disabledProviders,
   onProgress = () => {},
   signal,
 }) {
@@ -390,14 +396,25 @@ export async function runImageGen({
     throw new Error('Prompt is required.');
   }
   const baseChain = (modelChain && modelChain.length ? modelChain : ['gemini:gemini-2.5-flash-image-preview']);
-  let chain = baseChain.filter((m) => !isModelInCooldown(m));
+  const disabled = disabledProviders instanceof Set
+    ? disabledProviders
+    : new Set(Array.isArray(disabledProviders) ? disabledProviders : []);
+  // Strip every model that routes through a switched-off provider
+  // before we even consider cooldowns — otherwise an admin who only
+  // disables Replicate would still see the chain attempt 5+ Replicate
+  // models before failing over to Gemini Direct.
+  const allowedByProvider = baseChain.filter((m) => !disabled.has(providerForModel(m)));
+  if (!allowedByProvider.length) {
+    throw new Error('All providers are switched OFF in the admin panel. Ask the admin to re-enable Replicate, OpenAI or Gemini.');
+  }
+  let chain = allowedByProvider.filter((m) => !isModelInCooldown(m));
   // Self-heal: if every model in the requested chain is in cooldown,
   // it's almost always because of a previous run that hit a config
   // error and poisoned the table. Clear it and try again so the user
   // isn't permanently locked out.
-  if (!chain.length && baseChain.length) {
+  if (!chain.length && allowedByProvider.length) {
     clearCooldowns();
-    chain = [...baseChain];
+    chain = [...allowedByProvider];
   }
   if (!chain.length) {
     throw new Error('All configured image-gen models are cooling down. Try again in a few minutes.');

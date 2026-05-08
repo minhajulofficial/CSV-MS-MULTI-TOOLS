@@ -91,11 +91,12 @@ async function loadConfig() {
     return cachedConfig;
   }
   const db = getDb();
-  const [replicateSnap, openaiSnap, geminiSnap, modelsSnap] = await Promise.all([
+  const [replicateSnap, openaiSnap, geminiSnap, modelsSnap, appSnap] = await Promise.all([
     db.doc('app_config/replicate').get().catch(() => null),
     db.doc('app_config/openai').get().catch(() => null),
     db.doc('app_config/gemini').get().catch(() => null),
     db.doc('settings/image_gen_models').get().catch(() => null),
+    db.doc('settings/app').get().catch(() => null),
   ]);
   function readToken(snap) {
     const data = snap && snap.exists ? snap.data() : null;
@@ -110,11 +111,25 @@ async function loadConfig() {
       }
     }
   }
+  // Per-provider on/off toggles live in `settings/app.imageGenProviders`.
+  // The admin panel writes this, the client reads it, and we enforce
+  // it here so a disabled provider stays disabled even if a stale
+  // client somehow sends a request through. Anything not explicitly
+  // `false` is treated as on (back-compat with deployments that
+  // haven't written the field yet).
+  const appDoc = appSnap && appSnap.exists ? appSnap.data() : null;
+  const ipRaw = appDoc && appDoc.imageGenProviders ? appDoc.imageGenProviders : {};
+  const providersEnabled = {
+    replicate: ipRaw.replicate !== false,
+    openai:    ipRaw.openai    !== false,
+    gemini:    ipRaw.gemini    !== false,
+  };
   cachedConfig = {
     replicateToken: readToken(replicateSnap),
     openaiToken:    readToken(openaiSnap),
     geminiToken:    readToken(geminiSnap),
     allowedModels,
+    providersEnabled,
   };
   cachedConfigAt = now;
   return cachedConfig;
@@ -517,6 +532,16 @@ module.exports = async function handler(req, res) {
     }
 
     const provider = detectProvider(model);
+    if (config.providersEnabled && config.providersEnabled[provider] === false) {
+      const friendly = provider === 'openai' ? 'OpenAI Direct'
+        : provider === 'gemini' ? 'Gemini Direct'
+        : 'Replicate';
+      res.status(503).json({
+        error: 'service_disabled',
+        message: `${friendly} is switched OFF in the admin panel. Pick a different model or ask the admin to re-enable it.`,
+      });
+      return;
+    }
     const { token, byok } = resolveToken(provider);
     if (!token) {
       res.status(503).json({
@@ -566,6 +591,13 @@ module.exports = async function handler(req, res) {
       return;
     }
     // GET / DELETE always go through Replicate (only async provider).
+    if (config.providersEnabled && config.providersEnabled.replicate === false) {
+      res.status(503).json({
+        error: 'service_disabled',
+        message: 'Replicate is switched OFF in the admin panel.',
+      });
+      return;
+    }
     const { token } = resolveToken('replicate');
     if (!token) {
       res.status(503).json({

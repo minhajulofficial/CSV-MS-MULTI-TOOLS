@@ -471,6 +471,18 @@ export const DEFAULT_SETTINGS = {
     ],
   },
 
+  // Per-provider on/off toggles for image generation. Admin toggles
+  // these in `Admin → Upscaler & Premium APIs`. When a provider is
+  // off, the failover chain skips its models client-side AND the
+  // proxy rejects requests routed to it server-side (defense in
+  // depth). Defaults to all-on for back-compat with sites that
+  // have not set this field yet.
+  imageGenProviders: {
+    replicate: true,
+    openai: true,
+    gemini: true,
+  },
+
   // AI Video Generator (Replicate-backed). Same shape as `imageGen`
   // — `settings/video_gen_models.list` extends the proxy allowlist.
   // Video is much slower and pricier than image gen so the bulk cap
@@ -484,6 +496,14 @@ export const DEFAULT_SETTINGS = {
       'minimax/hailuo-02',
       'bytedance/seedance-1-lite',
     ],
+  },
+
+  // Per-provider on/off toggles for video generation. Video gen is
+  // Replicate-only today, so this is a single switch — but kept as
+  // an object so the schema scales when other providers (Veo direct,
+  // Runway, etc.) get plugged in later.
+  videoGenProviders: {
+    replicate: true,
   },
 
   // Daily / monthly credit top-up policy.

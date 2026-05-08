@@ -76,9 +76,10 @@ async function loadConfig() {
     return cachedConfig;
   }
   const db = getDb();
-  const [tokenSnap, modelsSnap] = await Promise.all([
+  const [tokenSnap, modelsSnap, appSnap] = await Promise.all([
     db.doc('app_config/replicate').get().catch(() => null),
     db.doc('settings/video_gen_models').get().catch(() => null),
+    db.doc('settings/app').get().catch(() => null),
   ]);
   const tokenDoc = tokenSnap && tokenSnap.exists ? tokenSnap.data() : null;
   const modelsDoc = modelsSnap && modelsSnap.exists ? modelsSnap.data() : null;
@@ -90,9 +91,19 @@ async function loadConfig() {
       }
     }
   }
+  // Per-provider on/off toggles live in `settings/app.videoGenProviders`.
+  // Video gen is Replicate-only today, so the Replicate flag here is
+  // effectively a master switch for the whole tool. Anything not
+  // explicitly `false` is treated as on for back-compat.
+  const appDoc = appSnap && appSnap.exists ? appSnap.data() : null;
+  const vpRaw = appDoc && appDoc.videoGenProviders ? appDoc.videoGenProviders : {};
+  const providersEnabled = {
+    replicate: vpRaw.replicate !== false,
+  };
   cachedConfig = {
     token: tokenDoc && typeof tokenDoc.token === 'string' ? tokenDoc.token.trim() : '',
     allowedModels,
+    providersEnabled,
   };
   cachedConfigAt = now;
   return cachedConfig;
@@ -250,6 +261,17 @@ module.exports = async function handler(req, res) {
     res.status(503).json({
       error: 'service_not_configured',
       message: err && err.message ? err.message : 'Video generator is not configured.',
+    });
+    return;
+  }
+
+  // Provider on/off toggle. Video gen routes 100 % through Replicate
+  // today, so a single OFF flag short-circuits the whole proxy with
+  // a friendly admin-disabled error before we even resolve a token.
+  if (config.providersEnabled && config.providersEnabled.replicate === false) {
+    res.status(503).json({
+      error: 'service_disabled',
+      message: 'Video generation is switched OFF in the admin panel. Ask the admin to re-enable Replicate to use this tool.',
     });
     return;
   }

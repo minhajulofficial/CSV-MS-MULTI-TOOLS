@@ -44,10 +44,18 @@ export default function AdminProviderTokenBlock({
   // Status copy
   onlineLabel,              // e.g. "Premium upscaler is online."
   offlineLabel,             // e.g. "Premium upscaler is offline — no token configured."
+  disabledLabel,            // e.g. "Provider is switched OFF in the admin panel."
   // Persistence helpers
   getConfig,                // () => Promise<{token, updatedAt, updatedBy}>
   setToken,                 // (token, adminEmail) => Promise<void>
   clearToken,               // (adminEmail) => Promise<void>
+  // Optional provider on/off toggle. When `onToggleEnabled` is passed
+  // the header renders a switch and the body's status banner reflects
+  // the disabled state. Disabled providers are still allowed to have
+  // a saved token (so flipping the switch back on is one click).
+  providerEnabled,          // boolean | undefined — shown as on by default
+  onToggleEnabled,          // (nextEnabled: boolean) => Promise<void>
+  toggleTitle,              // tooltip on the toggle, e.g. "Disable Replicate"
   // Optional refresh signal
   onChanged,                // () => void  (called after save/clear)
 }) {
@@ -56,9 +64,15 @@ export default function AdminProviderTokenBlock({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const [info, setInfo] = useState(null);
   const [draft, setDraft] = useState('');
   const [showToken, setShowToken] = useState(false);
+
+  const hasToggle = typeof onToggleEnabled === 'function';
+  // Treat anything other than an explicit `false` as "on" so we don't
+  // trip on `undefined` from a settings doc that hasn't been written yet.
+  const enabled = providerEnabled !== false;
 
   const refreshInfo = async () => {
     setLoading(true);
@@ -115,13 +129,26 @@ export default function AdminProviderTokenBlock({
     setClearing(false);
   }
 
+  async function handleToggleEnabled() {
+    if (!hasToggle || toggling) return;
+    const next = !enabled;
+    setToggling(true);
+    try {
+      await onToggleEnabled(next);
+      toast.success(next ? `${title.replace(/ token$/i, '')} switched ON.` : `${title.replace(/ token$/i, '')} switched OFF.`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not update provider.');
+    }
+    setToggling(false);
+  }
+
   return (
-    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+    <div className={`rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 ${hasToggle && !enabled ? 'opacity-80' : ''}`}>
       <div className="flex items-start gap-3 mb-4">
         <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${iconGradient} text-white flex items-center justify-center shrink-0`}>
           <KeyRound size={18} />
         </div>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <h3 className="text-base font-bold text-gray-900 dark:text-white">{title}</h3>
           <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mt-0.5">
             {description}{' '}
@@ -139,6 +166,33 @@ export default function AdminProviderTokenBlock({
             )}
           </p>
         </div>
+        {hasToggle && (
+          <label
+            className="inline-flex items-center gap-2 cursor-pointer select-none shrink-0"
+            title={toggleTitle || (enabled ? 'Switch this provider OFF — its models are removed from every failover chain and the proxy will reject requests routed to it.' : 'Switch this provider back ON.')}
+          >
+            <span className={`text-[10px] font-bold uppercase tracking-wider ${enabled ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'}`}>
+              {enabled ? 'On' : 'Off'}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={enabled}
+              disabled={toggling}
+              onClick={handleToggleEnabled}
+              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:ring-offset-1 dark:focus:ring-offset-gray-900 disabled:opacity-50 disabled:cursor-wait ${
+                enabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                  enabled ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </label>
+        )}
       </div>
 
       {loading ? (

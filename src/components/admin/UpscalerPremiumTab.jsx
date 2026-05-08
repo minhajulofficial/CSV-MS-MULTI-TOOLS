@@ -36,6 +36,8 @@ import {
   getUpscalerModels,
   setUpscalerModels,
   DEFAULT_UPSCALER_MODELS,
+  subscribeToAppSettings,
+  updateAppSettings,
 } from '../../services/userService';
 import AdminProviderTokenBlock from './AdminProviderTokenBlock';
 
@@ -47,6 +49,53 @@ export default function UpscalerPremiumTab({ adminEmail }) {
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsDirty, setModelsDirty] = useState(false);
   const [modelsSaving, setModelsSaving] = useState(false);
+
+  // ─── Provider on/off toggles (live from settings/app) ───
+  // We mirror the on/off flag into the public `settings/app` doc so
+  // the client and the server proxies can both read it without
+  // touching the admin-only `app_config/<provider>` docs.
+  const [imageProviders, setImageProviders] = useState({
+    replicate: true, openai: true, gemini: true,
+  });
+  const [videoProviders, setVideoProviders] = useState({ replicate: true });
+
+  useEffect(() => {
+    const unsub = subscribeToAppSettings((next) => {
+      const ip = next?.imageGenProviders || {};
+      const vp = next?.videoGenProviders || {};
+      setImageProviders({
+        replicate: ip.replicate !== false,
+        openai:    ip.openai    !== false,
+        gemini:    ip.gemini    !== false,
+      });
+      setVideoProviders({
+        replicate: vp.replicate !== false,
+      });
+    });
+    return () => unsub && unsub();
+  }, []);
+
+  // Toggle a provider on/off in the image-gen group only. Used for
+  // the OpenAI and Gemini cards which only ever appear in image gen.
+  // The proxy reads the same `settings/app` doc, so one Firestore
+  // write is enough.
+  async function toggleImageProvider(provider, nextEnabled) {
+    await updateAppSettings({
+      imageGenProviders: {
+        ...imageProviders,
+        [provider]: !!nextEnabled,
+      },
+    });
+  }
+  // Replicate is shared by both image-gen and video-gen, so a single
+  // toggle on the Replicate card flips both groups in lock-step. The
+  // alternative — two toggles on the same card — is confusing.
+  async function toggleReplicateEverywhere(nextEnabled) {
+    await updateAppSettings({
+      imageGenProviders: { ...imageProviders, replicate: !!nextEnabled },
+      videoGenProviders: { ...videoProviders, replicate: !!nextEnabled },
+    });
+  }
 
   const refreshModels = async () => {
     setModelsLoading(true);
@@ -100,7 +149,7 @@ export default function UpscalerPremiumTab({ adminEmail }) {
         dashboardLabel="replicate.com/account/api-tokens"
         dashboardUrl="https://replicate.com/account/api-tokens"
         inputPlaceholder="r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-        inputHelp={(<>Tokens start with <code>r8_</code>. Saved instantly — no Vercel redeploy. The proxy caches the token for 60 s, so a new token takes effect within a minute.</>)}
+        inputHelp={(<>Tokens start with <code>r8_</code>. Saved instantly — no Vercel redeploy. The proxy caches the token for 60 s, so a new token takes effect within a minute. The On/Off switch above lets you take Replicate out of every image-gen and video-gen failover chain without removing the token.</>)}
         iconGradient="from-cyan-500 to-blue-600"
         saveBtnTone="bg-cyan-500 hover:bg-cyan-600"
         onlineLabel="Premium upscaler + image/video gen are online (Replicate)."
@@ -108,6 +157,9 @@ export default function UpscalerPremiumTab({ adminEmail }) {
         getConfig={getAdminReplicateConfig}
         setToken={setAdminReplicateToken}
         clearToken={clearAdminReplicateToken}
+        providerEnabled={imageProviders.replicate && videoProviders.replicate}
+        onToggleEnabled={toggleReplicateEverywhere}
+        toggleTitle="Switch Replicate OFF in /tools/image-gen and /tools/video-gen. The upscaler is unaffected — that has its own model toggles below."
       />
 
       {/* ─── OpenAI Token block ─── */}
@@ -128,6 +180,9 @@ export default function UpscalerPremiumTab({ adminEmail }) {
         getConfig={getAdminOpenAIConfig}
         setToken={setAdminOpenAIToken}
         clearToken={clearAdminOpenAIToken}
+        providerEnabled={imageProviders.openai}
+        onToggleEnabled={(next) => toggleImageProvider('openai', next)}
+        toggleTitle="Switch OpenAI Direct OFF in /tools/image-gen."
       />
 
       {/* ─── Gemini Token block ─── */}
@@ -148,6 +203,9 @@ export default function UpscalerPremiumTab({ adminEmail }) {
         getConfig={getAdminGeminiConfig}
         setToken={setAdminGeminiToken}
         clearToken={clearAdminGeminiToken}
+        providerEnabled={imageProviders.gemini}
+        onToggleEnabled={(next) => toggleImageProvider('gemini', next)}
+        toggleTitle="Switch Gemini Direct OFF in /tools/image-gen."
       />
 
       {/* ─── Models block ─── */}

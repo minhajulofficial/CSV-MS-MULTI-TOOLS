@@ -346,11 +346,24 @@ export async function runVideoGen({
   userToken,
   modelChain,
   autoFailover = true,
+  // Set of provider IDs the admin has switched OFF in the panel.
+  // Video gen is currently Replicate-only, so the only meaningful
+  // value is `new Set(['replicate'])` — but we keep the same shape
+  // as the image-gen helper for symmetry and future providers.
+  disabledProviders,
   onProgress = () => {},
   signal,
 }) {
   if (!prompt || !prompt.trim()) {
     throw new Error('Prompt is required.');
+  }
+  const disabled = disabledProviders instanceof Set
+    ? disabledProviders
+    : new Set(Array.isArray(disabledProviders) ? disabledProviders : []);
+  if (disabled.has('replicate')) {
+    // Every video model routes through Replicate today, so disabling
+    // it disables the whole tool. Bail out before any network call.
+    throw new Error('Replicate is switched OFF in the admin panel. Ask the admin to re-enable it to use the AI Video Generator.');
   }
   const baseChain = (modelChain && modelChain.length ? modelChain : ['minimax/hailuo-02']);
   let chain = baseChain.filter((m) => !isVideoModelInCooldown(m));
