@@ -201,7 +201,7 @@ export default function ToolImageGen() {
   const [model, setModel] = useState(() => {
     const stored = readStored(STORAGE.model, '');
     if (stored && allowedModelIds.has(stored)) return stored;
-    return adminCfg.defaultModel || 'gemini:gemini-2.5-flash-image-preview';
+    return adminCfg.defaultModel || 'gemini:gemini-2.5-flash-image';
   });
 
   // If the admin has switched OFF the provider that owns the

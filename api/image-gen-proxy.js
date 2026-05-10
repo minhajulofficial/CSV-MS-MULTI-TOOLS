@@ -63,6 +63,11 @@ function checkRateLimit(ip) {
 
 // Default whitelist of models. Admin can extend in
 // `settings/image_gen_models.list`.
+//
+// Google renamed `gemini-2.5-flash-image-preview` to `gemini-2.5-flash-image`
+// (preview → GA) and now returns 404 on the old id. We list the new id as
+// canonical and keep the old id as an alias for back-compat with any
+// Firestore docs / cached client state that still reference it.
 const DEFAULT_MODELS = [
   // Replicate-routed
   'black-forest-labs/flux-schnell',
@@ -73,8 +78,21 @@ const DEFAULT_MODELS = [
   'google/nano-banana',
   // Direct providers (colon-prefixed routing)
   'openai:gpt-image-1',
-  'gemini:gemini-2.5-flash-image-preview',
+  'gemini:gemini-2.5-flash-image',
+  'gemini:gemini-2.5-flash-image-preview', // legacy alias — maps to the same upstream
 ];
+
+// Aliases for retired upstream model ids. The proxy normalises an incoming
+// model id through this table before dispatching, so saved chains / picker
+// state from before the Google rename keep working without any client-side
+// migration.
+const MODEL_ALIASES = {
+  'gemini:gemini-2.5-flash-image-preview': 'gemini:gemini-2.5-flash-image',
+};
+
+function canonicaliseModel(model) {
+  return MODEL_ALIASES[model] || model;
+}
 
 const REPLICATE_HOST = 'api.replicate.com';
 const OPENAI_HOST = 'api.openai.com';
@@ -404,7 +422,7 @@ async function callGeminiImage(token, payload, res) {
   let upstream;
   try {
     upstream = await fetch(
-      `https://${GEMINI_HOST}/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${encodeURIComponent(token)}`,
+      `https://${GEMINI_HOST}/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(token)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -446,7 +464,7 @@ async function callGeminiImage(token, payload, res) {
     res.status(502).json({ error: 'gemini_empty', detail: 'Gemini returned no image data.' });
     return;
   }
-  res.status(200).json(syncPrediction('gemini:gemini-2.5-flash-image-preview', urls));
+  res.status(200).json(syncPrediction('gemini:gemini-2.5-flash-image', urls));
 }
 
 module.exports = async function handler(req, res) {
@@ -507,7 +525,7 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'POST') {
     const body = typeof req.body === 'string' ? safeJsonParse(req.body) : req.body || {};
-    const model = String(body.model || 'gemini:gemini-2.5-flash-image-preview');
+    const model = canonicaliseModel(String(body.model || 'gemini:gemini-2.5-flash-image'));
     if (!config.allowedModels.has(model)) {
       res.status(400).json({ error: `Model "${model}" is not in the proxy allowlist.` });
       return;
