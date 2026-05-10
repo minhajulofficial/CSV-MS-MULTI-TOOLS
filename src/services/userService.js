@@ -448,38 +448,31 @@ export const DEFAULT_SETTINGS = {
   // Per-tool gating (admin can flip free/premium/disabled and edit cost).
   tools: DEFAULT_TOOLS,
 
-  // AI Image Generator (Replicate-backed). The proxy reads
-  // `settings/image_gen_models.list` to extend the model allowlist;
-  // this block stores the *user-facing* defaults (which model is
-  // pre-selected, how many concurrent jobs in bulk, max prompts).
+  // AI Image Generator. This site is Gemini-only by request — the
+  // failover chain is a single entry pointing at the Google AI Studio
+  // `gemini-2.5-flash-image-preview` (Nano Banana) model. The proxy
+  // still merges `settings/image_gen_models.list` into its allowlist,
+  // so an admin can re-introduce other models later without a deploy.
   imageGen: {
     defaultModel: 'gemini:gemini-2.5-flash-image-preview',
     autoFailover: true,
     maxBulkPrompts: 50,
     maxConcurrent: 3,
     failoverChain: [
-      // Google AI direct first (uses the gemini token in app_config or
-      // user BYOK), then OpenAI direct, then Replicate-routed models
-      // as optional fallback for sites that have an admin Replicate
-      // token configured.
       'gemini:gemini-2.5-flash-image-preview',
-      'openai:gpt-image-1',
-      'google/nano-banana',
-      'google/imagen-4-fast',
-      'black-forest-labs/flux-schnell',
-      'black-forest-labs/flux-dev',
     ],
   },
 
   // Per-provider on/off toggles for image generation. Admin toggles
-  // these in `Admin → Upscaler & Premium APIs`. When a provider is
-  // off, the failover chain skips its models client-side AND the
-  // proxy rejects requests routed to it server-side (defense in
-  // depth). Defaults to all-on for back-compat with sites that
-  // have not set this field yet.
+  // these in `Admin → Upscaler & Premium APIs`. Replicate + OpenAI
+  // are off by default since the picker no longer surfaces models
+  // from those providers; flipping them on is a no-op until an admin
+  // adds Replicate / OpenAI models back through
+  // `settings/image_gen_models.list`. Gemini stays on as the default
+  // image-gen provider.
   imageGenProviders: {
-    replicate: true,
-    openai: true,
+    replicate: false,
+    openai: false,
     gemini: true,
   },
 
