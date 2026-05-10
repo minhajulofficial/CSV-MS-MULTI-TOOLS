@@ -450,16 +450,16 @@ export const DEFAULT_SETTINGS = {
 
   // AI Image Generator. This site is Gemini-only by request — the
   // failover chain is a single entry pointing at the Google AI Studio
-  // `gemini-2.5-flash-image-preview` (Nano Banana) model. The proxy
+  // `gemini-2.5-flash-image` (Nano Banana) model. The proxy
   // still merges `settings/image_gen_models.list` into its allowlist,
   // so an admin can re-introduce other models later without a deploy.
   imageGen: {
-    defaultModel: 'gemini:gemini-2.5-flash-image-preview',
+    defaultModel: 'gemini:gemini-2.5-flash-image',
     autoFailover: true,
     maxBulkPrompts: 50,
     maxConcurrent: 3,
     failoverChain: [
-      'gemini:gemini-2.5-flash-image-preview',
+      'gemini:gemini-2.5-flash-image',
     ],
   },
 

@@ -40,7 +40,8 @@ export const OUTPUT_FORMATS = [
 // the model picker.
 //
 // This site is Gemini-only by request — image gen routes through
-// Google AI Studio's `gemini-2.5-flash-image-preview` (Nano Banana)
+// Google AI Studio's `gemini-2.5-flash-image` (Nano Banana, formerly
+// `gemini-2.5-flash-image-preview` before Google's preview → GA rename)
 // using the admin-saved Gemini key in `app_config/gemini.token` (or
 // the user's BYOK key from /settings → API Keys). The Replicate
 // and OpenAI direct providers were removed from the picker so users
@@ -49,7 +50,7 @@ export const OUTPUT_FORMATS = [
 // admin extends the catalog through `settings/image_gen_models.list`.
 export const IMAGE_GEN_MODELS = [
   {
-    id: 'gemini:gemini-2.5-flash-image-preview',
+    id: 'gemini:gemini-2.5-flash-image',
     label: 'Nano Banana',
     blurb: 'Google AI Studio direct. Free tier ~250 imgs/day with your own key. Default.',
     accessLevel: 'free',
@@ -325,7 +326,7 @@ export async function runImageGen({
   if (!prompt || !prompt.trim()) {
     throw new Error('Prompt is required.');
   }
-  const baseChain = (modelChain && modelChain.length ? modelChain : ['gemini:gemini-2.5-flash-image-preview']);
+  const baseChain = (modelChain && modelChain.length ? modelChain : ['gemini:gemini-2.5-flash-image']);
   const disabled = disabledProviders instanceof Set
     ? disabledProviders
     : new Set(Array.isArray(disabledProviders) ? disabledProviders : []);
