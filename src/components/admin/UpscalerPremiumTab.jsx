@@ -27,9 +27,6 @@ import {
   getAdminReplicateConfig,
   setAdminReplicateToken,
   clearAdminReplicateToken,
-  getAdminOpenAIConfig,
-  setAdminOpenAIToken,
-  clearAdminOpenAIToken,
   getAdminGeminiConfig,
   setAdminGeminiToken,
   clearAdminGeminiToken,
@@ -51,11 +48,12 @@ export default function UpscalerPremiumTab({ adminEmail }) {
   const [modelsSaving, setModelsSaving] = useState(false);
 
   // ─── Provider on/off toggles (live from settings/app) ───
-  // We mirror the on/off flag into the public `settings/app` doc so
-  // the client and the server proxies can both read it without
-  // touching the admin-only `app_config/<provider>` docs.
+  // Image-gen is Gemini-only on this site (the picker only shows
+  // Nano Banana). Video-gen + the Premium upscaler still use
+  // Replicate, so the Replicate switch flips those two together
+  // without touching image-gen.
   const [imageProviders, setImageProviders] = useState({
-    replicate: true, openai: true, gemini: true,
+    replicate: false, openai: false, gemini: true,
   });
   const [videoProviders, setVideoProviders] = useState({ replicate: true });
 
@@ -64,8 +62,12 @@ export default function UpscalerPremiumTab({ adminEmail }) {
       const ip = next?.imageGenProviders || {};
       const vp = next?.videoGenProviders || {};
       setImageProviders({
-        replicate: ip.replicate !== false,
-        openai:    ip.openai    !== false,
+        // Replicate + OpenAI image-gen models were retired from this
+        // site; treat unset as off so a stale Firestore field doesn't
+        // accidentally re-enable them.
+        replicate: ip.replicate === true,
+        openai:    ip.openai    === true,
+        // Gemini stays as the always-on default; treat unset as on.
         gemini:    ip.gemini    !== false,
       });
       setVideoProviders({
@@ -75,10 +77,9 @@ export default function UpscalerPremiumTab({ adminEmail }) {
     return () => unsub && unsub();
   }, []);
 
-  // Toggle a provider on/off in the image-gen group only. Used for
-  // the OpenAI and Gemini cards which only ever appear in image gen.
-  // The proxy reads the same `settings/app` doc, so one Firestore
-  // write is enough.
+  // Toggle Gemini on/off for image-gen. Replicate + OpenAI image-gen
+  // toggles were removed from the UI when those providers stopped
+  // appearing in the image-gen catalog.
   async function toggleImageProvider(provider, nextEnabled) {
     await updateAppSettings({
       imageGenProviders: {
@@ -87,12 +88,11 @@ export default function UpscalerPremiumTab({ adminEmail }) {
       },
     });
   }
-  // Replicate is shared by both image-gen and video-gen, so a single
-  // toggle on the Replicate card flips both groups in lock-step. The
-  // alternative — two toggles on the same card — is confusing.
+  // Replicate powers the Premium upscaler and the AI Video Generator
+  // — image-gen no longer touches it on this site, so the Replicate
+  // switch only flips video-gen (image-gen stays Gemini-only).
   async function toggleReplicateEverywhere(nextEnabled) {
     await updateAppSettings({
-      imageGenProviders: { ...imageProviders, replicate: !!nextEnabled },
       videoGenProviders: { ...videoProviders, replicate: !!nextEnabled },
     });
   }
@@ -139,73 +139,57 @@ export default function UpscalerPremiumTab({ adminEmail }) {
 
   return (
     <div className="space-y-4">
-      {/* ─── Replicate Token block ─── */}
-      <AdminProviderTokenBlock
-        adminEmail={adminEmail}
-        title="Replicate API token"
-        description={(
-          <>Powers the Premium image upscaler, the AI Image Generator and the AI Video Generator. The token is saved to Firestore and read server-side by <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/upscale-proxy</code>, <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/image-gen-proxy</code> and <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/video-gen-proxy</code>. No Vercel redeploy needed.</>
-        )}
-        dashboardLabel="replicate.com/account/api-tokens"
-        dashboardUrl="https://replicate.com/account/api-tokens"
-        inputPlaceholder="r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-        inputHelp={(<>Tokens start with <code>r8_</code>. Saved instantly — no Vercel redeploy. The proxy caches the token for 60 s, so a new token takes effect within a minute. The On/Off switch above lets you take Replicate out of every image-gen and video-gen failover chain without removing the token.</>)}
-        iconGradient="from-cyan-500 to-blue-600"
-        saveBtnTone="bg-cyan-500 hover:bg-cyan-600"
-        onlineLabel="Premium upscaler + image/video gen are online (Replicate)."
-        offlineLabel="Replicate is offline — no token configured."
-        getConfig={getAdminReplicateConfig}
-        setToken={setAdminReplicateToken}
-        clearToken={clearAdminReplicateToken}
-        providerEnabled={imageProviders.replicate && videoProviders.replicate}
-        onToggleEnabled={toggleReplicateEverywhere}
-        toggleTitle="Switch Replicate OFF in /tools/image-gen and /tools/video-gen. The upscaler is unaffected — that has its own model toggles below."
-      />
-
-      {/* ─── OpenAI Token block ─── */}
-      <AdminProviderTokenBlock
-        adminEmail={adminEmail}
-        title="OpenAI API token"
-        description={(
-          <>Powers <strong>direct</strong> OpenAI image generation (gpt-image-1) in <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/tools/image-gen</code>. Without this, the OpenAI model falls back to BYOK only (or 503 if the user has no key either).</>
-        )}
-        dashboardLabel="platform.openai.com/api-keys"
-        dashboardUrl="https://platform.openai.com/api-keys"
-        inputPlaceholder="sk-xxxxxxxxxxxxxxxxxxxxxxxx"
-        inputHelp={(<>Tokens start with <code>sk-</code> (or <code>sk-proj-</code>). gpt-image-1 costs ~$0.04–$0.16 per image, billed to your OpenAI account.</>)}
-        iconGradient="from-emerald-500 to-teal-600"
-        saveBtnTone="bg-emerald-500 hover:bg-emerald-600"
-        onlineLabel="OpenAI image generation is online."
-        offlineLabel="OpenAI is offline — admin token not set (users can still BYOK)."
-        getConfig={getAdminOpenAIConfig}
-        setToken={setAdminOpenAIToken}
-        clearToken={clearAdminOpenAIToken}
-        providerEnabled={imageProviders.openai}
-        onToggleEnabled={(next) => toggleImageProvider('openai', next)}
-        toggleTitle="Switch OpenAI Direct OFF in /tools/image-gen."
-      />
-
       {/* ─── Gemini Token block ─── */}
+      {/* Image-gen on this site is Gemini-only. Paste the AI Studio
+          key here and it powers Nano Banana for every signed-in user. */}
       <AdminProviderTokenBlock
         adminEmail={adminEmail}
         title="Gemini (AI Studio) API token"
         description={(
-          <>Powers <strong>direct</strong> Google Nano Banana (gemini-2.5-flash-image) in <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/tools/image-gen</code>. AI Studio includes a free tier of ~250 images / day. Without this, the Direct Gemini model falls back to BYOK only.</>
+          <>Powers Google Nano Banana (gemini-2.5-flash-image) in <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/tools/image-gen</code>. AI Studio includes a free tier of ~250 images / day. Without this, image gen falls back to BYOK only — users with their own AI Studio key in <code>Settings → API Keys</code> still work.</>
         )}
         dashboardLabel="aistudio.google.com/apikey"
         dashboardUrl="https://aistudio.google.com/apikey"
         inputPlaceholder="AIzaxxxxxxxxxxxxxxxxxxxxxxxx"
-        inputHelp={(<>Keys start with <code>AIza</code>. The free tier covers ~250 imgs/day; paid is $0.039/image.</>)}
+        inputHelp={(<>Keys start with <code>AIza</code>. The free tier covers ~250 imgs/day; paid is $0.039/image. Saved instantly — no Vercel redeploy. The proxy caches the token for 60 s, so a new token takes effect within a minute.</>)}
         iconGradient="from-amber-500 to-orange-600"
         saveBtnTone="bg-amber-500 hover:bg-amber-600"
-        onlineLabel="Gemini Direct image generation is online."
-        offlineLabel="Gemini Direct is offline — admin token not set (users can still BYOK)."
+        onlineLabel="Image generation is online (Gemini Nano Banana)."
+        offlineLabel="Image generation is offline — Gemini token not set (users can still BYOK)."
+        disabledLabel="Image generation is switched OFF in the admin panel."
         getConfig={getAdminGeminiConfig}
         setToken={setAdminGeminiToken}
         clearToken={clearAdminGeminiToken}
         providerEnabled={imageProviders.gemini}
         onToggleEnabled={(next) => toggleImageProvider('gemini', next)}
-        toggleTitle="Switch Gemini Direct OFF in /tools/image-gen."
+        toggleTitle="Switch image generation OFF site-wide. The proxy will return 503 service_disabled until you flip it back on."
+      />
+
+      {/* ─── Replicate Token block ─── */}
+      {/* Replicate is no longer used by image-gen on this site. It still
+          powers the Premium image upscaler and the AI Video Generator,
+          so the token block stays. The On/Off switch only flips video-gen. */}
+      <AdminProviderTokenBlock
+        adminEmail={adminEmail}
+        title="Replicate API token"
+        description={(
+          <>Powers the Premium image upscaler and the AI Video Generator. Image generation no longer routes through Replicate on this site — Gemini is the sole image-gen provider above. Saved to Firestore and read server-side by <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/upscale-proxy</code> and <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">/api/video-gen-proxy</code>. No Vercel redeploy needed.</>
+        )}
+        dashboardLabel="replicate.com/account/api-tokens"
+        dashboardUrl="https://replicate.com/account/api-tokens"
+        inputPlaceholder="r8_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        inputHelp={(<>Tokens start with <code>r8_</code>. Saved instantly — the proxy refreshes within ~60 s. The On/Off switch takes Replicate out of the video-gen failover chain (the upscaler has its own model toggles below).</>)}
+        iconGradient="from-cyan-500 to-blue-600"
+        saveBtnTone="bg-cyan-500 hover:bg-cyan-600"
+        onlineLabel="Premium upscaler + video gen are online (Replicate)."
+        offlineLabel="Replicate is offline — no token configured."
+        disabledLabel="Replicate is switched OFF — video generation is offline."
+        getConfig={getAdminReplicateConfig}
+        setToken={setAdminReplicateToken}
+        clearToken={clearAdminReplicateToken}
+        providerEnabled={videoProviders.replicate}
+        onToggleEnabled={toggleReplicateEverywhere}
+        toggleTitle="Switch Replicate OFF in /tools/video-gen. The upscaler keeps its own per-model toggles below."
       />
 
       {/* ─── Models block ─── */}
