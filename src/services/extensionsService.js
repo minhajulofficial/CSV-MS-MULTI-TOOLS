@@ -24,15 +24,39 @@ import {
   increment,
   updateDoc,
 } from 'firebase/firestore';
-import {
-  ref as storageRef,
-  uploadBytes,
-  getDownloadURL,
-  deleteObject,
-} from 'firebase/storage';
-import { db, storage } from '../firebase/config';
+import { db } from '../firebase/config';
+import { getSupabase, SUPABASE_BUCKET, isSupabaseConfigured } from '../lib/supabase';
 
 const EXT_COLLECTION = 'extensions';
+
+// Storage layout inside the Supabase bucket. Every extension's files
+// live under a folder keyed by id so deleting an extension is a
+// simple recursive remove on `extensions/{id}/`.
+function bundleObjectPath(id) {
+  return `${id}/bundle.zip`;
+}
+function iconObjectPath(id) {
+  return `${id}/icon.png`;
+}
+function screenshotObjectPath(id, index, ext) {
+  return `${id}/screenshot-${index}.${ext}`;
+}
+
+// Throw a friendly error if Supabase isn't configured. Used by the
+// upload helpers so admins on a fresh install see a clear "configure
+// Supabase first" message instead of a cryptic null-pointer crash.
+function requireSupabase() {
+  if (!isSupabaseConfigured()) {
+    throw new Error(
+      'Supabase is not configured. Set REACT_APP_SUPABASE_URL and REACT_APP_SUPABASE_ANON_KEY env vars, or paste an external URL in the form instead.'
+    );
+  }
+  const client = getSupabase();
+  if (!client) {
+    throw new Error('Supabase client failed to initialise.');
+  }
+  return client;
+}
 
 // Slugify a name into a Firestore-safe id. Lowercase, dashes, no spaces
 // or punctuation. Used by the admin form when the admin starts typing
@@ -192,49 +216,72 @@ export async function saveExtension(id, data) {
 }
 
 // Delete the Firestore doc + any Storage objects under
-// extensions/{id}/*. Best-effort on Storage — Firestore deletion is
+// {bucket}/{id}/*. Best-effort on Storage — Firestore deletion is
 // the source of truth.
 export async function deleteExtension(id) {
   if (!id) return;
-  // Try to delete known Storage paths. If the doc never had uploads
-  // (e.g. URLs were external), all three calls will 404 — that's fine.
-  const candidates = [
-    `extensions/${id}/icon.png`,
-    `extensions/${id}/bundle.zip`,
-  ];
-  await Promise.all(
-    candidates.map((p) => deleteObject(storageRef(storage, p)).catch(() => {}))
-  );
+  if (isSupabaseConfigured()) {
+    // Try to delete known Storage paths. If the doc never had uploads
+    // (e.g. URLs were external), Supabase returns success for missing
+    // keys, so this is safe to call unconditionally. Screenshots can't
+    // be enumerated without a list call — caller should manage those
+    // separately or we'd add a `list({ prefix })` here.
+    try {
+      const client = getSupabase();
+      await client.storage
+        .from(SUPABASE_BUCKET)
+        .remove([bundleObjectPath(id), iconObjectPath(id)]);
+    } catch {
+      // Network / permission failure — Firestore delete is the source
+      // of truth, so swallow.
+    }
+  }
   await deleteDoc(doc(db, EXT_COLLECTION, id));
 }
 
-// Upload an extension's zip bundle to Firebase Storage. Returns the
+// Upload an extension's zip bundle to Supabase Storage. Returns the
 // public download URL + size so the admin form can persist them on the
-// Firestore doc. We store every version at the same path (overwrite)
-// so the latest version is always served — versioned history would
-// blow up the bucket and isn't needed for v1.
+// Firestore doc. We store every version at the same path (overwrite,
+// `upsert: true`) so the latest version is always served — versioned
+// history would blow up the bucket and isn't needed for v1.
 export async function uploadExtensionBundle(id, file, onProgress) {
   if (!id) throw new Error('Extension id is required.');
   if (!file) throw new Error('Bundle file is required.');
-  const path = `extensions/${id}/bundle.zip`;
-  const ref = storageRef(storage, path);
-  // Note: uploadBytesResumable would give real progress. Plain
-  // uploadBytes is simpler; we fake a 0% → 100% step.
+  const client = requireSupabase();
+  const path = bundleObjectPath(id);
+  // Note: Supabase JS SDK doesn't expose upload progress in the
+  // browser. Fake a 0% → 100% step so the admin form's UI matches the
+  // previous Firebase Storage behaviour.
   if (onProgress) onProgress(0);
-  await uploadBytes(ref, file, { contentType: 'application/zip' });
+  const { error } = await client.storage
+    .from(SUPABASE_BUCKET)
+    .upload(path, file, {
+      contentType: 'application/zip',
+      upsert: true,
+      cacheControl: '3600',
+    });
+  if (error) throw error;
   if (onProgress) onProgress(100);
-  const url = await getDownloadURL(ref);
-  return { url, size: file.size };
+  const { data: pub } = client.storage.from(SUPABASE_BUCKET).getPublicUrl(path);
+  return { url: pub.publicUrl, size: file.size };
 }
 
 // Upload an icon image to Storage. Same overwrite-by-path strategy.
 export async function uploadExtensionIcon(id, file) {
   if (!id) throw new Error('Extension id is required.');
   if (!file) throw new Error('Icon file is required.');
-  const path = `extensions/${id}/icon.png`;
-  const ref = storageRef(storage, path);
-  await uploadBytes(ref, file, { contentType: file.type || 'image/png' });
-  return getDownloadURL(ref);
+  const client = requireSupabase();
+  const path = iconObjectPath(id);
+  const { error } = await client.storage
+    .from(SUPABASE_BUCKET)
+    .upload(path, file, {
+      contentType: file.type || 'image/png',
+      upsert: true,
+      cacheControl: '3600',
+    });
+  if (error) throw error;
+  const { data: pub } = client.storage.from(SUPABASE_BUCKET).getPublicUrl(path);
+  return pub.publicUrl;
 }
 
 // Upload a single screenshot. Caller is responsible for managing the
@@ -242,12 +289,20 @@ export async function uploadExtensionIcon(id, file) {
 export async function uploadExtensionScreenshot(id, file, index) {
   if (!id) throw new Error('Extension id is required.');
   if (!file) throw new Error('Screenshot file is required.');
+  const client = requireSupabase();
   const safeIdx = Number.isFinite(index) ? index : Date.now();
   const ext = (file.name.split('.').pop() || 'png').toLowerCase();
-  const path = `extensions/${id}/screenshot-${safeIdx}.${ext}`;
-  const ref = storageRef(storage, path);
-  await uploadBytes(ref, file, { contentType: file.type || 'image/png' });
-  return getDownloadURL(ref);
+  const path = screenshotObjectPath(id, safeIdx, ext);
+  const { error } = await client.storage
+    .from(SUPABASE_BUCKET)
+    .upload(path, file, {
+      contentType: file.type || 'image/png',
+      upsert: true,
+      cacheControl: '3600',
+    });
+  if (error) throw error;
+  const { data: pub } = client.storage.from(SUPABASE_BUCKET).getPublicUrl(path);
+  return pub.publicUrl;
 }
 
 // Atomically increment the `downloads` counter on an extension. Used
