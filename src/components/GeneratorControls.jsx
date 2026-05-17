@@ -156,14 +156,23 @@ export default function GeneratorControls({
             <Toggle icon={<Sun size={11} />}    label="White Background"   checked={settings.whiteBackground}   onChange={(v) => updateSetting('whiteBackground', v)} />
             <Toggle icon={<Camera size={11} />} label="Camera Parameters"  checked={settings.cameraParameters}  onChange={(v) => updateSetting('cameraParameters', v)} />
 
-            <Slider
+            <RangeSlider
               label="Prompt length"
-              min={100}
-              max={1000}
-              step={50}
-              value={settings.promptLength}
-              onChange={(v) => updateSetting('promptLength', v)}
+              min={50}
+              max={1500}
+              step={25}
+              valueMin={settings.promptLengthMin}
+              valueMax={settings.promptLengthMax}
+              onChangeMin={(v) => {
+                // Keep at least a 50-char gap so the LLM isn't asked for
+                // a single, impossible length (e.g. min=500, max=500).
+                updateSetting('promptLengthMin', Math.min(v, settings.promptLengthMax - 50));
+              }}
+              onChangeMax={(v) => {
+                updateSetting('promptLengthMax', Math.max(v, settings.promptLengthMin + 50));
+              }}
               suffix="chars"
+              hint="Output is guaranteed to fall in this range — short responses are re-prompted, long ones are truncated."
             />
 
             <div>
@@ -235,6 +244,82 @@ function Slider({ label, min, max, step = 1, value, onChange, suffix }) {
         onChange={(e) => onChange(Number(e.target.value))}
         className="w-full accent-green-500"
       />
+    </div>
+  );
+}
+
+// Min/max range control. Two stacked sliders + small number inputs so the
+// user can either drag or type an exact value. Parent enforces the
+// min < max invariant on every change so the textbox can't be used to
+// produce an impossible interval.
+function RangeSlider({ label, min, max, step = 1, valueMin, valueMax, onChangeMin, onChangeMax, suffix, hint }) {
+  function clampMin(v) {
+    if (!Number.isFinite(v)) return valueMin;
+    return Math.max(min, Math.min(v, max));
+  }
+  function clampMax(v) {
+    if (!Number.isFinite(v)) return valueMax;
+    return Math.max(min, Math.min(v, max));
+  }
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+          <Sliders size={9} /> {label}
+        </span>
+        <span className="text-[11px] font-bold text-gray-900 dark:text-white">
+          {valueMin}–{valueMax} {suffix}
+        </span>
+      </div>
+      <div className="space-y-2">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider w-7">Min</span>
+            <input
+              type="range"
+              min={min}
+              max={max}
+              step={step}
+              value={valueMin}
+              onChange={(e) => onChangeMin(clampMin(Number(e.target.value)))}
+              className="flex-1 accent-green-500"
+            />
+            <input
+              type="number"
+              min={min}
+              max={max}
+              step={step}
+              value={valueMin}
+              onChange={(e) => onChangeMin(clampMin(Number(e.target.value)))}
+              className="w-16 px-1.5 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 text-[10px] font-bold text-right focus:outline-none focus:border-green-500"
+            />
+          </div>
+        </div>
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider w-7">Max</span>
+            <input
+              type="range"
+              min={min}
+              max={max}
+              step={step}
+              value={valueMax}
+              onChange={(e) => onChangeMax(clampMax(Number(e.target.value)))}
+              className="flex-1 accent-green-500"
+            />
+            <input
+              type="number"
+              min={min}
+              max={max}
+              step={step}
+              value={valueMax}
+              onChange={(e) => onChangeMax(clampMax(Number(e.target.value)))}
+              className="w-16 px-1.5 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 text-[10px] font-bold text-right focus:outline-none focus:border-green-500"
+            />
+          </div>
+        </div>
+      </div>
+      {hint && <p className="text-[10px] text-gray-400 mt-1.5 leading-snug">{hint}</p>}
     </div>
   );
 }

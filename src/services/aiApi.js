@@ -840,21 +840,58 @@ async function timedFetch(url, options) {
 // Prompt builder
 // ---------------------------------------------------------------------------
 
+// Resolve the user-configured prompt-length bounds, accepting either the
+// new min/max pair or the legacy single `promptLength` value (used by old
+// callers / saved bulk-options) so the controller still works during
+// migration. Returns sane defaults when nothing is configured.
+function resolvePromptBounds(options) {
+  const fromMin = Number(options.promptLengthMin);
+  const fromMax = Number(options.promptLengthMax);
+  const legacy  = Number(options.promptLength);
+  let min = Number.isFinite(fromMin) ? fromMin : null;
+  let max = Number.isFinite(fromMax) ? fromMax : null;
+  if (min == null && max == null && Number.isFinite(legacy)) {
+    // Treat the legacy single value as a max ceiling with a 60% floor.
+    max = legacy;
+    min = Math.max(50, Math.round(legacy * 0.6));
+  }
+  if (min == null) min = 300;
+  if (max == null) max = Math.max(min + 50, 700);
+  if (min > max) [min, max] = [max, min];
+  // Always keep at least a small gap so the LLM isn't asked for an
+  // impossible point-length.
+  if (max - min < 50) max = min + 50;
+  return { min, max };
+}
+
+// Re-prompt used when the first response undershoots the user's minimum
+// length. Feeds the current text back to the model and tells it exactly
+// how many characters short it is so it can extend with concrete detail
+// instead of fluff.
+function buildExtendPrompt(currentText, min, max) {
+  const have = (currentText || '').length;
+  const deficit = Math.max(0, min - have);
+  const target = Math.round((min + max) / 2);
+  return `Below is a text-to-image prompt that is too short. Extend it so it is at least ${min} characters and at most ${max} characters long. Aim for around ${target} characters total. Add concrete sensory details — texture, palette, lens, light direction, mood, foreground/background — rather than padding with filler or repeating phrases. Keep the original subject and style intact.\n\nCurrent prompt (${have} chars, ${deficit} short of the minimum):\n${currentText}\n\nOUTPUT RULES:\n- Return ONLY the extended prompt as plain text, no markdown, no JSON, no quotes.\n- Do NOT prepend "Extended:" or any other label.\n- Do NOT use code fences.`;
+}
+
 function buildPrompt(options) {
   const {
     mode, platform, titleMin, titleMax, kwMin, kwMax, descMin, descMax,
     singleWordKw, silhouette, transparent, customPrompt,
-    promptLength, whiteBackground, cameraParameters, negativePromptWords,
+    whiteBackground, cameraParameters, negativePromptWords,
     prefix, suffix, negativeTitleWords, negativeKeywords,
   } = options;
 
   if (mode === 'img2prompt') {
-    const len = promptLength || 500;
+    const { min, max } = resolvePromptBounds(options);
     // Vision LLMs love to wrap output in JSON / markdown fences even when
     // told not to. The instructions below are reinforced by client-side
     // parsing in extractImg2PromptText() so a non-compliant response is
-    // still salvaged.
-    let p = `Analyze this image and write a single creative text-to-image prompt that could recreate it. Be specific about subjects, composition, lighting, style and mood. Maximum ${len} characters.\n\nIMPORTANT OUTPUT RULES:\n- Return ONLY the prompt as plain text.\n- Do NOT wrap it in JSON, an object, or quotes.\n- Do NOT include keys like "prompt", "negative_prompt", "style", "aspect_ratio".\n- Do NOT use markdown code fences.\n- Do NOT prepend a label, preface or explanation.`;
+    // still salvaged. The length instruction is repeated in a couple of
+    // forms because models routinely ignore single-line length hints.
+    const target = Math.round((min + max) / 2);
+    let p = `Analyze this image and write a single creative text-to-image prompt that could recreate it. Be specific about subjects, composition, lighting, style and mood.\n\nLENGTH REQUIREMENT (STRICT):\n- The prompt MUST be at least ${min} characters long.\n- The prompt MUST be at most ${max} characters long.\n- Aim for around ${target} characters. Count characters carefully.\n- If the natural description is short, add concrete sensory details (texture, palette, lens, light direction, mood) until you reach at least ${min} characters \u2014 do NOT pad with filler or repeat sentences.\n\nIMPORTANT OUTPUT RULES:\n- Return ONLY the prompt as plain text.\n- Do NOT wrap it in JSON, an object, or quotes.\n- Do NOT include keys like "prompt", "negative_prompt", "style", "aspect_ratio".\n- Do NOT use markdown code fences.\n- Do NOT prepend a label, preface or explanation.`;
     if (whiteBackground) p += '\nNote: scene is on a clean white background.';
     if (cameraParameters) p += '\nInclude camera parameters (lens, aperture, shutter speed) if appropriate.';
     if (negativePromptWords) p += `\nAvoid these words: ${negativePromptWords}.`;
@@ -1481,10 +1518,35 @@ export async function generateMetadata(file, options, callbacks = {}) {
       fallback: lastSuccessfulProvider !== selected,
     };
     if (options.mode === 'img2prompt') {
-      return enforceUserSettings(
+      let result = enforceUserSettings(
         { prompt: extractImg2PromptText(responseText), _meta: meta },
         options,
       );
+      // The LLM frequently undershoots the requested minimum length on
+      // the first pass. Re-prompt the same key once asking it to expand
+      // the response, then keep whichever attempt is closer to the
+      // requested range. We only retry on undershoot (not overshoot —
+      // that's already truncated to max in enforceUserSettings).
+      if (result.prompt && result.promptBoundsOk === false
+          && result.prompt.length < result.promptBoundsMin) {
+        try {
+          const extendPrompt = buildExtendPrompt(result.prompt, result.promptBoundsMin, result.promptBoundsMax);
+          const retryText = await withRetry(providerId, () =>
+            callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
+          );
+          const retried = enforceUserSettings(
+            { prompt: extractImg2PromptText(retryText), _meta: { ...meta, extended: true } },
+            options,
+          );
+          if (retried.prompt && retried.prompt.length > result.prompt.length) {
+            result = retried;
+          }
+        } catch {
+          // Best-effort retry — keep the original short result rather
+          // than failing the whole generation.
+        }
+      }
+      return result;
     }
     const parsed = parseMetadataResponse(responseText);
     return enforceUserSettings({ ...parsed, _meta: meta }, options);
@@ -1585,14 +1647,21 @@ function applyAffix(text, prefix, suffix) {
 
 function enforceUserSettings(result, options) {
   if (!result) return result;
-  const { mode, prefix, suffix, negativeTitleWords, negativeKeywords, negativePromptWords, promptLength } = options;
+  const { mode, prefix, suffix, negativeTitleWords, negativeKeywords, negativePromptWords } = options;
   if (mode === 'img2prompt') {
+    const { min, max } = resolvePromptBounds(options);
     let p = stripBannedWords(result.prompt, negativePromptWords);
     p = applyAffix(p, prefix, suffix);
-    if (promptLength && p.length > promptLength) {
-      p = p.slice(0, promptLength).replace(/\s+\S*$/, '').trim();
+    if (p.length > max) {
+      // Truncate to max but back up to the previous word boundary so we
+      // don't leave a half-word at the end.
+      p = p.slice(0, max).replace(/\s+\S*$/, '').trim();
     }
     result.prompt = p;
+    result.promptLength = p.length;
+    result.promptBoundsOk = p.length >= min && p.length <= max;
+    result.promptBoundsMin = min;
+    result.promptBoundsMax = max;
     return result;
   }
   if (typeof result.title === 'string') {
