@@ -924,6 +924,47 @@ function buildExtendPrompt(currentText, min, max) {
   return `Below is a text-to-image prompt that is too short. Extend it so it is at least ${min} characters and at most ${max} characters long. Aim for around ${target} characters total. Add concrete sensory details — texture, palette, lens, light direction, mood, foreground/background — rather than padding with filler or repeating phrases. Keep the original subject and style intact.\n\nCurrent prompt (${have} chars, ${deficit} short of the minimum):\n${currentText}\n\nOUTPUT RULES:\n- Return ONLY the extended prompt as plain text, no markdown, no JSON, no quotes.\n- Do NOT prepend "Extended:" or any other label.\n- Do NOT use code fences.`;
 }
 
+// Re-prompt used in metadata mode when the LLM's title undershoots the
+// configured minimum character count. Vision LLMs habitually return
+// 40-70 char titles regardless of the schema's STRICT instruction, so
+// we feed the current title back and ask for a longer version with
+// extra descriptive detail. The retry only fires when titleBoundsOk
+// is false AND length < min; over-length titles are already handled
+// by the deterministic word-boundary truncation in enforceUserSettings.
+function buildTitleExtendPrompt(currentTitle, tMin, tMax, negativeTitleWords) {
+  const have = (currentTitle || '').length;
+  const deficit = Math.max(0, tMin - have);
+  const target = Math.round((tMin + tMax) / 2);
+  let p = `The microstock title below is too short. Rewrite it so the new title is at least ${tMin} characters and at most ${tMax} characters long. Aim for around ${target} characters. Keep the same subject as the current title and stay accurate to the image — add concrete descriptors (material, colour, mood, setting, style, composition) instead of padding with filler or repeating words.\n\nCurrent title (${have} chars, ${deficit} short of the minimum):\n${currentTitle}\n\nOUTPUT RULES:\n- Return ONLY the new title as plain text, no quotes, no markdown, no JSON.\n- Do NOT prepend "Title:" or any other label.\n- Do NOT use code fences.\n- Keep it SEO-friendly, no filler words like "amazing", "stunning", "beautiful" unless visually justified.`;
+  if (negativeTitleWords) p += `\n- Do NOT include any of these words: ${negativeTitleWords}`;
+  return p;
+}
+
+// Strip whatever wrapping a vision LLM puts around a single-line title
+// reply (quotes, "Title:" prefix, code fences, surrounding JSON). Falls
+// back to the trimmed raw text — never throws.
+function extractTitleText(raw) {
+  if (!raw) return '';
+  let text = String(raw).trim();
+  const fence = text.match(/^```(?:json|text)?\s*\n?([\s\S]*?)\n?```$/i);
+  if (fence) text = fence[1].trim();
+  if (text.startsWith('{')) {
+    try {
+      const obj = JSON.parse(text);
+      if (typeof obj.title === 'string' && obj.title.trim()) return obj.title.trim();
+    } catch {
+      const m = text.match(/"title"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+      if (m) return m[1].trim();
+    }
+  }
+  // First non-empty line, with common prefixes / quotes stripped.
+  const firstLine = text.split(/\r?\n/).map((s) => s.trim()).find(Boolean) || '';
+  return firstLine
+    .replace(/^["'`*]+|["'`*]+$/g, '')
+    .replace(/^(?:title|new title|rewritten title)\s*[:-]\s*/i, '')
+    .trim();
+}
+
 // Re-prompt used in metadata mode when the keyword array undershoots the
 // configured minimum. We feed back the existing keywords and ask for
 // only the deficit, with strict instructions not to repeat any. The
@@ -1621,6 +1662,43 @@ export async function generateMetadata(file, options, callbacks = {}) {
     }
     const parsed = parseMetadataResponse(responseText);
     let result = enforceUserSettings({ ...parsed, _meta: meta }, options);
+    // Title-length undershoot retry: vision LLMs habitually return
+    // 40-70 char titles and ignore the schema's STRICT instruction.
+    // When the post-enforcement title is below the configured min,
+    // feed it back asking for a longer rewrite, then run the response
+    // through enforceUserSettings again so banned-words / prefix /
+    // suffix / max-truncation all stay consistent. Best-effort — if
+    // the retry fails we keep the original short title + amber badge.
+    if (typeof result?.title === 'string'
+        && result.titleBoundsOk === false
+        && result.titleLength < result.titleBoundsMin) {
+      try {
+        const extendPrompt = buildTitleExtendPrompt(
+          result.title,
+          result.titleBoundsMin,
+          result.titleBoundsMax,
+          options.negativeTitleWords,
+        );
+        const retryText = await withRetry(providerId, () =>
+          callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
+        );
+        const extended = extractTitleText(retryText);
+        if (extended && extended.length > result.title.length) {
+          // The extension prompt asks the LLM to honour the same
+          // negative-word list, but we still run it through
+          // enforceUserSettings so the banned-word filter + max
+          // truncation + prefix/suffix re-application + fresh
+          // bounds-ok flag all stay deterministic. Keep the
+          // original keywords + description untouched.
+          result = enforceUserSettings(
+            { ...result, title: extended, _meta: { ...meta, titleExtended: true } },
+            options,
+          );
+        }
+      } catch {
+        // Keep the original short title if the retry path fails.
+      }
+    }
     // Keyword-count undershoot retry: mirror the prompt-extension path
     // for img2prompt. When the model returns fewer than the configured
     // min, ask it for ONLY the deficit (with the existing list visible
