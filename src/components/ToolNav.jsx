@@ -10,7 +10,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
-  Wand2, Film, Moon, Sun,
+  Wand2, Film, Moon, Sun, Puzzle,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -35,6 +35,13 @@ const NAV_ITEMS = [
 // move other tools into / out of the secondary section later.
 const MORE_TOOLS = [
   { key: 'analyzer', to: '/tools/analyzer', label: 'Microstock Analyzer', Icon: BarChart3 },
+];
+
+// Secondary section entries that bypass the tool-gating config — they
+// always show up under "More" regardless of the admin tool toggles.
+// Used for non-tool sections like the public Extensions catalog.
+const MORE_STATIC = [
+  { key: 'extensions', to: '/extensions', label: 'Extensions', Icon: Puzzle },
 ];
 
 export default function ToolNav() {
@@ -125,6 +132,32 @@ export default function ToolNav() {
                 onNavigate={close}
               />
             ))}
+            {MORE_STATIC.map(({ key, to, label, Icon }) => {
+              const isActive = location.pathname === to
+                || (to !== '/' && location.pathname.startsWith(to));
+              return (
+                <li key={key}>
+                  <Link
+                    to={to}
+                    onClick={close}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
+                      isActive
+                        ? 'bg-green-500 text-white shadow-sm'
+                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                    }`}>
+                      <Icon size={13} />
+                    </span>
+                    <span className="flex-1 truncate">{label}</span>
+                  </Link>
+                </li>
+              );
+            })}
             <li>
               <Link
                 to="/events"
