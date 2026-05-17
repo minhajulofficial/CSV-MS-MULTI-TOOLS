@@ -26,8 +26,11 @@ const DEFAULT_SETTINGS = {
   useSuffix: false,
   useNegativeTitle: false,
   useNegativeKeywords: false,
-  // Prompt mode
-  promptLength: 500,
+  // Prompt mode — strict character bounds (LLM is asked for a length in
+  // this range and the result is truncated to max client-side; if the
+  // LLM undershoots we re-prompt once asking it to be more verbose).
+  promptLengthMin: 300,
+  promptLengthMax: 700,
   whiteBackground: false,
   cameraParameters: false,
   useNegativePrompt: false,
@@ -149,7 +152,8 @@ export default function GeneratorWorkbench() {
       silhouette: false,
       transparent: false,
       customPrompt: '',
-      promptLength: settings.promptLength,
+      promptLengthMin: settings.promptLengthMin,
+      promptLengthMax: settings.promptLengthMax,
       whiteBackground: settings.whiteBackground,
       cameraParameters: settings.cameraParameters,
       negativePromptWords: settings.useNegativePrompt ? settings.negativePromptWords : '',
@@ -653,15 +657,47 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy }) 
             <>
               {isPrompt ? (
                 <>
-                  <Field
-                    label="Creative Prompt"
-                    value={fieldValue('prompt')}
-                    placeholder="Prompt will appear here..."
-                    rows={6}
-                  />
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1.5">
-                    Source: Based on image "{entry.file.name}"
-                  </p>
+                  {(() => {
+                    const promptText = fieldValue('prompt');
+                    const charCount = promptText.length;
+                    const min = result?.promptBoundsMin;
+                    const max = result?.promptBoundsMax;
+                    // Colour the count green when the response landed in
+                    // the requested band, amber when the LLM undershot
+                    // the minimum (we surface it instead of hiding so
+                    // the user knows the constraint wasn't honoured).
+                    const inBounds = !Number.isFinite(min) || !Number.isFinite(max)
+                      ? true
+                      : charCount >= min && charCount <= max;
+                    return (
+                      <>
+                        <Field
+                          label={`Creative Prompt (${charCount} chars)`}
+                          value={promptText}
+                          placeholder="Prompt will appear here..."
+                          rows={6}
+                        />
+                        <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[10px]">
+                          <span className={`px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
+                            inBounds
+                              ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-300'
+                              : 'bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300'
+                          }`}>
+                            {charCount} chars
+                          </span>
+                          {Number.isFinite(min) && Number.isFinite(max) && (
+                            <span className="text-gray-500 dark:text-gray-400">
+                              target {min}–{max}
+                              {!inBounds && charCount < min && ' · LLM under-delivered'}
+                            </span>
+                          )}
+                          <span className="text-gray-500 dark:text-gray-400">
+                            · Source: "{entry.file.name}"
+                          </span>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </>
               ) : (
                 <>
@@ -758,7 +794,19 @@ function FormatIcon({ tag }) {
 function loadSettings() {
   try {
     const saved = localStorage.getItem('csvtree_workbench_settings');
-    return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+    if (!saved) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(saved);
+    const merged = { ...DEFAULT_SETTINGS, ...parsed };
+    // Migrate users who saved the legacy single `promptLength` field
+    // back when the prompt-length control was a single slider. We seed
+    // both bounds off it so saved settings keep working without surprise.
+    if (parsed && typeof parsed.promptLength === 'number'
+        && (parsed.promptLengthMin == null && parsed.promptLengthMax == null)) {
+      const span = Math.max(150, Math.round(parsed.promptLength * 0.4));
+      merged.promptLengthMin = Math.max(50, parsed.promptLength - Math.round(span / 2));
+      merged.promptLengthMax = Math.max(merged.promptLengthMin + 50, parsed.promptLength);
+    }
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
