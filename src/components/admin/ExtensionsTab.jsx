@@ -22,6 +22,8 @@ import {
   FileArchive,
   Image as ImageIcon,
   ExternalLink,
+  Link2,
+  Info,
 } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import {
@@ -174,6 +176,25 @@ export default function ExtensionsTab() {
     }
   }
 
+  function explainStorageError(err) {
+    const msg = String(err?.message || err || '').toLowerCase();
+    if (
+      msg.includes('storage/unauthorized') ||
+      msg.includes('permission') ||
+      msg.includes('cors') ||
+      msg.includes('preflight') ||
+      msg.includes('blocked') ||
+      msg.includes('failed to fetch') ||
+      msg.includes('network') ||
+      msg.includes('bucket') ||
+      msg.includes('not found') ||
+      msg.includes('storage/object-not-found')
+    ) {
+      return 'Firebase Storage upload failed. If you are on the free plan and Storage is not enabled, paste an external URL (GitHub Releases / Drive direct link) in the field above instead.';
+    }
+    return err?.message || 'Upload failed.';
+  }
+
   async function handleBundleUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -198,7 +219,7 @@ export default function ExtensionsTab() {
       }));
       toast.success('Bundle uploaded.');
     } catch (err) {
-      toast.error(err?.message || 'Bundle upload failed.');
+      toast.error(explainStorageError(err));
     }
     setUploadingBundle(false);
     e.target.value = '';
@@ -218,7 +239,7 @@ export default function ExtensionsTab() {
       setForm((prev) => ({ ...prev, iconUrl: url }));
       toast.success('Icon uploaded.');
     } catch (err) {
-      toast.error(err?.message || 'Icon upload failed.');
+      toast.error(explainStorageError(err));
     }
     setUploadingIcon(false);
     e.target.value = '';
@@ -529,8 +550,18 @@ function ExtensionForm({
         </Field>
       </div>
 
-      {/* Uploads */}
-      <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+      {/* Uploads — either upload to Firebase Storage OR paste an
+          external URL (GitHub Releases, Drive direct link, etc.).
+          Useful when Firebase Storage isn't enabled (free plan). */}
+      <div className="mt-4 rounded-lg border border-blue-200 dark:border-blue-900/40 bg-blue-50/30 dark:bg-blue-900/10 px-3 py-2 text-[11px] text-blue-700 dark:text-blue-300 inline-flex items-start gap-1.5">
+        <Info size={12} className="shrink-0 mt-0.5" />
+        <span>
+          Upload to Firebase Storage <strong>or</strong> paste an external URL
+          (GitHub Releases / Drive / Dropbox direct link). External URLs work
+          on the Firebase free plan without enabling Storage.
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
         <UploadBlock
           label="Bundle (.zip)"
           icon={<FileArchive size={14} />}
@@ -540,6 +571,27 @@ function ExtensionForm({
           currentUrl={form.downloadUrl}
           currentName={form.fileName}
           currentSize={form.fileSize}
+          urlValue={form.downloadUrl}
+          urlPlaceholder="https://github.com/you/repo/releases/download/v1/bundle.zip"
+          onUrlChange={(v) => updateField('downloadUrl', v)}
+          extraFields={
+            <>
+              <input
+                type="text"
+                value={form.fileName}
+                onChange={(e) => updateField('fileName', e.target.value)}
+                placeholder="bundle.zip (download filename)"
+                className="input text-[11px] mt-1"
+              />
+              <input
+                type="number"
+                value={form.fileSize || ''}
+                onChange={(e) => updateField('fileSize', Number(e.target.value) || 0)}
+                placeholder="File size in bytes (optional)"
+                className="input text-[11px] mt-1"
+              />
+            </>
+          }
         />
         <UploadBlock
           label="Icon (128×128 PNG)"
@@ -549,6 +601,9 @@ function ExtensionForm({
           onChange={onIconUpload}
           currentUrl={form.iconUrl}
           isImage
+          urlValue={form.iconUrl}
+          urlPlaceholder="https://example.com/icon.png"
+          onUrlChange={(v) => updateField('iconUrl', v)}
         />
       </div>
 
@@ -648,6 +703,10 @@ function UploadBlock({
   currentName,
   currentSize,
   isImage,
+  urlValue,
+  urlPlaceholder,
+  onUrlChange,
+  extraFields,
 }) {
   return (
     <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 px-3 py-2.5">
@@ -671,8 +730,25 @@ function UploadBlock({
           />
         </label>
       </div>
+      {/* External URL alternative — paste a link instead of uploading.
+          Useful when Firebase Storage isn't enabled (free plan). */}
+      {typeof onUrlChange === 'function' && (
+        <div className="mb-2">
+          <div className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-gray-500 flex items-center gap-1 mb-1">
+            <Link2 size={10} /> or paste URL
+          </div>
+          <input
+            type="url"
+            value={urlValue || ''}
+            onChange={(e) => onUrlChange(e.target.value)}
+            placeholder={urlPlaceholder || 'https://…'}
+            className="input text-[11px]"
+          />
+          {extraFields}
+        </div>
+      )}
       {currentUrl ? (
-        <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+        <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400 pt-2 border-t border-gray-100 dark:border-gray-800">
           {isImage ? (
             <img
               src={currentUrl}
@@ -691,7 +767,7 @@ function UploadBlock({
               href={currentUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-green-600 dark:text-green-400 hover:underline inline-flex items-center gap-1"
+              className="text-green-600 dark:text-green-400 hover:underline inline-flex items-center gap-1 truncate"
             >
               Preview <ExternalLink size={10} />
             </a>
@@ -699,7 +775,7 @@ function UploadBlock({
         </div>
       ) : (
         <p className="text-[11px] text-gray-400 dark:text-gray-500 italic">
-          No file uploaded yet.
+          No file set yet.
         </p>
       )}
     </div>
