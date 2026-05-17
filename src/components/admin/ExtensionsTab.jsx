@@ -178,19 +178,30 @@ export default function ExtensionsTab() {
 
   function explainStorageError(err) {
     const msg = String(err?.message || err || '').toLowerCase();
+    if (msg.includes('supabase is not configured')) {
+      return 'Supabase Storage is not configured. Set REACT_APP_SUPABASE_URL + REACT_APP_SUPABASE_ANON_KEY env vars on Vercel and redeploy, or paste an external URL in the field above instead.';
+    }
+    if (msg.includes('bucket not found') || msg.includes('the resource was not found')) {
+      return 'Supabase bucket not found. Create a public bucket named "extensions" (or set REACT_APP_SUPABASE_BUCKET) in the Supabase dashboard, then retry.';
+    }
     if (
-      msg.includes('storage/unauthorized') ||
-      msg.includes('permission') ||
+      msg.includes('row-level security') ||
+      msg.includes('row level security') ||
+      msg.includes('new row violates') ||
+      msg.includes('policy') ||
+      msg.includes('unauthorized') ||
+      msg.includes('forbidden')
+    ) {
+      return 'Supabase rejected the upload (RLS policy). Add an INSERT policy on the bucket allowing the anon role, or paste an external URL in the field above instead.';
+    }
+    if (
       msg.includes('cors') ||
       msg.includes('preflight') ||
       msg.includes('blocked') ||
       msg.includes('failed to fetch') ||
-      msg.includes('network') ||
-      msg.includes('bucket') ||
-      msg.includes('not found') ||
-      msg.includes('storage/object-not-found')
+      msg.includes('network')
     ) {
-      return 'Firebase Storage upload failed. If you are on the free plan and Storage is not enabled, paste an external URL (GitHub Releases / Drive direct link) in the field above instead.';
+      return 'Network error reaching Supabase. Check the project URL + key, or paste an external URL in the field above instead.';
     }
     return err?.message || 'Upload failed.';
   }
@@ -550,15 +561,16 @@ function ExtensionForm({
         </Field>
       </div>
 
-      {/* Uploads — either upload to Firebase Storage OR paste an
+      {/* Uploads — either upload to Supabase Storage OR paste an
           external URL (GitHub Releases, Drive direct link, etc.).
-          Useful when Firebase Storage isn't enabled (free plan). */}
+          Supabase is the default (free 1 GB tier). The paste-URL path
+          is a fallback for hosts the admin already controls. */}
       <div className="mt-4 rounded-lg border border-blue-200 dark:border-blue-900/40 bg-blue-50/30 dark:bg-blue-900/10 px-3 py-2 text-[11px] text-blue-700 dark:text-blue-300 inline-flex items-start gap-1.5">
         <Info size={12} className="shrink-0 mt-0.5" />
         <span>
-          Upload to Firebase Storage <strong>or</strong> paste an external URL
-          (GitHub Releases / Drive / Dropbox direct link). External URLs work
-          on the Firebase free plan without enabling Storage.
+          Upload to Supabase Storage <strong>or</strong> paste an external URL
+          (GitHub Releases / Drive / Dropbox direct link). Both produce a
+          public download link the site serves identically.
         </span>
       </div>
       <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -730,8 +742,9 @@ function UploadBlock({
           />
         </label>
       </div>
-      {/* External URL alternative — paste a link instead of uploading.
-          Useful when Firebase Storage isn't enabled (free plan). */}
+      {/* External URL alternative — paste a link instead of uploading
+          to Supabase. Useful when you already host the file elsewhere
+          (GitHub Releases, Drive, Dropbox, your own CDN, etc.). */}
       {typeof onUrlChange === 'function' && (
         <div className="mb-2">
           <div className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-gray-500 flex items-center gap-1 mb-1">

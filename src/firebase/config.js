@@ -1,7 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
+
+// Note: We deliberately no longer wire in Firebase Storage. Extension
+// bundle / icon binaries are stored in Supabase Storage (see
+// `src/lib/supabase.js`) so the site works on the Firebase Spark
+// (free) plan, where Storage is not enabled by default.
 
 const firebaseConfig = {
   apiKey: process.env.REACT_APP_FIREBASE_API_KEY || "AIzaSyD8LRYTYnD7FJP1y3IJkr7Ohsr3uaz0Z6o",
@@ -16,5 +20,4 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export const storage = getStorage(app);
 export default app;
