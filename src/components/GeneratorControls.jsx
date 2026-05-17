@@ -82,26 +82,42 @@ export default function GeneratorControls({
               </div>
             </div>
 
-            <Slider
+            <RangeSlider
               label="Title length"
               min={20}
               max={150}
               step={5}
-              value={settings.titleLength}
-              onChange={(v) => updateSetting('titleLength', v)}
+              valueMin={settings.titleLengthMin}
+              valueMax={settings.titleLengthMax}
+              onChangeMin={(v) => {
+                // Keep at least a 5-char gap so the LLM isn't asked for
+                // a single, impossible exact length.
+                updateSetting('titleLengthMin', Math.min(v, settings.titleLengthMax - 5));
+              }}
+              onChangeMax={(v) => {
+                updateSetting('titleLengthMax', Math.max(v, settings.titleLengthMin + 5));
+              }}
               suffix="chars"
+              hint="Title length is enforced — longer responses are truncated at a word boundary."
             />
 
             <FixedRow icon={<FileText size={12} />} label="Description" value="150 chars (fixed)" />
 
-            <Slider
+            <RangeSlider
               label="Keywords count"
               min={5}
               max={49}
               step={1}
-              value={settings.keywordsCount}
-              onChange={(v) => updateSetting('keywordsCount', v)}
+              valueMin={settings.keywordsCountMin}
+              valueMax={settings.keywordsCountMax}
+              onChangeMin={(v) => {
+                updateSetting('keywordsCountMin', Math.min(v, settings.keywordsCountMax - 1));
+              }}
+              onChangeMax={(v) => {
+                updateSetting('keywordsCountMax', Math.max(v, settings.keywordsCountMin + 1));
+              }}
               suffix="keywords"
+              hint="Extras are dropped; if the LLM returns too few we re-prompt once for more."
             />
 
             <div>
@@ -223,28 +239,6 @@ function ModeButton({ active, onClick, icon, label }) {
     >
       {icon}{label}
     </button>
-  );
-}
-
-function Slider({ label, min, max, step = 1, value, onChange, suffix }) {
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
-          <Sliders size={9} /> {label}
-        </span>
-        <span className="text-[11px] font-bold text-gray-900 dark:text-white">{value} {suffix}</span>
-      </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-green-500"
-      />
-    </div>
   );
 }
 
