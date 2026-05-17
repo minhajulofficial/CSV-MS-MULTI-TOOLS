@@ -20,6 +20,8 @@ import Terms from './pages/Terms';
 import Contact from './pages/Contact';
 import Credits from './pages/Credits';
 import Events from './pages/Events';
+import Extensions from './pages/Extensions';
+import ExtensionDetail from './pages/ExtensionDetail';
 import CustomPage from './pages/CustomPage';
 import NotFound from './pages/NotFound';
 
@@ -60,6 +62,8 @@ function App() {
                 <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
                 <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
                 <Route path="/events" element={<Events />} />
+                <Route path="/extensions" element={<Extensions />} />
+                <Route path="/extensions/:id" element={<ExtensionDetail />} />
                 <Route
                   path="/tools/bg-remover"
                   element={

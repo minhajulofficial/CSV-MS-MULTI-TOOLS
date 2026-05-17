@@ -1,0 +1,707 @@
+// Admin UI for managing the Extensions catalog.
+//
+// Renders a table of all known extensions (seed + Firestore) with edit /
+// delete actions, plus an inline form for creating new ones. Uploads
+// the bundle zip and icon to Firebase Storage and persists metadata
+// in the Firestore `extensions` collection.
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Puzzle,
+  Plus,
+  Pencil,
+  Trash2,
+  Save,
+  X,
+  Upload,
+  Loader2,
+  RefreshCw,
+  Star,
+  Eye,
+  EyeOff,
+  FileArchive,
+  Image as ImageIcon,
+  ExternalLink,
+} from 'lucide-react';
+import { useToast } from '../../contexts/ToastContext';
+import {
+  listAllExtensions,
+  saveExtension,
+  deleteExtension,
+  uploadExtensionBundle,
+  uploadExtensionIcon,
+  slugify,
+  formatExtSize,
+} from '../../services/extensionsService';
+
+const EMPTY_FORM = {
+  id: '',
+  name: '',
+  shortDescription: '',
+  description: '',
+  howToUse: '',
+  version: '1.0.0',
+  author: '',
+  category: 'automation',
+  targetSites: '',
+  iconUrl: '',
+  downloadUrl: '',
+  fileName: '',
+  fileSize: 0,
+  featured: false,
+  published: true,
+};
+
+export default function ExtensionsTab() {
+  const toast = useToast();
+  const [exts, setExts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null); // id of row being edited, or 'new'
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [uploadingBundle, setUploadingBundle] = useState(false);
+  const [uploadingIcon, setUploadingIcon] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const list = await listAllExtensions();
+      setExts(list);
+    } catch (e) {
+      toast.error(e?.message || 'Failed to load extensions.');
+    }
+    setLoading(false);
+  }, [toast]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  function startNew() {
+    setEditing('new');
+    setForm({ ...EMPTY_FORM });
+  }
+
+  function startEdit(ext) {
+    setEditing(ext.id);
+    setForm({
+      id: ext.id,
+      name: ext.name || '',
+      shortDescription: ext.shortDescription || '',
+      description: ext.description || '',
+      howToUse: ext.howToUse || '',
+      version: ext.version || '1.0.0',
+      author: ext.author || '',
+      category: ext.category || 'automation',
+      targetSites: Array.isArray(ext.targetSites) ? ext.targetSites.join(', ') : '',
+      iconUrl: ext.iconUrl || '',
+      downloadUrl: ext.downloadUrl || '',
+      fileName: ext.fileName || '',
+      fileSize: Number(ext.fileSize) || 0,
+      featured: !!ext.featured,
+      published: ext.published !== false,
+    });
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+    setForm(EMPTY_FORM);
+  }
+
+  function updateField(key, value) {
+    setForm((prev) => {
+      const next = { ...prev, [key]: value };
+      // Auto-slug from name only when creating + id is empty.
+      if (key === 'name' && editing === 'new' && !prev.id) {
+        next.id = slugify(value);
+      }
+      return next;
+    });
+  }
+
+  async function handleSave() {
+    if (!form.id) {
+      toast.error('Extension id is required.');
+      return;
+    }
+    if (!form.name) {
+      toast.error('Name is required.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const targetSites = form.targetSites
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const payload = {
+        name: form.name.trim(),
+        shortDescription: form.shortDescription.trim(),
+        description: form.description.trim(),
+        howToUse: form.howToUse,
+        version: form.version.trim() || '1.0.0',
+        author: form.author.trim(),
+        category: form.category.trim(),
+        targetSites,
+        iconUrl: form.iconUrl,
+        downloadUrl: form.downloadUrl,
+        fileName: form.fileName,
+        fileSize: Number(form.fileSize) || 0,
+        featured: !!form.featured,
+        published: !!form.published,
+      };
+      await saveExtension(form.id, payload);
+      toast.success(`Saved ${form.name}.`);
+      cancelEdit();
+      refresh();
+    } catch (e) {
+      toast.error(e?.message || 'Failed to save extension.');
+    }
+    setSaving(false);
+  }
+
+  async function handleDelete(ext) {
+    if (ext.seed && !window.confirm(
+      `"${ext.name}" is a built-in seed extension. Deleting only removes the Firestore overrides — the seed defaults will still show on /extensions. Continue?`
+    )) return;
+    if (!ext.seed && !window.confirm(`Delete "${ext.name}"? This removes Firestore + Storage files. Cannot be undone.`)) return;
+    try {
+      await deleteExtension(ext.id);
+      toast.success('Extension deleted.');
+      refresh();
+    } catch (e) {
+      toast.error(e?.message || 'Failed to delete.');
+    }
+  }
+
+  async function handleBundleUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!form.id) {
+      toast.error('Set the extension id first (auto-fills from Name).');
+      e.target.value = '';
+      return;
+    }
+    if (!/\.zip$/i.test(file.name)) {
+      toast.error('Bundle must be a .zip file.');
+      e.target.value = '';
+      return;
+    }
+    setUploadingBundle(true);
+    try {
+      const { url, size } = await uploadExtensionBundle(form.id, file);
+      setForm((prev) => ({
+        ...prev,
+        downloadUrl: url,
+        fileName: file.name,
+        fileSize: size,
+      }));
+      toast.success('Bundle uploaded.');
+    } catch (err) {
+      toast.error(err?.message || 'Bundle upload failed.');
+    }
+    setUploadingBundle(false);
+    e.target.value = '';
+  }
+
+  async function handleIconUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!form.id) {
+      toast.error('Set the extension id first (auto-fills from Name).');
+      e.target.value = '';
+      return;
+    }
+    setUploadingIcon(true);
+    try {
+      const url = await uploadExtensionIcon(form.id, file);
+      setForm((prev) => ({ ...prev, iconUrl: url }));
+      toast.success('Icon uploaded.');
+    } catch (err) {
+      toast.error(err?.message || 'Icon upload failed.');
+    }
+    setUploadingIcon(false);
+    e.target.value = '';
+  }
+
+  const isEditing = editing !== null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center">
+            <Puzzle size={16} />
+          </div>
+          <div>
+            <h2 className="text-sm font-extrabold tracking-tight">Extensions</h2>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+              Browser extensions visible at <code className="text-[10px]">/extensions</code>
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
+          </button>
+          {!isEditing && (
+            <button
+              type="button"
+              onClick={startNew}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-500 hover:bg-green-600 transition-colors"
+            >
+              <Plus size={12} /> New extension
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isEditing && (
+        <ExtensionForm
+          form={form}
+          updateField={updateField}
+          onSave={handleSave}
+          onCancel={cancelEdit}
+          saving={saving}
+          uploadingBundle={uploadingBundle}
+          uploadingIcon={uploadingIcon}
+          onBundleUpload={handleBundleUpload}
+          onIconUpload={handleIconUpload}
+          isNew={editing === 'new'}
+        />
+      )}
+
+      <ExtensionsTable
+        exts={exts}
+        loading={loading}
+        onEdit={startEdit}
+        onDelete={handleDelete}
+      />
+    </div>
+  );
+}
+
+function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
+  const rows = useMemo(() => exts || [], [exts]);
+  if (loading) {
+    return (
+      <div className="py-10 flex items-center justify-center text-gray-400 dark:text-gray-500 text-sm">
+        <Loader2 size={16} className="animate-spin mr-2" /> Loading…
+      </div>
+    );
+  }
+  if (rows.length === 0) {
+    return (
+      <div className="py-10 text-center text-gray-500 dark:text-gray-400 text-sm">
+        No extensions yet. Click "New extension" to add one.
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900">
+      <table className="w-full text-sm">
+        <thead className="bg-gray-50 dark:bg-gray-800/60 text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
+          <tr>
+            <th className="text-left px-3 py-2.5 font-bold">Extension</th>
+            <th className="text-left px-3 py-2.5 font-bold">Version</th>
+            <th className="text-left px-3 py-2.5 font-bold">Size</th>
+            <th className="text-left px-3 py-2.5 font-bold">Downloads</th>
+            <th className="text-left px-3 py-2.5 font-bold">Status</th>
+            <th className="text-right px-3 py-2.5 font-bold">Actions</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+          {rows.map((ext) => (
+            <tr
+              key={ext.id}
+              className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors"
+            >
+              <td className="px-3 py-2.5">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-800 overflow-hidden flex items-center justify-center shrink-0">
+                    {ext.iconUrl ? (
+                      <img src={ext.iconUrl} alt="" className="w-full h-full object-contain" />
+                    ) : (
+                      <Puzzle size={14} className="text-gray-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-xs text-gray-900 dark:text-white truncate">
+                        {ext.name}
+                      </span>
+                      {ext.featured && (
+                        <Star size={10} className="text-amber-500 fill-current" />
+                      )}
+                      {ext.seed && (
+                        <span className="text-[9px] font-bold uppercase tracking-wider px-1 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
+                          Seed
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-gray-400 dark:text-gray-500 font-mono">
+                      {ext.id}
+                    </div>
+                  </div>
+                </div>
+              </td>
+              <td className="px-3 py-2.5 text-xs text-gray-600 dark:text-gray-300 font-mono">
+                {ext.version || '—'}
+              </td>
+              <td className="px-3 py-2.5 text-xs text-gray-600 dark:text-gray-300">
+                {ext.fileSize ? formatExtSize(ext.fileSize) : '—'}
+              </td>
+              <td className="px-3 py-2.5 text-xs text-gray-600 dark:text-gray-300 tabular-nums">
+                {ext.downloads || 0}
+              </td>
+              <td className="px-3 py-2.5">
+                {ext.published !== false ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300">
+                    <Eye size={10} /> Published
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                    <EyeOff size={10} /> Draft
+                  </span>
+                )}
+              </td>
+              <td className="px-3 py-2.5">
+                <div className="flex items-center justify-end gap-1">
+                  {ext.downloadUrl && (
+                    <a
+                      href={`/extensions/${ext.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="p-1.5 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
+                      title="View public page"
+                    >
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onEdit(ext)}
+                    className="p-1.5 rounded text-gray-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors"
+                    title="Edit"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(ext)}
+                    className="p-1.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                    title="Delete"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ExtensionForm({
+  form,
+  updateField,
+  onSave,
+  onCancel,
+  saving,
+  uploadingBundle,
+  uploadingIcon,
+  onBundleUpload,
+  onIconUpload,
+  isNew,
+}) {
+  return (
+    <div className="rounded-xl border border-green-200 dark:border-green-900/40 bg-green-50/40 dark:bg-green-900/10 p-5">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+          {isNew ? 'New extension' : `Edit · ${form.name || form.id}`}
+        </h3>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+          aria-label="Close form"
+        >
+          <X size={16} />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <Field label="Name" required>
+          <input
+            type="text"
+            value={form.name}
+            onChange={(e) => updateField('name', e.target.value)}
+            placeholder="Flow Image Automation"
+            className="input"
+          />
+        </Field>
+        <Field label="Id (slug)" required>
+          <input
+            type="text"
+            value={form.id}
+            onChange={(e) => updateField('id', slugify(e.target.value))}
+            disabled={!isNew}
+            placeholder="flow-image-automation"
+            className="input font-mono disabled:opacity-60"
+          />
+        </Field>
+        <Field label="Version">
+          <input
+            type="text"
+            value={form.version}
+            onChange={(e) => updateField('version', e.target.value)}
+            placeholder="1.0.0"
+            className="input font-mono"
+          />
+        </Field>
+        <Field label="Author">
+          <input
+            type="text"
+            value={form.author}
+            onChange={(e) => updateField('author', e.target.value)}
+            placeholder="CSV Tree"
+            className="input"
+          />
+        </Field>
+        <Field label="Category">
+          <input
+            type="text"
+            value={form.category}
+            onChange={(e) => updateField('category', e.target.value)}
+            placeholder="automation"
+            className="input"
+          />
+        </Field>
+        <Field label="Target sites (comma-separated)">
+          <input
+            type="text"
+            value={form.targetSites}
+            onChange={(e) => updateField('targetSites', e.target.value)}
+            placeholder="labs.google, shutterstock.com"
+            className="input"
+          />
+        </Field>
+      </div>
+
+      <div className="mt-3">
+        <Field label="Short description (shown on cards)">
+          <input
+            type="text"
+            value={form.shortDescription}
+            onChange={(e) => updateField('shortDescription', e.target.value)}
+            placeholder="One-line summary"
+            className="input"
+          />
+        </Field>
+      </div>
+
+      <div className="mt-3">
+        <Field label="Full description">
+          <textarea
+            value={form.description}
+            onChange={(e) => updateField('description', e.target.value)}
+            placeholder="Detailed description shown on the detail page"
+            className="input h-20 resize-y"
+          />
+        </Field>
+      </div>
+
+      <div className="mt-3">
+        <Field label="How to use (markdown: ## headings, - bullets, **bold**)">
+          <textarea
+            value={form.howToUse}
+            onChange={(e) => updateField('howToUse', e.target.value)}
+            placeholder="## Quick start&#10;&#10;1. Install the extension&#10;2. Visit ..."
+            className="input h-40 resize-y font-mono text-xs"
+          />
+        </Field>
+      </div>
+
+      {/* Uploads */}
+      <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+        <UploadBlock
+          label="Bundle (.zip)"
+          icon={<FileArchive size={14} />}
+          uploading={uploadingBundle}
+          accept=".zip,application/zip"
+          onChange={onBundleUpload}
+          currentUrl={form.downloadUrl}
+          currentName={form.fileName}
+          currentSize={form.fileSize}
+        />
+        <UploadBlock
+          label="Icon (128×128 PNG)"
+          icon={<ImageIcon size={14} />}
+          uploading={uploadingIcon}
+          accept="image/*"
+          onChange={onIconUpload}
+          currentUrl={form.iconUrl}
+          isImage
+        />
+      </div>
+
+      <div className="mt-4 flex items-center gap-4">
+        <ToggleField
+          label="Featured"
+          checked={form.featured}
+          onChange={(v) => updateField('featured', v)}
+        />
+        <ToggleField
+          label="Published"
+          checked={form.published}
+          onChange={(v) => updateField('published', v)}
+        />
+      </div>
+
+      <div className="mt-5 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={saving}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-500 hover:bg-green-600 transition-colors disabled:opacity-50"
+        >
+          {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+
+      <style>{`
+        .input {
+          width: 100%;
+          padding: 0.5rem 0.75rem;
+          font-size: 0.75rem;
+          color: rgb(17, 24, 39);
+          background: white;
+          border: 1px solid rgb(229, 231, 235);
+          border-radius: 0.5rem;
+          outline: none;
+          transition: border-color 0.15s;
+        }
+        .dark .input {
+          color: white;
+          background: rgb(17, 24, 39);
+          border-color: rgb(55, 65, 81);
+        }
+        .input:focus {
+          border-color: rgb(34, 197, 94);
+        }
+      `}</style>
+    </div>
+  );
+}
+
+function Field({ label, required, children }) {
+  return (
+    <label className="block">
+      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">
+        {label} {required && <span className="text-red-500">*</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function ToggleField({ label, checked, onChange }) {
+  return (
+    <label className="inline-flex items-center gap-2 cursor-pointer">
+      <button
+        type="button"
+        onClick={() => onChange(!checked)}
+        className={`w-9 h-5 rounded-full flex items-center transition-colors ${
+          checked ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'
+        }`}
+        aria-pressed={checked}
+      >
+        <span className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
+      </button>
+      <span className="text-xs font-bold text-gray-600 dark:text-gray-300">{label}</span>
+    </label>
+  );
+}
+
+function UploadBlock({
+  label,
+  icon,
+  uploading,
+  accept,
+  onChange,
+  currentUrl,
+  currentName,
+  currentSize,
+  isImage,
+}) {
+  return (
+    <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 px-3 py-2.5">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
+          {icon} {label}
+        </span>
+        <label className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold text-white bg-green-500 hover:bg-green-600 cursor-pointer transition-colors">
+          {uploading ? (
+            <Loader2 size={10} className="animate-spin" />
+          ) : (
+            <Upload size={10} />
+          )}
+          {uploading ? 'Uploading…' : 'Upload'}
+          <input
+            type="file"
+            accept={accept}
+            onChange={onChange}
+            disabled={uploading}
+            className="hidden"
+          />
+        </label>
+      </div>
+      {currentUrl ? (
+        <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+          {isImage ? (
+            <img
+              src={currentUrl}
+              alt=""
+              className="w-8 h-8 rounded object-contain bg-gray-100 dark:bg-gray-800"
+            />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            {currentName && (
+              <div className="font-mono truncate text-gray-700 dark:text-gray-300">
+                {currentName}
+              </div>
+            )}
+            {currentSize ? <div>{formatExtSize(currentSize)}</div> : null}
+            <a
+              href={currentUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-green-600 dark:text-green-400 hover:underline inline-flex items-center gap-1"
+            >
+              Preview <ExternalLink size={10} />
+            </a>
+          </div>
+        </div>
+      ) : (
+        <p className="text-[11px] text-gray-400 dark:text-gray-500 italic">
+          No file uploaded yet.
+        </p>
+      )}
+    </div>
+  );
+}

@@ -35,6 +35,7 @@ import {
   HelpCircle,
   PanelLeftClose,
   PanelLeftOpen,
+  Puzzle,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -68,6 +69,7 @@ import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import UpscalerPremiumTab from '../components/admin/UpscalerPremiumTab';
+import ExtensionsTab from '../components/admin/ExtensionsTab';
 import SiteMeta from '../components/SiteMeta';
 import HowToGetApiModal from '../components/HowToGetApiModal';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -95,6 +97,7 @@ const TAB_GROUPS = [
     items: [
       { id: 'siteconfig', label: 'Site config', icon: Palette },
       { id: 'announcements', label: 'Announcements', icon: Megaphone },
+      { id: 'extensions', label: 'Extensions', icon: Puzzle },
     ],
   },
   {
@@ -888,6 +891,10 @@ export default function AdminPanel() {
 
       {tab === 'upscaler' && (
         <UpscalerPremiumTab adminEmail={currentUser?.email || ''} />
+      )}
+
+      {tab === 'extensions' && (
+        <ExtensionsTab />
       )}
 
       {tab === 'announcements' && settingsDraft && (
