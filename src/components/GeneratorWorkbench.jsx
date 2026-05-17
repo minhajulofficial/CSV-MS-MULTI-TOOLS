@@ -19,9 +19,15 @@ import SuccessModal from './SuccessModal';
 import AuthModal from './AuthModal';
 
 const DEFAULT_SETTINGS = {
-  // Metadata mode
-  titleLength: 60,
-  keywordsCount: 25,
+  // Metadata mode — strict bounds on title (chars) and keyword count.
+  // The old single-value sliders were advisory hints to the LLM which it
+  // routinely ignored. Bounds are now enforced client-side after parse:
+  // titles get truncated at a word boundary, keyword arrays are clipped
+  // to max, and a count-undershoot triggers one extension retry.
+  titleLengthMin: 40,
+  titleLengthMax: 100,
+  keywordsCountMin: 20,
+  keywordsCountMax: 30,
   usePrefix: false,
   useSuffix: false,
   useNegativeTitle: false,
@@ -139,14 +145,22 @@ export default function GeneratorWorkbench() {
   }
 
   function buildOptions() {
-    const titleWords = Math.max(3, Math.min(15, Math.round(settings.titleLength / 6)));
+    // The LLM is given both a strict character budget for the title and a
+    // rough word range derived from it (~6 chars per word). The char
+    // bound is what we actually enforce client-side; the word range just
+    // helps the model land closer on the first try.
+    const charsToWords = (chars) => Math.max(3, Math.min(20, Math.round(chars / 6)));
     return {
       mode,
       platform,
-      titleMin: Math.max(3, titleWords - 2),
-      titleMax: Math.max(titleWords + 2, 8),
-      kwMin: Math.max(5, settings.keywordsCount - 3),
-      kwMax: settings.keywordsCount,
+      titleLengthMin: settings.titleLengthMin,
+      titleLengthMax: settings.titleLengthMax,
+      titleMin: charsToWords(settings.titleLengthMin),
+      titleMax: charsToWords(settings.titleLengthMax),
+      keywordsCountMin: settings.keywordsCountMin,
+      keywordsCountMax: settings.keywordsCountMax,
+      kwMin: settings.keywordsCountMin,
+      kwMax: settings.keywordsCountMax,
       descMin: 12, descMax: 30,
       singleWordKw: false,
       silhouette: false,
@@ -708,14 +722,67 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy }) 
                   {cardFields.map((field) => {
                     const value = fieldValue(field);
                     const labelBase = CARD_FIELD_LABELS[field] || field;
-                    const label =
-                      field === 'keywords' ? `${labelBase} (${result?.keywords?.length || 0})` : labelBase;
                     const placeholder = `${labelBase} will appear here...`;
                     const rows = field === 'description' ? 3 : field === 'keywords' ? 3 : field === 'prompt' ? 4 : 2;
+                    // Title and keywords now carry strict user-configured
+                    // bounds. We surface the current value (chars / count)
+                    // in the field label and render a coloured badge below
+                    // so it's obvious when the LLM under-delivered after
+                    // truncation / retry.
+                    if (field === 'title') {
+                      const tMin = result?.titleBoundsMin;
+                      const tMax = result?.titleBoundsMax;
+                      const len = value.length;
+                      const ok = !Number.isFinite(tMin) || !Number.isFinite(tMax)
+                        ? true
+                        : len >= tMin && len <= tMax;
+                      return (
+                        <div key={field}>
+                          <Field
+                            label={`${labelBase} (${len} chars)`}
+                            value={value}
+                            placeholder={placeholder}
+                            rows={rows}
+                          />
+                          <BoundsBadge
+                            current={len}
+                            unit="chars"
+                            min={tMin}
+                            max={tMax}
+                            ok={ok}
+                          />
+                        </div>
+                      );
+                    }
+                    if (field === 'keywords') {
+                      const kCount = Array.isArray(result?.keywords) ? result.keywords.length : 0;
+                      const kMin = result?.keywordsBoundsMin;
+                      const kMax = result?.keywordsBoundsMax;
+                      const ok = !Number.isFinite(kMin) || !Number.isFinite(kMax)
+                        ? true
+                        : kCount >= kMin && kCount <= kMax;
+                      return (
+                        <div key={field}>
+                          <Field
+                            label={`${labelBase} (${kCount})`}
+                            value={value}
+                            placeholder={placeholder}
+                            rows={rows}
+                          />
+                          <BoundsBadge
+                            current={kCount}
+                            unit="keywords"
+                            min={kMin}
+                            max={kMax}
+                            ok={ok}
+                          />
+                        </div>
+                      );
+                    }
                     return (
                       <Field
                         key={field}
-                        label={label}
+                        label={labelBase}
                         value={value}
                         placeholder={placeholder}
                         rows={rows}
@@ -769,6 +836,32 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy }) 
   );
 }
 
+// Coloured pill that surfaces the current length/count alongside the
+// target the user configured. Rendered under title + keywords fields in
+// metadata mode and (separately) under the prompt textarea in img2prompt
+// mode. We deliberately show amber rather than hiding the result so the
+// user knows a bound was missed.
+function BoundsBadge({ current, unit, min, max, ok }) {
+  const hasBounds = Number.isFinite(min) && Number.isFinite(max);
+  return (
+    <div className="flex flex-wrap items-center gap-2 -mt-2 mb-3 text-[10px]">
+      <span className={`px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
+        ok
+          ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-300'
+          : 'bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300'
+      }`}>
+        {current} {unit}
+      </span>
+      {hasBounds && (
+        <span className="text-gray-500 dark:text-gray-400">
+          target {min}–{max}
+          {!ok && current < min && ' · LLM under-delivered'}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function Field({ label, value, placeholder, rows = 2, onCopy, copied }) {
   return (
     <div className="mb-3 last:mb-0">
@@ -805,6 +898,22 @@ function loadSettings() {
       const span = Math.max(150, Math.round(parsed.promptLength * 0.4));
       merged.promptLengthMin = Math.max(50, parsed.promptLength - Math.round(span / 2));
       merged.promptLengthMax = Math.max(merged.promptLengthMin + 50, parsed.promptLength);
+    }
+    // Migrate legacy single `titleLength` (chars) — seed both bounds
+    // around it with a small symmetric span so the saved preference
+    // survives the upgrade.
+    if (parsed && typeof parsed.titleLength === 'number'
+        && (parsed.titleLengthMin == null && parsed.titleLengthMax == null)) {
+      const half = Math.max(10, Math.round(parsed.titleLength * 0.3));
+      merged.titleLengthMin = Math.max(20, parsed.titleLength - half);
+      merged.titleLengthMax = Math.max(merged.titleLengthMin + 5, parsed.titleLength + Math.round(half / 2));
+    }
+    // Migrate legacy single `keywordsCount` (the old slider was max-only,
+    // so we treat it as the new max and pick a min ~3 below).
+    if (parsed && typeof parsed.keywordsCount === 'number'
+        && (parsed.keywordsCountMin == null && parsed.keywordsCountMax == null)) {
+      merged.keywordsCountMax = parsed.keywordsCount;
+      merged.keywordsCountMin = Math.max(5, parsed.keywordsCount - 3);
     }
     return merged;
   } catch {

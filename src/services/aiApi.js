@@ -844,6 +844,55 @@ async function timedFetch(url, options) {
 // new min/max pair or the legacy single `promptLength` value (used by old
 // callers / saved bulk-options) so the controller still works during
 // migration. Returns sane defaults when nothing is configured.
+// Title character bounds. Mirrors resolvePromptBounds — accepts the new
+// titleLengthMin/Max pair, falls back to the legacy single titleLength,
+// then to sensible defaults. Always keeps at least a 5-char gap so the
+// model isn't asked for an impossible exact length.
+function resolveTitleBounds(options) {
+  const fromMin = Number(options.titleLengthMin);
+  const fromMax = Number(options.titleLengthMax);
+  const legacy = Number(options.titleLength);
+  let min = Number.isFinite(fromMin) ? fromMin : null;
+  let max = Number.isFinite(fromMax) ? fromMax : null;
+  if (min == null && max == null && Number.isFinite(legacy)) {
+    const half = Math.max(10, Math.round(legacy * 0.3));
+    min = Math.max(20, legacy - half);
+    max = Math.max(min + 5, legacy + Math.round(half / 2));
+  }
+  if (min == null) min = 40;
+  if (max == null) max = Math.max(min + 5, 100);
+  if (min > max) [min, max] = [max, min];
+  if (max - min < 5) max = min + 5;
+  return { min, max };
+}
+
+// Keyword count bounds. Accepts the new keywordsCountMin/Max pair and
+// the legacy single keywordsCount (which used to be max-only with min
+// hard-coded at `count - 3`). Defaults match the old behaviour so an
+// unconfigured caller still gets a reasonable target.
+function resolveKeywordBounds(options) {
+  const fromMin = Number(options.keywordsCountMin);
+  const fromMax = Number(options.keywordsCountMax);
+  const legacyMin = Number(options.kwMin);
+  const legacyMax = Number(options.kwMax);
+  const legacySingle = Number(options.keywordsCount);
+  let min = Number.isFinite(fromMin)
+    ? fromMin
+    : Number.isFinite(legacyMin) ? legacyMin : null;
+  let max = Number.isFinite(fromMax)
+    ? fromMax
+    : Number.isFinite(legacyMax) ? legacyMax : null;
+  if (min == null && max == null && Number.isFinite(legacySingle)) {
+    max = legacySingle;
+    min = Math.max(5, legacySingle - 3);
+  }
+  if (min == null) min = 20;
+  if (max == null) max = Math.max(min + 1, 30);
+  if (min > max) [min, max] = [max, min];
+  if (max - min < 1) max = min + 1;
+  return { min, max };
+}
+
 function resolvePromptBounds(options) {
   const fromMin = Number(options.promptLengthMin);
   const fromMax = Number(options.promptLengthMax);
@@ -875,9 +924,23 @@ function buildExtendPrompt(currentText, min, max) {
   return `Below is a text-to-image prompt that is too short. Extend it so it is at least ${min} characters and at most ${max} characters long. Aim for around ${target} characters total. Add concrete sensory details — texture, palette, lens, light direction, mood, foreground/background — rather than padding with filler or repeating phrases. Keep the original subject and style intact.\n\nCurrent prompt (${have} chars, ${deficit} short of the minimum):\n${currentText}\n\nOUTPUT RULES:\n- Return ONLY the extended prompt as plain text, no markdown, no JSON, no quotes.\n- Do NOT prepend "Extended:" or any other label.\n- Do NOT use code fences.`;
 }
 
+// Re-prompt used in metadata mode when the keyword array undershoots the
+// configured minimum. We feed back the existing keywords and ask for
+// only the deficit, with strict instructions not to repeat any. The
+// result is merged with the first-pass list, deduped case-insensitively.
+function buildKeywordsExtendPrompt(existingKeywords, kMin, kMax, negativeKeywords) {
+  const have = existingKeywords.length;
+  const need = Math.max(0, kMin - have);
+  const ask = Math.min(kMax - have, Math.max(need, Math.round((kMin + kMax) / 2) - have));
+  const list = existingKeywords.map((k) => `- ${k}`).join('\n');
+  let p = `The image already has these ${have} keywords:\n${list}\n\nReturn ${ask} ADDITIONAL keywords for the same image. Total should land between ${kMin} and ${kMax}.\n\nRULES:\n- Do NOT repeat any keyword already listed above (case-insensitive).\n- Keep keywords short (1-3 words each), descriptive, and relevant to the subject, style, mood, composition or lighting.\n- Return ONLY a JSON array of strings, no markdown, no prose, no code fences.\nExample format: ["keyword one", "keyword two", "keyword three"]`;
+  if (negativeKeywords) p += `\n- Do NOT include any of these: ${negativeKeywords}`;
+  return p;
+}
+
 function buildPrompt(options) {
   const {
-    mode, platform, titleMin, titleMax, kwMin, kwMax, descMin, descMax,
+    mode, platform, titleMin, titleMax, descMin, descMax,
     singleWordKw, silhouette, transparent, customPrompt,
     whiteBackground, cameraParameters, negativePromptWords,
     prefix, suffix, negativeTitleWords, negativeKeywords,
@@ -899,8 +962,16 @@ function buildPrompt(options) {
   }
 
   const isFreepik = platform === 'freepik';
+  // Strict char bound for title + strict count bound for keywords. We
+  // still pass the legacy `titleMin/Max` word range because vision LLMs
+  // think more naturally in words than in raw char counts — the char
+  // bound is the contract, the word range is a hint.
+  const { min: tcMin, max: tcMax } = resolveTitleBounds(options);
+  const { min: kcMin, max: kcMax } = resolveKeywordBounds(options);
+  const titleCharTarget = Math.round((tcMin + tcMax) / 2);
+  const keywordTarget = Math.round((kcMin + kcMax) / 2);
   const schema = [
-    `  "title": "descriptive title with ${titleMin}-${titleMax} words",`,
+    `  "title": "descriptive title between ${tcMin} and ${tcMax} characters",`,
     `  "description": "detailed description with ${descMin}-${descMax} words",`,
     `  "keywords": ["keyword1", "keyword2", ...]`,
   ];
@@ -917,8 +988,8 @@ ${schema.join('\n')}
 }
 
 Requirements:
-- Title: ${titleMin} to ${titleMax} words, descriptive and SEO-friendly
-- Keywords: ${kwMin} to ${kwMax} keywords${singleWordKw ? ', prefer single-word keywords where possible' : ''}
+- Title (STRICT): MUST be between ${tcMin} and ${tcMax} characters long. Aim for around ${titleCharTarget} characters. Count characters carefully. ~${titleMin}-${titleMax} words. Descriptive and SEO-friendly.
+- Keywords (STRICT): MUST return between ${kcMin} and ${kcMax} keywords. Aim for around ${keywordTarget} keywords. Each keyword should be 1-3 words${singleWordKw ? ', prefer single-word keywords where possible' : ''}. No duplicates.
 - Description: ${descMin} to ${descMax} words, natural and detailed${
     isFreepik
       ? `\n- Prompt: a single creative text-to-image prompt (under 250 characters) that captures the subject, style, lighting and composition\n- Base model: always set to "leonardo"`
@@ -1549,7 +1620,40 @@ export async function generateMetadata(file, options, callbacks = {}) {
       return result;
     }
     const parsed = parseMetadataResponse(responseText);
-    return enforceUserSettings({ ...parsed, _meta: meta }, options);
+    let result = enforceUserSettings({ ...parsed, _meta: meta }, options);
+    // Keyword-count undershoot retry: mirror the prompt-extension path
+    // for img2prompt. When the model returns fewer than the configured
+    // min, ask it for ONLY the deficit (with the existing list visible
+    // so it doesn't repeat) and merge dedup'd. Best-effort — if the
+    // retry fails or returns junk, we keep the original short list.
+    if (Array.isArray(result?.keywords)
+        && result.keywordsBoundsOk === false
+        && result.keywords.length < result.keywordsBoundsMin) {
+      try {
+        const extendPrompt = buildKeywordsExtendPrompt(
+          result.keywords,
+          result.keywordsBoundsMin,
+          result.keywordsBoundsMax,
+          options.negativeKeywords,
+        );
+        const retryText = await withRetry(providerId, () =>
+          callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
+        );
+        const extra = parseKeywordExtension(retryText);
+        if (extra.length) {
+          const merged = [...result.keywords, ...extra];
+          // Run merged list back through enforceUserSettings so it gets
+          // banned-word filter + dedup + max-slice + fresh badge flags.
+          result = enforceUserSettings(
+            { ...result, keywords: merged, _meta: { ...meta, extended: true } },
+            options,
+          );
+        }
+      } catch {
+        // Keep the original short result if the retry path fails.
+      }
+    }
+    return result;
   }
 
   // Every (provider, key) attempt failed.
@@ -1664,14 +1768,76 @@ function enforceUserSettings(result, options) {
     result.promptBoundsMax = max;
     return result;
   }
+  // ---------------- metadata mode ----------------
+  // Title: filter banned words, apply prefix/suffix, then truncate to
+  // titleLengthMax at a word boundary. Record length + bounds-ok flag
+  // so the result card can show a green/amber badge.
   if (typeof result.title === 'string') {
     const cleaned = stripBannedWords(result.title, negativeTitleWords);
-    result.title = applyAffix(cleaned, prefix, suffix);
+    let titleStr = applyAffix(cleaned, prefix, suffix);
+    const { min: tcMin, max: tcMax } = resolveTitleBounds(options);
+    if (titleStr.length > tcMax) {
+      titleStr = titleStr.slice(0, tcMax).replace(/\s+\S*$/, '').trim();
+    }
+    result.title = titleStr;
+    result.titleLength = titleStr.length;
+    result.titleBoundsMin = tcMin;
+    result.titleBoundsMax = tcMax;
+    result.titleBoundsOk = titleStr.length >= tcMin && titleStr.length <= tcMax;
   }
+  // Keywords: strip banned, dedupe case-insensitively (vision LLMs love
+  // to repeat themselves), then slice to max. Record count + bounds-ok
+  // so the badge surfaces under the keywords field.
   if (Array.isArray(result.keywords)) {
-    result.keywords = filterBannedKeywords(result.keywords, negativeKeywords);
+    let kws = filterBannedKeywords(result.keywords, negativeKeywords);
+    const seen = new Set();
+    kws = kws
+      .map((k) => String(k).trim())
+      .filter(Boolean)
+      .filter((k) => {
+        const key = k.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    const { min: kcMin, max: kcMax } = resolveKeywordBounds(options);
+    if (kws.length > kcMax) kws = kws.slice(0, kcMax);
+    result.keywords = kws;
+    result.keywordsCount = kws.length;
+    result.keywordsBoundsMin = kcMin;
+    result.keywordsBoundsMax = kcMax;
+    result.keywordsBoundsOk = kws.length >= kcMin && kws.length <= kcMax;
   }
   return result;
+}
+
+// Parse a "more keywords" retry response. The model is asked for a JSON
+// array of strings — most providers comply, some wrap it in code fences.
+// Fall back to a tolerant line-based split if JSON parse fails so we
+// never throw on an extension retry (the original result still stands).
+function parseKeywordExtension(raw) {
+  if (!raw) return [];
+  let text = String(raw).trim();
+  const fence = text.match(/^```(?:json|text)?\s*\n?([\s\S]*?)\n?```$/i);
+  if (fence) text = fence[1].trim();
+  try {
+    const arr = JSON.parse(text);
+    if (Array.isArray(arr)) return arr.map((x) => String(x).trim()).filter(Boolean);
+  } catch {
+    // Try to extract a JSON array embedded somewhere in the response.
+    const m = text.match(/\[[\s\S]*\]/);
+    if (m) {
+      try {
+        const arr = JSON.parse(m[0]);
+        if (Array.isArray(arr)) return arr.map((x) => String(x).trim()).filter(Boolean);
+      } catch {}
+    }
+  }
+  // Last resort: split on commas / newlines, strip bullets and quotes.
+  return text
+    .split(/[\n,]+/)
+    .map((s) => s.replace(/^[\s\-*•"']+|["'\s]+$/g, '').trim())
+    .filter(Boolean);
 }
 
 function buildFriendlyFailureMessage(errors, summary) {
