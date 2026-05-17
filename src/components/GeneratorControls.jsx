@@ -85,7 +85,7 @@ export default function GeneratorControls({
             <RangeSlider
               label="Title length"
               min={20}
-              max={150}
+              max={250}
               step={5}
               valueMin={settings.titleLengthMin}
               valueMax={settings.titleLengthMax}
