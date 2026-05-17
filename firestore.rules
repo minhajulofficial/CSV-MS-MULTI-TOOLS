@@ -107,5 +107,48 @@ service cloud.firestore {
       allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin();
     }
+
+    // Browser-extension catalog. Public read so anyone can browse
+    // /extensions. Only admin can create / delete / fully edit; anyone
+    // (including signed-out visitors) is allowed to bump the
+    // `downloads` counter when clicking Download on the detail page.
+    //
+    // The counter-only update is constrained to two fields so a
+    // visitor can't tamper with metadata, set published=false, or
+    // overwrite the bundle URL while pretending to increment a count.
+    match /extensions/{extId} {
+      allow read: if true;
+      allow delete: if isAdmin();
+
+      // Create: admin can create any doc. Anyone can bootstrap a seed
+      // extension's first download — the create payload is locked to
+      // the seed-bootstrap shape (downloads:1, seedRef:true, plus a
+      // small whitelist of harmless metadata fields). This matches the
+      // first branch of `incrementDownloadCount()` in
+      // `src/services/extensionsService.js`.
+      allow create: if isAdmin() || (
+        request.resource.data.get('seedRef', false) == true
+        && request.resource.data.get('downloads', 0) == 1
+        && request.resource.data.keys().hasOnly([
+          'downloads',
+          'updatedAt',
+          'createdAt',
+          'name',
+          'version',
+          'seedRef'
+        ])
+      );
+
+      // Update: admin can mutate anything. Non-admins (including
+      // signed-out visitors) may only change `downloads` (+ the
+      // `updatedAt` timestamp). Any attempt to set published, change
+      // the bundle URL, etc. is rejected.
+      allow update: if isAdmin() || (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'downloads',
+          'updatedAt'
+        ])
+      );
+    }
   }
 }
