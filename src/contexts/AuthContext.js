@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
   updateProfile,
@@ -7,6 +9,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
 import {
@@ -51,6 +54,17 @@ export function AuthProvider({ children }) {
     return data;
   }, [currentUser]);
 
+  async function signup(email, password, displayName) {
+    const result = await createUserWithEmailAndPassword(auth, email, password);
+    if (displayName) await updateProfile(result.user, { displayName });
+    await ensureUserDoc({ ...result.user, displayName: displayName || result.user.displayName });
+    return result;
+  }
+
+  function login(email, password) {
+    return signInWithEmailAndPassword(auth, email, password);
+  }
+
   async function loginWithGoogle({ forceRedirect = false } = {}) {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
@@ -78,6 +92,10 @@ export function AuthProvider({ children }) {
 
   function logout() {
     return signOut(auth);
+  }
+
+  function resetPassword(email) {
+    return sendPasswordResetEmail(auth, email);
   }
 
   async function updateDisplayName(displayName) {
@@ -176,8 +194,11 @@ export function AuthProvider({ children }) {
     userDoc,
     loading,
     authError,
+    signup,
+    login,
     loginWithGoogle,
     logout,
+    resetPassword,
     updateDisplayName,
     refreshUserDoc,
   };

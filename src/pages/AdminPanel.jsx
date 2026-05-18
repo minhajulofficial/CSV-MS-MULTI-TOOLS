@@ -138,6 +138,7 @@ function mergeSettings(s) {
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
     globalScripts: { ...DEFAULT_SETTINGS.globalScripts, ...(s?.globalScripts || {}) },
+    auth: { ...DEFAULT_SETTINGS.auth, ...(s?.auth || {}) },
     pages: {
       ...DEFAULT_SETTINGS.pages,
       ...(s?.pages || {}),
@@ -950,6 +951,29 @@ export default function AdminPanel() {
                   setSettingsDraft({ ...settingsDraft, maintenanceMode: v });
                 }}
               />
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><KeyRound size={14} className="text-green-500" /> Sign-in methods</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+              Google sign-in is always available. Toggle <strong>Email + password</strong> off to force every user
+              through Google OAuth — the email / password form disappears from the auth modal site-wide.
+              Existing email accounts keep working (you can flip this back on at any time without losing data).
+            </p>
+            <div className="grid md:grid-cols-2 gap-4">
+              <BoolField
+                label="Email + password sign-in"
+                value={settingsDraft.auth?.passwordEnabled !== false}
+                onChange={(v) => setSettingsDraft({
+                  ...settingsDraft,
+                  auth: { ...(settingsDraft.auth || {}), passwordEnabled: v },
+                })}
+              />
+              <div className="flex flex-col gap-1 px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg opacity-80">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-400">Google sign-in</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">Always on — managed in Firebase Console.</span>
+              </div>
             </div>
           </div>
 
