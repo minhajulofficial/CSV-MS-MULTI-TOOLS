@@ -19,13 +19,11 @@ import { DEFAULT_TOOLS } from '../services/userService';
 export default function Landing() {
   const { settings } = useSiteSettings();
   const [showAuth, setShowAuth] = useState(false);
-  const [authMode, setAuthMode] = useState('signup');
   const [showTutorial, setShowTutorial] = useState(false);
   const brand = settings?.brand || {};
   const prices = settings?.prices || {};
 
-  function openAuth(mode = 'signup') {
-    setAuthMode(mode);
+  function openAuth() {
     setShowAuth(true);
   }
 
@@ -55,7 +53,7 @@ export default function Landing() {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 mt-7">
               <button
-                onClick={() => openAuth('signup')}
+                onClick={() => openAuth()}
                 className="px-5 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20 inline-flex items-center gap-1.5 glow-pulse"
               >
                 Get 50 free credits <ArrowRight size={12} />
@@ -67,7 +65,7 @@ export default function Landing() {
                 <Play size={12} /> Watch tutorial
               </button>
             </div>
-            <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-4 uppercase tracking-wider">No credit card required · Sign in with Google or email</p>
+            <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-4 uppercase tracking-wider">No credit card required · Sign in with Google</p>
           </section>
 
           <ToolsShowcase tools={settings?.tools} />
@@ -80,18 +78,18 @@ export default function Landing() {
 
           <HowItWorks onLearnMore={() => setShowTutorial(true)} />
 
-          <PricingTeaser prices={prices} onSignIn={() => openAuth('signup')} />
+          <PricingTeaser prices={prices} onSignIn={() => openAuth()} />
 
           <AdSlot slotId="dashboard-bottom" />
 
           <FAQ />
 
-          <FinalCTA onSignIn={() => openAuth('signup')} />
+          <FinalCTA onSignIn={() => openAuth()} />
         </div>
         <Footer />
       </main>
 
-      {showAuth && <AuthModal onClose={() => setShowAuth(false)} initialMode={authMode} />}
+      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
     </div>
   );
