@@ -36,6 +36,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
+  Activity,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -70,6 +71,7 @@ import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import UpscalerPremiumTab from '../components/admin/UpscalerPremiumTab';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
+import ReportsTab from '../components/admin/ReportsTab';
 import SiteMeta from '../components/SiteMeta';
 import HowToGetApiModal from '../components/HowToGetApiModal';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -81,6 +83,7 @@ const TAB_GROUPS = [
     label: 'Overview',
     items: [
       { id: 'overview', label: 'Overview', icon: BarChart3 },
+      { id: 'reports', label: 'Reports', icon: Activity },
       { id: 'messages', label: 'Messages', icon: Mail },
     ],
   },
@@ -895,6 +898,10 @@ export default function AdminPanel() {
 
       {tab === 'extensions' && (
         <ExtensionsTab />
+      )}
+
+      {tab === 'reports' && (
+        <ReportsTab />
       )}
 
       {tab === 'announcements' && settingsDraft && (
