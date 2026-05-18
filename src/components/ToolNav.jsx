@@ -10,7 +10,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
-  Wand2, Film, Moon, Sun, Puzzle,
+  Wand2, Film, Moon, Sun, Puzzle, LineChart,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -182,6 +182,28 @@ export default function ToolNav() {
                   </span>
                   <span className="flex-1">Credits</span>
                   <span className="text-[10px] tabular-nums font-bold text-green-600 dark:text-green-400">{credits}</span>
+                </Link>
+              </li>
+            )}
+            {currentUser && (
+              <li>
+                <Link
+                  to="/reports"
+                  onClick={close}
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
+                    location.pathname === '/reports'
+                      ? 'bg-green-500 text-white shadow-sm'
+                      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    location.pathname === '/reports'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400'
+                  }`}>
+                    <LineChart size={13} />
+                  </span>
+                  <span className="flex-1">My reports</span>
                 </Link>
               </li>
             )}
