@@ -151,31 +151,37 @@ service cloud.firestore {
       );
     }
 
-    // Usage / analytics event log. Append-only by design — the admin
-    // Reports tab aggregates these rows by tool, provider, model and
-    // user across configurable time windows.
+    // Usage / analytics event log. Two roles:
     //
     //   create:  any signed-in user can append a log row, but only
     //            for *their own* uid (so one user can't poison
     //            another user's stats). The admin can also create
     //            rows (e.g. for seed / backfill).
     //
-    //   read:    admin only. Users do not need to read their own
-    //            history from this collection — the per-user history
-    //            sub-collection on /users/{uid}/history is the
-    //            existing surface for that.
+    //   read:    admin can read every row (Reports tab cross-user
+    //            aggregates). A signed-in user can read only their
+    //            own rows — the Firestore client must include a
+    //            `where('uid', '==', auth.uid)` filter, otherwise
+    //            the rules engine rejects the broader query.
     //
-    //   update / delete: NEVER allowed — not even for the admin.
-    //   The user explicitly asked "reset korar option thakbe na" and
-    //   this is enforced at the rule level so even a future buggy
-    //   admin UI cannot delete or rewrite history.
+    //   update:  NEVER allowed. Even the admin reset flow deletes
+    //            rows rather than mutating them, so existing
+    //            history is immutable while it lives.
+    //
+    //   delete:  admin only. The reset flow in the Reports tab uses
+    //            this — users explicitly asked for "admin chile
+    //            reset korte parbe" while everyone else is locked
+    //            out.
     match /usage_logs/{logId} {
       allow create: if isAdmin() || (
         isSignedIn()
         && request.resource.data.uid == request.auth.uid
       );
-      allow read: if isAdmin();
-      allow update, delete: if false;
+      allow read: if isAdmin() || (
+        isSignedIn() && resource.data.uid == request.auth.uid
+      );
+      allow update: if false;
+      allow delete: if isAdmin();
     }
   }
 }

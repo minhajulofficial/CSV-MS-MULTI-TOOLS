@@ -10,11 +10,13 @@ import {
   Users as UsersIcon,
   Activity,
   AlertTriangle,
+  Trash2,
 } from 'lucide-react';
 import {
   listUsageLogs,
   aggregateUsage,
   utcMidnightDaysAgo,
+  clearAllUsageLogs,
   MAX_LOGS_PER_QUERY,
 } from '../../services/usageService';
 
@@ -37,6 +39,7 @@ export default function ReportsTab() {
   const [hitLimit, setHitLimit] = useState(false);
   const [fetchedAt, setFetchedAt] = useState(null);
   const [error, setError] = useState(null);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const win = useMemo(
     () => WINDOWS.find((w) => w.id === windowId) || WINDOWS[1],
@@ -74,6 +77,7 @@ export default function ReportsTab() {
         setWindowId={setWindowId}
         loading={loading}
         onRefresh={fetchLogs}
+        onReset={() => setResetOpen(true)}
         fetchedAt={fetchedAt}
       />
 
@@ -118,11 +122,18 @@ export default function ReportsTab() {
         />
         <TopUsersTable rows={agg.byUser} totalNeurons={agg.totals.neurons} />
       </div>
+
+      {resetOpen && (
+        <ResetModal
+          onClose={() => setResetOpen(false)}
+          onDone={() => fetchLogs()}
+        />
+      )}
     </div>
   );
 }
 
-function Header({ windowId, setWindowId, loading, onRefresh, fetchedAt }) {
+function Header({ windowId, setWindowId, loading, onRefresh, onReset, fetchedAt }) {
   return (
     <div className="flex items-center justify-between gap-2 flex-wrap">
       <div className="flex items-center gap-2">
@@ -132,7 +143,7 @@ function Header({ windowId, setWindowId, loading, onRefresh, fetchedAt }) {
         <div>
           <h2 className="text-sm font-extrabold tracking-tight">Reports</h2>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">
-            Credits, neurons, and provider mix. Append-only — cannot be reset.
+            Credits, neurons, and provider mix. Admin can reset history.
           </p>
         </div>
       </div>
@@ -162,11 +173,127 @@ function Header({ windowId, setWindowId, loading, onRefresh, fetchedAt }) {
           {loading ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
           {loading ? 'Loading…' : 'Refresh'}
         </button>
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={loading}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-red-600 dark:text-red-300 bg-white dark:bg-gray-800 border border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-50 transition-colors"
+          title="Permanently delete every usage_logs row"
+        >
+          <Trash2 size={11} />
+          Reset history
+        </button>
         {fetchedAt && !loading && (
           <span className="text-[10px] text-gray-400 dark:text-gray-500">
             Updated {fetchedAt.toLocaleTimeString()}
           </span>
         )}
+      </div>
+    </div>
+  );
+}
+
+// Confirm + wipe modal. We keep this admin-side only — the Firestore
+// rule on `usage_logs` rejects delete from anyone other than the
+// admin email, so even if a user calls clearAllUsageLogs() from a
+// modified client they'll hit `permission-denied` on the first
+// batch commit.
+function ResetModal({ onClose, onDone }) {
+  const [confirmText, setConfirmText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [err, setErr] = useState(null);
+  const armed = confirmText.trim().toUpperCase() === 'RESET';
+
+  async function handleConfirm() {
+    if (!armed || busy) return;
+    setBusy(true);
+    setErr(null);
+    setProgress(0);
+    try {
+      const total = await clearAllUsageLogs({
+        onProgress: (n) => setProgress(n),
+      });
+      setProgress(total);
+      // Refresh the parent's data so the KPIs drop to 0 right away.
+      onDone?.();
+      onClose();
+    } catch (e) {
+      const code = e?.code || '';
+      const msg = e?.message || String(e);
+      if (code === 'permission-denied') {
+        setErr(
+          'Permission denied. Make sure you are signed in as the admin email and that the latest firestore.rules (with admin delete allowed on usage_logs) is deployed.'
+        );
+      } else {
+        setErr(`Reset failed: ${msg}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl">
+        <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-start gap-2">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-500 to-rose-600 text-white flex items-center justify-center shrink-0">
+            <Trash2 size={16} />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-sm font-extrabold tracking-tight">Reset usage history</h3>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+              Permanently deletes every row in <code className="font-mono">usage_logs</code>. KPI cards and the per-user history view drop to zero. This cannot be undone.
+            </p>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <label className="block">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+              Type <span className="font-mono text-red-600 dark:text-red-300">RESET</span> to confirm
+            </span>
+            <input
+              type="text"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              disabled={busy}
+              placeholder="RESET"
+              className="mt-1 w-full px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-mono uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-red-400"
+            />
+          </label>
+
+          {busy && (
+            <Banner tone="warn" icon={<Loader2 size={14} className="animate-spin" />}>
+              Deleting… {progress.toLocaleString()} rows removed so far.
+            </Banner>
+          )}
+          {err && (
+            <Banner tone="error" icon={<AlertTriangle size={14} />}>
+              {err}
+            </Banner>
+          )}
+        </div>
+
+        <div className="p-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirm}
+            disabled={!armed || busy}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            {busy ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
+            {busy ? 'Resetting…' : 'Delete everything'}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -24,6 +24,8 @@ import {
   limit,
   getDocs,
   serverTimestamp,
+  writeBatch,
+  doc,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -252,4 +254,47 @@ export function utcMidnightDaysAgo(days) {
   d.setUTCHours(0, 0, 0, 0);
   d.setUTCDate(d.getUTCDate() - Math.max(0, Math.floor(days)));
   return d;
+}
+
+// Firestore writeBatch hard limit. Keep a margin so we never trip it
+// even if a future change adds an extra op per row.
+const BATCH_DELETE_CHUNK = 400;
+
+/**
+ * Admin reset flow. Wipes the `usage_logs` collection by paging
+ * through it and issuing batched `delete()`s. Firestore rules only
+ * allow delete for the admin email so this RPC is implicitly
+ * admin-gated — a non-admin caller will hit `permission-denied` on
+ * the very first batch commit and the promise rejects.
+ *
+ * Returns the total number of rows deleted across all batches.
+ *
+ * @param {object} [opts]
+ * @param {(deleted: number) => void} [opts.onProgress]
+ *   Optional callback fired after each batch commits, useful for
+ *   driving a progress label in the Reset modal.
+ */
+export async function clearAllUsageLogs(opts = {}) {
+  let total = 0;
+  // Loop until the collection is empty. Each pass fetches one chunk
+  // (no orderBy — order doesn't matter for a wipe and skipping the
+  // sort makes the query faster + cheaper on read).
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const snap = await getDocs(
+      query(collection(db, COLLECTION), limit(BATCH_DELETE_CHUNK))
+    );
+    if (snap.empty) break;
+    const batch = writeBatch(db);
+    snap.forEach((d) => batch.delete(doc(db, COLLECTION, d.id)));
+    await batch.commit();
+    total += snap.size;
+    if (typeof opts.onProgress === 'function') {
+      try { opts.onProgress(total); } catch { /* ignore */ }
+    }
+    // If we got fewer rows than the chunk, the collection is now
+    // empty — short-circuit one round-trip.
+    if (snap.size < BATCH_DELETE_CHUNK) break;
+  }
+  return total;
 }
