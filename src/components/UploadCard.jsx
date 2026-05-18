@@ -5,6 +5,7 @@ import { generateMetadata } from '../services/aiApi';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST } from '../services/userService';
+import { logUsage } from '../services/usageService';
 import { PLATFORMS, buildCSV, buildPromptTxt, buildPromptCsv, downloadFile } from '../services/csvFormats';
 import AuthModal from './AuthModal';
 
@@ -103,6 +104,16 @@ export default function UploadCard({ mode, settings, platform }) {
             console.error('consumeCredits failed:', err);
           }
         }
+        logUsage({
+          uid: currentUser.uid,
+          email: currentUser.email,
+          tool: 'generator',
+          provider: result?.provider || 'unknown',
+          model: result?.model || '',
+          credits: admin ? 0 : DEFAULT_GENERATION_COST,
+          count: 1,
+          status: 'success',
+        });
         try {
           await recordHistory(currentUser.uid, {
             filename: entry.filename,
@@ -119,6 +130,16 @@ export default function UploadCard({ mode, settings, platform }) {
         }
       } catch (err) {
         newResults.push({ filename: files[i].name, error: err.message });
+        logUsage({
+          uid: currentUser.uid,
+          email: currentUser.email,
+          tool: 'generator',
+          provider: 'unknown',
+          credits: 0,
+          count: 1,
+          status: 'fail',
+          errorReason: err?.message,
+        });
       }
     }
     setResults(newResults);

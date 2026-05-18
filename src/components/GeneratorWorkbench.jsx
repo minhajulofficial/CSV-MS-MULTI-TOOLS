@@ -12,6 +12,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST } from '../services/userService';
+import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
 import GeneratorControls from './GeneratorControls';
 import ApiKeysModal from './ApiKeysModal';
@@ -294,6 +295,30 @@ export default function GeneratorWorkbench() {
           prompt: r.prompt || null,
         });
       } catch {}
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: r.provider || 'unknown',
+        model: r.model || '',
+        credits: admin ? 0 : DEFAULT_GENERATION_COST,
+        count: 1,
+        status: 'success',
+      });
+    }
+    // Log every row that never produced a result as a fail event so the
+    // Reports tab reflects the true success/fail rate.
+    for (let i = 0; i < pending.length; i += 1) {
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: 'unknown',
+        credits: 0,
+        count: 1,
+        status: 'fail',
+        errorReason: 'No result after retries.',
+      });
     }
     if (successCount > 0) {
       try { await refreshUserDoc(); } catch {}
@@ -334,9 +359,29 @@ export default function GeneratorWorkbench() {
       if (!admin) {
         try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); await refreshUserDoc(); } catch {}
       }
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: result?.provider || 'unknown',
+        model: result?.model || '',
+        credits: admin ? 0 : DEFAULT_GENERATION_COST,
+        count: 1,
+        status: 'success',
+      });
     } catch (err) {
       setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, processing: false, error: err.message } : f)));
       toast.error(err.message);
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: 'unknown',
+        credits: 0,
+        count: 1,
+        status: 'fail',
+        errorReason: err?.message,
+      });
     }
   }
 
@@ -408,7 +453,19 @@ export default function GeneratorWorkbench() {
       }
     }
     for (const r of results) {
-      if (!r || r.error) continue;
+      if (!r || r.error) {
+        logUsage({
+          uid: currentUser.uid,
+          email: currentUser.email,
+          tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+          provider: 'unknown',
+          credits: 0,
+          count: 1,
+          status: 'fail',
+          errorReason: r?.error || 'Retry still failed.',
+        });
+        continue;
+      }
       try {
         await recordHistory(currentUser.uid, {
           filename: r.filename,
@@ -420,6 +477,16 @@ export default function GeneratorWorkbench() {
           prompt: r.prompt || null,
         });
       } catch {}
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: r.provider || 'unknown',
+        model: r.model || '',
+        credits: admin ? 0 : DEFAULT_GENERATION_COST,
+        count: 1,
+        status: 'success',
+      });
     }
     if (successCount > 0) {
       try { await refreshUserDoc(); } catch {}

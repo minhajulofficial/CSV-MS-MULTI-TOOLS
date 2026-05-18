@@ -48,6 +48,7 @@ import {
 } from '../services/imageGen';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isPremium } from '../services/userService';
+import { logUsage } from '../services/usageService';
 
 const TOOL_KEY = 'imageGen';
 const TOOL_LABEL = 'AI Image Generator';
@@ -90,6 +91,15 @@ function safeFilenameFromPrompt(prompt, idx) {
   return `${base || 'image'}-${idx}`;
 }
 
+// Mirror of the (private) `providerForModel` in services/imageGen.js so we
+// can tag usage rows with the right provider name in the Reports tab.
+function providerFromModelId(modelId) {
+  if (typeof modelId !== 'string' || !modelId) return 'unknown';
+  if (modelId.startsWith('openai:')) return 'openai';
+  if (modelId.startsWith('gemini:')) return 'gemini';
+  return 'replicate';
+}
+
 function extForFormat(format, transparent) {
   if (format === 'png-transparent' || transparent) return 'png';
   if (format === 'jpg') return 'jpg';
@@ -117,7 +127,7 @@ export default function ToolImageGen() {
   const seo = getToolSeo(TOOL_KEY);
   const { settings } = useSiteSettings();
   const gate = useToolGate(TOOL_KEY);
-  const { userDoc } = useAuth();
+  const { currentUser, userDoc } = useAuth();
   const toast = useToast();
 
   const adminCfg = useMemo(() => settings?.imageGen || {}, [settings]);
@@ -345,6 +355,18 @@ export default function ToolImageGen() {
       if (!result.usedUserToken) {
         gate.charge({ prompt: card.prompt, model: result.model }).catch(() => {});
       }
+      if (currentUser?.uid) {
+        logUsage({
+          uid: currentUser.uid,
+          email: currentUser.email,
+          tool: 'imageGen',
+          provider: providerFromModelId(result.model),
+          model: result.model,
+          credits: result.usedUserToken || gate.isAdmin ? 0 : gate.cost,
+          count: Array.isArray(result.urls) ? result.urls.length : 1,
+          status: 'success',
+        });
+      }
     } catch (err) {
       if (err?.name === 'AbortError') {
         updateCard(card.id, { status: CARD_STATUS.FAILED, error: 'Cancelled.' });
@@ -353,6 +375,19 @@ export default function ToolImageGen() {
           status: CARD_STATUS.FAILED,
           error: err?.message || 'Generation failed.',
         });
+        if (currentUser?.uid) {
+          logUsage({
+            uid: currentUser.uid,
+            email: currentUser.email,
+            tool: 'imageGen',
+            provider: providerFromModelId(card.model),
+            model: card.model,
+            credits: 0,
+            count: 1,
+            status: 'fail',
+            errorReason: err?.message,
+          });
+        }
       }
     } finally {
       cancelMapRef.current.delete(card.id);
@@ -360,7 +395,7 @@ export default function ToolImageGen() {
       concurrencyRef.current.running -= 1;
       pumpQueueRef.current?.();
     }
-  }, [autoFailover, failoverChain, gate, updateCard, userTokens, disabledProviders]);
+  }, [autoFailover, failoverChain, gate, updateCard, userTokens, disabledProviders, currentUser]);
 
   const pumpQueueRef = useRef(null);
   pumpQueueRef.current = () => {

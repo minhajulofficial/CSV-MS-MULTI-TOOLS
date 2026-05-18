@@ -42,6 +42,18 @@ import {
 } from '../services/videoGen';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isPremium } from '../services/userService';
+import { logUsage } from '../services/usageService';
+
+// Mirror of the (private) `providerForVideoModel` in services/videoGen.js
+// so usage rows in the Reports tab are tagged with the right provider.
+// Currently every video model routes through Replicate; defaults to
+// 'replicate' so the table is still useful if more providers land.
+function providerFromVideoModelId(modelId) {
+  if (typeof modelId !== 'string' || !modelId) return 'unknown';
+  if (modelId.startsWith('openai:')) return 'openai';
+  if (modelId.startsWith('gemini:')) return 'gemini';
+  return 'replicate';
+}
 
 const TOOL_KEY = 'videoGen';
 const TOOL_LABEL = 'AI Video Generator';
@@ -95,7 +107,7 @@ export default function ToolVideoGen() {
   const seo = getToolSeo(TOOL_KEY);
   const { settings } = useSiteSettings();
   const gate = useToolGate(TOOL_KEY);
-  const { userDoc } = useAuth();
+  const { currentUser, userDoc } = useAuth();
   const toast = useToast();
 
   const adminCfg = useMemo(() => settings?.videoGen || {}, [settings]);
@@ -310,6 +322,18 @@ export default function ToolVideoGen() {
       if (!result.usedUserToken) {
         gate.charge({ prompt: card.prompt, model: result.model }).catch(() => {});
       }
+      if (currentUser?.uid) {
+        logUsage({
+          uid: currentUser.uid,
+          email: currentUser.email,
+          tool: 'videoGen',
+          provider: providerFromVideoModelId(result.model),
+          model: result.model,
+          credits: result.usedUserToken || gate.isAdmin ? 0 : gate.cost,
+          count: Array.isArray(result.urls) ? result.urls.length : 1,
+          status: 'success',
+        });
+      }
     } catch (err) {
       if (err?.name === 'AbortError') {
         updateCard(card.id, { status: CARD_STATUS.FAILED, error: 'Cancelled.' });
@@ -318,13 +342,26 @@ export default function ToolVideoGen() {
           status: CARD_STATUS.FAILED,
           error: err?.message || 'Generation failed.',
         });
+        if (currentUser?.uid) {
+          logUsage({
+            uid: currentUser.uid,
+            email: currentUser.email,
+            tool: 'videoGen',
+            provider: providerFromVideoModelId(card.model),
+            model: card.model,
+            credits: 0,
+            count: 1,
+            status: 'fail',
+            errorReason: err?.message,
+          });
+        }
       }
     } finally {
       cancelMapRef.current.delete(card.id);
       concurrencyRef.current.running -= 1;
       pumpQueueRef.current?.();
     }
-  }, [autoFailover, failoverChain, gate, updateCard, userDoc?.replicateToken, disabledProviders]);
+  }, [autoFailover, failoverChain, gate, updateCard, userDoc?.replicateToken, disabledProviders, currentUser]);
 
   const pumpQueueRef = useRef(null);
   pumpQueueRef.current = () => {
