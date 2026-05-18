@@ -445,6 +445,15 @@ export const DEFAULT_SETTINGS = {
   maintenanceMode: false,
   announcement: '',
 
+  // Sign-in method gating. When `passwordEnabled` is false the auth
+  // modal hides the email + password form entirely and only the Google
+  // sign-in button is shown. Google is always available; the admin can
+  // flip email/password on or off without a deploy. Defaults to true so
+  // upgrading from a version without this flag is a no-op.
+  auth: {
+    passwordEnabled: true,
+  },
+
   // Per-tool gating (admin can flip free/premium/disabled and edit cost).
   tools: DEFAULT_TOOLS,
 
