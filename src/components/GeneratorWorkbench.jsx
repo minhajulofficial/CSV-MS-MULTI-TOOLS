@@ -11,7 +11,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST } from '../services/userService';
+import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit } from '../services/userService';
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
 import GeneratorControls from './GeneratorControls';
@@ -117,7 +117,24 @@ export default function GeneratorWorkbench() {
       toast.error('No supported files. Use JPG, PNG, MP4, SVG or EPS.');
       return;
     }
-    setFiles((prev) => [...prev, ...makeFileEntries(accepted)].slice(0, 100));
+    // Admin-configurable cap (settings.tools.generator.uploadLimit). 0 /
+    // blank / unset → Infinity (no cap).
+    const cap = getToolUploadLimit(siteSettings, 'generator');
+    setFiles((prev) => {
+      if (!Number.isFinite(cap)) {
+        return [...prev, ...makeFileEntries(accepted)];
+      }
+      const remaining = Math.max(0, cap - prev.length);
+      if (remaining <= 0) {
+        toast.error(`Queue full (max ${cap}). Remove a file first.`);
+        return prev;
+      }
+      const slice = accepted.slice(0, remaining);
+      if (slice.length < accepted.length) {
+        toast.error(`Only ${slice.length} of ${accepted.length} files added (queue limit ${cap}).`);
+      }
+      return [...prev, ...makeFileEntries(slice)];
+    });
   }
 
   function onDrop(e) {

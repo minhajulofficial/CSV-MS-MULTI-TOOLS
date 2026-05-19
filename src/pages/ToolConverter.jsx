@@ -23,6 +23,8 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
+import { getToolUploadLimit } from '../services/userService';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import AuthModal from '../components/AuthModal';
@@ -82,7 +84,8 @@ const PDF_RENDER_DPI = [
 ];
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const MAX_BATCH_FILES = 30;
+// MAX_BATCH_FILES is now admin-configurable via settings.tools.converter.uploadLimit
+// (read at render-time below). 0 / blank → Infinity (no batch cap).
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -274,6 +277,9 @@ function statusBadge(status) {
 
 export default function ToolConverter() {
   const toast = useToast();
+  const { settings: siteSettings } = useSiteSettings();
+  const maxBatchFiles = getToolUploadLimit(siteSettings, 'converter');
+  const hasBatchCap = Number.isFinite(maxBatchFiles);
   const gate = useToolGate('converter');
 
   const [mode, setMode] = useState('img2img');
@@ -374,10 +380,15 @@ export default function ToolConverter() {
     if (!valid.length) return;
     setItems((curr) => {
       const base = allowMultiple ? curr : [];
-      const remaining = MAX_BATCH_FILES - base.length;
-      const accepted = valid.slice(0, Math.max(0, remaining));
-      if (valid.length > accepted.length) {
-        toast.error(`Only ${accepted.length} of ${valid.length} files added (queue limit ${MAX_BATCH_FILES}).`);
+      let accepted;
+      if (!hasBatchCap) {
+        accepted = valid;
+      } else {
+        const remaining = maxBatchFiles - base.length;
+        accepted = valid.slice(0, Math.max(0, remaining));
+        if (valid.length > accepted.length) {
+          toast.error(`Only ${accepted.length} of ${valid.length} files added (queue limit ${maxBatchFiles}).`);
+        }
       }
       const next = accepted.map((file) => ({
         id: uid(),
@@ -392,7 +403,7 @@ export default function ToolConverter() {
       }));
       return [...base, ...next];
     });
-  }, [mode, processing, toast]);
+  }, [mode, processing, toast, hasBatchCap, maxBatchFiles]);
 
   function onFileChange(e) {
     const files = Array.from(e.target.files || []);
@@ -612,8 +623,8 @@ export default function ToolConverter() {
                     {mode === 'pdf2img'
                       ? `One PDF up to ${formatBytes(MAX_FILE_BYTES)}`
                       : mode === 'img2pdf'
-                        ? `Multiple images merge into one PDF · up to ${MAX_BATCH_FILES} files`
-                        : `PNG, JPG, JPEG, WebP, BMP · up to ${MAX_BATCH_FILES} files`}
+                        ? `Multiple images merge into one PDF${hasBatchCap ? ` · up to ${maxBatchFiles} files` : ''}`
+                        : `PNG, JPG, JPEG, WebP, BMP${hasBatchCap ? ` · up to ${maxBatchFiles} files` : ''}`}
                   </p>
                 </button>
               ) : (

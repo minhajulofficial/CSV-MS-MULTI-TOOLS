@@ -22,6 +22,8 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
+import { getToolUploadLimit } from '../services/userService';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_TRACE_DIM = 1200;
@@ -742,6 +744,9 @@ function FormatChecks({ value, onChange, includePng = true, compact = false }) {
 
 export default function ToolVectorizer() {
   const toast = useToast();
+  const { settings: siteSettings } = useSiteSettings();
+  const maxBatchFiles = getToolUploadLimit(siteSettings, 'vectorizer');
+  const hasBatchCap = Number.isFinite(maxBatchFiles);
   const fileInputRef = useRef();
 
   const [imageFile, setImageFile] = useState(null);
@@ -930,8 +935,22 @@ export default function ToolVectorizer() {
     if (oversize) {
       toast.error(`Skipped "${oversize.name}" — over 25 MB.`);
     }
-    const filtered = accepted.filter((f) => f.size <= MAX_FILE_BYTES);
+    let filtered = accepted.filter((f) => f.size <= MAX_FILE_BYTES);
     if (!filtered.length) return;
+    if (hasBatchCap) {
+      // Use the current state via the functional setter check below — we
+      // can't read batchItems here without putting it in deps. So we cap
+      // against a snapshot taken right before append.
+      const remaining = Math.max(0, maxBatchFiles - batchItems.length);
+      if (remaining <= 0) {
+        toast.error(`Batch full (max ${maxBatchFiles}). Remove a file first.`);
+        return;
+      }
+      if (filtered.length > remaining) {
+        toast.error(`Only ${remaining} of ${filtered.length} files added (queue limit ${maxBatchFiles}).`);
+        filtered = filtered.slice(0, remaining);
+      }
+    }
     setBatchBusy(true);
     const next = [];
     for (const file of filtered) {
@@ -966,7 +985,7 @@ export default function ToolVectorizer() {
     }
     setBatchItems((prev) => [...prev, ...next]);
     setBatchBusy(false);
-  }, [toast, invert, smoothing, color, transparentBg, bgColor, blur, contrast, despeckle, fillHoles, traceBatchItem]);
+  }, [toast, invert, smoothing, color, transparentBg, bgColor, blur, contrast, despeckle, fillHoles, traceBatchItem, hasBatchCap, maxBatchFiles, batchItems.length]);
 
   // Re-trace every batch item whenever shared knobs change.
   useEffect(() => {
