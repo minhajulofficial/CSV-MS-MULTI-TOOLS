@@ -89,9 +89,9 @@ export default function Credits() {
       </div>
 
       <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Sparkles size={14} className="text-green-500" /> Top up</h2>
-      <div className="grid md:grid-cols-3 gap-3 mb-8">
+      <div className="flex flex-wrap justify-center gap-3 mb-8">
         {packs && sortedPriceEntries(packs).map(([id, pack]) => (
-          <div key={id} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-4">
+          <div key={id} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-4 w-full sm:w-64 md:flex-1 md:max-w-xs">
             <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{pack.name}</p>
             <p className="text-2xl font-extrabold mt-1">${pack.price}{pack.perMonth !== false && <span className="text-xs text-gray-400 font-normal">/mo</span>}</p>
             <p className="text-xs text-green-500 font-semibold mt-1">{Number(pack.credits || 0).toLocaleString()} credits</p>
