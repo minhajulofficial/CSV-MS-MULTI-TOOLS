@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sparkles, Zap, Layers, ImageIcon, ArrowRight, Check, Cpu, Globe2, Shield, Crown, Building2,
+  Sparkles, Zap, Layers, ImageIcon, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
 } from 'lucide-react';
+import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import BannerSlider from '../components/BannerSlider';
@@ -23,6 +24,7 @@ export default function Landing() {
   const [showTutorial, setShowTutorial] = useState(false);
   const brand = settings?.brand || {};
   const prices = settings?.prices || {};
+  const freePlan = normalizeFreePlan(settings?.freePlan);
 
   function openAuth(mode = 'signup') {
     setAuthMode(mode);
@@ -80,7 +82,7 @@ export default function Landing() {
 
           <HowItWorks onLearnMore={() => setShowTutorial(true)} />
 
-          <PricingTeaser prices={prices} onSignIn={() => openAuth('signup')} />
+          <PricingTeaser prices={prices} freePlan={freePlan} onSignIn={() => openAuth('signup')} />
 
           <AdSlot slotId="dashboard-bottom" />
 
@@ -286,14 +288,30 @@ function HowItWorks({ onLearnMore }) {
   );
 }
 
-function PricingTeaser({ prices, onSignIn }) {
-  const ICONS = { starter: Zap, pro: Crown, business: Building2 };
+function PricingTeaser({ prices, freePlan, onSignIn }) {
+  // Landing teaser caps the bullet list at 4 items to keep cards compact.
+  const trimFeatures = (list) => (Array.isArray(list) ? list.slice(0, 4) : []);
+  const paidTiers = sortedPriceEntries(prices).map(([id, plan]) => ({
+    id,
+    name: plan.name,
+    price: plan.price,
+    credits: plan.credits,
+    perMonth: plan.perMonth,
+    highlight: plan.highlight,
+    icon: plan.icon,
+    features: trimFeatures(plan.features),
+  }));
   const tiers = [
-    { id: 'free', name: 'Free', price: 0, credits: 50, features: ['50 free credits', 'All AI providers', 'CSV export', 'Image-to-prompt'] },
-    prices?.starter && { id: 'starter', ...prices.starter, features: ['Priority queue', 'Bring your own key', 'Custom prompts', 'Email support'] },
-    prices?.pro && { id: 'pro', highlight: true, ...prices.pro, features: ['Highest priority', 'Bulk processing', 'Advanced platform tuning', 'Priority support'] },
-    prices?.business && { id: 'business', ...prices.business, features: ['Unlimited bulk', 'Dedicated infra', 'API access (soon)', 'SLA support'] },
-  ].filter(Boolean);
+    {
+      id: 'free',
+      name: freePlan?.name || 'Free',
+      price: 0,
+      credits: freePlan?.credits || 50,
+      icon: freePlan?.icon,
+      features: trimFeatures(freePlan?.features),
+    },
+    ...paidTiers,
+  ];
   return (
     <section className="my-12">
       <div className="text-center mb-8">
@@ -305,7 +323,7 @@ function PricingTeaser({ prices, onSignIn }) {
       </div>
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {tiers.map((tier) => {
-          const Icon = ICONS[tier.id] || Sparkles;
+          const Icon = planIconFor(tier.icon);
           const isFree = tier.id === 'free';
           const isHi = tier.highlight;
           return (
@@ -326,7 +344,7 @@ function PricingTeaser({ prices, onSignIn }) {
               </div>
               <div className="mb-1">
                 <span className="text-3xl font-extrabold">${tier.price}</span>
-                {tier.price > 0 && <span className="text-xs text-gray-400">/mo</span>}
+                {tier.price > 0 && tier.perMonth !== false && <span className="text-xs text-gray-400">/mo</span>}
               </div>
               <p className="text-[11px] font-semibold text-green-500 mb-3">{(tier.credits || 0).toLocaleString()} credits</p>
               <ul className="space-y-1.5 mb-4 flex-1">

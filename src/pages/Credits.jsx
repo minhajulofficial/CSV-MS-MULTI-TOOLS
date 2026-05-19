@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock, RefreshCw } from 'lucide-react';
+import { sortedPriceEntries } from '../utils/pricing';
 import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
 import PaymentModal from '../components/PaymentModal';
@@ -89,11 +90,11 @@ export default function Credits() {
 
       <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Sparkles size={14} className="text-green-500" /> Top up</h2>
       <div className="grid md:grid-cols-3 gap-3 mb-8">
-        {packs && Object.entries(packs).map(([id, pack]) => (
+        {packs && sortedPriceEntries(packs).map(([id, pack]) => (
           <div key={id} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-4">
             <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{pack.name}</p>
-            <p className="text-2xl font-extrabold mt-1">${pack.price}<span className="text-xs text-gray-400 font-normal">/mo</span></p>
-            <p className="text-xs text-green-500 font-semibold mt-1">{pack.credits.toLocaleString()} credits</p>
+            <p className="text-2xl font-extrabold mt-1">${pack.price}{pack.perMonth !== false && <span className="text-xs text-gray-400 font-normal">/mo</span>}</p>
+            <p className="text-xs text-green-500 font-semibold mt-1">{Number(pack.credits || 0).toLocaleString()} credits</p>
             <button
               onClick={() => setPaymentPlan(id)}
               className="mt-4 w-full py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5">

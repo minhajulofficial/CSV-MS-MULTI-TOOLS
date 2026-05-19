@@ -4,6 +4,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { submitPaymentRequest } from '../services/userService';
+import { sortedPriceEntries } from '../utils/pricing';
 import useEscapeKey from '../hooks/useEscapeKey';
 
 /**
@@ -164,9 +165,9 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
             onChange={(e) => setPlanId(e.target.value)}
             className="input"
           >
-            {Object.entries(prices).map(([id, p]) => (
+            {sortedPriceEntries(prices).map(([id, p]) => (
               <option key={id} value={id}>
-                {p.name || id} — ${p.price} ({p.credits?.toLocaleString?.() || p.credits} credits)
+                {p.name || id} — ${p.price} ({Number(p.credits || 0).toLocaleString()} credits)
               </option>
             ))}
           </select>

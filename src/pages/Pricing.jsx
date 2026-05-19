@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Crown, Sparkles, Zap, Building2, ArrowRight } from 'lucide-react';
+import { Check, Sparkles, ArrowRight } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
 import AdSlot from '../components/AdSlot';
 import SiteMeta from '../components/SiteMeta';
@@ -8,54 +8,20 @@ import PaymentModal from '../components/PaymentModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { getAppSettings, isAdmin } from '../services/userService';
-
-const ICONS = { starter: Zap, pro: Crown, business: Building2 };
-
-const STATIC_FEATURES = {
-  free: [
-    '50 free credits to start',
-    'All 5 AI providers (Groq, Gemini, OpenAI, Mistral, OpenRouter)',
-    'CSV export',
-    'Image-to-prompt mode',
-    'All microstock platforms',
-  ],
-  starter: [
-    '500 credits per month',
-    'Priority generation queue',
-    'All 5 AI providers',
-    'CSV export & history',
-    'Custom prompt templates',
-    'Email support',
-  ],
-  pro: [
-    '2,500 credits per month',
-    'Highest priority queue',
-    'All 5 AI providers',
-    'Bulk processing (100+ files)',
-    'Advanced platform optimization',
-    'Custom keyword strategies',
-    'Priority email support',
-  ],
-  business: [
-    '12,000 credits per month',
-    'Unlimited bulk processing',
-    'Dedicated infrastructure',
-    'API access (coming soon)',
-    'Team seats (coming soon)',
-    'SLA + priority support',
-    'Onboarding assistance',
-  ],
-};
+import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 
 export default function Pricing() {
   const { currentUser, userDoc } = useAuth();
   const toast = useToast();
-  const [prices, setPrices] = useState(null);
+  const [settings, setSettings] = useState(null);
   const [paymentPlan, setPaymentPlan] = useState(null);
 
   useEffect(() => {
-    getAppSettings().then((s) => setPrices(s.prices)).catch(() => {});
+    getAppSettings().then(setSettings).catch(() => {});
   }, []);
+
+  const prices = settings?.prices;
+  const freePlan = normalizeFreePlan(settings?.freePlan);
 
   // Normalize the user's current plan. Anonymous users have no plan; logged-in
   // users default to "free" if their userDoc doesn't have a plan set.
@@ -88,39 +54,33 @@ export default function Pricing() {
     setPaymentPlan(planId);
   }
 
+  const paidTiers = sortedPriceEntries(prices).map(([id, plan]) => ({
+    id,
+    name: plan.name,
+    price: plan.price,
+    credits: plan.credits,
+    perMonth: plan.perMonth,
+    highlight: plan.highlight,
+    icon: plan.icon,
+    blurb: plan.description,
+    features: plan.features,
+    cta: labelFor(id, plan.cta || `Choose ${plan.name}`),
+  }));
+
   const tiers = [
     {
       id: 'free',
-      name: 'Free',
+      name: freePlan.name,
       price: 0,
-      credits: 50,
-      blurb: 'Try every feature, no card required.',
+      credits: freePlan.credits,
+      perMonth: false,
+      icon: freePlan.icon,
+      blurb: freePlan.description,
       cta: labelFor('free', currentUser ? 'Switch to Free' : 'Get started'),
-      features: STATIC_FEATURES.free,
+      features: freePlan.features,
     },
-    prices?.starter && {
-      id: 'starter',
-      ...prices.starter,
-      blurb: 'For active contributors uploading weekly.',
-      cta: labelFor('starter', 'Choose Starter'),
-      features: STATIC_FEATURES.starter,
-    },
-    prices?.pro && {
-      id: 'pro',
-      ...prices.pro,
-      highlight: true,
-      blurb: 'Best for full-time microstock contributors.',
-      cta: labelFor('pro', 'Choose Pro'),
-      features: STATIC_FEATURES.pro,
-    },
-    prices?.business && {
-      id: 'business',
-      ...prices.business,
-      blurb: 'High volume agencies and teams.',
-      cta: labelFor('business', 'Choose Business'),
-      features: STATIC_FEATURES.business,
-    },
-  ].filter(Boolean);
+    ...paidTiers,
+  ];
 
   return (
     <PageLayout maxWidth="max-w-6xl">
@@ -141,7 +101,7 @@ export default function Pricing() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-12">
         {tiers.map((tier) => {
-          const Icon = ICONS[tier.id] || Sparkles;
+          const Icon = planIconFor(tier.icon);
           const isHighlighted = tier.highlight;
           return (
             <div
@@ -163,10 +123,10 @@ export default function Pricing() {
               </div>
               <div className="mb-1">
                 <span className="text-4xl font-extrabold text-gray-900 dark:text-white">${tier.price}</span>
-                {tier.price > 0 && <span className="text-sm text-gray-400">/mo</span>}
+                {tier.price > 0 && tier.perMonth !== false && <span className="text-sm text-gray-400">/mo</span>}
               </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{tier.blurb}</p>
-              <p className="text-xs font-semibold text-green-500 mb-5">{tier.credits.toLocaleString()} credits / month</p>
+              {tier.blurb && <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{tier.blurb}</p>}
+              <p className="text-xs font-semibold text-green-500 mb-5">{Number(tier.credits || 0).toLocaleString()} credits{tier.perMonth ? ' / month' : ''}</p>
 
               <ul className="space-y-2 mb-6 flex-1">
                 {tier.features.map((f) => (
