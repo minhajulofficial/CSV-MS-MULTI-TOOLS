@@ -1,8 +1,7 @@
 // Client-side AI image generation service. Routes through the
 // `/api/image-gen-proxy` Vercel function which forwards to Replicate
-// using an admin-provisioned token. Mirrors the patterns in
-// `replicateUpscale.js` (single source of poll loop, error mapping,
-// abort propagation).
+// using an admin-provisioned token. Single source of poll loop, error
+// mapping, abort propagation — `videoGen.js` mirrors this pattern.
 //
 // `runImageGen()` is the public entry point and supports an optional
 // auto-failover list — when the primary model returns 429 / 5xx /

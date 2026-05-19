@@ -92,7 +92,7 @@ const TAB_GROUPS = [
     items: [
       { id: 'users', label: 'Users', icon: UsersIcon },
       { id: 'payments', label: 'Payments', icon: Wallet },
-      { id: 'upscaler', label: 'Premium Upscaler', icon: Sparkles },
+      { id: 'upscaler', label: 'Premium APIs', icon: Sparkles },
     ],
   },
   {

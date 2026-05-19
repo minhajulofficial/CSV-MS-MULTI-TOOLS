@@ -40,20 +40,20 @@ export const TOOL_SEO = {
   upscaler: {
     title: 'Image Upscaler',
     description:
-      'Free 100% in-browser AI image upscaler — enlarge photos 2x, 3x, 4x, or 8x with ESRGAN super-resolution. Pick a quality tier (Fast / Better / Best) for sharp microstock-quality output. No signup, no API key, no upload.',
+      'Free image upscaler with two engines: instant Fast mode (Pillow LANCZOS, ~50 ms) and Real-ESRGAN AI Enhance for detail recovery. Upscale microstock photos 2× or 4× to PNG or JPEG. No signup, no API key.',
     keywords: [
       'free image upscaler',
       'AI image upscaler',
-      'ESRGAN online',
+      'Real-ESRGAN online',
       'enlarge photo without losing quality',
+      '2x upscaler',
       '4x upscaler',
-      '8x upscaler',
       'microstock upscaler',
       'super resolution',
-      'browser based image upscaler',
+      'PixelBoost upscaler',
     ],
     jsonLd: [
-      softwareLd({ name: 'Image Upscaler', slug: '/tools/upscaler', description: 'Free in-browser AI image upscaler with ESRGAN super-resolution.' }),
+      softwareLd({ name: 'Image Upscaler', slug: '/tools/upscaler', description: 'Free image upscaler with Fast (LANCZOS) and Real-ESRGAN AI Enhance modes at 2× and 4×.' }),
       breadcrumbLd('/tools/upscaler', 'Image Upscaler'),
     ],
   },

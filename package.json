@@ -5,10 +5,6 @@
   "dependencies": {
     "@imgly/background-removal": "^1.7.0",
     "@supabase/supabase-js": "^2.105.4",
-    "@tensorflow/tfjs": "^4.11.0",
-    "@upscalerjs/esrgan-medium": "^1.0.0",
-    "@upscalerjs/esrgan-slim": "^1.0.0",
-    "@upscalerjs/esrgan-thick": "^1.0.0",
     "firebase": "^12.12.1",
     "firebase-admin": "^13.0.2",
     "jszip": "^3.10.1",
@@ -19,8 +15,7 @@
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-router-dom": "^7.14.2",
-    "react-scripts": "5.0.1",
-    "upscaler": "^1.0.0"
+    "react-scripts": "5.0.1"
   },
   "scripts": {
     "start": "react-scripts start",
