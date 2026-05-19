@@ -57,6 +57,7 @@ import {
   setUserAdminApiKeyNote,
   getAppSettings,
   updateAppSettings,
+  saveAppSettingsWithPricingDiff,
   listPaymentRequests,
   updatePaymentRequest,
   deletePaymentRequest,
@@ -66,6 +67,7 @@ import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import UpscalerPremiumTab from '../components/admin/UpscalerPremiumTab';
+import PricingTiersEditor from '../components/admin/PricingTiersEditor';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import SiteMeta from '../components/SiteMeta';
@@ -128,7 +130,19 @@ function mergeSettings(s) {
     banners: s?.banners || DEFAULT_SETTINGS.banners,
     adSlots: s?.adSlots || DEFAULT_SETTINGS.adSlots,
     notifications: s?.notifications || DEFAULT_SETTINGS.notifications,
-    prices: { ...DEFAULT_SETTINGS.prices, ...(s?.prices || {}) },
+    // Plan IDs are authoritative on the saved doc (so admin deletions
+    // stick), but per-plan fields fall back to defaults so old short-shape
+    // entries still get description/features/icon copy.
+    prices: (() => {
+      if (!s?.prices) return DEFAULT_SETTINGS.prices;
+      const out = {};
+      for (const [id, plan] of Object.entries(s.prices)) {
+        const def = DEFAULT_SETTINGS.prices[id];
+        out[id] = def ? { ...def, ...plan } : plan;
+      }
+      return out;
+    })(),
+    freePlan: { ...(DEFAULT_SETTINGS.freePlan || {}), ...(s?.freePlan || {}) },
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
@@ -188,6 +202,10 @@ export default function AdminPanel() {
   const [search, setSearch] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
   const [settingsDraft, setSettingsDraft] = useState(null);
+  // Plan IDs the last loaded snapshot had — used at save-time so removed
+  // plans are explicitly wiped from Firestore (setDoc merge: true keeps
+  // old map keys otherwise).
+  const [originalPlanIds, setOriginalPlanIds] = useState([]);
   const [savingSettings, setSavingSettings] = useState(false);
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -212,6 +230,7 @@ export default function AdminPanel() {
     try {
       const s = await getAppSettings();
       setSettingsDraft(mergeSettings(s));
+      setOriginalPlanIds(Object.keys(s?.prices || {}));
     } catch {
       toast.error('Failed to load settings.');
     }
@@ -424,7 +443,8 @@ export default function AdminPanel() {
     }
     setSavingSettings(true);
     try {
-      await updateAppSettings(settingsDraft);
+      await saveAppSettingsWithPricingDiff(settingsDraft, originalPlanIds);
+      setOriginalPlanIds(Object.keys(settingsDraft?.prices || {}));
       toast.success('Settings saved.');
     } catch {
       toast.error('Failed to save settings.');
@@ -1059,23 +1079,12 @@ export default function AdminPanel() {
             </div>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-3">Pricing tiers</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Edit names, prices and credits. Saved values appear on /pricing and /credits immediately.</p>
-            <div className="space-y-3">
-              {Object.entries(settingsDraft.prices || {}).map(([id, pack]) => (
-                <div key={id} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center p-3 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-                  <p className="text-xs font-bold uppercase tracking-wider text-gray-500">{id}</p>
-                  <input type="number" value={pack.price}
-                    onChange={(e) => setSettingsDraft({ ...settingsDraft, prices: { ...settingsDraft.prices, [id]: { ...pack, price: Number(e.target.value) || 0 } } })}
-                    className="px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
-                  <input type="number" value={pack.credits}
-                    onChange={(e) => setSettingsDraft({ ...settingsDraft, prices: { ...settingsDraft.prices, [id]: { ...pack, credits: Number(e.target.value) || 0 } } })}
-                    className="px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
-                </div>
-              ))}
-            </div>
-          </div>
+          <PricingTiersEditor
+            freePlan={settingsDraft.freePlan}
+            prices={settingsDraft.prices}
+            onChangeFreePlan={(next) => setSettingsDraft({ ...settingsDraft, freePlan: next })}
+            onChangePrices={(next) => setSettingsDraft({ ...settingsDraft, prices: next })}
+          />
 
           <button onClick={handleSaveSettings} disabled={savingSettings}
             className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">

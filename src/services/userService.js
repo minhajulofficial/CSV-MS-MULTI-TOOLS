@@ -539,10 +539,87 @@ export const DEFAULT_SETTINGS = {
   // banner. Use it to communicate quota status, provider outages, terms
   // of admin-provided keys, etc.
   apiKeysNotice: '',
+  // Free tier shown on /pricing, /credits and the Landing page teaser.
+  // Not stored under `prices` because it isn't a payable plan — PaymentModal
+  // and per-plan grants only iterate `prices`. Admin can still edit its
+  // copy, features and icon from the Pricing editor.
+  freePlan: {
+    name: 'Free',
+    credits: 50,
+    description: 'Try every feature, no card required.',
+    icon: 'sparkles',
+    order: 0,
+    features: [
+      '50 free credits to start',
+      'All 5 AI providers (Groq, Gemini, OpenAI, Mistral, OpenRouter)',
+      'CSV export',
+      'Image-to-prompt mode',
+      'All microstock platforms',
+    ],
+  },
+  // Payable plans. Keyed by free-form slug ID — used as `userDoc.plan` and
+  // referenced by PaymentModal, grantCredits flows and the Pricing/Credits
+  // pages. The plan ID is immutable once created (rename-safe: only the
+  // display `name` is editable, otherwise existing users would lose their
+  // plan). Admin manages the full list (add / remove / reorder / edit every
+  // field) from the Pricing editor in the Settings tab.
   prices: {
-    starter: { name: 'Starter', price: 9, credits: 500, perMonth: true },
-    pro: { name: 'Pro', price: 29, credits: 2500, perMonth: true },
-    business: { name: 'Business', price: 99, credits: 12000, perMonth: true },
+    starter: {
+      name: 'Starter',
+      price: 9,
+      credits: 500,
+      perMonth: true,
+      description: 'For active contributors uploading weekly.',
+      highlight: false,
+      icon: 'zap',
+      order: 1,
+      features: [
+        '500 credits per month',
+        'Priority generation queue',
+        'All 5 AI providers',
+        'CSV export & history',
+        'Custom prompt templates',
+        'Email support',
+      ],
+    },
+    pro: {
+      name: 'Pro',
+      price: 29,
+      credits: 2500,
+      perMonth: true,
+      description: 'Best for full-time microstock contributors.',
+      highlight: true,
+      icon: 'crown',
+      order: 2,
+      features: [
+        '2,500 credits per month',
+        'Highest priority queue',
+        'All 5 AI providers',
+        'Bulk processing (100+ files)',
+        'Advanced platform optimization',
+        'Custom keyword strategies',
+        'Priority email support',
+      ],
+    },
+    business: {
+      name: 'Business',
+      price: 99,
+      credits: 12000,
+      perMonth: true,
+      description: 'High volume agencies and teams.',
+      highlight: false,
+      icon: 'building2',
+      order: 3,
+      features: [
+        '12,000 credits per month',
+        'Unlimited bulk processing',
+        'Dedicated infrastructure',
+        'API access (coming soon)',
+        'Team seats (coming soon)',
+        'SLA + priority support',
+        'Onboarding assistance',
+      ],
+    },
   },
 
   // Branding
@@ -770,6 +847,31 @@ export async function updateAppSettings(patch) {
   await setDoc(SETTINGS_DOC, { ...patch, updatedAt: serverTimestamp() }, { merge: true });
 }
 
+/**
+ * Persist the full pricing draft, ensuring removed plan IDs are deleted
+ * from Firestore (not just dropped from the patch).
+ *
+ * `setDoc({ merge: true })` recursively merges nested maps — so passing a
+ * shorter `prices` object would silently keep the previously-saved plans.
+ * Admin "Remove plan" actions therefore need this dedicated path: we
+ * compute the set of previously-saved plan IDs that no longer appear in
+ * the draft and rewrite them with `deleteField()` sentinels so Firestore
+ * drops the keys server-side.
+ *
+ * `prevPlanIds` is the set of plan IDs as seen on the last-loaded snapshot
+ * — typically `Object.keys(originalSettings.prices || {})`.
+ */
+export async function saveAppSettingsWithPricingDiff(patch, prevPlanIds = []) {
+  const nextPlanIds = new Set(Object.keys(patch?.prices || {}));
+  const removedPlanIds = (prevPlanIds || []).filter((id) => !nextPlanIds.has(id));
+  const pricesPatch = { ...(patch?.prices || {}) };
+  for (const id of removedPlanIds) {
+    pricesPatch[id] = deleteField();
+  }
+  const finalPatch = { ...patch, prices: pricesPatch, updatedAt: serverTimestamp() };
+  await setDoc(SETTINGS_DOC, finalPatch, { merge: true });
+}
+
 // ───── Tier-scoped admin API keys ─────
 // Stored in a separate Firestore collection (`tier_api_keys/{tierId}`)
 // rather than the public settings doc. Firestore rules gate read access
@@ -839,6 +941,14 @@ export function subscribeToTierApiKeys(tier, callback) {
   );
 }
 
+// Keys whose object value is treated as authoritative on the persisted
+// snapshot: the saved data decides which sub-keys exist, defaults only
+// fill in missing fields *inside* each sub-key. This is what keeps an
+// admin-deleted plan from resurrecting on next page-load. Without the
+// allow-list `mergeSettings` would re-add every default plan ID because
+// it walks both objects' keys.
+const SETTINGS_SAVED_AUTHORITATIVE_KEYS = new Set(['prices']);
+
 /** Recursively merge defaults with the persisted snapshot. Plain objects only. */
 function mergeSettings(defaults, override) {
   if (override == null) return defaults;
@@ -848,7 +958,29 @@ function mergeSettings(defaults, override) {
   for (const key of Object.keys(override)) {
     const a = defaults?.[key];
     const b = override[key];
-    if (a && typeof a === 'object' && !Array.isArray(a) && b && typeof b === 'object' && !Array.isArray(b)) {
+    if (
+      SETTINGS_SAVED_AUTHORITATIVE_KEYS.has(key) &&
+      a && typeof a === 'object' && !Array.isArray(a) &&
+      b && typeof b === 'object' && !Array.isArray(b)
+    ) {
+      // Saved data drives the set of keys (so deletions stick). For each
+      // surviving sub-key, recursive-merge with the matching default so
+      // old short-shape entries pick up the new optional fields.
+      const merged = {};
+      for (const subKey of Object.keys(b)) {
+        const subDefault = a?.[subKey];
+        const subValue = b[subKey];
+        if (
+          subDefault && typeof subDefault === 'object' && !Array.isArray(subDefault) &&
+          subValue && typeof subValue === 'object' && !Array.isArray(subValue)
+        ) {
+          merged[subKey] = mergeSettings(subDefault, subValue);
+        } else {
+          merged[subKey] = subValue;
+        }
+      }
+      out[key] = merged;
+    } else if (a && typeof a === 'object' && !Array.isArray(a) && b && typeof b === 'object' && !Array.isArray(b)) {
       out[key] = mergeSettings(a, b);
     } else {
       out[key] = b;
