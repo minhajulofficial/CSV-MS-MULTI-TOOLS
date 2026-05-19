@@ -321,7 +321,7 @@ function PricingTeaser({ prices, freePlan, onSignIn }) {
         <h2 className="text-2xl md:text-3xl font-extrabold">Simple credits. Cancel anytime.</h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">One credit = one generation. Roll-over included on all paid plans.</p>
       </div>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="flex flex-wrap justify-center gap-4">
         {tiers.map((tier) => {
           const Icon = planIconFor(tier.icon);
           const isFree = tier.id === 'free';
@@ -329,7 +329,7 @@ function PricingTeaser({ prices, freePlan, onSignIn }) {
           return (
             <div
               key={tier.id}
-              className={`relative rounded-2xl p-5 border flex flex-col ${
+              className={`relative rounded-2xl p-5 border flex flex-col w-full sm:w-64 lg:flex-1 lg:max-w-xs ${
                 isHi ? 'border-green-500 bg-white dark:bg-gray-900 shadow-2xl shadow-green-500/10' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50'
               }`}
             >

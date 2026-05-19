@@ -99,14 +99,14 @@ export default function Pricing() {
         </p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-12">
+      <div className="flex flex-wrap justify-center gap-4 mb-12">
         {tiers.map((tier) => {
           const Icon = planIconFor(tier.icon);
           const isHighlighted = tier.highlight;
           return (
             <div
               key={tier.id}
-              className={`relative rounded-2xl p-6 border flex flex-col ${
+              className={`relative rounded-2xl p-6 border flex flex-col w-full sm:w-72 lg:flex-1 lg:max-w-xs ${
                 isHighlighted
                   ? 'border-green-500 bg-white dark:bg-gray-900 shadow-2xl shadow-green-500/10'
                   : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50'
