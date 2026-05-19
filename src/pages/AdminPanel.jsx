@@ -32,7 +32,6 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
-  HelpCircle,
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
@@ -61,9 +60,6 @@ import {
   listPaymentRequests,
   updatePaymentRequest,
   deletePaymentRequest,
-  getAllTierApiKeys,
-  setTierApiKey,
-  TIER_PLAN_IDS,
   DEFAULT_SETTINGS,
 } from '../services/userService';
 import { PROVIDERS } from '../services/aiApi';
@@ -73,7 +69,6 @@ import UpscalerPremiumTab from '../components/admin/UpscalerPremiumTab';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import SiteMeta from '../components/SiteMeta';
-import HowToGetApiModal from '../components/HowToGetApiModal';
 import { findSecretInTree } from '../utils/secretGuard';
 
 // Sidebar tabs grouped into thematic sections so the admin panel
@@ -199,10 +194,6 @@ export default function AdminPanel() {
   const [paymentReqs, setPaymentReqs] = useState([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [expandedUid, setExpandedUid] = useState(null);
-  const [tierKeys, setTierKeys] = useState({}); // { free: { groq: '...' }, ... }
-  const [tierKeyDrafts, setTierKeyDrafts] = useState({}); // local edits, same shape
-  const [savingTierKey, setSavingTierKey] = useState({}); // { 'free:groq': true }
-  const [tutorialFor, setTutorialFor] = useState(null);
 
   const admin = isAdmin(currentUser);
 
@@ -225,41 +216,6 @@ export default function AdminPanel() {
       toast.error('Failed to load settings.');
     }
   }, [toast]);
-
-  const refreshTierKeys = useCallback(async () => {
-    try {
-      const all = await getAllTierApiKeys();
-      setTierKeys(all);
-      setTierKeyDrafts(all);
-    } catch {
-      toast.error('Failed to load tier API keys.');
-    }
-  }, [toast]);
-
-  async function handleSaveTierKey(tier, provider) {
-    const draftValue = tierKeyDrafts[tier]?.[provider] ?? '';
-    const savedValue = tierKeys[tier]?.[provider] ?? '';
-    if (draftValue === savedValue) return;
-    const slot = `${tier}:${provider}`;
-    setSavingTierKey((prev) => ({ ...prev, [slot]: true }));
-    try {
-      await setTierApiKey(tier, provider, draftValue);
-      setTierKeys((prev) => {
-        const nextTier = { ...(prev[tier] || {}) };
-        if (draftValue) nextTier[provider] = draftValue;
-        else delete nextTier[provider];
-        return { ...prev, [tier]: nextTier };
-      });
-      toast.success(draftValue ? `${provider} key saved for ${tier} plan.` : `${provider} key removed for ${tier} plan.`);
-    } catch {
-      toast.error('Failed to save tier API key.');
-    }
-    setSavingTierKey((prev) => {
-      const next = { ...prev };
-      delete next[slot];
-      return next;
-    });
-  }
 
   const refreshPayments = useCallback(async () => {
     setPaymentsLoading(true);
@@ -290,8 +246,7 @@ export default function AdminPanel() {
     if (!admin) return;
     refreshUsers();
     refreshSettings();
-    refreshTierKeys();
-  }, [admin, refreshUsers, refreshSettings, refreshTierKeys]);
+  }, [admin, refreshUsers, refreshSettings]);
 
   useEffect(() => {
     if (admin && tab === 'messages') refreshMessages();
@@ -1105,86 +1060,6 @@ export default function AdminPanel() {
           </div>
 
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><KeyRound size={14} className="text-green-500" /> Tier API keys</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              Two pools — <strong>Free</strong> (used by every free-plan user) and <strong>Pro</strong>
-              (shared by every paid plan: starter, pro and business). Keys saved here are silently injected
-              into the matching tier's users — they never see the keys but their generations use them and
-              auto-fallback alongside the user's own keys. Per-user admin keys (set on the Users tab) still
-              take priority. Stored in the access-controlled
-              <code className="mx-1 px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">tier_api_keys</code>
-              collection — never in the public site config. Clear the field and click save to remove a key.
-            </p>
-            <div className="space-y-4">
-              {TIER_PLAN_IDS.map((tier) => {
-                const saved = tierKeys[tier] || {};
-                const draft = tierKeyDrafts[tier] || {};
-                const configuredCount = Object.values(saved).filter(Boolean).length;
-                return (
-                  <div key={tier} className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-3">
-                    <div className="flex items-center justify-between mb-2">
-                      <p className="text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-200 flex items-center gap-1.5">
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
-                          tier === 'pro'
-                            ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300'
-                            : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
-                        }`}>{tier}</span>
-                        <span className="text-[10px] font-normal text-gray-500 dark:text-gray-400 normal-case">
-                          {tier === 'pro' ? '(starter / pro / business plans)' : '(free plan)'}
-                        </span>
-                      </p>
-                      <p className="text-[10px] text-gray-400">{configuredCount} key{configuredCount === 1 ? '' : 's'} configured</p>
-                    </div>
-                    <div className="space-y-2">
-                      {PROVIDERS.map((p) => {
-                        const slot = `${tier}:${p.id}`;
-                        const draftValue = draft[p.id] ?? '';
-                        const savedValue = saved[p.id] ?? '';
-                        const dirty = draftValue !== savedValue;
-                        const saving = !!savingTierKey[slot];
-                        return (
-                          <div key={p.id} className="flex flex-col sm:flex-row sm:items-center gap-2">
-                            <label className="text-[11px] font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider sm:w-28 flex-shrink-0 flex items-center gap-1">
-                              {p.name}
-                              {p.featured && <Sparkles size={9} className="text-amber-500" />}
-                            </label>
-                            <input
-                              type="password"
-                              value={draftValue}
-                              onChange={(e) => setTierKeyDrafts((prev) => ({
-                                ...prev,
-                                [tier]: { ...(prev[tier] || {}), [p.id]: e.target.value },
-                              }))}
-                              placeholder={p.keyHint ? `Format: ${p.keyHint}` : `Paste ${p.name} key`}
-                              className="flex-1 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setTutorialFor(p.id)}
-                              title={`How to get a ${p.name} API key`}
-                              className="p-1.5 rounded-lg text-gray-500 hover:text-green-600 dark:hover:text-green-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-                            >
-                              <HelpCircle size={14} />
-                            </button>
-                            <button
-                              onClick={() => handleSaveTierKey(tier, p.id)}
-                              disabled={!dirty || saving}
-                              className="px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
-                            >
-                              {saving ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
-                              {savedValue && !draftValue ? 'Remove' : 'Save'}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h2 className="text-base font-bold mb-3">Pricing tiers</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Edit names, prices and credits. Saved values appear on /pricing and /credits immediately.</p>
             <div className="space-y-3">
@@ -1244,12 +1119,6 @@ export default function AdminPanel() {
         </div>
       </div>
 
-      <HowToGetApiModal
-        open={Boolean(tutorialFor)}
-        providerId={tutorialFor}
-        providerName={tutorialFor ? (PROVIDERS.find((p) => p.id === tutorialFor)?.name || '') : ''}
-        onClose={() => setTutorialFor(null)}
-      />
     </PageLayout>
   );
 }
