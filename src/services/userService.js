@@ -23,7 +23,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'imageGen', 'videoGen'];
+export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator',         route: '/' },
@@ -35,8 +35,6 @@ export const TOOL_META = {
   ascii:      { label: 'ASCII Vision',               route: '/tools/ascii' },
   vectorizer: { label: 'B&W Silhouette Vectorizer',  route: '/tools/vectorizer' },
   analyzer:   { label: 'Microstock Analyzer',        route: '/tools/analyzer' },
-  imageGen:   { label: 'AI Image Generator',         route: '/tools/image-gen' },
-  videoGen:   { label: 'AI Video Generator',         route: '/tools/video-gen' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -58,8 +56,6 @@ export const DEFAULT_TOOLS = {
   ascii:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true,  uploadLimit: 20  },
   analyzer:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: false },
-  imageGen:   { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
-  videoGen:   { enabled: true, accessLevel: 'free',    cost: 25, requireLogin: true },
 };
 
 // Tools that have a batch / multi-file upload queue. Admin can edit
@@ -352,81 +348,6 @@ export async function setUserAdminApiKeyNote(uid, provider, note) {
   });
 }
 
-// User-side Replicate BYOK. Stored on the user's own doc as
-// `replicateToken` so the value travels with their account across
-// devices. When set, the AI Image Generator and AI Video Generator
-// proxies forward it as `Authorization: Token <user-token>` instead
-// of the admin token, and the UI charges 0 credits for those runs
-// (because the cost lands on the user's own Replicate account).
-export async function setUserReplicateToken(uid, token) {
-  if (!uid) throw new Error('uid is required');
-  const trimmed = String(token || '').trim();
-  await updateDoc(doc(db, 'users', uid), {
-    replicateToken: trimmed,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function clearUserReplicateToken(uid) {
-  return setUserReplicateToken(uid, '');
-}
-
-// Light shape check — Replicate's tokens currently start with `r8_`
-// followed by ~40 base62 characters. We accept anything ≥ 16 chars
-// here so the validator won't break if Replicate changes their
-// format; the actual auth check happens at Replicate's side.
-export function isPlausibleReplicateToken(token) {
-  const t = String(token || '').trim();
-  return t.length >= 16 && /^[A-Za-z0-9_-]+$/.test(t);
-}
-
-// User-side OpenAI BYOK. Same envelope as Replicate above, but stored
-// under `openaiToken` so the AI Image Generator can route OpenAI
-// (gpt-image-1) requests through the user's own account when present.
-export async function setUserOpenAIToken(uid, token) {
-  if (!uid) throw new Error('uid is required');
-  const trimmed = String(token || '').trim();
-  await updateDoc(doc(db, 'users', uid), {
-    openaiToken: trimmed,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function clearUserOpenAIToken(uid) {
-  return setUserOpenAIToken(uid, '');
-}
-
-// OpenAI keys today start with `sk-` (or `sk-proj-`) followed by ≥40
-// chars; we accept anything ≥ 20 chars to avoid being too tight if
-// OpenAI changes their format.
-export function isPlausibleOpenAIToken(token) {
-  const t = String(token || '').trim();
-  return t.length >= 20 && /^[A-Za-z0-9_-]+$/.test(t);
-}
-
-// User-side Gemini (Google AI Studio) BYOK. Stored on `geminiToken`.
-// The free tier covers ~250 image generations / day — more than
-// enough for most users to never see a paid charge.
-export async function setUserGeminiToken(uid, token) {
-  if (!uid) throw new Error('uid is required');
-  const trimmed = String(token || '').trim();
-  await updateDoc(doc(db, 'users', uid), {
-    geminiToken: trimmed,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function clearUserGeminiToken(uid) {
-  return setUserGeminiToken(uid, '');
-}
-
-// Gemini AI Studio keys are typically 39 chars and start with `AIza`,
-// but again we just check shape loosely — Google validates upstream.
-export function isPlausibleGeminiToken(token) {
-  const t = String(token || '').trim();
-  return t.length >= 20 && /^[A-Za-z0-9_-]+$/.test(t);
-}
-
 export async function deleteUserDoc(uid) {
   await deleteDoc(doc(db, 'users', uid));
 }
@@ -480,57 +401,6 @@ export const DEFAULT_SETTINGS = {
 
   // Per-tool gating (admin can flip free/premium/disabled and edit cost).
   tools: DEFAULT_TOOLS,
-
-  // AI Image Generator. This site is Gemini-only by request — the
-  // failover chain is a single entry pointing at the Google AI Studio
-  // `gemini-2.5-flash-image` (Nano Banana) model. The proxy
-  // still merges `settings/image_gen_models.list` into its allowlist,
-  // so an admin can re-introduce other models later without a deploy.
-  imageGen: {
-    defaultModel: 'gemini:gemini-2.5-flash-image',
-    autoFailover: true,
-    maxBulkPrompts: 50,
-    maxConcurrent: 3,
-    failoverChain: [
-      'gemini:gemini-2.5-flash-image',
-    ],
-  },
-
-  // Per-provider on/off toggles for image generation. Admin toggles
-  // these in `Admin → Upscaler & Premium APIs`. Replicate + OpenAI
-  // are off by default since the picker no longer surfaces models
-  // from those providers; flipping them on is a no-op until an admin
-  // adds Replicate / OpenAI models back through
-  // `settings/image_gen_models.list`. Gemini stays on as the default
-  // image-gen provider.
-  imageGenProviders: {
-    replicate: false,
-    openai: false,
-    gemini: true,
-  },
-
-  // AI Video Generator (Replicate-backed). Same shape as `imageGen`
-  // — `settings/video_gen_models.list` extends the proxy allowlist.
-  // Video is much slower and pricier than image gen so the bulk cap
-  // and concurrency are intentionally lower.
-  videoGen: {
-    defaultModel: 'minimax/hailuo-02',
-    autoFailover: true,
-    maxBulkPrompts: 10,
-    maxConcurrent: 1,
-    failoverChain: [
-      'minimax/hailuo-02',
-      'bytedance/seedance-1-lite',
-    ],
-  },
-
-  // Per-provider on/off toggles for video generation. Video gen is
-  // Replicate-only today, so this is a single switch — but kept as
-  // an object so the schema scales when other providers (Veo direct,
-  // Runway, etc.) get plugged in later.
-  videoGenProviders: {
-    replicate: true,
-  },
 
   // Daily / monthly credit top-up policy.
   creditReset: DEFAULT_CREDIT_RESET,
@@ -1011,133 +881,6 @@ function mergeSettings(defaults, override) {
     }
   }
   return out;
-}
-
-// ───── Admin Replicate token (privileged) ─────
-//
-// The image-gen proxy (`api/image-gen-proxy.js`) and video-gen proxy
-// (`api/video-gen-proxy.js`) read their Replicate API token from
-// `app_config/replicate.token`. Firestore rules deny non-admin
-// read/write — only the admin email can touch this doc from the
-// client. The proxies bypass rules via the Firebase Admin SDK on the
-// server.
-
-const REPLICATE_CONFIG_REF = doc(db, 'app_config', 'replicate');
-
-export async function getAdminReplicateConfig() {
-  try {
-    const snap = await getDoc(REPLICATE_CONFIG_REF);
-    if (!snap.exists()) return { token: '', updatedAt: null, updatedBy: '' };
-    const data = snap.data() || {};
-    return {
-      token: typeof data.token === 'string' ? data.token : '',
-      updatedAt: data.updatedAt || null,
-      updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
-    };
-  } catch {
-    return { token: '', updatedAt: null, updatedBy: '' };
-  }
-}
-
-export async function setAdminReplicateToken(token, adminEmail = '') {
-  const trimmed = String(token || '').trim();
-  if (!trimmed) {
-    // Empty value clears the token — service will return 503 next call.
-    await setDoc(
-      REPLICATE_CONFIG_REF,
-      { token: deleteField(), updatedAt: serverTimestamp(), updatedBy: adminEmail || '' },
-      { merge: true },
-    );
-    return;
-  }
-  if (!trimmed.startsWith('r8_')) {
-    throw new Error('Replicate tokens start with `r8_…`. Double-check that you copied the right key.');
-  }
-  await setDoc(
-    REPLICATE_CONFIG_REF,
-    { token: trimmed, updatedAt: serverTimestamp(), updatedBy: adminEmail || '' },
-    { merge: true },
-  );
-}
-
-// Convenience wrapper used by the admin panel "remove token" button.
-// Re-uses setAdminReplicateToken with an empty value so we go through
-// the same write path (and the same audit fields get bumped).
-export async function clearAdminReplicateToken(adminEmail = '') {
-  return setAdminReplicateToken('', adminEmail);
-}
-
-// ───── Admin OpenAI + Gemini config (single token each, app-wide) ─────
-//
-// These mirror the Replicate admin token above. They live in
-// `app_config/openai` and `app_config/gemini` and are read by the
-// image-gen proxy when no user-supplied token is present.
-
-const OPENAI_CONFIG_REF = doc(db, 'app_config', 'openai');
-const GEMINI_CONFIG_REF = doc(db, 'app_config', 'gemini');
-
-async function getProviderConfig(ref) {
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return { token: '', updatedAt: null, updatedBy: '' };
-    const data = snap.data() || {};
-    return {
-      token: typeof data.token === 'string' ? data.token : '',
-      updatedAt: data.updatedAt || null,
-      updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
-    };
-  } catch {
-    return { token: '', updatedAt: null, updatedBy: '' };
-  }
-}
-
-async function setProviderToken(ref, token, adminEmail) {
-  const trimmed = String(token || '').trim();
-  if (!trimmed) {
-    await setDoc(
-      ref,
-      { token: deleteField(), updatedAt: serverTimestamp(), updatedBy: adminEmail || '' },
-      { merge: true },
-    );
-    return;
-  }
-  await setDoc(
-    ref,
-    { token: trimmed, updatedAt: serverTimestamp(), updatedBy: adminEmail || '' },
-    { merge: true },
-  );
-}
-
-export async function getAdminOpenAIConfig() {
-  return getProviderConfig(OPENAI_CONFIG_REF);
-}
-
-export async function setAdminOpenAIToken(token, adminEmail = '') {
-  const trimmed = String(token || '').trim();
-  if (trimmed && !trimmed.startsWith('sk-')) {
-    throw new Error('OpenAI tokens start with `sk-…`. Double-check that you copied the right key.');
-  }
-  return setProviderToken(OPENAI_CONFIG_REF, trimmed, adminEmail);
-}
-
-export async function clearAdminOpenAIToken(adminEmail = '') {
-  return setAdminOpenAIToken('', adminEmail);
-}
-
-export async function getAdminGeminiConfig() {
-  return getProviderConfig(GEMINI_CONFIG_REF);
-}
-
-export async function setAdminGeminiToken(token, adminEmail = '') {
-  const trimmed = String(token || '').trim();
-  if (trimmed && !trimmed.startsWith('AIza')) {
-    throw new Error('Gemini AI Studio keys start with `AIza…`. Double-check that you copied the right key.');
-  }
-  return setProviderToken(GEMINI_CONFIG_REF, trimmed, adminEmail);
-}
-
-export async function clearAdminGeminiToken(adminEmail = '') {
-  return setAdminGeminiToken('', adminEmail);
 }
 
 // ───── Payment requests ─────

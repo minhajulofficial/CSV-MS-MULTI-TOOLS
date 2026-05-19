@@ -195,60 +195,6 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/analyzer', 'Microstock Analyzer'),
     ],
   },
-  imageGen: {
-    title: 'AI Image Generator',
-    description:
-      'Generate AI images from text prompts — Flux Schnell, Flux Dev, Imagen 4, Recraft (transparent PNG) and Nano Banana (Gemini 2.5 Flash Image). Single or bulk from a TXT file, multiple aspect ratios, JPG / PNG / transparent PNG, regenerate any card, bulk download as ZIP, automatic provider failover.',
-    keywords: [
-      'AI image generator',
-      'text to image',
-      'flux schnell',
-      'flux dev',
-      'imagen 4',
-      'recraft transparent png',
-      'nano banana',
-      'gemini 2.5 flash image',
-      'bulk image generation',
-      'multi provider image AI',
-      'auto failover image generator',
-      'microstock image generator',
-    ],
-    jsonLd: [
-      softwareLd({
-        name: 'AI Image Generator',
-        slug: '/tools/image-gen',
-        description: 'Multi-provider AI image generation (Flux, Imagen, Recraft, Nano Banana) with single + bulk modes, transparent PNG support, and automatic failover.',
-      }),
-      breadcrumbLd('/tools/image-gen', 'AI Image Generator'),
-    ],
-  },
-  videoGen: {
-    title: 'AI Video Generator',
-    description:
-      'Generate AI videos from text prompts or starting images — Hailuo 02, Seedance, Kling v2.1, Veo 3 Fast, Wan i2v. Single or bulk from a TXT file, multiple aspect ratios, durations from 5–10 seconds, up to 1080p, bulk download as ZIP, automatic provider failover.',
-    keywords: [
-      'AI video generator',
-      'text to video',
-      'image to video',
-      'hailuo 02',
-      'seedance',
-      'kling v2.1',
-      'veo 3 fast',
-      'wan video',
-      'bulk video generation',
-      'multi provider video AI',
-      'auto failover video generator',
-      'microstock video generator',
-    ],
-    jsonLd: [
-      softwareLd({
-        name: 'AI Video Generator',
-        slug: '/tools/video-gen',
-        description: 'Multi-provider AI video generation (Hailuo, Seedance, Kling, Veo, Wan) with text-to-video and image-to-video modes, single + bulk runs, and automatic failover.',
-      }),
-      breadcrumbLd('/tools/video-gen', 'AI Video Generator'),
-    ],
-  },
 };
 
 export function getToolSeo(toolKey) {

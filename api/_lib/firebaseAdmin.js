@@ -30,11 +30,11 @@ let cachedError = null;
 function decodeServiceAccount() {
   const raw = process.env.FIREBASE_ADMIN_SDK_JSON;
   if (!raw) {
-    // This module is shared by the upscaler, image-gen and video-gen
-    // proxies, so the wording stays generic — every cloud-side AI tool
-    // backed by Firestore is offline until this env var is set.
+    // This module is shared by the cloud-side proxies, so the wording
+    // stays generic — every cloud-side AI tool backed by Firestore is
+    // offline until this env var is set.
     throw new Error(
-      'FIREBASE_ADMIN_SDK_JSON is not set in Vercel. The admin must paste their Firebase service-account JSON into Vercel → Project Settings → Environment Variables before any cloud-backed AI tool (upscaler, image gen, video gen) can run.',
+      'FIREBASE_ADMIN_SDK_JSON is not set in Vercel. The admin must paste their Firebase service-account JSON into Vercel → Project Settings → Environment Variables before any cloud-backed AI tool can run.',
     );
   }
   try {

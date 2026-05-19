@@ -1,8 +1,8 @@
 // Usage reporting / analytics.
 //
-// Every generation attempt — image-gen, video-gen, metadata generator,
-// prompt mode — appends a single row to the `usage_logs` collection.
-// The admin Reports tab reads + aggregates these rows.
+// Every generation attempt — metadata generator and image-to-prompt
+// mode — appends a single row to the `usage_logs` collection. The
+// admin Reports tab reads + aggregates these rows.
 //
 // Design:
 //   - Append-only. There is no update / delete in the rules — even the
@@ -41,20 +41,11 @@ export const MAX_LOGS_PER_QUERY = 5000;
 // BYOK run charges 0 credits to the user but still consumes neurons
 // upstream. Admin sees both columns in the Reports tab.
 //
-// Defaults: 1 neuron per generation. Premium image models / video gen
-// are heavier. The admin can refine these later if they want.
+// Defaults: 1 neuron per generation. The admin can refine these later
+// if they want.
 const NEURON_WEIGHTS = {
-  // tool keys
-  videoGen: 25,
-  // model id prefixes (looked up before tool weight)
-  'gemini:gemini-2.5-flash-image': 1,
-  'openai:gpt-image-1': 3,
-  'replicate/flux-1.1-pro': 5,
-  'replicate/flux-dev': 3,
-  'replicate/flux-schnell': 1,
-  'replicate/recraft-v3': 3,
-  'replicate/imagen-4-fast': 1,
-  'replicate/nano-banana': 1,
+  // tool keys / model id prefixes go here. Empty by default — every
+  // generation counts as 1 neuron until an admin overrides.
 };
 
 // Compute neuron weight for a given tool/model. Falls back to 1.
@@ -84,9 +75,10 @@ function utcMonthStamp(d = new Date()) {
  * @param {object} opts
  * @param {string} opts.uid           Firebase auth uid; required.
  * @param {string} [opts.email]       Email for human-readable reports.
- * @param {string} opts.tool          Tool key, e.g. 'imageGen'.
- * @param {string} [opts.provider]    'gemini' | 'openai' | 'replicate'
- *                                    | 'groq' | 'browser' | 'admin'.
+ * @param {string} opts.tool          Tool key, e.g. 'generator'.
+ * @param {string} [opts.provider]    'gemini' | 'openai' | 'groq'
+ *                                    | 'mistral' | 'openrouter'
+ *                                    | 'cloudflare' | 'browser' | 'admin'.
  * @param {string} [opts.model]       Specific model id.
  * @param {number} [opts.credits=0]   Credits charged from user balance.
  * @param {number} [opts.neurons]     AI neuron estimate; auto-derived
