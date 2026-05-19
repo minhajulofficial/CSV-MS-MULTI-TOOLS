@@ -66,7 +66,6 @@ import {
 import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
-import UpscalerPremiumTab from '../components/admin/UpscalerPremiumTab';
 import PricingTiersEditor from '../components/admin/PricingTiersEditor';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
@@ -89,7 +88,6 @@ const TAB_GROUPS = [
     items: [
       { id: 'users', label: 'Users', icon: UsersIcon },
       { id: 'payments', label: 'Payments', icon: Wallet },
-      { id: 'upscaler', label: 'Premium APIs', icon: Sparkles },
     ],
   },
   {
@@ -866,10 +864,6 @@ export default function AdminPanel() {
           onSave={handleSaveSettings}
           saving={savingSettings}
         />
-      )}
-
-      {tab === 'upscaler' && (
-        <UpscalerPremiumTab adminEmail={currentUser?.email || ''} />
       )}
 
       {tab === 'extensions' && (

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Sparkles, ArrowRight } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
@@ -7,18 +7,17 @@ import SiteMeta from '../components/SiteMeta';
 import PaymentModal from '../components/PaymentModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { getAppSettings, isAdmin } from '../services/userService';
+import { useSiteSettings } from '../contexts/SettingsContext';
+import { isAdmin } from '../services/userService';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 
 export default function Pricing() {
   const { currentUser, userDoc } = useAuth();
   const toast = useToast();
-  const [settings, setSettings] = useState(null);
+  // SettingsProvider blocks render until the first settings load resolves,
+  // so by the time this component renders `settings` reflects Firestore.
+  const { settings } = useSiteSettings();
   const [paymentPlan, setPaymentPlan] = useState(null);
-
-  useEffect(() => {
-    getAppSettings().then(setSettings).catch(() => {});
-  }, []);
 
   const prices = settings?.prices;
   const freePlan = normalizeFreePlan(settings?.freePlan);
