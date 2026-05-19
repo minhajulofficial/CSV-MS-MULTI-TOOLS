@@ -1,8 +1,8 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Wand2, Film,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Wand2, Film, Upload, Infinity as InfinityIcon,
 } from 'lucide-react';
-import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET } from '../../services/userService';
+import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET, TOOLS_WITH_UPLOAD_LIMIT } from '../../services/userService';
 
 const ICONS = {
   generator:  Sparkles,
@@ -69,6 +69,15 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
             const cost = Number(cfg.cost) || 0;
             const enabled = cfg.enabled !== false;
             const requireLogin = cfg.requireLogin !== false;
+            const supportsUploadLimit = TOOLS_WITH_UPLOAD_LIMIT.includes(key);
+            // 0 / blank / unset → unlimited. Keep the raw value so the input
+            // can show empty when admin clears it.
+            const uploadLimitRaw =
+              cfg.uploadLimit === undefined || cfg.uploadLimit === null
+                ? ''
+                : cfg.uploadLimit;
+            const uploadLimitUnlimited =
+              uploadLimitRaw === '' || Number(uploadLimitRaw) <= 0;
             return (
               <div
                 key={key}
@@ -147,6 +156,48 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     <span className="block w-4 h-4 rounded-full bg-white shadow mx-0.5" />
                   </button>
                 </div>
+
+                {supportsUploadLimit && (
+                  <div className="col-span-2 sm:col-span-4 flex items-center gap-2 flex-wrap pt-2 mt-1 border-t border-gray-200 dark:border-gray-700">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                      <Upload size={10} /> Upload limit
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      placeholder="0"
+                      value={uploadLimitRaw}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === '') {
+                          patchTool(key, { uploadLimit: 0 });
+                          return;
+                        }
+                        const n = Math.max(0, Math.floor(Number(v) || 0));
+                        patchTool(key, { uploadLimit: n });
+                      }}
+                      className="w-24 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none focus:border-green-500 transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => patchTool(key, { uploadLimit: 0 })}
+                      title="Set to unlimited (no cap on queue size)"
+                      className={`px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider border transition-all inline-flex items-center gap-1 ${
+                        uploadLimitUnlimited
+                          ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/20 dark:text-purple-300 dark:border-purple-800/60'
+                          : 'bg-white text-gray-500 border-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-700 hover:border-purple-400'
+                      }`}
+                    >
+                      <InfinityIcon size={10} /> Unlimited
+                    </button>
+                    <span className="text-[10px] text-gray-400 dark:text-gray-500 leading-tight">
+                      {uploadLimitUnlimited
+                        ? 'No cap — users can queue as many files as they want.'
+                        : `Users can queue up to ${uploadLimitRaw} files per batch in this tool.`}
+                    </span>
+                  </div>
+                )}
               </div>
             );
           })}

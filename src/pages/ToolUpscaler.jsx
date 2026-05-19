@@ -47,6 +47,8 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
+import { getToolUploadLimit } from '../services/userService';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import AuthModal from '../components/AuthModal';
@@ -85,7 +87,8 @@ const FORMAT_OPTIONS = [
 ];
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024; // matches the backend's MAX_JOB_INPUT_BYTES
-const MAX_BATCH_FILES = 20;
+// MAX_BATCH_FILES is now admin-configurable via settings.tools.upscaler.uploadLimit
+// (read at render-time below). 0 / blank → Infinity (no batch cap).
 const MODE_STORAGE = 'csvtree_upscaler_mode';
 const SCALE_STORAGE = 'csvtree_upscaler_scale';
 const FORMAT_STORAGE = 'csvtree_upscaler_format';
@@ -264,6 +267,10 @@ function loadSetting(key, fallback, validator) {
 
 export default function ToolUpscaler() {
   const toast = useToast();
+  const { settings: siteSettings } = useSiteSettings();
+  // Admin-configurable queue cap. Infinity → no cap.
+  const maxBatchFiles = getToolUploadLimit(siteSettings, 'upscaler');
+  const hasBatchCap = Number.isFinite(maxBatchFiles);
   const gate = useToolGate('upscaler');
   const fileInputRef = useRef();
   const abortRef = useRef(null);
@@ -317,14 +324,19 @@ export default function ToolUpscaler() {
       valid.push(f);
     }
     setItems((curr) => {
-      const remaining = MAX_BATCH_FILES - curr.length;
-      if (remaining <= 0) {
-        toast.error(`Queue full (max ${MAX_BATCH_FILES}). Remove a file first.`);
-        return curr;
-      }
-      const accepted = valid.slice(0, remaining);
-      if (valid.length > accepted.length) {
-        toast.error(`Only ${accepted.length} of ${valid.length} files added (queue limit ${MAX_BATCH_FILES}).`);
+      let accepted;
+      if (!hasBatchCap) {
+        accepted = valid;
+      } else {
+        const remaining = maxBatchFiles - curr.length;
+        if (remaining <= 0) {
+          toast.error(`Queue full (max ${maxBatchFiles}). Remove a file first.`);
+          return curr;
+        }
+        accepted = valid.slice(0, remaining);
+        if (valid.length > accepted.length) {
+          toast.error(`Only ${accepted.length} of ${valid.length} files added (queue limit ${maxBatchFiles}).`);
+        }
       }
       const next = accepted.map((file) => ({
         id: uid(),
@@ -340,7 +352,7 @@ export default function ToolUpscaler() {
       }));
       return [...curr, ...next];
     });
-  }, [toast]);
+  }, [toast, hasBatchCap, maxBatchFiles]);
 
   function onFileChange(e) {
     const files = Array.from(e.target.files || []);
@@ -550,7 +562,7 @@ export default function ToolUpscaler() {
                   </div>
                   <p className="text-sm font-bold mb-1">Drop images here or click to browse</p>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400 max-w-md">
-                    PNG, JPG, or WebP · up to {formatBytes(MAX_FILE_BYTES)} each · {MAX_BATCH_FILES} images per batch
+                    PNG, JPG, or WebP · up to {formatBytes(MAX_FILE_BYTES)} each{hasBatchCap ? ` · ${maxBatchFiles} images per batch` : ''}
                   </p>
                   <input
                     ref={fileInputRef}
@@ -573,7 +585,7 @@ export default function ToolUpscaler() {
                     <div className="flex gap-1.5">
                       <button
                         onClick={() => fileInputRef.current?.click()}
-                        disabled={processing || items.length >= MAX_BATCH_FILES}
+                        disabled={processing || (hasBatchCap && items.length >= maxBatchFiles)}
                         className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                       >
                         <Plus size={11} /> Add

@@ -43,20 +43,44 @@ export const TOOL_META = {
 // cost is credits charged per successful run (0 = unlimited / free of charge).
 // requireLogin gates the tool behind authentication regardless of cost; admin
 // can flip individual tools to public if they ever want to expose one.
+// uploadLimit is the maximum number of files allowed in the tool's batch
+// queue per session (0 = unlimited). Only the tools listed in
+// TOOLS_WITH_UPLOAD_LIMIT actually surface this in the admin UI — single-file
+// tools (palette, ascii, bento, analyzer…) ignore it.
 // Admin can override every value live from the admin panel.
 export const DEFAULT_TOOLS = {
-  generator: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
-  upscaler:  { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
-  bgRemover: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
-  converter: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  generator: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true,  uploadLimit: 100 },
+  upscaler:  { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true,  uploadLimit: 20  },
+  bgRemover: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true,  uploadLimit: 20  },
+  converter: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true,  uploadLimit: 30  },
   bento:      { enabled: false, accessLevel: 'free',    cost: 0, requireLogin: true },
   palette:    { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
   ascii:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
-  vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true,  uploadLimit: 20  },
   analyzer:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: false },
   imageGen:   { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true },
   videoGen:   { enabled: true, accessLevel: 'free',    cost: 25, requireLogin: true },
 };
+
+// Tools that have a batch / multi-file upload queue. Admin can edit
+// `uploadLimit` for these from the Tools & Credits tab. Other tools
+// either accept a single file or don't take an upload at all.
+export const TOOLS_WITH_UPLOAD_LIMIT = ['generator', 'upscaler', 'bgRemover', 'converter', 'vectorizer'];
+
+/**
+ * Effective upload limit for a tool. Returns `Infinity` when admin has
+ * configured 0 / blank / negative ("unlimited"). Falls back to the
+ * DEFAULT_TOOLS value when the saved settings doc doesn't have one.
+ */
+export function getToolUploadLimit(settings, toolKey) {
+  const def = DEFAULT_TOOLS[toolKey];
+  const fallback = def && Number.isFinite(def.uploadLimit) ? def.uploadLimit : Infinity;
+  const raw = settings?.tools?.[toolKey]?.uploadLimit;
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return Infinity;
+  return Math.floor(n);
+}
 
 // Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.
 // Free vs premium amounts let the admin give paid users a bigger refill.
