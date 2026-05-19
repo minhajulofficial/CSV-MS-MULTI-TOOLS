@@ -1,38 +1,36 @@
 // AI image upscaler tool tuned for microstock contributors.
 //
-// Two modes:
+// Backed by the shared PixelBoost service
+// (https://github.com/minhajulofficial/pixelboost-upscaler). Two
+// engines are exposed:
 //
-//   • Cloud  – Calls Replicate's Real-ESRGAN through the
-//                /api/upscale-proxy serverless function. The actual
-//                model runs on Replicate's GPU (~5–15 s/image at 4x),
-//                so the user's CPU/GPU stays idle and the tab does not
-//                slow down. Charges 1 tool credit per successful run.
-//                Requires the user to add a Replicate API token.
-//   • Browser – Legacy path: runs entirely in the user's tab using
-//                UpscalerJS (TensorFlow.js + ESRGAN). No signup, no
-//                server round-trip, but slow on consumer hardware
-//                because WebGL has to do all of the ML compute.
-//                Quality tier picks which ESRGAN variant to load:
-//                  - Fast    – ESRGAN-slim   (~1 MB, default)
-//                  - Better  – ESRGAN-medium (~5 MB, sharper)
-//                  - Best    – ESRGAN-thick  (~12 MB, sharpest, slow)
-//                Free, no credits charged.
+//   * Fast        – Pillow LANCZOS + UnsharpMask + mild contrast bump
+//                   on the backend. ~50 ms per image. Cannot invent
+//                   detail, but produces a clean smooth enlargement
+//                   suitable for thumbnail-to-medium previews.
+//                   Endpoint: POST /upscale.
+//   * AI Enhance  – Real-ESRGAN running on a HuggingFace Space worker
+//                   (CPU). 20-90 s per image on free tier, plus a
+//                   one-off ~30 s wake-up if the Space went idle.
+//                   Uses the async job API
+//                   (POST /jobs/upscale-ai → poll GET /jobs/{id} →
+//                   GET /jobs/{id}/result) so requests don't time out
+//                   at the Cloudflare/Render ~100 s edge boundary.
 //
-// Each mode supports 2x/3x/4x/8x scales. Output is denoised and
-// re-detailed enough that microstock sites usually clear it on first
-// pass.
+// Each engine supports 2x and 4x scales (the backend caps there; the
+// AI worker is natively 4x and downscales for 2x with LANCZOS). The
+// output format selector exposes PNG / JPEG / WebP — PNG and JPEG are
+// produced directly by the backend, WebP is re-encoded client-side
+// from the PNG response via canvas.toBlob.
 //
-// Multiple images can be queued. They process sequentially so we never
-// run two upscalers at the same time (which would freeze the tab on
-// CPU in Browser mode and burn redundant credits in Cloud mode). The
-// current item is abortable via an AbortController; the rest of the
-// queue stays untouched and can be resumed by hitting "Upscale Queue"
-// again.
+// Multiple images can be queued. They process sequentially so we
+// never have two long AI jobs in flight at once (the HF Space's
+// concurrency is 1 anyway). The currently-processing item is
+// abortable via an AbortController; the rest of the queue stays
+// untouched and can be resumed by hitting "Upscale Queue" again.
 //
-// All heavy Browser-mode deps (`upscaler`, `@tensorflow/tfjs`, the
-// chosen ESRGAN model shard) are dynamically imported the first time
-// an upscale is requested so the route's main JS chunk stays small.
-// Cloud mode has no heavy client-side deps.
+// Bulk download zips every "done" item into a single archive using
+// JSZip (already a dependency for the other tools).
 
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -41,8 +39,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Upload, ZoomIn, X, Download, Loader2,
   Image as ImageIcon, Sparkles, Sliders, FileImage,
-  Eye, Trash2, StopCircle, Plus, CheckCircle2,
-  Cpu, Lock, BookOpen, ExternalLink,
+  Trash2, StopCircle, Plus, Zap, Wand2, Package,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -50,108 +47,52 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
-import { useAuth } from '../contexts/AuthContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import AuthModal from '../components/AuthModal';
-import {
-  REPLICATE_MODELS as DEFAULT_REPLICATE_MODELS,
-  runReplicateUpscale,
-} from '../services/replicateUpscale';
-import {
-  isAdmin,
-  isPremium,
-  subscribeToUpscalerModels,
-} from '../services/userService';
 
-const SCALE_OPTIONS = [
-  { value: 2, label: '2x', blurb: 'Fast' },
-  { value: 3, label: '3x', blurb: 'Balanced' },
-  { value: 4, label: '4x', blurb: 'High quality' },
-  { value: 8, label: '8x', blurb: 'Max detail' },
-];
-
-// Cloud mode skips the 3x option — Replicate's Real-ESRGAN integer
-// scale parameter still accepts it, but in practice users running on
-// the cloud GPU pick 2/4/8 (4 is the same default the Colab notebook
-// shipped with). Keeping the set small also makes the credit cost
-// predictable.
-const CLOUD_SCALE_OPTIONS = [
-  { value: 2, label: '2x', blurb: 'Fast' },
-  { value: 4, label: '4x', blurb: 'High quality' },
-  { value: 8, label: '8x', blurb: 'Max detail' },
-];
+// PixelBoost backend. Override via REACT_APP_PIXELBOOST_API_URL when
+// pointing at a staging deploy or a self-hosted Render service.
+const API_BASE = (process.env.REACT_APP_PIXELBOOST_API_URL || 'https://pixelboost-backend-q659.onrender.com').replace(/\/+$/, '');
 
 const MODE_OPTIONS = [
   {
-    id: 'cloud',
-    label: 'Premium',
-    blurb: 'GPU-accelerated upscale — fast, doesn\'t slow your PC',
-    Icon: Sparkles,
-  },
-  {
-    id: 'browser',
-    label: 'Browser',
-    blurb: 'Runs in your tab — free, slow on big images',
-    Icon: Cpu,
-  },
-];
-
-// External link the sidebar Colab helper offers as a free, GPU-backed
-// alternative to the slow in-tab Browser path. Points at the canonical
-// csvtree-branded Real-ESRGAN notebook hosted on the maintainer's
-// Drive — anyone hitting this link can click "Save a copy in Drive"
-// inside Colab to make it their own.
-const COLAB_NOTEBOOK_URL = 'https://colab.research.google.com/drive/1qUsr1-ewsiCihydHHhjHdTx_Hb_U6D_3';
-
-const MODE_STORAGE = 'csvtree_upscaler_mode';
-const CLOUD_MODEL_STORAGE = 'csvtree_upscaler_cloud_model';
-const FACE_ENHANCE_STORAGE = 'csvtree_upscaler_face_enhance';
-
-const QUALITY_OPTIONS = [
-  {
     id: 'fast',
     label: 'Fast',
-    blurb: 'Lightest model, snappiest result',
-    pkg: 'esrgan-slim',
+    blurb: 'Pillow LANCZOS · ~50 ms',
+    Icon: Zap,
   },
   {
-    id: 'better',
-    label: 'Better',
-    blurb: 'Sharper details — stock-friendly',
-    pkg: 'esrgan-medium',
-  },
-  {
-    id: 'best',
-    label: 'Best',
-    blurb: 'Sharpest — slow at 8x',
-    pkg: 'esrgan-thick',
+    id: 'ai',
+    label: 'AI Enhance',
+    blurb: 'Real-ESRGAN · 20–90 s · recovers detail',
+    Icon: Wand2,
   },
 ];
 
-const DOWNLOAD_FORMATS = [
-  { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  lossy: false, blurb: 'Lossless' },
-  { id: 'jpeg', label: 'JPG',  ext: 'jpg',  mime: 'image/jpeg', lossy: true,  blurb: 'Smallest' },
-  { id: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', lossy: true,  blurb: 'Modern' },
+const SCALE_OPTIONS = [
+  { id: 2, label: '2×', blurb: 'Double' },
+  { id: 4, label: '4×', blurb: 'Quad' },
 ];
 
-// Cap input dimensions so a 4K source at 8x doesn't pin the tab.
-const MAX_INPUT_DIMENSION = 1600;
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
+// Backend accepts jpg/png. WebP is re-encoded in the browser from the
+// PNG response so the user can pick it without us needing to ship a
+// custom backend build.
+const FORMAT_OPTIONS = [
+  { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  blurb: 'Lossless',  backendFormat: 'png', clientEncode: false },
+  { id: 'jpg',  label: 'JPEG', ext: 'jpg',  mime: 'image/jpeg', blurb: 'Smaller',   backendFormat: 'jpg', clientEncode: false },
+  { id: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', blurb: 'Modern',    backendFormat: 'png', clientEncode: true  },
+];
+
+const MAX_FILE_BYTES = 20 * 1024 * 1024; // matches the backend's MAX_JOB_INPUT_BYTES
 const MAX_BATCH_FILES = 20;
-
-// UpscalerJS patch tile size. Patch=32 generated ~350 tiny patches per
-// 512px image and was dominated by per-patch overhead — a single
-// 4x upscale would take minutes on a fast laptop. 64/8 fits in WebGL
-// texture limits even at 8x scale (output patch 512px) while cutting
-// patch count ~4x for a real-world speed-up. 8x scale drops to a
-// smaller patch to stay safely under WebGL's MAX_TEXTURE_SIZE on
-// mid-range GPUs (output patch 384px).
-const PATCH_SIZE_DEFAULT = 64;
-const PATCH_SIZE_8X = 48;
-const PATCH_PADDING = 8;
-
+const MODE_STORAGE = 'csvtree_upscaler_mode';
+const SCALE_STORAGE = 'csvtree_upscaler_scale';
+const FORMAT_STORAGE = 'csvtree_upscaler_format';
 const QUALITY_STORAGE = 'csvtree_upscaler_quality';
+
+const AI_POLL_INTERVAL_MS = 2000;
+const AI_POLL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes hard ceiling
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -164,174 +105,160 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    if (signal) {
+      const onAbort = () => {
+        clearTimeout(t);
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+async function readErrorDetail(res) {
+  try {
+    const data = await res.json();
+    if (data?.detail) return typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+    if (data?.error)  return typeof data.error  === 'string' ? data.error  : JSON.stringify(data.error);
+  } catch {
+    try {
+      const text = await res.text();
+      if (text) return text;
+    } catch { /* */ }
+  }
+  return `${res.status} ${res.statusText}`.trim();
+}
+
+// POST /upscale — sync fast-mode path. Returns the upscaled blob.
+async function runFastUpscale({ file, scale, fmt, quality, signal, onProgress }) {
+  onProgress(10, 'Uploading…');
+  const body = new FormData();
+  body.append('file', file, file.name);
+  body.append('scale', String(scale));
+  body.append('format', fmt.backendFormat);
+  body.append('quality', String(quality));
+  body.append('mode', 'fast');
+
+  const res = await fetch(`${API_BASE}/upscale`, { method: 'POST', body, signal });
+  if (!res.ok) throw new Error(await readErrorDetail(res));
+  onProgress(85, 'Decoding…');
+  const blob = await res.blob();
+  return blob;
+}
+
+// POST /jobs/upscale-ai → poll → GET /jobs/{id}/result.
+async function runAiUpscale({ file, scale, fmt, quality, signal, onProgress }) {
+  onProgress(5, 'Submitting…');
+  const body = new FormData();
+  body.append('file', file, file.name);
+  body.append('scale', String(scale));
+  body.append('format', fmt.backendFormat);
+  body.append('quality', String(quality));
+
+  const submit = await fetch(`${API_BASE}/jobs/upscale-ai`, { method: 'POST', body, signal });
+  if (!submit.ok) throw new Error(await readErrorDetail(submit));
+  const submitData = await submit.json();
+  const jobId = submitData?.id;
+  if (!jobId) throw new Error('Backend did not return a job id.');
+
+  // Poll until done. The backend tracks `progress` (0..1) but for
+  // long-running AI jobs that value is mostly 0 → 0.1 → 1.0, so we
+  // also nudge the UI through a slow synthetic ramp to reassure
+  // the user that the request hasn't stalled.
+  const startedAt = Date.now();
+  let lastBackendProgress = 0;
+  while (true) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (Date.now() - startedAt > AI_POLL_TIMEOUT_MS) {
+      throw new Error('AI job timed out after 5 minutes. The HuggingFace Space may be offline.');
+    }
+    await sleep(AI_POLL_INTERVAL_MS, signal);
+    const statusRes = await fetch(`${API_BASE}/jobs/${jobId}`, { signal });
+    if (!statusRes.ok) {
+      if (statusRes.status === 404) {
+        throw new Error('Job not found on the server (it may have expired).');
+      }
+      throw new Error(await readErrorDetail(statusRes));
+    }
+    const status = await statusRes.json();
+    if (status.status === 'error') {
+      throw new Error(status.error || 'AI job failed.');
+    }
+    const backendPct = Math.round(Math.max(0, Math.min(1, status.progress || 0)) * 100);
+    if (backendPct > lastBackendProgress) lastBackendProgress = backendPct;
+    // Map backend status → user-visible stage.
+    let stage = 'AI worker is queued…';
+    if (status.status === 'running') stage = 'AI Enhance running…';
+    if (status.status === 'done')    stage = 'Finalising…';
+    // Cap synthetic ramp at 90 until the result is fetched.
+    const synthetic = Math.min(90, 10 + Math.floor((Date.now() - startedAt) / 1000));
+    onProgress(Math.max(synthetic, lastBackendProgress), stage);
+    if (status.status === 'done') {
+      const resultRes = await fetch(`${API_BASE}/jobs/${jobId}/result`, { signal });
+      if (!resultRes.ok) throw new Error(await readErrorDetail(resultRes));
+      onProgress(95, 'Decoding…');
+      return resultRes.blob();
+    }
+  }
+}
+
+// Re-encode a backend blob as WebP via canvas. Used when the user
+// picks WebP (the backend only emits PNG / JPEG natively).
 function loadImageElement(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = reject;
+    img.onerror = () => reject(new Error('Could not decode upscaled image.'));
     img.src = src;
   });
 }
 
-async function dataUrlToBlob(dataUrl) {
-  const res = await fetch(dataUrl);
-  return res.blob();
-}
-
-// Re-encode an upscaled image into the user's chosen format. JPEG can't
-// preserve transparency so we paint a white background underneath.
-async function reencodeImage(srcUrl, format, qualityPct) {
-  const fmt = DOWNLOAD_FORMATS.find((f) => f.id === format) || DOWNLOAD_FORMATS[0];
-  const img = await loadImageElement(srcUrl);
-  const canvas = document.createElement('canvas');
-  canvas.width = img.naturalWidth;
-  canvas.height = img.naturalHeight;
-  const ctx = canvas.getContext('2d');
-  if (fmt.id === 'jpeg') {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  ctx.drawImage(img, 0, 0);
-  const quality = fmt.lossy ? Math.max(0.1, Math.min(1, qualityPct / 100)) : undefined;
-  const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error('Could not encode image.'))),
-      fmt.mime,
-      quality,
-    );
-  });
-  return { blob, format: fmt };
-}
-
-// `import()` template literals don't get tree-shaken, so each
-// (quality, scale) variant has to be enumerated explicitly. UpscalerJS
-// publishes 2x/3x/4x/8x for each ESRGAN tier.
-async function loadModelForQuality(quality, scale) {
-  if (quality === 'best') {
-    switch (scale) {
-      case 2: return (await import('@upscalerjs/esrgan-thick/2x')).default;
-      case 3: return (await import('@upscalerjs/esrgan-thick/3x')).default;
-      case 4: return (await import('@upscalerjs/esrgan-thick/4x')).default;
-      case 8: return (await import('@upscalerjs/esrgan-thick/8x')).default;
-      default: throw new Error(`Unsupported scale ${scale}`);
-    }
-  }
-  if (quality === 'better') {
-    switch (scale) {
-      case 2: return (await import('@upscalerjs/esrgan-medium/2x')).default;
-      case 3: return (await import('@upscalerjs/esrgan-medium/3x')).default;
-      case 4: return (await import('@upscalerjs/esrgan-medium/4x')).default;
-      case 8: return (await import('@upscalerjs/esrgan-medium/8x')).default;
-      default: throw new Error(`Unsupported scale ${scale}`);
-    }
-  }
-  switch (scale) {
-    case 2: return (await import('@upscalerjs/esrgan-slim/2x')).default;
-    case 3: return (await import('@upscalerjs/esrgan-slim/3x')).default;
-    case 4: return (await import('@upscalerjs/esrgan-slim/4x')).default;
-    case 8: return (await import('@upscalerjs/esrgan-slim/8x')).default;
-    default: throw new Error(`Unsupported scale ${scale}`);
-  }
-}
-
-// Force a WebGL backend on the first upscale call. Without this, TF.js
-// silently falls back to the CPU backend on browsers where WebGL fails
-// to initialise, which makes a single image take literally minutes
-// instead of seconds. We surface that condition as a real error
-// message rather than an apparent hang at 12%.
-let tfBackendReady = null;
-async function ensureWebGLBackend() {
-  if (tfBackendReady) return tfBackendReady;
-  tfBackendReady = (async () => {
-    const tf = await import('@tensorflow/tfjs');
-    try {
-      await tf.setBackend('webgl');
-      await tf.ready();
-    } catch {
-      // Fall through; tf.getBackend() will report what we actually got.
-    }
-    const backend = tf.getBackend();
-    if (backend !== 'webgl') {
-      throw new Error(
-        'WebGL is unavailable in this browser, so AI upscaling would take many minutes per image. Enable hardware acceleration in your browser settings (or try Chrome / Edge / Firefox) and reload.',
-      );
-    }
-    return backend;
-  })();
+async function transcodeToWebp(blob, qualityPct) {
+  const url = URL.createObjectURL(blob);
   try {
-    return await tfBackendReady;
-  } catch (err) {
-    // Allow a retry on next call (user may have toggled hw accel).
-    tfBackendReady = null;
-    throw err;
-  }
-}
-
-// Browser-side upscale. Returns { url, blob, w, h }.
-async function runUpscale({ file, scale, quality, onProgress, signal }) {
-  const objUrl = URL.createObjectURL(file);
-  let upscaler;
-  try {
-    onProgress(2, 'Loading AI model…');
-    const [{ default: Upscaler }, model] = await Promise.all([
-      import('upscaler'),
-      loadModelForQuality(quality, scale),
-      ensureWebGLBackend(),
-    ]);
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-    upscaler = new Upscaler({ model });
-    onProgress(8, 'Preparing image…');
-
-    const img = await loadImageElement(objUrl);
-    if (img.naturalWidth > MAX_INPUT_DIMENSION || img.naturalHeight > MAX_INPUT_DIMENSION) {
-      throw new Error(
-        `Image too large. Resize to under ${MAX_INPUT_DIMENSION}px on the longest side first.`,
+    const img = await loadImageElement(url);
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const q = Math.max(0.4, Math.min(1, qualityPct / 100));
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Could not encode WebP.'))),
+        'image/webp',
+        q,
       );
-    }
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-    const patchSize = scale >= 8 ? PATCH_SIZE_8X : PATCH_SIZE_DEFAULT;
-
-    onProgress(12, 'Upscaling…');
-    const dataUrl = await upscaler.upscale(img, {
-      patchSize,
-      padding: PATCH_PADDING,
-      output: 'base64',
-      progress: (rate) => {
-        if (signal?.aborted) {
-          // UpscalerJS doesn't natively read AbortSignal, so we throw
-          // from inside the progress callback to break out.
-          throw new DOMException('Aborted', 'AbortError');
-        }
-        const pct = Math.min(95, Math.round(12 + rate * 83));
-        onProgress(pct, 'Upscaling…');
-      },
     });
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-    const blob = await dataUrlToBlob(dataUrl);
-    const url = URL.createObjectURL(blob);
-    const out = await loadImageElement(url);
-    onProgress(100, 'Done.');
-    return { url, blob, w: out.naturalWidth, h: out.naturalHeight };
   } finally {
-    URL.revokeObjectURL(objUrl);
-    if (upscaler) {
-      try { upscaler.dispose(); } catch { /* dispose can throw on partial init */ }
-    }
+    URL.revokeObjectURL(url);
   }
 }
 
 function statusBadge(status) {
   switch (status) {
-    case 'queued':     return { text: 'Queued',     cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
-    case 'processing': return { text: 'Working',    cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' };
-    case 'done':       return { text: 'Done',       cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' };
-    case 'failed':     return { text: 'Failed',     cls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' };
-    case 'cancelled':  return { text: 'Cancelled',  cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' };
-    default:           return { text: status,       cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
+    case 'queued':     return { text: 'Queued',    cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
+    case 'processing': return { text: 'Working',   cls: 'bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300' };
+    case 'done':       return { text: 'Done',      cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' };
+    case 'failed':     return { text: 'Failed',    cls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' };
+    case 'cancelled':  return { text: 'Cancelled', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' };
+    default:           return { text: status,      cls: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' };
+  }
+}
+
+function loadSetting(key, fallback, validator) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    const parsed = (() => { try { return JSON.parse(raw); } catch { return raw; } })();
+    return validator(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
   }
 }
 
@@ -340,142 +267,25 @@ export default function ToolUpscaler() {
   const gate = useToolGate('upscaler');
   const fileInputRef = useRef();
   const abortRef = useRef(null);
-  const { currentUser, userDoc } = useAuth();
-  const admin = isAdmin(currentUser);
-  const premium = isPremium({ ...(currentUser || {}), plan: userDoc?.plan });
 
   const [showAuth, setShowAuth] = useState(false);
   const [items, setItems] = useState([]);
-  const [scale, setScale] = useState(4);
-  const [quality, setQuality] = useState(() => {
-    try {
-      const saved = localStorage.getItem(QUALITY_STORAGE);
-      if (saved && QUALITY_OPTIONS.some((q) => q.id === saved)) return saved;
-    } catch { /* private mode / disabled storage */ }
-    return 'fast';
-  });
-  // Mode picker. Default to Premium (cloud) for everyone now that the
-  // admin-provisioned Replicate token means users don't need to bring
-  // their own key. Browser is still a fallback if Premium is offline.
-  const [mode, setMode] = useState(() => {
-    try {
-      const saved = localStorage.getItem(MODE_STORAGE);
-      if (saved === 'cloud' || saved === 'browser') return saved;
-    } catch { /* private mode / disabled storage */ }
-    return 'cloud';
-  });
-
-  // Live model registry from Firestore (`settings/upscaler_models`).
-  // Falls back to the static list shipped in replicateUpscale.js until
-  // the subscription delivers the first snapshot, so the picker is
-  // never empty even on a cold reload.
-  const [models, setModels] = useState(() =>
-    DEFAULT_REPLICATE_MODELS.map((m) => ({
-      id: m.id,
-      label: m.label,
-      enabled: true,
-      accessLevel: m.accessLevel,
-    })),
-  );
-  useEffect(() => {
-    const unsub = subscribeToUpscalerModels((list) => {
-      // Public read; non-admin reads are allowed because this is a
-      // settings doc, not the privileged token doc.
-      setModels(list);
-    });
-    return () => { try { unsub && unsub(); } catch { /* ignore */ } };
-  }, []);
-
-  // Models the picker actually shows: enabled ones, with the static
-  // metadata from replicateUpscale.js merged in (blurb, supportsFaceEnhance).
-  const visibleModels = useMemo(() => {
-    return models
-      .filter((m) => m.enabled !== false)
-      .map((m) => {
-        const meta = DEFAULT_REPLICATE_MODELS.find((d) => d.id === m.id);
-        return {
-          ...meta,
-          ...m,
-          // Premium gating in the picker: free users can't actually
-          // start a run, but they still see the model with a lock.
-          locked: m.accessLevel === 'premium' && !premium,
-        };
-      });
-  }, [models, premium]);
-
-  const [cloudModel, setCloudModel] = useState(() => {
-    try {
-      const saved = localStorage.getItem(CLOUD_MODEL_STORAGE);
-      if (saved && DEFAULT_REPLICATE_MODELS.some((m) => m.id === saved)) return saved;
-    } catch { /* ignore */ }
-    return DEFAULT_REPLICATE_MODELS[0].id;
-  });
-  const [faceEnhance, setFaceEnhance] = useState(() => {
-    try {
-      return localStorage.getItem(FACE_ENHANCE_STORAGE) === '1';
-    } catch { return false; }
-  });
+  const [mode, setMode] = useState(() => loadSetting(MODE_STORAGE, 'fast',
+    (v) => MODE_OPTIONS.some((m) => m.id === v)));
+  const [scale, setScale] = useState(() => loadSetting(SCALE_STORAGE, 2,
+    (v) => SCALE_OPTIONS.some((s) => s.id === v)));
+  const [format, setFormat] = useState(() => loadSetting(FORMAT_STORAGE, 'png',
+    (v) => FORMAT_OPTIONS.some((f) => f.id === v)));
+  const [quality, setQuality] = useState(() => loadSetting(QUALITY_STORAGE, 92,
+    (v) => Number.isInteger(v) && v >= 50 && v <= 100));
   const [processing, setProcessing] = useState(false);
-  const [downloadFormat, setDownloadFormat] = useState('png');
-  const [downloadQuality, setDownloadQuality] = useState(92);
-  const [expandedId, setExpandedId] = useState(null);
-  const [sliderPos, setSliderPos] = useState(50);
   const [dragOver, setDragOver] = useState(false);
 
-  // Resolve metadata for the currently-selected model, falling back to
-  // the first enabled+visible option if the saved selection has been
-  // disabled or removed since the user's last visit.
-  const cloudModelMeta = useMemo(
-    () =>
-      visibleModels.find((m) => m.id === cloudModel)
-      || visibleModels[0]
-      || DEFAULT_REPLICATE_MODELS[0],
-    [visibleModels, cloudModel],
-  );
-  // Auto-snap the selection if the saved model has been disabled or
-  // hidden so the user doesn't see an empty/locked picker.
-  useEffect(() => {
-    if (!visibleModels.length) return;
-    const stillVisible = visibleModels.find((m) => m.id === cloudModel);
-    if (!stillVisible) {
-      setCloudModel(visibleModels[0].id);
-    } else if (stillVisible.locked) {
-      // Free user: bump them off the locked model to the first free one
-      // so the run button isn't stuck in a locked state.
-      const free = visibleModels.find((m) => !m.locked);
-      if (free) setCloudModel(free.id);
-    }
-  }, [visibleModels, cloudModel]);
+  useEffect(() => { try { localStorage.setItem(MODE_STORAGE, mode); } catch { /* */ } }, [mode]);
+  useEffect(() => { try { localStorage.setItem(SCALE_STORAGE, String(scale)); } catch { /* */ } }, [scale]);
+  useEffect(() => { try { localStorage.setItem(FORMAT_STORAGE, format); } catch { /* */ } }, [format]);
+  useEffect(() => { try { localStorage.setItem(QUALITY_STORAGE, String(quality)); } catch { /* */ } }, [quality]);
 
-  // Persist quality picker across reloads.
-  useEffect(() => {
-    try { localStorage.setItem(QUALITY_STORAGE, quality); }
-    catch { /* private mode / disabled storage */ }
-  }, [quality]);
-
-  useEffect(() => {
-    try { localStorage.setItem(MODE_STORAGE, mode); }
-    catch { /* ignore */ }
-    // Cloud mode only exposes 2/4/8x. If the user was on 3x in Browser
-    // mode and switches over, snap to 4x so the picker doesn't render
-    // an "orphan" selection.
-    if (mode === 'cloud' && !CLOUD_SCALE_OPTIONS.some((o) => o.value === scale)) {
-      setScale(4);
-    }
-  }, [mode, scale]);
-
-  useEffect(() => {
-    try { localStorage.setItem(CLOUD_MODEL_STORAGE, cloudModel); }
-    catch { /* ignore */ }
-  }, [cloudModel]);
-
-  useEffect(() => {
-    try { localStorage.setItem(FACE_ENHANCE_STORAGE, faceEnhance ? '1' : '0'); }
-    catch { /* ignore */ }
-  }, [faceEnhance]);
-
-  // Revoke object URLs on unmount so we don't leak blob memory across
-  // navigations.
   useEffect(() => () => {
     setItems((curr) => {
       curr.forEach((it) => {
@@ -486,19 +296,17 @@ export default function ToolUpscaler() {
     });
   }, []);
 
-  const queueCount = useMemo(() => items.filter((i) => i.status === 'queued').length, [items]);
-  const doneCount  = useMemo(() => items.filter((i) => i.status === 'done').length, [items]);
+  const queueCount  = useMemo(() => items.filter((i) => i.status === 'queued').length, [items]);
+  const doneCount   = useMemo(() => items.filter((i) => i.status === 'done').length, [items]);
   const failedCount = useMemo(() => items.filter((i) => i.status === 'failed').length, [items]);
-  const expandedItem = useMemo(
-    () => items.find((i) => i.id === expandedId) || null,
-    [items, expandedId],
-  );
+  const fmtChoice   = useMemo(() => FORMAT_OPTIONS.find((f) => f.id === format) || FORMAT_OPTIONS[0], [format]);
+  const modeChoice  = useMemo(() => MODE_OPTIONS.find((m) => m.id === mode) || MODE_OPTIONS[0], [mode]);
 
   const updateItem = useCallback((id, patch) => {
     setItems((curr) => curr.map((it) => (it.id === id ? { ...it, ...patch } : it)));
   }, []);
 
-  const addFiles = useCallback(async (rawFiles) => {
+  const addFiles = useCallback((rawFiles) => {
     const valid = [];
     for (const f of rawFiles) {
       if (!f.type.startsWith('image/')) continue;
@@ -518,40 +326,19 @@ export default function ToolUpscaler() {
       if (valid.length > accepted.length) {
         toast.error(`Only ${accepted.length} of ${valid.length} files added (queue limit ${MAX_BATCH_FILES}).`);
       }
-      const next = accepted.map((file) => {
-        const originalUrl = URL.createObjectURL(file);
-        return {
-          id: uid(),
-          file,
-          originalUrl,
-          originalDims: null,
-          status: 'queued',
-          progress: 0,
-          stage: '',
-          resultUrl: null,
-          resultDims: null,
-          resultSize: null,
-          error: '',
-          scaleUsed: null,
-        };
-      });
+      const next = accepted.map((file) => ({
+        id: uid(),
+        file,
+        originalUrl: URL.createObjectURL(file),
+        status: 'queued',
+        progress: 0,
+        stage: '',
+        resultUrl: null,
+        resultSize: null,
+        resultExt: '',
+        error: '',
+      }));
       return [...curr, ...next];
-    });
-
-    // Probe dimensions in the background; non-blocking.
-    valid.slice(0, MAX_BATCH_FILES).forEach((file) => {
-      const probeUrl = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        setItems((curr) => curr.map((it) => (
-          it.file === file && !it.originalDims
-            ? { ...it, originalDims: { w: img.naturalWidth, h: img.naturalHeight } }
-            : it
-        )));
-        URL.revokeObjectURL(probeUrl);
-      };
-      img.onerror = () => URL.revokeObjectURL(probeUrl);
-      img.src = probeUrl;
     });
   }, [toast]);
 
@@ -569,16 +356,12 @@ export default function ToolUpscaler() {
   }
 
   function removeItem(id) {
-    setItems((curr) => {
-      const next = curr.filter((it) => {
-        if (it.id !== id) return true;
-        if (it.originalUrl) URL.revokeObjectURL(it.originalUrl);
-        if (it.resultUrl)   URL.revokeObjectURL(it.resultUrl);
-        return false;
-      });
-      return next;
-    });
-    if (expandedId === id) setExpandedId(null);
+    setItems((curr) => curr.filter((it) => {
+      if (it.id !== id) return true;
+      if (it.originalUrl) URL.revokeObjectURL(it.originalUrl);
+      if (it.resultUrl)   URL.revokeObjectURL(it.resultUrl);
+      return false;
+    }));
   }
 
   function clearAll() {
@@ -590,56 +373,31 @@ export default function ToolUpscaler() {
       });
       return [];
     });
-    setExpandedId(null);
-  }
-
-  // Mode-aware preflight. Browser mode is free, so we accept the run
-  // even when the credit gate would refuse for `out-of-credits`. We
-  // still respect login / disabled / blocked / premium gating from the
-  // shared hook because those are about *whether* the tool is available
-  // at all, not about pricing.
-  function preflightForMode(currentMode) {
-    const pre = gate.preflight();
-    if (currentMode === 'browser' && pre.reason === 'out-of-credits') {
-      return { allowed: true, reason: null, cost: 0 };
-    }
-    return pre;
   }
 
   async function runQueue() {
     if (processing) return;
-
     const queued = items.filter((it) => it.status === 'queued');
     if (!queued.length) {
       toast.error('Queue is empty. Drop some images first.');
       return;
     }
-
-    if (mode === 'cloud' && cloudModelMeta?.locked) {
-      toast.error(`${cloudModelMeta.label} is a Premium model. Upgrade your plan or pick a different model.`);
-      return;
-    }
-
-    // Pre-flight gate check — block here so the user sees the gate
-    // banner reason rather than a generic toast.
-    const pre = preflightForMode(mode);
+    const pre = gate.preflight();
     if (!pre.allowed) {
       if (pre.reason === 'sign-in-required') setShowAuth(true);
-      else toast.error('You can\'t run the upscaler right now. See the banner above for details.');
+      else toast.error("You can't run the Upscaler right now. See the banner above for details.");
       return;
     }
 
     setProcessing(true);
     abortRef.current = new AbortController();
-
     try {
       for (const item of queued) {
         if (abortRef.current?.signal.aborted) {
           updateItem(item.id, { status: 'cancelled', stage: '' });
           continue;
         }
-        // Re-check before each item — credits may have run out mid-batch.
-        const itemPre = preflightForMode(mode);
+        const itemPre = gate.preflight();
         if (!itemPre.allowed) {
           updateItem(item.id, {
             status: 'failed',
@@ -651,46 +409,31 @@ export default function ToolUpscaler() {
           continue;
         }
         updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
-
-        const onProgress = (pct, stage) => {
-          updateItem(item.id, { progress: pct, stage });
-        };
-
+        const onProgress = (pct, stage) => updateItem(item.id, { progress: pct, stage });
         try {
-          const result = mode === 'cloud'
-            ? await runReplicateUpscale({
-                file: item.file,
-                scale,
-                model: cloudModel,
-                faceEnhance,
-                onProgress,
-                signal: abortRef.current.signal,
-              })
-            : await runUpscale({
-                file: item.file,
-                scale,
-                quality,
-                onProgress,
-                signal: abortRef.current.signal,
-              });
-
+          const runner = mode === 'ai' ? runAiUpscale : runFastUpscale;
+          let blob = await runner({
+            file: item.file,
+            scale,
+            fmt: fmtChoice,
+            quality,
+            signal: abortRef.current.signal,
+            onProgress,
+          });
+          if (fmtChoice.clientEncode) {
+            onProgress(97, 'Encoding WebP…');
+            blob = await transcodeToWebp(blob, quality);
+          }
+          const url = URL.createObjectURL(blob);
           updateItem(item.id, {
             status: 'done',
             progress: 100,
             stage: 'Done.',
-            resultUrl: result.url,
-            resultDims: { w: result.w, h: result.h },
-            resultSize: result.blob.size,
-            scaleUsed: scale,
-            modeUsed: mode,
+            resultUrl: url,
+            resultSize: blob.size,
+            resultExt: fmtChoice.ext,
           });
-
-          // Charge credits only on a successful Cloud run. Browser mode
-          // is free — the user paid in CPU cycles, no need to also
-          // charge them in tool credits.
-          if (mode === 'cloud') {
-            gate.charge({ scale, mode, model: cloudModel, faceEnhance }).catch(() => {});
-          }
+          gate.charge({ mode, scale, format: fmtChoice.id }).catch(() => {});
         } catch (err) {
           if (err?.name === 'AbortError' || err?.message === 'Aborted') {
             updateItem(item.id, { status: 'cancelled', stage: '', progress: 0 });
@@ -713,44 +456,48 @@ export default function ToolUpscaler() {
 
   function cancelQueue() {
     abortRef.current?.abort();
-    // Items still queued get marked as cancelled too so the UI doesn't
-    // imply they'll be picked up by a different run.
     setItems((curr) => curr.map((it) => (
       it.status === 'queued' ? { ...it, status: 'cancelled' } : it
     )));
   }
 
-  async function downloadItem(item) {
+  function downloadItem(item) {
     if (!item.resultUrl) return;
-    try {
-      const { blob, format } = await reencodeImage(item.resultUrl, downloadFormat, downloadQuality);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      const baseName = (item.file?.name || 'image').replace(/\.[^.]+$/, '');
-      a.download = `${baseName}-upscaled-${item.scaleUsed || scale}x.${format.ext}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (err) {
-      toast.error(err?.message || 'Could not export image.');
-    }
+    const a = document.createElement('a');
+    a.href = item.resultUrl;
+    const baseName = (item.file?.name || 'image').replace(/\.[^.]+$/, '');
+    a.download = `${baseName}-${scale}x.${item.resultExt || fmtChoice.ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   }
 
-  async function downloadAll() {
+  async function downloadAllZip() {
     const ready = items.filter((it) => it.status === 'done' && it.resultUrl);
     if (!ready.length) {
       toast.error('No upscaled images yet.');
       return;
     }
-    for (const it of ready) {
-      // Sequential downloads with a small gap so the browser doesn't
-      // collapse them into a single dialog / lose blobs.
-      // eslint-disable-next-line no-await-in-loop
-      await downloadItem(it);
-      // eslint-disable-next-line no-await-in-loop
-      await new Promise((r) => setTimeout(r, 250));
+    try {
+      const { default: JSZip } = await import('jszip');
+      const zip = new JSZip();
+      for (const it of ready) {
+        // eslint-disable-next-line no-await-in-loop
+        const blob = await fetch(it.resultUrl).then((r) => r.blob());
+        const baseName = (it.file?.name || 'image').replace(/\.[^.]+$/, '');
+        zip.file(`${baseName}-${scale}x.${it.resultExt || fmtChoice.ext}`, blob);
+      }
+      const archive = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(archive);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `upscaled-${scale}x-${ready.length}-images.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (err) {
+      toast.error(err?.message || 'Could not build ZIP.');
     }
   }
 
@@ -766,24 +513,17 @@ export default function ToolUpscaler() {
             <ArrowLeft size={14} /> Back to Generator
           </Link>
 
-          <header className="flex items-start gap-4 mb-6">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-400 to-cyan-600 text-white flex items-center justify-center shadow-lg shrink-0">
+          <header className="flex items-start gap-4 mb-6 animate-slide-up">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-400 to-fuchsia-600 text-white flex items-center justify-center shadow-lg shrink-0">
               <ZoomIn size={22} />
             </div>
             <div className="flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
-                {mode === 'cloud'
-                  ? <CreditCostBadge cost={gate.cost} />
-                  : <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300 border border-gray-200 dark:border-gray-700">Free</span>}
-                {mode === 'browser' && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60">Legacy / slow</span>
-                )}
+                <CreditCostBadge cost={gate.cost} />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                {mode === 'cloud'
-                  ? 'GPU-accelerated upscaling — fast and crisp, without slowing down your browser. Charges 1 credit per successful upscale.'
-                  : 'Legacy in-browser path — free but slow on big images. Switch to Premium above for the fast cloud-GPU path.'}
+                Enlarge photos 2× or 4× with two engines: instant Fast mode (Pillow LANCZOS) or Real-ESRGAN AI Enhance for genuine detail recovery. Powered by the open-source PixelBoost backend.
               </p>
             </div>
           </header>
@@ -791,7 +531,6 @@ export default function ToolUpscaler() {
           <ToolGateBanner gate={gate} toolLabel="Image Upscaler" onSignIn={() => setShowAuth(true)} />
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
-            {/* Main panel: uploader + queue */}
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
               {items.length === 0 ? (
                 <button
@@ -802,16 +541,16 @@ export default function ToolUpscaler() {
                   onDrop={onDrop}
                   className={`w-full min-h-[260px] md:min-h-[360px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-center px-4 transition-colors ${
                     dragOver
-                      ? 'border-green-500 bg-green-50 dark:bg-green-900/20'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-green-400 dark:hover:border-green-500 hover:bg-gray-50 dark:hover:bg-gray-800/40'
+                      ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/20'
+                      : 'border-gray-200 dark:border-gray-700 hover:border-pink-400 dark:hover:border-pink-500 hover:bg-gray-50 dark:hover:bg-gray-800/40'
                   }`}
                 >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-400 to-cyan-600 text-white flex items-center justify-center mb-3 shadow-md">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-400 to-fuchsia-600 text-white flex items-center justify-center mb-3 shadow-md">
                     <Upload size={20} />
                   </div>
                   <p className="text-sm font-bold mb-1">Drop images here or click to browse</p>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400 max-w-md">
-                    PNG, JPG, or WebP · up to {formatBytes(MAX_FILE_BYTES)} each · {MAX_BATCH_FILES} images per batch · keep dimensions under {MAX_INPUT_DIMENSION}px
+                    PNG, JPG, or WebP · up to {formatBytes(MAX_FILE_BYTES)} each · {MAX_BATCH_FILES} images per batch
                   </p>
                   <input
                     ref={fileInputRef}
@@ -857,17 +596,13 @@ export default function ToolUpscaler() {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-2 stagger-children">
                     {items.map((item) => {
                       const badge = statusBadge(item.status);
                       return (
                         <div
                           key={item.id}
-                          className={`flex items-stretch gap-3 p-2 rounded-xl border transition-colors ${
-                            expandedId === item.id
-                              ? 'border-green-400 bg-green-50/40 dark:bg-green-900/10'
-                              : 'border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-700'
-                          }`}
+                          className="flex items-stretch gap-3 p-2 rounded-xl border border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-700 transition-colors"
                         >
                           <div className="w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
                             {item.originalUrl
@@ -882,17 +617,11 @@ export default function ToolUpscaler() {
                               </span>
                             </div>
                             <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
-                              {item.originalDims ? `${item.originalDims.w}×${item.originalDims.h}` : '…'}
-                              {item.resultDims && (
-                                <>
-                                  <span className="mx-1">→</span>
-                                  <span className="text-blue-600 dark:text-cyan-300 font-medium">
-                                    {item.resultDims.w}×{item.resultDims.h}
-                                  </span>
-                                  {item.resultSize && (
-                                    <span className="text-gray-500 dark:text-gray-400"> · {formatBytes(item.resultSize)}</span>
-                                  )}
-                                </>
+                              {formatBytes(item.file.size)}
+                              {item.resultSize && (
+                                <span className="text-pink-600 dark:text-pink-300 font-medium">
+                                  {' · '}upscaled {formatBytes(item.resultSize)}
+                                </span>
                               )}
                             </p>
                             {item.status === 'processing' && (
@@ -904,10 +633,7 @@ export default function ToolUpscaler() {
                                   <span>{item.progress}%</span>
                                 </div>
                                 <div className="h-1 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
-                                  <div
-                                    className="h-full bg-gradient-to-r from-blue-400 to-cyan-500 transition-all"
-                                    style={{ width: `${item.progress}%` }}
-                                  />
+                                  <div className="h-full bg-gradient-to-r from-pink-400 to-fuchsia-500 transition-all" style={{ width: `${item.progress}%` }} />
                                 </div>
                               </div>
                             )}
@@ -918,18 +644,9 @@ export default function ToolUpscaler() {
                           <div className="flex flex-col items-end justify-center gap-1 shrink-0">
                             {item.resultUrl && (
                               <button
-                                onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}
-                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex items-center gap-1"
-                                title="View before/after"
-                              >
-                                <Eye size={11} /> View
-                              </button>
-                            )}
-                            {item.resultUrl && (
-                              <button
                                 onClick={() => downloadItem(item)}
-                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-cyan-300 hover:bg-blue-50 dark:hover:bg-cyan-900/20 transition-colors flex items-center gap-1"
-                                title={`Download as ${downloadFormat.toUpperCase()}`}
+                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-pink-600 dark:text-pink-300 hover:bg-pink-50 dark:hover:bg-pink-900/20 transition-colors flex items-center gap-1"
+                                title={`Download as ${(item.resultExt || fmtChoice.ext).toUpperCase()}`}
                               >
                                 <Download size={11} />
                               </button>
@@ -947,40 +664,17 @@ export default function ToolUpscaler() {
                       );
                     })}
                   </div>
-
-                  {expandedItem && expandedItem.resultUrl && (
-                    <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="text-xs font-bold truncate">{expandedItem.file.name}</p>
-                        <button
-                          onClick={() => setExpandedId(null)}
-                          className="p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-                          title="Close preview"
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                      <BeforeAfter
-                        beforeUrl={expandedItem.originalUrl}
-                        afterUrl={expandedItem.resultUrl}
-                        sliderPos={sliderPos}
-                        onSliderChange={setSliderPos}
-                      />
-                    </div>
-                  )}
                 </div>
               )}
             </div>
 
-            {/* Sidebar controls */}
             <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px]">
               <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
                 <Sliders size={11} /> Settings
               </div>
 
-              {/* Mode picker (Cloud vs Browser). */}
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Mode</p>
-              <div className="grid grid-cols-2 gap-2 mb-2">
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Engine</p>
+              <div className="grid grid-cols-2 gap-2 mb-1">
                 {MODE_OPTIONS.map((opt) => {
                   const Icon = opt.Icon;
                   const active = mode === opt.id;
@@ -989,100 +683,101 @@ export default function ToolUpscaler() {
                       key={opt.id}
                       onClick={() => setMode(opt.id)}
                       disabled={processing}
-                      className={`px-2 py-2 rounded-lg text-left transition-all border ${
+                      className={`px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border flex items-center justify-center gap-1.5 ${
                         active
-                          ? 'bg-green-500 border-green-500 text-white'
-                          : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
+                          ? 'bg-pink-500 border-pink-500 text-white'
+                          : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
                       } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
-                      <div className="flex items-center gap-1.5">
-                        <Icon size={12} />
-                        <p className="text-[11px] font-bold leading-none">{opt.label}</p>
-                      </div>
+                      <Icon size={12} />
+                      {opt.label}
                     </button>
                   );
                 })}
               </div>
               <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
-                {MODE_OPTIONS.find((m) => m.id === mode)?.blurb}
+                {modeChoice.blurb}
+                {mode === 'ai' && (
+                  <span className="block mt-1 text-[10px] text-amber-600 dark:text-amber-400">
+                    First run after idle can add ~30 s for the Space to wake.
+                  </span>
+                )}
               </p>
 
-              {mode === 'cloud' ? (
-                <CloudSettings
-                  cloudModel={cloudModel}
-                  setCloudModel={setCloudModel}
-                  faceEnhance={faceEnhance}
-                  setFaceEnhance={setFaceEnhance}
-                  scale={scale}
-                  setScale={setScale}
-                  processing={processing}
-                  cloudModelMeta={cloudModelMeta}
-                  visibleModels={visibleModels}
-                  toast={toast}
-                />
-              ) : (
-                <>
-                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Quality</p>
-                  <div className="grid grid-cols-3 gap-2 mb-1">
-                    {QUALITY_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        onClick={() => setQuality(opt.id)}
-                        disabled={processing}
-                        className={`px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
-                          quality === opt.id
-                            ? 'bg-green-500 border-green-500 text-white'
-                            : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
-                        } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
-                    {QUALITY_OPTIONS.find((q) => q.id === quality)?.blurb}
-                    {' · '}
-                    {quality === 'best' && 'first run downloads ~12 MB model'}
-                    {quality === 'better' && 'first run downloads ~5 MB model'}
-                    {quality === 'fast' && 'first run downloads ~1 MB model'}
-                  </p>
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                {SCALE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => setScale(opt.id)}
+                    disabled={processing}
+                    className={`px-2 py-2 rounded-lg text-center transition-all border ${
+                      scale === opt.id
+                        ? 'bg-pink-500 border-pink-500 text-white'
+                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
+                    } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  >
+                    <p className="text-[12px] font-bold leading-none">{opt.label}</p>
+                    <p className={`text-[9px] mt-0.5 ${scale === opt.id ? 'text-pink-100' : 'text-gray-400 dark:text-gray-500'}`}>
+                      {opt.blurb}
+                    </p>
+                  </button>
+                ))}
+              </div>
 
-                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
-                  <div className="grid grid-cols-2 gap-2 mb-4">
-                    {SCALE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        onClick={() => setScale(opt.value)}
-                        disabled={processing}
-                        className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
-                          scale === opt.value
-                            ? 'bg-green-500 border-green-500 text-white'
-                            : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
-                        } ${processing ? 'opacity-40 cursor-not-allowed' : ''}`}
-                      >
-                        <p className="text-base font-bold leading-none">{opt.label}</p>
-                        <p className={`text-[9px] mt-1 ${
-                          scale === opt.value ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'
-                        }`}>
-                          {opt.blurb}
-                        </p>
-                      </button>
-                    ))}
+              <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
+                <FileImage size={11} /> Format
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 mb-3">
+                {FORMAT_OPTIONS.map((fmt) => (
+                  <button
+                    key={fmt.id}
+                    onClick={() => setFormat(fmt.id)}
+                    disabled={processing}
+                    className={`px-2 py-1.5 rounded-lg text-center transition-all border ${
+                      format === fmt.id
+                        ? 'bg-pink-500 border-pink-500 text-white'
+                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
+                    } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  >
+                    <p className="text-[11px] font-bold leading-none">{fmt.label}</p>
+                    <p className={`text-[9px] mt-0.5 ${format === fmt.id ? 'text-pink-100' : 'text-gray-400 dark:text-gray-500'}`}>
+                      {fmt.blurb}
+                    </p>
+                  </button>
+                ))}
+              </div>
+
+              {format !== 'png' && (
+                <div className="mb-4">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Quality</span>
+                    <span className="text-[11px] font-bold text-gray-900 dark:text-white">{quality}%</span>
                   </div>
-                </>
+                  <input
+                    type="range"
+                    min={50}
+                    max={100}
+                    step={1}
+                    value={quality}
+                    onChange={(e) => setQuality(Number(e.target.value))}
+                    disabled={processing}
+                    className="w-full"
+                  />
+                </div>
               )}
 
               <button
                 onClick={runQueue}
                 disabled={!queueCount || processing}
-                className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-500 to-cyan-500 text-white text-xs font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2"
+                className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-500 text-white text-xs font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2"
               >
                 {processing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                 {processing
                   ? 'Working…'
                   : queueCount
                     ? `Upscale Queue · ${queueCount} pending`
-                    : `${mode === 'cloud' ? 'Premium Upscale' : 'Browser Upscale'} ${scale}x`}
+                    : 'Upscale Queue'}
               </button>
 
               {processing && (
@@ -1095,185 +790,28 @@ export default function ToolUpscaler() {
               )}
 
               {doneCount > 0 && !processing && (
-                <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
-                    <FileImage size={11} /> Download Format
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5 mb-3">
-                    {DOWNLOAD_FORMATS.map((fmt) => (
-                      <button
-                        key={fmt.id}
-                        onClick={() => setDownloadFormat(fmt.id)}
-                        className={`px-2 py-1.5 rounded-lg text-center transition-all border ${
-                          downloadFormat === fmt.id
-                            ? 'bg-green-500 border-green-500 text-white'
-                            : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
-                        }`}
-                      >
-                        <p className="text-[11px] font-bold leading-none">{fmt.label}</p>
-                        <p className={`text-[9px] mt-0.5 ${downloadFormat === fmt.id ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>
-                          {fmt.blurb}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-
-                  {DOWNLOAD_FORMATS.find((f) => f.id === downloadFormat)?.lossy && (
-                    <div className="mb-3">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Quality</span>
-                        <span className="text-[11px] font-bold text-gray-900 dark:text-white">{downloadQuality}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={40}
-                        max={100}
-                        step={1}
-                        value={downloadQuality}
-                        onChange={(e) => setDownloadQuality(Number(e.target.value))}
-                        className="w-full"
-                      />
-                    </div>
-                  )}
-
-                  <button
-                    onClick={downloadAll}
-                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Download size={14} />
-                    Download All ({doneCount})
-                  </button>
-                </div>
+                <button
+                  onClick={downloadAllZip}
+                  className="w-full mt-3 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2"
+                >
+                  <Package size={14} />
+                  Download ZIP ({doneCount})
+                </button>
               )}
 
-              {/* Public-facing helper: every signed-in user sees the
-                  Colab option. It's framed as another way to upscale
-                  (free, on Google's GPU) and ships with an inline
-                  tutorial so a brand-new user can follow along without
-                  prior Colab experience. The admin notes block below
-                  is hidden from regular users so the sidebar stays
-                  clean. */}
-              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-3 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                <div className="rounded-xl border border-amber-200 dark:border-amber-700/60 bg-amber-50/60 dark:bg-amber-900/20 p-3 space-y-3">
-                  <div>
-                    <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300">
-                      Another way to upscale · Free
-                    </p>
-                    <p className="text-[12px] font-extrabold text-amber-900 dark:text-amber-100 mt-1 leading-snug">
-                      Upscale on a free Colab GPU
-                    </p>
-                    <p className="text-[10.5px] text-amber-900/80 dark:text-amber-100/80 mt-1.5 leading-relaxed">
-                      Runs the same <strong>Real-ESRGAN</strong> model the Premium mode uses, but on Google&apos;s free Colab GPU instead. No credits, no Replicate bill, no browser slowdown — just a one-minute one-time setup. Best for batch jobs of 10+ images.
-                    </p>
-                  </div>
-
-                  <a
-                    href={COLAB_NOTEBOOK_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-400 text-white text-[11px] font-bold uppercase tracking-wider transition-colors shadow-sm"
-                  >
-                    <BookOpen size={13} />
-                    Open Colab Upscaler
-                    <ExternalLink size={11} />
-                  </a>
-
-                  <details className="group text-[10.5px] text-amber-900/85 dark:text-amber-100/85 leading-relaxed">
-                    <summary className="cursor-pointer list-none flex items-center justify-between gap-2 font-bold text-amber-800 dark:text-amber-200 hover:text-amber-900 dark:hover:text-amber-100 select-none">
-                      <span>How to use this · Step-by-step tutorial</span>
-                      <span className="text-[14px] leading-none transition-transform group-open:rotate-45 select-none" aria-hidden="true">+</span>
-                    </summary>
-
-                    <div className="mt-3 space-y-2.5 pl-0.5">
-                      <p>
-                        <strong className="text-amber-900 dark:text-amber-100">Who is this for?</strong>{' '}
-                        Anyone who wants to upscale images without spending credits or paying Replicate. You only need a free Google account.
-                      </p>
-
-                      <ol className="space-y-2 list-decimal pl-4 marker:font-bold marker:text-amber-700 dark:marker:text-amber-300">
-                        <li>
-                          <strong className="text-amber-900 dark:text-amber-100">Open the notebook.</strong>{' '}
-                          Click <em>Open Colab Upscaler</em> above. Google will ask you to sign in if you aren&apos;t already.
-                        </li>
-                        <li>
-                          <strong className="text-amber-900 dark:text-amber-100">Save your own copy.</strong>{' '}
-                          In Colab&apos;s top-left, click <em>File → Save a copy in Drive</em>. Now you have your personal editable copy that you can re-run anytime from your Google Drive.
-                        </li>
-                        <li>
-                          <strong className="text-amber-900 dark:text-amber-100">Switch to a GPU runtime.</strong>{' '}
-                          Top menu: <em>Runtime → Change runtime type → T4 GPU → Save</em>. Without a GPU it still works, but it is much slower.
-                        </li>
-                        <li>
-                          <strong className="text-amber-900 dark:text-amber-100">Run Step 1 — Setup.</strong>{' '}
-                          Click the ▶ button on the first cell. It installs Real-ESRGAN and (optionally) connects your Google Drive so results auto-save there. Takes about 60–90 seconds.
-                        </li>
-                        <li>
-                          <strong className="text-amber-900 dark:text-amber-100">Run Step 2 — Upload.</strong>{' '}
-                          Click ▶ on the upload cell. Drag in your image files (or a <code>.zip</code>), or paste a path to a file already inside your Google Drive.
-                        </li>
-                        <li>
-                          <strong className="text-amber-900 dark:text-amber-100">Run Step 3 — Upscale.</strong>{' '}
-                          Pick your model and scale on the right-hand form (use <strong>4x</strong> for most microstock work), then click ▶. Each image takes about 5–15 seconds on a T4 GPU. The notebook bundles every result into a ZIP, downloads it automatically, and also copies everything to your Google Drive if it&apos;s connected.
-                        </li>
-                      </ol>
-
-                      <div className="rounded-md border border-amber-300/60 dark:border-amber-600/40 bg-amber-100/60 dark:bg-amber-900/30 px-2.5 py-2 text-[10px] leading-relaxed">
-                        <strong className="text-amber-900 dark:text-amber-100">Tip:</strong>{' '}
-                        Colab spins up a fresh runtime every time, so Step 1 has to run once per session. Steps 2 and 3 can be re-run as many times as you like — upload more images, change settings, hit ▶ again.
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 pt-1">
-                        <div className="rounded-md bg-amber-100/50 dark:bg-amber-900/30 px-2 py-1.5">
-                          <p className="text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Pros</p>
-                          <p className="text-[10px] text-amber-900/85 dark:text-amber-100/85 mt-0.5">Free · Same model · Drive backup · Batch friendly</p>
-                        </div>
-                        <div className="rounded-md bg-amber-100/50 dark:bg-amber-900/30 px-2 py-1.5">
-                          <p className="text-[9px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Cons</p>
-                          <p className="text-[10px] text-amber-900/85 dark:text-amber-100/85 mt-0.5">Manual setup · Needs Google account · Colab can disconnect on long idles</p>
-                        </div>
-                      </div>
-                    </div>
-                  </details>
-                </div>
-
-                {admin && (
-                  <div className="space-y-2 pt-2 border-t border-dashed border-gray-200 dark:border-gray-800">
-                    <p className="text-[9px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">
-                      Admin notes
-                    </p>
-                    {mode === 'cloud' ? (
-                      <>
-                        <p>
-                          <strong className="text-gray-700 dark:text-gray-300">Fast cloud GPU:</strong>{' '}
-                          Real-ESRGAN runs on Replicate — your CPU/GPU stays idle, no model downloads, no tab freeze. Typical 4x upscale finishes in 5–15 s per image.
-                        </p>
-                        <p>
-                          <strong className="text-gray-700 dark:text-gray-300">Pricing:</strong>{' '}
-                          1 credit per successful upscale. Replicate also bills your own account for the GPU seconds (~$0.01–$0.03 per 4x upscale).
-                        </p>
-                        <p>
-                          <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
-                          Toggle face-enhance on for portraits. Source images are auto-resized to 1600px before sending so very large files still work without timing out.
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <p>
-                          <strong className="text-gray-700 dark:text-gray-300">100% free &amp; private:</strong>{' '}
-                          Everything runs in your browser via UpscalerJS + TensorFlow.js. Images never leave your device.
-                        </p>
-                        <p>
-                          <strong className="text-gray-700 dark:text-gray-300">Quality tiers:</strong>{' '}
-                          Fast = ESRGAN-slim, Better = ESRGAN-medium, Best = ESRGAN-thick. Higher tiers download a bigger model the first time and run slower, but produce sharper output that's closer to stock-site QC standards.
-                        </p>
-                        <p>
-                          <strong className="text-gray-700 dark:text-gray-300">Slower than Premium mode:</strong>{' '}
-                          Browser ML is bottlenecked by WebGL on consumer hardware. Switch to Premium above for the GPU-accelerated path.
-                        </p>
-                      </>
-                    )}
-                  </div>
-                )}
+              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">Fast mode:</strong>{' '}
+                  Pillow LANCZOS on the backend. ~50 ms / image. Smooth enlargement but cannot invent missing detail.
+                </p>
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">AI Enhance:</strong>{' '}
+                  Real-ESRGAN on a HuggingFace Space (CPU). 20–90 s / image, recovers texture and edges. Input capped at 4 MP.
+                </p>
+                <p>
+                  <strong className="text-gray-700 dark:text-gray-300">Privacy:</strong>{' '}
+                  Images are sent to the PixelBoost service for processing. Results are not stored after the job finishes.
+                </p>
               </div>
             </aside>
           </div>
@@ -1283,212 +821,5 @@ export default function ToolUpscaler() {
 
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
     </div>
-  );
-}
-
-// Side-by-side reveal slider. Single positioned image clipped via inline
-// style on a wrapper div so we don't have to maintain two stacked
-// renders that drift on resize.
-function BeforeAfter({ beforeUrl, afterUrl, sliderPos, onSliderChange }) {
-  const containerRef = useRef(null);
-  const draggingRef = useRef(false);
-
-  const updateFromClientX = useCallback((clientX) => {
-    const el = containerRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const pct = ((clientX - rect.left) / rect.width) * 100;
-    onSliderChange(Math.max(0, Math.min(100, pct)));
-  }, [onSliderChange]);
-
-  useEffect(() => {
-    function onMove(e) {
-      if (!draggingRef.current) return;
-      const x = e.touches ? e.touches[0].clientX : e.clientX;
-      updateFromClientX(x);
-    }
-    function onUp() { draggingRef.current = false; }
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('touchmove', onMove);
-    window.addEventListener('mouseup', onUp);
-    window.addEventListener('touchend', onUp);
-    return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('touchmove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      window.removeEventListener('touchend', onUp);
-    };
-  }, [updateFromClientX]);
-
-  function startDrag(e) {
-    draggingRef.current = true;
-    const x = e.touches ? e.touches[0].clientX : e.clientX;
-    updateFromClientX(x);
-  }
-
-  return (
-    <div
-      ref={containerRef}
-      className="relative w-full select-none rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-100 dark:border-gray-800"
-      onMouseDown={startDrag}
-      onTouchStart={startDrag}
-    >
-      <img
-        src={afterUrl}
-        alt="Upscaled"
-        className="block w-full h-auto max-h-[480px] object-contain mx-auto"
-        draggable={false}
-      />
-      <div
-        className="absolute inset-0 overflow-hidden pointer-events-none"
-        style={{ width: `${sliderPos}%` }}
-      >
-        <img
-          src={beforeUrl}
-          alt="Original"
-          className="block w-auto h-full object-cover absolute top-0 left-0"
-          style={{ width: `${(100 / Math.max(sliderPos, 1)) * 100}%`, maxWidth: 'none' }}
-          draggable={false}
-        />
-      </div>
-      <div
-        className="absolute top-0 bottom-0 w-0.5 bg-white shadow-lg pointer-events-none"
-        style={{ left: `${sliderPos}%` }}
-      >
-        <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white shadow-md flex items-center justify-center text-gray-700">
-          <CheckCircle2 size={12} />
-        </div>
-      </div>
-      <div className="absolute top-2 left-2 px-2 py-0.5 bg-black/60 text-white text-[10px] uppercase tracking-wider font-bold rounded">
-        Before
-      </div>
-      <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/60 text-white text-[10px] uppercase tracking-wider font-bold rounded">
-        After
-      </div>
-    </div>
-  );
-}
-
-// Sidebar block shown when the user has Premium mode selected. Lives
-// in this file because it's tightly coupled to the upscaler's state —
-// the abstraction wouldn't pay for itself outside of this page.
-//
-// `visibleModels` is the live list from Firestore filtered to enabled
-// models, with a `locked` boolean attached for free users vs premium
-// models so the picker can show a lock icon + "Premium only" tooltip
-// without re-deriving the gating here.
-function CloudSettings({
-  cloudModel, setCloudModel,
-  faceEnhance, setFaceEnhance,
-  scale, setScale,
-  processing,
-  cloudModelMeta,
-  visibleModels,
-  toast,
-}) {
-  return (
-    <>
-      {/* Premium model picker. Free users see all models but premium
-          ones are dimmed with a lock icon — clicking surfaces a tooltip
-          asking them to upgrade so they understand why they can't pick
-          it (instead of silently failing on run). */}
-      <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Model</p>
-      <div className="grid grid-cols-1 gap-2 mb-1">
-        {visibleModels.length === 0 ? (
-          <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
-            No upscaler models are enabled. Ask the admin to enable one
-            in the Premium Upscaler settings.
-          </p>
-        ) : visibleModels.map((m) => {
-          const selected = cloudModel === m.id;
-          const blurb = m.blurb || '';
-          const onClick = () => {
-            if (m.locked) {
-              toast.error(`${m.label} is a Premium model. Contact the admin to upgrade your plan.`);
-              return;
-            }
-            setCloudModel(m.id);
-          };
-          return (
-            <button
-              key={m.id}
-              onClick={onClick}
-              disabled={processing}
-              title={m.locked ? 'Premium only — contact admin to upgrade' : undefined}
-              className={`relative px-2 py-2 rounded-lg text-left transition-all border ${
-                selected
-                  ? 'bg-green-500 border-green-500 text-white'
-                  : m.locked
-                    ? 'bg-gray-50 dark:bg-gray-800/40 border-gray-100 dark:border-gray-800 text-gray-400 dark:text-gray-500 hover:border-amber-300 dark:hover:border-amber-700/60'
-                    : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400'
-              } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-bold leading-none flex-1">{m.label}</p>
-                {m.locked && (
-                  <span className="inline-flex items-center gap-1 px-1 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[8px] font-bold uppercase tracking-wider">
-                    <Lock size={9} /> Premium
-                  </span>
-                )}
-                {!m.locked && m.accessLevel === 'premium' && !selected && (
-                  <span className="inline-flex items-center px-1 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[8px] font-bold uppercase tracking-wider">
-                    Premium
-                  </span>
-                )}
-              </div>
-              <p className={`text-[9px] mt-1 ${selected ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>
-                {blurb}
-              </p>
-            </button>
-          );
-        })}
-      </div>
-      <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
-        Runs on a cloud GPU — ~5–15 s per image at 4x.
-      </p>
-
-      {/* Face Enhance toggle (only when the model supports it). */}
-      {cloudModelMeta?.supportsFaceEnhance && (
-        <label className="flex items-start gap-2 mb-4 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={faceEnhance}
-            onChange={(e) => setFaceEnhance(e.target.checked)}
-            disabled={processing}
-            className="mt-0.5 accent-green-500 disabled:opacity-50"
-          />
-          <span className="flex-1">
-            <span className="block text-[11px] font-bold text-gray-900 dark:text-gray-100">Face enhance</span>
-            <span className="block text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
-              Adds GFPGAN face restoration. Best for portraits; slightly slower.
-            </span>
-          </span>
-        </label>
-      )}
-
-      {/* Cloud scale (2/4/8). */}
-      <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
-      <div className="grid grid-cols-3 gap-2 mb-4">
-        {CLOUD_SCALE_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            onClick={() => setScale(opt.value)}
-            disabled={processing}
-            className={`px-2 py-2.5 rounded-lg text-left transition-all border ${
-              scale === opt.value
-                ? 'bg-green-500 border-green-500 text-white'
-                : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-green-400 dark:hover:border-green-500'
-            } ${processing ? 'opacity-40 cursor-not-allowed' : ''}`}
-          >
-            <p className="text-base font-bold leading-none">{opt.label}</p>
-            <p className={`text-[9px] mt-1 ${
-              scale === opt.value ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'
-            }`}>
-              {opt.blurb}
-            </p>
-          </button>
-        ))}
-      </div>
-    </>
   );
 }
