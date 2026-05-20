@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sparkles, Zap, Layers, ImageIcon, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
+  Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
+  Lock, MousePointerClick,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
@@ -34,7 +35,7 @@ export default function Landing() {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta
-        title={brand.tagline || 'AI Metadata Generator'}
+        title={brand.tagline || 'All-in-one toolkit for microstock creators'}
         description={brand.description}
       />
 
@@ -45,15 +46,15 @@ export default function Landing() {
           <AnnouncementBanner />
           <BannerSlider />
 
-          <section className="text-center pt-6 pb-10 animate-fade-in">
+          <section className="text-center pt-6 pb-6 animate-fade-in">
             <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-4 px-3 py-1 rounded-full bg-green-50 dark:bg-green-900/20">
-              <Sparkles size={12} /> {brand.tagline || 'AI Metadata Generator'}
+              <Wrench size={12} /> {brand.tagline || 'Creator toolkit'}
             </div>
             <h1 className="text-3xl md:text-5xl font-extrabold leading-[1.1] tracking-tight max-w-3xl mx-auto">
-              Generate <span className="shimmer-text">titles, descriptions and keywords</span> in seconds.
+              All-in-one toolkit for <span className="shimmer-text">microstock creators</span>.
             </h1>
             <p className="text-sm md:text-base text-gray-500 dark:text-gray-400 max-w-2xl mx-auto leading-relaxed mt-5">
-              {brand.description || "Drop your images. Pick a microstock platform. We optimize the metadata for AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, Depositphotos, 123RF and Dreamstime — exportable straight to CSV."}
+              {brand.description || 'Drop your assets, pick a tool. Generate metadata, upscale images, remove backgrounds, vectorize silhouettes, convert files — every step of your stock workflow in one workspace.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 mt-7">
               <button
@@ -72,7 +73,11 @@ export default function Landing() {
             <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-4 uppercase tracking-wider">No credit card required · Sign in with Google or email</p>
           </section>
 
+          <StatsStrip />
+
           <ToolsShowcase tools={settings?.tools} />
+
+          <ToolDeepDive />
 
           <FeatureGrid />
 
@@ -96,6 +101,32 @@ export default function Landing() {
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} initialMode={authMode} />}
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
     </div>
+  );
+}
+
+// Compact stats strip directly under the hero. Reinforces the
+// "multi-tool" pitch in a single horizontal scan before the visitor
+// scrolls into the tool grid.
+function StatsStrip() {
+  const stats = [
+    { icon: Wrench,        label: '9 creator tools' },
+    { icon: Layers,        label: '8 microstock platforms' },
+    { icon: Sparkles,      label: '50 free credits' },
+    { icon: Shield,        label: 'No watermark, no upload' },
+  ];
+  return (
+    <section className="mt-4 mb-10">
+      <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3">
+        {stats.map(({ icon: Icon, label }) => (
+          <div
+            key={label}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300"
+          >
+            <Icon size={12} className="text-green-500" /> {label}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -128,6 +159,11 @@ function ToolsShowcase({ tools }) {
       blurb: 'Convert PNG ↔ JPG ↔ WebP, merge multiple images into a single PDF, or split a PDF into per-page images.',
     },
     {
+      key: 'analyzer',  to: '/tools/analyzer',   label: 'Microstock Analyzer',
+      Icon: BarChart3,  gradient: 'from-rose-400 to-fuchsia-600',
+      blurb: 'See trending categories, top-downloaded assets and hot search keywords on Adobe Stock, Shutterstock and Magnific (freepik). Know what sells before you shoot.',
+    },
+    {
       key: 'bento',     to: '/tools/bento',      label: 'Bento Builder',
       Icon: LayoutGrid, gradient: 'from-orange-400 to-red-500',
       blurb: 'Drop multiple photos into ready-made bento templates. Export a 1080² grid PNG ideal for Instagram.',
@@ -142,11 +178,6 @@ function ToolsShowcase({ tools }) {
       Icon: Hash,       gradient: 'from-emerald-400 to-teal-600',
       blurb: 'Turn images into rich, animated ASCII art. Tweak charset, width, color, contrast — export .txt or .png.',
     },
-    {
-      key: 'analyzer',  to: '/tools/analyzer',   label: 'Microstock Analyzer',
-      Icon: BarChart3,  gradient: 'from-rose-400 to-fuchsia-600',
-      blurb: 'See trending categories, top-downloaded assets and hot search keywords on Adobe Stock, Shutterstock and Magnific (freepik). Know what sells before you shoot.',
-    },
   ]
     .map((t) => ({ ...t, cfg: { ...DEFAULT_TOOLS[t.key], ...(tools?.[t.key] || {}) } }))
     .filter((t) => t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled');
@@ -160,11 +191,10 @@ function ToolsShowcase({ tools }) {
           <Wrench size={12} /> Creator toolkit
         </div>
         <h2 className="text-2xl md:text-3xl font-extrabold leading-tight">
-          One workspace for every microstock task.
+          Every tool you need, one workspace.
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mt-3 leading-relaxed">
-          AI metadata generation alongside a full kit of free creator tools — every tool runs in your browser, no upload, no watermark.
-          Sign in once to unlock all of them; free accounts get 50 credits to start.
+          Metadata, upscale, background removal, vector tracing, file conversion, market research — every step of a microstock workflow lives here. Most tools run free in your browser; the AI ones charge a single credit per run.
         </p>
       </div>
 
@@ -213,14 +243,133 @@ function ToolsShowcase({ tools }) {
   );
 }
 
+// Per-tool deep-dive section: 4 alternating image-left / image-right
+// blocks for the headline tools. Each block carries a stylized visual
+// (gradient + icon + chip row) instead of a real screenshot so the
+// section renders without external assets. Copy stays short — the
+// purpose is to give visitors a concrete idea of what each tool does
+// without forcing them to open the tool page first.
+function ToolDeepDive() {
+  const blocks = [
+    {
+      key: 'generator',
+      to: '/',
+      Icon: Sparkles,
+      gradient: 'from-green-400 to-emerald-600',
+      tag: 'Metadata',
+      headline: 'Ship microstock-ready metadata in seconds.',
+      body:
+        'Drop one image or 100. Pick a platform — AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, more — and get an optimized title, description, and 40+ keywords ready to export as platform-perfect CSV. Includes image-to-prompt mode for reverse-engineering any photo.',
+      chips: ['Title', 'Description', '40+ keywords', 'CSV export'],
+      cta: 'Open generator',
+    },
+    {
+      key: 'upscaler',
+      to: '/tools/upscaler',
+      Icon: ZoomIn,
+      gradient: 'from-blue-400 to-cyan-600',
+      tag: 'Upscaler',
+      headline: 'Enlarge 2× to 8× without losing quality.',
+      body:
+        'Two engines in one. Fast LANCZOS for everyday resizes, or AI Enhance (Real-ESRGAN) for full restoration of soft, noisy or low-res shots. Batch queue with single-click ZIP download. Output passes microstock review on the first submission.',
+      chips: ['2×', '4×', '8×', 'AI restore', 'Batch ZIP'],
+      cta: 'Open upscaler',
+    },
+    {
+      key: 'bgRemover',
+      to: '/tools/bg-remover',
+      Icon: ImageMinus,
+      gradient: 'from-pink-400 to-fuchsia-600',
+      tag: 'BG Remover',
+      headline: 'Transparent PNGs in one click.',
+      body:
+        'In-browser IS-Net (ONNX) removes backgrounds with sharp edge detection — hair, fur, complex outlines, all handled. Nothing is uploaded to a server, so even client work stays private. Batch a folder, download as ZIP.',
+      chips: ['Transparent PNG', 'Edge-perfect cutouts', 'Browser-only'],
+      cta: 'Open BG remover',
+    },
+    {
+      key: 'vectorizer',
+      to: '/tools/vectorizer',
+      Icon: Scissors,
+      gradient: 'from-indigo-400 to-purple-600',
+      tag: 'Vectorizer',
+      headline: 'Clean black & white silhouette SVGs.',
+      body:
+        'Trace any photo into a single-color vector silhouette. Tune threshold, smoothing and simplification live. Perfect for icons, stickers, Etsy-style microstock contributions and print-on-demand artwork.',
+      chips: ['SVG', 'Adjustable threshold', 'Live preview'],
+      cta: 'Open vectorizer',
+    },
+  ];
+
+  return (
+    <section className="my-16 space-y-10">
+      <div className="text-center">
+        <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-2">
+          <MousePointerClick size={12} /> What you can do
+        </div>
+        <h2 className="text-2xl md:text-3xl font-extrabold leading-tight">
+          Built for the actual microstock workflow.
+        </h2>
+        <p className="text-sm text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mt-3 leading-relaxed">
+          A closer look at the four tools most contributors use daily. Open them once, sign in once, and they're all yours.
+        </p>
+      </div>
+
+      {blocks.map((b, i) => {
+        const reverse = i % 2 === 1;
+        return (
+          <div
+            key={b.key}
+            className={`grid md:grid-cols-2 gap-6 md:gap-10 items-center ${reverse ? 'md:[&>*:first-child]:order-2' : ''}`}
+          >
+            {/* Stylised visual block — no external image required. */}
+            <div className="rounded-3xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 md:p-8 overflow-hidden relative">
+              <div className={`absolute inset-0 opacity-[0.08] bg-gradient-to-br ${b.gradient}`} aria-hidden="true" />
+              <div className="relative flex flex-col items-center text-center">
+                <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${b.gradient} text-white flex items-center justify-center shadow-xl mb-4`}>
+                  <b.Icon size={28} />
+                </div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-gray-500 dark:text-gray-400 mb-4">
+                  {b.tag}
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {b.chips.map((c) => (
+                    <span
+                      key={c}
+                      className="px-2.5 py-1 rounded-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300"
+                    >
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-xl md:text-2xl font-extrabold tracking-tight leading-tight">{b.headline}</h3>
+              <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mt-3">{b.body}</p>
+              <Link
+                to={b.to}
+                className="mt-5 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all"
+              >
+                {b.cta} <ArrowRight size={12} />
+              </Link>
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 function FeatureGrid() {
   const items = [
-    { icon: Zap, title: 'Sub-second inference', body: 'Powered by Groq Llama 4 vision, Google Gemini, OpenAI GPT-4o, Mistral Pixtral and OpenRouter.' },
+    { icon: Zap, title: 'Sub-second inference', body: 'Real-time AI for metadata, prompts and bulk runs — powered by Groq, Gemini, OpenAI, Mistral and OpenRouter.' },
     { icon: Layers, title: '8 microstock platforms', body: 'AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, Depositphotos, 123RF, Dreamstime, General.' },
-    { icon: ImageIcon, title: 'Image-to-prompt', body: 'Reverse-engineer prompts from any image to recreate or remix the look.' },
-    { icon: Download, title: 'CSV export', body: 'Export metadata in the exact column format each platform requires.' },
-    { icon: SettingsIcon, title: 'Tunable output', body: 'Control title length, keyword count, description length, custom prompts.' },
-    { icon: Shield, title: 'Bring your own key', body: 'Plug in your Groq, Gemini, OpenAI, Mistral or OpenRouter key — your data, your bill.' },
+    { icon: Shield, title: 'Browser-first privacy', body: 'Upscaler, BG remover, vectorizer, converter and palette all run locally — your photos never leave your laptop.' },
+    { icon: Download, title: 'Bulk-friendly', body: 'Every batch tool has a queue, ZIP downloads and a clear progress view. Process 100 images without hand-clicking each one.' },
+    { icon: SettingsIcon, title: 'Tunable output', body: 'Title length, keyword count, description length, upscale factor, threshold, format — each tool exposes the knobs that matter.' },
+    { icon: Lock, title: 'Bring your own key', body: 'Plug in your Groq, Gemini, OpenAI, Mistral or OpenRouter key. Your data, your bill, your rate limits.' },
   ];
   return (
     <section className="grid md:grid-cols-3 gap-4 my-12 stagger-children">
@@ -255,9 +404,9 @@ function PlatformsRow() {
 
 function HowItWorks({ onLearnMore }) {
   const steps = [
-    { icon: UploadIcon, title: 'Upload', body: 'Drop one image or a hundred. JPG, PNG, MP4, anything.' },
-    { icon: SettingsIcon, title: 'Tune', body: 'Pick a target platform and dial in title and keyword length.' },
-    { icon: Sparkles, title: 'Generate', body: 'AI returns optimized metadata in seconds — ready to export.' },
+    { icon: MousePointerClick, title: 'Pick a tool', body: 'Metadata, upscale, BG remove, vectorize, convert — choose the one that fits the job.' },
+    { icon: UploadIcon, title: 'Drop your asset', body: 'One image, a batch, a TXT of prompts, a PDF — every tool takes its native input.' },
+    { icon: Download, title: 'Export the result', body: 'Download as PNG, SVG, PDF, ZIP or CSV. Ready to upload to your stock dashboard.' },
   ];
   return (
     <section className="my-12">
@@ -265,7 +414,7 @@ function HowItWorks({ onLearnMore }) {
         <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-2">
           <Cpu size={12} /> How it works
         </div>
-        <h2 className="text-2xl md:text-3xl font-extrabold">Three steps from raw asset to upload-ready CSV.</h2>
+        <h2 className="text-2xl md:text-3xl font-extrabold">Three steps from raw asset to upload-ready file.</h2>
       </div>
       <div className="grid md:grid-cols-3 gap-4 stagger-children">
         {steps.map(({ icon: Icon, title, body }, i) => (
@@ -319,7 +468,7 @@ function PricingTeaser({ prices, freePlan, onSignIn }) {
           <Crown size={12} /> Pricing
         </div>
         <h2 className="text-2xl md:text-3xl font-extrabold">Simple credits. Cancel anytime.</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">One credit = one generation. Roll-over included on all paid plans.</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">One credit powers any AI tool — metadata, upscale, more. Browser tools stay free.</p>
       </div>
       <div className="flex flex-wrap justify-center gap-4">
         {tiers.map((tier) => {
@@ -374,10 +523,12 @@ function PricingTeaser({ prices, freePlan, onSignIn }) {
 
 function FAQ() {
   const items = [
-    { q: 'How does generation work?', a: 'Drop an image, choose a platform, and our AI returns a title, description, and 40+ optimized keywords. Each generation costs one credit.' },
+    { q: 'What is CSV Tree?', a: 'A toolkit for microstock contributors. Generate metadata, upscale, remove backgrounds, vectorize silhouettes, convert files, study trends — every step of the workflow under one login.' },
+    { q: 'Which tools cost credits?', a: 'The AI Metadata Generator (and image-to-prompt mode) costs one credit per generation. The upscaler AI engine is also credit-based. Everything else — browser upscaler, BG remover, vectorizer, converter, palette, ASCII, analyzer — is free.' },
     { q: 'Which AI providers are supported?', a: 'Groq (Llama 4 Scout vision), Google Gemini 2.0 Flash, OpenAI GPT-4o Mini, Mistral (Pixtral 12B) and OpenRouter. You can plug in your own keys in Settings.' },
-    { q: 'How do I pay from Bangladesh?', a: 'Use bKash or Nagad "Send Money" — instructions are in the credits page after you pick a plan.' },
+    { q: 'How do I pay from Bangladesh?', a: 'Use bKash or Nagad "Send Money" — instructions appear on the credits page after you pick a plan.' },
     { q: 'Do unused credits expire?', a: 'No. Free credits never expire. Subscription credits roll over for up to 60–90 days depending on the plan.' },
+    { q: 'Is anything uploaded to your servers?', a: 'AI metadata calls hit your selected provider. The local tools (upscaler fast mode, BG remover, vectorizer, converter, palette, ASCII) run entirely in your browser — your photos never leave the device.' },
   ];
   return (
     <section className="my-12">
@@ -401,8 +552,8 @@ function FinalCTA({ onSignIn }) {
     <section className="my-12">
       <div className="rounded-3xl border border-green-200 dark:border-green-900 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-900/30 p-8 md:p-12 text-center floating-dots animate-scale-in">
         <Globe2 size={28} className="mx-auto text-green-500 mb-3" />
-        <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">Ready to generate metadata in seconds?</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl mx-auto">Sign up free, get 50 credits, and ship your next batch tonight.</p>
+        <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">Get your entire microstock toolkit in one tab.</h2>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl mx-auto">Sign up free, get 50 credits, and ship your next batch tonight — metadata, upscaled assets, transparent cutouts, the lot.</p>
         <button
           onClick={onSignIn}
           className="mt-5 inline-flex items-center gap-1.5 px-6 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all"
