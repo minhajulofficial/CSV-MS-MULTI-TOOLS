@@ -16,6 +16,7 @@
 // API calls behind a serverless function in a follow-up.
 
 import { ADMIN_EMAIL } from './userService';
+import { syncKeysToFirestore, hydrateKeysFromFirestore } from './keySync';
 
 const STORAGE_KEY = 'csvtree_api_keys_v2';
 const LEGACY_STORAGE_KEY = 'csvtree_api_keys';
@@ -281,6 +282,26 @@ function writeRawStore(store) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {}
+  // Mirror to Firestore so the Chrome extension (and any other
+  // signed-in device) can reuse the same keys. Fire-and-forget;
+  // syncKeysToFirestore is debounced and silent on errors.
+  try { syncKeysToFirestore(store); } catch {}
+}
+
+/**
+ * Pull the signed-in user's saved keys from Firestore and merge
+ * them into the local store. Call this once on sign-in. No-op when
+ * there is no signed-in user. Returns the merged store.
+ */
+export async function hydrateApiKeysFromCloud() {
+  const local = readRawStore();
+  const merged = await hydrateKeysFromFirestore(local);
+  try {
+    if (JSON.stringify(merged) !== JSON.stringify(local)) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+    }
+  } catch {}
+  return merged;
 }
 
 function makeKeyEntry(value, makeActive = false) {
