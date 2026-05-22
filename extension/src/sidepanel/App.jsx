@@ -22,6 +22,7 @@ import {
 import { downloadPromptsTxt } from '../lib/txt-export.js';
 import { MSG } from '../lib/messages.js';
 import { getProvider } from '../lib/providers.js';
+import { attachNativeSync } from '../lib/native-sync.js';
 
 // Max in-flight rows kept on screen so the panel doesn't grow without
 // bound if the background SW dies before broadcasting completion.
@@ -58,12 +59,17 @@ export default function App() {
     const unsubKeys = subscribe('keys', (v) => setKeys(v || {}));
     const unsubKeysMeta = subscribe('keysMeta', (v) => setKeysMeta(v || {}));
     const unsubUserDoc = subscribe('userDoc', (v) => setUserDoc(v || null));
+    // Native Firebase Auth + Firestore subscription. Pushes the
+    // signed-in user's doc + apiKeys into chrome.storage.local so the
+    // subscriptions above pick the changes up naturally.
+    const detachNative = attachNativeSync();
     return () => {
       unsubPrompts();
       unsubSettings();
       unsubKeys();
       unsubKeysMeta();
       unsubUserDoc();
+      detachNative();
     };
   }, []);
 

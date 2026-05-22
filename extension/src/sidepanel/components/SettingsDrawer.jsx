@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import {
-  X, Trash2, Globe, ExternalLink, CheckCircle2, AlertTriangle, LogOut, Coins, BadgeCheck,
+  X, Trash2, Globe, ExternalLink, CheckCircle2, AlertTriangle, LogOut, Coins, BadgeCheck, KeyRound,
 } from 'lucide-react';
 import { PROVIDERS, maskKey } from '../../lib/providers.js';
 import { setSettings, clearUserDoc } from '../../lib/storage.js';
+import { signOutNative } from '../../lib/native-auth.js';
 import RangeSlider from './RangeSlider.jsx';
 
 /**
@@ -26,6 +27,10 @@ export default function SettingsDrawer({
 
   const syncedProviders = PROVIDERS.filter((p) => keys[p.id]);
   const hasAnySynced = syncedProviders.length > 0;
+  const nativeSync = Object.values(keysMeta).some((m) => m?.source === 'native');
+  const syncHeadline = nativeSync
+    ? 'Synced from your CSV Tree account'
+    : 'Synced from csvtree.pro.bd';
 
   // Restrict the active-provider dropdown to providers that actually
   // have a key. Falling through to the full list would let the user
@@ -46,10 +51,11 @@ export default function SettingsDrawer({
         {/* Account */}
         <AccountSection userDoc={userDoc} />
 
-        {/* Synced from site */}
+        {/* Synced from site / native account */}
         <section>
           <h3 className="field-label mb-2 flex items-center gap-1.5">
-            <Globe size={12} /> Synced from csvtree.pro.bd
+            {nativeSync ? <KeyRound size={12} /> : <Globe size={12} />}
+            {syncHeadline}
           </h3>
           {hasAnySynced ? (
             <ul className="space-y-2">
@@ -212,6 +218,7 @@ export default function SettingsDrawer({
 
 function AccountSection({ userDoc }) {
   const [photoErrored, setPhotoErrored] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   if (!userDoc) {
     return (
       <section>
@@ -242,15 +249,24 @@ function AccountSection({ userDoc }) {
   const showPhoto = !!userDoc.photoURL && !photoErrored;
 
   const handleSignOut = async () => {
-    // Optimistically clear local copy so the side panel snaps to the
-    // signed-out hero. The site bridge will overwrite if the user is
-    // still signed in on a tab.
-    await clearUserDoc();
-    if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
-      chrome.tabs.create({ url: 'https://csvtree.pro.bd/?signout=1&utm_source=extension' });
-    } else {
-      window.open('https://csvtree.pro.bd/?signout=1', '_blank');
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      // Tear down the native Firebase session first — the
+      // attachNativeSync onAuthStateChanged listener will clear
+      // chrome.storage.local.authMode + drop native-sourced keys.
+      await signOutNative();
+    } catch {
+      // Even if signOutNative throws (e.g. Firebase user already
+      // gone), continue clearing the local mirror so the UI snaps to
+      // the signed-out hero.
     }
+    // Optimistically clear the local mirror so the side panel snaps
+    // to the signed-out hero. The site bridge may overwrite this if
+    // the user is still signed in on a csvtree.pro.bd tab — that's
+    // intentional, the bridge becomes the authority again.
+    await clearUserDoc();
+    setSigningOut(false);
   };
 
   return (
@@ -304,10 +320,11 @@ function AccountSection({ userDoc }) {
           <button
             type="button"
             onClick={handleSignOut}
-            className="btn-ghost text-xs gap-1.5"
-            title="Sign out on csvtree.pro.bd"
+            disabled={signingOut}
+            className="btn-ghost text-xs gap-1.5 disabled:opacity-50"
+            title="Sign out from this extension"
           >
-            <LogOut size={12} /> Sign out
+            <LogOut size={12} /> {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
         {lowCredits && (

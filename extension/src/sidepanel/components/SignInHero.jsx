@@ -1,12 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { LogIn, ExternalLink, Sparkles, RefreshCw, ShieldCheck, Coins } from 'lucide-react';
+import { ExternalLink, Sparkles, RefreshCw, ShieldCheck, Coins, KeyRound } from 'lucide-react';
+import SignInButton from './SignInButton.jsx';
 
 const SITE_URL = 'https://csvtree.pro.bd/?mode=img2prompt&signin=1&utm_source=extension';
 
 /**
- * Empty state shown when no csvtree.pro.bd account is signed in. The
- * extension itself doesn't run Firebase Auth — sign-in happens on the
- * site, and the bridge mirrors the user doc into the extension.
+ * Empty state shown before sign-in. v0.5.0 puts native Google sign-in
+ * (chrome.identity) front and centre — the site round-trip is kept as
+ * a fallback for users whose Chrome profile doesn't have a Google
+ * account (rare) or who'd rather sign in on the website.
  */
 export default function SignInHero() {
   const [refreshing, setRefreshing] = useState(false);
@@ -56,47 +58,40 @@ export default function SignInHero() {
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-zinc-100">Sign in to CSV Tree</h2>
           <p className="text-xs text-zinc-400 leading-snug max-w-[260px] mx-auto">
-            Use your CSV Tree account to unlock the extension. Your
-            saved API keys, credits, and prompt history all stay in
-            sync with the site.
+            One click with your Google account. Your credits, plan,
+            and saved API keys stay in sync with csvtree.pro.bd.
           </p>
         </div>
+      </div>
+
+      <SignInButton autoFocus />
+
+      <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-600">
+        <span className="h-px flex-1 bg-zinc-800" />
+        <span>or</span>
+        <span className="h-px flex-1 bg-zinc-800" />
       </div>
 
       <button
         type="button"
         onClick={handleOpenSite}
-        className="btn-primary w-full justify-center gap-1.5"
+        className="btn-ghost w-full justify-center gap-1.5 text-xs"
+        title="Open csvtree.pro.bd and sign in there instead"
       >
-        <LogIn size={14} /> Open csvtree.pro.bd to sign in
-        <ExternalLink size={12} className="opacity-80" />
+        Open csvtree.pro.bd to sign in
+        <ExternalLink size={11} className="opacity-80" />
       </button>
 
       <button
         type="button"
         onClick={handleRefresh}
-        className="btn-ghost w-full justify-center gap-1.5 text-xs"
+        className="btn-ghost w-full justify-center gap-1.5 text-[11px] opacity-80 hover:opacity-100"
         disabled={refreshing}
         title="Reload csvtree.pro.bd tabs so the bridge re-pushes auth state"
       >
-        <RefreshCw size={12} className={refreshing ? 'animate-spin' : ''} />
-        {refreshing ? 'Refreshing\u2026' : 'Already signed in? Refresh sync'}
+        <RefreshCw size={11} className={refreshing ? 'animate-spin' : ''} />
+        {refreshing ? 'Refreshing\u2026' : 'Already signed in on site? Refresh sync'}
       </button>
-
-      <ul className="space-y-2 text-[11px] text-zinc-400">
-        <li className="flex gap-2">
-          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 text-[10px] font-semibold">1</span>
-          <span>Open csvtree.pro.bd and sign in with Google.</span>
-        </li>
-        <li className="flex gap-2">
-          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 text-[10px] font-semibold">2</span>
-          <span>Save a vision-API key under <b className="text-zinc-200">Settings &rarr; API Keys</b> (Groq is free).</span>
-        </li>
-        <li className="flex gap-2">
-          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 text-[10px] font-semibold">3</span>
-          <span>Come back to this side panel &mdash; account + credits sync in ~4&nbsp;seconds.</span>
-        </li>
-      </ul>
 
       <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2.5 space-y-1.5">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
@@ -109,6 +104,25 @@ export default function SignInHero() {
         <div className="flex items-center gap-1 text-[10px] text-zinc-500">
           <Coins size={10} /> 1 credit per prompt &middot; matches the site exactly
         </div>
+      </div>
+
+      <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 px-3 py-2.5 space-y-1.5">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
+          <KeyRound size={11} /> Provider keys
+        </div>
+        <p className="text-[10px] text-zinc-500 leading-snug">
+          Save your Groq / Gemini / OpenAI key under{' '}
+          <a
+            href="https://csvtree.pro.bd/?signin=1&utm_source=extension"
+            target="_blank"
+            rel="noreferrer"
+            className="text-amber-300 hover:underline"
+          >
+            Settings &rarr; API Keys
+          </a>{' '}
+          on the site. The extension reads them from your CSV Tree
+          account automatically after sign-in.
+        </p>
       </div>
     </div>
   );

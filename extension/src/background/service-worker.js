@@ -21,6 +21,8 @@ import { getProvider } from '../lib/providers.js';
 import { getSettings, getKeys, addPrompt } from '../lib/storage.js';
 import { MSG } from '../lib/messages.js';
 import { parseSiteKeys } from '../lib/site-keys.js';
+import { auth } from '../lib/firebase.js';
+import { consumeCredits as consumeCreditsNative } from '../lib/native-auth.js';
 
 const CONTEXT_MENU_ID = 'csvtree-img2prompt';
 
@@ -173,6 +175,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
  * user is signed out on the site.
  */
 async function handleSiteUserSync(userDoc) {
+  // When native Firebase Auth is active inside the extension, the
+  // attachNativeSync controller (running in the side panel) is the
+  // authoritative writer for `userDoc`. Skip the bridge update so we
+  // don't briefly flap the credit balance every time the bridge
+  // re-broadcasts.
+  const { authMode } = await new Promise((resolve) => {
+    chrome.storage.local.get(['authMode'], (d) => resolve(d || {}));
+  });
+  if (authMode === 'native') return;
+
   await new Promise((resolve) => {
     if (!userDoc || !userDoc.uid) {
       // Don't blow away a previously-synced user doc just because the
@@ -200,6 +212,13 @@ async function handleSiteUserSync(userDoc) {
 }
 
 async function handleSiteKeysSync({ raw, meta }) {
+  // Native sync owns the keys store while a user is signed in via
+  // chrome.identity — the bridge update would just thrash. Bail.
+  const { authMode } = await new Promise((resolve) => {
+    chrome.storage.local.get(['authMode'], (d) => resolve(d || {}));
+  });
+  if (authMode === 'native') return;
+
   const parsed = parseSiteKeys(raw); // { providerId: plaintextKey }
   const providerIds = Object.keys(parsed);
   if (providerIds.length === 0) return; // nothing to sync
@@ -320,11 +339,10 @@ function broadcastSuccess({ entry, jobId, imageUrl, sourceUrl }) {
   // Tell the originating content script (if any) so the page-level
   // toast can flip from "Generating…" to "Added to side panel ✓".
   notifyTabsCaptureFeedback({ state: 'success', imageUrl, sourceUrl });
-  // Ask any signed-in csvtree.pro.bd tab to debit one credit so the
-  // extension's behaviour stays in lockstep with the site's own
-  // img2prompt tool (which already debits via useToolGate.run()).
-  // Silent no-op if no csvtree tab is open right now.
-  debitOneCreditOnSite({ jobId, reason: 'extension-img2prompt' });
+  // Charge one credit — native Firestore write when we're signed in
+  // inside the extension, site bridge fallback otherwise. Either path
+  // ends up incrementing creditsUsed + generations on `users/{uid}`.
+  debitOneCredit({ jobId, reason: 'extension-img2prompt' });
 }
 
 function broadcastFailure({ error, imageUrl, sourceUrl, jobId }) {
@@ -359,12 +377,46 @@ function friendly(err) {
 }
 
 /**
- * Ask any signed-in csvtree.pro.bd tab to call `consumeCredits` on
- * the user's Firestore doc. The site-bridge-isolated content script
- * picks the message up and re-dispatches it across the MAIN-world
- * isolation boundary so AuthContext can pick it up. Firing to all
- * matching tabs is fine — AuthContext dedupes by `jobId`.
+ * Debit one credit for a successful generation. Routing:
+ *
+ *   - `authMode === 'native'` → write to Firestore directly via the
+ *     extension's own Firebase Auth session. No site tab required.
+ *   - Otherwise → fall back to the site bridge, which asks any open
+ *     csvtree.pro.bd tab to call `consumeCredits` on the user's
+ *     Firestore doc. The site-bridge-isolated content script picks
+ *     the message up and re-dispatches it across the MAIN-world
+ *     isolation boundary so AuthContext can pick it up. Firing to
+ *     all matching tabs is fine — AuthContext dedupes by `jobId`.
  */
+async function debitOneCredit({ jobId, reason }) {
+  const local = await new Promise((resolve) => {
+    chrome.storage.local.get(['authMode', 'userDoc'], (d) => resolve(d || {}));
+  });
+
+  if (local.authMode === 'native' && local.userDoc?.uid) {
+    try {
+      // The SW may be cold-started in the middle of a generation —
+      // wait until Firebase has rehydrated the persisted session
+      // before issuing the write.
+      if (typeof auth.authStateReady === 'function') {
+        await auth.authStateReady();
+      }
+      if (auth.currentUser?.uid === local.userDoc.uid) {
+        await consumeCreditsNative(local.userDoc.uid, 1);
+        return;
+      }
+      // Auth state mismatch (e.g. token expired in the background).
+      // Fall through to the bridge so we don't silently drop the debit.
+    } catch (err) {
+      // Firestore rejected the write (rules / offline). Don't surface
+      // — the credit ledger is best-effort.
+      console.warn('[csvtree] native credit debit failed:', err?.message || err);
+    }
+  }
+
+  debitOneCreditOnSite({ jobId, reason });
+}
+
 function debitOneCreditOnSite({ jobId, reason }) {
   try {
     chrome.tabs.query(
