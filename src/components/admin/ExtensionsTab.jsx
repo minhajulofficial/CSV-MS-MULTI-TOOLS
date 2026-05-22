@@ -35,7 +35,7 @@ import {
   slugify,
   formatExtSize,
 } from '../../services/extensionsService';
-import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
+import ExtensionPromoCard from '../ExtensionPromoCard';
 
 const EMPTY_FORM = {
   id: '',
@@ -258,15 +258,17 @@ export default function ExtensionsTab() {
   }
 
   const isEditing = editing !== null;
+  // Pick the highest-priority published extension to show in the
+  // "Public preview" so admins immediately see how their entry looks
+  // on the front-end / inside the image-to-prompt tool. `exts` is
+  // already sorted featured-first, then by updatedAt desc.
+  const previewExt = useMemo(
+    () => (exts || []).find((e) => e.published !== false) || null,
+    [exts],
+  );
 
   return (
     <div className="space-y-4">
-      {/* Remote credit policy for the Chrome extension. Lives at
-         settings/extension in Firestore and is consumed by the SW via
-         onSnapshot. Public read / admin write \u2014 see
-         src/services/extensionConfigService.js. */}
-      <ExtensionCreditPolicyCard />
-
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center">
@@ -313,6 +315,24 @@ export default function ExtensionsTab() {
           onIconUpload={handleIconUpload}
           isNew={editing === 'new'}
         />
+      )}
+
+      {/* Public preview — mirrors the promo card shown on the
+         image-to-prompt tool so admins know exactly what users see
+         after publishing. Pulls the featured / latest extension. */}
+      {previewExt && (
+        <div className="rounded-xl border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/40 p-3">
+          <div className="flex items-center gap-2 mb-2.5">
+            <Info size={12} className="text-amber-500" />
+            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+              Public preview
+            </p>
+            <span className="text-[10px] text-gray-400 dark:text-gray-500">
+              How this extension appears on the Image-to-Prompt tool and the Extensions page.
+            </span>
+          </div>
+          <ExtensionPromoCard extension={previewExt} variant="inline" />
+        </div>
       )}
 
       <ExtensionsTable
