@@ -4,6 +4,7 @@ import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { SettingsProvider } from './contexts/SettingsContext';
+import { ToolNavProvider } from './contexts/ToolNavContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AdminRoute from './components/auth/AdminRoute';
 import ToolGateGuard from './components/ToolGateGuard';
@@ -52,6 +53,7 @@ function App() {
         <ToastProvider>
           <AuthProvider>
             <SettingsProvider>
+              <ToolNavProvider>
               <GlobalScripts />
               <Routes>
                 <Route path="/" element={<Dashboard />} />
@@ -152,6 +154,7 @@ function App() {
                 <Route path="/signup" element={<Navigate to="/" replace />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
+              </ToolNavProvider>
             </SettingsProvider>
           </AuthProvider>
         </ToastProvider>

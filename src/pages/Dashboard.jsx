@@ -28,7 +28,7 @@ export default function Dashboard() {
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
         <ToolNav />
         <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
-        <main className="flex-1 pt-[56px] lg:pl-[220px] flex items-center justify-center">
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)] flex items-center justify-center">
           <MaintenanceScreen />
         </main>
         <Footer />
@@ -42,7 +42,7 @@ export default function Dashboard() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px] lg:pl-[220px]">
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 py-5 page-enter">
           <AnnouncementBanner />
           <BannerSlider />
