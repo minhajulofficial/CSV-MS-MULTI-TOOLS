@@ -22,6 +22,11 @@ import { MSG } from '../lib/messages.js';
 import { parseSiteKeys } from '../lib/site-keys.js';
 import { auth } from '../lib/firebase.js';
 import { consumeCredits as consumeCreditsNative } from '../lib/native-auth.js';
+import {
+  fetchExtensionConfig,
+  subscribeExtensionConfig,
+  getCachedExtensionConfig,
+} from '../lib/extension-config.js';
 
 const CONTEXT_MENU_ID = 'csvtree-img2prompt';
 
@@ -52,9 +57,26 @@ chrome.runtime.onInstalled.addListener(() => {
   if (chrome.sidePanel?.setPanelBehavior) {
     chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
   }
+  // Best-effort: warm the extension config cache so the first
+  // generation after install sees the admin's policy rather than the
+  // safe-default "free".
+  fetchExtensionConfig().catch(() => {});
 });
 
-chrome.runtime.onStartup?.addListener(registerContextMenu);
+chrome.runtime.onStartup?.addListener(() => {
+  registerContextMenu();
+  fetchExtensionConfig().catch(() => {});
+});
+
+// Live mirror of settings/extension into chrome.storage.local. The
+// SW outlives any single side-panel open, so the subscription is
+// attached at module load — every cold start of the SW re-arms it.
+let detachConfigSubscription = subscribeExtensionConfig(() => {});
+// Defensive: if Chrome ever recycles the SW without unloading the
+// module, drop the previous subscription before re-arming.
+self.addEventListener?.('beforeunload', () => {
+  try { detachConfigSubscription?.(); } catch {}
+});
 
 // ---------------------------------------------------------------------------
 // Context menu click → fetch image → generate → store → broadcast.
@@ -339,7 +361,19 @@ function broadcastSuccess({ entry, jobId, imageUrl, sourceUrl }) {
   // Charge one credit — native Firestore write when we're signed in
   // inside the extension, site bridge fallback otherwise. Either path
   // ends up incrementing creditsUsed + generations on `users/{uid}`.
-  debitOneCredit({ jobId, reason: 'extension-img2prompt' });
+  // Credit policy is admin-controlled via settings/extension in
+  // Firestore (see src/services/extensionConfigService.js + the
+  // "Credit policy" card in /admin → Extensions). When charging is
+  // off, this is a no-op.
+  maybeDebitCredit({ jobId, reason: 'extension-img2prompt' });
+}
+
+async function maybeDebitCredit({ jobId, reason }) {
+  const cfg = await getCachedExtensionConfig();
+  if (!cfg.chargeCredits) return;
+  const amount = Math.max(0, Number(cfg.creditsPerGeneration) || 0);
+  if (amount === 0) return; // charging on but zero-cost — honour as free
+  debitCredit({ jobId, reason, amount });
 }
 
 function broadcastFailure({ error, imageUrl, sourceUrl, jobId }) {
@@ -385,7 +419,8 @@ function friendly(err) {
  *     isolation boundary so AuthContext can pick it up. Firing to
  *     all matching tabs is fine — AuthContext dedupes by `jobId`.
  */
-async function debitOneCredit({ jobId, reason }) {
+async function debitCredit({ jobId, reason, amount }) {
+  if (!amount || amount <= 0) return;
   const local = await new Promise((resolve) => {
     chrome.storage.local.get(['authMode', 'userDoc'], (d) => resolve(d || {}));
   });
@@ -399,7 +434,7 @@ async function debitOneCredit({ jobId, reason }) {
         await auth.authStateReady();
       }
       if (auth.currentUser?.uid === local.userDoc.uid) {
-        await consumeCreditsNative(local.userDoc.uid, 1);
+        await consumeCreditsNative(local.userDoc.uid, amount);
         return;
       }
       // Auth state mismatch (e.g. token expired in the background).
@@ -411,10 +446,10 @@ async function debitOneCredit({ jobId, reason }) {
     }
   }
 
-  debitOneCreditOnSite({ jobId, reason });
+  debitCreditOnSite({ jobId, reason, amount });
 }
 
-function debitOneCreditOnSite({ jobId, reason }) {
+function debitCreditOnSite({ jobId, reason, amount }) {
   try {
     chrome.tabs.query(
       { url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] },
@@ -424,7 +459,7 @@ function debitOneCreditOnSite({ jobId, reason }) {
           if (tab.id == null) return;
           chrome.tabs.sendMessage(
             tab.id,
-            { type: MSG.EXTENSION_CREDIT_DEBIT, amount: 1, jobId, reason },
+            { type: MSG.EXTENSION_CREDIT_DEBIT, amount, jobId, reason },
             () => void chrome.runtime.lastError,
           );
         });
