@@ -24,23 +24,63 @@ https://csvtree.pro.bd.
 - Unlimited generations — you bring your own provider key, so the
   upstream rate limit is whatever the provider gives you.
 
+## How sign-in works
+
+The extension piggybacks on the site's existing Firebase auth — it
+doesn't run its own login flow, doesn't bundle the Firebase SDK, and
+doesn't need a separate OAuth client. The flow is:
+
+1. Open the side panel. If you're not signed in yet, you'll see a
+   **"Open csvtree.pro.bd to sign in"** button.
+2. Click it. The site opens and (if needed) prompts you to sign in
+   with Google.
+3. A content-script bridge (only active on `csvtree.pro.bd`) reads
+   the live Firebase user doc (uid, display name, photo URL,
+   credits, plan, generations) and forwards it to the extension via
+   `chrome.storage.local.userDoc`.
+4. Come back to the side panel — within ~1 second you'll see your
+   avatar + credit count in the header.
+
+If the user doc updates on the site (credits granted by an admin,
+monthly reset, a generation in another tab), the side panel
+reflects the new state within ~4 seconds.
+
 ## How keys work
 
-The extension is **site-only** for credentials. There is no "paste
-your key here" UI — the only way in is the site.
+The extension is **site-only** for credentials too. There is no
+"paste your key here" UI — keys are managed exclusively on
+csvtree.pro.bd and mirrored in by the same bridge that handles
+sign-in.
 
-1. Sign in to https://csvtree.pro.bd.
-2. Save your Groq / Gemini / OpenAI / Mistral / OpenRouter key under
-   **Settings → API Keys**.
-3. A content script (only active on `csvtree.pro.bd`) reads the
-   saved key from the site's `localStorage`, deobfuscates it, and
-   pushes it into the extension's `chrome.storage.local`.
-4. Come back to the side panel — the synced provider is selected
-   automatically. Click **Start Capture** and you're good to go.
+1. After signing in, save your Groq / Gemini / OpenAI / Mistral /
+   OpenRouter key under **Settings → API Keys** on the site.
+2. The bridge picks it up, deobfuscates it, and writes it to
+   `chrome.storage.local.keys`. The extension's settings drawer
+   shows it under "Synced from csvtree.pro.bd".
+3. The active-provider dropdown is restricted to providers that
+   actually have a synced key.
 
-If you rotate the key on the site, the extension picks up the new
-one within ~4 seconds (the bridge polls the same tab) or instantly
-when the site fires a `storage` event.
+If you rotate a key on the site, the extension picks up the new one
+within ~4 seconds (the bridge polls the same tab) or instantly when
+the site fires a `storage` event.
+
+## How credits work
+
+The extension charges credits exactly like the site's Image-to-Prompt
+tool: **1 credit per generated prompt**.
+
+- After each successful generation in the extension, the service
+  worker broadcasts a `csvtree-extension-credit-debit` message to
+  any signed-in `csvtree.pro.bd` tab.
+- That tab's `AuthContext` calls `consumeCredits(uid, 1)` on
+  Firestore. The new balance bubbles back through the bridge
+  within a couple of seconds and the side panel updates.
+- If you have no `csvtree.pro.bd` tab open during a generation, the
+  prompt still completes but the debit is best-effort — the next
+  successful generation while a tab is open will catch up.
+- The extension never writes to Firestore directly. All credit
+  bookkeeping is the site's responsibility, so the existing
+  Firestore rules apply unchanged.
 
 ## Building
 
@@ -138,13 +178,19 @@ extension/
   on every tab, a Start Capture pill in the side-panel header, live
   in-flight "generating…" rows, drop / paste / file-pick upload in
   the side panel, page-level capture toasts.
-- **v0.3.0 (this release):** Site-only credentials. Removed the
-  manual key-paste UI — keys are managed exclusively on
-  csvtree.pro.bd and mirrored in by the site bridge. New
-  empty-state "Open csvtree.pro.bd" CTA. Prompt-length control is
-  now a twin-slider matching the site's RangeSlider (50–1500, step
-  25; defaults 300–700, same as the site's GeneratorWorkbench).
-- **Next:** Optional Firebase Auth + Firestore key fetch for users
-  who never visit csvtree.pro.bd. Requires the project owner to
-  create a GCP OAuth client of type "Chrome Extension" bound to ID
-  `niohglhmciippohfdmfhipfbeelhmjdj`.
+- **v0.3.0:** Site-only credentials. Removed the manual key-paste
+  UI — keys are managed exclusively on csvtree.pro.bd and mirrored
+  in by the site bridge. New empty-state "Open csvtree.pro.bd"
+  CTA. Prompt-length control is now a twin-slider matching the
+  site's RangeSlider (50–1500, step 25; defaults 300–700, same as
+  the site's GeneratorWorkbench).
+- **v0.4.0 (this release):** **Account sync.** Sign-in happens on
+  the site; the extension shows your avatar, display name, plan
+  badge, and live credit balance in the side panel. Successful
+  generations in the extension debit 1 credit from your site
+  account through the bridge — same charging model as the site's
+  own Image-to-Prompt tool.
+- **Next:** Native Firebase Auth + Firestore in the extension for
+  users who never visit csvtree.pro.bd. Requires the project owner
+  to create a GCP OAuth client of type "Chrome Extension" bound to
+  ID `niohglhmciippohfdmfhipfbeelhmjdj`.

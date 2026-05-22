@@ -89,7 +89,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // Pushed by the csvtree.pro.bd content-script bridge. Decode the
     // obfuscated payload, merge into chrome.storage.local.keys, and
     // mark each provider so the UI can label them "Synced from site".
-    handleSiteKeysSync({ raw: msg.raw, meta: msg.meta || null })
+    // Also stores the live user doc (credits, displayName, plan) so
+    // the side panel can render the account pill.
+    Promise.all([
+      handleSiteKeysSync({ raw: msg.raw, meta: msg.meta || null }),
+      handleSiteUserSync(msg.userDoc || null),
+    ])
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: false }));
     return true;
@@ -161,6 +166,39 @@ chrome.storage.onChanged.addListener((changes, area) => {
  * provider-specific keys the user pasted manually for providers the
  * site doesn't have a key for.
  */
+/**
+ * Mirror the site's live `userDoc` into chrome.storage.local so the
+ * side panel can render the signed-in user's avatar / name / credits
+ * without ever reading Firestore directly. Receives `null` when the
+ * user is signed out on the site.
+ */
+async function handleSiteUserSync(userDoc) {
+  await new Promise((resolve) => {
+    if (!userDoc || !userDoc.uid) {
+      // Don't blow away a previously-synced user doc just because the
+      // bridge fired before AuthContext had populated userDoc. We only
+      // clear when the bridge tells us explicitly the doc is null AND
+      // there's no meta.uid either (handled in handleSiteKeysSync).
+      return resolve();
+    }
+    chrome.storage.local.set({
+      userDoc: {
+        uid: userDoc.uid,
+        email: userDoc.email || '',
+        displayName: userDoc.displayName || '',
+        photoURL: userDoc.photoURL || '',
+        plan: userDoc.plan || 'free',
+        credits: Number(userDoc.credits) || 0,
+        creditsLifetime: Number(userDoc.creditsLifetime) || 0,
+        creditsUsed: Number(userDoc.creditsUsed) || 0,
+        generations: Number(userDoc.generations) || 0,
+        blocked: !!userDoc.blocked,
+        syncedAt: Date.now(),
+      },
+    }, resolve);
+  });
+}
+
 async function handleSiteKeysSync({ raw, meta }) {
   const parsed = parseSiteKeys(raw); // { providerId: plaintextKey }
   const providerIds = Object.keys(parsed);
@@ -282,6 +320,11 @@ function broadcastSuccess({ entry, jobId, imageUrl, sourceUrl }) {
   // Tell the originating content script (if any) so the page-level
   // toast can flip from "Generating…" to "Added to side panel ✓".
   notifyTabsCaptureFeedback({ state: 'success', imageUrl, sourceUrl });
+  // Ask any signed-in csvtree.pro.bd tab to debit one credit so the
+  // extension's behaviour stays in lockstep with the site's own
+  // img2prompt tool (which already debits via useToolGate.run()).
+  // Silent no-op if no csvtree tab is open right now.
+  debitOneCreditOnSite({ jobId, reason: 'extension-img2prompt' });
 }
 
 function broadcastFailure({ error, imageUrl, sourceUrl, jobId }) {
@@ -313,4 +356,32 @@ function friendly(err) {
   if (!err) return 'Unknown error.';
   if (err.message) return err.message;
   return String(err);
+}
+
+/**
+ * Ask any signed-in csvtree.pro.bd tab to call `consumeCredits` on
+ * the user's Firestore doc. The site-bridge-isolated content script
+ * picks the message up and re-dispatches it across the MAIN-world
+ * isolation boundary so AuthContext can pick it up. Firing to all
+ * matching tabs is fine — AuthContext dedupes by `jobId`.
+ */
+function debitOneCreditOnSite({ jobId, reason }) {
+  try {
+    chrome.tabs.query(
+      { url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] },
+      (tabs) => {
+        void chrome.runtime.lastError;
+        (tabs || []).forEach((tab) => {
+          if (tab.id == null) return;
+          chrome.tabs.sendMessage(
+            tab.id,
+            { type: MSG.EXTENSION_CREDIT_DEBIT, amount: 1, jobId, reason },
+            () => void chrome.runtime.lastError,
+          );
+        });
+      },
+    );
+  } catch {
+    // If chrome.tabs is unavailable (test env), there's nothing to do.
+  }
 }

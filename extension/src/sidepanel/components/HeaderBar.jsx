@@ -1,6 +1,7 @@
 import React from 'react';
 import { Settings as SettingsIcon, Download, Wand2 } from 'lucide-react';
 import CaptureToggle from './CaptureToggle.jsx';
+import UserPill from './UserPill.jsx';
 
 export default function HeaderBar({
   provider,
@@ -10,6 +11,7 @@ export default function HeaderBar({
   promptCount,
   captureMode,
   onToggleCapture,
+  userDoc,
 }) {
   return (
     <header className="border-b border-zinc-800/80 bg-zinc-950/95">
@@ -22,12 +24,13 @@ export default function HeaderBar({
           <div className="min-w-0">
             <div className="text-sm font-semibold text-zinc-100 leading-tight">CSV Tree</div>
             <div className="text-[10px] uppercase tracking-wide text-zinc-500 leading-tight truncate">
-              {provider.name} · {provider.model}
+              {provider.name} &middot; {provider.model}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-1">
+          {userDoc ? <UserPill userDoc={userDoc} onClick={onOpenSettings} /> : null}
           <button
             type="button"
             onClick={onExport}

@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "CSV Tree — Image to Prompt",
   "short_name": "CSV Tree Img2Prompt",
-  "version": "0.3.0",
-  "description": "One-click image-to-prompt scraper. Click any image on any tab → prompt lands in the side panel. Uses your CSV Tree account's saved API keys.",
+  "version": "0.4.0",
+  "description": "Sign in with your CSV Tree account, then turn any image on any tab into a detailed prompt in one click. Credits stay in sync with csvtree.pro.bd in real time.",
   "minimum_chrome_version": "114",
 
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5byHBivtJvj8hSkaR/kHAQDFsADFuIX4Pxl6CIkIqxGHC/Zaa5hvSOaC2McHbdz3xm73MDmFlxYPXoVMi3FsZWNwn/j0yjuXSGNDEMXZLsvbeoh1PGLUQGH82Mm8mV/y9Y5PqVv7OD45F3ilP5orMnpER3BrLr9p6BzquFw6MZh/ICzCxqozbDKuNqWQAouHo7+v5CQUvTsnTnTwHBz08MJLY2WFg9BxRRFvlluMBXWshWpjIcLubJBXdJCjF5u4B50XvNMu+RZ4X1Dth+RwcIg97rqRCidrg9P+MjkFSQtAogzLVKPHAULda2lmxI/JR+6g3XkKo/9BCW/VHQHTDwIDAQAB",
@@ -65,7 +65,8 @@
     "storage",
     "activeTab",
     "scripting",
-    "downloads"
+    "downloads",
+    "tabs"
   ],
 
   "host_permissions": [

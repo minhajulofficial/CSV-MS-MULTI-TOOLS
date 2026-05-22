@@ -33,6 +33,23 @@
 //     },
 //     …
 //   ]
+//
+//   userDoc = {
+//     // Mirror of the user's Firestore `users/{uid}` doc, forwarded by
+//     // the site bridge whenever AuthContext refreshes the local copy.
+//     // null when nobody is signed in on csvtree.pro.bd.
+//     uid: string,
+//     email: string,
+//     displayName: string,
+//     photoURL: string,
+//     plan: 'free' | string,    // any non-'free' is treated as premium
+//     credits: number,
+//     creditsLifetime: number,
+//     creditsUsed: number,
+//     generations: number,
+//     blocked: boolean,
+//     syncedAt: number,
+//   } | null
 
 const DEFAULT_SETTINGS = {
   activeProvider: 'groq',
@@ -145,6 +162,24 @@ export function clearPrompts() {
     if (!hasChromeStorage()) return resolve([]);
     chrome.storage.local.set({ prompts: [] }, () => resolve([]));
   });
+}
+
+export function getUserDoc() {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve(null);
+    chrome.storage.local.get(['userDoc'], (data) => resolve(data.userDoc || null));
+  });
+}
+
+export function setUserDoc(next) {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve(next);
+    chrome.storage.local.set({ userDoc: next || null }, () => resolve(next));
+  });
+}
+
+export function clearUserDoc() {
+  return setUserDoc(null);
 }
 
 /**

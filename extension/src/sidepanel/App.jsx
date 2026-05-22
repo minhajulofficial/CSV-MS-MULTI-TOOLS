@@ -5,6 +5,7 @@ import EmptyState from './components/EmptyState.jsx';
 import SettingsDrawer from './components/SettingsDrawer.jsx';
 import StatusBanner from './components/StatusBanner.jsx';
 import KeyOnboarding from './components/KeyOnboarding.jsx';
+import SignInHero from './components/SignInHero.jsx';
 import PendingRow from './components/PendingRow.jsx';
 import DropTarget from './components/DropTarget.jsx';
 import {
@@ -16,6 +17,7 @@ import {
   setSettings,
   getKeys,
   getKeysMeta,
+  getUserDoc,
 } from '../lib/storage.js';
 import { downloadPromptsTxt } from '../lib/txt-export.js';
 import { MSG } from '../lib/messages.js';
@@ -31,27 +33,37 @@ export default function App() {
   const [settings, setSettingsState] = useState(null);
   const [keys, setKeys] = useState({});
   const [keysMeta, setKeysMeta] = useState({});
+  const [userDoc, setUserDoc] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [status, setStatus] = useState(null); // { kind: 'busy' | 'error', message }
   const [pending, setPending] = useState([]); // [{ jobId, imageUrl, sourceUrl, startedAt }]
 
   // Initial load.
   useEffect(() => {
-    Promise.all([getPrompts(), getSettings(), getKeys(), getKeysMeta()]).then(([p, s, k, m]) => {
+    Promise.all([
+      getPrompts(),
+      getSettings(),
+      getKeys(),
+      getKeysMeta(),
+      getUserDoc(),
+    ]).then(([p, s, k, m, u]) => {
       setPrompts(p);
       setSettingsState(s);
       setKeys(k);
       setKeysMeta(m);
+      setUserDoc(u);
     });
     const unsubPrompts = subscribe('prompts', (v) => setPrompts(Array.isArray(v) ? v : []));
     const unsubSettings = subscribe('settings', (v) => setSettingsState(v));
     const unsubKeys = subscribe('keys', (v) => setKeys(v || {}));
     const unsubKeysMeta = subscribe('keysMeta', (v) => setKeysMeta(v || {}));
+    const unsubUserDoc = subscribe('userDoc', (v) => setUserDoc(v || null));
     return () => {
       unsubPrompts();
       unsubSettings();
       unsubKeys();
       unsubKeysMeta();
+      unsubUserDoc();
     };
   }, []);
 
@@ -142,7 +154,13 @@ export default function App() {
 
   const activeProvider = getProvider(settings.activeProvider);
   const hasAnyKey = Object.values(keys).some((v) => !!v);
-  const showOnboarding = !hasAnyKey && prompts.length === 0 && pending.length === 0;
+  const isSignedIn = !!(userDoc && userDoc.uid);
+  // Layered onboarding: signed-out users get SignInHero first, then
+  // (after sign-in) KeyOnboarding if no key is synced yet, then the
+  // empty-state / prompt list. Once the user has captured prompts we
+  // never hide them behind onboarding cards.
+  const showSignInHero = !isSignedIn && prompts.length === 0 && pending.length === 0;
+  const showKeyOnboarding = isSignedIn && !hasAnyKey && prompts.length === 0 && pending.length === 0;
   const captureMode = !!settings.captureMode;
 
   return (
@@ -155,6 +173,7 @@ export default function App() {
         promptCount={prompts.length}
         captureMode={captureMode}
         onToggleCapture={handleToggleCapture}
+        userDoc={userDoc}
       />
 
       {status && (
@@ -166,7 +185,9 @@ export default function App() {
       )}
 
       <div className="flex-1 overflow-y-auto">
-        {showOnboarding ? (
+        {showSignInHero ? (
+          <SignInHero />
+        ) : showKeyOnboarding ? (
           <KeyOnboarding
             provider={activeProvider}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -210,6 +231,7 @@ export default function App() {
           promptCount={prompts.length}
           onClose={() => setSettingsOpen(false)}
           onClearAll={handleClearAll}
+          userDoc={userDoc}
         />
       )}
     </div>

@@ -1,7 +1,9 @@
-import React from 'react';
-import { X, Trash2, Globe, ExternalLink, CheckCircle2, AlertTriangle } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  X, Trash2, Globe, ExternalLink, CheckCircle2, AlertTriangle, LogOut, Coins, BadgeCheck,
+} from 'lucide-react';
 import { PROVIDERS, maskKey } from '../../lib/providers.js';
-import { setSettings } from '../../lib/storage.js';
+import { setSettings, clearUserDoc } from '../../lib/storage.js';
 import RangeSlider from './RangeSlider.jsx';
 
 /**
@@ -11,7 +13,15 @@ import RangeSlider from './RangeSlider.jsx';
  * synced key, plus the same prompt-tuning knobs the site exposes
  * (length, style hints, negatives, capture-mode toggles).
  */
-export default function SettingsDrawer({ settings, keys, keysMeta = {}, promptCount, onClose, onClearAll }) {
+export default function SettingsDrawer({
+  settings,
+  keys,
+  keysMeta = {},
+  promptCount,
+  onClose,
+  onClearAll,
+  userDoc,
+}) {
   const updateSetting = (patch) => setSettings(patch);
 
   const syncedProviders = PROVIDERS.filter((p) => keys[p.id]);
@@ -33,6 +43,9 @@ export default function SettingsDrawer({ settings, keys, keysMeta = {}, promptCo
       </header>
 
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+        {/* Account */}
+        <AccountSection userDoc={userDoc} />
+
         {/* Synced from site */}
         <section>
           <h3 className="field-label mb-2 flex items-center gap-1.5">
@@ -193,6 +206,133 @@ export default function SettingsDrawer({ settings, keys, keysMeta = {}, promptCo
           </button>
         </section>
       </div>
+    </div>
+  );
+}
+
+function AccountSection({ userDoc }) {
+  const [photoErrored, setPhotoErrored] = useState(false);
+  if (!userDoc) {
+    return (
+      <section>
+        <h3 className="field-label mb-2">Account</h3>
+        <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3 text-[11px] text-zinc-400">
+          <p className="mb-2">No CSV Tree account signed in.</p>
+          <a
+            href="https://csvtree.pro.bd/?signin=1&utm_source=extension"
+            target="_blank"
+            rel="noreferrer"
+            className="btn-primary w-full justify-center text-xs"
+          >
+            Open csvtree.pro.bd to sign in
+            <ExternalLink size={12} />
+          </a>
+        </div>
+      </section>
+    );
+  }
+
+  const isPremium = userDoc.plan && userDoc.plan !== 'free';
+  const credits = Number(userDoc.credits) || 0;
+  const lowCredits = credits <= 5;
+  const initials = ((userDoc.displayName || userDoc.email || '?').match(/[a-zA-Z0-9]/g) || ['?'])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+  const showPhoto = !!userDoc.photoURL && !photoErrored;
+
+  const handleSignOut = async () => {
+    // Optimistically clear local copy so the side panel snaps to the
+    // signed-out hero. The site bridge will overwrite if the user is
+    // still signed in on a tab.
+    await clearUserDoc();
+    if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+      chrome.tabs.create({ url: 'https://csvtree.pro.bd/?signout=1&utm_source=extension' });
+    } else {
+      window.open('https://csvtree.pro.bd/?signout=1', '_blank');
+    }
+  };
+
+  return (
+    <section>
+      <h3 className="field-label mb-2">Account</h3>
+      <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3 space-y-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-amber-400 to-orange-600 text-zinc-900 text-sm font-bold">
+            {showPhoto ? (
+              <img
+                src={userDoc.photoURL}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={() => setPhotoErrored(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : initials}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold text-zinc-100 truncate">
+              {userDoc.displayName || userDoc.email || 'Account'}
+            </div>
+            <div className="text-[11px] text-zinc-500 truncate">{userDoc.email}</div>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+              isPremium
+                ? 'bg-amber-500/20 text-amber-200'
+                : 'bg-zinc-800 text-zinc-400'
+            }`}
+          >
+            <BadgeCheck size={10} /> {isPremium ? userDoc.plan : 'Free'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <Stat label="Credits" value={credits} highlight={lowCredits ? 'rose' : 'emerald'} icon={<Coins size={11} />} />
+          <Stat label="Lifetime" value={Number(userDoc.creditsLifetime) || 0} />
+          <Stat label="Generations" value={Number(userDoc.generations) || 0} />
+        </div>
+
+        <div className="flex gap-2">
+          <a
+            href="https://csvtree.pro.bd/credits?utm_source=extension"
+            target="_blank"
+            rel="noreferrer"
+            className="btn-primary flex-1 justify-center text-xs"
+          >
+            Buy credits <ExternalLink size={11} />
+          </a>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="btn-ghost text-xs gap-1.5"
+            title="Sign out on csvtree.pro.bd"
+          >
+            <LogOut size={12} /> Sign out
+          </button>
+        </div>
+        {lowCredits && (
+          <p className="text-[10px] text-rose-300 leading-snug">
+            Running low on credits &mdash; the next {credits} prompt{credits === 1 ? '' : 's'} will work, then
+            new captures will fail until you top up.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Stat({ label, value, highlight, icon }) {
+  const tone = highlight === 'rose'
+    ? 'text-rose-300'
+    : highlight === 'emerald'
+      ? 'text-emerald-300'
+      : 'text-zinc-100';
+  return (
+    <div className="rounded-md border border-zinc-800/80 bg-zinc-950/60 py-1.5">
+      <div className={`text-sm font-semibold tabular-nums flex items-center justify-center gap-1 ${tone}`}>
+        {icon} {value}
+      </div>
+      <div className="text-[9px] uppercase tracking-wider text-zinc-500 mt-0.5">{label}</div>
     </div>
   );
 }
