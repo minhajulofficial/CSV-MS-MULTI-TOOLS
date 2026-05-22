@@ -1,14 +1,19 @@
 // Compact promo card that surfaces a published extension on tool pages
 // (so users can discover and download it without leaving the workbench).
 //
-// It autoloads the highest-priority extension by default — featured
-// first, then the most recently updated — but accepts an explicit
-// extension override for cases where the caller already has the data
-// (e.g. an admin "public preview" panel).
+// Selection rules:
+//   1. If `extension` is passed explicitly, render it. (Used by admin
+//      previews where the caller already has the data.)
+//   2. If `tool` is set (e.g. 'img2prompt'), pick the first published
+//      extension whose `promoOn<Tool>` flag is true — admins toggle
+//      this flag from the Extensions tab to control which extension
+//      surfaces on which tool. Returns nothing when no extension is
+//      flagged for that tool.
+//   3. Otherwise pick the highest-priority published extension overall
+//      (featured first, then most recently updated).
 //
-// Renders nothing while loading or if there are no published
-// extensions, so callers can drop it anywhere without worrying about
-// reserved space.
+// Renders nothing while loading or when no extension matches, so
+// callers can drop it anywhere without worrying about reserved space.
 
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,9 +24,16 @@ import {
   formatExtSize,
 } from '../services/extensionsService';
 
+// Map a `tool` prop to the corresponding promo-flag field on the
+// extension document. Keep in sync with the admin form toggle labels.
+const PROMO_FLAG_BY_TOOL = {
+  img2prompt: 'promoOnImg2Prompt',
+};
+
 export default function ExtensionPromoCard({
   extension: extOverride,
   variant = 'sidebar',
+  tool,
   className = '',
 }) {
   const [ext, setExt] = useState(extOverride || null);
@@ -38,10 +50,15 @@ export default function ExtensionPromoCard({
       try {
         const list = await listPublishedExtensions();
         if (!alive) return;
-        // listPublishedExtensions already sorts featured-first, then
-        // by updatedAt desc — so the head of the array is the right
-        // promo candidate.
-        setExt(list[0] || null);
+        const flag = PROMO_FLAG_BY_TOOL[tool];
+        if (flag) {
+          // Tool-scoped pick: only show an extension the admin
+          // explicitly opted into for this tool. listPublishedExtensions
+          // already sorts featured-first then by updatedAt desc.
+          setExt(list.find((e) => e[flag]) || null);
+        } else {
+          setExt(list[0] || null);
+        }
       } catch {
         if (alive) setExt(null);
       }
@@ -50,7 +67,7 @@ export default function ExtensionPromoCard({
     return () => {
       alive = false;
     };
-  }, [extOverride]);
+  }, [extOverride, tool]);
 
   if (!loaded || !ext) return null;
 
