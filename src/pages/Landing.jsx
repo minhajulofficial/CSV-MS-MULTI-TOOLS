@@ -4,7 +4,7 @@ import {
   Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
-  Lock, MousePointerClick,
+  Lock, MousePointerClick, Wand2,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
@@ -32,11 +32,91 @@ export default function Landing() {
     setShowAuth(true);
   }
 
+  // Page-level keywords + JSON-LD structured data. Crawlers index this
+  // landing page heavily, so we surface every tool name in the SEO
+  // payload and emit SoftwareApplication / FAQPage / ItemList schemas
+  // for rich-result eligibility.
+  const seoKeywords = [
+    'AI metadata generator', 'image to prompt', 'reverse prompt from image',
+    'microstock metadata', 'AdobeStock keywords', 'Shutterstock metadata',
+    'Freepik metadata', 'Vecteezy keywords', 'image upscaler',
+    'background remover', 'image vectorizer', 'silhouette SVG',
+    'PNG to JPG converter', 'image color palette', 'ASCII art generator',
+    'microstock analyzer', 'stock photography tools', 'CSV Tree',
+  ];
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://csvtree.pro.bd';
+  const siteName = brand.name || 'CSV Tree';
+  const siteDesc = brand.description ||
+    'AI-powered toolkit for microstock contributors. Generate metadata, reverse prompts from images, upscale, remove backgrounds, vectorize silhouettes, convert files, and study microstock trends — every step of the stock workflow in one workspace.';
+  const toolList = [
+    { name: 'AI Metadata Generator', path: '/' },
+    { name: 'Image to Prompt',       path: '/?mode=img2prompt' },
+    { name: 'Image Upscaler',        path: '/tools/upscaler' },
+    { name: 'Background Remover',    path: '/tools/bg-remover' },
+    { name: 'Silhouette Vectorizer', path: '/tools/vectorizer' },
+    { name: 'File Converter',        path: '/tools/converter' },
+    { name: 'Microstock Analyzer',   path: '/tools/analyzer' },
+    { name: 'Color Palette',         path: '/tools/palette' },
+    { name: 'ASCII Vision',          path: '/tools/ascii' },
+  ];
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: siteName,
+      url: origin,
+      description: siteDesc,
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${origin}/?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: siteName,
+      url: origin,
+      operatingSystem: 'Web',
+      applicationCategory: 'MultimediaApplication',
+      description: siteDesc,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      featureList: toolList.map((t) => t.name).join(', '),
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: 'Creator tools on CSV Tree',
+      itemListElement: toolList.map((t, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        name: t.name,
+        url: `${origin}${t.path}`,
+      })),
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        { q: 'What is CSV Tree?', a: 'CSV Tree is an AI-powered toolkit for microstock contributors. It bundles metadata generation, image-to-prompt reverse engineering, AI upscaling, background removal, silhouette vectorization, file conversion, color palette extraction, ASCII art and a microstock trend analyzer into a single workspace.' },
+        { q: 'How does image-to-prompt work?', a: 'Upload any image and CSV Tree uses a vision-capable AI model (Groq Llama vision, Gemini 2.0 Flash, GPT-4o Mini, Pixtral or OpenRouter) to produce a descriptive text prompt you can paste into Midjourney, DALL·E, Stable Diffusion or any other image model.' },
+        { q: 'Which microstock platforms are supported?', a: 'Metadata is optimized for AdobeStock, Shutterstock, Magnific (Freepik), Vecteezy, Depositphotos, 123RF, Dreamstime and a generic format that fits every other site.' },
+        { q: 'Is CSV Tree free?', a: 'Yes. Sign up gets you 50 free credits. Background remover, vectorizer, converter, palette, ASCII and analyzer are always free and run entirely in your browser.' },
+      ].map(({ q, a }) => ({
+        '@type': 'Question',
+        name: q,
+        acceptedAnswer: { '@type': 'Answer', text: a },
+      })),
+    },
+  ];
+
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta
-        title={brand.tagline || 'All-in-one toolkit for microstock creators'}
-        description={brand.description}
+        title={brand.tagline || 'All-in-one toolkit for microstock creators — metadata, image-to-prompt, upscaler & more'}
+        description={siteDesc}
+        keywords={seoKeywords}
+        jsonLd={jsonLd}
       />
 
       <Topbar sidebarCollapsed={true} onToggleSidebar={() => {}} hideSidebarToggle />
@@ -109,7 +189,7 @@ export default function Landing() {
 // scrolls into the tool grid.
 function StatsStrip() {
   const stats = [
-    { icon: Wrench,        label: '9 creator tools' },
+    { icon: Wrench,        label: '10 creator tools' },
     { icon: Layers,        label: '8 microstock platforms' },
     { icon: Sparkles,      label: '50 free credits' },
     { icon: Shield,        label: 'No watermark, no upload' },
@@ -137,6 +217,11 @@ function ToolsShowcase({ tools }) {
       Icon: Sparkles,   gradient: 'from-green-400 to-emerald-600',
       blurb: 'AI-powered titles, descriptions and keywords in seconds. Optimized for AdobeStock, Shutterstock, Magnific (freepik), Vecteezy and 4 more platforms.',
       featured: true,
+    },
+    {
+      key: 'img2prompt', cfgKey: 'generator', to: '/?mode=img2prompt', label: 'Image to Prompt',
+      Icon: Wand2,       gradient: 'from-amber-400 to-orange-600',
+      blurb: 'Reverse-engineer the prompt behind any image. Get a clean, detailed text description ready to paste into Midjourney, DALL·E, SDXL or any image model.',
     },
     {
       key: 'upscaler',  to: '/tools/upscaler',   label: 'Image Upscaler',
@@ -179,7 +264,13 @@ function ToolsShowcase({ tools }) {
       blurb: 'Turn images into rich, animated ASCII art. Tweak charset, width, color, contrast — export .txt or .png.',
     },
   ]
-    .map((t) => ({ ...t, cfg: { ...DEFAULT_TOOLS[t.key], ...(tools?.[t.key] || {}) } }))
+    // `cfgKey` lets a card inherit the gating of another tool. The
+    // Image-to-Prompt card is a sub-mode of the generator, so it
+    // shares the generator's accessLevel / cost / enabled flag.
+    .map((t) => {
+      const cfgKey = t.cfgKey || t.key;
+      return { ...t, cfg: { ...DEFAULT_TOOLS[cfgKey], ...(tools?.[cfgKey] || {}) } };
+    })
     .filter((t) => t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled');
 
   if (!items.length) return null;
@@ -259,9 +350,21 @@ function ToolDeepDive() {
       tag: 'Metadata',
       headline: 'Ship microstock-ready metadata in seconds.',
       body:
-        'Drop one image or 100. Pick a platform — AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, more — and get an optimized title, description, and 40+ keywords ready to export as platform-perfect CSV. Includes image-to-prompt mode for reverse-engineering any photo.',
+        'Drop one image or 100. Pick a platform — AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, more — and get an optimized title, description, and 40+ keywords ready to export as platform-perfect CSV.',
       chips: ['Title', 'Description', '40+ keywords', 'CSV export'],
       cta: 'Open generator',
+    },
+    {
+      key: 'img2prompt',
+      to: '/?mode=img2prompt',
+      Icon: Wand2,
+      gradient: 'from-amber-400 to-orange-600',
+      tag: 'Image to Prompt',
+      headline: 'Reverse-engineer the prompt behind any image.',
+      body:
+        'Drop a reference into Image to Prompt mode and get back a detailed, model-ready text description you can paste straight into Midjourney, DALL·E, Stable Diffusion or any other image generator. Tune length, control camera-style hints, batch a whole folder and export every prompt as a single TXT file.',
+      chips: ['Midjourney', 'DALL·E', 'SDXL', 'Batch TXT export'],
+      cta: 'Open image to prompt',
     },
     {
       key: 'upscaler',
@@ -387,7 +490,7 @@ function FeatureGrid() {
 }
 
 function PlatformsRow() {
-  const platforms = ['AdobeStock', 'Shutterstock', 'Magnific (freepik)', 'Vecteezy', 'Depositphotos', '123RF', 'Dreamstime'];
+  const platforms = ['AdobeStock', 'Shutterstock', 'Magnific (freepik)', 'Vecteezy', 'Depositphotos', '123RF', 'Dreamstime', 'General'];
   return (
     <section className="my-12 text-center">
       <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-gray-500 dark:text-gray-400 mb-4">Optimized for every major microstock platform</p>
@@ -523,12 +626,13 @@ function PricingTeaser({ prices, freePlan, onSignIn }) {
 
 function FAQ() {
   const items = [
-    { q: 'What is CSV Tree?', a: 'A toolkit for microstock contributors. Generate metadata, upscale, remove backgrounds, vectorize silhouettes, convert files, study trends — every step of the workflow under one login.' },
-    { q: 'Which tools cost credits?', a: 'The AI Metadata Generator (and image-to-prompt mode) costs one credit per generation. The upscaler AI engine is also credit-based. Everything else — browser upscaler, BG remover, vectorizer, converter, palette, ASCII, analyzer — is free.' },
+    { q: 'What is CSV Tree?', a: 'A toolkit for microstock contributors. Generate metadata, reverse prompts from images, upscale, remove backgrounds, vectorize silhouettes, convert files, study trends — every step of the workflow under one login.' },
+    { q: 'How does image-to-prompt work?', a: 'Drop any image in. A vision-capable AI model (Groq Llama vision, Gemini 2.0 Flash, GPT-4o Mini, Pixtral 12B or any model on OpenRouter) returns a detailed text prompt you can paste straight into Midjourney, DALL·E, Stable Diffusion or any other image generator.' },
+    { q: 'Which tools cost credits?', a: 'The AI Metadata Generator and Image to Prompt mode cost one credit per run. The upscaler AI engine is also credit-based. Everything else — browser upscaler, BG remover, vectorizer, converter, palette, ASCII, analyzer — is free.' },
     { q: 'Which AI providers are supported?', a: 'Groq (Llama 4 Scout vision), Google Gemini 2.0 Flash, OpenAI GPT-4o Mini, Mistral (Pixtral 12B) and OpenRouter. You can plug in your own keys in Settings.' },
     { q: 'How do I pay from Bangladesh?', a: 'Use bKash or Nagad "Send Money" — instructions appear on the credits page after you pick a plan.' },
     { q: 'Do unused credits expire?', a: 'No. Free credits never expire. Subscription credits roll over for up to 60–90 days depending on the plan.' },
-    { q: 'Is anything uploaded to your servers?', a: 'AI metadata calls hit your selected provider; the upscaler sends your image to the open-source PixelBoost backend (kept in memory only, dropped after the response). BG remover, vectorizer, converter, palette and ASCII run entirely in your browser — those photos never leave the device.' },
+    { q: 'Is anything uploaded to your servers?', a: 'AI metadata and image-to-prompt calls hit your selected provider; the upscaler sends your image to the open-source PixelBoost backend (kept in memory only, dropped after the response). BG remover, vectorizer, converter, palette and ASCII run entirely in your browser — those photos never leave the device.' },
   ];
   return (
     <section className="my-12">

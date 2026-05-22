@@ -54,7 +54,13 @@ export default function GeneratorWorkbench() {
   const toast = useToast();
   const { settings: siteSettings } = useSiteSettings();
 
-  const [mode, setMode] = useState('metadata');
+  // Allow deep-linking into prompt-reverse mode via `?mode=img2prompt`.
+  // Anything else falls back to the default metadata mode.
+  const [mode, setMode] = useState(() => {
+    if (typeof window === 'undefined') return 'metadata';
+    const m = new URLSearchParams(window.location.search).get('mode');
+    return m === 'img2prompt' ? 'img2prompt' : 'metadata';
+  });
   const [platform, setPlatform] = useState('adobestock');
   const [settings, setSettings] = useState(() => loadSettings());
   const [files, setFiles] = useState([]); // [{ id, file, originalSize, compressedSize, result, error, processing, thumbnailUrl }]
