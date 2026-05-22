@@ -48,7 +48,7 @@ export default function Topbar({
     <>
       <header className={`fixed top-0 right-0 ${
         withToolNav
-          ? 'left-0 lg:left-[220px]'
+          ? 'left-0 lg:left-[var(--toolnav-w,220px)]'
           : hideSidebarToggle || sidebarCollapsed ? 'left-0' : 'left-0 lg:left-[200px]'
       } h-[56px] z-30 flex items-center justify-between px-4 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-100 dark:border-gray-800 transition-all duration-300`}>
         <div className={`flex items-center gap-2 ${withToolNav ? 'pl-10 lg:pl-0' : 'pl-8 lg:pl-0'}`}>

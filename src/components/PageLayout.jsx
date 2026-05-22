@@ -20,7 +20,7 @@ export default function PageLayout({
         hideSidebarToggle
         onToggleSidebar={() => {}}
       />
-      <main className={`flex-1 pt-[56px] ${hideToolNav ? '' : 'lg:pl-[220px]'}`}>
+      <main className={`flex-1 pt-[56px] ${hideToolNav ? '' : 'lg:pl-[var(--toolnav-w,220px)]'}`}>
         <div className={`${maxWidth} mx-auto px-4 py-8 w-full`}>
           {backTo && (
             <Link to={backTo} className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-sm mb-6 transition-colors">
