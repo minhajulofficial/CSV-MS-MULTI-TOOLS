@@ -54,9 +54,12 @@ export default function GeneratorControls({
 
       {/* Extension promo — only rendered in img2prompt mode so the
          Chrome extension surfaces exactly where users come to do
-         prompt extraction. Self-hides when no extensions are
-         published. */}
-      {mode === 'img2prompt' && <ExtensionPromoCard variant="sidebar" />}
+         prompt extraction. Admins choose which extension to feature
+         here via the "Show on Image-to-Prompt tool" toggle in
+         Admin → Extensions; the card self-hides if none is flagged. */}
+      {mode === 'img2prompt' && (
+        <ExtensionPromoCard variant="sidebar" tool="img2prompt" />
+      )}
 
       {/* Settings card */}
       <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-sm">
