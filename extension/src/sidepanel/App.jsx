@@ -126,9 +126,27 @@ export default function App() {
     setPrompts(next);
   }, []);
 
-  const handleClearAll = useCallback(async () => {
+  // Header "Clear" button. Confirms before wiping so an accidental
+  // click after a long capture session can't destroy work.
+  const handleClearPromptsConfirmed = useCallback(async () => {
+    if (!prompts.length && !pending.length) return;
+    const total = prompts.length + pending.length;
+    if (!confirm(`Clear all ${total} prompt${total === 1 ? '' : 's'} from the side panel? Images and generated text will be removed. This cannot be undone.`)) return;
     const next = await clearPrompts();
     setPrompts(next);
+    setPending([]);
+    setStatus(null);
+  }, [prompts.length, pending.length]);
+
+  // Header "Reload" button. Restarts the SW + every extension page;
+  // useful when the SW gets wedged or sign-in stalls.
+  const handleReloadExtension = useCallback(() => {
+    if (!confirm('Reload the extension? Any in-flight prompt generation will be cancelled.')) return;
+    try {
+      chrome.runtime.reload();
+    } catch (e) {
+      setStatus({ kind: 'error', message: `Could not reload extension: ${e?.message || e}` });
+    }
   }, []);
 
   const handleExport = useCallback(async () => {
@@ -175,6 +193,8 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onExport={handleExport}
         exportDisabled={prompts.length === 0}
+        onClearPrompts={handleClearPromptsConfirmed}
+        onReloadExtension={handleReloadExtension}
         promptCount={prompts.length}
         captureMode={captureMode}
         onToggleCapture={handleToggleCapture}
@@ -228,9 +248,7 @@ export default function App() {
       {settingsOpen && (
         <SettingsDrawer
           settings={settings}
-          promptCount={prompts.length}
           onClose={() => setSettingsOpen(false)}
-          onClearAll={handleClearAll}
           userDoc={userDoc}
         />
       )}

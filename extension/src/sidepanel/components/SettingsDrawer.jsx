@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  X, Trash2, ExternalLink, LogOut, Coins, BadgeCheck,
-  Save, RefreshCw, Eraser, Check,
+  X, ExternalLink, LogOut, Coins, BadgeCheck,
+  Save, Eraser, Check,
 } from 'lucide-react';
 import { setSettings, clearUserDoc, clearAllStorage } from '../../lib/storage.js';
 import { signOutNative } from '../../lib/native-auth.js';
@@ -16,9 +16,7 @@ import RangeSlider from './RangeSlider.jsx';
  */
 export default function SettingsDrawer({
   settings,
-  promptCount,
   onClose,
-  onClearAll,
   userDoc,
 }) {
   // Settings are *staged* locally and only committed to
@@ -30,7 +28,6 @@ export default function SettingsDrawer({
   // reaches the UI).
   const [draft, setDraft] = useState(() => ({ ...settings }));
   const [savedAt, setSavedAt] = useState(0);
-  const [reloading, setReloading] = useState(false);
   const [clearing, setClearing] = useState(false);
 
   const dirty = useMemo(() => {
@@ -56,20 +53,6 @@ export default function SettingsDrawer({
     setSavedAt(Date.now());
     // Auto-clear the "Saved" pip after 2s.
     setTimeout(() => setSavedAt((t) => (Date.now() - t > 1800 ? 0 : t)), 2000);
-  };
-
-  const handleReload = () => {
-    if (!confirm('Reload the extension? Any in-flight prompt generation will be cancelled.')) return;
-    setReloading(true);
-    try {
-      // chrome.runtime.reload() restarts the service worker and every
-      // extension page (including this side panel) — same effect as
-      // hitting the reload arrow in chrome://extensions.
-      chrome.runtime.reload();
-    } catch (e) {
-      setReloading(false);
-      alert(`Could not reload extension: ${e?.message || e}`);
-    }
   };
 
   const handleClearAll = async () => {
@@ -181,47 +164,18 @@ export default function SettingsDrawer({
           />
         </section>
 
-        {/* Maintenance — reload SW + clear local data. */}
-        <section>
-          <h3 className="field-label mb-2">Maintenance</h3>
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={handleReload}
-              disabled={reloading || clearing}
-              className="btn-ghost w-full justify-center text-xs gap-1.5 disabled:opacity-50"
-              title="Restart the service worker and reload the side panel"
-            >
-              <RefreshCw size={13} className={reloading ? 'animate-spin' : ''} />
-              {reloading ? 'Reloading…' : 'Reload extension'}
-            </button>
-            <p className="text-[10px] text-zinc-500 leading-snug px-1">
-              Restart the background service worker. Use this if captures stop working or sign-in gets stuck — same as the reload arrow in <code className="text-zinc-300">chrome://extensions</code>.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (promptCount > 0 && confirm(`Delete all ${promptCount} collected prompt(s)? This cannot be undone.`)) {
-                  onClearAll();
-                }
-              }}
-              disabled={promptCount === 0 || reloading || clearing}
-              className="btn-ghost w-full justify-center text-xs gap-1.5 disabled:opacity-50"
-              title="Remove only the collected prompt rows"
-            >
-              <Trash2 size={13} />
-              Clear collected prompts ({promptCount})
-            </button>
-          </div>
-        </section>
-
-        {/* Danger zone */}
+        {/* Danger zone. Reload + per-button "Clear prompts" live on
+           the main side-panel header now (HeaderBar row 2) so the
+           user never needs to open Settings to wipe a finished
+           batch. This factory-reset stays in Settings because it
+           wipes everything (keys + settings + cache), which is
+           weighty enough to keep behind a separate screen. */}
         <section>
           <h3 className="field-label mb-2 text-rose-400">Danger zone</h3>
           <button
             type="button"
             onClick={handleClearAll}
-            disabled={clearing || reloading}
+            disabled={clearing}
             className="btn-danger w-full justify-center border border-rose-500/30 disabled:opacity-50"
           >
             <Eraser size={13} />
@@ -240,7 +194,7 @@ export default function SettingsDrawer({
           <button
             type="button"
             onClick={handleSave}
-            disabled={!dirty}
+            disabled={!dirty || clearing}
             className="btn-primary flex-1 justify-center text-sm py-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {savedAt > 0 && !dirty
