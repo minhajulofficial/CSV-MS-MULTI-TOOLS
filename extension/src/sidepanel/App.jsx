@@ -22,6 +22,11 @@ import { downloadPromptsTxt } from '../lib/txt-export.js';
 import { MSG } from '../lib/messages.js';
 import { buildAttemptPlan } from '../lib/img2prompt.js';
 import { attachNativeSync } from '../lib/native-sync.js';
+import {
+  getCachedExtensionConfig,
+  subscribeExtensionConfig,
+  DEFAULT_CONFIG as DEFAULT_EXTENSION_CONFIG,
+} from '../lib/extension-config.js';
 
 // Max in-flight rows kept on screen so the panel doesn't grow without
 // bound if the background SW dies before broadcasting completion.
@@ -33,6 +38,7 @@ export default function App() {
   const [settings, setSettingsState] = useState(null);
   const [keys, setKeys] = useState({});
   const [userDoc, setUserDoc] = useState(null);
+  const [extensionConfig, setExtensionConfig] = useState(DEFAULT_EXTENSION_CONFIG);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [status, setStatus] = useState(null); // { kind: 'busy' | 'error', message }
   const [pending, setPending] = useState([]); // [{ jobId, imageUrl, sourceUrl, startedAt }]
@@ -44,26 +50,35 @@ export default function App() {
       getSettings(),
       getKeys(),
       getUserDoc(),
-    ]).then(([p, s, k, u]) => {
+      getCachedExtensionConfig(),
+    ]).then(([p, s, k, u, cfg]) => {
       setPrompts(p);
       setSettingsState(s);
       setKeys(k);
       setUserDoc(u);
+      setExtensionConfig(cfg);
     });
     const unsubPrompts = subscribe('prompts', (v) => setPrompts(Array.isArray(v) ? v : []));
     const unsubSettings = subscribe('settings', (v) => setSettingsState(v));
     const unsubKeys = subscribe('keys', (v) => setKeys(v || {}));
     const unsubUserDoc = subscribe('userDoc', (v) => setUserDoc(v || null));
+    const unsubConfig = subscribe('extensionConfig', (v) => setExtensionConfig({ ...DEFAULT_EXTENSION_CONFIG, ...(v || {}) }));
     // Native Firebase Auth + Firestore subscription. Pushes the
     // signed-in user's doc + apiKeys into chrome.storage.local so the
     // subscriptions above pick the changes up naturally.
     const detachNative = attachNativeSync();
+    // Live Firestore subscription to the admin's credit policy.
+    // Mirrors into chrome.storage.local.extensionConfig so the SW
+    // and any other side panel see the same value within a second.
+    const detachConfig = subscribeExtensionConfig((cfg) => setExtensionConfig(cfg));
     return () => {
       unsubPrompts();
       unsubSettings();
       unsubKeys();
       unsubUserDoc();
+      unsubConfig();
       detachNative();
+      detachConfig();
     };
   }, []);
 
@@ -156,6 +171,7 @@ export default function App() {
     <div className="flex h-full flex-col">
       <HeaderBar
         providerCount={attemptPlan.length}
+        extensionConfig={extensionConfig}
         onOpenSettings={() => setSettingsOpen(true)}
         onExport={handleExport}
         exportDisabled={prompts.length === 0}

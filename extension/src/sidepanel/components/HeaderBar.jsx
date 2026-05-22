@@ -1,5 +1,5 @@
 import React from 'react';
-import { Settings as SettingsIcon, Download, Wand2 } from 'lucide-react';
+import { Settings as SettingsIcon, Download, Wand2, Sparkles, Coins } from 'lucide-react';
 import CaptureToggle from './CaptureToggle.jsx';
 import UserPill from './UserPill.jsx';
 
@@ -12,7 +12,17 @@ export default function HeaderBar({
   captureMode,
   onToggleCapture,
   userDoc,
+  extensionConfig,
 }) {
+  // Admin-controlled credit policy badge. When charging is off (the
+  // default), show a green "Free" pip so users immediately understand
+  // generations won't deduct credits. When on, show the per-call cost.
+  const charge = !!extensionConfig?.chargeCredits;
+  const cost = Math.max(0, Number(extensionConfig?.creditsPerGeneration) || 0);
+  const policyBadge = !charge || cost === 0
+    ? { label: 'Free', tone: 'free', Icon: Sparkles }
+    : { label: `${cost} cr/gen`, tone: 'paid', Icon: Coins };
+  const PolicyIcon = policyBadge.Icon;
   // Provider strip mirrors the site's auto-fallback UX: we don't show a
   // single "active" provider, we show how many providers will be tried.
   const subtitle = providerCount === 0
@@ -30,7 +40,22 @@ export default function HeaderBar({
             <Wand2 size={16} strokeWidth={2.4} />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-zinc-100 leading-tight">CSV Tree</div>
+            <div className="flex items-center gap-1.5 leading-tight">
+              <span className="text-sm font-semibold text-zinc-100">CSV Tree</span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-[1px] text-[9px] font-semibold uppercase tracking-wider ${
+                  policyBadge.tone === 'free'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                }`}
+                title={policyBadge.tone === 'free'
+                  ? 'Generations are free — set by the CSV Tree admin'
+                  : `Each generation costs ${cost} credit${cost === 1 ? '' : 's'} — set by the CSV Tree admin`}
+              >
+                <PolicyIcon size={9} />
+                {policyBadge.label}
+              </span>
+            </div>
             <div className="text-[10px] uppercase tracking-wide text-zinc-500 leading-tight truncate">
               {subtitle}
             </div>

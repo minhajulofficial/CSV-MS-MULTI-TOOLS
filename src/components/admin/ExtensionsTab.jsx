@@ -35,6 +35,7 @@ import {
   slugify,
   formatExtSize,
 } from '../../services/extensionsService';
+import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
 
 const EMPTY_FORM = {
   id: '',
@@ -260,6 +261,12 @@ export default function ExtensionsTab() {
 
   return (
     <div className="space-y-4">
+      {/* Remote credit policy for the Chrome extension. Lives at
+         settings/extension in Firestore and is consumed by the SW via
+         onSnapshot. Public read / admin write \u2014 see
+         src/services/extensionConfigService.js. */}
+      <ExtensionCreditPolicyCard />
+
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center">

@@ -263,7 +263,20 @@ extension/
   credits + plan + apiKeys. Credit debits are issued straight to
   Firestore from the service worker; the site bridge stays as a
   fallback when no native session is active.
-- **v0.5.2 (this release):** **Manual Save + maintenance actions.**
+- **v0.5.3 (this release):** **Admin-controlled credit policy.**
+  Whether the extension charges credits per generation — and how
+  many — is now configured from `/admin → Extensions → Credit
+  policy` on csvtree.pro.bd. The SW subscribes to the
+  `settings/extension` Firestore doc via `onSnapshot`, mirrors it
+  into `chrome.storage.local.extensionConfig`, and gates every
+  debit on `chargeCredits && creditsPerGeneration > 0`. Default
+  is **free, 0 credits** — if the admin never visits the
+  card, no user is ever charged. A pip in the side-panel header
+  shows the current policy ("Free" green or "N cr/gen" amber)
+  so users always know the cost before they click. Same gate
+  applies whether the SW debits natively (chrome.identity Firebase
+  session) or falls back to the site bridge.
+- **v0.5.2:** **Manual Save + maintenance actions.**
   Settings no longer auto-commit on every keystroke / toggle. A
   sticky **Save settings** bar at the bottom of the drawer commits
   the entire draft on click, and shows a "No changes" / "Saved"
