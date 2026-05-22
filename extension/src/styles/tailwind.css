@@ -27,3 +27,36 @@
     @apply w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-orange-500 focus:outline-none;
   }
 }
+
+/* Orange-themed range input, used by the prompt-length sliders. The
+   defaults Chrome ships are blue + bulky, which clashes with the
+   amber/orange brand of the rest of the panel. */
+.range-orange {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgb(82 82 91) 0%, rgb(63 63 70) 100%);
+  outline: none;
+  cursor: pointer;
+}
+.range-orange::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgb(251 191 36), rgb(234 88 12));
+  border: 2px solid rgb(24 24 27);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+.range-orange::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgb(251 191 36), rgb(234 88 12));
+  border: 2px solid rgb(24 24 27);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}

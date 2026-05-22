@@ -36,8 +36,11 @@
 
 const DEFAULT_SETTINGS = {
   activeProvider: 'groq',
-  promptMin: 600,
-  promptMax: 1200,
+  // Mirrors the site's GeneratorWorkbench defaults (promptLengthMin /
+  // promptLengthMax) so an extension capture produces the same length
+  // distribution as the same image submitted to the site's tool.
+  promptMin: 300,
+  promptMax: 700,
   whiteBackground: false,
   cameraParameters: false,
   negativePromptWords: '',

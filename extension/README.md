@@ -26,22 +26,21 @@ https://csvtree.pro.bd.
 
 ## How keys work
 
-The extension never asks you to "Sign in" or sets up a separate
-account. Instead it piggybacks on the session you already have at
-csvtree.pro.bd:
+The extension is **site-only** for credentials. There is no "paste
+your key here" UI — the only way in is the site.
 
-1. Sign in to https://csvtree.pro.bd as usual.
+1. Sign in to https://csvtree.pro.bd.
 2. Save your Groq / Gemini / OpenAI / Mistral / OpenRouter key under
    **Settings → API Keys**.
 3. A content script (only active on `csvtree.pro.bd`) reads the
    saved key from the site's `localStorage`, deobfuscates it, and
    pushes it into the extension's `chrome.storage.local`.
-4. The extension uses that key to call the provider directly. Nothing
-   is sent through any CSV Tree backend.
+4. Come back to the side panel — the synced provider is selected
+   automatically. Click **Start Capture** and you're good to go.
 
-If you'd rather not visit the site, you can paste a key directly into
-the side panel's onboarding screen or Settings drawer. Manual keys
-take precedence over synced keys.
+If you rotate the key on the site, the extension picks up the new
+one within ~4 seconds (the bridge polls the same tab) or instantly
+when the site fires a `storage` event.
 
 ## Building
 
@@ -135,10 +134,16 @@ extension/
 
 - **v0.1.0:** Scaffold, side panel, context menu, hover wand,
   content-script key bridge, paste-key fallback.
-- **v0.2.0 (this release):** One-click **Capture Mode** that intercepts
-  image clicks on every tab, a Start Capture pill in the side-panel
-  header, live in-flight "generating…" rows, drop / paste / file-pick
-  upload in the side panel, page-level capture toasts.
+- **v0.2.0:** One-click **Capture Mode** that intercepts image clicks
+  on every tab, a Start Capture pill in the side-panel header, live
+  in-flight "generating…" rows, drop / paste / file-pick upload in
+  the side panel, page-level capture toasts.
+- **v0.3.0 (this release):** Site-only credentials. Removed the
+  manual key-paste UI — keys are managed exclusively on
+  csvtree.pro.bd and mirrored in by the site bridge. New
+  empty-state "Open csvtree.pro.bd" CTA. Prompt-length control is
+  now a twin-slider matching the site's RangeSlider (50–1500, step
+  25; defaults 300–700, same as the site's GeneratorWorkbench).
 - **Next:** Optional Firebase Auth + Firestore key fetch for users
   who never visit csvtree.pro.bd. Requires the project owner to
   create a GCP OAuth client of type "Chrome Extension" bound to ID

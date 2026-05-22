@@ -1,30 +1,27 @@
-import React, { useState } from 'react';
-import { X, KeyRound, ExternalLink, Trash2, Globe } from 'lucide-react';
+import React from 'react';
+import { X, Trash2, Globe, ExternalLink, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { PROVIDERS, maskKey } from '../../lib/providers.js';
-import { setSettings, setKey } from '../../lib/storage.js';
+import { setSettings } from '../../lib/storage.js';
+import RangeSlider from './RangeSlider.jsx';
 
+/**
+ * Side-panel Settings. Keys are NOT editable here — they're managed on
+ * https://csvtree.pro.bd and mirrored into the extension by the site
+ * bridge. This drawer only surfaces which providers currently have a
+ * synced key, plus the same prompt-tuning knobs the site exposes
+ * (length, style hints, negatives, capture-mode toggles).
+ */
 export default function SettingsDrawer({ settings, keys, keysMeta = {}, promptCount, onClose, onClearAll }) {
-  const [draftKey, setDraftKey] = useState({});
-  const [showKey, setShowKey] = useState({});
-  const [savingKey, setSavingKey] = useState({});
-
   const updateSetting = (patch) => setSettings(patch);
 
-  const handleKeySave = async (providerId) => {
-    const value = (draftKey[providerId] || '').trim();
-    if (!value) return;
-    setSavingKey((s) => ({ ...s, [providerId]: true }));
-    try {
-      await setKey(providerId, value);
-      setDraftKey((d) => ({ ...d, [providerId]: '' }));
-    } finally {
-      setSavingKey((s) => ({ ...s, [providerId]: false }));
-    }
-  };
+  const syncedProviders = PROVIDERS.filter((p) => keys[p.id]);
+  const hasAnySynced = syncedProviders.length > 0;
 
-  const handleKeyRemove = async (providerId) => {
-    await setKey(providerId, '');
-  };
+  // Restrict the active-provider dropdown to providers that actually
+  // have a key. Falling through to the full list would let the user
+  // pick a provider that's guaranteed to fail.
+  const dropdownProviders = hasAnySynced ? syncedProviders : PROVIDERS;
+  const activeIsSynced = !!keys[settings.activeProvider];
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-zinc-950">
@@ -36,6 +33,55 @@ export default function SettingsDrawer({ settings, keys, keysMeta = {}, promptCo
       </header>
 
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+        {/* Synced from site */}
+        <section>
+          <h3 className="field-label mb-2 flex items-center gap-1.5">
+            <Globe size={12} /> Synced from csvtree.pro.bd
+          </h3>
+          {hasAnySynced ? (
+            <ul className="space-y-2">
+              {syncedProviders.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-zinc-100 flex items-center gap-1.5">
+                      <CheckCircle2 size={11} className="text-emerald-400" />
+                      {p.name}
+                    </div>
+                    <code className="text-[10px] text-zinc-500 font-mono">{maskKey(keys[p.id])}</code>
+                  </div>
+                  <span className="text-[9px] uppercase tracking-wide text-emerald-300">
+                    Synced
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-[11px] text-amber-200">
+              <div className="flex items-center gap-1.5 font-medium mb-1">
+                <AlertTriangle size={12} />
+                No keys synced yet
+              </div>
+              <p className="text-amber-200/80 leading-relaxed">
+                Sign in on the site and save at least one API key. The
+                extension will pick it up automatically.
+              </p>
+            </div>
+          )}
+
+          <a
+            href="https://csvtree.pro.bd/?mode=img2prompt&utm_source=extension"
+            target="_blank"
+            rel="noreferrer"
+            className="btn-primary w-full justify-center mt-3 text-xs"
+          >
+            Manage keys on csvtree.pro.bd
+            <ExternalLink size={12} />
+          </a>
+        </section>
+
         {/* Active provider */}
         <section>
           <h3 className="field-label mb-2">Active provider</h3>
@@ -44,124 +90,39 @@ export default function SettingsDrawer({ settings, keys, keysMeta = {}, promptCo
             onChange={(e) => updateSetting({ activeProvider: e.target.value })}
             className="field-input"
           >
-            {PROVIDERS.map((p) => (
+            {dropdownProviders.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name} — {p.model}
+                {keys[p.id] ? '' : '  (no key)'}
               </option>
             ))}
           </select>
           <p className="mt-1.5 text-[11px] text-zinc-500">
             {PROVIDERS.find((p) => p.id === settings.activeProvider)?.description}
           </p>
+          {!activeIsSynced && hasAnySynced && (
+            <p className="mt-1.5 text-[11px] text-amber-300">
+              Selected provider has no synced key. Pick one with the
+              green check, or add this provider's key on the site.
+            </p>
+          )}
         </section>
 
-        {/* API keys */}
+        {/* Prompt length — matches the site's RangeSlider (50–1500, step 25). */}
         <section>
-          <h3 className="field-label mb-2 flex items-center gap-1.5">
-            <KeyRound size={12} /> API keys
-          </h3>
-          <ul className="space-y-3">
-            {PROVIDERS.map((p) => {
-              const saved = keys[p.id];
-              return (
-                <li key={p.id} className="rounded-md border border-zinc-800/80 p-2.5">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-zinc-200">{p.name}</div>
-                      <div className="text-[10px] text-zinc-500 truncate">{p.freeLimit}</div>
-                    </div>
-                    <a
-                      href={p.docsUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-0.5 text-[10px] text-orange-400 hover:text-orange-300 whitespace-nowrap"
-                    >
-                      Get key
-                      <ExternalLink size={9} />
-                    </a>
-                  </div>
-
-                  {saved ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <code className="text-[11px] text-zinc-400 font-mono">{maskKey(saved)}</code>
-                        {keysMeta[p.id]?.source === 'site' && (
-                          <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-emerald-300">
-                            <Globe size={8} />
-                            Synced
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleKeyRemove(p.id)}
-                        className="btn-danger"
-                        title={
-                          keysMeta[p.id]?.source === 'site'
-                            ? 'Remove the synced copy. Will reappear next time you visit csvtree.pro.bd.'
-                            : 'Remove this key.'
-                        }
-                      >
-                        <Trash2 size={11} />
-                        Remove
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex gap-1.5">
-                      <input
-                        type={showKey[p.id] ? 'text' : 'password'}
-                        spellCheck={false}
-                        autoComplete="off"
-                        value={draftKey[p.id] || ''}
-                        onChange={(e) => setDraftKey((d) => ({ ...d, [p.id]: e.target.value }))}
-                        placeholder={p.keyPrefix ? `${p.keyPrefix}…` : 'paste key'}
-                        className="field-input font-mono text-[11px]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleKeySave(p.id)}
-                        disabled={savingKey[p.id]}
-                        className="btn-primary"
-                      >
-                        {savingKey[p.id] ? '…' : 'Save'}
-                      </button>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-
-        {/* Length controls */}
-        <section>
-          <h3 className="field-label mb-2">Prompt length (characters)</h3>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block">
-              <span className="text-[10px] text-zinc-500">Minimum</span>
-              <input
-                type="number"
-                min={40}
-                max={5000}
-                step={50}
-                value={settings.promptMin}
-                onChange={(e) => updateSetting({ promptMin: Number(e.target.value) || 600 })}
-                className="field-input"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[10px] text-zinc-500">Maximum</span>
-              <input
-                type="number"
-                min={50}
-                max={6000}
-                step={50}
-                value={settings.promptMax}
-                onChange={(e) => updateSetting({ promptMax: Number(e.target.value) || 1200 })}
-                className="field-input"
-              />
-            </label>
-          </div>
+          <RangeSlider
+            label="Prompt length"
+            min={50}
+            max={1500}
+            step={25}
+            gap={50}
+            valueMin={settings.promptMin}
+            valueMax={settings.promptMax}
+            onChangeMin={(v) => updateSetting({ promptMin: v })}
+            onChangeMax={(v) => updateSetting({ promptMax: v })}
+            suffix="chars"
+            hint="Output is guaranteed to fall in this range — short responses are re-prompted, long ones are truncated. Same control as the site's Image-to-Prompt tool."
+          />
         </section>
 
         {/* Capture behaviour */}
@@ -247,7 +208,7 @@ function Toggle({ label, hint, value, onChange }) {
       />
       <span className="min-w-0">
         <span className="block text-xs font-medium text-zinc-200">{label}</span>
-        <span className="block text-[10px] text-zinc-500 leading-snug">{hint}</span>
+        {hint && <span className="block text-[11px] text-zinc-500 mt-0.5 leading-snug">{hint}</span>}
       </span>
     </label>
   );

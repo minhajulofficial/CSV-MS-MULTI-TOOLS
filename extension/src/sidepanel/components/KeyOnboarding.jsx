@@ -1,132 +1,117 @@
-import React, { useState } from 'react';
-import { KeyRound, ExternalLink, ArrowRight, Globe, ChevronDown } from 'lucide-react';
-import { setKey } from '../../lib/storage.js';
+import React, { useCallback, useState } from 'react';
+import { ExternalLink, Globe, RefreshCw, CheckCircle2 } from 'lucide-react';
 
-export default function KeyOnboarding({ provider, onOpenSettings }) {
-  const [manualOpen, setManualOpen] = useState(false);
-  const [value, setValue] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+/**
+ * Side-panel hero shown when there's no synced provider key yet.
+ *
+ * The extension is intentionally **site-only** for credentials — the
+ * user manages providers + keys on https://csvtree.pro.bd and the
+ * site-bridge content scripts (`site-bridge-main.js` /
+ * `site-bridge-isolated.js`) mirror the active key into the
+ * extension's `chrome.storage.local`. There is no manual paste path
+ * here on purpose — it kept getting out of sync with the site's
+ * rotating multi-key store.
+ */
+export default function KeyOnboarding({ provider }) {
+  const [syncState, setSyncState] = useState('idle'); // idle | opening | reloading
 
-  const handleSave = async (e) => {
-    e.preventDefault();
-    setError('');
-    const trimmed = value.trim();
-    if (!trimmed) {
-      setError('Paste a key first.');
-      return;
-    }
-    if (provider.keyPrefix && !trimmed.startsWith(provider.keyPrefix)) {
-      setError(`That doesn't look like a ${provider.name} key (expected to start with "${provider.keyPrefix}").`);
-      return;
-    }
-    setSaving(true);
+  // Best-effort "kick the bridge" button: open the site (or focus the
+  // existing tab) so site-bridge-main.js fires its first read of
+  // localStorage. Once that happens, the SW writes into
+  // chrome.storage.local, and the side panel auto-rerenders.
+  const handleOpenSite = useCallback(() => {
+    setSyncState('opening');
+    const siteUrl = 'https://csvtree.pro.bd/?mode=img2prompt&utm_source=extension';
     try {
-      await setKey(provider.id, trimmed);
-      setValue('');
-    } catch (err) {
-      setError(err.message || 'Could not save key.');
-    } finally {
-      setSaving(false);
+      if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+        chrome.tabs.query({ url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] }, (tabs) => {
+          if (tabs && tabs.length > 0) {
+            // Focus the existing tab so the bridge re-fires on visibility change.
+            chrome.tabs.update(tabs[0].id, { active: true });
+            if (tabs[0].windowId != null) chrome.windows?.update?.(tabs[0].windowId, { focused: true });
+          } else {
+            chrome.tabs.create({ url: siteUrl });
+          }
+        });
+      } else {
+        window.open(siteUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch {
+      window.open(siteUrl, '_blank', 'noopener,noreferrer');
     }
-  };
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    setSyncState('reloading');
+    // Ping any open csvtree tabs so they re-emit the storage payload.
+    try {
+      if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+        chrome.tabs.query({ url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] }, (tabs) => {
+          (tabs || []).forEach((t) => {
+            if (t.id != null) chrome.tabs.reload(t.id, { bypassCache: false });
+          });
+          setTimeout(() => setSyncState('idle'), 1200);
+        });
+      }
+    } catch {
+      setSyncState('idle');
+    }
+  }, []);
 
   return (
-    <div className="px-4 py-5 space-y-5">
-      {/* Primary path: open csvtree.pro.bd, keys sync automatically. */}
-      <section>
-        <div className="flex items-center gap-2 mb-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-md bg-gradient-to-br from-amber-400/20 to-orange-600/20 text-orange-400">
-            <Globe size={18} />
-          </div>
-          <div>
-            <h2 className="text-sm font-semibold text-zinc-100">Connect to CSV Tree</h2>
-            <p className="text-xs text-zinc-500">
-              Open the site and sign in once. Your saved keys appear here automatically.
-            </p>
-          </div>
+    <div className="px-5 py-6 space-y-5">
+      <div className="flex flex-col items-center text-center">
+        <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-amber-400/20 to-orange-600/20 text-orange-400">
+          <Globe size={26} />
         </div>
+        <h2 className="text-base font-semibold text-zinc-100">Sign in on csvtree.pro.bd</h2>
+        <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-zinc-400">
+          The extension uses the API keys you've already saved on the site.
+          {provider?.name ? <> No key found for <span className="text-zinc-200">{provider.name}</span> yet.</> : null}
+        </p>
+      </div>
 
-        <a
-          href="https://csvtree.pro.bd/?mode=img2prompt"
-          target="_blank"
-          rel="noreferrer"
-          className="btn-primary w-full justify-center"
-        >
-          Open csvtree.pro.bd
-          <ExternalLink size={13} />
-        </a>
+      <button
+        type="button"
+        onClick={handleOpenSite}
+        className="btn-primary w-full justify-center text-sm py-2.5"
+      >
+        Open csvtree.pro.bd
+        <ExternalLink size={14} />
+      </button>
 
-        <ol className="mt-3 space-y-1 text-[11px] text-zinc-500 leading-relaxed list-decimal list-inside">
-          <li>Sign in with Google (top-right corner).</li>
-          <li>Open Settings → API Keys → add a Groq / Gemini / OpenAI key.</li>
-          <li>Come back to this side panel. Your key is here.</li>
-        </ol>
-      </section>
+      <ol className="space-y-1.5 text-[11px] text-zinc-400 leading-relaxed list-decimal list-inside">
+        <li>Sign in with Google (top-right corner).</li>
+        <li>
+          Go to <span className="text-zinc-200">Settings → API Keys</span> and add a
+          Groq / Gemini / OpenAI key (Groq's free tier is the easiest).
+        </li>
+        <li>
+          Come back to this side panel — your active key syncs automatically.
+        </li>
+      </ol>
 
-      <div className="border-t border-zinc-800/80" />
+      <div className="rounded-md border border-emerald-500/20 bg-emerald-500/5 p-2.5 text-[11px] text-emerald-200">
+        <div className="flex items-center gap-1.5 font-medium">
+          <CheckCircle2 size={12} />
+          Why it works this way
+        </div>
+        <p className="mt-1 text-emerald-200/80 leading-relaxed">
+          One source of truth: same key on the site, the workbench, and the
+          extension. If you rotate the key on the site, the extension picks
+          up the new one within seconds.
+        </p>
+      </div>
 
-      {/* Fallback: paste a key directly. */}
-      <section>
-        <button
-          type="button"
-          onClick={() => setManualOpen((v) => !v)}
-          className="flex w-full items-center justify-between text-xs font-medium text-zinc-400 hover:text-zinc-200"
-        >
-          <span className="flex items-center gap-1.5">
-            <KeyRound size={12} />
-            Or paste a {provider.name} key manually
-          </span>
-          <ChevronDown size={13} className={`transition ${manualOpen ? 'rotate-180' : ''}`} />
-        </button>
-
-        {manualOpen && (
-          <form onSubmit={handleSave} className="mt-3 space-y-2.5">
-            <div>
-              <label className="field-label mb-1.5 block">API key</label>
-              <input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                placeholder={provider.keyPrefix ? `${provider.keyPrefix}…` : 'sk-…'}
-                className="field-input font-mono text-xs"
-              />
-            </div>
-
-            {error && <div className="text-xs text-rose-400">{error}</div>}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <a
-                href={provider.docsUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-orange-400 hover:text-orange-300"
-              >
-                Where do I get one?
-                <ExternalLink size={11} />
-              </a>
-              <button type="submit" disabled={saving} className="btn-primary">
-                {saving ? 'Saving…' : (
-                  <>
-                    Save
-                    <ArrowRight size={14} />
-                  </>
-                )}
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="text-[11px] text-zinc-500 hover:text-zinc-300 underline"
-            >
-              Change active provider
-            </button>
-          </form>
-        )}
-      </section>
+      <button
+        type="button"
+        onClick={handleRefresh}
+        disabled={syncState === 'reloading'}
+        className="w-full inline-flex items-center justify-center gap-1.5 text-[11px] text-zinc-500 hover:text-zinc-300 disabled:opacity-60"
+      >
+        <RefreshCw size={11} className={syncState === 'reloading' ? 'animate-spin' : ''} />
+        {syncState === 'reloading' ? 'Refreshing site tabs…' : 'Already saved a key? Refresh sync'}
+      </button>
     </div>
   );
 }

@@ -117,6 +117,21 @@ export default function App() {
     setSettingsState(updated);
   }, []);
 
+  // When the site syncs a key for a provider the user hasn't selected,
+  // and they have no key for the currently selected provider, silently
+  // switch to the synced one. Without this, a user who saves a Gemini
+  // key on the site is still stuck on Groq (the factory default) and
+  // sees the onboarding card forever.
+  useEffect(() => {
+    if (!settings) return;
+    const current = settings.activeProvider;
+    if (keys[current]) return;
+    const firstSynced = Object.keys(keys).find((id) => keys[id]);
+    if (firstSynced && firstSynced !== current) {
+      setSettings({ activeProvider: firstSynced }).then((s) => setSettingsState(s));
+    }
+  }, [keys, settings]);
+
   if (!settings) {
     return (
       <div className="flex h-full items-center justify-center text-zinc-500 text-sm">
@@ -126,8 +141,8 @@ export default function App() {
   }
 
   const activeProvider = getProvider(settings.activeProvider);
-  const hasActiveKey = Boolean(keys[activeProvider.id]);
-  const showOnboarding = !hasActiveKey && prompts.length === 0 && pending.length === 0;
+  const hasAnyKey = Object.values(keys).some((v) => !!v);
+  const showOnboarding = !hasAnyKey && prompts.length === 0 && pending.length === 0;
   const captureMode = !!settings.captureMode;
 
   return (
