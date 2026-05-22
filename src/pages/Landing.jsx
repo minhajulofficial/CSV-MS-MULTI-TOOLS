@@ -272,7 +272,7 @@ function ToolDeepDive() {
       headline: 'Enlarge 2× to 8× without losing quality.',
       body:
         'Two engines in one. Fast LANCZOS for everyday resizes, or AI Enhance (Real-ESRGAN) for full restoration of soft, noisy or low-res shots. Batch queue with single-click ZIP download. Output passes microstock review on the first submission.',
-      chips: ['2×', '4×', '8×', 'AI restore', 'Batch ZIP'],
+      chips: ['2×', '4×', '6×', '8×', 'AI restore', 'Batch ZIP'],
       cta: 'Open upscaler',
     },
     {
@@ -366,7 +366,7 @@ function FeatureGrid() {
   const items = [
     { icon: Zap, title: 'Sub-second inference', body: 'Real-time AI for metadata, prompts and bulk runs — powered by Groq, Gemini, OpenAI, Mistral and OpenRouter.' },
     { icon: Layers, title: '8 microstock platforms', body: 'AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, Depositphotos, 123RF, Dreamstime, General.' },
-    { icon: Shield, title: 'Browser-first privacy', body: 'Upscaler, BG remover, vectorizer, converter and palette all run locally — your photos never leave your laptop.' },
+    { icon: Shield, title: 'Browser-first privacy', body: 'BG remover, vectorizer, converter and palette all run locally — your photos never leave your laptop. The upscaler hits the open-source PixelBoost backend.' },
     { icon: Download, title: 'Bulk-friendly', body: 'Every batch tool has a queue, ZIP downloads and a clear progress view. Process 100 images without hand-clicking each one.' },
     { icon: SettingsIcon, title: 'Tunable output', body: 'Title length, keyword count, description length, upscale factor, threshold, format — each tool exposes the knobs that matter.' },
     { icon: Lock, title: 'Bring your own key', body: 'Plug in your Groq, Gemini, OpenAI, Mistral or OpenRouter key. Your data, your bill, your rate limits.' },
@@ -528,7 +528,7 @@ function FAQ() {
     { q: 'Which AI providers are supported?', a: 'Groq (Llama 4 Scout vision), Google Gemini 2.0 Flash, OpenAI GPT-4o Mini, Mistral (Pixtral 12B) and OpenRouter. You can plug in your own keys in Settings.' },
     { q: 'How do I pay from Bangladesh?', a: 'Use bKash or Nagad "Send Money" — instructions appear on the credits page after you pick a plan.' },
     { q: 'Do unused credits expire?', a: 'No. Free credits never expire. Subscription credits roll over for up to 60–90 days depending on the plan.' },
-    { q: 'Is anything uploaded to your servers?', a: 'AI metadata calls hit your selected provider. The local tools (upscaler fast mode, BG remover, vectorizer, converter, palette, ASCII) run entirely in your browser — your photos never leave the device.' },
+    { q: 'Is anything uploaded to your servers?', a: 'AI metadata calls hit your selected provider; the upscaler sends your image to the open-source PixelBoost backend (kept in memory only, dropped after the response). BG remover, vectorizer, converter, palette and ASCII run entirely in your browser — those photos never leave the device.' },
   ];
   return (
     <section className="my-12">

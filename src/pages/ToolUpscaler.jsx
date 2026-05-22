@@ -17,9 +17,16 @@
 //                   GET /jobs/{id}/result) so requests don't time out
 //                   at the Cloudflare/Render ~100 s edge boundary.
 //
-// Each engine supports 2x and 4x scales (the backend caps there; the
-// AI worker is natively 4x and downscales for 2x with LANCZOS). The
-// output format selector exposes PNG / JPEG / WebP — PNG and JPEG are
+// Each engine supports 2x / 4x / 6x / 8x scales. The set of allowed
+// scales is auto-detected on mount from the backend's `GET /` response
+// (the PixelBoost API publishes a `scales` array since PR #14), and we
+// fall back to the full {2,4,6,8} set if the backend is briefly
+// unreachable. The AI worker is natively 4x; the backend handles other
+// scales by chaining LANCZOS (down for 2x, up for 6x/8x), which can
+// soften AI-recovered detail — we surface a warning when AI mode is
+// paired with 6x/8x.
+//
+// The output format selector exposes PNG / JPEG / WebP — PNG and JPEG are
 // produced directly by the backend, WebP is re-encoded client-side
 // from the PNG response via canvas.toBlob.
 //
@@ -75,7 +82,12 @@ const MODE_OPTIONS = [
 const SCALE_OPTIONS = [
   { id: 2, label: '2×', blurb: 'Double' },
   { id: 4, label: '4×', blurb: 'Quad' },
+  { id: 6, label: '6×', blurb: 'Six' },
+  { id: 8, label: '8×', blurb: 'Eight' },
 ];
+// Used until the backend's GET / response tells us which scales it
+// actually supports. Keeps 6×/8× visible while we wait for the probe.
+const FALLBACK_SCALE_IDS = [2, 4, 6, 8];
 
 // Backend accepts jpg/png. WebP is re-encoded in the browser from the
 // PNG response so the user can pick it without us needing to ship a
@@ -281,6 +293,10 @@ export default function ToolUpscaler() {
     (v) => MODE_OPTIONS.some((m) => m.id === v)));
   const [scale, setScale] = useState(() => loadSetting(SCALE_STORAGE, 2,
     (v) => SCALE_OPTIONS.some((s) => s.id === v)));
+  // Subset of SCALE_OPTIONS the live backend advertises at GET /. Updated
+  // once the probe lands; defaults to the full set so the UI is never
+  // empty (and the buttons match what current PixelBoost supports).
+  const [availableScaleIds, setAvailableScaleIds] = useState(FALLBACK_SCALE_IDS);
   const [format, setFormat] = useState(() => loadSetting(FORMAT_STORAGE, 'png',
     (v) => FORMAT_OPTIONS.some((f) => f.id === v)));
   const [quality, setQuality] = useState(() => loadSetting(QUALITY_STORAGE, 92,
@@ -292,6 +308,41 @@ export default function ToolUpscaler() {
   useEffect(() => { try { localStorage.setItem(SCALE_STORAGE, String(scale)); } catch { /* */ } }, [scale]);
   useEffect(() => { try { localStorage.setItem(FORMAT_STORAGE, format); } catch { /* */ } }, [format]);
   useEffect(() => { try { localStorage.setItem(QUALITY_STORAGE, String(quality)); } catch { /* */ } }, [quality]);
+
+  // Probe the backend for the set of scales it actually accepts. Older
+  // PixelBoost deploys only support {2, 4}; current ones accept {2, 4,
+  // 6, 8}. Falling back to {2, 4, 6, 8} keeps the UI populated when the
+  // probe fails (the backend will surface its own 400 on submit, which
+  // is more honest than silently hiding scales the user can't see why).
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/`, { signal: controller.signal });
+        if (!res.ok) return;
+        const data = await res.json();
+        const raw = Array.isArray(data?.scales) ? data.scales : [];
+        const supported = raw
+          .map((n) => Number(n))
+          .filter((n) => SCALE_OPTIONS.some((opt) => opt.id === n))
+          .sort((a, b) => a - b);
+        if (!active || supported.length === 0) return;
+        setAvailableScaleIds(supported);
+        // If the persisted scale is no longer supported by this backend,
+        // snap to the largest supported scale that's <= the current one,
+        // else the smallest.
+        setScale((curr) => {
+          if (supported.includes(curr)) return curr;
+          const lower = supported.filter((s) => s <= curr);
+          return lower.length ? lower[lower.length - 1] : supported[0];
+        });
+      } catch {
+        // Network error / aborted — keep the fallback.
+      }
+    })();
+    return () => { active = false; controller.abort(); };
+  }, []);
 
   useEffect(() => () => {
     setItems((curr) => {
@@ -535,7 +586,7 @@ export default function ToolUpscaler() {
                 <CreditCostBadge cost={gate.cost} />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Enlarge photos 2× or 4× with two engines: instant Fast mode (Pillow LANCZOS) or Real-ESRGAN AI Enhance for genuine detail recovery. Powered by the open-source PixelBoost backend.
+                Enlarge photos 2× to 8× with two engines: instant Fast mode (Pillow LANCZOS) or Real-ESRGAN AI Enhance for genuine detail recovery. Powered by the open-source PixelBoost backend.
               </p>
             </div>
           </header>
@@ -717,25 +768,37 @@ export default function ToolUpscaler() {
               </p>
 
               <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
-              <div className="grid grid-cols-2 gap-2 mb-4">
-                {SCALE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    onClick={() => setScale(opt.id)}
-                    disabled={processing}
-                    className={`px-2 py-2 rounded-lg text-center transition-all border ${
-                      scale === opt.id
-                        ? 'bg-pink-500 border-pink-500 text-white'
-                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
-                    } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
-                  >
-                    <p className="text-[12px] font-bold leading-none">{opt.label}</p>
-                    <p className={`text-[9px] mt-0.5 ${scale === opt.id ? 'text-pink-100' : 'text-gray-400 dark:text-gray-500'}`}>
-                      {opt.blurb}
-                    </p>
-                  </button>
-                ))}
+              <div className="grid grid-cols-4 gap-1.5 mb-2">
+                {SCALE_OPTIONS.map((opt) => {
+                  const supported = availableScaleIds.includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      onClick={() => setScale(opt.id)}
+                      disabled={processing || !supported}
+                      title={supported ? opt.blurb : 'Not supported on this backend'}
+                      className={`px-2 py-2 rounded-lg text-center transition-all border ${
+                        scale === opt.id
+                          ? 'bg-pink-500 border-pink-500 text-white'
+                          : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
+                      } ${(processing || !supported) ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    >
+                      <p className="text-[12px] font-bold leading-none">{opt.label}</p>
+                      <p className={`text-[9px] mt-0.5 ${scale === opt.id ? 'text-pink-100' : 'text-gray-400 dark:text-gray-500'}`}>
+                        {opt.blurb}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
+              {mode === 'ai' && (scale === 6 || scale === 8) && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug mb-4">
+                  Real-ESRGAN is natively 4×; {scale}× chains an extra LANCZOS upscale on top of the AI output, which can soften recovered detail. Fast mode handles {scale}× directly.
+                </p>
+              )}
+              {!(mode === 'ai' && (scale === 6 || scale === 8)) && (
+                <div className="mb-4" />
+              )}
 
               <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
                 <FileImage size={11} /> Format
