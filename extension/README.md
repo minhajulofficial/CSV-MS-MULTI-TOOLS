@@ -7,9 +7,17 @@ https://csvtree.pro.bd.
 
 ## What it does
 
-- Right-click any image on any site → **Generate prompt with CSV Tree**.
-- Optional hover overlay (off by default) — floating wand button on
-  every image, toggle in Settings.
+- Click the extension icon → the side panel opens on the right.
+- Hit **Start Capture** — then **click any image on any tab** to capture
+  it. The click is intercepted (the page doesn't navigate), the image
+  is fetched, an AI prompt is generated, and the result lands in the
+  side panel within a couple of seconds.
+- Drop / paste / pick local image files directly in the side panel.
+- Right-click an image → **Generate prompt with CSV Tree** still works
+  as a per-image fallback (no Capture toggle needed).
+- Optional legacy **hover wand** overlay (off by default) — a floating
+  ✦ button appears on top-right of every image on hover; toggle in
+  Settings if you want pre-v0.2.0 behaviour.
 - All generated prompts collect in the Chrome side panel. Copy
   individually, or **Export all as `.txt`** in the same format the site
   uses (one prompt per block, newline-separated).
@@ -94,7 +102,7 @@ extension/
 │   ├── background/
 │   │   └── service-worker.js  # MV3 SW: context menu, generation pipeline
 │   ├── content/
-│   │   ├── hover-overlay.js   # Optional floating button on every image
+│   │   ├── capture-mode.js         # Click-to-capture + legacy hover wand
 │   │   ├── site-bridge-main.js     # Runs in csvtree.pro.bd's JS world
 │   │   └── site-bridge-isolated.js # Forwards to chrome.runtime
 │   ├── lib/
@@ -117,16 +125,21 @@ extension/
 - All provider calls happen client-side from the extension's own
   origin. Image bytes and keys never touch any CSV Tree server.
 - The `csvtree.pro.bd` content script runs **only on that domain**;
-  every other site is matched by the (separate) hover-overlay script
-  which has no read access to credentials.
+  every other site is matched by the (separate) capture-mode script
+  which has no read access to credentials. Capture mode is **off by
+  default** — you have to flip the Start Capture pill to opt in.
 - Keys are stored in `chrome.storage.local`, which is scoped per
   extension and inaccessible to web pages.
 
 ## Roadmap
 
-- **PR #2 (this PR):** Scaffold, side panel, context menu, hover
-  overlay, content-script key bridge, paste-key fallback.
-- **PR #3:** Optional Firebase Auth + Firestore key fetch for users
+- **v0.1.0:** Scaffold, side panel, context menu, hover wand,
+  content-script key bridge, paste-key fallback.
+- **v0.2.0 (this release):** One-click **Capture Mode** that intercepts
+  image clicks on every tab, a Start Capture pill in the side-panel
+  header, live in-flight "generating…" rows, drop / paste / file-pick
+  upload in the side panel, page-level capture toasts.
+- **Next:** Optional Firebase Auth + Firestore key fetch for users
   who never visit csvtree.pro.bd. Requires the project owner to
   create a GCP OAuth client of type "Chrome Extension" bound to ID
   `niohglhmciippohfdmfhipfbeelhmjdj`.
