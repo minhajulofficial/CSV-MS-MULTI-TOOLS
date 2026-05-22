@@ -1,7 +1,8 @@
 // site-bridge-main.js — runs in the **MAIN** world on csvtree.pro.bd
-// only. Reads the site's localStorage (which the ISOLATED world can't
-// see) and forwards the raw payload via a CustomEvent that
-// site-bridge-isolated.js listens for.
+// only. Reads the site's localStorage + the live user doc that
+// AuthContext exposes via `window.dispatchEvent('csvtree:user-sync')`
+// and forwards both via CustomEvents that site-bridge-isolated.js
+// listens for.
 //
 // We deliberately keep this file dependency-free (no imports) so Vite
 // emits a small, self-contained bundle that's safe to inject into the
@@ -12,37 +13,65 @@
   // STORAGE_KEY. If the site rotates this name, this constant has to
   // change too.
   const STORAGE_KEY = 'csvtree_api_keys_v2';
-  const EVENT_NAME = 'csvtree:keys-sync';
+  const KEYS_EVENT = 'csvtree:keys-sync';
+  const USER_EVENT = 'csvtree:user-sync';
+  const DEBIT_PUSH = 'csvtree:extension-credit-debit-push';   // isolated → main
+  const DEBIT_SITE = 'csvtree:extension-credit-debit';        // main → site (AuthContext listens)
 
-  function emit() {
+  let lastUserDoc = null;
+
+  // The AuthContext fires this whenever `userDoc` changes (sign-in,
+  // sign-out, credit deduction, monthly reset, plan upgrade). We hold
+  // on to the latest value so a fresh page load can ask for it.
+  window.addEventListener(USER_EVENT, (e) => {
+    lastUserDoc = (e && e.detail && e.detail.userDoc) || null;
+    emitKeysAndUser();
+  });
+
+  function emitKeysAndUser() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || '';
       const meta = {
-        uid: (window.firebase?.auth?.()?.currentUser?.uid) || null,
+        uid: (window.firebase && window.firebase.auth && window.firebase.auth().currentUser?.uid)
+          || lastUserDoc?.uid
+          || null,
         ts: Date.now(),
       };
-      window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: { raw, meta } }));
+      window.dispatchEvent(new CustomEvent(KEYS_EVENT, {
+        detail: { raw, meta, userDoc: lastUserDoc },
+      }));
     } catch {
       // Site may not have the store yet, ignore.
     }
   }
 
   // First sync as soon as the page is interactive.
-  emit();
+  emitKeysAndUser();
 
   // Re-sync when the storage event fires (changes in another tab).
   window.addEventListener('storage', (e) => {
-    if (!e.key || e.key === STORAGE_KEY) emit();
+    if (!e.key || e.key === STORAGE_KEY) emitKeysAndUser();
   });
 
   // Light poll in case the user adds a key in the same tab — the
   // `storage` event doesn't fire in the originating tab. 4s is below
   // the user's perception of "instant" without being chatty.
-  setInterval(emit, 4000);
+  setInterval(emitKeysAndUser, 4000);
 
   // Re-sync when the page becomes visible again (covers users
   // switching tabs).
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') emit();
+    if (document.visibilityState === 'visible') emitKeysAndUser();
+  });
+
+  // ------------------------------------------------------------------
+  // Extension → site debit forwarding. The isolated world dispatches
+  // DEBIT_PUSH on document; we re-dispatch on window as DEBIT_SITE so
+  // AuthContext (running in MAIN world) can hear it and call
+  // consumeCredits().
+  // ------------------------------------------------------------------
+  document.addEventListener(DEBIT_PUSH, (e) => {
+    const detail = (e && e.detail) || {};
+    window.dispatchEvent(new CustomEvent(DEBIT_SITE, { detail }));
   });
 })();

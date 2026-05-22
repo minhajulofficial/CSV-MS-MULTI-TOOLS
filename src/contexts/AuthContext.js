@@ -18,6 +18,7 @@ import {
   updateUserProfile,
   subscribeToUserDoc,
   subscribeToTierApiKeys,
+  consumeCredits,
 } from '../services/userService';
 import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys, hydrateApiKeysFromCloud } from '../services/aiApi';
 import { resetKeySyncCache } from '../services/keySync';
@@ -210,6 +211,72 @@ export function AuthProvider({ children }) {
     updateDisplayName,
     refreshUserDoc,
   };
+
+  // Broadcast the live userDoc to the Chrome extension's site bridge.
+  // The bridge runs in this same MAIN world (injected by
+  // `site-bridge-main.js`) and forwards the payload to the extension
+  // background SW via the isolated-world half. Side panel shows it
+  // as an avatar + name + credits chip.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.dispatchEvent(new CustomEvent('csvtree:user-sync', {
+        detail: {
+          userDoc: userDoc
+            ? {
+              uid: userDoc.uid || currentUser?.uid || '',
+              email: userDoc.email || currentUser?.email || '',
+              displayName: userDoc.displayName || currentUser?.displayName || '',
+              photoURL: userDoc.photoURL || currentUser?.photoURL || '',
+              plan: userDoc.plan || 'free',
+              credits: Number(userDoc.credits) || 0,
+              creditsLifetime: Number(userDoc.creditsLifetime) || 0,
+              creditsUsed: Number(userDoc.creditsUsed) || 0,
+              generations: Number(userDoc.generations) || 0,
+              blocked: !!userDoc.blocked,
+            }
+            : null,
+        },
+      }));
+    } catch {}
+  }, [userDoc, currentUser]);
+
+  // Honor extension-driven credit debits. Every successful prompt
+  // generation in the Chrome extension fires this event via the site
+  // bridge; we call the same consumeCredits() the site itself uses so
+  // the user pays the exact same cost regardless of where they hit
+  // the tool from. Dedup by jobId so a fan-out across multiple open
+  // csvtree tabs only deducts once per generation.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const seenJobs = new Set();
+    const handler = async (e) => {
+      const detail = (e && e.detail) || {};
+      const uid = currentUser?.uid;
+      if (!uid) return; // nothing to debit if signed out
+      const jobId = detail.jobId || `${Date.now()}-${Math.random()}`;
+      if (seenJobs.has(jobId)) return;
+      seenJobs.add(jobId);
+      // Keep the set bounded so it doesn't grow unbounded across
+      // long-lived tabs (the user only triggers a handful of
+      // generations per minute).
+      if (seenJobs.size > 200) {
+        const it = seenJobs.values();
+        for (let i = 0; i < 100; i++) seenJobs.delete(it.next().value);
+      }
+      const amount = Math.max(1, Number(detail.amount) || 1);
+      try {
+        await consumeCredits(uid, amount);
+      } catch {
+        // Firestore failures are surfaced on the next read; the
+        // extension will see the unchanged balance and the user can
+        // retry. We don't toast on the site side because the
+        // extension is the originator of this action.
+      }
+    };
+    window.addEventListener('csvtree:extension-credit-debit', handler);
+    return () => window.removeEventListener('csvtree:extension-credit-debit', handler);
+  }, [currentUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

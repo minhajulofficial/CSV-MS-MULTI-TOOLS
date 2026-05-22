@@ -12,6 +12,8 @@ export const MSG = {
   OVERLAY_TOGGLE: 'overlay-toggle',                // { enabled } pushed when hover-overlay setting changes
   CAPTURE_TOGGLE: 'capture-toggle',                // { enabled } pushed when captureMode setting changes
   CAPTURE_FEEDBACK: 'capture-feedback',            // { state: 'started' | 'success' | 'error', imageUrl, message? } from SW → content script
+  // background ↔ csvtree.pro.bd site bridge (extension-driven credit debit)
+  EXTENSION_CREDIT_DEBIT: 'csvtree-extension-credit-debit',  // { amount, reason, jobId } pushed from SW → csvtree tab on every successful generation
 };
 
 export function sendToBackground(type, payload = {}) {

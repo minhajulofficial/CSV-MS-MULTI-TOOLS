@@ -1,24 +1,36 @@
 // site-bridge-isolated.js — runs in the ISOLATED world on
 // csvtree.pro.bd only. Receives the CustomEvent that
-// site-bridge-main.js emits with the raw site localStorage payload
-// and forwards it to the background service worker. The background
-// SW handles deobfuscation and storage.
+// site-bridge-main.js emits with the raw site localStorage payload +
+// the live user doc, and forwards them to the background service
+// worker. The background SW handles deobfuscation and storage.
+//
+// Also listens for `extension-credit-debit` messages from the SW and
+// re-dispatches them as a document event so the MAIN-world bridge
+// can hop the isolation boundary and trigger consumeCredits() on the
+// site.
 
 (() => {
-  const EVENT_NAME = 'csvtree:keys-sync';
+  const KEYS_EVENT = 'csvtree:keys-sync';
+  const DEBIT_PUSH = 'csvtree:extension-credit-debit-push';
   let lastSent = '';
 
-  window.addEventListener(EVENT_NAME, (e) => {
+  window.addEventListener(KEYS_EVENT, (e) => {
     const raw = e.detail?.raw || '';
     const meta = e.detail?.meta || null;
+    const userDoc = e.detail?.userDoc || null;
     // Suppress duplicate emissions so we don't hammer chrome.runtime
-    // every 4s when nothing actually changed.
-    const key = `${raw}|${meta?.uid || ''}`;
+    // every 4s when nothing actually changed. Include a short hash of
+    // the user doc so credit / displayName changes are not coalesced
+    // with the previous emission.
+    const userKey = userDoc
+      ? `${userDoc.uid || ''}|${userDoc.credits ?? ''}|${userDoc.plan || ''}|${userDoc.displayName || ''}|${userDoc.photoURL || ''}`
+      : '';
+    const key = `${raw}|${meta?.uid || ''}|${userKey}`;
     if (key === lastSent) return;
     lastSent = key;
     try {
       chrome.runtime.sendMessage(
-        { type: 'csvtree-site-keys-sync', raw, meta },
+        { type: 'csvtree-site-keys-sync', raw, meta, userDoc },
         () => void chrome.runtime.lastError,
       );
     } catch {
@@ -26,4 +38,26 @@
       // the next poll retry.
     }
   });
+
+  // ------------------------------------------------------------------
+  // SW → site: when the user generates a prompt via the extension,
+  // the SW asks any open csvtree tab to debit a credit. Re-dispatch
+  // on document as a CustomEvent the MAIN-world bridge listens to.
+  // ------------------------------------------------------------------
+  if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (!msg || msg.type !== 'csvtree-extension-credit-debit') return;
+      try {
+        document.dispatchEvent(new CustomEvent(DEBIT_PUSH, {
+          detail: {
+            amount: Number(msg.amount) || 1,
+            reason: String(msg.reason || 'extension-img2prompt'),
+            jobId: msg.jobId || null,
+          },
+        }));
+      } catch {
+        // Ignore — the SW will retry the next time the user generates.
+      }
+    });
+  }
 })();
