@@ -141,7 +141,7 @@ function ToolsShowcase({ tools }) {
     {
       key: 'upscaler',  to: '/tools/upscaler',   label: 'Image Upscaler',
       Icon: ZoomIn,     gradient: 'from-blue-400 to-cyan-600',
-      blurb: 'Enlarge photos 2x to 8x with ESRGAN super-resolution. Sharper, denoised output that microstock sites accept.',
+      blurb: 'Enlarge photos 2x to 6x with ESRGAN super-resolution. Sharper, denoised output that microstock sites accept.',
     },
     {
       key: 'bgRemover', to: '/tools/bg-remover', label: 'Background Remover',
@@ -269,10 +269,10 @@ function ToolDeepDive() {
       Icon: ZoomIn,
       gradient: 'from-blue-400 to-cyan-600',
       tag: 'Upscaler',
-      headline: 'Enlarge 2× to 8× without losing quality.',
+      headline: 'Enlarge 2× to 6× without losing quality.',
       body:
         'Two engines in one. Fast LANCZOS for everyday resizes, or AI Enhance (Real-ESRGAN) for full restoration of soft, noisy or low-res shots. Batch queue with single-click ZIP download. Output passes microstock review on the first submission.',
-      chips: ['2×', '4×', '6×', '8×', 'AI restore', 'Batch ZIP'],
+      chips: ['2×', '4×', '6×', 'AI restore', 'Batch ZIP'],
       cta: 'Open upscaler',
     },
     {
