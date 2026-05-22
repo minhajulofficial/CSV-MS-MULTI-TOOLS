@@ -4,6 +4,11 @@
 // same constant here so the extension can decode the payload it
 // receives from the site-bridge content scripts.
 //
+// The same shape is mirrored to Firestore at `users/{uid}.apiKeys`
+// by src/services/keySync.js, so when the extension reads keys via
+// native Firebase Auth it gets identical structure and uses the same
+// `parseApiKeysObject` helper.
+//
 // IMPORTANT: keep `OBFUSCATION_SALT` in sync with the value in the
 // site's aiApi.js. If the site rotates the salt, this extension stops
 // being able to read site-side keys.
@@ -43,8 +48,16 @@ export function parseSiteKeys(raw) {
   } catch {
     return {};
   }
-  if (!store || typeof store !== 'object') return {};
+  return parseApiKeysObject(store);
+}
 
+/**
+ * Pre-parsed variant of {@link parseSiteKeys}. Use this when the keys
+ * already come back as a JS object — e.g. Firestore returns the
+ * `apiKeys` field as an object, not a JSON string.
+ */
+export function parseApiKeysObject(store) {
+  if (!store || typeof store !== 'object') return {};
   const out = {};
   Object.entries(store).forEach(([providerId, list]) => {
     if (!Array.isArray(list) || list.length === 0) return;

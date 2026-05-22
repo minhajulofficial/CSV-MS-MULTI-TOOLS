@@ -26,61 +26,104 @@ https://csvtree.pro.bd.
 
 ## How sign-in works
 
-The extension piggybacks on the site's existing Firebase auth — it
-doesn't run its own login flow, doesn't bundle the Firebase SDK, and
-doesn't need a separate OAuth client. The flow is:
+As of **v0.5.0** the extension runs Firebase Auth natively. There
+are two ways to sign in, and either one ends up at the same Firebase
+user, the same Firestore doc, and the same credit balance.
 
-1. Open the side panel. If you're not signed in yet, you'll see a
-   **"Open csvtree.pro.bd to sign in"** button.
-2. Click it. The site opens and (if needed) prompts you to sign in
-   with Google.
-3. A content-script bridge (only active on `csvtree.pro.bd`) reads
-   the live Firebase user doc (uid, display name, photo URL,
-   credits, plan, generations) and forwards it to the extension via
-   `chrome.storage.local.userDoc`.
-4. Come back to the side panel — within ~1 second you'll see your
-   avatar + credit count in the header.
+### Native (default)
 
-If the user doc updates on the site (credits granted by an admin,
-monthly reset, a generation in another tab), the side panel
-reflects the new state within ~4 seconds.
+1. Open the side panel — the empty state shows **"Sign in with
+   Google"** as the primary CTA.
+2. Click it. Chrome shows its account chooser via
+   `chrome.identity.getAuthToken`. Pick your Google account and
+   approve the `openid`, `email`, `profile` scopes.
+3. The extension trades the Google OAuth access token for a
+   Firebase session (`signInWithCredential` with
+   `GoogleAuthProvider.credential(null, accessToken)`).
+4. A Firestore `onSnapshot` on `users/{uid}` keeps the side panel's
+   avatar / display name / plan / credits + the synced API keys in
+   real time. No site tab required.
+
+Signing in this way works on a brand-new Chrome profile that has
+never visited csvtree.pro.bd — the only prerequisite is the
+Chrome-Extension OAuth client wired up in `manifest.json` (see
+[Configuring the OAuth client](#configuring-the-oauth-client)).
+
+### Site bridge (fallback)
+
+If you'd rather sign in on the website, click **"Open csvtree.pro.bd
+to sign in"** in the empty state. A content-script bridge (only
+active on csvtree.pro.bd) reads the live Firebase user doc and
+forwards it to `chrome.storage.local.userDoc`. The side panel
+reflects the bridged state within ~4 seconds.
+
+The bridge is auto-disabled while the native session is active so
+the two paths don't fight over the user doc.
 
 ## How keys work
 
-The extension is **site-only** for credentials too. There is no
-"paste your key here" UI — keys are managed exclusively on
-csvtree.pro.bd and mirrored in by the same bridge that handles
-sign-in.
+Provider keys are still managed exclusively on csvtree.pro.bd —
+there is no "paste your key here" UI in the extension. v0.5.0
+changes the *transport* but not the user-facing experience.
 
-1. After signing in, save your Groq / Gemini / OpenAI / Mistral /
-   OpenRouter key under **Settings → API Keys** on the site.
-2. The bridge picks it up, deobfuscates it, and writes it to
-   `chrome.storage.local.keys`. The extension's settings drawer
-   shows it under "Synced from csvtree.pro.bd".
-3. The active-provider dropdown is restricted to providers that
+1. Sign in (either way — native or site bridge).
+2. Save your Groq / Gemini / OpenAI / Mistral / OpenRouter key
+   under **Settings → API Keys** on the site. The site mirrors the
+   obfuscated key store to `users/{uid}.apiKeys` in Firestore (see
+   `src/services/keySync.js`).
+3. The extension reads `users/{uid}.apiKeys` via its own Firestore
+   `onSnapshot` subscription, deobfuscates each active key, and
+   writes the plaintext into `chrome.storage.local.keys`. The
+   settings drawer shows them under **"Synced from your CSV Tree
+   account"**.
+4. The active-provider dropdown is restricted to providers that
    actually have a synced key.
 
-If you rotate a key on the site, the extension picks up the new one
-within ~4 seconds (the bridge polls the same tab) or instantly when
-the site fires a `storage` event.
+If you rotate a key on the site, the Firestore listener fires
+within a second and the extension picks up the new value
+immediately.
 
 ## How credits work
 
 The extension charges credits exactly like the site's Image-to-Prompt
 tool: **1 credit per generated prompt**.
 
-- After each successful generation in the extension, the service
-  worker broadcasts a `csvtree-extension-credit-debit` message to
-  any signed-in `csvtree.pro.bd` tab.
-- That tab's `AuthContext` calls `consumeCredits(uid, 1)` on
-  Firestore. The new balance bubbles back through the bridge
-  within a couple of seconds and the side panel updates.
-- If you have no `csvtree.pro.bd` tab open during a generation, the
+- **Native session active:** the service worker writes directly to
+  `users/{uid}` in Firestore with the same atomic
+  `credits: increment(-1) / creditsUsed: increment(1) /
+  generations: increment(1)` shape the site uses (see
+  `src/services/userService.js::consumeCredits`). The Firestore
+  rules already allow this self-decrement, so no rules change is
+  needed. The new balance bubbles back through the same
+  `onSnapshot` the side panel uses.
+- **Site bridge session active:** the service worker broadcasts a
+  `csvtree-extension-credit-debit` message to any signed-in
+  `csvtree.pro.bd` tab; that tab's `AuthContext` calls
+  `consumeCredits(uid, 1)` on Firestore on the extension's behalf.
+  If no `csvtree.pro.bd` tab is open during a generation, the
   prompt still completes but the debit is best-effort — the next
   successful generation while a tab is open will catch up.
-- The extension never writes to Firestore directly. All credit
-  bookkeeping is the site's responsibility, so the existing
-  Firestore rules apply unchanged.
+- Either path uses the same `consumeCredits` semantics so the two
+  surfaces stay perfectly in lockstep.
+
+## Configuring the OAuth client
+
+Native sign-in needs a Google OAuth client of type **Chrome
+Extension** wired up in the Firebase project's GCP console.
+
+1. Open https://console.cloud.google.com/apis/credentials and pick
+   the `csvtree` project (same project as `src/firebase/config.js`).
+2. **Create credentials → OAuth client ID**.
+3. Application type: **Chrome Extension**.
+4. Application ID: **`niohglhmciippohfdmfhipfbeelhmjdj`** — the
+   stable extension ID pinned by the `key` field in
+   `public/manifest.json`.
+5. Copy the resulting client ID and paste it into
+   `public/manifest.json` → `oauth2.client_id`.
+
+The scopes `openid`, `email`, `profile` are already declared.
+Firebase Auth accepts a Google access token for any client in the
+same GCP project, so no separate Firebase OAuth setup is needed.
 
 ## Building
 
@@ -150,6 +193,9 @@ extension/
 │   │   ├── image-fetch.js     # URL → base64, with auto-resize
 │   │   ├── storage.js         # async wrappers around chrome.storage.local
 │   │   ├── site-keys.js       # XOR deobfuscate (must match aiApi.js's salt)
+│   │   ├── firebase.js        # Firebase init (Auth + Firestore, IndexedDB persistence)
+│   │   ├── native-auth.js     # chrome.identity ↔ Firebase Auth bridge, consumeCredits
+│   │   ├── native-sync.js     # onSnapshot → chrome.storage.local sync controller
 │   │   ├── txt-export.js      # buildPromptTxt + chrome.downloads
 │   │   └── messages.js        # message-type constants
 │   └── styles/tailwind.css
@@ -169,6 +215,11 @@ extension/
   default** — you have to flip the Start Capture pill to opt in.
 - Keys are stored in `chrome.storage.local`, which is scoped per
   extension and inaccessible to web pages.
+- Native sign-in only requests `openid`, `email`, `profile` from
+  Google — the minimum needed to identify you to Firebase Auth.
+  No Drive / Gmail / Calendar / Contacts scope is ever requested.
+  Firebase Auth state is persisted to IndexedDB scoped to this
+  extension's origin and is wiped when you click Sign out.
 
 ## Roadmap
 
@@ -184,13 +235,19 @@ extension/
   CTA. Prompt-length control is now a twin-slider matching the
   site's RangeSlider (50–1500, step 25; defaults 300–700, same as
   the site's GeneratorWorkbench).
-- **v0.4.0 (this release):** **Account sync.** Sign-in happens on
-  the site; the extension shows your avatar, display name, plan
-  badge, and live credit balance in the side panel. Successful
-  generations in the extension debit 1 credit from your site
-  account through the bridge — same charging model as the site's
-  own Image-to-Prompt tool.
-- **Next:** Native Firebase Auth + Firestore in the extension for
-  users who never visit csvtree.pro.bd. Requires the project owner
-  to create a GCP OAuth client of type "Chrome Extension" bound to
-  ID `niohglhmciippohfdmfhipfbeelhmjdj`.
+- **v0.4.0:** **Account sync.** Sign-in happens on the site; the
+  extension shows your avatar, display name, plan badge, and live
+  credit balance in the side panel. Successful generations in the
+  extension debit 1 credit from your site account through the
+  bridge — same charging model as the site's own Image-to-Prompt
+  tool.
+- **v0.5.0 (this release):** **Native Firebase Auth + Firestore.**
+  Sign in with Google directly inside the extension via
+  `chrome.identity.getAuthToken` — no site visit required. The
+  side panel runs its own `onSnapshot` on `users/{uid}` for live
+  credits + plan + apiKeys. Credit debits are issued straight to
+  Firestore from the service worker; the site bridge stays as a
+  fallback when no native session is active.
+- **Next:** Adobe Stock / Shutterstock / Freepik metadata
+  generation (title, keywords, description, CSV export) directly
+  in the side panel.
