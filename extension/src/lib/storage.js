@@ -1,0 +1,162 @@
+// Thin async wrappers around chrome.storage.local. Used everywhere
+// the extension needs to persist state across side panel reopens and
+// browser restarts.
+//
+// Schema (top-level keys in chrome.storage.local):
+//
+//   settings = {
+//     activeProvider: 'groq' | 'gemini' | 'openai' | 'mistral' | 'openrouter',
+//     promptMin: number,
+//     promptMax: number,
+//     whiteBackground: boolean,
+//     cameraParameters: boolean,
+//     negativePromptWords: string,
+//     hoverOverlayEnabled: boolean,
+//   }
+//
+//   keys = {
+//     <providerId>: string,   // plaintext API key the user pasted
+//   }
+//
+//   prompts = [
+//     {
+//       id: string,            // crypto.randomUUID()
+//       prompt: string,        // generated prompt text
+//       thumbnail: string,     // small data: URL (base64 jpeg, ≤200px on long edge)
+//       sourceUrl: string,     // page the user was on
+//       imageUrl: string,      // original image URL (for re-runs / debugging)
+//       provider: string,      // provider id used
+//       createdAt: number,     // Date.now()
+//     },
+//     …
+//   ]
+
+const DEFAULT_SETTINGS = {
+  activeProvider: 'groq',
+  promptMin: 600,
+  promptMax: 1200,
+  whiteBackground: false,
+  cameraParameters: false,
+  negativePromptWords: '',
+  hoverOverlayEnabled: false,
+};
+
+function hasChromeStorage() {
+  return typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
+}
+
+export function getSettings() {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve({ ...DEFAULT_SETTINGS });
+    chrome.storage.local.get(['settings'], (data) => {
+      resolve({ ...DEFAULT_SETTINGS, ...(data.settings || {}) });
+    });
+  });
+}
+
+export function setSettings(patch) {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve({ ...DEFAULT_SETTINGS, ...patch });
+    chrome.storage.local.get(['settings'], (data) => {
+      const next = { ...DEFAULT_SETTINGS, ...(data.settings || {}), ...patch };
+      chrome.storage.local.set({ settings: next }, () => resolve(next));
+    });
+  });
+}
+
+export function getKeys() {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve({});
+    chrome.storage.local.get(['keys'], (data) => resolve(data.keys || {}));
+  });
+}
+
+/**
+ * Per-provider metadata: { providerId: { source: 'site' | 'manual',
+ * uid, syncedAt } }. Populated by the background SW when the
+ * site-bridge content scripts push fresh keys, or when the user
+ * pastes a key manually in Settings.
+ */
+export function getKeysMeta() {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve({});
+    chrome.storage.local.get(['keysMeta'], (data) => resolve(data.keysMeta || {}));
+  });
+}
+
+export function setKey(providerId, value) {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve({});
+    chrome.storage.local.get(['keys', 'keysMeta'], (data) => {
+      const nextKeys = { ...(data.keys || {}) };
+      const nextMeta = { ...(data.keysMeta || {}) };
+      if (value) {
+        nextKeys[providerId] = value;
+        nextMeta[providerId] = { source: 'manual', uid: null, syncedAt: Date.now() };
+      } else {
+        delete nextKeys[providerId];
+        delete nextMeta[providerId];
+      }
+      chrome.storage.local.set({ keys: nextKeys, keysMeta: nextMeta }, () => resolve(nextKeys));
+    });
+  });
+}
+
+export function getPrompts() {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve([]);
+    chrome.storage.local.get(['prompts'], (data) => {
+      resolve(Array.isArray(data.prompts) ? data.prompts : []);
+    });
+  });
+}
+
+export function addPrompt(entry) {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve([entry]);
+    chrome.storage.local.get(['prompts'], (data) => {
+      const list = Array.isArray(data.prompts) ? data.prompts : [];
+      const next = [entry, ...list].slice(0, 500); // cap to avoid blowing past the 10 MB quota
+      chrome.storage.local.set({ prompts: next }, () => resolve(next));
+    });
+  });
+}
+
+export function removePrompt(id) {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve([]);
+    chrome.storage.local.get(['prompts'], (data) => {
+      const list = Array.isArray(data.prompts) ? data.prompts : [];
+      const next = list.filter((p) => p.id !== id);
+      chrome.storage.local.set({ prompts: next }, () => resolve(next));
+    });
+  });
+}
+
+export function clearPrompts() {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve([]);
+    chrome.storage.local.set({ prompts: [] }, () => resolve([]));
+  });
+}
+
+/**
+ * Subscribe to changes in chrome.storage.local. Returns an unsubscribe
+ * function. The listener receives the *current* value of the key
+ * (already merged with defaults for `settings`).
+ */
+export function subscribe(key, listener) {
+  if (!hasChromeStorage()) return () => {};
+  const handler = (changes, area) => {
+    if (area !== 'local') return;
+    if (!Object.prototype.hasOwnProperty.call(changes, key)) return;
+    const newValue = changes[key].newValue;
+    if (key === 'settings') {
+      listener({ ...DEFAULT_SETTINGS, ...(newValue || {}) });
+    } else {
+      listener(newValue);
+    }
+  };
+  chrome.storage.onChanged.addListener(handler);
+  return () => chrome.storage.onChanged.removeListener(handler);
+}

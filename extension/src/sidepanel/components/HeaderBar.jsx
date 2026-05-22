@@ -1,0 +1,41 @@
+import React from 'react';
+import { Settings as SettingsIcon, Download, Wand2 } from 'lucide-react';
+
+export default function HeaderBar({ provider, onOpenSettings, onExport, exportDisabled, promptCount }) {
+  return (
+    <header className="flex items-center justify-between gap-2 border-b border-zinc-800/80 bg-zinc-950/95 px-3 py-2.5">
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-amber-400 to-orange-600 text-zinc-900">
+          <Wand2 size={16} strokeWidth={2.4} />
+        </div>
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-zinc-100 leading-tight">CSV Tree</div>
+          <div className="text-[10px] uppercase tracking-wide text-zinc-500 leading-tight truncate">
+            {provider.name} · {provider.model}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exportDisabled}
+          className="btn-ghost disabled:opacity-30 disabled:hover:bg-transparent"
+          title={exportDisabled ? 'No prompts collected yet' : `Export ${promptCount} prompt(s) as .txt`}
+        >
+          <Download size={15} />
+          <span className="hidden sm:inline">.txt</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="btn-ghost"
+          title="Settings"
+        >
+          <SettingsIcon size={15} />
+        </button>
+      </div>
+    </header>
+  );
+}

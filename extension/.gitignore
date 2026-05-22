@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.zip
+
+# Private key used to sign development builds of the extension. The
+# public counterpart is committed into public/manifest.json under the
+# `key` field; the private key MUST stay out of git. If you ever lose
+# this file you'll get a different extension ID on the next build,
+# which would force you to recreate the GCP OAuth client.
+extension-key.pem
+extension-key.pub.der
