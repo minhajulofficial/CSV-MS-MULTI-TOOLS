@@ -19,7 +19,8 @@ import {
   subscribeToUserDoc,
   subscribeToTierApiKeys,
 } from '../services/userService';
-import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys } from '../services/aiApi';
+import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys, hydrateApiKeysFromCloud } from '../services/aiApi';
+import { resetKeySyncCache } from '../services/keySync';
 
 const AuthContext = createContext();
 
@@ -155,6 +156,10 @@ export function AuthProvider({ children }) {
           setAdminKeys(data?.adminApiKeys || {});
           setCurrentUserPlan(data?.plan || 'free');
           syncTierSubscription(data?.plan || 'free');
+          // Pull any provider keys saved on another device (e.g. the
+          // Chrome extension) into this tab's localStorage. Failures
+          // are silent — local keys remain authoritative.
+          hydrateApiKeysFromCloud().catch(() => {});
         } catch (err) {
           const data = await getUserDoc(user.uid).catch(() => null);
           setUserDoc(data);
@@ -177,6 +182,9 @@ export function AuthProvider({ children }) {
         setAdminKeys({});
         setCurrentUserPlan('free');
         syncTierSubscription(null);
+        // Drop the debounce snapshot so the next sign-in's first
+        // mirror to Firestore isn't suppressed as a duplicate.
+        resetKeySyncCache();
       }
       setLoading(false);
     });
