@@ -263,7 +263,18 @@ extension/
   credits + plan + apiKeys. Credit debits are issued straight to
   Firestore from the service worker; the site bridge stays as a
   fallback when no native session is active.
-- **v0.5.1 (this release):** **Auto-fallback across every synced
+- **v0.5.2 (this release):** **Manual Save + maintenance actions.**
+  Settings no longer auto-commit on every keystroke / toggle. A
+  sticky **Save settings** bar at the bottom of the drawer commits
+  the entire draft on click, and shows a "No changes" / "Saved"
+  state otherwise. Added a **Reload extension** button (wraps
+  `chrome.runtime.reload()`) for when the SW gets wedged, and a
+  **Clear all data + reload** danger-zone button that wipes every
+  chrome.storage.local key and restarts the extension — useful as
+  a one-click factory reset. A new **Clear collected prompts**
+  button removes only the captured prompt rows without touching
+  keys or settings.
+- **v0.5.1:** **Auto-fallback across every synced
   provider.** Removed the "Active provider" dropdown — whatever
   keys the user has on csvtree.pro.bd are tried in PROVIDERS
   order until one returns a usable prompt. Added Cloudflare,
