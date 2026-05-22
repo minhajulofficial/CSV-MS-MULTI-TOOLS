@@ -5,12 +5,15 @@ import EmptyState from './components/EmptyState.jsx';
 import SettingsDrawer from './components/SettingsDrawer.jsx';
 import StatusBanner from './components/StatusBanner.jsx';
 import KeyOnboarding from './components/KeyOnboarding.jsx';
+import PendingRow from './components/PendingRow.jsx';
+import DropTarget from './components/DropTarget.jsx';
 import {
   getPrompts,
   removePrompt,
   clearPrompts,
   subscribe,
   getSettings,
+  setSettings,
   getKeys,
   getKeysMeta,
 } from '../lib/storage.js';
@@ -18,24 +21,30 @@ import { downloadPromptsTxt } from '../lib/txt-export.js';
 import { MSG } from '../lib/messages.js';
 import { getProvider } from '../lib/providers.js';
 
+// Max in-flight rows kept on screen so the panel doesn't grow without
+// bound if the background SW dies before broadcasting completion.
+const MAX_PENDING = 6;
+const PENDING_TTL_MS = 90_000;
+
 export default function App() {
   const [prompts, setPrompts] = useState([]);
-  const [settings, setSettings] = useState(null);
+  const [settings, setSettingsState] = useState(null);
   const [keys, setKeys] = useState({});
   const [keysMeta, setKeysMeta] = useState({});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [status, setStatus] = useState(null); // { kind: 'busy' | 'error', message }
+  const [pending, setPending] = useState([]); // [{ jobId, imageUrl, sourceUrl, startedAt }]
 
   // Initial load.
   useEffect(() => {
     Promise.all([getPrompts(), getSettings(), getKeys(), getKeysMeta()]).then(([p, s, k, m]) => {
       setPrompts(p);
-      setSettings(s);
+      setSettingsState(s);
       setKeys(k);
       setKeysMeta(m);
     });
     const unsubPrompts = subscribe('prompts', (v) => setPrompts(Array.isArray(v) ? v : []));
-    const unsubSettings = subscribe('settings', (v) => setSettings(v));
+    const unsubSettings = subscribe('settings', (v) => setSettingsState(v));
     const unsubKeys = subscribe('keys', (v) => setKeys(v || {}));
     const unsubKeysMeta = subscribe('keysMeta', (v) => setKeysMeta(v || {}));
     return () => {
@@ -52,15 +61,38 @@ export default function App() {
     if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return;
     const handler = (msg) => {
       if (!msg || typeof msg !== 'object') return;
-      if (msg.type === MSG.PROMPT_GENERATED) {
+      if (msg.type === MSG.GENERATION_STARTED) {
+        setPending((cur) => {
+          const next = [
+            { jobId: msg.jobId, imageUrl: msg.imageUrl || '', sourceUrl: msg.sourceUrl || '', startedAt: Date.now() },
+            ...cur.filter((j) => j.jobId !== msg.jobId),
+          ].slice(0, MAX_PENDING);
+          return next;
+        });
+        setStatus(null);
+      } else if (msg.type === MSG.PROMPT_GENERATED) {
+        setPending((cur) => cur.filter((j) => j.jobId !== msg.jobId));
         setStatus(null);
       } else if (msg.type === MSG.PROMPT_FAILED) {
+        setPending((cur) => cur.filter((j) => j.jobId !== msg.jobId));
         setStatus({ kind: 'error', message: msg.error || 'Generation failed.' });
       }
     };
     chrome.runtime.onMessage.addListener(handler);
     return () => chrome.runtime.onMessage.removeListener(handler);
   }, []);
+
+  // Sweep stale in-flight rows whose SW broadcast got lost (e.g. SW
+  // killed mid-fetch). 90s is conservative — the longest provider
+  // call we've seen is ~30s.
+  useEffect(() => {
+    if (pending.length === 0) return undefined;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setPending((cur) => cur.filter((j) => now - j.startedAt < PENDING_TTL_MS));
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, [pending.length]);
 
   const handleDelete = useCallback(async (id) => {
     const next = await removePrompt(id);
@@ -80,6 +112,11 @@ export default function App() {
     }
   }, [prompts]);
 
+  const handleToggleCapture = useCallback(async (next) => {
+    const updated = await setSettings({ captureMode: !!next });
+    setSettingsState(updated);
+  }, []);
+
   if (!settings) {
     return (
       <div className="flex h-full items-center justify-center text-zinc-500 text-sm">
@@ -90,7 +127,8 @@ export default function App() {
 
   const activeProvider = getProvider(settings.activeProvider);
   const hasActiveKey = Boolean(keys[activeProvider.id]);
-  const showOnboarding = !hasActiveKey && prompts.length === 0;
+  const showOnboarding = !hasActiveKey && prompts.length === 0 && pending.length === 0;
+  const captureMode = !!settings.captureMode;
 
   return (
     <div className="flex h-full flex-col">
@@ -100,6 +138,8 @@ export default function App() {
         onExport={handleExport}
         exportDisabled={prompts.length === 0}
         promptCount={prompts.length}
+        captureMode={captureMode}
+        onToggleCapture={handleToggleCapture}
       />
 
       {status && (
@@ -116,10 +156,34 @@ export default function App() {
             provider={activeProvider}
             onOpenSettings={() => setSettingsOpen(true)}
           />
-        ) : prompts.length === 0 ? (
-          <EmptyState />
         ) : (
-          <PromptList prompts={prompts} onDelete={handleDelete} />
+          <>
+            {pending.length > 0 && (
+              <ul>
+                {pending.map((job) => (
+                  <li key={job.jobId}>
+                    <PendingRow job={job} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {prompts.length === 0 && pending.length === 0 ? (
+              <EmptyState
+                captureMode={captureMode}
+                onError={(message) => setStatus({ kind: 'error', message })}
+              />
+            ) : (
+              <>
+                <PromptList prompts={prompts} onDelete={handleDelete} />
+                {/* Always keep a small drop target available below the
+                    list so the user can keep adding local files without
+                    scrolling back up. */}
+                <div className="px-5 pb-5">
+                  <DropTarget onError={(message) => setStatus({ kind: 'error', message })} />
+                </div>
+              </>
+            )}
+          </>
         )}
       </div>
 

@@ -164,7 +164,26 @@ export default function SettingsDrawer({ settings, keys, keysMeta = {}, promptCo
           </div>
         </section>
 
-        {/* Toggles */}
+        {/* Capture behaviour */}
+        <section>
+          <h3 className="field-label mb-2">Capture behaviour</h3>
+          <div className="space-y-2">
+            <Toggle
+              label="One-click capture mode"
+              hint="When on, clicking any image on any tab adds it to the prompt list. Same as the Start Capture pill at the top."
+              value={settings.captureMode}
+              onChange={(v) => updateSetting({ captureMode: v })}
+            />
+            <Toggle
+              label="Show wand button on hover (legacy)"
+              hint="Floating ✦ wand appears on each image. Useful if one-click capture is too aggressive."
+              value={settings.hoverOverlayEnabled}
+              onChange={(v) => updateSetting({ hoverOverlayEnabled: v })}
+            />
+          </div>
+        </section>
+
+        {/* Style hints */}
         <section>
           <h3 className="field-label mb-2">Style hints</h3>
           <div className="space-y-2">
@@ -179,12 +198,6 @@ export default function SettingsDrawer({ settings, keys, keysMeta = {}, promptCo
               hint="Ask for lens, aperture and shutter speed when relevant."
               value={settings.cameraParameters}
               onChange={(v) => updateSetting({ cameraParameters: v })}
-            />
-            <Toggle
-              label="Show overlay button on hover"
-              hint="Floating wand button appears on every image on every site. Default: off (right-click still works)."
-              value={settings.hoverOverlayEnabled}
-              onChange={(v) => updateSetting({ hoverOverlayEnabled: v })}
             />
           </div>
         </section>

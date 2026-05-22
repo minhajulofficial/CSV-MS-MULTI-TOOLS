@@ -5,10 +5,13 @@ export const MSG = {
   // sidepanel ↔ background
   GENERATE_FROM_URL: 'generate-from-url',          // { imageUrl, sourceUrl, fromContentScript? }
   GENERATE_FROM_BASE64: 'generate-from-base64',    // { base64, mimeType, sourceUrl, imageUrl? }
-  PROMPT_GENERATED: 'prompt-generated',            // { entry } broadcast on success
-  PROMPT_FAILED: 'prompt-failed',                  // { error, imageUrl, sourceUrl } broadcast on failure
+  GENERATION_STARTED: 'generation-started',        // { jobId, imageUrl, sourceUrl, thumbnail? } broadcast when a job starts
+  PROMPT_GENERATED: 'prompt-generated',            // { entry, jobId? } broadcast on success
+  PROMPT_FAILED: 'prompt-failed',                  // { error, imageUrl, sourceUrl, jobId? } broadcast on failure
   // background ↔ content script
-  OVERLAY_TOGGLE: 'overlay-toggle',                // { enabled } pushed when setting changes
+  OVERLAY_TOGGLE: 'overlay-toggle',                // { enabled } pushed when hover-overlay setting changes
+  CAPTURE_TOGGLE: 'capture-toggle',                // { enabled } pushed when captureMode setting changes
+  CAPTURE_FEEDBACK: 'capture-feedback',            // { state: 'started' | 'success' | 'error', imageUrl, message? } from SW → content script
 };
 
 export function sendToBackground(type, payload = {}) {

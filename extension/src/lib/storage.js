@@ -11,7 +11,10 @@
 //     whiteBackground: boolean,
 //     cameraParameters: boolean,
 //     negativePromptWords: string,
-//     hoverOverlayEnabled: boolean,
+//     captureMode: boolean,            // one-click capture: click any <img> on
+//                                      // any tab → auto-collect → auto-gen.
+//                                      // Pushed to every tab's content script.
+//     hoverOverlayEnabled: boolean,    // legacy wand overlay. Off by default.
 //   }
 //
 //   keys = {
@@ -38,6 +41,7 @@ const DEFAULT_SETTINGS = {
   whiteBackground: false,
   cameraParameters: false,
   negativePromptWords: '',
+  captureMode: false,
   hoverOverlayEnabled: false,
 };
 

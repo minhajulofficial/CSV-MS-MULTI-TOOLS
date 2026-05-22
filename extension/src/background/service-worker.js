@@ -117,22 +117,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // ---------------------------------------------------------------------------
-// Setting changes: forward overlay toggle to every open tab so the
-// content script can attach / detach immediately.
+// Setting changes: forward capture-mode + hover-overlay toggles to every
+// open tab so the content script can attach / detach immediately. The
+// content script also reads `chrome.storage.onChanged` directly as a
+// belt-and-braces sync, but the explicit broadcast keeps the toggle
+// latency closer to 0 than to 100ms.
 // ---------------------------------------------------------------------------
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (!changes.settings) return;
-  const before = changes.settings.oldValue?.hoverOverlayEnabled;
-  const after = changes.settings.newValue?.hoverOverlayEnabled;
-  if (before === after) return;
+  const before = changes.settings.oldValue || {};
+  const after = changes.settings.newValue || {};
+  const events = [];
+  if (before.hoverOverlayEnabled !== after.hoverOverlayEnabled) {
+    events.push({ type: MSG.OVERLAY_TOGGLE, enabled: !!after.hoverOverlayEnabled });
+  }
+  if (before.captureMode !== after.captureMode) {
+    events.push({ type: MSG.CAPTURE_TOGGLE, enabled: !!after.captureMode });
+  }
+  if (!events.length) return;
   chrome.tabs.query({}, (tabs) => {
     tabs.forEach((tab) => {
       if (tab.id == null) return;
-      chrome.tabs.sendMessage(tab.id, { type: MSG.OVERLAY_TOGGLE, enabled: !!after }, () => {
-        // ignore tabs without the content script attached
-        void chrome.runtime.lastError;
+      events.forEach((evt) => {
+        chrome.tabs.sendMessage(tab.id, evt, () => {
+          void chrome.runtime.lastError;
+        });
       });
     });
   });
@@ -186,15 +197,19 @@ async function handleSiteKeysSync({ raw, meta }) {
 }
 
 async function runJobFromUrl({ imageUrl, sourceUrl }) {
+  const jobId = crypto.randomUUID();
+  broadcastStarted({ jobId, imageUrl, sourceUrl });
   try {
     const { base64, mimeType } = await fetchImageAsBase64(imageUrl);
-    await runJobFromBase64({ base64, mimeType, sourceUrl, imageUrl });
+    await runJobFromBase64({ jobId, base64, mimeType, sourceUrl, imageUrl });
   } catch (err) {
-    broadcastFailure({ error: friendly(err), imageUrl, sourceUrl });
+    broadcastFailure({ jobId, error: friendly(err), imageUrl, sourceUrl });
   }
 }
 
-async function runJobFromBase64({ base64, mimeType, sourceUrl, imageUrl }) {
+async function runJobFromBase64({ jobId, base64, mimeType, sourceUrl, imageUrl }) {
+  const id = jobId || crypto.randomUUID();
+  if (!jobId) broadcastStarted({ jobId: id, imageUrl, sourceUrl });
   try {
     const settings = await getSettings();
     const keys = await getKeys();
@@ -202,6 +217,7 @@ async function runJobFromBase64({ base64, mimeType, sourceUrl, imageUrl }) {
     const apiKey = keys[provider.id];
     if (!apiKey) {
       broadcastFailure({
+        jobId: id,
         error: `No API key saved for ${provider.name}. Open Settings in the side panel and paste one.`,
         imageUrl,
         sourceUrl,
@@ -233,9 +249,9 @@ async function runJobFromBase64({ base64, mimeType, sourceUrl, imageUrl }) {
       createdAt: Date.now(),
     };
     await addPrompt(entry);
-    broadcastSuccess(entry);
+    broadcastSuccess({ entry, jobId: id, imageUrl, sourceUrl });
   } catch (err) {
-    broadcastFailure({ error: friendly(err), imageUrl, sourceUrl });
+    broadcastFailure({ jobId: id, error: friendly(err), imageUrl, sourceUrl });
   }
 }
 
@@ -251,17 +267,46 @@ function shrinkBase64(b64, kFactor) {
   return b64.slice(0, Math.max(4_000, Math.floor(b64.length / kFactor)));
 }
 
-function broadcastSuccess(entry) {
-  chrome.runtime.sendMessage({ type: MSG.PROMPT_GENERATED, entry }, () => {
-    void chrome.runtime.lastError;
-  });
-}
-
-function broadcastFailure({ error, imageUrl, sourceUrl }) {
+function broadcastStarted({ jobId, imageUrl, sourceUrl }) {
   chrome.runtime.sendMessage(
-    { type: MSG.PROMPT_FAILED, error: String(error), imageUrl, sourceUrl },
+    { type: MSG.GENERATION_STARTED, jobId, imageUrl, sourceUrl },
     () => void chrome.runtime.lastError,
   );
+}
+
+function broadcastSuccess({ entry, jobId, imageUrl, sourceUrl }) {
+  chrome.runtime.sendMessage(
+    { type: MSG.PROMPT_GENERATED, entry, jobId },
+    () => void chrome.runtime.lastError,
+  );
+  // Tell the originating content script (if any) so the page-level
+  // toast can flip from "Generating…" to "Added to side panel ✓".
+  notifyTabsCaptureFeedback({ state: 'success', imageUrl, sourceUrl });
+}
+
+function broadcastFailure({ error, imageUrl, sourceUrl, jobId }) {
+  chrome.runtime.sendMessage(
+    { type: MSG.PROMPT_FAILED, error: String(error), imageUrl, sourceUrl, jobId },
+    () => void chrome.runtime.lastError,
+  );
+  notifyTabsCaptureFeedback({ state: 'error', imageUrl, sourceUrl, message: String(error) });
+}
+
+function notifyTabsCaptureFeedback({ state, imageUrl, sourceUrl, message }) {
+  // Best-effort — we don't know exactly which tab the job came from
+  // when the side panel kicked it off (paste-URL flow), so we
+  // broadcast to all tabs. Content scripts gate on the URL match
+  // before showing the toast.
+  chrome.tabs.query({}, (tabs) => {
+    tabs.forEach((tab) => {
+      if (tab.id == null) return;
+      chrome.tabs.sendMessage(
+        tab.id,
+        { type: MSG.CAPTURE_FEEDBACK, state, imageUrl, sourceUrl, message },
+        () => void chrome.runtime.lastError,
+      );
+    });
+  });
 }
 
 function friendly(err) {

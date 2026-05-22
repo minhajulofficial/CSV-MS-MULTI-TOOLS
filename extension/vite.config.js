@@ -3,7 +3,9 @@
 //
 //   1. sidepanel.html + sidepanel.js   — the React side panel UI
 //   2. background.js                    — Manifest V3 service worker
-//   3. content.js                       — optional hover-overlay content script
+//   3. capture-mode.js                  — content script (click-to-capture
+//      mode + optional hover wand). Replaces the older hover-overlay.js
+//      shipped in v0.1.0.
 //
 // publicDir copies everything in ./public (manifest.json, icons) into
 // dist/ as-is. After `npm run build` the dist/ folder is ready to
@@ -29,7 +31,7 @@ export default defineConfig({
       input: {
         sidepanel: resolve(__dirname, 'sidepanel.html'),
         background: resolve(__dirname, 'src/background/service-worker.js'),
-        content: resolve(__dirname, 'src/content/hover-overlay.js'),
+        'capture-mode': resolve(__dirname, 'src/content/capture-mode.js'),
         'site-bridge-main': resolve(__dirname, 'src/content/site-bridge-main.js'),
         'site-bridge-isolated': resolve(__dirname, 'src/content/site-bridge-isolated.js'),
       },
@@ -40,7 +42,7 @@ export default defineConfig({
         // entry can use a hashed name.
         entryFileNames: (chunk) => {
           if (chunk.name === 'background') return 'background.js';
-          if (chunk.name === 'content') return 'content.js';
+          if (chunk.name === 'capture-mode') return 'capture-mode.js';
           if (chunk.name === 'site-bridge-main') return 'site-bridge-main.js';
           if (chunk.name === 'site-bridge-isolated') return 'site-bridge-isolated.js';
           return 'assets/[name]-[hash].js';
