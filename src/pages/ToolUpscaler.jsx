@@ -17,14 +17,14 @@
 //                   GET /jobs/{id}/result) so requests don't time out
 //                   at the Cloudflare/Render ~100 s edge boundary.
 //
-// Each engine supports 2x / 4x / 6x / 8x scales. The set of allowed
+// Each engine supports 2x / 4x / 6x scales. The set of allowed
 // scales is auto-detected on mount from the backend's `GET /` response
 // (the PixelBoost API publishes a `scales` array since PR #14), and we
-// fall back to the full {2,4,6,8} set if the backend is briefly
+// fall back to the full {2,4,6} set if the backend is briefly
 // unreachable. The AI worker is natively 4x; the backend handles other
-// scales by chaining LANCZOS (down for 2x, up for 6x/8x), which can
+// scales by chaining LANCZOS (down for 2x, up for 6x), which can
 // soften AI-recovered detail — we surface a warning when AI mode is
-// paired with 6x/8x.
+// paired with 6x.
 //
 // The output format selector exposes PNG / JPEG / WebP — PNG and JPEG are
 // produced directly by the backend, WebP is re-encoded client-side
@@ -83,11 +83,10 @@ const SCALE_OPTIONS = [
   { id: 2, label: '2×', blurb: 'Double' },
   { id: 4, label: '4×', blurb: 'Quad' },
   { id: 6, label: '6×', blurb: 'Six' },
-  { id: 8, label: '8×', blurb: 'Eight' },
 ];
 // Used until the backend's GET / response tells us which scales it
-// actually supports. Keeps 6×/8× visible while we wait for the probe.
-const FALLBACK_SCALE_IDS = [2, 4, 6, 8];
+// actually supports. Keeps 6× visible while we wait for the probe.
+const FALLBACK_SCALE_IDS = [2, 4, 6];
 
 // Backend accepts jpg/png. WebP is re-encoded in the browser from the
 // PNG response so the user can pick it without us needing to ship a
@@ -311,7 +310,7 @@ export default function ToolUpscaler() {
 
   // Probe the backend for the set of scales it actually accepts. Older
   // PixelBoost deploys only support {2, 4}; current ones accept {2, 4,
-  // 6, 8}. Falling back to {2, 4, 6, 8} keeps the UI populated when the
+  // 6}. Falling back to {2, 4, 6} keeps the UI populated when the
   // probe fails (the backend will surface its own 400 on submit, which
   // is more honest than silently hiding scales the user can't see why).
   useEffect(() => {
@@ -586,7 +585,7 @@ export default function ToolUpscaler() {
                 <CreditCostBadge cost={gate.cost} />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Enlarge photos 2× to 8× with two engines: instant Fast mode (Pillow LANCZOS) or Real-ESRGAN AI Enhance for genuine detail recovery. Powered by the open-source PixelBoost backend.
+                Enlarge photos 2× to 6× with two engines: instant Fast mode (Pillow LANCZOS) or Real-ESRGAN AI Enhance for genuine detail recovery. Powered by the open-source PixelBoost backend.
               </p>
             </div>
           </header>
@@ -768,7 +767,7 @@ export default function ToolUpscaler() {
               </p>
 
               <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
-              <div className="grid grid-cols-4 gap-1.5 mb-2">
+              <div className="grid grid-cols-3 gap-1.5 mb-2">
                 {SCALE_OPTIONS.map((opt) => {
                   const supported = availableScaleIds.includes(opt.id);
                   return (
@@ -791,12 +790,12 @@ export default function ToolUpscaler() {
                   );
                 })}
               </div>
-              {mode === 'ai' && (scale === 6 || scale === 8) && (
+              {mode === 'ai' && scale === 6 && (
                 <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug mb-4">
-                  Real-ESRGAN is natively 4×; {scale}× chains an extra LANCZOS upscale on top of the AI output, which can soften recovered detail. Fast mode handles {scale}× directly.
+                  Real-ESRGAN is natively 4×; 6× chains an extra LANCZOS upscale on top of the AI output, which can soften recovered detail. Fast mode handles 6× directly.
                 </p>
               )}
-              {!(mode === 'ai' && (scale === 6 || scale === 8)) && (
+              {!(mode === 'ai' && scale === 6) && (
                 <div className="mb-4" />
               )}
 
