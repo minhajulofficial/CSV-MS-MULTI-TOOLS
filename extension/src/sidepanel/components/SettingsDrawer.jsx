@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X, Trash2, ExternalLink, LogOut, Coins, BadgeCheck,
+  Save, RefreshCw, Eraser, Check,
 } from 'lucide-react';
-import { setSettings, clearUserDoc } from '../../lib/storage.js';
+import { setSettings, clearUserDoc, clearAllStorage } from '../../lib/storage.js';
 import { signOutNative } from '../../lib/native-auth.js';
 import RangeSlider from './RangeSlider.jsx';
 
@@ -20,7 +21,85 @@ export default function SettingsDrawer({
   onClearAll,
   userDoc,
 }) {
-  const updateSetting = (patch) => setSettings(patch);
+  // Settings are *staged* locally and only committed to
+  // chrome.storage.local on Save click. This is the v0.5.2 change —
+  // prior versions auto-saved on every keystroke / toggle, which the
+  // user found surprising. The staged copy is seeded from `settings`
+  // on mount and re-seeded whenever the live settings change while
+  // we have no pending edits (so a sync from the site bridge still
+  // reaches the UI).
+  const [draft, setDraft] = useState(() => ({ ...settings }));
+  const [savedAt, setSavedAt] = useState(0);
+  const [reloading, setReloading] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
+  const dirty = useMemo(() => {
+    if (!settings) return false;
+    return [
+      'promptMin', 'promptMax', 'whiteBackground', 'cameraParameters',
+      'negativePromptWords', 'captureMode', 'hoverOverlayEnabled',
+    ].some((k) => draft[k] !== settings[k]);
+  }, [draft, settings]);
+
+  useEffect(() => {
+    // External update (site bridge / another tab). Only adopt it if
+    // the user hasn't started editing locally — otherwise we'd lose
+    // their in-flight changes.
+    if (!dirty) setDraft((d) => ({ ...d, ...settings }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings]);
+
+  const stage = (patch) => setDraft((d) => ({ ...d, ...patch }));
+
+  const handleSave = async () => {
+    await setSettings(draft);
+    setSavedAt(Date.now());
+    // Auto-clear the "Saved" pip after 2s.
+    setTimeout(() => setSavedAt((t) => (Date.now() - t > 1800 ? 0 : t)), 2000);
+  };
+
+  const handleReload = () => {
+    if (!confirm('Reload the extension? Any in-flight prompt generation will be cancelled.')) return;
+    setReloading(true);
+    try {
+      // chrome.runtime.reload() restarts the service worker and every
+      // extension page (including this side panel) — same effect as
+      // hitting the reload arrow in chrome://extensions.
+      chrome.runtime.reload();
+    } catch (e) {
+      setReloading(false);
+      alert(`Could not reload extension: ${e?.message || e}`);
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (!confirm('Clear ALL extension data?\n\nThis removes collected prompts, cached keys, your local account mirror, and resets every setting to default. You will stay signed in on csvtree.pro.bd — the next time you open the side panel your synced keys and account info will repopulate automatically.\n\nProceed?')) return;
+    setClearing(true);
+    try {
+      await clearAllStorage();
+      // Reset the staged draft to factory defaults visually so the
+      // user sees the wipe took effect before the storage subscription
+      // refires.
+      setDraft({
+        activeProvider: 'groq',
+        promptMin: 300,
+        promptMax: 700,
+        whiteBackground: false,
+        cameraParameters: false,
+        negativePromptWords: '',
+        captureMode: false,
+        hoverOverlayEnabled: false,
+      });
+      setSavedAt(0);
+      // Reload so the SW context-menu / native sync re-initialises
+      // against the wiped store. Without this the SW would still
+      // hold a closed-over reference to the old auth state.
+      chrome.runtime.reload();
+    } catch (e) {
+      setClearing(false);
+      alert(`Clear all failed: ${e?.message || e}`);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-zinc-950">
@@ -43,10 +122,10 @@ export default function SettingsDrawer({
             max={1500}
             step={25}
             gap={50}
-            valueMin={settings.promptMin}
-            valueMax={settings.promptMax}
-            onChangeMin={(v) => updateSetting({ promptMin: v })}
-            onChangeMax={(v) => updateSetting({ promptMax: v })}
+            valueMin={draft.promptMin}
+            valueMax={draft.promptMax}
+            onChangeMin={(v) => stage({ promptMin: v })}
+            onChangeMax={(v) => stage({ promptMax: v })}
             suffix="chars"
             hint="Output is guaranteed to fall in this range — short responses are re-prompted, long ones are truncated. Same control as the site's Image-to-Prompt tool."
           />
@@ -59,14 +138,14 @@ export default function SettingsDrawer({
             <Toggle
               label="One-click capture mode"
               hint="When on, clicking any image on any tab adds it to the prompt list. Same as the Start Capture pill at the top."
-              value={settings.captureMode}
-              onChange={(v) => updateSetting({ captureMode: v })}
+              value={draft.captureMode}
+              onChange={(v) => stage({ captureMode: v })}
             />
             <Toggle
               label="Show wand button on hover (legacy)"
               hint="Floating ✦ wand appears on each image. Useful if one-click capture is too aggressive."
-              value={settings.hoverOverlayEnabled}
-              onChange={(v) => updateSetting({ hoverOverlayEnabled: v })}
+              value={draft.hoverOverlayEnabled}
+              onChange={(v) => stage({ hoverOverlayEnabled: v })}
             />
           </div>
         </section>
@@ -78,14 +157,14 @@ export default function SettingsDrawer({
             <Toggle
               label="White background"
               hint="Hint the model the scene is on a clean white background."
-              value={settings.whiteBackground}
-              onChange={(v) => updateSetting({ whiteBackground: v })}
+              value={draft.whiteBackground}
+              onChange={(v) => stage({ whiteBackground: v })}
             />
             <Toggle
               label="Include camera parameters"
               hint="Ask for lens, aperture and shutter speed when relevant."
-              value={settings.cameraParameters}
-              onChange={(v) => updateSetting({ cameraParameters: v })}
+              value={draft.cameraParameters}
+              onChange={(v) => stage({ cameraParameters: v })}
             />
           </div>
         </section>
@@ -95,11 +174,45 @@ export default function SettingsDrawer({
           <h3 className="field-label mb-2">Negative words</h3>
           <input
             type="text"
-            value={settings.negativePromptWords}
-            onChange={(e) => updateSetting({ negativePromptWords: e.target.value })}
+            value={draft.negativePromptWords}
+            onChange={(e) => stage({ negativePromptWords: e.target.value })}
             placeholder="comma, separated, words to avoid"
             className="field-input"
           />
+        </section>
+
+        {/* Maintenance — reload SW + clear local data. */}
+        <section>
+          <h3 className="field-label mb-2">Maintenance</h3>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={handleReload}
+              disabled={reloading || clearing}
+              className="btn-ghost w-full justify-center text-xs gap-1.5 disabled:opacity-50"
+              title="Restart the service worker and reload the side panel"
+            >
+              <RefreshCw size={13} className={reloading ? 'animate-spin' : ''} />
+              {reloading ? 'Reloading…' : 'Reload extension'}
+            </button>
+            <p className="text-[10px] text-zinc-500 leading-snug px-1">
+              Restart the background service worker. Use this if captures stop working or sign-in gets stuck — same as the reload arrow in <code className="text-zinc-300">chrome://extensions</code>.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (promptCount > 0 && confirm(`Delete all ${promptCount} collected prompt(s)? This cannot be undone.`)) {
+                  onClearAll();
+                }
+              }}
+              disabled={promptCount === 0 || reloading || clearing}
+              className="btn-ghost w-full justify-center text-xs gap-1.5 disabled:opacity-50"
+              title="Remove only the collected prompt rows"
+            >
+              <Trash2 size={13} />
+              Clear collected prompts ({promptCount})
+            </button>
+          </div>
         </section>
 
         {/* Danger zone */}
@@ -107,19 +220,43 @@ export default function SettingsDrawer({
           <h3 className="field-label mb-2 text-rose-400">Danger zone</h3>
           <button
             type="button"
-            onClick={() => {
-              if (confirm(`Delete all ${promptCount} collected prompt(s)? This cannot be undone.`)) {
-                onClearAll();
-              }
-            }}
-            disabled={promptCount === 0}
-            className="btn-danger w-full justify-center border border-rose-500/30"
+            onClick={handleClearAll}
+            disabled={clearing || reloading}
+            className="btn-danger w-full justify-center border border-rose-500/30 disabled:opacity-50"
           >
-            <Trash2 size={13} />
-            Clear all collected prompts
+            <Eraser size={13} />
+            {clearing ? 'Clearing…' : 'Clear all data + reload'}
           </button>
+          <p className="text-[10px] text-zinc-500 leading-snug mt-1.5 px-1">
+            Wipes captured prompts, cached API keys, local user mirror, and all settings — then reloads the extension. Your csvtree.pro.bd account is not affected; synced data will repopulate the next time you open this panel.
+          </p>
         </section>
       </div>
+
+      {/* Sticky save bar. Always visible while the drawer is open so
+         the user always knows where the commit button is. */}
+      <footer className="border-t border-zinc-800/80 bg-zinc-950 px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={!dirty}
+            className="btn-primary flex-1 justify-center text-sm py-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {savedAt > 0 && !dirty
+              ? (<><Check size={14} /> Saved</>)
+              : (<><Save size={14} /> {dirty ? 'Save settings' : 'No changes'}</>)
+            }
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-ghost text-sm py-2 px-3"
+          >
+            Close
+          </button>
+        </div>
+      </footer>
     </div>
   );
 }

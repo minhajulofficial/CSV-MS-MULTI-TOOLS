@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CSV Tree — Image to Prompt",
   "short_name": "CSV Tree Img2Prompt",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Sign in with Google inside the extension, then turn any image on any tab into a detailed prompt in one click. Credits stay in sync with csvtree.pro.bd in real time.",
   "minimum_chrome_version": "114",
 

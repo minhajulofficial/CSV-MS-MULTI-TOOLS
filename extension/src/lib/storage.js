@@ -188,6 +188,21 @@ export function clearUserDoc() {
 }
 
 /**
+ * Wipe every extension key from chrome.storage.local. Used by the
+ * Settings "Clear all data" button — equivalent to uninstalling and
+ * reinstalling the extension as far as local state is concerned. Does
+ * NOT sign the user out of csvtree.pro.bd; the next time they open the
+ * side panel the site bridge / native onSnapshot will repopulate the
+ * synced fields.
+ */
+export function clearAllStorage() {
+  return new Promise((resolve) => {
+    if (!hasChromeStorage()) return resolve();
+    chrome.storage.local.clear(() => resolve());
+  });
+}
+
+/**
  * Subscribe to changes in chrome.storage.local. Returns an unsubscribe
  * function. The listener receives the *current* value of the key
  * (already merged with defaults for `settings`).
