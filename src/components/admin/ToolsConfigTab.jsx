@@ -3,6 +3,7 @@ import {
   Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Upload, Infinity as InfinityIcon,
 } from 'lucide-react';
 import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET, TOOLS_WITH_UPLOAD_LIMIT } from '../../services/userService';
+import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
 
 const ICONS = {
   generator:  Sparkles,
@@ -282,6 +283,15 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
           <em>Add</em>: amount is added to whatever the user has — generous, can accumulate.
         </p>
       </div>
+
+      {/* Remote credit policy for the Chrome extension. Lives at
+         settings/extension in Firestore and is consumed by the SW via
+         onSnapshot. Public read / admin write — see
+         src/services/extensionConfigService.js.
+
+         Lives in Tools & Credits because it controls how the extension
+         charges the same credit balance these tools spend. */}
+      <ExtensionCreditPolicyCard />
 
       <button
         onClick={onSave}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Sliders, Type, FileText, Image as ImageIcon, Sparkles, Camera, Sun, Key } from 'lucide-react';
 import { getProvider, getSelectedProvider } from '../services/aiApi';
+import ExtensionPromoCard from './ExtensionPromoCard';
 
 const PLATFORM_TILES = [
   { id: 'adobestock',    name: 'Adobe Stock',   icon: 'St' },
@@ -50,6 +51,12 @@ export default function GeneratorControls({
           <ModeButton active={mode === 'img2prompt'} onClick={() => setMode('img2prompt')} icon={<Type size={13} />} label="Prompt" />
         </div>
       </div>
+
+      {/* Extension promo — only rendered in img2prompt mode so the
+         Chrome extension surfaces exactly where users come to do
+         prompt extraction. Self-hides when no extensions are
+         published. */}
+      {mode === 'img2prompt' && <ExtensionPromoCard variant="sidebar" />}
 
       {/* Settings card */}
       <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-sm">
