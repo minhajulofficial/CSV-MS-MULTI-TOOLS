@@ -1,6 +1,6 @@
 {
   "name": "csvtree-image-to-prompt-extension",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "description": "Chrome MV3 side-panel extension that turns any image on the web into a text-to-image prompt, powered by the CSV Tree workbench.",
   "type": "module",

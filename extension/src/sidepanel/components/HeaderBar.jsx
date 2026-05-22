@@ -1,5 +1,8 @@
 import React from 'react';
-import { Settings as SettingsIcon, Download, Wand2, Sparkles, Coins } from 'lucide-react';
+import {
+  Settings as SettingsIcon, Download, Wand2, Sparkles, Coins,
+  Trash2, RefreshCw,
+} from 'lucide-react';
 import CaptureToggle from './CaptureToggle.jsx';
 import UserPill from './UserPill.jsx';
 
@@ -8,6 +11,8 @@ export default function HeaderBar({
   onOpenSettings,
   onExport,
   exportDisabled,
+  onClearPrompts,
+  onReloadExtension,
   promptCount,
   captureMode,
   onToggleCapture,
@@ -85,12 +90,38 @@ export default function HeaderBar({
         </div>
       </div>
 
-      {/* Row 2: the primary CTA — Start Capture pill — and the live count */}
+      {/* Row 2: the primary CTA — Start Capture pill — quick actions
+         (Clear / Reload) and the live count. Clear + Reload are kept
+         on the main row so the user can wipe a finished batch or
+         restart the SW without ever opening Settings. */}
       <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
         <CaptureToggle enabled={captureMode} onToggle={onToggleCapture} />
-        <span className="text-[10px] uppercase tracking-wide text-zinc-500">
-          {promptCount} prompt{promptCount === 1 ? '' : 's'}
-        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onClearPrompts}
+            disabled={!promptCount}
+            className="btn-ghost text-[10px] uppercase tracking-wide gap-1 disabled:opacity-30 disabled:hover:bg-transparent"
+            title={promptCount
+              ? `Clear all ${promptCount} generated prompt${promptCount === 1 ? '' : 's'}`
+              : 'Nothing to clear yet'}
+          >
+            <Trash2 size={11} />
+            <span className="hidden sm:inline">Clear</span>
+          </button>
+          <button
+            type="button"
+            onClick={onReloadExtension}
+            className="btn-ghost text-[10px] uppercase tracking-wide gap-1"
+            title="Reload the extension (restart background service worker)"
+          >
+            <RefreshCw size={11} />
+            <span className="hidden sm:inline">Reload</span>
+          </button>
+          <span className="text-[10px] uppercase tracking-wide text-zinc-500 ml-1">
+            {promptCount} prompt{promptCount === 1 ? '' : 's'}
+          </span>
+        </div>
       </div>
     </header>
   );

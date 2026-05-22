@@ -263,7 +263,18 @@ extension/
   credits + plan + apiKeys. Credit debits are issued straight to
   Firestore from the service worker; the site bridge stays as a
   fallback when no native session is active.
-- **v0.5.3 (this release):** **Admin-controlled credit policy.**
+- **v0.5.4 (this release):** **Clear / Reload moved to the main
+  header.** The Clear-prompts and Reload-extension buttons were
+  previously in the Settings drawer (v0.5.2), but having to open
+  Settings every time you wanted to wipe a finished batch felt
+  fussy. They now live on row 2 of the side-panel header, next to
+  the prompt count, with a "CLEAR" / "RELOAD" label. The Clear
+  button is disabled when no prompts are collected; both confirm
+  before destructive actions. The Settings drawer keeps the heavier
+  "Clear all data + reload" (factory reset) in its Danger zone for
+  the cases where you want to wipe every chrome.storage.local key
+  at once.
+- **v0.5.3:** **Admin-controlled credit policy.**
   Whether the extension charges credits per generation — and how
   many — is now configured from `/admin → Extensions → Credit
   policy` on csvtree.pro.bd. The SW subscribes to the
