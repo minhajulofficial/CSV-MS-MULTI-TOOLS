@@ -16,8 +16,7 @@
 // time so we don't need a queue.
 
 import { fetchImageAsBase64 } from '../lib/image-fetch.js';
-import { generatePrompt } from '../lib/img2prompt.js';
-import { getProvider } from '../lib/providers.js';
+import { generatePromptWithFallback, buildAttemptPlan } from '../lib/img2prompt.js';
 import { getSettings, getKeys, addPrompt } from '../lib/storage.js';
 import { MSG } from '../lib/messages.js';
 import { parseSiteKeys } from '../lib/site-keys.js';
@@ -270,21 +269,19 @@ async function runJobFromBase64({ jobId, base64, mimeType, sourceUrl, imageUrl }
   try {
     const settings = await getSettings();
     const keys = await getKeys();
-    const provider = getProvider(settings.activeProvider);
-    const apiKey = keys[provider.id];
-    if (!apiKey) {
+    const plan = buildAttemptPlan(keys);
+    if (!plan.length) {
       broadcastFailure({
         jobId: id,
-        error: `No API key saved for ${provider.name}. Open Settings in the side panel and paste one.`,
+        error: 'No API keys synced. Open csvtree.pro.bd → Settings → API Keys and add at least one provider (Groq\'s free tier is the easiest). The extension auto-falls back through every key you save.',
         imageUrl,
         sourceUrl,
       });
       return;
     }
 
-    const { prompt } = await generatePrompt({
-      provider,
-      apiKey,
+    const { prompt, provider: usedProvider } = await generatePromptWithFallback({
+      keys,
       imageBase64: base64,
       mimeType,
       opts: {
@@ -302,7 +299,7 @@ async function runJobFromBase64({ jobId, base64, mimeType, sourceUrl, imageUrl }
       thumbnail: `data:${mimeType};base64,${shrinkBase64(base64, 8)}`,
       sourceUrl: sourceUrl || '',
       imageUrl: imageUrl || '',
-      provider: provider.id,
+      provider: usedProvider,
       createdAt: Date.now(),
     };
     await addPrompt(entry);

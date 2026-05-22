@@ -63,25 +63,40 @@ the two paths don't fight over the user doc.
 ## How keys work
 
 Provider keys are still managed exclusively on csvtree.pro.bd —
-there is no "paste your key here" UI in the extension. v0.5.0
-changes the *transport* but not the user-facing experience.
+there is no "paste your key here" UI in the extension. As of
+**v0.5.1** the extension also no longer asks you to pick an
+*active* provider: every synced key participates in an
+auto-fallback rotation, mirroring the site's `generateMetadata`
+behaviour.
 
 1. Sign in (either way — native or site bridge).
-2. Save your Groq / Gemini / OpenAI / Mistral / OpenRouter key
-   under **Settings → API Keys** on the site. The site mirrors the
-   obfuscated key store to `users/{uid}.apiKeys` in Firestore (see
-   `src/services/keySync.js`).
-3. The extension reads `users/{uid}.apiKeys` via its own Firestore
-   `onSnapshot` subscription, deobfuscates each active key, and
-   writes the plaintext into `chrome.storage.local.keys`. The
-   settings drawer shows them under **"Synced from your CSV Tree
-   account"**.
-4. The active-provider dropdown is restricted to providers that
-   actually have a synced key.
+2. Save one or more provider keys under **Settings → API Keys**
+   on the site. Cloudflare, Groq, Gemini, Mistral, OpenAI,
+   OpenRouter, NVIDIA, GitHub Models, Cohere, Together AI,
+   SambaNova, and DeepInfra are all supported. The site mirrors
+   the obfuscated key store to `users/{uid}.apiKeys` in Firestore
+   (see `src/services/keySync.js`).
+3. The extension reads `users/{uid}.apiKeys` via its own
+   Firestore `onSnapshot` subscription, deobfuscates each active
+   key, and writes the plaintext into `chrome.storage.local.keys`.
+4. On every generation the service worker calls
+   `generatePromptWithFallback` from
+   `extension/src/lib/img2prompt.js` — it walks the PROVIDERS list
+   in order and tries each provider the user has a key for until
+   one returns a usable prompt. A 429 / auth failure / empty
+   response rotates to the next provider rather than failing the
+   request.
+5. **Proxied providers (Cloudflare, NVIDIA)** don't send CORS
+   headers so the extension routes those through the site's
+   `/api/ai-proxy` serverless function. The proxy's origin
+   allowlist now includes `chrome-extension://<extension-id>` so
+   only this published extension can use it.
 
 If you rotate a key on the site, the Firestore listener fires
 within a second and the extension picks up the new value
-immediately.
+immediately. If you have **no** synced keys at all, the side
+panel shows a **"No API keys synced"** card pointing you back to
+csvtree.pro.bd.
 
 ## How credits work
 
@@ -241,13 +256,24 @@ extension/
   extension debit 1 credit from your site account through the
   bridge — same charging model as the site's own Image-to-Prompt
   tool.
-- **v0.5.0 (this release):** **Native Firebase Auth + Firestore.**
-  Sign in with Google directly inside the extension via
+- **v0.5.0:** **Native Firebase Auth + Firestore.** Sign in with
+  Google directly inside the extension via
   `chrome.identity.getAuthToken` — no site visit required. The
   side panel runs its own `onSnapshot` on `users/{uid}` for live
   credits + plan + apiKeys. Credit debits are issued straight to
   Firestore from the service worker; the site bridge stays as a
   fallback when no native session is active.
+- **v0.5.1 (this release):** **Auto-fallback across every synced
+  provider.** Removed the "Active provider" dropdown — whatever
+  keys the user has on csvtree.pro.bd are tried in PROVIDERS
+  order until one returns a usable prompt. Added Cloudflare,
+  NVIDIA, GitHub Models, Cohere, Together AI, SambaNova, and
+  DeepInfra to the extension's catalogue (12 vision providers
+  total). Proxied providers (Cloudflare, NVIDIA) route through
+  the site's `/api/ai-proxy`, whose origin allowlist now accepts
+  the extension's `chrome-extension://` origin. Empty-state copy
+  rewritten to clearly tell the user to add at least one key on
+  the site when none are synced.
 - **Next:** Adobe Stock / Shutterstock / Freepik metadata
   generation (title, keywords, description, CSV export) directly
   in the side panel.

@@ -1,24 +1,25 @@
 import React, { useCallback, useState } from 'react';
-import { ExternalLink, Globe, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { ExternalLink, Globe, RefreshCw, AlertTriangle } from 'lucide-react';
 
 /**
- * Side-panel hero shown when there's no synced provider key yet.
+ * Side-panel empty state when no provider key is synced. The extension
+ * doesn't expose a manual key paste — keys are managed on
+ * https://csvtree.pro.bd → Settings → API Keys and mirrored into
+ * chrome.storage.local by the site-bridge content scripts (when the
+ * user signs in on the site) or by the native Firestore subscription
+ * (when the user signs in inside the extension).
  *
- * The extension is intentionally **site-only** for credentials — the
- * user manages providers + keys on https://csvtree.pro.bd and the
- * site-bridge content scripts (`site-bridge-main.js` /
- * `site-bridge-isolated.js`) mirror the active key into the
- * extension's `chrome.storage.local`. There is no manual paste path
- * here on purpose — it kept getting out of sync with the site's
- * rotating multi-key store.
+ * Auto-fallback: whichever providers the user has saved are tried in
+ * PROVIDERS order until one succeeds — the extension never asks the
+ * user to pick one.
  */
-export default function KeyOnboarding({ provider }) {
+export default function KeyOnboarding() {
   const [syncState, setSyncState] = useState('idle'); // idle | opening | reloading
 
   // Best-effort "kick the bridge" button: open the site (or focus the
-  // existing tab) so site-bridge-main.js fires its first read of
-  // localStorage. Once that happens, the SW writes into
-  // chrome.storage.local, and the side panel auto-rerenders.
+  // existing tab) so the site-bridge content script fires its first
+  // read of localStorage. Once that happens the SW writes the keys
+  // into chrome.storage.local and the side panel auto-rerenders.
   const handleOpenSite = useCallback(() => {
     setSyncState('opening');
     const siteUrl = 'https://csvtree.pro.bd/?mode=img2prompt&utm_source=extension';
@@ -26,7 +27,6 @@ export default function KeyOnboarding({ provider }) {
       if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
         chrome.tabs.query({ url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] }, (tabs) => {
           if (tabs && tabs.length > 0) {
-            // Focus the existing tab so the bridge re-fires on visibility change.
             chrome.tabs.update(tabs[0].id, { active: true });
             if (tabs[0].windowId != null) chrome.windows?.update?.(tabs[0].windowId, { focused: true });
           } else {
@@ -43,7 +43,6 @@ export default function KeyOnboarding({ provider }) {
 
   const handleRefresh = useCallback(() => {
     setSyncState('reloading');
-    // Ping any open csvtree tabs so they re-emit the storage payload.
     try {
       if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
         chrome.tabs.query({ url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] }, (tabs) => {
@@ -62,12 +61,14 @@ export default function KeyOnboarding({ provider }) {
     <div className="px-5 py-6 space-y-5">
       <div className="flex flex-col items-center text-center">
         <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-amber-400/20 to-orange-600/20 text-orange-400">
-          <Globe size={26} />
+          <AlertTriangle size={26} />
         </div>
-        <h2 className="text-base font-semibold text-zinc-100">Sign in on csvtree.pro.bd</h2>
+        <h2 className="text-base font-semibold text-zinc-100">No API keys synced</h2>
         <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-zinc-400">
-          The extension uses the API keys you've already saved on the site.
-          {provider?.name ? <> No key found for <span className="text-zinc-200">{provider.name}</span> yet.</> : null}
+          Add at least one provider on{' '}
+          <span className="text-zinc-200">csvtree.pro.bd</span>. The extension
+          auto-falls back through every key you save, in order, so you don't
+          have to pick one.
         </p>
       </div>
 
@@ -83,23 +84,26 @@ export default function KeyOnboarding({ provider }) {
       <ol className="space-y-1.5 text-[11px] text-zinc-400 leading-relaxed list-decimal list-inside">
         <li>Sign in with Google (top-right corner).</li>
         <li>
-          Go to <span className="text-zinc-200">Settings → API Keys</span> and add a
-          Groq / Gemini / OpenAI key (Groq's free tier is the easiest).
+          Open <span className="text-zinc-200">Settings → API Keys</span> and add any
+          provider key — Cloudflare, Groq, Gemini, Mistral, OpenAI, OpenRouter,
+          NVIDIA, GitHub, Cohere, Together, SambaNova, or DeepInfra.
+          Groq's free tier is the easiest.
         </li>
         <li>
-          Come back to this side panel — your active key syncs automatically.
+          Come back to this side panel — your keys sync automatically and the
+          extension picks them up within seconds.
         </li>
       </ol>
 
-      <div className="rounded-md border border-emerald-500/20 bg-emerald-500/5 p-2.5 text-[11px] text-emerald-200">
-        <div className="flex items-center gap-1.5 font-medium">
-          <CheckCircle2 size={12} />
-          Why it works this way
+      <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5 text-[11px] text-zinc-400">
+        <div className="flex items-center gap-1.5 font-medium text-zinc-200">
+          <Globe size={12} />
+          One source of truth
         </div>
-        <p className="mt-1 text-emerald-200/80 leading-relaxed">
-          One source of truth: same key on the site, the workbench, and the
-          extension. If you rotate the key on the site, the extension picks
-          up the new one within seconds.
+        <p className="mt-1 leading-relaxed">
+          Whatever key you add on the site is the same key the extension uses.
+          Rotate the key on the site and the extension picks up the new one
+          automatically.
         </p>
       </div>
 

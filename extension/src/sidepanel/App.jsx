@@ -16,12 +16,11 @@ import {
   getSettings,
   setSettings,
   getKeys,
-  getKeysMeta,
   getUserDoc,
 } from '../lib/storage.js';
 import { downloadPromptsTxt } from '../lib/txt-export.js';
 import { MSG } from '../lib/messages.js';
-import { getProvider } from '../lib/providers.js';
+import { buildAttemptPlan } from '../lib/img2prompt.js';
 import { attachNativeSync } from '../lib/native-sync.js';
 
 // Max in-flight rows kept on screen so the panel doesn't grow without
@@ -33,7 +32,6 @@ export default function App() {
   const [prompts, setPrompts] = useState([]);
   const [settings, setSettingsState] = useState(null);
   const [keys, setKeys] = useState({});
-  const [keysMeta, setKeysMeta] = useState({});
   const [userDoc, setUserDoc] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [status, setStatus] = useState(null); // { kind: 'busy' | 'error', message }
@@ -45,19 +43,16 @@ export default function App() {
       getPrompts(),
       getSettings(),
       getKeys(),
-      getKeysMeta(),
       getUserDoc(),
-    ]).then(([p, s, k, m, u]) => {
+    ]).then(([p, s, k, u]) => {
       setPrompts(p);
       setSettingsState(s);
       setKeys(k);
-      setKeysMeta(m);
       setUserDoc(u);
     });
     const unsubPrompts = subscribe('prompts', (v) => setPrompts(Array.isArray(v) ? v : []));
     const unsubSettings = subscribe('settings', (v) => setSettingsState(v));
     const unsubKeys = subscribe('keys', (v) => setKeys(v || {}));
-    const unsubKeysMeta = subscribe('keysMeta', (v) => setKeysMeta(v || {}));
     const unsubUserDoc = subscribe('userDoc', (v) => setUserDoc(v || null));
     // Native Firebase Auth + Firestore subscription. Pushes the
     // signed-in user's doc + apiKeys into chrome.storage.local so the
@@ -67,7 +62,6 @@ export default function App() {
       unsubPrompts();
       unsubSettings();
       unsubKeys();
-      unsubKeysMeta();
       unsubUserDoc();
       detachNative();
     };
@@ -135,21 +129,6 @@ export default function App() {
     setSettingsState(updated);
   }, []);
 
-  // When the site syncs a key for a provider the user hasn't selected,
-  // and they have no key for the currently selected provider, silently
-  // switch to the synced one. Without this, a user who saves a Gemini
-  // key on the site is still stuck on Groq (the factory default) and
-  // sees the onboarding card forever.
-  useEffect(() => {
-    if (!settings) return;
-    const current = settings.activeProvider;
-    if (keys[current]) return;
-    const firstSynced = Object.keys(keys).find((id) => keys[id]);
-    if (firstSynced && firstSynced !== current) {
-      setSettings({ activeProvider: firstSynced }).then((s) => setSettingsState(s));
-    }
-  }, [keys, settings]);
-
   if (!settings) {
     return (
       <div className="flex h-full items-center justify-center text-zinc-500 text-sm">
@@ -158,8 +137,12 @@ export default function App() {
     );
   }
 
-  const activeProvider = getProvider(settings.activeProvider);
-  const hasAnyKey = Object.values(keys).some((v) => !!v);
+  // v0.5.1+ no longer has a single "active" provider — every synced
+  // provider participates in the auto-fallback rotation. The header
+  // and onboarding cards take the plan length so they can show how
+  // many providers are wired up.
+  const attemptPlan = buildAttemptPlan(keys);
+  const hasAnyKey = attemptPlan.length > 0;
   const isSignedIn = !!(userDoc && userDoc.uid);
   // Layered onboarding: signed-out users get SignInHero first, then
   // (after sign-in) KeyOnboarding if no key is synced yet, then the
@@ -172,7 +155,7 @@ export default function App() {
   return (
     <div className="flex h-full flex-col">
       <HeaderBar
-        provider={activeProvider}
+        providerCount={attemptPlan.length}
         onOpenSettings={() => setSettingsOpen(true)}
         onExport={handleExport}
         exportDisabled={prompts.length === 0}
@@ -194,10 +177,7 @@ export default function App() {
         {showSignInHero ? (
           <SignInHero />
         ) : showKeyOnboarding ? (
-          <KeyOnboarding
-            provider={activeProvider}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
+          <KeyOnboarding onOpenSettings={() => setSettingsOpen(true)} />
         ) : (
           <>
             {pending.length > 0 && (
@@ -232,8 +212,6 @@ export default function App() {
       {settingsOpen && (
         <SettingsDrawer
           settings={settings}
-          keys={keys}
-          keysMeta={keysMeta}
           promptCount={prompts.length}
           onClose={() => setSettingsOpen(false)}
           onClearAll={handleClearAll}
