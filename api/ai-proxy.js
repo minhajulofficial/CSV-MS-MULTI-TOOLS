@@ -49,8 +49,24 @@ function checkRateLimit(ip) {
   return true;
 }
 
+// The published Chrome Web Store extension is pinned to this ID via the
+// `key` field in extension/public/manifest.json. Any chrome-extension://
+// origin other than this one is rejected so the proxy can't be reused by
+// a third-party extension to bypass CORS on the user's Cloudflare /
+// NVIDIA quotas.
+const ALLOWED_EXTENSION_IDS = new Set([
+  'niohglhmciippohfdmfhipfbeelhmjdj',
+]);
+
 function isAllowedOrigin(origin) {
   if (!origin) return true; // Same-origin requests have no Origin header.
+  // chrome-extension://<id> origins for our published extension. Browsers
+  // include the protocol and hostname only (no path), so checking the
+  // exact origin string against an allowlist is sufficient.
+  if (origin.startsWith('chrome-extension://')) {
+    const id = origin.slice('chrome-extension://'.length).replace(/\/$/, '');
+    return ALLOWED_EXTENSION_IDS.has(id);
+  }
   try {
     const u = new URL(origin);
     if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true;

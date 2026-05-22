@@ -4,7 +4,7 @@ import CaptureToggle from './CaptureToggle.jsx';
 import UserPill from './UserPill.jsx';
 
 export default function HeaderBar({
-  provider,
+  providerCount = 0,
   onOpenSettings,
   onExport,
   exportDisabled,
@@ -13,9 +13,17 @@ export default function HeaderBar({
   onToggleCapture,
   userDoc,
 }) {
+  // Provider strip mirrors the site's auto-fallback UX: we don't show a
+  // single "active" provider, we show how many providers will be tried.
+  const subtitle = providerCount === 0
+    ? 'No providers synced'
+    : providerCount === 1
+      ? '1 provider · auto-fallback ready'
+      : `${providerCount} providers · auto-fallback`;
+
   return (
     <header className="border-b border-zinc-800/80 bg-zinc-950/95">
-      {/* Row 1: brand + provider + utility icons */}
+      {/* Row 1: brand + provider count + utility icons */}
       <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-2">
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-amber-400 to-orange-600 text-zinc-900">
@@ -24,7 +32,7 @@ export default function HeaderBar({
           <div className="min-w-0">
             <div className="text-sm font-semibold text-zinc-100 leading-tight">CSV Tree</div>
             <div className="text-[10px] uppercase tracking-wide text-zinc-500 leading-tight truncate">
-              {provider.name} &middot; {provider.model}
+              {subtitle}
             </div>
           </div>
         </div>

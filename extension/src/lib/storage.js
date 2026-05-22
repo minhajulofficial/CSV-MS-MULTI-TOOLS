@@ -5,7 +5,11 @@
 // Schema (top-level keys in chrome.storage.local):
 //
 //   settings = {
-//     activeProvider: 'groq' | 'gemini' | 'openai' | 'mistral' | 'openrouter',
+//     // v0.5.1: `activeProvider` is no longer consulted — every synced
+//     // provider is tried in PROVIDERS order via auto-fallback. The field
+//     // is kept in storage for now so old installs upgrading from
+//     // v0.5.0 don't lose the key, but the SW + UI both ignore it.
+//     activeProvider: string,
 //     promptMin: number,
 //     promptMax: number,
 //     whiteBackground: boolean,
@@ -52,6 +56,7 @@
 //   } | null
 
 const DEFAULT_SETTINGS = {
+  // Legacy; v0.5.1+ auto-falls back through every synced provider.
   activeProvider: 'groq',
   // Mirrors the site's GeneratorWorkbench defaults (promptLengthMin /
   // promptLengthMax) so an extension capture produces the same length
