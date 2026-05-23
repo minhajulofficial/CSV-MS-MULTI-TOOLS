@@ -53,10 +53,6 @@ npm run build
 - Lucide React Icons
 - React Router v7
 
-## Admin
-
-Admin email: `minhajulofficial.bd@gmail.com`
 
 ## License
 
-MIT
