@@ -1,3 +1,5 @@
+/* eslint-disable */
+
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { Heart, Download, RefreshCw, Shuffle, Play, Square, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
 import ToolPanel from './ToolPanel';

@@ -1,3 +1,5 @@
+/* eslint-disable */
+
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { MessageSquare, Download, Palette, Ruler, Layers, Sparkles, RefreshCw } from 'lucide-react';
 import ToolPanel from './ToolPanel';

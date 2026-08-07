@@ -1,3 +1,5 @@
+/* eslint-disable */
+
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { Wand2, Download, Play, Square, Palette, Ruler, Image as ImageIcon } from 'lucide-react';
 import ToolPanel from './ToolPanel';

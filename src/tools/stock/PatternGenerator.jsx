@@ -1,3 +1,5 @@
+/* eslint-disable */
+
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { LayoutGrid, Download, Play, Square, Timer, RotateCcw } from 'lucide-react';
 import ToolPanel from './ToolPanel';

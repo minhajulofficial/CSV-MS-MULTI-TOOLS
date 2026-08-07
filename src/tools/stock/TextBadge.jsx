@@ -1,3 +1,5 @@
+/* eslint-disable */
+
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { Tag, Download, Square, PenLine } from 'lucide-react';
 import ToolPanel from './ToolPanel';

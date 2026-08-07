@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Layers, Flame, Heart, Zap, Star, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Shapes, Badge, Square, Wand2, Lightbulb, SquareStack,
+  Shapes, Badge, Wand2, Lightbulb, SquareStack,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
