@@ -342,6 +342,7 @@ function loadSvgImage(svg) {
 export default function PaperSpeechBubble() {
   const seedRef = useRef(null);
   const designRef = useRef(null);
+  const drawTokenRef = useRef(0);
 
   const [mode, setMode] = useState('single');
   const [bundleCount, setBundleCount] = useState('12');
@@ -375,10 +376,12 @@ export default function PaperSpeechBubble() {
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, w, h);
+      // Tag the request so a stale, slower SVG never paints over a newer one.
+      const token = ++drawTokenRef.current;
       loadSvgImage(design.svg)
-        .then((img) => ctx.drawImage(img, 0, 0, w, h))
+        .then((img) => { if (drawTokenRef.current === token) ctx.drawImage(img, 0, 0, w, h); })
         .catch(() => {});
-    }, [mode]),
+    }, [controls, makeSeed]),
   });
 
   return (

@@ -408,7 +408,7 @@ export default function TextBadge() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
       </Section>
 
       <Section icon={Timer} title="Auto Generate">

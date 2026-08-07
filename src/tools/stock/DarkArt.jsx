@@ -593,24 +593,24 @@ class DarkArtGenerator {
       ctx.save();
       ctx.globalAlpha = this.rnd(seed, 123 + ci * 5, 0.3, 0.7);
 
-      const path = new Path2D();
-      path.moveTo(0, startY);
+      const path = ctx.beginPath();
+      ctx.moveTo(0, startY);
 
       const segments = 50;
       for (let s = 0; s <= segments; s++) {
         const sx = (s / segments) * w;
         const sy = startY + Math.sin(s * waviness / segments + ci) * h * 0.05
           + Math.sin(s * waviness * 2 / segments + ci * 3) * h * 0.02;
-        if (s === 0) path.moveTo(sx, sy);
-        else path.lineTo(sx, sy);
+        if (s === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
       }
 
       for (let s = segments; s >= 0; s--) {
         const sx = (s / segments) * w;
         const sy = endY + Math.sin(s * waviness / segments + ci + 1) * h * 0.05;
-        path.lineTo(sx, sy);
+        ctx.lineTo(sx, sy);
       }
-      path.closePath();
+      ctx.closePath();
 
       const aGrad = ctx.createLinearGradient(0, startY, 0, endY);
       aGrad.addColorStop(0, 'transparent');

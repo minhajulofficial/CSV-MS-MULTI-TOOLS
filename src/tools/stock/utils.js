@@ -11,7 +11,19 @@ const toVectorPayload = (built, canvas) => {
   if (built && typeof built === 'object' && (built.svg || built.eps || built.ai)) {
     return built;
   }
-  const svg = typeof built === 'string' && built.trim().startsWith('<svg') ? built : null;
+  // Accept both bare `<svg>` strings and ones that carry a `<?xml …?>` prolog.
+  // Several tools serialise with the XML declaration; refusing those silently
+  // downgraded every SVG/EPS/AI export to a raster-in-SVG wrapper.
+  let svg = null;
+  if (typeof built === 'string') {
+    const trimmed = built.trim();
+    svg = trimmed.startsWith('<svg')
+      ? trimmed
+      : trimmed.startsWith('<?xml')
+        ? trimmed.replace(/^<\?xml[^>]*\?>\s*/i, '')
+        : null;
+    if (svg && !svg.startsWith('<svg')) svg = null;
+  }
   if (!svg) return null;
   const W = canvas && canvas.width ? canvas.width : 0;
   const H = canvas && canvas.height ? canvas.height : 0;

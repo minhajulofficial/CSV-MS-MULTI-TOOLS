@@ -861,7 +861,7 @@ export default function StageFX() {
 
       <Section icon={ImageIcon} title="Output">
         <SelectField label="Style" value={styleChoice} onChange={setStyleChoice} options={['random', ...STYLES]} className="w-48" />
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
         <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
         <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
       </Section>
