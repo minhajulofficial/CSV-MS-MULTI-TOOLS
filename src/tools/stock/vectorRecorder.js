@@ -773,12 +773,15 @@ export class VectorRecorder {
     ];
     const all = head.concat([fontObj, pageObj, contentObj]);
 
-    // Compute xref offsets.
+    // Compute xref offsets. Byte length must mirror the actual bytes we join
+    // below; use a browser-safe UTF-8 length (Buffer is Node-only and would
+    // throw here and kill every download).
+    const utf8Len = (s) => new TextEncoder().encode(s).byteLength;
     let offset = 0;
     const offsets = [];
     for (const chunk of all) {
       offsets.push(offset);
-      offset += Buffer.byteLength(chunk, "utf8") + 1;
+      offset += utf8Len(chunk) + 1;
     }
     const xrefPos = offset;
     let xref = "xref\n0 " + (all.length + 1) + "\n";

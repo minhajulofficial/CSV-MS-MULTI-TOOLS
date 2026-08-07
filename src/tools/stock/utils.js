@@ -212,9 +212,17 @@ export function useStockGenerator({
       const resolved = resolveFormat(fmt);
       const ext = extFor(resolved);
       let vector = null;
-      if (svgRef.current && typeof svgRef.current === 'function') {
-        const built = await svgRef.current();
-        vector = toVectorPayload(built, canvas);
+      // Only build the vector payload when a vector format was actually
+      // requested. For png/jpg we skip buildSvg entirely — this guarantees
+      // raster downloads always work and never fail on a bad vector builder.
+      const wantsVector = resolved === 'svg' || resolved === 'eps' || resolved === 'ai';
+      if (wantsVector && svgRef.current && typeof svgRef.current === 'function') {
+        try {
+          const built = await svgRef.current();
+          vector = toVectorPayload(built, canvas);
+        } catch {
+          vector = null; // fall through to raster-in-SVG rather than abort
+        }
       }
       downloadCanvas(canvas, `${fileBase()}.${ext}`, resolved, 0.92, vector);
       setStatus(`✓ Saved as ${resolved.toUpperCase()}`);
