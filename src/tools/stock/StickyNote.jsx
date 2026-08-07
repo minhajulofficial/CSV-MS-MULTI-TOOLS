@@ -3,7 +3,8 @@
 import React, { useRef, useState, useCallback } from 'react';
 import { StickyNote as StickyNoteIcon, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator, randInt, pick } from './utils';
+import { useStockGenerator, randInt, pick, clampScale } from './utils';
+import { VectorRecorder } from './vectorRecorder.js';
 
 const NOTE_PALETTE = [
   "#FFE066", "#FFD23F", "#FFC93C", "#F9F871",
@@ -307,6 +308,17 @@ export default function StickyNote() {
     fileBase: () => `sticky_note_${Date.now()}`,
     format: 'random',
     intervalMs: 3000,
+    buildSvg: () => {
+      const spec = lastSpecRef.current;
+      if (!spec) return null;
+      const rec = new VectorRecorder(spec.width, spec.height);
+      if (spec.background.type === 'solid') {
+        rec.fillStyle = spec.background.color;
+        rec.fillRect(0, 0, spec.width, spec.height);
+      }
+      for (const note of spec.notes) drawNoteOnCanvas(rec, note);
+      return { svg: rec.toSVG(), eps: rec.toEPS(), ai: rec.toAI() };
+    },
     draw: useCallback((canvas) => {
       if (!canvas) return;
       const fmt = g.format === 'random' ? pick(['png', 'jpg', 'svg']) : g.format;
@@ -357,7 +369,8 @@ export default function StickyNote() {
       historyRef.current.add(sig);
       if (historyRef.current.size > 500) historyRef.current.clear();
 
-      const scale = highRes ? (fmt === 'png' ? 3 : 3.2) : 1.4;
+      let scale = highRes ? (fmt === 'png' ? 3 : 3.2) : 1.4;
+      scale = clampScale(spec.width, spec.height, scale);
       const rendered = renderSpecToCanvas(spec, scale);
 
       canvas.width = rendered.width;
@@ -370,7 +383,7 @@ export default function StickyNote() {
       }
 
       lastSpecRef.current = spec;
-    }, [g.format, randomSize, width, height, bgMode, customBg, customPalette, swatch1, swatch2, swatch3, swatch4, swatch5, highRes]),
+    }, [randomSize, width, height, bgMode, customBg, customPalette, swatch1, swatch2, swatch3, swatch4, swatch5, highRes]),
   });
 
   return (
@@ -393,7 +406,7 @@ export default function StickyNote() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
         <SelectField label="Background" value={bgMode} onChange={setBgMode} options={['random', 'transparent', 'custom']} />
         {bgMode === 'custom' && (
           <ColorField label="Background" value={customBg} onChange={setCustomBg} />

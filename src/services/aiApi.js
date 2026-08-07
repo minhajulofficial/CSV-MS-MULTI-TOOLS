@@ -1020,7 +1020,7 @@ function buildKeywordsExtendPrompt(existingKeywords, kMin, kMax, negativeKeyword
 function buildPrompt(options) {
   const {
     mode, platform, titleMin, titleMax, descMin, descMax,
-    singleWordKw, silhouette, transparent, customPrompt,
+    singleWordKw, silhouette, transparent, customPrompt, prohibitedWords,
     whiteBackground, cameraParameters, negativePromptWords,
     prefix, suffix, negativeTitleWords, negativeKeywords,
   } = options;
@@ -1037,6 +1037,10 @@ function buildPrompt(options) {
     if (whiteBackground) p += '\nNote: scene is on a clean white background.';
     if (cameraParameters) p += '\nInclude camera parameters (lens, aperture, shutter speed) if appropriate.';
     if (negativePromptWords) p += `\nAvoid these words: ${negativePromptWords}.`;
+    if (prohibitedWords) p += `\nSTRICTLY DO NOT use any of these prohibited words anywhere in the prompt: ${prohibitedWords}.`;
+    if (silhouette) p += '\nIf the image is a silhouette, describe its clean outline and note the silhouette.';
+    if (transparent) p += '\nIf the image has a transparent or white background, note it.';
+    if (customPrompt) p += `\nAdditional instructions: ${customPrompt}`;
     return p;
   }
 
@@ -1076,11 +1080,12 @@ Requirements:
   }`;
 
   if (silhouette) prompt += '\n- If the image contains silhouettes, include silhouette-related keywords';
-  if (transparent) prompt += '\n- If the image has a transparent/white background, mention it in metadata';
+  if (transparent) prompt += '\n- If the image has a transparent/white background, mention it in the metadata';
   if (prefix) prompt += `\n- Always start the title with: "${prefix}"`;
   if (suffix) prompt += `\n- Always end the title with: "${suffix}"`;
   if (negativeTitleWords) prompt += `\n- Do NOT use any of these words in the title: ${negativeTitleWords}`;
   if (negativeKeywords) prompt += `\n- Do NOT include any of these as keywords: ${negativeKeywords}`;
+  if (prohibitedWords) prompt += `\n- STRICTLY NEVER use any of these prohibited words anywhere (title, description, keywords): ${prohibitedWords}`;
   if (customPrompt) prompt += `\n\nAdditional instructions: ${customPrompt}`;
 
   prompt += '\n\nReturn ONLY valid JSON, no markdown formatting or code blocks.';

@@ -4,6 +4,7 @@ import React, { useRef, useState, useCallback } from 'react';
 import { Sparkles, Ruler, Palette, Image as ImageIcon } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
 import { useStockGenerator } from './utils';
+import { VectorRecorder } from './vectorRecorder.js';
 
 const TAU = Math.PI * 2;
 
@@ -487,6 +488,7 @@ function renderDesignToCanvas(design, canvas) {
 
 export default function AbstractPoster() {
   const historyRef = useRef(new Set());
+  const lastDesignRef = useRef(null);
 
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState(1080);
@@ -505,6 +507,13 @@ export default function AbstractPoster() {
     auto: false,
     autoDownload: false,
     intervalMs: 2500,
+    buildSvg: () => {
+      if (!lastDesignRef.current) return null;
+      const design = lastDesignRef.current;
+      const rec = new VectorRecorder(design.width, design.height);
+      renderDesignToCanvas(design, rec.canvas);
+      return { svg: rec.toSVG(), eps: rec.toEPS(), ai: rec.toAI() };
+    },
     draw: useCallback((canvas) => {
       if (!canvas) return;
       const opts = {};
@@ -523,12 +532,13 @@ export default function AbstractPoster() {
         });
       }
       renderDesignToCanvas(design, canvas);
+      lastDesignRef.current = design;
       setBgColor(design.background.color === 'transparent' ? bgColor : design.background.color);
       setColorA(design.palette.colors[0]);
       setColorB(design.palette.colors[1]);
       setWidth(design.width);
       setHeight(design.height);
-    }, [randomSize, width, height, randomBg, randomPalette, bgColor, colorA, colorB, transparent, highRes]),
+    }, [randomSize, width, height, randomBg, randomPalette, bgColor, colorA, colorB, transparent, highRes, renderDesignToCanvas]),
   });
 
   return (
@@ -555,7 +565,7 @@ export default function AbstractPoster() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
         <Toggle checked={highRes} onChange={setHighRes} label="High resolution (2.2x)" />
       </Section>
     </ToolPanel>

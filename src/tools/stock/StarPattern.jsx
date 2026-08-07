@@ -1,9 +1,10 @@
 /* eslint-disable */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { Sparkles, Timer, Image as ImageIcon } from 'lucide-react';
 import ToolPanel, { Section, Toggle, SelectField } from './ToolPanel';
 import { useStockGenerator, rand, randInt, pick } from './utils';
+import { drawToFormats } from './vectorRecorder.js';
 
 const BOARD_SIZE = 600;
 
@@ -133,14 +134,11 @@ function layoutShapes() {
 }
 
 export default function StarPattern() {
+  const drawStarPatternRef = useRef(null);
   const [seed, setSeed] = useState('');
   const [info, setInfo] = useState('');
 
-  const g = useStockGenerator({
-    fileBase: () => `star_pattern_${Date.now()}`,
-    format: 'png',
-    intervalMs: 4000,
-    draw: useCallback((canvas) => {
+  const drawStarPattern = useCallback((canvas) => {
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       canvas.width = 1200;
@@ -163,7 +161,15 @@ export default function StarPattern() {
       const newSeed = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0').toUpperCase();
       setSeed(newSeed);
       setInfo(`${placements.length} shapes · ${palette.starColors.length} colors · ${palette.background}`);
-    }, []),
+    }, []);
+  drawStarPatternRef.current = drawStarPattern;
+
+  const g = useStockGenerator({
+    fileBase: () => `star_pattern_${Date.now()}`,
+    format: 'png',
+    intervalMs: 4000,
+    buildSvg: () => drawToFormats(drawStarPatternRef.current),
+    draw: drawStarPattern,
   });
 
   return (

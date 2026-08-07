@@ -371,7 +371,7 @@ export default function PatternGenerator() {
       </Section>
 
       <Section icon={LayoutGrid} title="File Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
       </Section>
 
       <Section icon={Timer} title="Auto Generate">

@@ -4,6 +4,7 @@ import React, { useRef, useState, useCallback } from 'react';
 import { Sparkles, Palette, Ruler, Image as ImageIcon, RefreshCw, ArrowLeftRight } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
 import { useStockGenerator } from './utils';
+import { VectorRecorder } from './vectorRecorder.js';
 
 class DarkArtGenerator {
   constructor() {
@@ -866,6 +867,7 @@ const PRESET_SIZES = [
 
 export default function DarkArt() {
   const genRef = useRef(new DarkArtGenerator());
+  const drawDarkArtRef = useRef(null);
 
   const [width, setWidth] = useState(1920);
   const [height, setHeight] = useState(1080);
@@ -876,13 +878,7 @@ export default function DarkArt() {
   const [bgColor, setBgColor] = useState('#000000');
   const [folder, setFolder] = useState('DarkArt_Exports');
 
-  const g = useStockGenerator({
-    fileBase: () => `${folder}_${Date.now()}`,
-    format: 'random',
-    auto: false,
-    autoDownload: false,
-    intervalMs: 3000,
-    draw: useCallback((canvas) => {
+  const drawDarkArt = useCallback((canvas) => {
       if (!canvas) return;
       const w = Math.max(100, Math.min(8000, parseInt(width, 10) || 1920));
       const h = Math.max(100, Math.min(8000, parseInt(height, 10) || 1080));
@@ -893,7 +889,22 @@ export default function DarkArt() {
         colors: { color1, color2, color3 },
         bgColor
       });
-    }, [width, height, style, color1, color2, color3, bgColor]),
+    }, [width, height, style, color1, color2, color3, bgColor]);
+  drawDarkArtRef.current = drawDarkArt;
+
+  const g = useStockGenerator({
+    fileBase: () => `${folder}_${Date.now()}`,
+    format: 'random',
+    auto: false,
+    autoDownload: false,
+    intervalMs: 3000,
+    buildSvg: async () => {
+      const draw = drawDarkArtRef.current;
+      const rec = new VectorRecorder(1, 1);
+      if (draw) await draw(rec.canvas);
+      return { svg: rec.toSVG(), eps: rec.toEPS(), ai: rec.toAI() };
+    },
+    draw: drawDarkArt,
   });
 
   function swapDims() {
@@ -958,7 +969,7 @@ export default function DarkArt() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
         <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
         <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
         <label className="block">

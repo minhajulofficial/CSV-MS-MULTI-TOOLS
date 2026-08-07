@@ -5,9 +5,44 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 
+import { svgToVector } from './svgConverter.js';
+
+const toVectorPayload = (built, canvas) => {
+  if (built && typeof built === 'object' && (built.svg || built.eps || built.ai)) {
+    return built;
+  }
+  const svg = typeof built === 'string' && built.trim().startsWith('<svg') ? built : null;
+  if (!svg) return null;
+  const W = canvas && canvas.width ? canvas.width : 0;
+  const H = canvas && canvas.height ? canvas.height : 0;
+  return svgToVector(svg, W || 100, H || 100);
+};
+
 export const rand = (min, max) => Math.random() * (max - min) + min;
 export const randInt = (min, max) => Math.floor(rand(min, max + 1));
 export const pick = (arr) => arr[randInt(0, arr.length - 1)];
+
+// Cap any raster output to a safe total-pixel budget. Per-pixel effects
+// (grain/noise) run getImageData over the full canvas; without this guard an
+// oversized random size × export scale can OOM the tab and blank the site.
+export const MAX_PIXELS = 16000000; // ~16MP (4096×4096)
+
+export function clampScale(w, h, scale, maxPixels = MAX_PIXELS) {
+  const area = w * h * scale * scale;
+  if (!isFinite(area) || area <= maxPixels) return scale;
+  return Math.sqrt(maxPixels / (w * h));
+}
+
+export function guardDim(w, h, maxPixels = MAX_PIXELS) {
+  let W = Math.max(1, Math.round(w));
+  let H = Math.max(1, Math.round(h));
+  const area = W * H;
+  if (area <= maxPixels) return [W, H];
+  const k = Math.sqrt(maxPixels / area);
+  W = Math.max(1, Math.floor(W * k));
+  H = Math.max(1, Math.floor(H * k));
+  return [W, H];
+}
 
 export function hexToRgb(hex) {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -49,27 +84,51 @@ export function downloadText(text, filename, type = 'text/plain;charset=utf-8') 
 
 export const extFor = (format) => {
   if (format === 'svg') return 'svg';
+  if (format === 'eps') return 'eps';
+  if (format === 'ai') return 'ai';
   if (format === 'jpg' || format === 'jpeg') return 'jpg';
   return 'png';
 };
 
 export const resolveFormat = (format) => {
-  if (format === 'random') return Math.random() < 0.5 ? (Math.random() < 0.5 ? 'png' : 'jpg') : 'svg';
+  if (format === 'random') {
+    const r = Math.random();
+    if (r < 0.2) return 'svg';
+    if (r < 0.35) return 'eps';
+    if (r < 0.5) return 'ai';
+    return Math.random() < 0.5 ? 'png' : 'jpg';
+  }
   return format;
 };
 
 // Download from a canvas, honouring the format.
-// - png/jpg : raster Blob.
-// - svg     : true vector when `svgText` is supplied; otherwise the raster is
-//             embedded inside an <svg> and shipped as a Blob. NEVER materialised
-//             as a giant data-URL (browsers truncate those and the download fails).
+// - png/jpg            : raster Blob.
+// - svg / eps / ai     : true vector when a `vector` payload is supplied
+//                        ({svg, eps, ai} from the shared recorder); otherwise
+//                        the raster is embedded inside an <svg> and shipped as
+//                        a Blob. NEVER materialised as a giant data-URL
+//                        (browsers truncate those and the download fails).
 export function downloadCanvas(canvas, filename, format = 'png', quality = 0.92, svgText) {
-  if (format === 'svg') {
-    const vector = svgText && svgText.trim().startsWith('<svg');
-    const blob = vector
-      ? new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
-      : rasterToSvgBlob(canvas);
-    if (blob) blobDownload(blob, filename);
+  if (format === 'svg' || format === 'eps' || format === 'ai') {
+    let vector = null;
+    if (svgText && typeof svgText === 'object') vector = svgText;
+    else if (svgText && typeof svgText === 'string') vector = { svg: svgText };
+    if (vector) {
+      if (format === 'svg' && vector.svg && vector.svg.trim().startsWith('<svg')) {
+        blobDownload(new Blob([vector.svg], { type: 'image/svg+xml;charset=utf-8' }), filename);
+      } else if (format === 'eps' && vector.eps) {
+        blobDownload(new Blob([vector.eps], { type: 'application/postscript' }), filename);
+      } else if (format === 'ai' && vector.ai) {
+        blobDownload(new Blob([vector.ai], { type: 'application/pdf' }), filename);
+      } else {
+        // Vector requested but unavailable — fall back to raster-in-SVG.
+        const safe = vector.svg || rasterToSvgBlob(canvas);
+        blobDownload(safe instanceof Blob ? safe : new Blob([safe], { type: 'image/svg+xml;charset=utf-8' }), filename);
+      }
+    } else {
+      const blob = rasterToSvgBlob(canvas);
+      if (blob) blobDownload(blob, filename);
+    }
     return;
   }
   const safe = format === 'jpg' || format === 'jpeg';
@@ -136,12 +195,16 @@ export function useStockGenerator({
   }, []);
 
   const save = useCallback(
-    (canvas, fmt) => {
+    async (canvas, fmt) => {
       if (!canvas) return;
       const resolved = resolveFormat(fmt);
       const ext = extFor(resolved);
-      const svgText = svgRef.current && typeof svgRef.current === 'function' ? svgRef.current() : null;
-      downloadCanvas(canvas, `${fileBase()}.${ext}`, resolved, 0.92, svgText);
+      let vector = null;
+      if (svgRef.current && typeof svgRef.current === 'function') {
+        const built = await svgRef.current();
+        vector = toVectorPayload(built, canvas);
+      }
+      downloadCanvas(canvas, `${fileBase()}.${ext}`, resolved, 0.92, vector);
       setStatus(`✓ Saved as ${resolved.toUpperCase()}`);
     },
     [fileBase]

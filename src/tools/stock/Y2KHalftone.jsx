@@ -472,7 +472,7 @@ export default function Y2KHalftone() {
       </Section>
 
       <Section icon={Download} title="Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
       </Section>
     </ToolPanel>
   );

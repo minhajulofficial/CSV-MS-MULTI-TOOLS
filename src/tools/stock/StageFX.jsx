@@ -1,9 +1,10 @@
 /* eslint-disable */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { Wand2, Palette, Ruler, Image as ImageIcon } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
 import { useStockGenerator } from './utils';
+import { drawToFormats } from './vectorRecorder.js';
 
 const STYLES = [
   'spotlight_white',
@@ -776,6 +777,7 @@ function drawFX(canvas, style, bgColors, lightColors) {
 }
 
 export default function StageFX() {
+  const drawStageFXRef = useRef(null);
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState(1920);
   const [height, setHeight] = useState(1080);
@@ -788,13 +790,7 @@ export default function StageFX() {
   const [lightColor3, setLightColor3] = useState('#ffcc00');
   const [info, setInfo] = useState(null);
 
-  const g = useStockGenerator({
-    fileBase: () => `stagefx_${Date.now()}`,
-    format: 'random',
-    auto: false,
-    autoDownload: false,
-    intervalMs: 2500,
-    draw: useCallback((canvas) => {
+  const drawStageFX = useCallback((canvas) => {
       if (!canvas) return;
       let W, H;
       if (randomSize) {
@@ -825,7 +821,17 @@ export default function StageFX() {
       }
       drawFX(canvas, style, bgColors, lightColors);
       setInfo({ style, W, H, bg: bgColors[0] });
-    }, [randomSize, width, height, styleChoice, randomColor, bgColor1, bgColor2, lightColor1, lightColor2, lightColor3]),
+    }, [randomSize, width, height, styleChoice, randomColor, bgColor1, bgColor2, lightColor1, lightColor2, lightColor3]);
+  drawStageFXRef.current = drawStageFX;
+
+  const g = useStockGenerator({
+    fileBase: () => `stagefx_${Date.now()}`,
+    format: 'random',
+    auto: false,
+    autoDownload: false,
+    intervalMs: 2500,
+    buildSvg: () => drawToFormats(drawStageFXRef.current),
+    draw: drawStageFX,
   });
 
   return (

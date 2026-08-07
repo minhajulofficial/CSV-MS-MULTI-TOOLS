@@ -59,6 +59,14 @@ const DEFAULT_SETTINGS = {
   negativeTitleWords: '',
   negativeKeywords: '',
   negativePromptWords: '',
+  // Optional SEO/context toggles (shared by metadata + prompt modes)
+  singleWordKw: false,
+  silhouette: false,
+  useCustomPrompt: false,
+  customPrompt: '',
+  transparent: false,
+  useProhibitedWords: false,
+  prohibitedWords: '',
 };
 
 export default function GeneratorWorkbench() {
@@ -198,10 +206,11 @@ export default function GeneratorWorkbench() {
       kwMin: settings.keywordsCountMin,
       kwMax: settings.keywordsCountMax,
       descMin: 12, descMax: 30,
-      singleWordKw: false,
-      silhouette: false,
-      transparent: false,
-      customPrompt: '',
+      singleWordKw: settings.singleWordKw,
+      silhouette: settings.silhouette,
+      transparent: settings.transparent,
+      customPrompt: settings.useCustomPrompt ? settings.customPrompt : '',
+      prohibitedWords: settings.useProhibitedWords ? settings.prohibitedWords : '',
       promptLengthMin: settings.promptLengthMin,
       promptLengthMax: settings.promptLengthMax,
       whiteBackground: settings.whiteBackground,

@@ -421,7 +421,7 @@ export default function PaperSpeechBubble() {
       </Section>
 
       <Section icon={Download} title="Export">
-        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
         <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
         <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
       </Section>

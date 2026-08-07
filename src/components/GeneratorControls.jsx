@@ -176,6 +176,8 @@ export default function GeneratorControls({
               <ImageIcon size={11} />
               <span>"isolated on transparent background" is auto-added for PNGs.</span>
             </div>
+
+            <OptionalOptions settings={settings} updateSetting={updateSetting} />
           </div>
         ) : (
           <div className="px-4 pb-4 space-y-4">
@@ -232,6 +234,8 @@ export default function GeneratorControls({
                 onChange={(v) => updateSetting('negativePromptWords', v)}
               />
             </div>
+
+            <OptionalOptions settings={settings} updateSetting={updateSetting} />
           </div>
         )}
       </div>
@@ -399,4 +403,59 @@ function PlatformIcon({ icon, active }) {
   }
   const Icon = icon;
   return <Icon size={12} className={active ? 'text-white dark:text-gray-900' : 'text-gray-400'} />;
+}
+
+// Shared "Optional" block. These five options are wired through the
+// generator engine so they actually affect the generated title /
+// description / keywords (metadata) or prompt (img2prompt):
+//   · Single Word Keywords — prefer 1-word keywords where possible
+//   · Silhouette           — prioritise silhouette-related keywords
+//   · Custom Prompt        — append free-form instructions to the model
+//   · Transparent Background — mention transparent/white bg in metadata
+//   · Prohibited Words     — comma-separated list the model must avoid
+// The block shows in both Metadata and Prompt modes.
+function OptionalOptions({ settings, updateSetting }) {
+  return (
+    <div>
+      <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Optional</p>
+      <Toggle
+        icon={<Sparkles size={11} />}
+        label="Single Word Keywords"
+        checked={settings.singleWordKw}
+        onChange={(v) => updateSetting('singleWordKw', v)}
+      />
+      <Toggle
+        icon={<ImageIcon size={11} />}
+        label="Silhouette"
+        checked={settings.silhouette}
+        onChange={(v) => updateSetting('silhouette', v)}
+      />
+      <Toggle
+        icon={<ImageIcon size={11} />}
+        label="Transparent Background"
+        checked={settings.transparent}
+        onChange={(v) => updateSetting('transparent', v)}
+      />
+      <ToggleWithInput
+        label="Custom Prompt"
+        icon={<Type size={11} />}
+        placeholder="Extra instructions for the AI..."
+        hint="Appended to the generation instructions."
+        checked={settings.useCustomPrompt}
+        onToggle={(v) => updateSetting('useCustomPrompt', v)}
+        value={settings.customPrompt || ''}
+        onChange={(v) => updateSetting('customPrompt', v)}
+      />
+      <ToggleWithInput
+        label="Prohibited Words"
+        icon={<Sparkles size={11} />}
+        placeholder="comma-separated, e.g. brand names, logos, generic"
+        hint="The AI will never use these in the title, description, keywords or prompt."
+        checked={settings.useProhibitedWords}
+        onToggle={(v) => updateSetting('useProhibitedWords', v)}
+        value={settings.prohibitedWords || ''}
+        onChange={(v) => updateSetting('prohibitedWords', v)}
+      />
+    </div>
+  );
 }

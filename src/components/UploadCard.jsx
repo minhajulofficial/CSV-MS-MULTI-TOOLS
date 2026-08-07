@@ -101,6 +101,7 @@ export default function UploadCard({ mode, settings, platform }) {
           silhouette: settings.silhouette,
           transparent: settings.transparent,
           customPrompt: settings.useCustomPrompt ? settings.customPrompt : '',
+          prohibitedWords: settings.useProhibitedWords ? settings.prohibitedWords : '',
         };
         const result = await generateMetadata(files[i], options);
         const entry = { filename: files[i].name, ...result, error: null, mode };

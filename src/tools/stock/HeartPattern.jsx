@@ -3,7 +3,8 @@
 import React, { useRef, useState, useCallback } from 'react';
 import { Heart, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator, rand, randInt, pick } from './utils';
+import { useStockGenerator, rand, randInt, pick, clampScale } from './utils';
+import { VectorRecorder, VectorPath2D } from './vectorRecorder.js';
 
 const HEART_PATH_D =
   "M50,100 L42.75,92.81 C17,67.36 0,50.58 0,29.98 " +
@@ -26,7 +27,8 @@ function centroid(poly) {
   return [x / poly.length, y / poly.length];
 }
 
-function heartPath2D() {
+function heartPath2D(canvas) {
+  if (canvas && canvas.__vectorCanvas) return new VectorPath2D(HEART_PATH_D);
   return new Path2D(HEART_PATH_D);
 }
 
@@ -322,7 +324,7 @@ function renderDesignToCanvas(canvas, design) {
   ctx.scale(canvas.width / 100, canvas.height / 100);
 
   ctx.save();
-  ctx.clip(heartPath2D());
+  ctx.clip(heartPath2D(canvas));
 
   design.geometry.cells.forEach(cell => {
     ctx.save();
@@ -357,7 +359,7 @@ function renderDesignToCanvas(canvas, design) {
 
   ctx.lineWidth = design.lineWidth * 1.3;
   ctx.strokeStyle = design.palette.line;
-  ctx.stroke(heartPath2D());
+  ctx.stroke(heartPath2D(canvas));
 
   if (design.grain) {
     addGrainCanvas(ctx, design.grain);
@@ -392,6 +394,7 @@ function clampInt(v, min, max, fallback) {
 export default function HeartPattern() {
   const lastPatternRef = useRef(null);
   const lastHuesRef = useRef({ sky: null, hill: null, bg: null });
+  const lastDesignRef = useRef(null);
 
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState(800);
@@ -450,6 +453,13 @@ export default function HeartPattern() {
     fileBase: () => `heart_${lastPatternRef.current || 'pattern'}_${Date.now()}`,
     format: 'random',
     intervalMs: 2000,
+    buildSvg: () => {
+      if (!lastDesignRef.current) return null;
+      const design = lastDesignRef.current;
+      const rec = new VectorRecorder(design.pxWidth, design.pxHeight);
+      renderDesignToCanvas(rec.canvas, design);
+      return { svg: rec.toSVG(), eps: rec.toEPS(), ai: rec.toAI() };
+    },
     draw: useCallback((canvas) => {
       if (!canvas) return;
       const fmt = g.format === 'random' ? pick(['png', 'jpg', 'svg']) : g.format;
@@ -471,7 +481,8 @@ export default function HeartPattern() {
       const bg = randomBg ? hslHex(bgHue, rndPct(15, 45), rndPct(12, 24)) : bgColor;
 
       const longSide = Math.max(w, h);
-      const exportScale = fmt === "svg" ? 1 : Math.max(2.5, 3600 / longSide, 1);
+      let exportScale = fmt === "svg" ? 1 : Math.max(2.5, 3600 / longSide, 1);
+      exportScale = clampScale(w, h, exportScale);
 
       const design = {
         patternType,
@@ -490,7 +501,8 @@ export default function HeartPattern() {
       };
 
       renderDesignToCanvas(canvas, design);
-    }, [g.format, readSize, pickPattern, randomColors, randomPalette, skyColor, hillColor, cloudColor, lineColor, randomBg, freshHue, bgColor]),
+      lastDesignRef.current = design;
+    }, [readSize, pickPattern, randomColors, randomPalette, skyColor, hillColor, cloudColor, lineColor, randomBg, freshHue, bgColor]),
   });
 
   return (
@@ -516,7 +528,7 @@ export default function HeartPattern() {
       </Section>
 
       <Section icon={ImageIcon} title="Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
       </Section>
 
       <Section icon={Palette} title="Colors">

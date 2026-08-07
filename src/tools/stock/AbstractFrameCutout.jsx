@@ -508,7 +508,7 @@ export default function AbstractFrameCutout() {
       </Section>
 
       <Section icon={Lock} title="Output">
-        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
         <NumberField label="Auto interval (s)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
       </Section>
     </ToolPanel>

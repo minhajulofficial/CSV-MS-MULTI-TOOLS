@@ -4,6 +4,7 @@ import React, { useRef, useState, useCallback } from 'react';
 import { Wand2, Ruler, Image as ImageIcon, Palette } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
 import { useStockGenerator, rand, randInt, pick, hexToRgb } from './utils';
+import { drawToFormats } from './vectorRecorder.js';
 
 const PATTERNS = [
   'neonWaves', 'glowFrame', 'particleBurst', 'warpLines',
@@ -461,40 +462,46 @@ export default function NeonBackground() {
     return picked;
   }, []);
 
+  const drawFnRef = useRef(null);
+
+  const drawNeon = useCallback((canvas) => {
+    if (!canvas) return;
+    const W = Math.max(100, Math.min(8000, parseInt(width, 10) || 1920));
+    const H = Math.max(100, Math.min(8000, parseInt(height, 10) || 1080));
+    const pal = uniquePalette(useCustom);
+
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, W, H);
+
+    const bgGrad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.8);
+    const bgRgb = hexToRgb(pal.bg);
+    bgGrad.addColorStop(0, `rgba(${Math.min(255, bgRgb.r + 20)},${Math.min(255, bgRgb.g + 20)},${Math.min(255, bgRgb.b + 20)},1)`);
+    bgGrad.addColorStop(1, pal.bg);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    const numLayers = randInt(2, 4);
+    const patterns = uniquePatterns(numLayers);
+    for (const name of patterns) {
+      ctx.save();
+      ctx.globalAlpha = rand(0.6, 1.0);
+      drawPattern(ctx, name, W, H, pal);
+      ctx.restore();
+    }
+
+    drawBokeh(ctx, W, H, pal, randInt(30, 80));
+
+    if (Math.random() > 0.35) drawGlowFrame(ctx, W, H, pal);
+  }, [width, height, useCustom, uniquePalette, uniquePatterns]);
+  drawFnRef.current = drawNeon;
+
   const g = useStockGenerator({
     fileBase: () => `neon_bg_${Date.now()}`,
     format: 'random',
-    draw: useCallback((canvas) => {
-      if (!canvas) return;
-      const W = Math.max(100, Math.min(8000, parseInt(width, 10) || 1920));
-      const H = Math.max(100, Math.min(8000, parseInt(height, 10) || 1080));
-      const pal = uniquePalette(useCustom);
-
-      canvas.width = W;
-      canvas.height = H;
-      const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, W, H);
-
-      const bgGrad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.8);
-      const bgRgb = hexToRgb(pal.bg);
-      bgGrad.addColorStop(0, `rgba(${Math.min(255, bgRgb.r + 20)},${Math.min(255, bgRgb.g + 20)},${Math.min(255, bgRgb.b + 20)},1)`);
-      bgGrad.addColorStop(1, pal.bg);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
-
-      const numLayers = randInt(2, 4);
-      const patterns = uniquePatterns(numLayers);
-      for (const name of patterns) {
-        ctx.save();
-        ctx.globalAlpha = rand(0.6, 1.0);
-        drawPattern(ctx, name, W, H, pal);
-        ctx.restore();
-      }
-
-      drawBokeh(ctx, W, H, pal, randInt(30, 80));
-
-      if (Math.random() > 0.35) drawGlowFrame(ctx, W, H, pal);
-    }, [width, height, useCustom, uniquePalette, uniquePatterns]),
+    buildSvg: () => drawToFormats(drawFnRef.current),
+    draw: drawNeon,
   });
 
   return (
@@ -511,7 +518,7 @@ export default function NeonBackground() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
       </Section>
 
       <Section icon={Palette} title="Custom Palette">

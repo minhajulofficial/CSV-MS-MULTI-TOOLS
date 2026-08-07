@@ -467,7 +467,7 @@ export default function CutoutLetter() {
       </Section>
 
       <Section icon={Download} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
       </Section>
     </ToolPanel>
   );

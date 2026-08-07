@@ -4,6 +4,7 @@ import React, { useRef, useState, useCallback } from 'react';
 import { Tag, Type, Shapes, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
 import { useStockGenerator, pick, hexToRgb } from './utils';
+import { VectorRecorder } from './vectorRecorder.js';
 
 function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
 
@@ -203,8 +204,8 @@ function drawPaperTexture(ctx, w, h, seed) {
   ctx.restore();
 }
 
-function renderSpecToCanvas(spec, targetW, targetH) {
-  const canvas = document.createElement('canvas');
+function renderSpecToCanvas(spec, targetW, targetH, targetCanvas) {
+  const canvas = targetCanvas || document.createElement('canvas');
   canvas.width = targetW; canvas.height = targetH;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = rgbCss(spec.bg);
@@ -345,6 +346,13 @@ export default function TextBadge() {
     fileBase: () => `text_badge_${Date.now()}`,
     format: 'png',
     intervalMs: 4000,
+    buildSvg: () => {
+      const spec = specRef.current;
+      if (!spec) return null;
+      const rec = new VectorRecorder(spec.width, spec.height);
+      renderSpecToCanvas(spec, spec.width, spec.height, rec.canvas);
+      return { svg: rec.toSVG(), eps: rec.toEPS(), ai: rec.toAI() };
+    },
     draw: useCallback((canvas) => {
       if (!canvas) return;
       const spec = buildSpec();
@@ -400,7 +408,7 @@ export default function TextBadge() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['png', 'jpg', 'svg', 'eps', 'ai']} />
       </Section>
 
       <Section icon={Timer} title="Auto Generate">
