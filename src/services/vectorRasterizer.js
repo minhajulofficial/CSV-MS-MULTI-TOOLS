@@ -1,0 +1,226 @@
+// Vector-file rasterizer.
+//
+// The metadata generator is a vision LLM that needs a raster image. SVG, AI
+// and EPS are vector formats browsers cannot hand straight to a vision model,
+// so we convert the *first frame / preview* to a JPEG blob here.
+//
+//   • SVG  -> mouse onto a canvas (exact rendering, client-side)
+//   • AI   -> Illustrator files ≥ CS are PDF-compatible -> render page 1 via
+//             pdfjs-dist (dynamically imported)
+//   • EPS  -> Adobe `.eps` often embeds a TIFF preview; we extract and decode
+//             that. Else we re-dispatch to pdfjs (some EPS parse as PDF); if
+//             neither works we throw a clear, actionable error.
+//
+// Everything returns { blob, mimeType, originalSize } so the caller can feed
+// it straight into the AI's image field.
+
+let _pdfjsLib = null;
+async function getPdfJs() {
+  if (_pdfjsLib) return _pdfjsLib;
+  const lib = await import('pdfjs-dist/build/pdf.mjs');
+  const ver = lib.version || '5.6.205';
+  lib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${ver}/build/pdf.worker.min.mjs`;
+  _pdfjsLib = lib;
+  return lib;
+}
+
+export function isVectorFile(file) {
+  const name = String(file?.name || '').toLowerCase();
+  if (file.type === 'image/svg+xml' || /\.svg$/.test(name)) return true;
+  if (name.endsWith('.ai')) return true;
+  if (name.endsWith('.eps')) return true;
+  return false;
+}
+
+function classify(name) {
+  const n = (name || '').toLowerCase();
+  if (n.endsWith('.svg') || n === 'image/svg+xml') return 'svg';
+  if (n.endsWith('.ai')) return 'ai';
+  if (n.endsWith('.eps')) return 'eps';
+  return null;
+}
+
+function canvasToJpegBlob(canvas, quality = 0.9) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Canvas export failed'))), 'image/jpeg', quality);
+  });
+}
+
+async function svgToJpeg(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('Could not decode the SVG. It may reference external files or use unsupported features.'));
+      i.src = url;
+    });
+    const W = Math.max(50, Math.min(2000, img.naturalWidth || 1024));
+    const H = Math.max(50, Math.min(2000, img.naturalHeight || Math.round(W * 0.66)) || 768);
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(img, 0, 0, W, H);
+    return { blob: await canvasToJpegBlob(canvas), width: W, height: H };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function pdfFileToJpeg(file, { whiteBg = true } = {}) {
+  const lib = await getPdfJs();
+  const buf = await file.arrayBuffer();
+  const doc = await lib.getDocument({ data: buf, isEvalSupported: false }).promise;
+  if (!doc.numPages) throw new Error('PDF has no pages.');
+  const page = await doc.getPage(1);
+  const scale = 1.5;
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext('2d');
+  if (whiteBg) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+  await doc.cleanup();
+  return { blob: await canvasToJpegBlob(canvas), width: canvas.width, height: canvas.height };
+}
+
+/**
+ * Decode and read an embedded TIFF preview out of an EPS file.
+ * EPS previews are usually uncompressed RGB or RGBA little- or big-endian
+ * TIFFs. We parse the header + first IFD + one (packed) strip of image data.
+ * Returns a JPEG blob on success, or null if the TIFF is not supported.
+ */
+async function epsEmbeddedPreview(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+
+  // Find a TIFF header. Some writers put it after %AI5_BeginPreview; we just
+  // scan for the little-/big-endian TIFF signature.
+  let tiffStart = -1;
+  for (let i = 0; i < buf.length - 4; i++) {
+    if (buf[i] === 0x49 && buf[i + 1] === 0x49 && buf[i + 2] === 0x2A && buf[i + 3] === 0x00) { tiffStart = i; break; }
+    if (buf[i] === 0x4D && buf[i + 1] === 0x4D && buf[i + 2] === 0x00 && buf[i + 3] === 0x2A) { tiffStart = i; break; }
+  }
+  if (tiffStart < 0) return { kind: 'none', blob: null };
+
+  const le = buf[tiffStart] === 0x49;
+  const u16 = (o) => (le ? (buf[o] | (buf[o + 1] << 8)) : ((buf[o] << 8) | buf[o + 1]));
+  const u32 = (o) =>
+    (le
+      ? (buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16) | (buf[o + 3] << 24))
+      : ((buf[o] << 24) | (buf[o + 1] << 16) | (buf[o + 2] << 8) | buf[o + 3]));
+
+  const ifdOff = u32(tiffStart + 4);
+  if (ifdOff < 8 || ifdOff + 2 > buf.length) return { kind: 'unsupported', blob: null };
+  const entries = u16(tiffStart + ifdOff);
+  const tags = {};
+  for (let e = 0; e < entries; e++) {
+    const o = tiffStart + ifdOff + 2 + e * 12;
+    if (o + 12 > buf.length) break;
+    const tag = u16(o);
+    const type = u16(o + 2);
+    if (type === 3) tags[tag] = u16(o + 8);
+    else if (type === 4) tags[tag] = u32(o + 8);
+  }
+  const W = tags[256];
+  const H = tags[257];
+  const bps = tags[258] || 8;
+  const comp = tags[259] || 1;
+  const spp = tags[277] || 1;
+  let stripOff = tags[273] || 0;
+  if (comp !== 1 || bps !== 8 || !W || !H || !stripOff) {
+    return { kind: 'unsupported', blob: null };
+  }
+  stripOff += tiffStart;
+
+  const bytesPerRow = W * spp;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  for (let row = 0; row < H; row++) {
+    const src = stripOff + row * bytesPerRow;
+    if (src + bytesPerRow > buf.length) break;
+    const dst = row * W * 4;
+    if (spp === 3) {
+      for (let x = 0; x < W; x++) {
+        img.data[dst + x * 4] = buf[src + x * 3];
+        img.data[dst + x * 4 + 1] = buf[src + x * 3 + 1];
+        img.data[dst + x * 4 + 2] = buf[src + x * 3 + 2];
+        img.data[dst + x * 4 + 3] = 255;
+      }
+    } else if (spp === 4) {
+      for (let x = 0; x < W; x++) {
+        img.data[dst + x * 4] = buf[src + x * 4];
+        img.data[dst + x * 4 + 1] = buf[src + x * 4 + 1];
+        img.data[dst + x * 4 + 2] = buf[src + x * 4 + 2];
+        img.data[dst + x * 4 + 3] = buf[src + x * 4 + 3];
+      }
+    } else {
+      for (let x = 0; x < W; x++) {
+        img.data[dst + x * 4] = buf[src + x];
+        img.data[dst + x * 4 + 1] = buf[src + x];
+        img.data[dst + x * 4 + 2] = buf[src + x];
+        img.data[dst + x * 4 + 3] = 255;
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return { kind: 'ok', blob: await canvasToJpegBlob(canvas), width: W, height: H };
+}
+
+/**
+ * Main entry point. Returns { blob, width, height, mimeType } for a vector
+ * file, or throws a friendly error explaining what went wrong.
+ */
+export async function rasterizeVector(file) {
+  const kind = classify(file.name || file.type);
+  if (!kind) throw new Error('Unsupported vector file type.');
+
+  try {
+    if (kind === 'svg') {
+      const out = await svgToJpeg(file);
+      return { ...out, mimeType: 'image/jpeg' };
+    }
+  } catch (err) {
+    throw new Error(`SVG preview failed: ${err.message}`);
+  }
+
+  // AI and EPS are often PDF. Try pdfjs first.
+  try {
+    if (kind === 'ai' || kind === 'eps') {
+      const out = await pdfFileToJpeg(file);
+      return { ...out, mimeType: 'image/jpeg' };
+    }
+  } catch (e) {
+    void e;
+  }
+
+  // EPS fallback → embedded TIFF preview.
+  if (kind === 'eps') {
+    let blob = null;
+    let width = 0;
+    let height = 0;
+    try {
+      const r = await epsEmbeddedPreview(file);
+      if (r.kind === 'ok') { blob = r.blob; width = r.width || 0; height = r.height || 0; }
+    } catch {
+      /* fall through */
+    }
+    if (blob) return { blob, width, height, mimeType: 'image/jpeg' };
+    throw new Error(
+      'No renderable preview found in this EPS (it has no embedded TIFF preview and is not PDF-compatible). ' +
+      'Export the EPS with an embedded preview (e.g. "eps+" or at 72–150 dpi) and retry, ' +
+      'or upload a PDF / JPG / PNG / SVG version instead.'
+    );
+  }
+
+  throw new Error('Could not rasterize this vector file for previewing.');
+}

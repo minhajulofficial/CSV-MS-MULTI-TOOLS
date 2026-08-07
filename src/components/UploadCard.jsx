@@ -31,7 +31,9 @@ export default function UploadCard({ mode, settings, platform }) {
   const onDrop = useCallback((e) => {
     e.preventDefault();
     setDragOver(false);
-    const dropped = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
+    const dropped = Array.from(e.dataTransfer.files).filter(
+      (f) => f.type.startsWith('image/') || f.type.startsWith('video/') || /\.(svg|ai|eps)$/i.test(f.name)
+    );
     setFiles((prev) => [...prev, ...dropped]);
   }, []);
 
@@ -211,13 +213,13 @@ export default function UploadCard({ mode, settings, platform }) {
         onDrop={onDrop}
         onClick={() => fileInputRef.current?.click()}
       >
-        <input ref={fileInputRef} type="file" multiple accept="image/*,video/*" onChange={handleFileChange} className="hidden" />
+        <input ref={fileInputRef} type="file" multiple accept="image/*,video/*,.svg,.ai,.eps" onChange={handleFileChange} className="hidden" />
         <div className="flex flex-col items-center justify-center py-16 px-4">
           <div className="w-14 h-14 rounded-full bg-green-50 dark:bg-green-900/20 flex items-center justify-center mb-4">
             <Upload size={24} className="text-green-500" />
           </div>
           <p className="text-lg font-extrabold text-gray-900 dark:text-white uppercase tracking-wider">Upload Assets</p>
-          <p className="text-xs text-green-500 uppercase tracking-wider mt-1 font-semibold">Drag & Drop Images or Videos</p>
+          <p className="text-xs text-green-500 uppercase tracking-wider mt-1 font-semibold">Drag & Drop Images, Videos, SVG, AI or EPS</p>
           {currentUser && !admin && (
             <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-3 flex items-center gap-1">
               <Coins size={10} className="text-yellow-500" />
@@ -237,7 +239,7 @@ export default function UploadCard({ mode, settings, platform }) {
           <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 mb-3">
             {files.map((file, i) => (
               <div key={i} className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-                {file.type.startsWith('image/') ? (
+                {file.type.startsWith('image/') || /\.svg$/i.test(file.name) ? (
                   <img src={URL.createObjectURL(file)} alt="" className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">

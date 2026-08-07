@@ -111,16 +111,16 @@ export default function GeneratorWorkbench() {
       result: null,
       error: null,
       processing: false,
-      thumbnailUrl: file.type?.startsWith('image/') ? URL.createObjectURL(file) : null,
+      thumbnailUrl: file.type?.startsWith('image/') || /\.svg$/i.test(file.name) ? URL.createObjectURL(file) : null,
     }));
   }
 
   function addFiles(arr) {
     const accepted = arr.filter((f) =>
-      f.type?.startsWith('image/') || f.type?.startsWith('video/') || /\.(svg|eps)$/i.test(f.name)
+      f.type?.startsWith('image/') || f.type?.startsWith('video/') || /\.(svg|ai|eps)$/i.test(f.name)
     );
     if (!accepted.length) {
-      toast.error('No supported files. Use JPG, PNG, MP4, SVG or EPS.');
+      toast.error('No supported files. Use JPG, PNG, MP4, SVG, AI or EPS.');
       return;
     }
     // Admin-configurable cap (settings.tools.generator.uploadLimit). 0 /

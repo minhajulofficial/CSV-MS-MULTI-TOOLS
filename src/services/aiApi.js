@@ -674,6 +674,23 @@ const MAX_DIMENSION = 1024;
 const JPEG_QUALITY = 0.85;
 
 export async function compressImage(file, maxDim = MAX_DIMENSION, quality = JPEG_QUALITY) {
+  // Vector formats (SVG / AI / EPS) can't go straight into the vision model —
+  // hand them to the rasterizer first.
+  const { isVectorFile, rasterizeVector } = await import('./vectorRasterizer');
+  if (isVectorFile(file)) {
+    try {
+      const out = await rasterizeVector(file);
+      return {
+        blob: out.blob,
+        originalSize: file.size,
+        compressedSize: out.blob.size,
+        mimeType: out.mimeType || 'image/jpeg',
+      };
+    } catch (err) {
+      // Re-throw a clear message instead of sending unusable bytes upstream.
+      throw new Error(`Could not read ${file.name}: ${err.message}`);
+    }
+  }
   if (!file || !file.type || !file.type.startsWith('image/')) {
     return { blob: file, originalSize: file?.size || 0, compressedSize: file?.size || 0, mimeType: file?.type || 'image/jpeg' };
   }
