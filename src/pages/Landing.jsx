@@ -4,7 +4,7 @@ import {
   Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
-  Lock, MousePointerClick, Wand2,
+  Lock, MousePointerClick, Wand2, SquareStack,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
@@ -58,6 +58,7 @@ export default function Landing() {
     { name: 'Microstock Analyzer',   path: '/tools/analyzer' },
     { name: 'Color Palette',         path: '/tools/palette' },
     { name: 'ASCII Vision',          path: '/tools/ascii' },
+    { name: 'Stock Image Builder',   path: '/tools/stock-builder' },
   ];
   const jsonLd = [
     {
@@ -189,7 +190,7 @@ export default function Landing() {
 // scrolls into the tool grid.
 function StatsStrip() {
   const stats = [
-    { icon: Wrench,        label: '10 creator tools' },
+    { icon: Wrench,        label: '11 creator tools' },
     { icon: Layers,        label: '8 microstock platforms' },
     { icon: Sparkles,      label: '50 free credits' },
     { icon: Shield,        label: 'No watermark, no upload' },
@@ -262,6 +263,11 @@ function ToolsShowcase({ tools }) {
       key: 'ascii',     to: '/tools/ascii',      label: 'ASCII Vision',
       Icon: Hash,       gradient: 'from-emerald-400 to-teal-600',
       blurb: 'Turn images into rich, animated ASCII art. Tweak charset, width, color, contrast — export .txt or .png.',
+    },
+    {
+      key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder',
+      Icon: SquareStack,  gradient: 'from-lime-400 to-green-600',
+      blurb: 'Fifteen procedural generators in one workspace — posters, neon backgrounds, dark art, patterns, stickers, badges, speech bubbles and more.',
     },
   ]
     // `cfgKey` lets a card inherit the gating of another tool. The

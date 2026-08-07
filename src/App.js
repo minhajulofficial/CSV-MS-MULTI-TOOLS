@@ -37,6 +37,7 @@ const ToolBento      = React.lazy(() => import('./pages/ToolBento'));
 const ToolConverter  = React.lazy(() => import('./pages/ToolConverter'));
 const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
 const ToolMicrostockAnalyzer = React.lazy(() => import('./pages/ToolMicrostockAnalyzer'));
+const ToolStockBuilder = React.lazy(() => import('./pages/ToolStockBuilder'));
 
 function ToolFallback() {
   return (
@@ -141,6 +142,14 @@ function App() {
                   element={
                     <Suspense fallback={<ToolFallback />}>
                       <ToolMicrostockAnalyzer />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/tools/stock-builder"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <ToolStockBuilder />
                     </Suspense>
                   }
                 />

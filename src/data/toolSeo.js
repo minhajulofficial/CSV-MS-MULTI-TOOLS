@@ -196,6 +196,30 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/analyzer', 'Microstock Analyzer'),
     ],
   },
+  stockBuilder: {
+    title: 'Stock Image Builder',
+    description:
+      'Free in-browser Stock Image Builder. Generate poster art, dark art, neon backgrounds, heart and star patterns, sticky notes, badges, speech bubbles, halftone shapes and more — fifteen procedural image generators, no upload, no signup.',
+    keywords: [
+      'stock image builder',
+      'free image generator',
+      'poster generator',
+      'neon background generator',
+      'heart pattern generator',
+      'star pattern generator',
+      'sticky note generator',
+      'badge generator',
+      'speech bubble generator',
+      'halftone generator',
+      'dark art generator',
+      'browser image generator',
+      'procedural art generator',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Stock Image Builder', slug: '/tools/stock-builder', description: 'Fifteen procedural in-browser image generators bundled into one free tool.' }),
+      breadcrumbLd('/tools/stock-builder', 'Stock Image Builder'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {

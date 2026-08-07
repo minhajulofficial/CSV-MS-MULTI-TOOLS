@@ -10,7 +10,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
-  Moon, Sun, Puzzle, LineChart, PanelLeftClose, PanelLeftOpen,
+  Moon, Sun, Puzzle, LineChart, PanelLeftClose, PanelLeftOpen, SquareStack,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -27,6 +27,7 @@ const NAV_ITEMS = [
   { key: 'bento',      to: '/tools/bento',       label: 'Bento Builder',      Icon: LayoutGrid  },
   { key: 'palette',    to: '/tools/palette',     label: 'Color Palette',      Icon: Palette     },
   { key: 'ascii',      to: '/tools/ascii',       label: 'ASCII Vision',       Icon: Hash        },
+  { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Builder', Icon: SquareStack },
 ];
 
 // Tools listed under the "More" section instead of the main Menu rail.
