@@ -126,8 +126,12 @@ function quote(value, separator) {
 
 function valueFor(field, result, options) {
   switch (field) {
-    case 'filename':
-      return options?.useEps ? changeExtension(result.filename, 'eps') : result.filename || '';
+    case 'filename': {
+      // `options.exportExt` overrides every filename's extension (eps/ai/svg/
+      // jpg/jpeg/png/psd/...). `options.useEps` is kept as a legacy alias.
+      const ext = (options?.exportExt || (options?.useEps ? 'eps' : null)) || '';
+      return ext ? changeExtension(result.filename, ext) : result.filename || '';
+    }
     case 'title':
       return result.title || '';
     case 'description':

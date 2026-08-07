@@ -136,14 +136,18 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
             )}
             {showDownload && (
               <button
-                onClick={() => { onDownload?.(); close(); }}
-                className="block w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors text-left"
+                type="button"
+                onClick={() => {
+                  try { onDownload?.(); } catch {}
+                  close();
+                }}
+                className="w-full px-4 py-3 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all text-left"
               >
                 <div className="flex items-center gap-2">
-                  <Download size={14} className="text-blue-500" />
+                  <Download size={16} className="text-white" />
                   <div>
-                    <p className="text-sm font-semibold">Download {isPrompt ? 'Prompts' : 'Metadata'} CSV</p>
-                    <p className="text-[10px] text-gray-500 dark:text-gray-400">{downloadDescription}</p>
+                    <p className="text-sm font-bold">Download {isPrompt ? 'Prompts' : 'Metadata'} CSV</p>
+                    <p className="text-[10px] text-green-100">{downloadDescription}</p>
                   </div>
                 </div>
               </button>

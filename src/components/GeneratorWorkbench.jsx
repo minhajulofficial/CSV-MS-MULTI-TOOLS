@@ -19,6 +19,18 @@ import ApiKeysModal from './ApiKeysModal';
 import SuccessModal from './SuccessModal';
 import AuthModal from './AuthModal';
 
+const EXPORT_FORMATS = ['', 'eps', 'ai', 'svg', 'jpg', 'jpeg', 'png', 'psd'];
+const EXPORT_FORMAT_LABELS = {
+  '': 'Original extension',
+  eps: 'EPS',
+  ai: 'AI',
+  svg: 'SVG',
+  jpg: 'JPG',
+  jpeg: 'JPEG',
+  png: 'PNG',
+  psd: 'PSD',
+};
+
 const DEFAULT_SETTINGS = {
   // Metadata mode — strict bounds on title (chars) and keyword count.
   // The old single-value sliders were advisory hints to the LLM which it
@@ -70,8 +82,8 @@ export default function GeneratorWorkbench() {
   const [showApiKeys, setShowApiKeys] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [useEps, setUseEps] = useState(() => {
-    try { return localStorage.getItem('csvtree_use_eps') === '1'; } catch { return false; }
+  const [exportExt, setExportExt] = useState(() => {
+    try { return localStorage.getItem('csvtree_export_ext') || ''; } catch { return ''; }
   });
   const fileInputRef = useRef();
   const abortRef = useRef({ aborted: false });
@@ -87,8 +99,8 @@ export default function GeneratorWorkbench() {
   }, [settings]);
 
   useEffect(() => {
-    try { localStorage.setItem('csvtree_use_eps', useEps ? '1' : '0'); } catch {}
-  }, [useEps]);
+    try { localStorage.setItem('csvtree_export_ext', exportExt || ''); } catch {}
+  }, [exportExt]);
 
   // Cleanup thumbnail URLs on unmount.
   useEffect(() => {
@@ -420,8 +432,9 @@ export default function GeneratorWorkbench() {
       downloadFile(buildPromptTxt(valid), 'prompts.txt', 'text/plain;charset=utf-8');
       return;
     }
-    const csv = buildCSV(platform, valid, { useEps });
-    downloadFile(csv, `${platform}-metadata.csv`, 'text/csv;charset=utf-8');
+    const csv = buildCSV(platform, valid, { exportExt });
+    const suffix = exportExt ? `-${exportExt}` : '';
+    downloadFile(csv, `${platform}-metadata${suffix}.csv`, 'text/csv;charset=utf-8');
   }
 
   async function handleRetryFailed() {
@@ -552,21 +565,21 @@ export default function GeneratorWorkbench() {
             dragOver ? 'border-green-400 bg-green-50/50 dark:bg-green-900/10' : 'border-gray-200 dark:border-gray-800'
           }`}
         >
-          <input ref={fileInputRef} type="file" multiple accept="image/*,video/*,.svg,.eps" className="hidden" onChange={onPickFiles} />
+          <input ref={fileInputRef} type="file" multiple accept="image/*,video/*,.svg,.ai,.eps" className="hidden" onChange={onPickFiles} />
           <div className="px-6 py-10 flex flex-col items-center text-center">
             <div className="flex items-center gap-2 mb-3">
               <Upload size={16} />
               <p className="text-sm font-bold uppercase tracking-wider">Upload Files</p>
             </div>
             <div className="flex items-center gap-1.5 mb-4">
-              {['Images', 'Videos', 'SVG', 'EPS'].map((tag) => (
+              {['Images', 'Videos', 'SVG', 'AI', 'EPS'].map((tag) => (
                 <span key={tag} className="px-2.5 py-0.5 rounded-full bg-gray-900 dark:bg-gray-800 text-white text-[10px] font-bold uppercase">
                   <FormatIcon tag={tag} /> {tag}
                 </span>
               ))}
             </div>
             <p className="text-sm text-gray-700 dark:text-gray-200">Drag &amp; drop files here, or <span className="underline">browse</span></p>
-            <p className="text-[11px] text-gray-500 mt-1">Supports image, video, SVG &amp; EPS · Max 100 files</p>
+            <p className="text-[11px] text-gray-500 mt-1">Supports image, video, SVG, AI &amp; EPS · Max 100 files</p>
           </div>
         </div>
 
@@ -635,14 +648,19 @@ export default function GeneratorWorkbench() {
             )}
 
             {mode === 'metadata' && (
-              <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={useEps}
-                  onChange={(e) => setUseEps(e.target.checked)}
-                  className="accent-green-500 cursor-pointer"
-                />
-                EPS
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                <FileText size={13} />
+                <span>File ext</span>
+                <select
+                  value={exportExt}
+                  onChange={(e) => setExportExt(e.target.value)}
+                  className="bg-transparent focus:outline-none cursor-pointer uppercase tracking-wider"
+                  title="Rewrites every exported filename to this extension"
+                >
+                  {EXPORT_FORMATS.map((ext) => (
+                    <option key={ext || 'original'} value={ext}>{EXPORT_FORMAT_LABELS[ext]}</option>
+                  ))}
+                </select>
               </label>
             )}
 

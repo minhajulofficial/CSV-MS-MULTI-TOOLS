@@ -197,9 +197,18 @@ input[type='range']::-moz-range-thumb {
   background-image: radial-gradient(circle, rgba(34,197,94,0.08) 1px, transparent 1px);
 }
 
-/* Smooth page transitions */
+/* Smooth page transitions.
+   IMPORTANT: uses `animation-fill-mode: backwards`. The keyframe ends on
+   `transform: translateY(0)`, and with `both`/`forwards` that final transform
+   stays applied to the page container forever. A `transform` (even identity)
+   on an ancestor creates a containing block, so every `position: fixed` modal
+   rendered *inside* the page (Auth, API Keys, Payment, etc.) is then laid out
+   relative to that container instead of the viewport — making popups appear
+   below the fold and only become visible after you scroll the long page.
+   `backwards` fills only during the animation and reverts to no-transform
+   afterwards, so fixed modals always sit on top of the viewport. */
 .page-enter {
-  animation: pageEnter 0.35s ease-out both;
+  animation: pageEnter 0.35s ease-out backwards;
 }
 @keyframes pageEnter {
   from { opacity: 0; transform: translateY(12px); }
