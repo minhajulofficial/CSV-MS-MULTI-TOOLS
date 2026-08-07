@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Scissors, Download, Play, Square } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas, downloadBlob } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { Scissors, Download, Palette, Ruler } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator } from './utils';
 
 function rand(min, max) { return Math.random() * (max - min) + min; }
 function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
@@ -264,33 +264,9 @@ const SHAPE_LABELS = {
   'wide-rect': 'Wide Strip', triangle: 'Triangle', heart: 'Heart', square: 'Square'
 };
 
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={'relative inline-flex h-5 w-9 items-center rounded-full transition-colors ' + (checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700')}>
-        <span className={'inline-block h-4 w-4 transform rounded-full bg-white transition-transform ' + (checked ? 'translate-x-4' : 'translate-x-0.5')} />
-      </span>
-    </button>
-  );
-}
-
 export default function TornPaperSticker() {
-  const canvasRef = useRef(null);
-  const latestRef = useRef(() => {});
+  const designRef = useRef(null);
+  const gRef = useRef(null);
 
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState('420');
@@ -299,129 +275,99 @@ export default function TornPaperSticker() {
   const [color, setColor] = useState('#fbc4d4');
   const [customBg, setCustomBg] = useState(false);
   const [bgColor, setBgColor] = useState('#1b1a1f');
-  const [auto, setAuto] = useState(false);
-  const [intervalMs, setIntervalMs] = useState('2000');
-  const [info, setInfo] = useState('');
-  const [status, setStatus] = useState('Ready. Click Generate for a new torn paper sticker.');
 
-  const designRef = useRef(null);
+  const g = useStockGenerator({
+    fileBase: () => `torn_paper_${Date.now()}`,
+    format: 'random',
+    intervalMs: 2500,
+    buildSvg: () => {
+      const design = designRef.current;
+      if (!design) return '';
+      return buildSvgMarkup(design, true);
+    },
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
+      const opts = {
+        randomSize,
+        width: parseInt(width, 10) || 420,
+        height: parseInt(height, 10) || 320,
+        customColor: customColor ? color : null,
+        customBg: customBg ? bgColor : null
+      };
+      const design = buildDesign(opts);
+      designRef.current = design;
 
-  const renderPreview = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const opts = {
-      randomSize,
-      width: parseInt(width, 10) || 420,
-      height: parseInt(height, 10) || 320,
-      customColor: customColor ? color : null,
-      customBg: customBg ? bgColor : null
-    };
-    const design = buildDesign(opts);
-    designRef.current = design;
+      canvas.width = design.w;
+      canvas.height = design.h;
+      const ctx = canvas.getContext('2d');
 
-    const src = renderToCanvas(design);
-    canvas.width = src.width;
-    canvas.height = src.height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(src, 0, 0);
+      const resolved = gRef.current ? gRef.current.format : 'random';
+      if (resolved === 'jpg') {
+        ctx.fillStyle = design.bg;
+        ctx.fillRect(0, 0, design.w, design.h);
+      } else {
+        ctx.clearRect(0, 0, design.w, design.h);
+      }
 
-    const label = SHAPE_LABELS[design.shapeType] || design.shapeType;
-    setInfo(design.w + ' × ' + design.h + 'px · ' + label + ' · ' + design.format.toUpperCase());
-    setStatus('Unique torn paper: ' + label + ' · ' + design.w + '×' + design.h + 'px');
-  }, [randomSize, width, height, customColor, color, customBg, bgColor]);
+      const cx = design.w / 2, cy = design.h / 2;
+      const outerPath = new Path2D(pointsToPathD(design.shape.outerPts, cx, cy));
+      const innerPath = new Path2D(pointsToPathD(design.shape.innerPts, cx, cy));
 
-  latestRef.current = renderPreview;
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.fill(outerPath);
 
-  useEffect(() => {
-    latestRef.current();
-  }, []);
+      ctx.save();
+      ctx.clip(innerPath);
+      ctx.fillStyle = design.color.fill;
+      ctx.fillRect(0, 0, design.w, design.h);
 
-  useEffect(() => {
-    if (!auto) return;
-    const id = setInterval(() => latestRef.current(), parseInt(intervalMs, 10) || 2000);
-    return () => clearInterval(id);
-  }, [auto, intervalMs]);
+      ctx.strokeStyle = design.color.line;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1;
+      const gap = design.gridGap;
+      for (let x = 0; x <= design.w + gap; x += gap) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, design.h); ctx.stroke();
+      }
+      for (let y = 0; y <= design.h + gap; y += gap) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(design.w, y); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
 
-  function download() {
-    const design = designRef.current;
-    const canvas = canvasRef.current;
-    if (!design || !canvas) return;
-    const fname = 'torn-paper-' + design.seed + '.' + (design.format === 'jpg' ? 'jpg' : design.format);
-    if (design.format === 'svg') {
-      downloadBlob(new Blob([buildSvgMarkup(design, true)], { type: 'image/svg+xml;charset=utf-8' }), fname);
-      return;
-    }
-    downloadCanvas(canvas, fname, design.format);
-    setStatus('Downloading ' + design.w + '×' + design.h + 'px ' + design.format.toUpperCase() + '…');
-  }
+      ctx.restore();
+    }, [randomSize, width, height, customColor, color, customBg, bgColor]),
+  });
 
-  const numField = (label, value, onChange) => (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="number" value={value} onChange={(e) => onChange(e.target.value)} disabled={randomSize} className={inputCls + ' w-24'} />
-    </label>
-  );
+  gRef.current = g;
 
   return (
     <ToolPanel
+      engine={g}
       icon={Scissors}
       title="Torn Paper Sticker Generator"
       subtitle="Unique torn-paper grid notebook shapes with deckle edges"
       accent="from-amber-400 to-orange-600"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="mb-3 rounded-2xl p-2 bg-[repeating-conic-gradient(#eee_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] dark:bg-[repeating-conic-gradient(#0f2415_0%_25%,#0a1a0f_0%_50%)] dark:bg-[length:16px_16px] border border-gray-200 dark:border-gray-800">
-            <canvas ref={canvasRef} style={{ width: '100%', height: 'auto', borderRadius: '0.75rem' }} className="block" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => renderPreview()} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-400 to-emerald-600 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Scissors size={14} /> Generate
-            </button>
-            <button onClick={() => setAuto(a => !a)} className={'inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ' + (auto ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>
-              {auto ? <Square size={13} /> : <Play size={13} />} Auto
-            </button>
-            <button onClick={download} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          {info && <p className="text-[10px] text-gray-500 dark:text-gray-400">{info}</p>}
-          <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1">{status}</p>
-        </div>
+      <Section icon={Ruler} title="Size">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size each click" />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={80} max={3000} disabled={randomSize} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={80} max={3000} disabled={randomSize} />
+      </Section>
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section title="Size">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random size each click" />
-            {numField('Width', width, setWidth)}
-            {numField('Height', height, setHeight)}
-          </Section>
-          <Section title="Paper Color">
-            <Toggle checked={customColor} onChange={setCustomColor} label="Use custom color" />
-            <div className="flex items-center gap-2">
-              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} disabled={!customColor} className="h-8 w-14 rounded border border-gray-200 dark:border-gray-700 bg-transparent cursor-pointer" />
-              <span className="text-[11px] text-gray-500 dark:text-gray-400">Pastel is used when unchecked</span>
-            </div>
-          </Section>
-          <Section title="Background (JPG/SVG)">
-            <Toggle checked={customBg} onChange={setCustomBg} label="Use custom background" />
-            <div className="flex items-center gap-2">
-              <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} disabled={!customBg} className="h-8 w-14 rounded border border-gray-200 dark:border-gray-700 bg-transparent cursor-pointer" />
-              <span className="text-[11px] text-gray-500 dark:text-gray-400">PNG is always transparent</span>
-            </div>
-          </Section>
-          <Section title="Auto Generate">
-            <Toggle checked={auto} onChange={setAuto} label="Auto-generate loop" />
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Interval</span>
-              <select value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} className={inputCls + ' w-28'}>
-                <option value="1000">1 second</option>
-                <option value="2000">2 seconds</option>
-                <option value="5000">5 seconds</option>
-              </select>
-            </label>
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Palette} title="Paper Color">
+        <Toggle checked={customColor} onChange={setCustomColor} label="Use custom color" />
+        <ColorField label="Paper color" value={color} onChange={setColor} disabled={!customColor} />
+      </Section>
+
+      <Section icon={Palette} title="Background (JPG/SVG)">
+        <Toggle checked={customBg} onChange={setCustomBg} label="Use custom background" />
+        <ColorField label="Background" value={bgColor} onChange={setBgColor} disabled={!customBg} />
+      </Section>
+
+      <Section icon={Download} title="Format">
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+      </Section>
     </ToolPanel>
   );
 }

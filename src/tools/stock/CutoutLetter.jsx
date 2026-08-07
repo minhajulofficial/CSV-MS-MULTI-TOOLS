@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Scissors, Download, Palette, Ruler, Type, Play, Square, Sparkles } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas, downloadBlob } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { Scissors, Download, Palette, Ruler, Type } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator } from './utils';
 
 const CUTOUT_FONTS = [
   '"Arial Black", Gadget, sans-serif',
@@ -387,54 +387,8 @@ function buildSvg(design, bgFill) {
     `</svg>\n`;
 }
 
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ icon: Icon, title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        {Icon && <Icon size={11} />}
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}>
-        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-      </span>
-    </button>
-  );
-}
-
-function ColorField({ label, value, onChange, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="h-7 w-10 cursor-pointer rounded border border-gray-200 dark:border-gray-700 bg-transparent p-0.5 disabled:opacity-40" />
-    </label>
-  );
-}
-
-function NumberField({ label, value, onChange, min, max, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="number" min={min} max={max} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={`${inputCls} w-24`} />
-    </label>
-  );
-}
-
 export default function CutoutLetter() {
-  const canvasRef = useRef(null);
   const lastRef = useRef(null);
-  const latestRef = useRef(() => {});
-  const downloadRef = useRef(() => {});
 
   const [text, setText] = useState('CUTOUT LETTER');
   const [randomSize, setRandomSize] = useState(false);
@@ -447,169 +401,74 @@ export default function CutoutLetter() {
   const [transparent, setTransparent] = useState(true);
   const [accentColor, setAccentColor] = useState('#e8368f');
   const [randomPalette, setRandomPalette] = useState(true);
-  const [format, setFormat] = useState('random');
-  const [scale, setScale] = useState('2');
-  const [autoDownload, setAutoDownload] = useState(false);
-  const [autoGen, setAutoGen] = useState(false);
-  const [interval, setInterval] = useState('3');
-  const [sizeBadge, setSizeBadge] = useState('1080 × 1080');
-  const [status, setStatus] = useState('');
 
-  const generate = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const txt = (text.trim() || 'CUTOUT LETTER');
-    let w, h;
-    if (randomSize) {
-      const mn = Math.max(200, parseInt(minSize, 10) || 500);
-      const mx = Math.max(mn, parseInt(maxSize, 10) || 1600);
-      w = randInt(mn, mx);
-      h = randInt(mn, mx);
-      setWidth(String(w));
-      setHeight(String(h));
-    } else {
-      w = Math.max(200, parseInt(width, 10) || 1080);
-      h = Math.max(200, parseInt(height, 10) || 1080);
-    }
-    const bg = randomBg ? choice(CUTOUT_BG_COLORS) : bgColor;
-    if (randomBg) setBgColor(bg);
-    canvas.width = w;
-    canvas.height = h;
-    const design = buildLayout(txt, w, h, randomPalette, accentColor);
-    drawDesign(canvas.getContext('2d'), design, bg);
-    lastRef.current = { design, bg, text: txt };
-    setSizeBadge(`${w} × ${h}`);
-    setStatus(`✓ New unique design — ${design.patches.length} cutout letters`);
-    if (autoDownload) downloadRef.current();
-  }, [text, randomSize, width, height, minSize, maxSize, bgColor, randomBg, transparent, accentColor, randomPalette, autoDownload]);
-
-  latestRef.current = generate;
-
-  useEffect(() => {
-    latestRef.current();
-  }, []);
-
-  useEffect(() => {
-    if (!autoGen) return;
-    const secs = Math.max(1, parseInt(interval, 10) || 3);
-    const id = setInterval(() => latestRef.current(), secs * 1000);
-    return () => clearInterval(id);
-  }, [autoGen, interval]);
-
-  const resolveFormat = useCallback(() => {
-    if (format !== 'random') return format;
-    return choice(['png', 'jpg', 'svg']);
-  }, [format]);
-
-  function download() {
-    const last = lastRef.current;
-    if (!last) return;
-    const { design, bg } = last;
-    const fmt = resolveFormat();
-    const scaleFactor = parseInt(scale, 10) || 2;
-    const uid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
-    if (fmt === 'svg') {
+  const g = useStockGenerator({
+    fileBase: () => `cutout_${Date.now()}`,
+    format: 'random',
+    intervalMs: 2500,
+    buildSvg: () => {
+      const last = lastRef.current;
+      if (!last) return '';
+      const bgFill = transparent ? null : last.bg;
+      return buildSvg(last.design, bgFill);
+    },
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
+      const txt = (text.trim() || 'CUTOUT LETTER');
+      let w, h;
+      if (randomSize) {
+        const mn = Math.max(200, parseInt(minSize, 10) || 500);
+        const mx = Math.max(mn, parseInt(maxSize, 10) || 1600);
+        w = randInt(mn, mx);
+        h = randInt(mn, mx);
+        setWidth(String(w));
+        setHeight(String(h));
+      } else {
+        w = Math.max(200, parseInt(width, 10) || 1080);
+        h = Math.max(200, parseInt(height, 10) || 1080);
+      }
+      const bg = randomBg ? choice(CUTOUT_BG_COLORS) : bgColor;
+      canvas.width = w;
+      canvas.height = h;
+      const design = buildLayout(txt, w, h, randomPalette, accentColor);
       const bgFill = transparent ? null : bg;
-      const svgStr = buildSvg(design, bgFill);
-      downloadBlob(new Blob([svgStr], { type: 'image/svg+xml' }), `cutout-${uid}.svg`);
-      setStatus('✓ SVG downloaded — Illustrator-compatible');
-      return;
-    }
-
-    const off = document.createElement('canvas');
-    off.width = design.canvasW * scaleFactor;
-    off.height = design.canvasH * scaleFactor;
-    const offCtx = off.getContext('2d');
-    offCtx.scale(scaleFactor, scaleFactor);
-
-    const wantTransparent = fmt === 'png' && transparent;
-    const bgFill = wantTransparent ? null : bg;
-    drawDesign(offCtx, design, bgFill);
-
-    downloadCanvas(off, `cutout-${uid}.${fmt}`, fmt, 1.0);
-    setStatus(`✓ ${fmt.toUpperCase()} downloaded (${scaleFactor}x)`);
-  }
-
-  downloadRef.current = download;
-
-  const transparentPreview = transparent && lastRef.current && lastRef.current.design && format !== 'jpg';
+      drawDesign(canvas.getContext('2d'), design, bgFill);
+      lastRef.current = { design, bg, text: txt };
+      if (randomBg) setBgColor(bg);
+    }, [text, randomSize, width, height, minSize, maxSize, bgColor, randomBg, transparent, accentColor, randomPalette]),
+  });
 
   return (
     <ToolPanel
+      engine={g}
       icon={Scissors}
       title="Cutout Letter Generator"
       subtitle="Scrapbook paper-collage letters with torn, jagged and hex cutouts"
       accent="from-pink-500 to-rose-500"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3" style={transparentPreview ? { background: 'repeating-conic-gradient(#f0f0f0 0% 25%, #ffffff 0% 50%) 0 0 / 16px 16px' } : undefined}>
-            <canvas ref={canvasRef} style={{ width: '100%' }} className="block h-auto" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => generate()} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-500 to-emerald-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Sparkles size={14} /> Generate
-            </button>
-            <button onClick={() => setAutoGen(a => !a)} className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ${autoGen ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-              {autoGen ? <Square size={13} /> : <Play size={13} />} Auto
-            </button>
-            <button onClick={download} disabled={!lastRef.current} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          {status && (
-            <p className="text-[10px] text-gray-500 dark:text-gray-400">
-              {sizeBadge} · {status}
-            </p>
-          )}
-        </div>
+      <Section icon={Type} title="Text">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Type your words" className="w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed resize-y" />
+      </Section>
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section icon={Type} title="Text">
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Type your words" className={`${inputCls} resize-y`} />
-          </Section>
+      <Section icon={Ruler} title="Size">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={4000} disabled={randomSize} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={4000} disabled={randomSize} />
+        <NumberField label="Min size" value={minSize} onChange={setMinSize} min={200} max={4000} disabled={!randomSize} />
+        <NumberField label="Max size" value={maxSize} onChange={setMaxSize} min={200} max={4000} disabled={!randomSize} />
+      </Section>
 
-          <Section icon={Ruler} title="Size">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-            <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={4000} disabled={randomSize} />
-            <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={4000} disabled={randomSize} />
-            <NumberField label="Min size" value={minSize} onChange={setMinSize} min={200} max={4000} disabled={!randomSize} />
-            <NumberField label="Max size" value={maxSize} onChange={setMaxSize} min={200} max={4000} disabled={!randomSize} />
-          </Section>
+      <Section icon={Palette} title="Colors">
+        <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
+        <ColorField label="Background" value={bgColor} onChange={setBgColor} disabled={randomBg} />
+        <Toggle checked={transparent} onChange={setTransparent} label="Transparent (PNG only)" />
+        <Toggle checked={randomPalette} onChange={setRandomPalette} label="Random palette" />
+        <ColorField label="Accent color" value={accentColor} onChange={setAccentColor} disabled={randomPalette} />
+      </Section>
 
-          <Section icon={Palette} title="Colors">
-            <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
-            <ColorField label="Background" value={bgColor} onChange={setBgColor} disabled={randomBg} />
-            <Toggle checked={transparent} onChange={setTransparent} label="Transparent (PNG only)" />
-            <Toggle checked={randomPalette} onChange={setRandomPalette} label="Random palette" />
-            <ColorField label="Accent color" value={accentColor} onChange={setAccentColor} disabled={randomPalette} />
-          </Section>
-
-          <Section icon={Download} title="Output">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Format</span>
-              <select value={format} onChange={(e) => setFormat(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="random">Random</option>
-                <option value="png">PNG</option>
-                <option value="jpg">JPG</option>
-                <option value="svg">SVG</option>
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Export quality</span>
-              <select value={scale} onChange={(e) => setScale(e.target.value)} className={`${inputCls} w-20`}>
-                <option value="1">1x</option>
-                <option value="2">2x</option>
-                <option value="3">3x</option>
-                <option value="4">4x</option>
-              </select>
-            </label>
-            <Toggle checked={autoDownload} onChange={setAutoDownload} label="Auto-download on generate" />
-            <NumberField label="Auto interval (s)" value={interval} onChange={setInterval} min={1} max={60} />
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Download} title="Output">
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+      </Section>
     </ToolPanel>
   );
 }

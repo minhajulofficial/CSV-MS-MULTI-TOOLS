@@ -1,12 +1,11 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Tag, Download, Square, PenLine } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas, hexToRgb } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { Tag, Type, Shapes, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator, pick, hexToRgb } from './utils';
 
 function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
-function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
 const SIZE_PRESETS = [[2400, 1800], [3000, 2000], [3200, 2400], [3600, 2400], [4000, 3000], [4200, 2800], [4800, 3200], [5200, 3600], [3000, 4000]];
 
@@ -289,33 +288,7 @@ function renderSpecToCanvas(spec, targetW, targetH) {
   return canvas;
 }
 
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={'relative inline-flex h-5 w-9 items-center rounded-full transition-colors ' + (checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700')}>
-        <span className={'inline-block h-4 w-4 transform rounded-full bg-white transition-transform ' + (checked ? 'translate-x-4' : 'translate-x-0.5')} />
-      </span>
-    </button>
-  );
-}
-
 export default function TextBadge() {
-  const canvasRef = useRef(null);
-  const latestRef = useRef(() => {});
   const specRef = useRef(null);
 
   const [text, setText] = useState('BEST DEAL');
@@ -332,9 +305,6 @@ export default function TextBadge() {
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState('3200');
   const [height, setHeight] = useState('2400');
-  const [format, setFormat] = useState('png');
-  const [auto, setAuto] = useState(false);
-  const [intervalMs, setIntervalMs] = useState('4000');
   const [info, setInfo] = useState('');
 
   const buildSpec = useCallback(() => {
@@ -371,128 +341,77 @@ export default function TextBadge() {
     };
   }, [text, randomShapes, familyIndex, randomColors, fill1, fill2, stroke1, stroke2, text1, text2, wg, randomSize, width, height]);
 
-  const generate = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const spec = buildSpec();
-    specRef.current = spec;
-    const src = renderSpecToCanvas(spec, spec.width, spec.height);
-    canvas.width = src.width;
-    canvas.height = src.height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(src, 0, 0);
-    setInfo(spec.width + ' × ' + spec.height + 'px · ' + spec.shape + ' · ' + spec.border + ' · ' + spec.tilt + 'deg');
-  }, [buildSpec]);
-
-  latestRef.current = generate;
-
-  useEffect(() => {
-    latestRef.current();
-  }, []);
-
-  useEffect(() => {
-    if (!auto) return;
-    const id = setInterval(() => latestRef.current(), parseInt(intervalMs, 10) || 4000);
-    return () => clearInterval(id);
-  }, [auto, intervalMs]);
-
-  function download() {
-    const canvas = canvasRef.current;
-    const spec = specRef.current;
-    if (!canvas || !spec) return;
-    const ext = format === 'jpg' ? 'jpg' : format === 'svg' ? 'svg' : 'png';
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const fname = 'text-badge-label-' + stamp + '.' + ext;
-    downloadCanvas(canvas, fname, format);
-  }
-
-  const numField = (label, value, onChange) => (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="number" value={value} onChange={(e) => onChange(e.target.value)} disabled={randomSize} className={inputCls + ' w-24'} />
-    </label>
-  );
-
-  const colorField = (label, value, onChange) => (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} disabled={randomColors} className="h-8 w-14 rounded border border-gray-200 dark:border-gray-700 bg-transparent cursor-pointer" />
-    </label>
-  );
+  const g = useStockGenerator({
+    fileBase: () => `text_badge_${Date.now()}`,
+    format: 'png',
+    intervalMs: 4000,
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
+      const spec = buildSpec();
+      specRef.current = spec;
+      const src = renderSpecToCanvas(spec, spec.width, spec.height);
+      canvas.width = src.width;
+      canvas.height = src.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(src, 0, 0);
+      setInfo(spec.width + ' × ' + spec.height + 'px · ' + spec.shape + ' · ' + spec.border + ' · ' + spec.tilt + 'deg');
+    }, [buildSpec]),
+  });
 
   return (
     <ToolPanel
+      engine={g}
       icon={Tag}
       title="Text Badge Label Generator"
       subtitle="Premium editable badge labels with paper texture"
       accent="from-red-400 to-rose-600"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3">
-            <canvas ref={canvasRef} style={{ width: '100%', height: 'auto', borderRadius: '0.75rem' }} className="block" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => generate()} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-400 to-emerald-600 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Tag size={14} /> Generate
-            </button>
-            <button onClick={() => setAuto(a => !a)} className={'inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ' + (auto ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>
-              {auto ? <Square size={13} /> : <PenLine size={13} />} Auto
-            </button>
-            <button onClick={download} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          {info && <p className="text-[10px] text-gray-500 dark:text-gray-400">{info}</p>}
-        </div>
+      {info && (
+        <p className="text-[10px] text-gray-500 dark:text-gray-400 pb-3">
+          {info}
+        </p>
+      )}
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section title="Text">
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="BEST DEAL" className={inputCls + ' resize-none'} />
-            <p className="text-[10px] text-gray-400 dark:text-gray-500">Your text keeps its original letter case.</p>
-          </Section>
-          <Section title="Shape">
-            <Toggle checked={randomShapes} onChange={setRandomShapes} label="Randomly mix all shapes" />
-            {numField('Shape family ID', familyIndex, setFamilyIndex)}
-          </Section>
-          <Section title="Colors">
-            <Toggle checked={randomColors} onChange={setRandomColors} label="Random colors & gradient text" />
-            {colorField('Fill 1', fill1, setFill1)}
-            {colorField('Fill 2', fill2, setFill2)}
-            {colorField('Border 1', stroke1, setStroke1)}
-            {colorField('Border 2', stroke2, setStroke2)}
-            {colorField('Text 1', text1, setText1)}
-            {colorField('Text 2', text2, setText2)}
-            {colorField('Background', wg, setWg)}
-          </Section>
-          <Section title="Artboard Size">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random width & height" />
-            {numField('Width', width, setWidth)}
-            {numField('Height', height, setHeight)}
-          </Section>
-          <Section title="Output">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Format</span>
-              <select value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls + ' w-28'}>
-                <option value="png">PNG</option>
-                <option value="jpg">JPG</option>
-                <option value="svg">SVG</option>
-              </select>
-            </label>
-          </Section>
-          <Section title="Auto Generate">
-            <Toggle checked={auto} onChange={setAuto} label="Auto-generate loop" />
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Speed</span>
-              <select value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} className={inputCls + ' w-28'}>
-                <option value="2000">Fast (2s)</option>
-                <option value="4000">Normal (4s)</option>
-                <option value="8000">Slow (8s)</option>
-              </select>
-            </label>
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Type} title="Text">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="BEST DEAL" className="w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-red-400 resize-none" />
+        <p className="text-[11px] text-gray-400 dark:text-gray-500">Your text keeps its original letter case.</p>
+      </Section>
+
+      <Section icon={Shapes} title="Shape">
+        <Toggle checked={randomShapes} onChange={setRandomShapes} label="Randomly mix all shapes" />
+        <NumberField label="Shape family ID" value={familyIndex} onChange={setFamilyIndex} min={1} />
+      </Section>
+
+      <Section icon={Palette} title="Colors">
+        <Toggle checked={randomColors} onChange={setRandomColors} label="Random colors & gradient text" />
+        <ColorField label="Fill 1" value={fill1} onChange={setFill1} disabled={randomColors} />
+        <ColorField label="Fill 2" value={fill2} onChange={setFill2} disabled={randomColors} />
+        <ColorField label="Border 1" value={stroke1} onChange={setStroke1} disabled={randomColors} />
+        <ColorField label="Border 2" value={stroke2} onChange={setStroke2} disabled={randomColors} />
+        <ColorField label="Text 1" value={text1} onChange={setText1} disabled={randomColors} />
+        <ColorField label="Text 2" value={text2} onChange={setText2} disabled={randomColors} />
+        <ColorField label="Background" value={wg} onChange={setWg} disabled={randomColors} />
+      </Section>
+
+      <Section icon={Ruler} title="Artboard Size">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random width & height" />
+        <NumberField label="Width" value={width} onChange={setWidth} min={512} max={8000} disabled={randomSize} />
+        <NumberField label="Height" value={height} onChange={setHeight} min={512} max={8000} disabled={randomSize} />
+      </Section>
+
+      <Section icon={ImageIcon} title="Output">
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['png', 'jpg', 'svg']} />
+      </Section>
+
+      <Section icon={Timer} title="Auto Generate">
+        <Toggle checked={g.auto} onChange={g.setAuto} label="Auto-generate loop" />
+        <SelectField
+          label="Speed"
+          value={g.interval}
+          onChange={(v) => g.setInterval(parseInt(v, 10) || 4000)}
+          options={[2000, 4000, 8000]}
+        />
+      </Section>
     </ToolPanel>
   );
 }

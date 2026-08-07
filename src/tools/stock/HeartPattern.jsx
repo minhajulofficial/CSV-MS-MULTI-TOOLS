@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Heart, Download, RefreshCw, Shuffle, Play, Square, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas, rand, randInt, pick } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { Heart, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator, rand, randInt, pick } from './utils';
 
 const HEART_PATH_D =
   "M50,100 L42.75,92.81 C17,67.36 0,50.58 0,29.98 " +
@@ -16,61 +16,7 @@ const PATTERN_TYPES = [
   "pinwheel", "shatter", "brick", "xcross"
 ];
 
-const PATTERN_LABEL = {
-  grid: "Grid Heart",
-  puzzle: "Puzzle Heart",
-  split: "Split Heart",
-  facet: "Facet Heart",
-  pinwheel: "Pinwheel Heart",
-  shatter: "Shatter Heart",
-  brick: "Brick Heart",
-  xcross: "X-Cross Heart"
-};
-
 const BOUNDS = { x0: -8, y0: -8, x1: 108, y1: 108 };
-
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ icon: Icon, title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        {Icon && <Icon size={11} />}
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}>
-        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-      </span>
-    </button>
-  );
-}
-
-function ColorField({ label, value, onChange, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="h-7 w-10 cursor-pointer rounded border border-gray-200 dark:border-gray-700 bg-transparent p-0.5 disabled:opacity-40" />
-    </label>
-  );
-}
-
-function NumberField({ label, value, onChange, min, max, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="number" min={min} max={max} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={`${inputCls} w-24`} />
-    </label>
-  );
-}
 
 function rndPct(a, b) { return a + Math.random() * (b - a); }
 
@@ -444,18 +390,14 @@ function clampInt(v, min, max, fallback) {
 }
 
 export default function HeartPattern() {
-  const canvasRef = useRef(null);
-  const latestRef = useRef(() => {});
   const lastPatternRef = useRef(null);
   const lastHuesRef = useRef({ sky: null, hill: null, bg: null });
-  const designRef = useRef(null);
 
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState(800);
   const [height, setHeight] = useState(900);
   const [sizeMin, setSizeMin] = useState(400);
   const [sizeMax, setSizeMax] = useState(2200);
-  const [format, setFormat] = useState('random');
   const [randomColors, setRandomColors] = useState(true);
   const [skyColor, setSkyColor] = useState('#6fb3f7');
   const [hillColor, setHillColor] = useState('#5fd37a');
@@ -463,12 +405,6 @@ export default function HeartPattern() {
   const [lineColor, setLineColor] = useState('#12141c');
   const [randomBg, setRandomBg] = useState(true);
   const [bgColor, setBgColor] = useState('#14171f');
-  const [autoGen, setAutoGen] = useState(false);
-  const [autoInterval, setAutoInterval] = useState(2);
-  const [autoDownload, setAutoDownload] = useState(false);
-  const [patternLabel, setPatternLabel] = useState('—');
-  const [dimText, setDimText] = useState('— × —');
-  const [formatText, setFormatText] = useState('—');
 
   const freshHue = useCallback((key, min = 45) => {
     let h;
@@ -510,165 +446,88 @@ export default function HeartPattern() {
     };
   }, [randomSize, sizeMin, sizeMax, width, height]);
 
-  const resolveFormat = useCallback(() => {
-    if (format !== "random") return format;
-    return pick(["png", "jpg", "svg"]);
-  }, [format]);
+  const g = useStockGenerator({
+    fileBase: () => `heart_${lastPatternRef.current || 'pattern'}_${Date.now()}`,
+    format: 'random',
+    intervalMs: 2000,
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
+      const fmt = g.format === 'random' ? pick(['png', 'jpg', 'svg']) : g.format;
+      const { w, h } = readSize();
+      const patternType = pickPattern();
+      const geometry = buildPatternGeometry(patternType);
 
-  const generate = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const { w, h } = readSize();
-    const fmt = resolveFormat();
-    const patternType = pickPattern();
-    const geometry = buildPatternGeometry(patternType);
+      const palette = randomColors
+        ? randomPalette()
+        : {
+            sky: skyColor,
+            sky2: lighten(skyColor, 0.35),
+            hill: hillColor,
+            cloud: cloudColor,
+            line: lineColor
+          };
 
-    const palette = randomColors
-      ? randomPalette()
-      : {
-          sky: skyColor,
-          sky2: lighten(skyColor, 0.35),
-          hill: hillColor,
-          cloud: cloudColor,
-          line: lineColor
-        };
-
-    const bgHue = freshHue("bg", 40);
-    const bg = randomBg ? hslHex(bgHue, rndPct(15, 45), rndPct(12, 24)) : bgColor;
-
-    const longSide = Math.max(w, h);
-    const exportScale = fmt === "svg" ? 1 : Math.max(2.5, 3600 / longSide, 1);
-
-    const design = {
-      patternType,
-      format: fmt,
-      width: w,
-      height: h,
-      pxWidth: Math.round(w * exportScale),
-      pxHeight: Math.round(h * exportScale),
-      palette,
-      lineWidth: rndPct(0.6, 1.8),
-      scene: buildScene(),
-      geometry,
-      bgVisible: fmt !== "png",
-      bgColor: bg,
-      grain: fmt !== "svg" ? rndPct(4, 10) : 0
-    };
-
-    designRef.current = design;
-    renderDesignToCanvas(canvas, design);
-    setPatternLabel(PATTERN_LABEL[patternType]);
-    setDimText(`${w} × ${h}px`);
-    setFormatText(fmt.toUpperCase());
-
-    if (autoDownload) {
-      const ext = fmt === 'jpg' ? 'jpg' : fmt;
-      downloadCanvas(canvas, `heart_${patternType}_${Date.now().toString(36)}.${ext}`, fmt);
-    }
-  }, [readSize, resolveFormat, pickPattern, randomColors, randomPalette, skyColor, hillColor, cloudColor, lineColor, randomBg, freshHue, bgColor, autoDownload]);
-
-  latestRef.current = generate;
-
-  useEffect(() => {
-    latestRef.current();
-  }, []);
-
-  useEffect(() => {
-    if (!autoGen) return;
-    const id = setInterval(() => latestRef.current(), Math.max(0.5, parseFloat(autoInterval) || 2) * 1000);
-    return () => clearInterval(id);
-  }, [autoGen, autoInterval]);
-
-  function shuffleColors() {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    if (!designRef.current) { generate(); return; }
-    const design = designRef.current;
-    design.palette = randomPalette();
-    if (randomBg) {
       const bgHue = freshHue("bg", 40);
-      design.bgColor = hslHex(bgHue, rndPct(15, 45), rndPct(12, 24));
-    }
-    renderDesignToCanvas(canvas, design);
-  }
+      const bg = randomBg ? hslHex(bgHue, rndPct(15, 45), rndPct(12, 24)) : bgColor;
 
-  function download() {
-    const canvas = canvasRef.current;
-    if (!canvas || !designRef.current) return;
-    const fmt = designRef.current.format || resolveFormat();
-    const ext = fmt === 'jpg' ? 'jpg' : fmt;
-    downloadCanvas(canvas, `heart_${designRef.current.patternType}_${Date.now().toString(36)}.${ext}`, fmt);
-  }
+      const longSide = Math.max(w, h);
+      const exportScale = fmt === "svg" ? 1 : Math.max(2.5, 3600 / longSide, 1);
+
+      const design = {
+        patternType,
+        format: fmt,
+        width: w,
+        height: h,
+        pxWidth: Math.round(w * exportScale),
+        pxHeight: Math.round(h * exportScale),
+        palette,
+        lineWidth: rndPct(0.6, 1.8),
+        scene: buildScene(),
+        geometry,
+        bgVisible: fmt !== "png",
+        bgColor: bg,
+        grain: fmt !== "svg" ? rndPct(4, 10) : 0
+      };
+
+      renderDesignToCanvas(canvas, design);
+    }, [g.format, readSize, pickPattern, randomColors, randomPalette, skyColor, hillColor, cloudColor, lineColor, randomBg, freshHue, bgColor]),
+  });
 
   return (
     <ToolPanel
+      engine={g}
       icon={Heart}
       title="Heart Pattern Studio"
       subtitle="Scene-filled heart silhouettes, 8 pattern geometries"
       accent="from-pink-500 to-rose-600"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3">
-            <canvas ref={canvasRef} style={{ width: '100%', height: 'auto', borderRadius: '0.75rem' }} className="block bg-gray-900" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => generate()} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-400 to-emerald-600 text-white shadow-md hover:opacity-90 transition-opacity">
-              <RefreshCw size={14} /> Generate
-            </button>
-            <button onClick={shuffleColors} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Shuffle size={14} /> Shuffle Colors
-            </button>
-            <button onClick={() => setAutoGen(a => !a)} className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ${autoGen ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-              {autoGen ? <Square size={13} /> : <Play size={13} />} Auto
-            </button>
-            <button onClick={download} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          <p className="text-[10px] text-gray-500 dark:text-gray-400">
-            {patternLabel} · {dimText} · {formatText}
-          </p>
-        </div>
+      <Section icon={Timer} title="Auto Generate">
+        <Toggle checked={g.auto} onChange={g.setAuto} label="Auto generate" />
+        <NumberField label="Interval (s)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseFloat(v) || 2) * 1000)} min={1} />
+        <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download each" />
+      </Section>
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section icon={Timer} title="Auto Generate">
-            <Toggle checked={autoGen} onChange={setAutoGen} label="Auto generate" />
-            <NumberField label="Interval (s)" value={autoInterval} onChange={setAutoInterval} min={0.5} />
-            <Toggle checked={autoDownload} onChange={setAutoDownload} label="Auto download each" />
-          </Section>
+      <Section icon={Ruler} title="Size">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random width/height" />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={64} max={6000} disabled={randomSize} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={64} max={6000} disabled={randomSize} />
+        <NumberField label="Min" value={sizeMin} onChange={setSizeMin} min={64} max={6000} disabled={!randomSize} />
+        <NumberField label="Max" value={sizeMax} onChange={setSizeMax} min={64} max={6000} disabled={!randomSize} />
+      </Section>
 
-          <Section icon={Ruler} title="Size">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random width/height" />
-            <NumberField label="Width (px)" value={width} onChange={setWidth} min={64} max={6000} disabled={randomSize} />
-            <NumberField label="Height (px)" value={height} onChange={setHeight} min={64} max={6000} disabled={randomSize} />
-            <NumberField label="Min" value={sizeMin} onChange={setSizeMin} min={64} max={6000} disabled={!randomSize} />
-            <NumberField label="Max" value={sizeMax} onChange={setSizeMax} min={64} max={6000} disabled={!randomSize} />
-          </Section>
+      <Section icon={ImageIcon} title="Format">
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+      </Section>
 
-          <Section icon={ImageIcon} title="Format">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Format</span>
-              <select value={format} onChange={(e) => setFormat(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="random">Random</option>
-                <option value="png">PNG</option>
-                <option value="jpg">JPG</option>
-                <option value="svg">SVG</option>
-              </select>
-            </label>
-          </Section>
-
-          <Section icon={Palette} title="Colors">
-            <Toggle checked={randomColors} onChange={setRandomColors} label="Random colors" />
-            <ColorField label="Sky" value={skyColor} onChange={setSkyColor} disabled={randomColors} />
-            <ColorField label="Hill" value={hillColor} onChange={setHillColor} disabled={randomColors} />
-            <ColorField label="Cloud" value={cloudColor} onChange={setCloudColor} disabled={randomColors} />
-            <ColorField label="Line" value={lineColor} onChange={setLineColor} disabled={randomColors} />
-            <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
-            <ColorField label="Background" value={bgColor} onChange={setBgColor} disabled={randomBg} />
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Palette} title="Colors">
+        <Toggle checked={randomColors} onChange={setRandomColors} label="Random colors" />
+        <ColorField label="Sky" value={skyColor} onChange={setSkyColor} disabled={randomColors} />
+        <ColorField label="Hill" value={hillColor} onChange={setHillColor} disabled={randomColors} />
+        <ColorField label="Cloud" value={cloudColor} onChange={setCloudColor} disabled={randomColors} />
+        <ColorField label="Line" value={lineColor} onChange={setLineColor} disabled={randomColors} />
+        <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
+        <ColorField label="Background" value={bgColor} onChange={setBgColor} disabled={randomBg} />
+      </Section>
     </ToolPanel>
   );
 }

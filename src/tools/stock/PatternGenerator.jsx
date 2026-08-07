@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { LayoutGrid, Download, Play, Square, Timer, RotateCcw } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas, downloadBlob } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { LayoutGrid, Palette, Ruler, Image as ImageIcon, Timer, RotateCcw } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator } from './utils';
 
 const rnd = {
   int(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; },
@@ -232,37 +232,11 @@ function computeRasterDims(w, h) {
   return { pw: Math.round(pw), ph: Math.round(ph) };
 }
 
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={'relative inline-flex h-5 w-9 items-center rounded-full transition-colors ' + (checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700')}>
-        <span className={'inline-block h-4 w-4 transform rounded-full bg-white transition-transform ' + (checked ? 'translate-x-4' : 'translate-x-0.5')} />
-      </span>
-    </button>
-  );
-}
-
 export default function PatternGenerator() {
-  const canvasRef = useRef(null);
-  const latestRef = useRef(() => {});
   const lastRef = useRef(null);
   const usedCombosRef = useRef(new Set());
   const patternPoolRef = useRef(null);
-  const autoDownloadRef = useRef(false);
+  const formatRef = useRef('random');
 
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState('800');
@@ -271,120 +245,89 @@ export default function PatternGenerator() {
   const [bg, setBg] = useState('#f2f1ec');
   const [randomFg, setRandomFg] = useState(true);
   const [fg, setFg] = useState('#111111');
-  const [format, setFormat] = useState('random');
-  const [interval, setInterval] = useState('4');
-  const [auto, setAuto] = useState(false);
-  const [autoDownload, setAutoDownload] = useState(false);
   const [count, setCount] = useState(0);
   const [info, setInfo] = useState('');
 
-  autoDownloadRef.current = autoDownload;
+  const g = useStockGenerator({
+    fileBase: () => `pattern_${Date.now()}`,
+    format: 'random',
+    auto: false,
+    autoDownload: false,
+    intervalMs: 4000,
+    buildSvg: () => {
+      const last = lastRef.current;
+      if (!last) return '';
+      return formatRef.current === 'png' ? last.svgTransparent : last.svgFull;
+    },
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
 
-  const renderToCanvas = useCallback(async (svgStr, w, h) => {
-    const { pw, ph } = computeRasterDims(w, h);
-    return rasterize(svgStr, pw, ph);
-  }, []);
+      let w, h;
+      if (randomSize) { w = rnd.int(400, 1400); h = rnd.int(400, 1400); }
+      else { w = clamp(parseInt(width, 10) || 800, 50, 4000); h = clamp(parseInt(height, 10) || 800, 50, 4000); }
 
-  const generate = useCallback(async () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+      let bgHex = randomBg ? rnd.hex() : bg;
+      let fgHex = randomFg ? randomContrastingColor(bgHex) : fg;
 
-    let w, h;
-    if (randomSize) { w = rnd.int(400, 1400); h = rnd.int(400, 1400); }
-    else { w = clamp(parseInt(width, 10) || 800, 50, 4000); h = clamp(parseInt(height, 10) || 800, 50, 4000); }
+      let patternDef, comboKey, tries = 0;
+      let pool = PATTERNS.filter(p => p.id !== patternPoolRef.current);
+      do {
+        patternDef = rnd.pick(pool.length ? pool : PATTERNS);
+        comboKey = patternDef.id + '|' + fgHex + '|' + bgHex + '|' + w + '|' + h + '|' + formatRef.current;
+        tries++;
+        if (tries > 40) {
+          w += rnd.int(1, 9); h += rnd.int(1, 9);
+          if (randomFg) fgHex = randomContrastingColor(bgHex);
+          comboKey = patternDef.id + '|' + fgHex + '|' + bgHex + '|' + w + '|' + h + '|' + formatRef.current;
+          break;
+        }
+      } while (usedCombosRef.current.has(comboKey));
 
-    let bgHex = randomBg ? rnd.hex() : bg;
-    let fgHex = randomFg ? randomContrastingColor(bgHex) : fg;
+      const svgFull = buildFullSvg(w, h, patternDef, fgHex, bgHex, false);
+      const svgTransparent = buildFullSvg(w, h, patternDef, fgHex, bgHex, true);
+      patternPoolRef.current = patternDef.id;
 
-    let fmt = format;
-    if (fmt === 'random') fmt = rnd.pick(['png', 'jpg', 'svg']);
+      const { pw, ph } = computeRasterDims(w, h);
+      canvas.width = pw;
+      canvas.height = ph;
+      const srcSvg = formatRef.current === 'png' ? svgTransparent : svgFull;
+      rasterize(srcSvg, pw, ph).then((src) => {
+        if (canvas.width !== pw || canvas.height !== ph) return;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, pw, ph);
+        ctx.drawImage(src, 0, 0, pw, ph);
+      }).catch(() => {});
 
-    let patternDef, comboKey, tries = 0;
-    let pool = PATTERNS.filter(p => p.id !== patternPoolRef.current);
-    do {
-      patternDef = rnd.pick(pool.length ? pool : PATTERNS);
-      comboKey = patternDef.id + '|' + fgHex + '|' + bgHex + '|' + w + '|' + h + '|' + fmt;
-      tries++;
-      if (tries > 40) {
-        w += rnd.int(1, 9); h += rnd.int(1, 9);
-        if (randomFg) fgHex = randomContrastingColor(bgHex);
-        comboKey = patternDef.id + '|' + fgHex + '|' + bgHex + '|' + w + '|' + h + '|' + fmt;
-        break;
-      }
-    } while (usedCombosRef.current.has(comboKey));
+      usedCombosRef.current.add(comboKey);
+      setCount(c => c + 1);
+      setInfo(patternDef.name + ' · ' + w + '×' + h + 'px · FG ' + fgHex + ' · BG ' + (formatRef.current === 'png' ? 'transparent' : bgHex));
 
-    const svgFull = buildFullSvg(w, h, patternDef, fgHex, bgHex, false);
-    const svgTransparent = buildFullSvg(w, h, patternDef, fgHex, bgHex, true);
-    patternPoolRef.current = patternDef.id;
+      lastRef.current = { svgFull, svgTransparent, fg: fgHex, bg: bgHex, w, h };
+    }, [randomSize, width, height, randomBg, bg, randomFg, fg]),
+  });
 
-    const src = await renderToCanvas(svgFull, w, h);
-    canvas.width = src.width;
-    canvas.height = src.height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(src, 0, 0);
-
-    usedCombosRef.current.add(comboKey);
-    setCount(c => c + 1);
-    setInfo(patternDef.name + ' · ' + w + '×' + h + 'px · FG ' + fgHex + ' · BG ' + (fmt === 'png' ? 'transparent' : bgHex) + ' · ' + fmt.toUpperCase());
-
-    lastRef.current = { svgFull, svgTransparent, fg: fgHex, bg: bgHex, w, h, format: fmt };
-  }, [randomSize, width, height, randomBg, bg, randomFg, fg, format]);
-
-  latestRef.current = generate;
-
-  useEffect(() => {
-    latestRef.current().catch(console.error);
-  }, []);
-
-  useEffect(() => {
-    if (!auto) return;
-    const id = setInterval(() => {
-      latestRef.current()
-        .then(() => { if (autoDownloadRef.current) download(); })
-        .catch(console.error);
-    }, (parseInt(interval, 10) || 4) * 1000);
-    return () => clearInterval(id);
-  }, [auto, interval]);
-
-  function download() {
-    const last = lastRef.current;
-    const canvas = canvasRef.current;
-    if (!last || !canvas) return;
-    const fname = last.format + '-' + last.w + 'x' + last.h + '-' + Date.now() + '.' + (last.format === 'jpg' ? 'jpg' : last.format);
-    if (last.format === 'svg') {
-      downloadBlob(new Blob([last.svgFull], { type: 'image/svg+xml;charset=utf-8' }), fname);
-      return;
-    }
-    if (last.format === 'png') {
-      renderToCanvas(last.svgTransparent, last.w, last.h).then(temp => {
-        downloadCanvas(temp, fname, 'png');
-      }).catch(console.error);
-      return;
-    }
-    downloadCanvas(canvas, fname, 'jpg');
-  }
-
-  function handleGenerate() {
-    generate().catch(console.error);
-  }
+  formatRef.current = g.format;
 
   function recolorIfPossible(newFg, newBg) {
     const last = lastRef.current;
-    const canvas = canvasRef.current;
+    const canvas = g.canvasRef.current;
     if (!last || !canvas) return;
     if (randomFg || randomBg) return;
-    const recolored = last.svgFull.split(last.fg).join(newFg).split(last.bg).join(newBg);
-    renderToCanvas(recolored, last.w, last.h).then(src => {
-      canvas.width = src.width;
-      canvas.height = src.height;
+    const recoloredFull = last.svgFull.split(last.fg).join(newFg).split(last.bg).join(newBg);
+    const recoloredTrans = last.svgTransparent.split(last.fg).join(newFg).split(last.bg).join(newBg);
+    const { pw, ph } = computeRasterDims(last.w, last.h);
+    const srcSvg = formatRef.current === 'png' ? recoloredTrans : recoloredFull;
+    rasterize(srcSvg, pw, ph).then((src) => {
+      if (canvas.width !== pw || canvas.height !== ph) return;
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(src, 0, 0);
+      ctx.clearRect(0, 0, pw, ph);
+      ctx.drawImage(src, 0, 0, pw, ph);
       last.fg = newFg;
       last.bg = newBg;
-      last.svgFull = recolored;
-      last.svgTransparent = recolored;
-      setInfo(lastRef.current ? 'Recolored · ' + last.w + '×' + last.h + 'px' : info);
-    }).catch(console.error);
+      last.svgFull = recoloredFull;
+      last.svgTransparent = recoloredTrans;
+      setInfo('Recolored · ' + last.w + '×' + last.h + 'px');
+    }).catch(() => {});
   }
 
   function resetMemory() {
@@ -392,20 +335,6 @@ export default function PatternGenerator() {
     patternPoolRef.current = null;
     setCount(0);
   }
-
-  const numField = (label, value, onChange) => (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="number" value={value} onChange={(e) => onChange(e.target.value)} disabled={randomSize} className={inputCls + ' w-24'} />
-    </label>
-  );
-
-  const colorField = (label, value, onChange, disabled) => (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="h-8 w-14 rounded border border-gray-200 dark:border-gray-700 bg-transparent cursor-pointer" />
-    </label>
-  );
 
   function onFgChange(v) {
     setFg(v);
@@ -419,65 +348,46 @@ export default function PatternGenerator() {
 
   return (
     <ToolPanel
+      engine={g}
       icon={LayoutGrid}
       title="Pattern Generator"
       subtitle="Random tiling patterns with unique color / size / format combos"
       accent="from-teal-400 to-cyan-600"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3">
-            <canvas ref={canvasRef} style={{ width: '100%', height: 'auto', borderRadius: '0.75rem' }} className="block" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={handleGenerate} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-400 to-emerald-600 text-white shadow-md hover:opacity-90 transition-opacity">
-              <LayoutGrid size={14} /> Generate
-            </button>
-            <button onClick={() => setAuto(a => !a)} className={'inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ' + (auto ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800')}>
-              {auto ? <Square size={13} /> : <Play size={13} />} Auto
-            </button>
-            <button onClick={download} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Download size={14} /> Download
-            </button>
-            <button onClick={resetMemory} title="Reset uniqueness memory" className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold uppercase tracking-wider border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-              <RotateCcw size={12} /> Reset
-            </button>
-          </div>
-          <p className="text-[10px] text-gray-500 dark:text-gray-400">{count > 0 ? '#' + String(count).padStart(3, '0') : '#000'} unique designs this session{info ? ' · ' + info : ''}</p>
-        </div>
+      <Section icon={Ruler} title="Width × Height">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={50} max={4000} disabled={randomSize} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={50} max={4000} disabled={randomSize} />
+      </Section>
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section title="Width × Height">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-            {numField('Width', width, setWidth)}
-            {numField('Height', height, setHeight)}
-          </Section>
-          <Section title="Pattern Color">
-            {colorField('FG color', fg, onFgChange, randomFg)}
-            <Toggle checked={randomFg} onChange={setRandomFg} label="Random (contrast-safe)" />
-          </Section>
-          <Section title="Background">
-            {colorField('BG color', bg, onBgChange, randomBg)}
-            <Toggle checked={randomBg} onChange={setRandomBg} label="Random" />
-          </Section>
-          <Section title="File Format">
-            <select value={format} onChange={(e) => setFormat(e.target.value)} className={inputCls}>
-              <option value="random">Random (PNG/JPG/SVG)</option>
-              <option value="png">PNG — transparent</option>
-              <option value="jpg">JPG</option>
-              <option value="svg">SVG — vector</option>
-            </select>
-          </Section>
-          <Section icon={Timer} title="Auto Generate">
-            <Toggle checked={auto} onChange={setAuto} label="Auto loop" />
-            <Toggle checked={autoDownload} onChange={setAutoDownload} label="Auto download each tick" />
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Interval</span>
-              <input type="number" min="2" max="60" value={interval} onChange={(e) => setInterval(e.target.value)} className={inputCls + ' w-20'} />
-            </label>
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Palette} title="Pattern Color">
+        <ColorField label="FG color" value={fg} onChange={onFgChange} disabled={randomFg} />
+        <Toggle checked={randomFg} onChange={setRandomFg} label="Random (contrast-safe)" />
+      </Section>
+
+      <Section icon={ImageIcon} title="Background">
+        <ColorField label="BG color" value={bg} onChange={onBgChange} disabled={randomBg} />
+        <Toggle checked={randomBg} onChange={setRandomBg} label="Random" />
+      </Section>
+
+      <Section icon={LayoutGrid} title="File Format">
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+      </Section>
+
+      <Section icon={Timer} title="Auto Generate">
+        <Toggle checked={g.auto} onChange={g.setAuto} label="Auto loop" />
+        <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download each tick" />
+        <NumberField label="Interval (s)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 4) * 1000)} min={1} max={60} />
+      </Section>
+
+      <Section icon={RotateCcw} title="Session">
+        <p className="text-[10px] text-gray-500 dark:text-gray-400">
+          {count > 0 ? '#' + String(count).padStart(3, '0') : '#000'} unique designs this session{info ? ' · ' + info : ''}
+        </p>
+        <button onClick={resetMemory} className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+          <RotateCcw size={12} /> Reset uniqueness memory
+        </button>
+      </Section>
     </ToolPanel>
   );
 }

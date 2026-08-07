@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { StickyNote as StickyNoteIcon, Download, Play, Square, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas, randInt, pick } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { StickyNote as StickyNoteIcon, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator, randInt, pick } from './utils';
 
 const NOTE_PALETTE = [
   "#FFE066", "#FFD23F", "#FFC93C", "#F9F871",
@@ -27,49 +27,6 @@ const BG_PALETTE = [
   "#3A3D5C", "#22223B", "#F8EDEB", "#FFF3B0", "#D8E2DC",
   "#4A4E69", "#161A30", "#FAF3DD"
 ];
-
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ icon: Icon, title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        {Icon && <Icon size={11} />}
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}>
-        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-      </span>
-    </button>
-  );
-}
-
-function ColorField({ label, value, onChange, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="h-7 w-10 cursor-pointer rounded border border-gray-200 dark:border-gray-700 bg-transparent p-0.5 disabled:opacity-40" />
-    </label>
-  );
-}
-
-function NumberField({ label, value, onChange, min, max, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="number" min={min} max={max} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={`${inputCls} w-24`} />
-    </label>
-  );
-}
 
 function randRange(min, max) {
   return Math.random() * (max - min) + min;
@@ -330,16 +287,12 @@ function renderSpecToCanvas(spec, scale = 1) {
 }
 
 export default function StickyNote() {
-  const canvasRef = useRef(null);
-  const latestRef = useRef(() => {});
   const historyRef = useRef(new Set());
   const lastSpecRef = useRef(null);
-  const lastFormatRef = useRef('png');
 
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState(1000);
   const [height, setHeight] = useState(1000);
-  const [format, setFormat] = useState('random');
   const [bgMode, setBgMode] = useState('random');
   const [customBg, setCustomBg] = useState('#ffffff');
   const [customPalette, setCustomPalette] = useState(false);
@@ -349,180 +302,113 @@ export default function StickyNote() {
   const [swatch4, setSwatch4] = useState('#B9FBC0');
   const [swatch5, setSwatch5] = useState('#D8B4FE');
   const [highRes, setHighRes] = useState(true);
-  const [auto, setAuto] = useState(false);
-  const [autoInterval, setAutoInterval] = useState(3);
-  const [status, setStatus] = useState('');
 
-  const resolveFormat = useCallback(() => {
-    if (format !== 'random') return format;
-    const opts = ['png', 'jpg', 'svg'];
-    return opts[Math.floor(Math.random() * opts.length)];
-  }, [format]);
+  const g = useStockGenerator({
+    fileBase: () => `sticky_note_${Date.now()}`,
+    format: 'random',
+    intervalMs: 3000,
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
+      const fmt = g.format === 'random' ? pick(['png', 'jpg', 'svg']) : g.format;
 
-  const generate = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const fmt = resolveFormat();
-    lastFormatRef.current = fmt;
+      const specW = randomSize ? null : (parseInt(width, 10) || 1000);
+      const specH = randomSize ? null : (parseInt(height, 10) || 1000);
 
-    const useRandomSize = randomSize;
-    const specW = useRandomSize ? null : (parseInt(width, 10) || 1000);
-    const specH = useRandomSize ? null : (parseInt(height, 10) || 1000);
-
-    let transparentBg;
-    let forceColor = null;
-
-    if (fmt === 'png') {
-      transparentBg = true;
-    } else if (bgMode === 'transparent') {
-      if (fmt === 'svg') {
+      let transparentBg;
+      let forceColor = null;
+      if (fmt === 'png') {
         transparentBg = true;
+      } else if (bgMode === 'transparent') {
+        if (fmt === 'svg') {
+          transparentBg = true;
+        } else {
+          transparentBg = false;
+          forceColor = '#ffffff';
+        }
+      } else if (bgMode === 'custom') {
+        transparentBg = false;
+        forceColor = customBg;
       } else {
         transparentBg = false;
-        forceColor = '#ffffff';
       }
-    } else if (bgMode === 'custom') {
-      transparentBg = false;
-      forceColor = customBg;
-    } else {
-      transparentBg = false;
-    }
 
-    const customColors = customPalette ? [swatch1, swatch2, swatch3, swatch4, swatch5] : null;
+      const customColors = customPalette ? [swatch1, swatch2, swatch3, swatch4, swatch5] : null;
+      const options = {
+        width: specW,
+        height: specH,
+        transparentBg,
+        forceColor,
+        customColors
+      };
 
-    const options = {
-      width: specW,
-      height: specH,
-      transparentBg,
-      forceColor,
-      customColors
-    };
+      let spec;
+      let sig;
+      let tries = 0;
+      do {
+        spec = generateDesignSpec(options);
+        sig = specSignature(spec);
+        tries++;
+      } while (historyRef.current.has(sig) && tries < 8);
 
-    let spec;
-    let sig;
-    let tries = 0;
-    do {
-      spec = generateDesignSpec(options);
-      sig = specSignature(spec);
-      tries++;
-    } while (historyRef.current.has(sig) && tries < 8);
+      if (forceColor) {
+        spec.background = { type: 'solid', color: forceColor };
+      }
 
-    if (forceColor) {
-      spec.background = { type: 'solid', color: forceColor };
-    }
+      historyRef.current.add(sig);
+      if (historyRef.current.size > 500) historyRef.current.clear();
 
-    historyRef.current.add(sig);
-    if (historyRef.current.size > 500) historyRef.current.clear();
+      const scale = highRes ? (fmt === 'png' ? 3 : 3.2) : 1.4;
+      const rendered = renderSpecToCanvas(spec, scale);
 
-    const scale = highRes ? (fmt === 'png' ? 3 : 3.2) : 1.4;
-    const rendered = renderSpecToCanvas(spec, scale);
+      canvas.width = rendered.width;
+      canvas.height = rendered.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(rendered, 0, 0);
 
-    canvas.width = rendered.width;
-    canvas.height = rendered.height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(rendered, 0, 0);
+      if (highRes) {
+        addNoise(ctx, canvas.width, canvas.height, fmt === 'png' ? 22 : 30);
+      }
 
-    if (highRes) {
-      addNoise(ctx, canvas.width, canvas.height, fmt === 'png' ? 22 : 30);
-    }
-
-    lastSpecRef.current = spec;
-    setStatus(`${spec.width}×${spec.height}px · ${fmt.toUpperCase()} · ${spec.notes.length} notes`);
-  }, [resolveFormat, randomSize, width, height, bgMode, customBg, customPalette, swatch1, swatch2, swatch3, swatch4, swatch5, highRes]);
-
-  latestRef.current = generate;
-
-  useEffect(() => {
-    latestRef.current();
-  }, []);
-
-  useEffect(() => {
-    if (!auto) return;
-    const id = setInterval(() => latestRef.current(), Math.max(1, parseInt(autoInterval, 10) || 3) * 1000);
-    return () => clearInterval(id);
-  }, [auto, autoInterval]);
-
-  function download() {
-    const canvas = canvasRef.current;
-    if (!canvas || !lastSpecRef.current) return;
-    const fmt = lastFormatRef.current || 'png';
-    const ext = fmt === 'jpg' ? 'jpg' : fmt;
-    const fname = `sticky-note-${Date.now()}.${ext}`;
-    downloadCanvas(canvas, fname, fmt);
-  }
+      lastSpecRef.current = spec;
+    }, [g.format, randomSize, width, height, bgMode, customBg, customPalette, swatch1, swatch2, swatch3, swatch4, swatch5, highRes]),
+  });
 
   return (
     <ToolPanel
+      engine={g}
       icon={StickyNoteIcon}
       title="Sticky Note Generator"
       subtitle="Collage of rotated notes with folds, tape, pins & handwriting"
       accent="from-yellow-400 to-amber-500"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3">
-            <canvas ref={canvasRef} style={{ width: '100%', height: 'auto', borderRadius: '0.75rem' }} className="block bg-white dark:bg-gray-900" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => generate()} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-400 to-emerald-600 text-white shadow-md hover:opacity-90 transition-opacity">
-              <StickyNoteIcon size={14} /> Generate
-            </button>
-            <button onClick={() => setAuto(a => !a)} className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ${auto ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-              {auto ? <Square size={13} /> : <Play size={13} />} Auto
-            </button>
-            <button onClick={download} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          {status && <p className="text-[10px] text-gray-500 dark:text-gray-400">{status}</p>}
-        </div>
+      <Section icon={Timer} title="Auto Generate">
+        <Toggle checked={g.auto} onChange={g.setAuto} label="Auto generate" />
+        <NumberField label="Interval (s)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} />
+      </Section>
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section icon={Timer} title="Auto Generate">
-            <Toggle checked={auto} onChange={setAuto} label="Auto generate" />
-            <NumberField label="Interval (s)" value={autoInterval} onChange={setAutoInterval} min={1} />
-          </Section>
+      <Section icon={Ruler} title="Size">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={100} disabled={randomSize} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={100} disabled={randomSize} />
+      </Section>
 
-          <Section icon={Ruler} title="Size">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-            <NumberField label="Width (px)" value={width} onChange={setWidth} min={100} disabled={randomSize} />
-            <NumberField label="Height (px)" value={height} onChange={setHeight} min={100} disabled={randomSize} />
-          </Section>
+      <Section icon={ImageIcon} title="Output">
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <SelectField label="Background" value={bgMode} onChange={setBgMode} options={['random', 'transparent', 'custom']} />
+        {bgMode === 'custom' && (
+          <ColorField label="Background" value={customBg} onChange={setCustomBg} />
+        )}
+        <Toggle checked={highRes} onChange={setHighRes} label="High resolution" />
+      </Section>
 
-          <Section icon={ImageIcon} title="Output">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Format</span>
-              <select value={format} onChange={(e) => setFormat(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="random">Random</option>
-                <option value="png">PNG</option>
-                <option value="jpg">JPG</option>
-                <option value="svg">SVG</option>
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Background</span>
-              <select value={bgMode} onChange={(e) => setBgMode(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="random">Random</option>
-                <option value="transparent">Transparent</option>
-                <option value="custom">Custom</option>
-              </select>
-            </label>
-            {bgMode === 'custom' && (
-              <ColorField label="Background" value={customBg} onChange={setCustomBg} />
-            )}
-            <Toggle checked={highRes} onChange={setHighRes} label="High resolution" />
-          </Section>
-
-          <Section icon={Palette} title="Custom Palette">
-            <Toggle checked={customPalette} onChange={setCustomPalette} label="Use custom colors" />
-            <ColorField label="Color 1" value={swatch1} onChange={setSwatch1} disabled={!customPalette} />
-            <ColorField label="Color 2" value={swatch2} onChange={setSwatch2} disabled={!customPalette} />
-            <ColorField label="Color 3" value={swatch3} onChange={setSwatch3} disabled={!customPalette} />
-            <ColorField label="Color 4" value={swatch4} onChange={setSwatch4} disabled={!customPalette} />
-            <ColorField label="Color 5" value={swatch5} onChange={setSwatch5} disabled={!customPalette} />
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Palette} title="Custom Palette">
+        <Toggle checked={customPalette} onChange={setCustomPalette} label="Use custom colors" />
+        <ColorField label="Color 1" value={swatch1} onChange={setSwatch1} disabled={!customPalette} />
+        <ColorField label="Color 2" value={swatch2} onChange={setSwatch2} disabled={!customPalette} />
+        <ColorField label="Color 3" value={swatch3} onChange={setSwatch3} disabled={!customPalette} />
+        <ColorField label="Color 4" value={swatch4} onChange={setSwatch4} disabled={!customPalette} />
+        <ColorField label="Color 5" value={swatch5} onChange={setSwatch5} disabled={!customPalette} />
+      </Section>
     </ToolPanel>
   );
 }

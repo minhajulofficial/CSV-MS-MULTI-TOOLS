@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Shapes, Download, Palette, Ruler, Lock, Play, Square, Sparkles } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas, downloadBlob } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { Shapes, Palette, Ruler, Lock } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator } from './utils';
 
 function rand(min, max) { return min + Math.random() * (max - min); }
 function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
@@ -446,54 +446,8 @@ function renderToCanvas(comp, canvas) {
   ctx.restore();
 }
 
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ icon: Icon, title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        {Icon && <Icon size={11} />}
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}>
-        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-      </span>
-    </button>
-  );
-}
-
-function ColorField({ label, value, onChange, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="h-7 w-10 cursor-pointer rounded border border-gray-200 dark:border-gray-700 bg-transparent p-0.5 disabled:opacity-40" />
-    </label>
-  );
-}
-
-function NumberField({ label, value, onChange, min, max, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="number" min={min} max={max} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={`${inputCls} w-24`} />
-    </label>
-  );
-}
-
 export default function AbstractFrameCutout() {
-  const canvasRef = useRef(null);
   const compRef = useRef(null);
-  const latestRef = useRef(() => {});
-  const downloadRef = useRef(() => {});
 
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState('1200');
@@ -502,129 +456,61 @@ export default function AbstractFrameCutout() {
   const [bgColor, setBgColor] = useState('#1E1F29');
   const [lockColor, setLockColor] = useState(false);
   const [lockColorValue, setLockColorValue] = useState('#181818');
-  const [format, setFormat] = useState('random');
-  const [autoInterval, setAutoInterval] = useState('3');
-  const [auto, setAuto] = useState(false);
-  const [styles, setStyles] = useState('');
-  const [fileInfo, setFileInfo] = useState('');
 
-  const generate = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    let w, h;
-    if (randomSize) {
-      w = randomDim();
-      h = randomDim();
-    } else {
-      w = clampDim(parseInt(width, 10) || 1200);
-      h = clampDim(parseInt(height, 10) || 1200);
-    }
-    const background = randomBg ? 'random' : bgColor;
-    const lock = lockColor ? lockColorValue : null;
-    const comp = generateComposition({ width: w, height: h, background, lockColor: lock });
-    compRef.current = comp;
-    if (!randomBg) setBgColor(comp.background === 'transparent' ? '#1e1f29' : comp.background);
-    renderToCanvas(comp, canvas);
-    setStyles(comp.styles.join(', '));
-    setFileInfo(`${w} × ${h}px`);
-  }, [randomSize, width, height, randomBg, bgColor, lockColor, lockColorValue]);
-
-  latestRef.current = generate;
-
-  useEffect(() => {
-    latestRef.current();
-  }, []);
-
-  useEffect(() => {
-    if (!auto) return;
-    latestRef.current();
-    const seconds = Math.max(1, parseFloat(autoInterval) || 3);
-    const id = setInterval(() => latestRef.current(), seconds * 1000);
-    return () => clearInterval(id);
-  }, [auto, autoInterval]);
-
-  const resolveFormat = useCallback(() => {
-    if (format !== 'random') return format;
-    return pick(['png', 'jpg', 'svg']);
-  }, [format]);
-
-  function download() {
-    const comp = compRef.current;
-    const canvas = canvasRef.current;
-    if (!comp || !canvas) return;
-    const fmt = resolveFormat();
-    const stamp = Date.now();
-    const rand4 = Math.random().toString(36).slice(2, 6);
-    if (fmt === 'svg') {
-      const svgText = buildSVGDocument(comp.primitives, comp.width, comp.height, comp.background);
-      downloadBlob(new Blob([svgText], { type: 'image/svg+xml' }), `frame-cutout-${stamp}-${rand4}.svg`);
-      setFileInfo(`SVG downloaded`);
-      return;
-    }
-    downloadCanvas(canvas, `frame-cutout-${stamp}-${rand4}.${fmt}`, fmt);
-    setFileInfo(`${fmt.toUpperCase()} downloaded`);
-  }
-
-  downloadRef.current = download;
+  const g = useStockGenerator({
+    fileBase: () => `frame_cutout_${Date.now()}`,
+    format: 'random',
+    auto: false,
+    autoDownload: false,
+    intervalMs: 3000,
+    buildSvg: () => {
+      const comp = compRef.current;
+      return comp ? buildSVGDocument(comp.primitives, comp.width, comp.height, comp.background) : '';
+    },
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
+      let w, h;
+      if (randomSize) {
+        w = randomDim();
+        h = randomDim();
+      } else {
+        w = clampDim(parseInt(width, 10) || 1200);
+        h = clampDim(parseInt(height, 10) || 1200);
+      }
+      const background = randomBg ? 'random' : bgColor;
+      const lock = lockColor ? lockColorValue : null;
+      const comp = generateComposition({ width: w, height: h, background, lockColor: lock });
+      compRef.current = comp;
+      if (!randomBg) setBgColor(comp.background === 'transparent' ? '#1e1f29' : comp.background);
+      renderToCanvas(comp, canvas);
+    }, [randomSize, width, height, randomBg, bgColor, lockColor, lockColorValue]),
+  });
 
   return (
     <ToolPanel
+      engine={g}
       icon={Shapes}
       title="Abstract Frame Cutout Generator"
       subtitle="Blob-cluster frames and poster cards from layered vector primitives"
       accent="from-green-400 to-teal-600"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3" style={compRef.current && compRef.current.background === 'transparent' ? { background: 'repeating-conic-gradient(#f0f0f0 0% 25%, #ffffff 0% 50%) 0 0 / 16px 16px' } : undefined}>
-            <canvas ref={canvasRef} style={{ width: '100%' }} className="block h-auto" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => generate()} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-500 to-emerald-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Sparkles size={14} /> Generate
-            </button>
-            <button onClick={() => setAuto(a => !a)} className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ${auto ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-              {auto ? <Square size={13} /> : <Play size={13} />} Auto
-            </button>
-            <button onClick={download} disabled={!compRef.current} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          {(styles || fileInfo) && (
-            <p className="text-[10px] text-gray-500 dark:text-gray-400">
-              {styles} · {fileInfo}
-            </p>
-          )}
-        </div>
+      <Section icon={Ruler} title="Size">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random width / height" />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={6000} disabled={randomSize} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={6000} disabled={randomSize} />
+      </Section>
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section icon={Ruler} title="Size">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random width / height" />
-            <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={6000} disabled={randomSize} />
-            <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={6000} disabled={randomSize} />
-          </Section>
+      <Section icon={Palette} title="Colors">
+        <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
+        <ColorField label="Background" value={bgColor} onChange={setBgColor} disabled={randomBg} />
+        <Toggle checked={lockColor} onChange={setLockColor} label="Lock line / card color" />
+        <ColorField label="Locked color" value={lockColorValue} onChange={setLockColorValue} disabled={!lockColor} />
+      </Section>
 
-          <Section icon={Palette} title="Colors">
-            <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
-            <ColorField label="Background" value={bgColor} onChange={setBgColor} disabled={randomBg} />
-            <Toggle checked={lockColor} onChange={setLockColor} label="Lock line / card color" />
-            <ColorField label="Locked color" value={lockColorValue} onChange={setLockColorValue} disabled={!lockColor} />
-          </Section>
-
-          <Section icon={Lock} title="Output">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">File format</span>
-              <select value={format} onChange={(e) => setFormat(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="random">Random</option>
-                <option value="png">PNG</option>
-                <option value="jpg">JPG</option>
-                <option value="svg">SVG (true vector)</option>
-              </select>
-            </label>
-            <NumberField label="Auto interval (s)" value={autoInterval} onChange={setAutoInterval} min={1} max={60} />
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Lock} title="Output">
+        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <NumberField label="Auto interval (s)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
+      </Section>
     </ToolPanel>
   );
 }

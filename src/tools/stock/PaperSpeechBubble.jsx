@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { MessageSquare, Download, Palette, Ruler, Layers, Sparkles, RefreshCw } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas, downloadBlob } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { MessageSquare, Palette, Ruler, Layers, Download } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator } from './utils';
 
 const shapeTypes = [
   'rounded', 'oval', 'angular', 'burst', 'cloud', 'thought',
@@ -21,7 +21,6 @@ const sizePresets = [
   [4000, 3000], [4200, 2400], [5000, 3000], [3000, 4000],
   [5600, 3600], [6000, 4000], [4800, 4800]
 ];
-const randomFormats = ['png', 'jpg', 'svg'];
 
 function hashString(str) {
   let h = 2166136261 >>> 0;
@@ -340,55 +339,9 @@ function loadSvgImage(svg) {
   });
 }
 
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ icon: Icon, title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        {Icon && <Icon size={11} />}
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}>
-        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-      </span>
-    </button>
-  );
-}
-
-function ColorField({ label, value, onChange, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="h-7 w-10 cursor-pointer rounded border border-gray-200 dark:border-gray-700 bg-transparent p-0.5 disabled:opacity-40" />
-    </label>
-  );
-}
-
-function NumberField({ label, value, onChange, min, max, disabled }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="number" min={min} max={max} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={`${inputCls} w-24`} />
-    </label>
-  );
-}
-
 export default function PaperSpeechBubble() {
-  const canvasRef = useRef(null);
   const seedRef = useRef(null);
   const designRef = useRef(null);
-  const actionsRef = useRef(null);
-  const [busy, setBusy] = useState(false);
 
   const [mode, setMode] = useState('single');
   const [bundleCount, setBundleCount] = useState('12');
@@ -400,200 +353,78 @@ export default function PaperSpeechBubble() {
   const [secondColor, setSecondColor] = useState('#2f9b68');
   const [randomBg, setRandomBg] = useState(true);
   const [bgColor, setBgColor] = useState('#fff8e8');
-  const [formatSelect, setFormatSelect] = useState('random');
-  const [minSize, setMinSize] = useState(true);
-  const [interval, setInterval] = useState('3');
-  const [autoToggle, setAutoToggle] = useState(false);
-  const [uniqueCount, setUniqueCount] = useState(0);
-  const [designMeta, setDesignMeta] = useState('Ready to create a unique design.');
-  const [formatBadge, setFormatBadge] = useState('PREVIEW');
-  const [statusText, setStatusText] = useState('Reference direction: crumpled paper, fabric, graph paper, foil and comic callouts.');
 
   const controls = { mode, bundleCount, randomSize, width, height, randomColor, mainColor, secondColor, randomBg, bgColor };
 
-  async function drawPreview(design) {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const cap = 2200;
-    const scale = Math.min(1, cap / Math.max(design.width, design.height));
-    const w = Math.round(design.width * scale);
-    const h = Math.round(design.height * scale);
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, w, h);
-    const img = await loadSvgImage(design.svg);
-    ctx.drawImage(img, 0, 0, w, h);
-  }
-
-  const generate = useCallback(async (showToast = true) => {
-    const seed = makeSeed();
-    seedRef.current = seed;
-    const design = buildDesign(controls, seed);
-    designRef.current = design;
-    setUniqueCount(u => u + 1);
-    setDesignMeta(`${design.width} × ${design.height}px • ${design.mode === 'single' ? '1 single design' : `EXACTLY ${design.generatedCount} designs in one bundle`} • RGB HEX color • clipped inside artboard`);
-    await drawPreview(design);
-  }, [controls]);
-
-  const resolveFormat = useCallback(() => {
-    if (formatSelect !== 'random') return formatSelect;
-    const rnd = mulberry32(hashString(`${seedRef.current || 'seed'}-format-${Date.now()}`));
-    return pick(randomFormats, rnd);
-  }, [formatSelect]);
-
-  async function renderRaster(seed, format) {
-    let scale = 1;
-    let blob = null;
-    let canvas = null;
-    const minBytes = minSize ? 2 * 1024 * 1024 : 0;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const base = designRef.current;
-      const dims = [Math.min(8000, Math.round(base.width * scale)), Math.min(8000, Math.round(base.height * scale))];
-      const design = buildDesign(controls, seed, { dimensions: dims, includeBackground: format !== 'png' });
-      const img = await loadSvgImage(design.svg);
-      canvas = document.createElement('canvas');
-      canvas.width = design.width;
-      canvas.height = design.height;
-      const ctx = canvas.getContext('2d', { alpha: format === 'png' });
-      if (format === 'jpg') {
-        ctx.fillStyle = design.background || '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      } else {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-      }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      blob = await new Promise((res) => canvas.toBlob(res, format === 'jpg' ? 'image/jpeg' : 'image/png', format === 'jpg' ? 0.98 : undefined));
-      if (!blob) throw new Error('Image export failed.');
-      if (!minBytes || blob.size >= minBytes) break;
-      scale *= 1.35;
-    }
-    return canvas;
-  }
-
-  function fileName(design, format) {
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const m = design && design.mode === 'bundle' ? `bundle-${design.count}` : 'single';
-    return `paper-speech-bubble-${m}-${stamp}.${format}`;
-  }
-
-  const downloadCurrent = useCallback(async () => {
-    if (!seedRef.current) {
-      await generate(false);
-    }
-    const fmt = resolveFormat();
-    setFormatBadge(fmt.toUpperCase());
-    setStatusText('Rendering high-resolution output…');
-    try {
-      const cur = designRef.current;
-      if (fmt === 'svg') {
-        const design = buildDesign(controls, seedRef.current, { includeBackground: true });
-        const blob = svgToBlob(design.svg);
-        downloadBlob(blob, fileName(design, 'svg'));
-        setStatusText(`${fileName(design, 'svg')} saved • ${(blob.size/1024/1024).toFixed(2)} MB`);
-      } else {
-        const canvas = await renderRaster(seedRef.current, fmt);
-        downloadCanvas(canvas, fileName(cur, fmt), fmt, 0.98);
-        setStatusText(`${fileName(cur, fmt)} saved`);
-      }
-    } catch (err) {
-      setStatusText('Download failed. Please try again.');
-    }
-  }, [resolveFormat, minSize, controls, generate]);
-
-  useEffect(() => {
-    actionsRef.current = { generate, downloadCurrent };
-  }, [generate, downloadCurrent]);
-
-  useEffect(() => {
-    actionsRef.current.generate(false);
-  }, []);
-
-  useEffect(() => {
-    if (!autoToggle) return;
-    const secs = clamp(parseInt(interval, 10) || 3, 1, 60);
-    const id = setInterval(() => {
-      actionsRef.current.generate(false).then(() => actionsRef.current.downloadCurrent());
-    }, secs * 1000);
-    return () => clearInterval(id);
-  }, [autoToggle, interval]);
+  const g = useStockGenerator({
+    fileBase: () => `paper_speech_bubble_${Date.now()}`,
+    format: 'random',
+    intervalMs: 3000,
+    buildSvg: () => (designRef.current ? designRef.current.svg : ''),
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
+      const seed = makeSeed();
+      seedRef.current = seed;
+      const design = buildDesign(controls, seed);
+      designRef.current = design;
+      const cap = 2200;
+      const scale = Math.min(1, cap / Math.max(design.width, design.height));
+      const w = Math.round(design.width * scale);
+      const h = Math.round(design.height * scale);
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+      loadSvgImage(design.svg)
+        .then((img) => ctx.drawImage(img, 0, 0, w, h))
+        .catch(() => {});
+    }, [mode]),
+  });
 
   return (
     <ToolPanel
+      engine={g}
       icon={MessageSquare}
       title="Paper Speech Bubble Generator"
       subtitle="Paper, fabric, foil and comic callout shapes with organic textures"
       accent="from-amber-400 to-orange-500"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3">
-            <canvas ref={canvasRef} style={{ width: '100%' }} className="block h-auto" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => actionsRef.current.generate(true)} disabled={busy} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-500 to-emerald-500 text-white shadow-md hover:opacity-90 disabled:opacity-40 transition-opacity">
-              <RefreshCw size={14} /> Generate Preview
+      <Section icon={Layers} title="Mode">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-gray-100 dark:bg-gray-800">
+          {['single', 'bundle'].map(m => (
+            <button
+              key={m}
+              onClick={() => setMode(m)}
+              className={`px-2 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors ${mode === m ? 'bg-white dark:bg-gray-700 text-green-500 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}
+            >
+              {m}
             </button>
-            <button onClick={() => actionsRef.current.generate(true)} disabled={busy} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md hover:opacity-90 disabled:opacity-40 transition-opacity">
-              <Sparkles size={14} /> Generate
-            </button>
-            <button onClick={downloadCurrent} disabled={!designRef.current} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          <p className="text-[10px] text-gray-500 dark:text-gray-400">
-            {designMeta}
-          </p>
+          ))}
         </div>
+        {mode === 'bundle' && (
+          <NumberField label="Exact number of designs" value={bundleCount} onChange={setBundleCount} min={1} max={200} />
+        )}
+      </Section>
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section icon={Layers} title="Mode">
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-gray-100 dark:bg-gray-800">
-              {['single', 'bundle'].map(m => (
-                <button
-                  key={m}
-                  onClick={() => setMode(m)}
-                  className={`px-2 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors ${mode === m ? 'bg-white dark:bg-gray-700 text-green-500 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-            {mode === 'bundle' && (
-              <NumberField label="Exact number of designs" value={bundleCount} onChange={setBundleCount} min={1} max={200} />
-            )}
-          </Section>
+      <Section icon={Ruler} title="Artboard Size">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random width & height" />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={512} max={8000} disabled={randomSize} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={512} max={8000} disabled={randomSize} />
+      </Section>
 
-          <Section icon={Ruler} title="Artboard Size">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random width & height" />
-            <NumberField label="Width (px)" value={width} onChange={setWidth} min={512} max={8000} disabled={randomSize} />
-            <NumberField label="Height (px)" value={height} onChange={setHeight} min={512} max={8000} disabled={randomSize} />
-          </Section>
+      <Section icon={Palette} title="Color Control">
+        <Toggle checked={randomColor} onChange={setRandomColor} label="Unique random shape colors" />
+        <ColorField label="Main color" value={mainColor} onChange={setMainColor} disabled={randomColor} />
+        <ColorField label="Second color" value={secondColor} onChange={setSecondColor} disabled={randomColor} />
+        <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
+        <ColorField label="Background color" value={bgColor} onChange={setBgColor} disabled={randomBg} />
+      </Section>
 
-          <Section icon={Palette} title="Color Control">
-            <Toggle checked={randomColor} onChange={setRandomColor} label="Unique random shape colors" />
-            <ColorField label="Main color" value={mainColor} onChange={setMainColor} disabled={randomColor} />
-            <ColorField label="Second color" value={secondColor} onChange={setSecondColor} disabled={randomColor} />
-            <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
-            <ColorField label="Background color" value={bgColor} onChange={setBgColor} disabled={randomBg} />
-          </Section>
-
-          <Section icon={Download} title="Export">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">File format</span>
-              <select value={formatSelect} onChange={(e) => setFormatSelect(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="random">Random</option>
-                <option value="png">PNG (transparent)</option>
-                <option value="jpg">JPG</option>
-                <option value="svg">SVG</option>
-              </select>
-            </label>
-            <Toggle checked={minSize} onChange={setMinSize} label="Keep each file at least 2 MB" />
-            <NumberField label="Every (seconds)" value={interval} onChange={setInterval} min={1} max={60} />
-            <Toggle checked={autoToggle} onChange={setAutoToggle} label="Auto download" />
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Download} title="Export">
+        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
+        <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
+      </Section>
     </ToolPanel>
   );
 }

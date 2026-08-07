@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Sparkles, Download, Palette, Ruler, Image as ImageIcon, RefreshCw, ArrowLeftRight, Play, Square } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas } from './utils';
+import React, { useRef, useState, useCallback } from 'react';
+import { Sparkles, Palette, Ruler, Image as ImageIcon, RefreshCw, ArrowLeftRight } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator } from './utils';
 
 class DarkArtGenerator {
   constructor() {
@@ -864,33 +864,8 @@ const PRESET_SIZES = [
   { id: 'Web', w: 800, h: 600 }
 ];
 
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ icon: Icon, title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        {Icon && <Icon size={11} />}
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function ColorField({ label, value, onChange }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="h-7 w-10 cursor-pointer rounded border border-gray-200 dark:border-gray-700 bg-transparent p-0.5" />
-    </label>
-  );
-}
-
 export default function DarkArt() {
-  const canvasRef = useRef(null);
   const genRef = useRef(new DarkArtGenerator());
-  const latestRef = useRef(() => {});
 
   const [width, setWidth] = useState(1920);
   const [height, setHeight] = useState(1080);
@@ -899,62 +874,27 @@ export default function DarkArt() {
   const [color2, setColor2] = useState('#00ffff');
   const [color3, setColor3] = useState('#ff0066');
   const [bgColor, setBgColor] = useState('#000000');
-  const [format, setFormat] = useState('random');
-  const [quality, setQuality] = useState('high');
   const [folder, setFolder] = useState('DarkArt_Exports');
-  const [info, setInfo] = useState(null);
-  const [count, setCount] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [auto, setAuto] = useState(false);
 
-  const generate = useCallback(async () => {
-    const canvas = canvasRef.current;
-    if (!canvas || busy) return;
-    setBusy(true);
-    try {
+  const g = useStockGenerator({
+    fileBase: () => `${folder}_${Date.now()}`,
+    format: 'random',
+    auto: false,
+    autoDownload: false,
+    intervalMs: 3000,
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
       const w = Math.max(100, Math.min(8000, parseInt(width, 10) || 1920));
       const h = Math.max(100, Math.min(8000, parseInt(height, 10) || 1080));
-      const result = await genRef.current.generate(canvas, {
+      genRef.current.generate(canvas, {
         width: w,
         height: h,
         style,
         colors: { color1, color2, color3 },
         bgColor
       });
-      setInfo({ style: result.style, W: w, H: h });
-      setCount(c => c + 1);
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, width, height, style, color1, color2, color3, bgColor]);
-
-  latestRef.current = generate;
-
-  useEffect(() => {
-    latestRef.current();
-  }, []);
-
-  useEffect(() => {
-    if (!auto) return;
-    const id = setInterval(() => latestRef.current(), 3000);
-    return () => clearInterval(id);
-  }, [auto]);
-
-  const resolveFormat = useCallback(() => {
-    if (format !== 'random') return format;
-    const pool = ['jpg', 'png', 'svg'];
-    return pool[Math.floor(Math.random() * pool.length)];
-  }, [format]);
-
-  function download() {
-    const canvas = canvasRef.current;
-    if (!canvas || !info) return;
-    const fmt = resolveFormat();
-    const q = quality === 'ultra' ? 1.0 : quality === 'high' ? 0.95 : 0.85;
-    const ext = fmt === 'jpg' ? 'jpg' : fmt;
-    const fname = `${folder}_${info.style}_${info.W}x${info.H}_${Date.now()}.${ext}`;
-    downloadCanvas(canvas, fname, fmt, q);
-  }
+    }, [width, height, style, color1, color2, color3, bgColor]),
+  });
 
   function swapDims() {
     const t = width;
@@ -972,99 +912,60 @@ export default function DarkArt() {
 
   return (
     <ToolPanel
+      engine={g}
       icon={Sparkles}
       title="Dark Art Generator"
       subtitle="Cinematic smoke, neon, galaxy and plasma backgrounds"
       accent="from-fuchsia-500 to-purple-700"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3">
-            <canvas ref={canvasRef} style={{ width: '100%' }} className="block h-auto" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => latestRef.current()} disabled={busy} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-500 to-emerald-500 text-white shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">
-              <Sparkles size={14} /> {busy ? 'Working…' : 'Generate'}
-            </button>
-            <button onClick={() => setAuto(a => !a)} className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ${auto ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-              {auto ? <Square size={13} /> : <Play size={13} />} Auto
-            </button>
-            <button onClick={download} disabled={!info} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          {info && (
-            <p className="text-[10px] text-gray-500 dark:text-gray-400">
-              Style: {info.style} · {info.W} × {info.H}px · {count} generated this session
-            </p>
-          )}
+      <Section icon={Ruler} title="Dimensions">
+        <div className="flex items-center gap-2">
+          <NumberField label="Width (px)" value={width} onChange={setWidth} min={100} max={8000} />
+          <button onClick={swapDims} className="shrink-0 p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors" title="Swap dimensions">
+            <ArrowLeftRight size={13} />
+          </button>
+          <NumberField label="Height (px)" value={height} onChange={setHeight} min={100} max={8000} />
         </div>
-
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section icon={Ruler} title="Dimensions">
-            <div className="flex items-center gap-2">
-              <input type="number" min={100} max={8000} value={width} onChange={(e) => setWidth(e.target.value)} className={inputCls} />
-              <button onClick={swapDims} className="shrink-0 p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors" title="Swap dimensions">
-                <ArrowLeftRight size={13} />
-              </button>
-              <input type="number" min={100} max={8000} value={height} onChange={(e) => setHeight(e.target.value)} className={inputCls} />
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {PRESET_SIZES.map((p) => (
-                <button key={p.id} onClick={() => { setWidth(p.w); setHeight(p.h); }} className="px-1.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-violet-400 transition-colors">
-                  {p.id}
-                </button>
-              ))}
-            </div>
-          </Section>
-
-          <Section icon={Sparkles} title="Art Style">
-            <div className="grid grid-cols-2 gap-1.5">
-              {STYLE_OPTIONS.map((s) => (
-                <button key={s.id} onClick={() => setStyle(s.id)} className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all border ${style === s.id ? 'bg-violet-500 border-violet-500 text-white' : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-violet-400'}`}>
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </Section>
-
-          <Section icon={Palette} title="Color Control">
-            <div className="grid grid-cols-2 gap-2">
-              <ColorField label="Primary" value={color1} onChange={setColor1} />
-              <ColorField label="Secondary" value={color2} onChange={setColor2} />
-              <ColorField label="Accent" value={color3} onChange={setColor3} />
-              <ColorField label="Background" value={bgColor} onChange={setBgColor} />
-            </div>
-            <button onClick={randomizeColors} className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-              <RefreshCw size={12} /> Randomize Colors
+        <div className="grid grid-cols-3 gap-1.5">
+          {PRESET_SIZES.map((p) => (
+            <button key={p.id} onClick={() => { setWidth(p.w); setHeight(p.h); }} className="px-1.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-violet-400 transition-colors">
+              {p.id}
             </button>
-          </Section>
+          ))}
+        </div>
+      </Section>
 
-          <Section icon={ImageIcon} title="Output">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Format</span>
-              <select value={format} onChange={(e) => setFormat(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="random">Random</option>
-                <option value="png">PNG</option>
-                <option value="jpg">JPG</option>
-                <option value="svg">SVG</option>
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Quality</span>
-              <select value={quality} onChange={(e) => setQuality(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="ultra">Ultra</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-[11px] text-gray-600 dark:text-gray-300 mb-1">Filename prefix</span>
-              <input type="text" value={folder} onChange={(e) => setFolder(e.target.value)} className={inputCls} />
-            </label>
-          </Section>
-        </aside>
-      </div>
+      <Section icon={Sparkles} title="Art Style">
+        <div className="grid grid-cols-2 gap-1.5">
+          {STYLE_OPTIONS.map((s) => (
+            <button key={s.id} onClick={() => setStyle(s.id)} className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all border ${style === s.id ? 'bg-violet-500 border-violet-500 text-white' : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-violet-400'}`}>
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </Section>
+
+      <Section icon={Palette} title="Color Control">
+        <div className="grid grid-cols-2 gap-2">
+          <ColorField label="Primary" value={color1} onChange={setColor1} />
+          <ColorField label="Secondary" value={color2} onChange={setColor2} />
+          <ColorField label="Accent" value={color3} onChange={setColor3} />
+          <ColorField label="Background" value={bgColor} onChange={setBgColor} />
+        </div>
+        <button onClick={randomizeColors} className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+          <RefreshCw size={12} /> Randomize Colors
+        </button>
+      </Section>
+
+      <Section icon={ImageIcon} title="Output">
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
+        <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
+        <label className="block">
+          <span className="block text-[11px] text-gray-600 dark:text-gray-300 mb-1">Filename prefix</span>
+          <input type="text" value={folder} onChange={(e) => setFolder(e.target.value)} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400" />
+        </label>
+      </Section>
     </ToolPanel>
   );
 }

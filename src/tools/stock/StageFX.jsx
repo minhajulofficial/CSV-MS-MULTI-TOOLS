@@ -1,9 +1,9 @@
 /* eslint-disable */
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Wand2, Download, Palette, Ruler, Image as ImageIcon, Play, Square } from 'lucide-react';
-import ToolPanel from './ToolPanel';
-import { downloadCanvas } from './utils';
+import React, { useState, useCallback } from 'react';
+import { Wand2, Palette, Ruler, Image as ImageIcon } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
+import { useStockGenerator } from './utils';
 
 const STYLES = [
   'spotlight_white',
@@ -775,50 +775,11 @@ function drawFX(canvas, style, bgColors, lightColors) {
   }
 }
 
-const inputCls = 'w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-green-400 disabled:opacity-40 disabled:cursor-not-allowed';
-
-function Section({ icon: Icon, title, children }) {
-  return (
-    <div className="pb-4 border-b border-gray-100 dark:border-gray-800 last:border-0 last:pb-0">
-      <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-        {Icon && <Icon size={11} />}
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <button type="button" onClick={() => onChange(!checked)} className="w-full flex items-center justify-between gap-2 py-0.5 text-left">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}>
-        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-      </span>
-    </button>
-  );
-}
-
-function ColorField({ label, value, onChange }) {
-  return (
-    <label className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-gray-600 dark:text-gray-300">{label}</span>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="h-7 w-10 cursor-pointer rounded border border-gray-200 dark:border-gray-700 bg-transparent p-0.5" />
-    </label>
-  );
-}
-
 export default function StageFX() {
-  const canvasRef = useRef(null);
-  const latestRef = useRef(() => {});
-
   const [randomSize, setRandomSize] = useState(true);
   const [width, setWidth] = useState(1920);
   const [height, setHeight] = useState(1080);
   const [styleChoice, setStyleChoice] = useState('random');
-  const [format, setFormat] = useState('random');
-  const [quality, setQuality] = useState('high');
   const [randomColor, setRandomColor] = useState(true);
   const [bgColor1, setBgColor1] = useState('#000000');
   const [bgColor2, setBgColor2] = useState('#0a0a2a');
@@ -826,152 +787,86 @@ export default function StageFX() {
   const [lightColor2, setLightColor2] = useState('#4488ff');
   const [lightColor3, setLightColor3] = useState('#ffcc00');
   const [info, setInfo] = useState(null);
-  const [auto, setAuto] = useState(false);
 
-  const generate = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    let W, H;
-    if (randomSize) {
-      const sizes = [
-        [1920, 1080], [1280, 720], [2560, 1440], [3840, 2160],
-        [1080, 1920], [800, 600], [1600, 900], [2048, 1152],
-        [1366, 768], [1440, 900], [2560, 1080], [3440, 1440],
-        [1200, 1200], [1080, 1080], [1500, 1000], [2000, 1333]
-      ];
-      const picked = pick(sizes);
-      W = picked[0]; H = picked[1];
-    } else {
-      W = parseInt(width, 10) || 1920;
-      H = parseInt(height, 10) || 1080;
-    }
-    W = Math.max(100, Math.min(8000, W));
-    H = Math.max(100, Math.min(8000, H));
-    canvas.width = W;
-    canvas.height = H;
-    const style = styleChoice === 'random' ? pick(STYLES) : styleChoice;
-    let bgColors, lightColors;
-    if (randomColor) {
-      bgColors = randomDarkBg();
-      lightColors = randomLightColors();
-    } else {
-      bgColors = [bgColor1, bgColor2];
-      lightColors = [lightColor1, lightColor2, lightColor3];
-    }
-    drawFX(canvas, style, bgColors, lightColors);
-    setInfo({ style, W, H, bg: bgColors[0] });
-  }, [randomSize, width, height, styleChoice, randomColor, bgColor1, bgColor2, lightColor1, lightColor2, lightColor3]);
-
-  latestRef.current = generate;
-
-  useEffect(() => {
-    latestRef.current();
-  }, []);
-
-  useEffect(() => {
-    if (!auto) return;
-    const id = setInterval(() => latestRef.current(), 2500);
-    return () => clearInterval(id);
-  }, [auto]);
-
-  const resolveFormat = useCallback(() => {
-    if (format !== 'random') return format;
-    return pick(['jpg', 'png', 'svg']);
-  }, [format]);
-
-  function download() {
-    const canvas = canvasRef.current;
-    if (!canvas || !info) return;
-    const fmt = resolveFormat();
-    const q = quality === 'ultra' ? 1.0 : 0.98;
-    const ext = fmt === 'jpg' ? 'jpg' : fmt;
-    const fname = `stagefx_${info.style}_${info.W}x${info.H}_${Date.now()}.${ext}`;
-    downloadCanvas(canvas, fname, fmt, q);
-  }
+  const g = useStockGenerator({
+    fileBase: () => `stagefx_${Date.now()}`,
+    format: 'random',
+    auto: false,
+    autoDownload: false,
+    intervalMs: 2500,
+    draw: useCallback((canvas) => {
+      if (!canvas) return;
+      let W, H;
+      if (randomSize) {
+        const sizes = [
+          [1920, 1080], [1280, 720], [2560, 1440], [3840, 2160],
+          [1080, 1920], [800, 600], [1600, 900], [2048, 1152],
+          [1366, 768], [1440, 900], [2560, 1080], [3440, 1440],
+          [1200, 1200], [1080, 1080], [1500, 1000], [2000, 1333]
+        ];
+        const picked = pick(sizes);
+        W = picked[0]; H = picked[1];
+      } else {
+        W = parseInt(width, 10) || 1920;
+        H = parseInt(height, 10) || 1080;
+      }
+      W = Math.max(100, Math.min(8000, W));
+      H = Math.max(100, Math.min(8000, H));
+      canvas.width = W;
+      canvas.height = H;
+      const style = styleChoice === 'random' ? pick(STYLES) : styleChoice;
+      let bgColors, lightColors;
+      if (randomColor) {
+        bgColors = randomDarkBg();
+        lightColors = randomLightColors();
+      } else {
+        bgColors = [bgColor1, bgColor2];
+        lightColors = [lightColor1, lightColor2, lightColor3];
+      }
+      drawFX(canvas, style, bgColors, lightColors);
+      setInfo({ style, W, H, bg: bgColors[0] });
+    }, [randomSize, width, height, styleChoice, randomColor, bgColor1, bgColor2, lightColor1, lightColor2, lightColor3]),
+  });
 
   return (
     <ToolPanel
+      engine={g}
       icon={Wand2}
       title="Stage FX Generator"
       subtitle="Spotlights, smoke, neon rings and gold waves for stage art"
       accent="from-emerald-400 to-green-600"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5">
-        <div className="min-w-0">
-          <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 mb-3">
-            <canvas ref={canvasRef} style={{ width: '100%' }} className="block h-auto" />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <button onClick={() => generate()} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-green-500 to-emerald-500 text-white shadow-md hover:opacity-90 transition-opacity">
-              <Wand2 size={14} /> Generate
-            </button>
-            <button onClick={() => setAuto(a => !a)} className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider border transition-colors ${auto ? 'border-red-300 dark:border-red-800 text-red-500 bg-red-50 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
-              {auto ? <Square size={13} /> : <Play size={13} />} Auto
-            </button>
-            <button onClick={download} disabled={!info} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-violet-500 to-purple-500 text-white shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">
-              <Download size={14} /> Download
-            </button>
-          </div>
-          {info && (
-            <div className="flex flex-wrap gap-1.5 text-[10px]">
-              <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-900/20 text-violet-700 dark:text-violet-300 font-bold uppercase tracking-wider">Style: {info.style.replace(/_/g, ' ')}</span>
-              <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 font-bold uppercase tracking-wider">{info.W}×{info.H}</span>
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">BG: {info.bg}</span>
-            </div>
-          )}
+      <Section icon={Ruler} title="Size">
+        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={100} max={8000} disabled={randomSize} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={100} max={8000} disabled={randomSize} />
+      </Section>
+
+      <Section icon={Palette} title="Colors">
+        <Toggle checked={randomColor} onChange={setRandomColor} label="Random colors" />
+        <div className="grid grid-cols-2 gap-2">
+          <ColorField label="BG 1" value={bgColor1} onChange={setBgColor1} />
+          <ColorField label="BG 2" value={bgColor2} onChange={setBgColor2} />
+          <ColorField label="Light 1" value={lightColor1} onChange={setLightColor1} />
+          <ColorField label="Light 2" value={lightColor2} onChange={setLightColor2} />
+          <ColorField label="Light 3" value={lightColor3} onChange={setLightColor3} />
         </div>
+      </Section>
 
-        <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px] space-y-4">
-          <Section icon={Ruler} title="Size">
-            <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Width (px)</span>
-              <input type="number" min={100} max={8000} value={width} onChange={(e) => setWidth(e.target.value)} disabled={randomSize} className={`${inputCls} w-24`} />
-            </label>
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Height (px)</span>
-              <input type="number" min={100} max={8000} value={height} onChange={(e) => setHeight(e.target.value)} disabled={randomSize} className={`${inputCls} w-24`} />
-            </label>
-          </Section>
+      <Section icon={ImageIcon} title="Output">
+        <SelectField label="Style" value={styleChoice} onChange={setStyleChoice} options={['random', ...STYLES]} className="w-48" />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg']} />
+        <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
+        <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
+      </Section>
 
-          <Section icon={Palette} title="Colors">
-            <Toggle checked={randomColor} onChange={setRandomColor} label="Random colors" />
-            <div className="grid grid-cols-2 gap-2">
-              <ColorField label="BG 1" value={bgColor1} onChange={setBgColor1} />
-              <ColorField label="BG 2" value={bgColor2} onChange={setBgColor2} />
-              <ColorField label="Light 1" value={lightColor1} onChange={setLightColor1} />
-              <ColorField label="Light 2" value={lightColor2} onChange={setLightColor2} />
-              <ColorField label="Light 3" value={lightColor3} onChange={setLightColor3} />
-            </div>
-          </Section>
-
-          <Section icon={ImageIcon} title="Output">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Style</span>
-              <select value={styleChoice} onChange={(e) => setStyleChoice(e.target.value)} className={`${inputCls} w-32`}>
-                <option value="random">Random</option>
-                {STYLES.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Format</span>
-              <select value={format} onChange={(e) => setFormat(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="random">Random</option>
-                <option value="jpg">JPG</option>
-                <option value="png">PNG</option>
-                <option value="svg">SVG</option>
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-gray-600 dark:text-gray-300">Quality</span>
-              <select value={quality} onChange={(e) => setQuality(e.target.value)} className={`${inputCls} w-28`}>
-                <option value="high">High</option>
-                <option value="ultra">Ultra</option>
-              </select>
-            </label>
-          </Section>
-        </aside>
-      </div>
+      {info && (
+        <Section icon={Wand2} title="Last Generated">
+          <p className="text-[10px] text-gray-500 dark:text-gray-400">
+            {info.style.replace(/_/g, ' ')} · {info.W}×{info.H} · BG {info.bg}
+          </p>
+        </Section>
+      )}
     </ToolPanel>
   );
 }
