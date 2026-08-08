@@ -5,12 +5,13 @@
 
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Sparkles, Plus } from 'lucide-react';
+import { ArrowLeft, Sparkles } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
+import LightFXPro from '../tools/stock/LightFXPro';
 
 export default function ToolStockBuilderPro() {
   const meta = getToolSeo('stockBuilderPro') || {};
@@ -34,21 +35,12 @@ export default function ToolStockBuilderPro() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Stock Image Builder Pro</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Advanced procedural generators — new Pro tools will be added here.
+                Procedural generators for high-resolution, transparent and true-vector exports.
               </p>
             </div>
           </header>
 
-          {/* Placeholder — new Pro tools mount below this block. */}
-          <div className="rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-12 text-center">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-500 flex items-center justify-center mb-4">
-              <Plus size={26} />
-            </div>
-            <h2 className="text-lg font-extrabold">Coming soon</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 max-w-md mx-auto leading-relaxed">
-              The Pro workspace is ready. Stock generators will appear here as they are released.
-            </p>
-          </div>
+          <LightFXPro />
         </div>
         <Footer />
       </main>
