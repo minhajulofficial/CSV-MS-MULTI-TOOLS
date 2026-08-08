@@ -1,7 +1,7 @@
 /* eslint-disable */
 
 import React, { useState, useRef, useCallback } from 'react';
-import { Sparkles, Timer, Image as ImageIcon, Paintbrush, Geometry } from 'lucide-react';
+import { Sparkles, Timer, Image as ImageIcon, Paintbrush, Shapes } from 'lucide-react';
 import ToolPanel, { Section, Toggle, SelectField, NumberField, ColorField } from './ToolPanel';
 import { useStockGenerator, rand, randInt, pick } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
@@ -244,7 +244,7 @@ export default function StarPattern() {
         )}
       </Section>
 
-      <Section icon={Geometry} title="Composition">
+      <Section icon={Shapes} title="Composition">
         <SelectField
           label="Shape set"
           value={shapeMode}
