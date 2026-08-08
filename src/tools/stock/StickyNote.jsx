@@ -306,7 +306,7 @@ export default function StickyNote() {
 
   const g = useStockGenerator({
     fileBase: () => `sticky_note_${Date.now()}`,
-    format: 'random',
+    format: 'jpg',
     intervalMs: 3000,
     buildSvg: () => {
       const spec = lastSpecRef.current;
@@ -406,7 +406,7 @@ export default function StickyNote() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
         <SelectField label="Background" value={bgMode} onChange={setBgMode} options={['random', 'transparent', 'custom']} />
         {bgMode === 'custom' && (
           <ColorField label="Background" value={customBg} onChange={setCustomBg} />

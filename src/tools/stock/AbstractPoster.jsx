@@ -503,7 +503,7 @@ export default function AbstractPoster() {
 
   const g = useStockGenerator({
     fileBase: () => `abstract_${Date.now()}`,
-    format: 'random',
+    format: 'jpg',
     auto: false,
     autoDownload: false,
     intervalMs: 2500,
@@ -565,7 +565,7 @@ export default function AbstractPoster() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
         <Toggle checked={highRes} onChange={setHighRes} label="High resolution (2.2x)" />
       </Section>
     </ToolPanel>

@@ -103,13 +103,7 @@ export const extFor = (format) => {
 };
 
 export const resolveFormat = (format) => {
-  if (format === 'random') {
-    const r = Math.random();
-    if (r < 0.2) return 'svg';
-    if (r < 0.35) return 'eps';
-    if (r < 0.5) return 'ai';
-    return Math.random() < 0.5 ? 'png' : 'jpg';
-  }
+  if (format === 'random') return Math.random() < 0.5 ? 'jpg' : 'svg';
   return format;
 };
 

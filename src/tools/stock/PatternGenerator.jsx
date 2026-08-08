@@ -250,7 +250,7 @@ export default function PatternGenerator() {
 
   const g = useStockGenerator({
     fileBase: () => `pattern_${Date.now()}`,
-    format: 'random',
+    format: 'jpg',
     auto: false,
     autoDownload: false,
     intervalMs: 4000,
@@ -371,7 +371,7 @@ export default function PatternGenerator() {
       </Section>
 
       <Section icon={LayoutGrid} title="File Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
       </Section>
 
       <Section icon={Timer} title="Auto Generate">

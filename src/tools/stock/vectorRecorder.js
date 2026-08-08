@@ -133,6 +133,24 @@ export function parseColor(input) {
       a: clamp01(m[4] === undefined ? 1 : +m[4]),
     };
   }
+  m = s.match(/^hsla?\(\s*([\d.]+)[,\s]+([\d.]+)%[,\s]+([\d.]+)%(?:\s*[,\/]\s*([\d.]+))?\s*\)$/i);
+  if (m) {
+    const h = ((+m[1]) % 360 + 360) % 360;
+    const sp = clamp01(+m[2] / 100);
+    const lp = clamp01(+m[3] / 100);
+    const a = clamp01(m[4] === undefined ? 1 : +m[4]);
+    const c = (1 - Math.abs(2 * lp - 1)) * sp;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const mm = lp - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return { r: clamp01(r + mm), g: clamp01(g + mm), b: clamp01(b + mm), a };
+  }
   return null;
 }
 
@@ -280,8 +298,7 @@ export class VectorRecorder {
   }
 
   moveTo(x, y) {
-    const p = [x, y];
-    this._seg("M", p);
+    this._seg("M", this._mt(x, y)); // apply CTM so the path start matches the rest
   }
 
   _mt(x, y) {

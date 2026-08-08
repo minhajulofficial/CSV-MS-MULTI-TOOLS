@@ -499,7 +499,7 @@ export default function NeonBackground() {
 
   const g = useStockGenerator({
     fileBase: () => `neon_bg_${Date.now()}`,
-    format: 'random',
+    format: 'jpg',
     buildSvg: () => drawToFormats(drawFnRef.current),
     draw: drawNeon,
   });
@@ -518,7 +518,7 @@ export default function NeonBackground() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'svg']} />
       </Section>
 
       <Section icon={Palette} title="Custom Palette">

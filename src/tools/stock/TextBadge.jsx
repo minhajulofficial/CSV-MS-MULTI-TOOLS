@@ -344,7 +344,7 @@ export default function TextBadge() {
 
   const g = useStockGenerator({
     fileBase: () => `text_badge_${Date.now()}`,
-    format: 'png',
+    format: 'jpg',
     intervalMs: 4000,
     buildSvg: () => {
       const spec = specRef.current;
@@ -408,7 +408,7 @@ export default function TextBadge() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'svg']} />
       </Section>
 
       <Section icon={Timer} title="Auto Generate">

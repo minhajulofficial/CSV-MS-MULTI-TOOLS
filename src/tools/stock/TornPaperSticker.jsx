@@ -278,7 +278,7 @@ export default function TornPaperSticker() {
 
   const g = useStockGenerator({
     fileBase: () => `torn_paper_${Date.now()}`,
-    format: 'random',
+    format: 'jpg',
     intervalMs: 2500,
     buildSvg: () => {
       const design = designRef.current;
@@ -366,7 +366,7 @@ export default function TornPaperSticker() {
       </Section>
 
       <Section icon={Download} title="Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
       </Section>
     </ToolPanel>
   );

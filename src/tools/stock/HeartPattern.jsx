@@ -451,7 +451,7 @@ export default function HeartPattern() {
 
   const g = useStockGenerator({
     fileBase: () => `heart_${lastPatternRef.current || 'pattern'}_${Date.now()}`,
-    format: 'random',
+    format: 'jpg',
     intervalMs: 2000,
     buildSvg: () => {
       if (!lastDesignRef.current) return null;
@@ -528,7 +528,7 @@ export default function HeartPattern() {
       </Section>
 
       <Section icon={ImageIcon} title="Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
       </Section>
 
       <Section icon={Palette} title="Colors">

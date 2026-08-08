@@ -404,7 +404,7 @@ export default function CutoutLetter() {
 
   const g = useStockGenerator({
     fileBase: () => `cutout_${Date.now()}`,
-    format: 'random',
+    format: 'jpg',
     intervalMs: 2500,
     buildSvg: () => {
       const last = lastRef.current;
@@ -467,7 +467,7 @@ export default function CutoutLetter() {
       </Section>
 
       <Section icon={Download} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
       </Section>
     </ToolPanel>
   );

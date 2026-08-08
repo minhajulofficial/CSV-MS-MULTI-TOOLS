@@ -1,43 +1,56 @@
 /* eslint-disable */
 
 import React, { useState, useRef, useCallback } from 'react';
-import { Sparkles, Timer, Image as ImageIcon } from 'lucide-react';
-import ToolPanel, { Section, Toggle, SelectField } from './ToolPanel';
+import { Sparkles, Timer, Image as ImageIcon, Paintbrush, Geometry } from 'lucide-react';
+import ToolPanel, { Section, Toggle, SelectField, NumberField, ColorField } from './ToolPanel';
 import { useStockGenerator, rand, randInt, pick } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
 const BOARD_SIZE = 600;
 
 const SHAPE_TYPES = ['sparkle4', 'sparkle8', 'star5', 'star6', 'burst'];
+const STAR_SET = ['star5', 'star6'];
+const SPARKLE_SET = ['sparkle4', 'sparkle8'];
+const BURST_SET = ['burst'];
+
+const SHADES = ['natural', 'bright', 'pastel', 'gold'];
 
 function hslString(h, s, l) {
   return `hsl(${h}, ${s}%, ${l}%)`;
 }
 
-function buildPalette() {
+function buildPalette(scheme, bgMode, bgHex) {
   const baseHue = randInt(0, 359);
-  const scheme = pick(['mono', 'complementary', 'triad', 'analogous']);
-  const bgLight = Math.random() < 0.5;
-  const bgL = bgLight ? randInt(85, 96) : randInt(6, 16);
-  const bgS = bgLight ? randInt(20, 45) : randInt(25, 55);
+  const resolvedScheme = scheme === 'random' ? pick(['mono', 'complementary', 'triad', 'analogous']) : scheme;
 
-  const background = hslString(baseHue, bgS, bgL);
+  let bgLight = null;
+  if (bgMode === 'light') bgLight = true;
+  else if (bgMode === 'dark') bgLight = false;
+  else bgLight = Math.random() < 0.5;
+
+  const background = bgHex || hslString(baseHue, bgLight ? randInt(20, 45) : randInt(25, 55), bgLight ? randInt(85, 96) : randInt(6, 16));
 
   let starHues;
-  if (scheme === 'mono') {
+  if (resolvedScheme === 'mono') {
     starHues = [baseHue, (baseHue + 12) % 360, (baseHue - 12 + 360) % 360];
-  } else if (scheme === 'complementary') {
-    starHues = [baseHue, (baseHue + 180) % 360];
-  } else if (scheme === 'triad') {
+  } else if (resolvedScheme === 'complementary') {
+    starHues = [baseHue, (baseHue + 180) % 360, (baseHue + 90) % 360, (baseHue - 90 + 360) % 360];
+  } else if (resolvedScheme === 'triad') {
     starHues = [baseHue, (baseHue + 120) % 360, (baseHue + 240) % 360];
   } else {
     starHues = [baseHue, (baseHue + 30) % 360, (baseHue + 60) % 360, (baseHue - 30 + 360) % 360];
   }
 
+  const shadeMode = pick(SHADES);
   const starL = bgLight ? randInt(25, 45) : randInt(55, 80);
   const starS = randInt(60, 95);
 
-  const starColors = starHues.map(h => hslString(h, starS, starL));
+  const starColors = starHues.map((h) => {
+    if (shadeMode === 'bright') return hslString((h + randInt(0, 15)) % 360, randInt(80, 100), randInt(50, 62));
+    if (shadeMode === 'pastel') return hslString(h, randInt(45, 70), randInt(70, 88));
+    if (shadeMode === 'gold') return hslString(randInt(38, 55), randInt(80, 100), randInt(48, 62));
+    return hslString(h, starS, starL);
+  });
 
   if (Math.random() < 0.35) {
     starColors.push(hslString(randInt(0, 359), randInt(70, 100), randInt(55, 75)));
@@ -45,6 +58,8 @@ function buildPalette() {
 
   return { background, starColors };
 }
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function starPolygonPoints(cx, cy, spikes, outerR, innerR, rotation = 0) {
   const pts = [];
@@ -102,17 +117,19 @@ function drawShape(ctx, type, cx, cy, radius, color, rotation) {
   }
 }
 
-function layoutShapes() {
+function layoutShapes(count, size) {
   const placed = [];
   const maxAttempts = 4000;
-  const minR = BOARD_SIZE * 0.028;
-  const maxR = BOARD_SIZE * 0.065;
-  const padding = BOARD_SIZE * 0.01;
+  const sizeScale = size === 'large' ? 1.55 : size === 'small' ? 0.65 : 1;
+  const minR = BOARD_SIZE * 0.02 * sizeScale;
+  const maxR = BOARD_SIZE * 0.062 * sizeScale;
+  const padding = BOARD_SIZE * 0.012;
   const gap = BOARD_SIZE * 0.012;
-  const targetCount = randInt(46, 64);
+  const targetCount = clamp(count, 8, 180);
 
   let attempts = 0;
-  while (placed.length < targetCount && attempts < maxAttempts) {
+  let placedCount = 0;
+  while (placedCount < targetCount && attempts < maxAttempts) {
     attempts++;
     const r = rand(minR, maxR);
     const x = rand(padding + r, BOARD_SIZE - padding - r);
@@ -128,6 +145,7 @@ function layoutShapes() {
     }
     if (ok) {
       placed.push({ x, y, r });
+      placedCount++;
     }
   }
   return placed;
@@ -135,38 +153,60 @@ function layoutShapes() {
 
 export default function StarPattern() {
   const drawStarPatternRef = useRef(null);
+  const offsetRef = useRef(0);
   const [seed, setSeed] = useState('');
   const [info, setInfo] = useState('');
 
+  const [backgroundMode, setBackgroundMode] = useState('auto');
+  const [bgColor, setBgColor] = useState('#14171f');
+  const [scheme, setScheme] = useState('random');
+  const [shapeMode, setShapeMode] = useState('all');
+  const [count, setCount] = useState(60);
+  const [sizeMode, setSizeMode] = useState('medium');
+
+  const controlsRef = useRef({});
+  controlsRef.current = { backgroundMode, bgColor, scheme, shapeMode, count, sizeMode };
+
   const drawStarPattern = useCallback((canvas) => {
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      canvas.width = 1200;
-      canvas.height = 1200;
-      ctx.setTransform(2, 0, 0, 2, 0, 0);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    canvas.width = 1200;
+    canvas.height = 1200;
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
 
-      const palette = buildPalette();
-      ctx.fillStyle = palette.background;
-      ctx.fillRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+    const c = controlsRef.current;
+    const palette = buildPalette(
+      c.scheme,
+      c.backgroundMode,
+      c.backgroundMode === 'custom' ? c.bgColor : null
+    );
+    ctx.fillStyle = palette.background;
+    ctx.fillRect(0, 0, BOARD_SIZE, BOARD_SIZE);
 
-      const placements = layoutShapes();
-      const shapesPool = [...SHAPE_TYPES];
-      placements.forEach((p) => {
-        const type = pick(shapesPool);
-        const color = pick(palette.starColors);
-        const rotation = rand(0, Math.PI * 2);
-        drawShape(ctx, type, p.x, p.y, p.r, color, rotation);
-      });
+    const shapesPool =
+      c.shapeMode === 'stars' ? [...STAR_SET]
+        : c.shapeMode === 'sparkles' ? [...SPARKLE_SET]
+          : c.shapeMode === 'bursts' ? [...BURST_SET]
+            : [...SHAPE_TYPES];
 
-      const newSeed = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0').toUpperCase();
-      setSeed(newSeed);
-      setInfo(`${placements.length} shapes · ${palette.starColors.length} colors · ${palette.background}`);
-    }, []);
+    const placements = layoutShapes(parseInt(c.count, 10) || 60, c.sizeMode);
+    placements.forEach((p) => {
+      const type = pick(shapesPool);
+      const color = pick(palette.starColors);
+      const rotation = rand(0, Math.PI * 2);
+      drawShape(ctx, type, p.x, p.y, p.r, color, rotation);
+    });
+
+    offsetRef.current += 1;
+    const newSeed = '#' + ((Math.floor(Math.random() * 0xffffff) + offsetRef.current * 7) >>> 0).toString(16).padStart(6, '0').toUpperCase();
+    setSeed(newSeed);
+    setInfo(`${placements.length} shapes · ${palette.starColors.length} colors · ${palette.background}`);
+  }, []);
   drawStarPatternRef.current = drawStarPattern;
 
   const g = useStockGenerator({
     fileBase: () => `star_pattern_${Date.now()}`,
-    format: 'png',
+    format: 'jpg',
     intervalMs: 4000,
     buildSvg: () => drawToFormats(drawStarPatternRef.current),
     draw: drawStarPattern,
@@ -177,7 +217,7 @@ export default function StarPattern() {
       engine={g}
       icon={Sparkles}
       title="Star Pattern Generator"
-      subtitle="Collision-packed star bursts on a color-schemed background"
+      subtitle="Collision-packed stars & sparkles on a color-schemed background"
       accent="from-yellow-400 to-amber-600"
     >
       {seed && (
@@ -185,6 +225,46 @@ export default function StarPattern() {
           Seed {seed} · {info}
         </p>
       )}
+
+      <Section icon={Paintbrush} title="Style">
+        <SelectField
+          label="Color scheme"
+          value={scheme}
+          onChange={setScheme}
+          options={['random', 'mono', 'complementary', 'triad', 'analogous']}
+        />
+        <SelectField
+          label="Background"
+          value={backgroundMode}
+          onChange={(v) => { setBackgroundMode(v); if (v !== 'custom') setBgColor('#14171f'); }}
+          options={['auto', 'light', 'dark', 'custom']}
+        />
+        {backgroundMode === 'custom' && (
+          <ColorField label="Custom bg" value={bgColor} onChange={setBgColor} />
+        )}
+      </Section>
+
+      <Section icon={Geometry} title="Composition">
+        <SelectField
+          label="Shape set"
+          value={shapeMode}
+          onChange={setShapeMode}
+          options={['all', 'stars', 'sparkles', 'bursts']}
+        />
+        <SelectField
+          label="Size"
+          value={sizeMode}
+          onChange={setSizeMode}
+          options={['small', 'medium', 'large']}
+        />
+        <NumberField
+          label="Shapes"
+          value={count}
+          onChange={(v) => setCount(v)}
+          min={8}
+          max={180}
+        />
+      </Section>
 
       <Section icon={Timer} title="Auto Generate">
         <Toggle checked={g.auto} onChange={g.setAuto} label="Auto-generate loop" />
@@ -197,7 +277,7 @@ export default function StarPattern() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['random', 'png', 'jpg', 'svg', 'eps', 'ai']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'svg']} />
       </Section>
     </ToolPanel>
   );
