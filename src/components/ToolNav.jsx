@@ -28,6 +28,7 @@ const NAV_ITEMS = [
   { key: 'palette',    to: '/tools/palette',     label: 'Color Palette',      Icon: Palette     },
   { key: 'ascii',      to: '/tools/ascii',       label: 'ASCII Vision',       Icon: Hash        },
   { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Builder', Icon: SquareStack },
+  { key: 'stockBuilderPro', to: '/tools/stock-builder-pro', label: 'Stock Pro', Icon: Crown },
 ];
 
 // Tools listed under the "More" section instead of the main Menu rail.

@@ -220,6 +220,16 @@ function ToolsShowcase({ tools }) {
       featured: true,
     },
     {
+      key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder',
+      Icon: SquareStack,  gradient: 'from-lime-400 to-green-600',
+      blurb: 'Fifteen procedural generators in one workspace — posters, neon backgrounds, dark art, patterns, stickers, badges, speech bubbles and more.',
+    },
+    {
+      key: 'stockBuilderPro', to: '/tools/stock-builder-pro', label: 'Stock Image Builder Pro',
+      Icon: Layers,      gradient: 'from-emerald-500 to-teal-700',
+      blurb: 'Advanced stock generators — new pro tools land here.',
+    },
+    {
       key: 'img2prompt', cfgKey: 'generator', to: '/?mode=img2prompt', label: 'Image to Prompt',
       Icon: Wand2,       gradient: 'from-amber-400 to-orange-600',
       blurb: 'Reverse-engineer the prompt behind any image. Get a clean, detailed text description ready to paste into Midjourney, DALL·E, SDXL or any image model.',
@@ -263,11 +273,6 @@ function ToolsShowcase({ tools }) {
       key: 'ascii',     to: '/tools/ascii',      label: 'ASCII Vision',
       Icon: Hash,       gradient: 'from-emerald-400 to-teal-600',
       blurb: 'Turn images into rich, animated ASCII art. Tweak charset, width, color, contrast — export .txt or .png.',
-    },
-    {
-      key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder',
-      Icon: SquareStack,  gradient: 'from-lime-400 to-green-600',
-      blurb: 'Fifteen procedural generators in one workspace — posters, neon backgrounds, dark art, patterns, stickers, badges, speech bubbles and more.',
     },
   ]
     // `cfgKey` lets a card inherit the gating of another tool. The

@@ -220,6 +220,20 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/stock-builder', 'Stock Image Builder'),
     ],
   },
+  stockBuilderPro: {
+    title: 'Stock Image Builder Pro — Advanced Stock Generators',
+    description: 'Advanced procedural stock image generators built for contributors. New Pro generators are added here over time.',
+    keywords: [
+      'stock image builder pro',
+      'procedural image generator pro',
+      'advanced image generators',
+      'stock generator pro',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Stock Image Builder Pro', slug: '/tools/stock-builder-pro', description: 'Advanced procedural stock image generators bundled into one workspace.' }),
+      breadcrumbLd('/tools/stock-builder-pro', 'Stock Image Builder Pro'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {
