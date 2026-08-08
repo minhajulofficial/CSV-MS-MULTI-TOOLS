@@ -162,31 +162,122 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
-async function fetchImageAsBase64(url) {
+// Strip a `data:...;base64,` prefix so imageBase64 is always RAW base64,
+// matching the reference extension (extension/src/lib/image-fetch.js).
+// Provider transports re-add the data URL wrapper themselves.
+function stripDataUrlPrefix(value) {
+  if (typeof value !== 'string' || !value.startsWith('data:')) return value;
+  const match = value.match(/^data:[^,]*,(.*)$/s);
+  if (!match) return value;
+  let payload = match[1];
+  // Guard against a double-wrapped payload (data URL inside a data URL).
+  while (typeof payload === 'string' && payload.startsWith('data:')) {
+    const inner = payload.match(/^data:[^,]*,(.*)$/s);
+    if (!inner) break;
+    payload = inner[1];
+  }
+  return payload;
+}
+
+function mimeFromDataUrl(value) {
+  if (typeof value === 'string' && value.startsWith('data:')) {
+    const match = value.match(/^data:([^;,]+)/);
+    if (match && match[1]) return match[1];
+  }
+  return null;
+}
+
+// Shrink an image so we don't send a 12 MP screenshot to a vision
+// provider (mirrors extension/src/lib/image-fetch.js). Providers
+// reject oversized images with 400/422/413. Returns the original input
+// if OffscreenCanvas isn't available or anything fails.
+async function compressRawBase64(rawBase64, mimeType = 'image/jpeg', maxEdge = 2048) {
+  if (!rawBase64 || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') {
+    return rawBase64;
+  }
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const blob = await res.blob();
+    const byteStr = atob(rawBase64);
+    const bytes = new Uint8Array(byteStr.length);
+    for (let i = 0; i < byteStr.length; i++) bytes[i] = byteStr.charCodeAt(i);
+    const blob = new Blob([bytes], { type: mimeType || 'image/jpeg' });
+    const bitmap = await createImageBitmap(blob);
+    const longest = Math.max(bitmap.width, bitmap.height);
+    if (longest <= maxEdge) {
+      bitmap.close?.();
+      return rawBase64;
+    }
+    const scale = maxEdge / longest;
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    bitmap.close?.();
+    const out = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
     return await new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result));
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const comma = result.indexOf(',');
+        resolve(comma >= 0 ? result.slice(comma + 1) : result);
+      };
       reader.onerror = reject;
-      reader.readAsDataURL(blob);
+      reader.readAsDataURL(out);
     });
-  } catch (e) {
-    throw new Error(`Could not fetch image from URL: ${e.message || String(e)}`);
+  } catch {
+    try { return rawBase64; } catch { return rawBase64; }
   }
+}
+
+async function fetchImageAsBase64(url) {
+  // data: URLs split directly without a network round-trip (same as the
+  // reference extension's image-fetch.js).
+  if (typeof url === 'string' && url.startsWith('data:')) {
+    const mime = mimeFromDataUrl(url) || 'image/jpeg';
+    return { base64: stripDataUrlPrefix(url), mimeType: mime };
+  }
+  const res = await fetch(url, { credentials: 'omit', referrer: '' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  if (blob.size > 8 * 1024 * 1024) {
+    throw new Error(`Image is too large (${(blob.size / 1024 / 1024).toFixed(1)} MB). Try a smaller one.`);
+  }
+  let mimeType = blob.type || 'image/jpeg';
+  if (!mimeType.startsWith('image/')) mimeType = 'image/jpeg';
+  const base64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+  return { base64, mimeType };
 }
 
 async function handleGenerateMetadata(payload) {
   const { imageBase64, imageUrl, mimeType, platform, filename, formula, jobId } = payload;
-  let resolvedBase64 = imageBase64 || null;
+  let resolvedBase64 = imageBase64 ? stripDataUrlPrefix(imageBase64) : null;
+  let resolvedMime = mimeType || mimeFromDataUrl(imageBase64) || null;
   if (!resolvedBase64 && imageUrl) {
-    resolvedBase64 = await fetchImageAsBase64(imageUrl);
+    const fetched = await fetchImageAsBase64(imageUrl);
+    resolvedBase64 = fetched.base64;
+    resolvedMime = resolvedMime || fetched.mimeType;
   }
   if (!resolvedBase64) {
     throw new Error('Could not read the selected asset image. Please open the asset preview and try again.');
   }
+  const beforeLength = resolvedBase64.length;
+  resolvedBase64 = await compressRawBase64(resolvedBase64, resolvedMime || 'image/jpeg');
+  // compressRawBase64 re-encodes as JPEG when it resizes; set mime
+  // accordingly so providers decode the bytes with the right type. If
+  // no resize happened the original mime is still accurate.
+  if (resolvedBase64.length !== beforeLength) {
+    resolvedMime = 'image/jpeg';
+  }
+  resolvedMime = resolvedMime && resolvedMime.startsWith('image/') ? resolvedMime : 'image/jpeg';
   const { keys } = await B.getLocal(['keys']);
   if (!keys || Object.keys(keys).length === 0) {
     throw new Error('No API keys synced. Open csvtree.pro.bd → Settings → API Keys and add at least one provider.');
@@ -194,7 +285,7 @@ async function handleGenerateMetadata(payload) {
   const result = await B.generateMetadataWithFallback({
     keys,
     imageBase64: resolvedBase64,
-    mimeType,
+    mimeType: resolvedMime,
     platform: platform || 'adobe_stock',
     filename: filename || '',
     formula,
