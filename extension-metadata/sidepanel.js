@@ -4,7 +4,7 @@ const SITE_ORIGIN = 'https://csvtree.pro.bd';
 const DEFAULT_FORMULA = {
   title_formula: 'noun-first',
   title_case: 'title-case',
-  title_min_length: 100,
+  title_min_length: 110,
   title_max_length: 150,
   description_min_length: 150,
   description_max_length: 250,
@@ -14,6 +14,7 @@ const DEFAULT_FORMULA = {
   keyword_type: 'mixed',
   description_rules: '',
   custom_prompt_instructions: '',
+  always_description: false,
   title_custom_instructions: '',
   description_custom_instructions: '',
   keywords_custom_instructions: '',
@@ -124,6 +125,7 @@ function stripFormula(f) {
     keyword_type: f.keyword_type,
     description_rules: f.description_rules || '',
     custom_prompt_instructions: f.custom_prompt_instructions || '',
+    always_description: !!f.always_description,
     title_custom_instructions: f.title_custom_instructions || '',
     description_custom_instructions: f.description_custom_instructions || '',
     keywords_custom_instructions: f.keywords_custom_instructions || '',
@@ -132,6 +134,7 @@ function stripFormula(f) {
 
 function populateFormula(f) {
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+  const setBool = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
   set('f-title-formula', f.title_formula);
   set('f-title-case', f.title_case || 'title-case');
   set('f-title-min', f.title_min_length);
@@ -139,49 +142,84 @@ function populateFormula(f) {
   set('f-title-custom', f.title_custom_instructions);
   set('f-desc-min', f.description_min_length);
   set('f-desc-max', f.description_max_length);
+  set('f-desc-rules', f.description_rules);
   set('f-desc-custom', f.description_custom_instructions);
+  setBool('f-desc-always', f.always_description);
   set('f-kw-min', f.keyword_min_count);
   set('f-kw-max', f.keyword_max_count);
   set('f-kw-sep', f.keyword_separator);
   set('f-kw-type', f.keyword_type || 'mixed');
   set('f-kw-custom', f.keywords_custom_instructions);
+  set('f-overall', f.custom_prompt_instructions);
   document.getElementById('f-title-custom-wrap').classList.toggle('hidden', f.title_formula !== 'custom');
   document.getElementById('formula-state-badge').textContent = hasCustomFormula ? 'Custom formula' : 'Default formula';
+  updateFormulaSummary();
 }
 
 function readFormula() {
   const num = (id, d) => { const v = parseInt(document.getElementById(id).value, 10); return Number.isFinite(v) ? v : d; };
   const val = (id) => document.getElementById(id).value;
+  // Clamp min ≤ max before saving (mirrors the site's enforceUserSettings).
+  const titleMin = clamp(num('f-title-min', 110), 20, 260);
+  const titleMax = clamp(num('f-title-max', 150), titleMin, 260);
+  const descMin = clamp(num('f-desc-min', 150), 40, 1000);
+  const descMax = clamp(num('f-desc-max', 250), descMin, 1000);
+  const kwMin = clamp(num('f-kw-min', 35), 5, 60);
+  const kwMax = clamp(num('f-kw-max', 50), kwMin, 60);
   return {
     title_formula: val('f-title-formula'),
     title_case: val('f-title-case'),
-    title_min_length: num('f-title-min', 100),
-    title_max_length: num('f-title-max', 150),
-    description_min_length: num('f-desc-min', 150),
-    description_max_length: num('f-desc-max', 250),
-    keyword_min_count: num('f-kw-min', 35),
-    keyword_max_count: num('f-kw-max', 50),
+    title_min_length: titleMin,
+    title_max_length: titleMax,
+    description_min_length: descMin,
+    description_max_length: descMax,
+    keyword_min_count: kwMin,
+    keyword_max_count: kwMax,
     keyword_separator: val('f-kw-sep'),
     keyword_type: val('f-kw-type'),
-    description_rules: '',
-    custom_prompt_instructions: '',
+    description_rules: val('f-desc-rules') || '',
+    custom_prompt_instructions: val('f-overall') || '',
+    always_description: !!document.getElementById('f-desc-always')?.checked,
     title_custom_instructions: val('f-title-custom'),
     description_custom_instructions: val('f-desc-custom'),
     keywords_custom_instructions: val('f-kw-custom'),
   };
 }
 
+function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+function updateFormulaSummary() {
+  const f = readFormula();
+  const rows = [
+    ['Title', `~${clamp(f.title_max_length, 20, 260)} chars · ${f.title_formula === 'custom' ? 'custom instructions' : f.title_formula.replace('-', ' ')}`],
+    ['Keywords', `${f.keyword_min_count}–${f.keyword_max_count} · ${f.keyword_type} · ${f.keyword_separator} separated`],
+  ];
+  if (['shutterstock', 'dreamstime', 'stocksaver'].includes('') || f.description_custom_instructions || f.description_rules) {
+    rows.push(['Description', `${f.description_min_length}–${f.description_max_length} chars`]);
+  }
+  const box = document.getElementById('formula-summary');
+  if (!box) return;
+  box.innerHTML = rows.map(([k, v]) =>
+    `<div class="summary-row"><span>${k}</span><span>${v}</span></div>`
+  ).join('');
+}
+
 function setupFormulaForm() {
   document.getElementById('f-title-formula')?.addEventListener('change', (e) => {
     document.getElementById('f-title-custom-wrap').classList.toggle('hidden', e.target.value !== 'custom');
+    updateFormulaSummary();
   });
+  // Live summary on any edit.
+  ['f-title-formula','f-title-case','f-title-min','f-title-max','f-desc-min','f-desc-max',
+   'f-kw-min','f-kw-max','f-kw-sep','f-kw-type','f-desc-rules','f-desc-custom','f-kw-custom','f-overall']
+    .forEach((id) => document.getElementById(id)?.addEventListener('input', updateFormulaSummary));
   document.getElementById('formula-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!session) return;
     const msg = document.getElementById('formula-msg');
     const btn = document.getElementById('formula-save');
     btn.disabled = true; msg.textContent = 'Saving…';
-    const payload = readFormula();
+    const payload = stripFormula(readFormula());
     try {
       await chrome.storage.local.set({ metadataFormula: payload });
       hasCustomFormula = true;

@@ -374,20 +374,40 @@
     const maxKwUser = formula && formula.keyword_max_count ? Number(formula.keyword_max_count) : maxKw;
     const kwMax = Math.max(minKw, Math.min(maxKwUser, maxKw));
 
+    // Honor the user's formula bounds instead of hard-coded defaults.
+    const tMin = formula && formula.title_min_length ? Math.max(20, Number(formula.title_min_length)) : 110;
+    const tMax = formula && formula.title_max_length ? Math.min(260, Math.max(tMin, Number(formula.title_max_length))) : 150;
+    const dMin = formula && formula.description_min_length ? Math.max(40, Number(formula.description_min_length)) : 150;
+    const dMax = formula && formula.description_max_length ? Math.min(1000, Math.max(dMin, Number(formula.description_max_length))) : 250;
+    const titleTarget = Math.round((tMin + tMax) / 2);
+    const kwType = (formula && formula.keyword_type) || 'mixed';
+    const separatorLabel = !formula || formula.keyword_separator === 'comma'
+      ? 'comma-separated'
+      : formula.keyword_separator === 'space'
+      ? 'space-separated'
+      : 'semicolon-separated';
+    const kwShapeRule = kwType === 'single'
+      ? 'Use ONLY single keywords (one word each), no multi-word phrases.'
+      : kwType === 'longtail'
+      ? 'Prefer long-tail keyword phrases (2-4 words each).'
+      : 'Mix single keywords and short phrases.';
+
     const categoryLine = isShutterstock
       ? '"category": <pick ONE Shutterstock Category 1 value from this exact list: 26=Abstract, 1=Animals/Wildlife, 11=Arts, 3=Backgrounds/Textures, 27=Beauty/Fashion, 2=Buildings/Landmarks, 4=Business/Finance, 31=Celebrities, 5=Editorial, 6=Education, 7=Food and Drink, 8=Healthcare/Medical, 10=Holidays, 21=Industrial, 22=Interiors, 12=Miscellaneous, 9=Nature, 25=Objects, 13=Parks/Outdoor, 14=People, 15=Religion, 17=Science, 18=Signs/Symbols, 16=Sports/Recreation, 0=Technology, 24=Transportation>'
       : isDreamstime
       ? '"category": <number 1-26 for Dreamstime categories>'
       : '"category": <number 1-21: 1=Animals, 2=Buildings, 3=Business, 4=Drinks, 5=Environment, 6=States of Mind, 7=Food, 8=Graphic Resources, 9=Hobbies, 10=Industry, 11=Landscape, 12=Lifestyle, 13=People, 14=Plants, 15=Culture, 16=Science, 17=Social Issues, 18=Sports, 19=Technology, 20=Transport, 21=Travel>';
 
-    const requiresDesc = ['stocksaver', 'dreamstime', 'shutterstock'].includes(platform);
+    const requiresDesc = formula && formula.always_description
+      ? true
+      : ['stocksaver', 'dreamstime', 'shutterstock'].includes(platform);
     const descLine = requiresDesc
-      ? '\n  "description": "<150-250 characters, COMPLETELY DIFFERENT from title, describe artistic style and use cases>",'
+      ? `\n  "description": "<${dMin}-${dMax} characters, COMPLETELY DIFFERENT from title, describe artistic style and use cases>",`
       : '';
 
     const jsonFormat = `{
-  "title": "<110-150 chars, starting with main subject name>",${descLine}
-  "keywords": "<EXACTLY ${minKw} to ${kwMax} keywords, comma-separated. You MUST generate at least ${minKw} keywords. Count them.>",
+  "title": "<${tMin}-${tMax} chars, starting with main subject name>",${descLine}
+  "keywords": "<EXACTLY ${minKw} to ${kwMax} keywords, ${separatorLabel}. You MUST generate at least ${minKw} keywords. Count them.>",
   ${categoryLine}
 }`;
 
@@ -395,7 +415,7 @@
       ? `\nSHUTTERSTOCK KEYWORD RULES:\n- Follow Shutterstock docs: 7-50 precise keywords, no keyword spam.\n- Prefer UNIQUE single words or compound terms. Avoid repeating the same root word in different phrases.\n- Do NOT output singular/plural duplicates or close variants like texture/textured, stroke/strokes, splatter/splatters.\n- Avoid unrelated concepts, links, trademarks, brand names, punctuation, hashtags, and quotes.`
       : '';
 
-    const titleRule = `TITLE (110-150 characters):
+const titleRule = `TITLE (${tMin}-${tMax} characters, aim for ~${titleTarget}):
 - MUST START with the EXACT SUBJECT NOUN (the object itself), NOT colors or descriptors
 - WRONG starters to ALWAYS AVOID: "Black...", "Red...", "Blue...", "Collection of...", "Set of...", "Hand-drawn...", "Vector illustration of...", "Silhouette of...", "Beautiful...", "Simple..."
 - Start with the real visible subject noun first, then add color/style/features
@@ -414,6 +434,7 @@ KEYWORDS (MUST be ${minKw} to ${kwMax} keywords - this is critical, count them):
 - Start with specific descriptors (subject, action, material, texture)
 - Then broader terms (category, mood, style, use case)
 - Then related concepts and synonyms
+- ${kwShapeRule}
 - You MUST output at least ${minKw} keywords. If you have fewer, add more related terms.
 ${shutterstockKeywordRule}
 
@@ -427,8 +448,8 @@ Filename hint: ${filename}`;
       if (formula.title_custom_instructions) bits.push(`Title instructions: ${formula.title_custom_instructions}`);
       if (formula.description_custom_instructions) bits.push(`Description instructions: ${formula.description_custom_instructions}`);
       if (formula.keywords_custom_instructions) bits.push(`Keyword instructions: ${formula.keywords_custom_instructions}`);
-      if (formula.title_min_length) bits.push(`Title minimum length: ${formula.title_min_length} chars.`);
-      if (formula.title_max_length) bits.push(`Title maximum length: ${formula.title_max_length} chars.`);
+      if (formula.description_rules) bits.push(`Description rules: ${formula.description_rules}`);
+      if (formula.custom_prompt_instructions) bits.push(`Final overrides: ${formula.custom_prompt_instructions}`);
       if (bits.length) p += `\n\nUSER FORMULA OVERRIDES (follow these exactly):\n- ${bits.join('\n- ')}`;
     }
     return p;
@@ -447,6 +468,45 @@ Filename hint: ${filename}`;
     const directMatch = t.match(/\{[\s\S]*\}/);
     if (directMatch) return directMatch[0];
     return null;
+  }
+
+  // Extract a JSON array (e.g. the ADDITIONAL-keywords reply) from a
+  // model's text even when it wraps it in prose/fences.
+  function extractJsonArrayText(raw) {
+    if (!raw) return null;
+    const t = String(raw).trim();
+    const m = t.match(/\[[\s\S]*?\]/);
+    if (!m) return null;
+    try {
+      const parsed = JSON.parse(m[0]);
+      return Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Strip whatever wrapping a vision LLM puts around a single-line title
+  // reply (quotes, "Title:" prefix, code fences). Mirror of the site's
+  // extractTitleText.
+  function extractTitleText(raw) {
+    if (!raw) return '';
+    let text = String(raw).trim();
+    const fence = text.match(/^```(?:json|text)?\s*\n?([\s\S]*?)\n?```$/i);
+    if (fence) text = fence[1].trim();
+    if (text.startsWith('{')) {
+      try {
+        const obj = JSON.parse(text);
+        if (typeof obj.title === 'string' && obj.title.trim()) return obj.title.trim();
+      } catch {
+        const m = text.match(/"title"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+        if (m) return m[1].replace(/\\(["\\])/g, '$1').trim();
+      }
+    }
+    const firstLine = text.split(/\r?\n/).map((s) => s.trim()).find(Boolean) || '';
+    return firstLine
+      .replace(/^["'`*]+|["'`*]+$/g, '')
+      .replace(/^(?:title|new title|rewritten title)\s*[:-]\s*/i, '')
+      .trim();
   }
 
   // ------------------------------------------------------------------
@@ -483,17 +543,72 @@ Filename hint: ${filename}`;
           continue;
         }
         const parsed = JSON.parse(jsonStr);
-        const title = String(parsed.title || '').trim();
-        const keywords = String(parsed.keywords || '').trim();
+        let title = String(parsed.title || '').trim();
+        let keywords = String(parsed.keywords || '').trim();
+        let description = String(parsed.description || '').trim();
         if (!title || !keywords) {
           errors.push({ providerId, message: 'incomplete metadata (missing title/keywords)' });
           continue;
         }
+
+        // Title undershoot retry — vision LLMs habitually return 40-70
+        // char titles. Re-prompt with the short title to extend it,
+        // mirroring the site's buildTitleExtendPrompt.
+        if (title.length < 40) {
+          const extendTitle = `The microstock title below is too short. Rewrite it so the new title is 110-150 characters. Aim for around 130 characters. Keep the same subject and stay accurate to this image — add concrete descriptors (material, colour, mood, setting, style, composition) instead of padding with filler or repeating words.\n\nCurrent title (${title.length} chars):\n${title}\n\nOUTPUT RULES:\n- Return ONLY the new title as plain text, no quotes, no JSON, no markdown.\n- Do NOT prepend "Title:", a label, or code fences.`;
+          try {
+            const retryRaw = await callOneProvider(provider, apiKey, extendTitle, imageBase64, mimeType);
+            const longer = extractTitleText(retryRaw);
+            if (longer && longer.length > title.length) title = longer;
+          } catch {
+            // Keep the original short title rather than failing.
+          }
+        }
+        if (title.length < 30) {
+          errors.push({ providerId, message: 'title too short even after extending' });
+          continue;
+        }
+
+        // Keyword-count undershoot: ask for ONLY the deficit and merge
+        // deduped (mirror of the site's buildKeywordsExtendPrompt).
+        const minKeywords = formula && formula.keyword_min_count ? Number(formula.keyword_min_count) : 35;
+        let kwList = keywords.split(',').map(k => k.trim()).filter(Boolean);
+        if (kwList.length < minKeywords) {
+          const maxKw = Math.max(minKeywords, formula && formula.keyword_max_count ? Number(formula.keyword_max_count) : 49);
+          const have = kwList.length;
+          const ask = Math.min(maxKw - have, Math.max(minKeywords - have, Math.round((minKeywords + maxKw) / 2) - have));
+          const extendKw = `The image already has these ${have} keywords:\n${kwList.map(k => `- ${k}`).join('\n')}\n\nReturn ${ask} ADDITIONAL keywords for the same image. Final total should land between ${minKeywords} and ${maxKw}.\n\nRULES:\n- Do NOT repeat any keyword already listed above (case-insensitive).\n- Keep keywords short (1-3 words each).\n- Return ONLY a JSON array of strings, no markdown, no prose.\nExample format: ["keyword one", "keyword two"]`;
+          try {
+            const retryRaw = await callOneProvider(provider, apiKey, extendKw, imageBase64, mimeType);
+            const extraArr = extractJsonArrayText(retryRaw);
+            if (extraArr && extraArr.length) {
+              const seen = new Set(kwList.map(k => k.toLowerCase()));
+              extraArr.forEach((k) => {
+                const s = String(k).trim();
+                if (!s) return;
+                const low = s.toLowerCase();
+                if (!seen.has(low) && kwList.length < maxKw) {
+                  seen.add(low);
+                  kwList.push(s);
+                }
+              });
+              keywords = kwList.map(k => k.trim()).filter(Boolean).join(', ');
+            }
+          } catch {
+            // Keep the original keyword list rather than failing.
+          }
+        }
+
         const rawCategory = Number(parsed.category);
         const category = Number.isFinite(rawCategory) && rawCategory > 0 ? rawCategory : 3;
+        const titleCase = formula && formula.title_case;
+        let finalTitle = title.slice(0, 200);
+        if (titleCase === 'lowercase') finalTitle = finalTitle.toLowerCase();
+        else if (titleCase === 'sentence-case') finalTitle = finalTitle.charAt(0).toUpperCase() + finalTitle.slice(1).toLowerCase();
+        else if (titleCase === 'title-case') finalTitle = finalTitle.replace(/\b[a-z]/g, (c) => c.toUpperCase());
         return {
-          title: title.slice(0, 200),
-          description: String(parsed.description || '').trim(),
+          title: finalTitle,
+          description,
           keywords,
           category,
           provider: providerName,
