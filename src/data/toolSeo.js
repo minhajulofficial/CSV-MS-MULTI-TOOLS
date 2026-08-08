@@ -216,22 +216,8 @@ export const TOOL_SEO = {
       'procedural art generator',
     ],
     jsonLd: [
-      softwareLd({ name: 'Stock Image Builder', slug: '/tools/stock-builder', description: 'Fifteen procedural in-browser image generators bundled into one free tool.' }),
+      softwareLd({ name: 'Stock Image Builder', slug: '/tools/stock-builder', description: 'Sixteen procedural in-browser image generators bundled into one free tool.' }),
       breadcrumbLd('/tools/stock-builder', 'Stock Image Builder'),
-    ],
-  },
-  stockBuilderPro: {
-    title: 'Stock Image Builder Pro — Advanced Stock Generators',
-    description: 'Advanced procedural stock image generators built for contributors. New Pro generators are added here over time.',
-    keywords: [
-      'stock image builder pro',
-      'procedural image generator pro',
-      'advanced image generators',
-      'stock generator pro',
-    ],
-    jsonLd: [
-      softwareLd({ name: 'Stock Image Builder Pro', slug: '/tools/stock-builder-pro', description: 'Advanced procedural stock image generators bundled into one workspace.' }),
-      breadcrumbLd('/tools/stock-builder-pro', 'Stock Image Builder Pro'),
     ],
   },
 };

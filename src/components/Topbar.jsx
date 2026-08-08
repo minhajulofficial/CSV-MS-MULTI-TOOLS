@@ -254,7 +254,6 @@ function ToolsDropdown() {
     { key: 'palette',    to: '/tools/palette',    label: 'Color Palette',    Icon: Palette     },
     { key: 'ascii',      to: '/tools/ascii',      label: 'ASCII Vision',     Icon: Hash        },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack },
-    { key: 'stockBuilderPro', to: '/tools/stock-builder-pro', label: 'Stock Image Builder Pro', Icon: SquareStack },
   ]
     .map((it) => ({ ...it, cfg: tools[it.key] || {} }))
     // Hide disabled tools from non-admins; admin always sees everything

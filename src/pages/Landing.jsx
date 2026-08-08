@@ -222,12 +222,7 @@ function ToolsShowcase({ tools }) {
     {
       key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder',
       Icon: SquareStack,  gradient: 'from-lime-400 to-green-600',
-      blurb: 'Fifteen procedural generators in one workspace — posters, neon backgrounds, dark art, patterns, stickers, badges, speech bubbles and more.',
-    },
-    {
-      key: 'stockBuilderPro', to: '/tools/stock-builder-pro', label: 'Stock Image Builder Pro',
-      Icon: Layers,      gradient: 'from-emerald-500 to-teal-700',
-      blurb: 'Advanced stock generators — new pro tools land here.',
+      blurb: 'Sixteen procedural generators in one workspace — posters, neon backgrounds, dark art, light FX, patterns, stickers, badges, speech bubbles and more.',
     },
     {
       key: 'img2prompt', cfgKey: 'generator', to: '/?mode=img2prompt', label: 'Image to Prompt',

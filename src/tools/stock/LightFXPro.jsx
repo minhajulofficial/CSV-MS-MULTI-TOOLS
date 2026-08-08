@@ -1,7 +1,7 @@
 /* eslint-disable */
 
 // Light Effects Pro — procedural lens flare / bokeh / light streaks / sparks /
-// glow-orb generators for the Stock Image Builder Pro workspace.
+// glow-orb generators for the Stock Image Builder workspace.
 //
 // One scene lives in a 0..1 coordinate space, then maps onto:
 //   - JPG  : solid dark-navy background, up to 4MP raster
