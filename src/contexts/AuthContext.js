@@ -22,6 +22,7 @@ import {
 } from '../services/userService';
 import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys, hydrateApiKeysFromCloud } from '../services/aiApi';
 import { resetKeySyncCache } from '../services/keySync';
+import { DEFAULT_EXTENSION_CONFIG, subscribeToExtensionConfig } from '../services/extensionConfigService';
 
 const AuthContext = createContext();
 
@@ -39,6 +40,7 @@ export function AuthProvider({ children }) {
   const [userDoc, setUserDoc] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
+  const [extConfig, setExtConfig] = useState(DEFAULT_EXTENSION_CONFIG);
 
   const refreshUserDoc = useCallback(async (user) => {
     const target = user || currentUser;
@@ -189,11 +191,22 @@ export function AuthProvider({ children }) {
       }
       setLoading(false);
     });
+
+    // Mirror the admin-controlled extension credit policy
+    // (chargeCredits, creditsPerGeneration) to the extension. The
+    // site-bridge forwards it alongside the user doc so the extension
+    // deducts the exact per-generation cost the admin configured
+    // instead of a hardcoded 1.
+    const unsubscribeExtConfig = subscribeToExtensionConfig((config) => {
+      setExtConfig(config || { ...DEFAULT_EXTENSION_CONFIG });
+    });
+
     return () => {
       if (unsubscribeDoc) unsubscribeDoc();
       if (unsubscribeTier) {
         try { unsubscribeTier(); } catch {}
       }
+      try { unsubscribeExtConfig(); } catch {}
       unsubscribe();
     };
   }, []);
@@ -236,10 +249,14 @@ export function AuthProvider({ children }) {
               blocked: !!userDoc.blocked,
             }
             : null,
+          extConfig: {
+            chargeCredits: !!extConfig.chargeCredits,
+            creditsPerGeneration: Number(extConfig.creditsPerGeneration) || 0,
+          },
         },
       }));
     } catch {}
-  }, [userDoc, currentUser]);
+  }, [userDoc, currentUser, extConfig]);
 
   // Honor extension-driven credit debits. Every successful prompt
   // generation in the Chrome extension fires this event via the site
@@ -264,7 +281,12 @@ export function AuthProvider({ children }) {
         const it = seenJobs.values();
         for (let i = 0; i < 100; i++) seenJobs.delete(it.next().value);
       }
-      const amount = Math.max(1, Number(detail.amount) || 1);
+      // The extension only fires this when the admin policy charges a
+      // positive per-generation cost, so debit the exact amount (may be
+      // fractional, e.g. 0.5). `consumeCredits` uses a Firestore
+      // increment so fractional values are handled natively.
+      const amount = Math.max(0, Number(detail.amount) || 0);
+      if (amount <= 0) return;
       try {
         await consumeCredits(uid, amount);
       } catch {

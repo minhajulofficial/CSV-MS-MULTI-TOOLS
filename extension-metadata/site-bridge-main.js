@@ -19,12 +19,15 @@
   const DEBIT_SITE = 'csvtree:extension-credit-debit';        // main → site (AuthContext listens)
 
   let lastUserDoc = null;
+  let lastExtConfig = null;
 
   // The AuthContext fires this whenever `userDoc` changes (sign-in,
-  // sign-out, credit deduction, monthly reset, plan upgrade). We hold
-  // on to the latest value so a fresh page load can ask for it.
+  // sign-out, credit deduction, monthly reset, plan upgrade) and
+  // whenever the admin updates the credit policy. We hold on to the
+  // latest values so a fresh page load can ask for them.
   window.addEventListener(USER_EVENT, (e) => {
     lastUserDoc = (e && e.detail && e.detail.userDoc) || null;
+    lastExtConfig = (e && e.detail && e.detail.extConfig) || null;
     emitKeysAndUser();
   });
 
@@ -38,7 +41,7 @@
         ts: Date.now(),
       };
       window.dispatchEvent(new CustomEvent(KEYS_EVENT, {
-        detail: { raw, meta, userDoc: lastUserDoc },
+        detail: { raw, meta, userDoc: lastUserDoc, extConfig: lastExtConfig },
       }));
     } catch {
       // Site may not have the store yet, ignore.
@@ -74,4 +77,9 @@
     const detail = (e && e.detail) || {};
     window.dispatchEvent(new CustomEvent(DEBIT_SITE, { detail }));
   });
+
+  // The side panel's "Reload sync" asks the SW to tell this page to
+  // re-emit keys + userDoc so a stale credit balance/cost is refreshed
+  // immediately instead of waiting up to 4s for the poll.
+  document.addEventListener('csvtree:force-sync', () => emitKeysAndUser());
 })();

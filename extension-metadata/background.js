@@ -121,7 +121,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   // site-bridge pushes use `type` (see messages.js / site-bridge-isolated.js)
   if (msg.type === 'csvtree-site-keys-sync') {
-    B.handleSiteSync({ raw: msg.raw, meta: msg.meta || null, userDoc: msg.userDoc || null })
+    B.handleSiteSync({
+      raw: msg.raw,
+      meta: msg.meta || null,
+      userDoc: msg.userDoc || null,
+      extConfig: msg.extConfig || null,
+    })
       .then(() => sendResponse({ ok: true }))
       .catch((e) => sendResponse({ ok: false, error: e?.message || String(e) }));
     return true;
@@ -149,6 +154,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case 'mdg_offscreen_ping':
       sendResponse({ ok: true });
       return true;
+
+    // Side panel "Reload sync": ask any open csvtree.pro.bd tab to
+    // re-emit keys + userDoc + extConfig through the bridge so stale
+    // credit balances/costs refresh immediately.
+    case 'mdg_reload_sync': {
+      chrome.tabs.query(
+        { url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] },
+        (tabs) => {
+          void chrome.runtime.lastError;
+          (tabs || []).forEach((tab) => {
+            if (tab.id == null) return;
+            chrome.tabs.sendMessage(tab.id, { type: 'csvtree-force-sync' }, () => void chrome.runtime.lastError);
+          });
+          sendResponse({ ok: true });
+        },
+      );
+      return true;
+    }
 
     // ---- metadata generation (content script / side panel) ----
     case 'mdg_generate_metadata':
@@ -278,9 +301,25 @@ async function handleGenerateMetadata(payload) {
     resolvedMime = 'image/jpeg';
   }
   resolvedMime = resolvedMime && resolvedMime.startsWith('image/') ? resolvedMime : 'image/jpeg';
-  const { keys } = await B.getLocal(['keys']);
+  const { keys, userDoc, extConfig } = await B.getLocal(['keys', 'userDoc', 'extConfig']);
   if (!keys || Object.keys(keys).length === 0) {
     throw new Error('No API keys synced. Open csvtree.pro.bd → Settings → API Keys and add at least one provider.');
+  }
+  // Apply the admin-controlled credit policy: `chargeCredits` off means
+  // generations are free (debit 0); otherwise charge exactly the
+  // configured per-generation cost. Block the generation up-front when
+  // the synced balance is insufficient so the user isn't told "done"
+  // and then silently shortchanged.
+  const cfg = extConfig || {};
+  const charging = !!cfg.chargeCredits;
+  const cost = charging ? Math.max(0, Number(cfg.creditsPerGeneration) || 0) : 0;
+  if (charging && cost > 0) {
+    const balance = Number(userDoc?.credits) || 0;
+    if (balance < cost) {
+      throw new Error(
+        `Not enough credits (${balance}/${cost}). Buy more at https://csvtree.pro.bd/credits`,
+      );
+    }
   }
   const result = await B.generateMetadataWithFallback({
     keys,
@@ -290,6 +329,8 @@ async function handleGenerateMetadata(payload) {
     filename: filename || '',
     formula,
   });
-  B.debitCreditOnSite({ amount: 1, reason: 'extension-metadata', jobId: jobId || null });
+  if (cost > 0) {
+    B.debitCreditOnSite({ amount: cost, reason: 'extension-metadata', jobId: jobId || null });
+  }
   return result;
 }

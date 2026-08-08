@@ -18,19 +18,23 @@
     const raw = e.detail?.raw || '';
     const meta = e.detail?.meta || null;
     const userDoc = e.detail?.userDoc || null;
+    const extConfig = e.detail?.extConfig || null;
     // Suppress duplicate emissions so we don't hammer chrome.runtime
     // every 4s when nothing actually changed. Include a short hash of
-    // the user doc so credit / displayName changes are not coalesced
-    // with the previous emission.
+    // the user doc + config so credit / displayName / policy changes
+    // are not coalesced with the previous emission.
     const userKey = userDoc
       ? `${userDoc.uid || ''}|${userDoc.credits ?? ''}|${userDoc.plan || ''}|${userDoc.displayName || ''}|${userDoc.photoURL || ''}`
       : '';
-    const key = `${raw}|${meta?.uid || ''}|${userKey}`;
+    const cfgKey = extConfig
+      ? `${!!extConfig.chargeCredits}|${Number(extConfig.creditsPerGeneration) || 0}`
+      : '';
+    const key = `${raw}|${meta?.uid || ''}|${userKey}|${cfgKey}`;
     if (key === lastSent) return;
     lastSent = key;
     try {
       chrome.runtime.sendMessage(
-        { type: 'csvtree-site-keys-sync', raw, meta, userDoc },
+        { type: 'csvtree-site-keys-sync', raw, meta, userDoc, extConfig },
         () => void chrome.runtime.lastError,
       );
     } catch {
@@ -46,7 +50,13 @@
   // ------------------------------------------------------------------
   if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
-      if (!msg || msg.type !== 'csvtree-extension-credit-debit') return;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'csvtree-force-sync') {
+        // Ask the MAIN-world bridge to re-emit keys + userDoc now.
+        try { document.dispatchEvent(new CustomEvent('csvtree:force-sync')); } catch {}
+        return;
+      }
+      if (msg.type !== 'csvtree-extension-credit-debit') return;
       try {
         document.dispatchEvent(new CustomEvent(DEBIT_PUSH, {
           detail: {

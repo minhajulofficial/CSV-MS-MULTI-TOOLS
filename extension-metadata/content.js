@@ -7,8 +7,9 @@
   let isMinimized = false;
   let currentSession = null;
   let currentCredits = 0;
-  let dailyFreeCredits = 0;
   let isPremiumUser = false;
+  let creditCharging = false;   // admin toggled credit charging ON
+  let creditCost = 0;           // per-generation cost from admin policy
   let isProcessing = false;
   let fastModeEnabled = true; // Default to fast mode ON
   let fastModeAvailable = false; // Will be checked from server
@@ -965,7 +966,7 @@
   const mdgState = {
     status: { text: 'Ready', color: '#22c55e' },
     authed: false, userEmail: '',
-    credits: 0, dailyFree: 0, isPremium: false, creditsLabel: 'Loading...',
+    credits: 0, isPremium: false, creditCharging: false, creditCost: 0, creditsLabel: 'Loading...',
     fastMode: true, fastModeAvailable: false,
     detected: null, metadata: null, bulk: null,
     canGenerate: false, canNext: false, error: null,
@@ -1264,6 +1265,15 @@
     setupPanelEvents();
     setupSidePanelBridge();
     checkAuth();
+    // Live-refresh the credits label whenever the site bridge mirrors a
+    // fresh userDoc / extConfig (e.g. right after a generation debits
+    // credits or the admin flips the credit policy).
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes.userDoc || changes.extConfig) {
+        fetchCredits();
+      }
+    });
   }
 
   // v2.2.0: floating trigger bubble removed — side panel replaces it.
@@ -1330,11 +1340,15 @@
   async function fetchCredits() {
     if (!currentSession) return;
     try {
-      const stored = await chrome.storage.local.get(['userDoc']);
+      const stored = await chrome.storage.local.get(['userDoc', 'extConfig']);
       const ud = stored.userDoc || null;
+      const cfg = stored.extConfig || null;
       currentCredits = ud ? (Number(ud.credits) || 0) : 0;
-      dailyFreeCredits = ud ? (Number(ud.freeCreditsToday) || 0) : 0;
       isPremiumUser = !!(ud && String(ud.plan || 'free').toLowerCase() !== 'free');
+      // Admin-controlled credit policy: generations are free unless
+      // charging is toggled on, and then cost the configured amount.
+      creditCharging = !!(cfg && cfg.chargeCredits);
+      creditCost = creditCharging ? Math.max(0, Number(cfg.creditsPerGeneration) || 0) : 0;
       fastModeAvailable = true;
       updateCreditsLabel();
       updateFastModeUI();
@@ -1345,18 +1359,19 @@
 
   function updateCreditsLabel() {
     const label = document.getElementById('mdg-credits-label');
-    const total = currentCredits + dailyFreeCredits;
+    const total = currentCredits;
     let txt;
-    if (isPremiumUser && currentCredits > 0) {
-      txt = `${total} credits (${currentCredits} paid + ${dailyFreeCredits} free)`;
+    if (creditCharging && creditCost > 0) {
+      txt = `${total} credits (${creditCost}/gen)`;
     } else {
-      txt = `${dailyFreeCredits > 0 ? dailyFreeCredits : currentCredits} credits`;
+      txt = total > 0 ? `${total} credits` : 'Free';
     }
     if (label) label.textContent = txt;
     pushState({
       credits: currentCredits,
-      dailyFree: dailyFreeCredits,
       isPremium: isPremiumUser,
+      creditCharging,
+      creditCost,
       creditsLabel: txt,
     });
   }
@@ -1391,7 +1406,7 @@
       if (mainSection) mainSection.style.display = 'none';
       const lbl = document.getElementById('mdg-credits-label');
       if (lbl) lbl.textContent = 'Sign in to start';
-      pushState({ authed: false, userEmail: '', credits: 0, dailyFree: 0, creditsLabel: 'Sign in to start' });
+      pushState({ authed: false, userEmail: '', credits: 0, creditCharging: false, creditCost: 0, creditsLabel: 'Sign in to start' });
     }
   }
 
@@ -2480,10 +2495,10 @@ Filename: "${filename}"`;
     if (isProcessing) return false;
 
     const useFastMode = fastModeEnabled && fastModeAvailable;
-    const totalCredits = currentCredits + dailyFreeCredits;
+    const totalCredits = currentCredits;
     
-    if (totalCredits < 1) {
-      showError(`Not enough credits. Buy more at ${SITE_ORIGIN}/credits`);
+    if (creditCharging && creditCost > 0 && totalCredits < creditCost) {
+      showError(`Not enough credits (${totalCredits}/${creditCost}). Buy more at ${SITE_ORIGIN}/credits`);
       return false;
     }
 

@@ -653,8 +653,9 @@ Filename hint: ${filename}`;
 
   // Handle the `csvtree-site-keys-sync` message pushed by the site-bridge
   // content script: deobfuscate keys, store `keys`/`keysMeta`, and mirror
-  // `userDoc` (credits, plan, email) into chrome.storage.local.
-  async function handleSiteSync({ raw, meta, userDoc }) {
+  // `userDoc` (credits, plan, email) + the admin's `extConfig` credit
+  // policy into chrome.storage.local.
+  async function handleSiteSync({ raw, meta, userDoc, extConfig }) {
     const parsed = parseApiKeysObject(raw);
     const providerIds = Object.keys(parsed);
     const data = await getLocal(['keys', 'keysMeta', 'userDoc']);
@@ -684,6 +685,16 @@ Filename hint: ${filename}`;
           creditsUsed: Number(userDoc.creditsUsed) || 0,
           generations: Number(userDoc.generations) || 0,
           blocked: !!userDoc.blocked,
+          syncedAt: Date.now(),
+        },
+      });
+    }
+
+    if (extConfig && typeof extConfig === 'object') {
+      await setLocal({
+        extConfig: {
+          chargeCredits: !!extConfig.chargeCredits,
+          creditsPerGeneration: Math.max(0, Number(extConfig.creditsPerGeneration) || 0),
           syncedAt: Date.now(),
         },
       });

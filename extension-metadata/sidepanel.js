@@ -74,6 +74,7 @@ function setupLogout() {
     await chrome.storage.local.remove(['userDoc', 'metadataFormula']);
     updateUI();
   });
+  document.getElementById('sp-reload-btn')?.addEventListener('click', () => reloadPanel());
 }
 
 async function loadSession() {
@@ -85,15 +86,36 @@ async function loadSession() {
 async function fetchCreditsAndPremium() {
   if (!session) return;
   try {
-    const stored = await chrome.storage.local.get(['userDoc']);
+    const stored = await chrome.storage.local.get(['userDoc', 'extConfig']);
     const ud = stored.userDoc || null;
+    const cfg = stored.extConfig || null;
     if (!ud) return;
     const credits = Number(ud.credits) || 0;
-    const free = Number(ud.freeCreditsToday) || 0;
-    document.getElementById('credits-count').textContent = credits + free;
+    const charging = !!(cfg && cfg.chargeCredits);
+    const cost = charging ? Math.max(0, Number(cfg.creditsPerGeneration) || 0) : 0;
+    document.getElementById('credits-count').textContent = credits;
+    const costEl = document.getElementById('credits-cost');
+    if (costEl) {
+      costEl.textContent = charging && cost > 0 ? `${cost} credit${cost === 1 ? '' : 's'} / generation` : 'Free';
+    }
     isPremium = String(ud.plan || 'free').toLowerCase() !== 'free';
     await chrome.storage.local.set({ isPremium });
   } catch (e) { console.warn('[MDG-SP] credits fetch failed', e); }
+}
+
+// Reload button: forces the site bridge to re-emit keys + userDoc +
+// extConfig (via the SW) and then re-renders the panel from the fresh
+// chrome.storage.local data. Used when a balance/cost seems stale.
+async function reloadPanel() {
+  try {
+    await chrome.runtime.sendMessage({ cmd: 'mdg_reload_sync' });
+  } catch { /* SW may be busy — the storage poll still refreshes */ }
+  // Give the bridge a moment to push the fresh payload, then read it.
+  await new Promise(r => setTimeout(r, 400));
+  await loadSession();
+  await Promise.all([fetchCreditsAndPremium(), fetchFormula()]);
+  updateUI();
+  refreshHome();
 }
 
 async function fetchFormula() {
