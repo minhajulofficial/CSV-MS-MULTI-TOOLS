@@ -162,15 +162,38 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
+async function fetchImageAsBase64(url) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  } catch (e) {
+    throw new Error(`Could not fetch image from URL: ${e.message || String(e)}`);
+  }
+}
+
 async function handleGenerateMetadata(payload) {
-  const { imageBase64, mimeType, platform, filename, formula, jobId } = payload;
+  const { imageBase64, imageUrl, mimeType, platform, filename, formula, jobId } = payload;
+  let resolvedBase64 = imageBase64 || null;
+  if (!resolvedBase64 && imageUrl) {
+    resolvedBase64 = await fetchImageAsBase64(imageUrl);
+  }
+  if (!resolvedBase64) {
+    throw new Error('Could not read the selected asset image. Please open the asset preview and try again.');
+  }
   const { keys } = await B.getLocal(['keys']);
   if (!keys || Object.keys(keys).length === 0) {
     throw new Error('No API keys synced. Open csvtree.pro.bd → Settings → API Keys and add at least one provider.');
   }
   const result = await B.generateMetadataWithFallback({
     keys,
-    imageBase64,
+    imageBase64: resolvedBase64,
     mimeType,
     platform: platform || 'adobe_stock',
     filename: filename || '',

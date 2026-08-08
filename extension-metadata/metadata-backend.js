@@ -505,8 +505,16 @@ Filename hint: ${filename}`;
       }
     }
 
-    const tried = errors.map((e) => `${e.providerId}: ${e.message}`).join(' | ');
-    throw new Error(`All ${plan.length} synced provider(s) failed. ${tried}`);
+    const codes = errors.map((e) => (e.message || '').match(/^\[(\d{3})\]/)).filter(Boolean).map((m) => m[1]);
+    const reason =
+      codes.includes('401') || codes.includes('403')
+        ? 'The saved API keys were rejected by the provider (401/403). Open csvtree.pro.bd → Settings → API Keys, remove any old/revoked keys, and save a valid key for the active provider.'
+        : codes.includes('429')
+        ? 'The provider is rate limited (429). Wait about a minute and try again.'
+        : codes.length
+        ? `The provider returned HTTP ${[...new Set(codes)].join('/')}.`
+        : 'No provider returned usable output (possible network or account issue).';
+    throw new Error(`All ${plan.length} provider attempt(s) failed. ${reason}`);
   }
 
   // ------------------------------------------------------------------

@@ -2425,11 +2425,24 @@ Filename: "${filename}"`;
     throw new Error(`Generation failed after ${attempts.length} attempts: ${lastErr?.message || lastErr}`);
   }
 
-  // Strip internal provider/vendor names from anything shown to users.
+  // Strip internal provider/vendor names from anything shown to users,
+  // but keep actionable, non-leaking guidance messages intact.
   function sanitizeErrorMessage(msg) {
     const text = String(msg || '').trim();
     const PROVIDER_RE = /(pollinations|mistral|deepinfra|openrouter|open router|groq|gemini|google ai|openai|gpt-?4o[\w.-]*|claude|anthropic|llama[\w.-]*|pixtral[\w.-]*|lovable)/i;
-    if (!text || PROVIDER_RE.test(text) || /api key|authorization|bearer|unauthorized|token/i.test(text)) {
+
+    // Guard specific, user-facing guidance so it is never masked.
+    if (/no api keys/i.test(text)) {
+      return 'No API keys synced. Open csvtree.pro.bd → Settings → API Keys, add a provider key (e.g. Groq free tier), then try again.';
+    }
+    if (/no api keys synced|settings → api keys|add at least one provider/i.test(text)) {
+      return text;
+    }
+
+    if (!text || PROVIDER_RE.test(text) || /authorization|bearer|unauthorized|invalid api key|invalid key/i.test(text)) {
+      // Credential/provider errors: keep the status code/hint if present.
+      const m = text.match(/\[(\d{3})\]\s*([\s\S]{0,140})/);
+      if (m) return `${m[1] === '429' ? 'Provider rate limited. Wait a minute and try again.' : 'AI provider error (' + m[1] + ')'}.`;
       return 'AI service is temporarily busy. Please try again in a moment.';
     }
     return text.length > 220 ? text.slice(0, 220) + '…' : text;
