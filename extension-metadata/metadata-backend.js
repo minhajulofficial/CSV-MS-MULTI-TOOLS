@@ -1,0 +1,607 @@
+// metadata-backend.js — classic script, loaded by background.js via
+// importScripts(). No ES modules, no bundler. Implements the same
+// plumbing the site + the Image-to-Prompt extension use:
+//
+//   1. Deobfuscate the XOR-encoded provider keys the site stores in
+//      localStorage `csvtree_api_keys_v2` (same salt as aiApi.js).
+//   2. Provider catalogue mirroring src/services/aiApi.js PROVIDERS.
+//   3. Transport for each callStyle (openai-compatible / gemini /
+//      cloudflare / cohere / openrouter), routing proxied providers
+//      (Cloudflare, NVIDIA) through the site's /api/ai-proxy.
+//   4. A metadata prompt builder (title + description + keywords +
+//      category JSON) and an auto-fallback generator that tries every
+//      provider the user has a key for, in PROVIDERS order.
+//
+// All functions are exposed on `self.MDGBackend` so the service worker
+// can call them without a bundler.
+
+(() => {
+  'use strict';
+
+  const SITE_ORIGIN = 'https://csvtree.pro.bd';
+  const PROXY_URL = `${SITE_ORIGIN}/api/ai-proxy`;
+  const OBFUSCATION_SALT = 'csvtree-2026-key-store';
+
+  // ------------------------------------------------------------------
+  // Key deobfuscation (mirror of extension/src/lib/site-keys.js)
+  // ------------------------------------------------------------------
+  function deobfuscate(text) {
+    if (!text) return '';
+    try {
+      const decoded = decodeURIComponent(escape(atob(text)));
+      const out = [];
+      for (let i = 0; i < decoded.length; i++) {
+        out.push(
+          String.fromCharCode(
+            decoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length),
+          ),
+        );
+      }
+      return out.join('');
+    } catch {
+      return '';
+    }
+  }
+
+  // `{ providerId: plaintextKey }` from either a JSON string or object.
+  function parseApiKeysObject(store) {
+    if (typeof store === 'string') {
+      try { store = JSON.parse(store); } catch { return {}; }
+    }
+    if (!store || typeof store !== 'object') return {};
+    const out = {};
+    Object.entries(store).forEach(([providerId, list]) => {
+      if (!Array.isArray(list) || list.length === 0) return;
+      const active = list.find((k) => k && k.status === 'active') || list[0];
+      if (!active || !active.value) return;
+      const plaintext = deobfuscate(active.value);
+      if (plaintext) out[providerId] = plaintext;
+    });
+    return out;
+  }
+
+  // ------------------------------------------------------------------
+  // Provider catalogue (mirror of extension/src/lib/providers.js)
+  // ------------------------------------------------------------------
+  const PROVIDERS = [
+    {
+      id: 'cloudflare', name: 'Cloudflare Workers AI',
+      model: 'Llama 4 Scout 17B (vision)', modelId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+      keyPrefix: '', keyHint: 'ACCOUNT_ID:API_TOKEN', free: true, featured: true,
+      callStyle: 'cloudflare', proxied: true,
+    },
+    {
+      id: 'groq', name: 'Groq', model: 'Llama 4 Scout (vision)',
+      modelId: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      endpoint: 'https://api.groq.com/openai/v1/chat/completions', keyPrefix: 'gsk_', free: true,
+      callStyle: 'openai',
+    },
+    {
+      id: 'gemini', name: 'Google Gemini', model: 'Gemini 2.5 Flash Lite',
+      modelId: 'gemini-2.5-flash-lite', keyPrefix: 'AIza', free: true, callStyle: 'gemini',
+    },
+    {
+      id: 'mistral', name: 'Mistral AI', model: 'Pixtral 12B', modelId: 'pixtral-12b-2409',
+      endpoint: 'https://api.mistral.ai/v1/chat/completions', keyPrefix: '', free: true,
+      callStyle: 'openai',
+    },
+    {
+      id: 'openai', name: 'OpenAI', model: 'GPT-4o Mini', modelId: 'gpt-4o-mini',
+      endpoint: 'https://api.openai.com/v1/chat/completions', keyPrefix: 'sk-', free: false,
+      callStyle: 'openai',
+    },
+    {
+      id: 'openrouter', name: 'OpenRouter', model: 'Llama 3.2 Vision (free)',
+      modelId: 'meta-llama/llama-3.2-11b-vision-instruct:free',
+      endpoint: 'https://openrouter.ai/api/v1/chat/completions', keyPrefix: 'sk-or-', free: true,
+      callStyle: 'openrouter',
+    },
+    {
+      id: 'nvidia', name: 'NVIDIA NIM', model: 'Llama 3.2 90B Vision',
+      modelId: 'meta/llama-3.2-90b-vision-instruct',
+      endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions', keyPrefix: 'nvapi-', free: true,
+      callStyle: 'openai', proxied: true,
+    },
+    {
+      id: 'github', name: 'GitHub Models', model: 'GPT-4o (vision)',
+      modelId: 'openai/gpt-4o', endpoint: 'https://models.github.ai/inference/chat/completions',
+      keyPrefix: 'ghp_', free: true, callStyle: 'openai',
+    },
+    {
+      id: 'cohere', name: 'Cohere', model: 'Command-A Vision',
+      modelId: 'command-a-vision-07-2025', endpoint: 'https://api.cohere.com/v2/chat',
+      keyPrefix: '', free: true, callStyle: 'cohere',
+    },
+    {
+      id: 'together', name: 'Together AI', model: 'Llama 3.2 11B Vision (free)',
+      modelId: 'meta-llama/Llama-Vision-Free',
+      endpoint: 'https://api.together.xyz/v1/chat/completions', keyPrefix: '', free: true,
+      callStyle: 'openai',
+    },
+    {
+      id: 'sambanova', name: 'SambaNova Cloud', model: 'Llama 3.2 90B Vision',
+      modelId: 'Llama-3.2-90B-Vision-Instruct',
+      endpoint: 'https://api.sambanova.ai/v1/chat/completions', keyPrefix: '', free: true,
+      callStyle: 'openai',
+    },
+    {
+      id: 'deepinfra', name: 'DeepInfra', model: 'Llama 3.2 90B Vision',
+      modelId: 'meta-llama/Llama-3.2-90B-Vision-Instruct',
+      endpoint: 'https://api.deepinfra.com/v1/openai/chat/completions', keyPrefix: '', free: false,
+      callStyle: 'openai',
+    },
+    {
+      id: 'cerebras', name: 'Cerebras', model: 'Llama 3.3 70B (text only)',
+      modelId: 'llama-3.3-70b', endpoint: 'https://api.cerebras.ai/v1/chat/completions',
+      keyPrefix: 'csk-', free: true, callStyle: 'openai', textOnly: true,
+    },
+  ];
+
+  function getProvider(id) {
+    return PROVIDERS.find((p) => p.id === id) || PROVIDERS.find((p) => p.id === 'groq') || PROVIDERS[0];
+  }
+
+  function getVisionProviders() {
+    return PROVIDERS.filter((p) => !p.textOnly);
+  }
+
+  // ------------------------------------------------------------------
+  // Transport (mirror of extension/src/lib/img2prompt.js)
+  // ------------------------------------------------------------------
+  function normaliseContent(content) {
+    if (content == null) return '';
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+      return content
+        .map((part) => {
+          if (!part) return '';
+          if (typeof part === 'string') return part;
+          if (typeof part.text === 'string') return part.text;
+          if (typeof part.content === 'string') return part.content;
+          return '';
+        })
+        .join('');
+    }
+    if (content && typeof content === 'object') {
+      if (typeof content.text === 'string') return content.text;
+      if (typeof content.content === 'string') return content.content;
+      try { return JSON.stringify(content); } catch { return ''; }
+    }
+    return '';
+  }
+
+  function withProxy(endpoint, headers, opts) {
+    if (!opts || !opts.proxy) return { url: endpoint, headers };
+    return {
+      url: PROXY_URL,
+      headers: Object.assign({}, headers, { 'X-Proxy-Url': endpoint }),
+    };
+  }
+
+  async function callOpenAICompatible(opts) {
+    const { endpoint, headers, modelId, instruction, imageBase64, mimeType, proxy } = opts;
+    const routed = withProxy(endpoint, headers || {}, { proxy: !!proxy });
+    const body = {
+      model: modelId,
+      messages: [
+        {
+          role: 'user',
+          content: imageBase64
+            ? [
+                { type: 'text', text: instruction },
+                { type: 'image_url', image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${imageBase64}` } },
+              ]
+            : instruction,
+        },
+      ],
+      max_tokens: 1500,
+      temperature: 0.7,
+    };
+    const res = await fetch(routed.url, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, routed.headers),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`[${res.status}] ${text.slice(0, 240) || res.statusText}`);
+    }
+    const data = await res.json();
+    return normaliseContent(data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content);
+  }
+
+  async function callGemini(opts) {
+    const { apiKey, modelId, instruction, imageBase64, mimeType } = opts;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const body = {
+      contents: [
+        {
+          role: 'user',
+          parts: imageBase64
+            ? [
+                { text: instruction },
+                { inline_data: { mime_type: mimeType || 'image/jpeg', data: imageBase64 } },
+              ]
+            : [{ text: instruction }],
+        },
+      ],
+      generationConfig: { temperature: 0.7, maxOutputTokens: 1500 },
+    };
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`[${res.status}] ${text.slice(0, 240) || res.statusText}`);
+    }
+    const data = await res.json();
+    const parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+    return parts.map((p) => p.text || '').join('').trim();
+  }
+
+  async function callCloudflare(opts) {
+    const { apiKey, modelId, instruction, imageBase64, mimeType } = opts;
+    const sep = String(apiKey || '').indexOf(':');
+    if (sep <= 0) throw new Error('Cloudflare key must be formatted as "ACCOUNT_ID:API_TOKEN".');
+    const accountId = apiKey.slice(0, sep).trim();
+    const token = apiKey.slice(sep + 1).trim();
+    if (!accountId || !token) throw new Error('Cloudflare key must include both account id and token.');
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${modelId}`;
+    const routed = withProxy(endpoint, { Authorization: `Bearer ${token}` }, { proxy: true });
+    const res = await fetch(routed.url, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, routed.headers),
+      body: JSON.stringify({
+        messages: [
+          {
+            role: 'user',
+            content: imageBase64
+              ? [
+                  { type: 'text', text: instruction },
+                  { type: 'image_url', image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${imageBase64}` } },
+                ]
+              : instruction,
+          },
+        ],
+        max_tokens: 1500,
+        temperature: 0.7,
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const cfErr = Array.isArray(errBody.errors) && errBody.errors.length
+        ? errBody.errors.map((e) => e.message || String(e)).join('; ')
+        : null;
+      throw new Error(cfErr || errBody.error || errBody.message || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    if (data && data.success === false) {
+      const cfErr = Array.isArray(data.errors) && data.errors.length
+        ? data.errors.map((e) => e.message || String(e)).join('; ')
+        : 'Cloudflare returned success: false.';
+      throw new Error(cfErr);
+    }
+    const r = data && (data.result || data);
+    let text = '';
+    if (typeof r.response === 'string') text = r.response;
+    else if (r.response && typeof r.response === 'object') text = normaliseContent(r.response);
+    if (!text) text = normaliseContent(r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content);
+    if (!text) text = normaliseContent(data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content);
+    if (!text) throw new Error('Empty response from Cloudflare Workers AI.');
+    return text;
+  }
+
+  async function callCohere(opts) {
+    const { apiKey, modelId, instruction, imageBase64, mimeType, endpoint } = opts;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: modelId,
+        messages: [
+          {
+            role: 'user',
+            content: imageBase64
+              ? [
+                  { type: 'text', text: instruction },
+                  { type: 'image_url', image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${imageBase64}` } },
+                ]
+              : instruction,
+          },
+        ],
+        max_tokens: 1500,
+        temperature: 0.7,
+      }),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`[${res.status}] ${text.slice(0, 240) || res.statusText}`);
+    }
+    const data = await res.json();
+    const content = data && data.message && data.message.content;
+    if (Array.isArray(content)) {
+      return content.map((p) => (typeof p === 'string' ? p : (p && p.text) || '')).join('').trim();
+    }
+    return normaliseContent(content);
+  }
+
+  async function callOneProvider(provider, apiKey, instruction, imageBase64, mimeType) {
+    switch (provider.callStyle) {
+      case 'gemini':
+        return callGemini({ apiKey, modelId: provider.modelId, instruction, imageBase64, mimeType });
+      case 'cloudflare':
+        return callCloudflare({ apiKey, modelId: provider.modelId, instruction, imageBase64, mimeType });
+      case 'cohere':
+        return callCohere({ apiKey, modelId: provider.modelId, instruction, imageBase64, mimeType, endpoint: provider.endpoint });
+      case 'openrouter':
+        return callOpenAICompatible({
+          endpoint: provider.endpoint,
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'HTTP-Referer': SITE_ORIGIN,
+            'X-Title': 'CSV Tree (Chrome extension)',
+          },
+          modelId: provider.modelId,
+          instruction,
+          imageBase64,
+          mimeType,
+        });
+      case 'openai':
+      default:
+        return callOpenAICompatible({
+          endpoint: provider.endpoint,
+          headers: { Authorization: `Bearer ${apiKey}` },
+          modelId: provider.modelId,
+          instruction,
+          imageBase64,
+          mimeType,
+          proxy: !!provider.proxied,
+        });
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Metadata prompt builder (mirror of the extension's platform-aware
+  // metadata prompt so the output shape stays identical)
+  // ------------------------------------------------------------------
+  function buildMetadataPrompt({ platform, filename, formula }) {
+    const isShutterstock = platform === 'shutterstock';
+    const isDreamstime = platform === 'dreamstime';
+    const maxKw = isShutterstock || isDreamstime ? 50 : 49;
+    const minKw = formula && formula.keyword_min_count ? Number(formula.keyword_min_count) : 35;
+    const maxKwUser = formula && formula.keyword_max_count ? Number(formula.keyword_max_count) : maxKw;
+    const kwMax = Math.max(minKw, Math.min(maxKwUser, maxKw));
+
+    const categoryLine = isShutterstock
+      ? '"category": <pick ONE Shutterstock Category 1 value from this exact list: 26=Abstract, 1=Animals/Wildlife, 11=Arts, 3=Backgrounds/Textures, 27=Beauty/Fashion, 2=Buildings/Landmarks, 4=Business/Finance, 31=Celebrities, 5=Editorial, 6=Education, 7=Food and Drink, 8=Healthcare/Medical, 10=Holidays, 21=Industrial, 22=Interiors, 12=Miscellaneous, 9=Nature, 25=Objects, 13=Parks/Outdoor, 14=People, 15=Religion, 17=Science, 18=Signs/Symbols, 16=Sports/Recreation, 0=Technology, 24=Transportation>'
+      : isDreamstime
+      ? '"category": <number 1-26 for Dreamstime categories>'
+      : '"category": <number 1-21: 1=Animals, 2=Buildings, 3=Business, 4=Drinks, 5=Environment, 6=States of Mind, 7=Food, 8=Graphic Resources, 9=Hobbies, 10=Industry, 11=Landscape, 12=Lifestyle, 13=People, 14=Plants, 15=Culture, 16=Science, 17=Social Issues, 18=Sports, 19=Technology, 20=Transport, 21=Travel>';
+
+    const requiresDesc = ['stocksaver', 'dreamstime', 'shutterstock'].includes(platform);
+    const descLine = requiresDesc
+      ? '\n  "description": "<150-250 characters, COMPLETELY DIFFERENT from title, describe artistic style and use cases>",'
+      : '';
+
+    const jsonFormat = `{
+  "title": "<110-150 chars, starting with main subject name>",${descLine}
+  "keywords": "<EXACTLY ${minKw} to ${kwMax} keywords, comma-separated. You MUST generate at least ${minKw} keywords. Count them.>",
+  ${categoryLine}
+}`;
+
+    const shutterstockKeywordRule = isShutterstock
+      ? `\nSHUTTERSTOCK KEYWORD RULES:\n- Follow Shutterstock docs: 7-50 precise keywords, no keyword spam.\n- Prefer UNIQUE single words or compound terms. Avoid repeating the same root word in different phrases.\n- Do NOT output singular/plural duplicates or close variants like texture/textured, stroke/strokes, splatter/splatters.\n- Avoid unrelated concepts, links, trademarks, brand names, punctuation, hashtags, and quotes.`
+      : '';
+
+    const titleRule = `TITLE (110-150 characters):
+- MUST START with the EXACT SUBJECT NOUN (the object itself), NOT colors or descriptors
+- WRONG starters to ALWAYS AVOID: "Black...", "Red...", "Blue...", "Collection of...", "Set of...", "Hand-drawn...", "Vector illustration of...", "Silhouette of...", "Beautiful...", "Simple..."
+- Start with the real visible subject noun first, then add color/style/features
+- Do NOT copy sample subjects from these instructions; describe only this image`;
+
+    let p = `You write stock photo metadata like a professional contributor.
+
+ANALYZE THE IMAGE and describe what you see:
+- Identify the MAIN SUBJECT NOUN (product, object, person, scene, or elements in a set/collection)
+- Note style, colors, features, textures
+- Consider the type: photo, illustration, vector, icon, set, collection, bundle, etc.
+
+${titleRule}
+
+KEYWORDS (MUST be ${minKw} to ${kwMax} keywords - this is critical, count them):
+- Start with specific descriptors (subject, action, material, texture)
+- Then broader terms (category, mood, style, use case)
+- Then related concepts and synonyms
+- You MUST output at least ${minKw} keywords. If you have fewer, add more related terms.
+${shutterstockKeywordRule}
+
+Return ONLY this JSON:
+${jsonFormat}
+
+Filename hint: ${filename}`;
+
+    if (formula) {
+      const bits = [];
+      if (formula.title_custom_instructions) bits.push(`Title instructions: ${formula.title_custom_instructions}`);
+      if (formula.description_custom_instructions) bits.push(`Description instructions: ${formula.description_custom_instructions}`);
+      if (formula.keywords_custom_instructions) bits.push(`Keyword instructions: ${formula.keywords_custom_instructions}`);
+      if (formula.title_min_length) bits.push(`Title minimum length: ${formula.title_min_length} chars.`);
+      if (formula.title_max_length) bits.push(`Title maximum length: ${formula.title_max_length} chars.`);
+      if (bits.length) p += `\n\nUSER FORMULA OVERRIDES (follow these exactly):\n- ${bits.join('\n- ')}`;
+    }
+    return p;
+  }
+
+  // Robust JSON extraction from a model's reply.
+  function extractJsonFromText(text) {
+    const t = String(text || '').trim();
+    if (!t) return null;
+    const codeBlockMatch = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (codeBlockMatch) {
+      const inner = codeBlockMatch[1].trim();
+      const jsonMatch = inner.match(/\{[\s\S]*\}/);
+      if (jsonMatch) return jsonMatch[0];
+    }
+    const directMatch = t.match(/\{[\s\S]*\}/);
+    if (directMatch) return directMatch[0];
+    return null;
+  }
+
+  // ------------------------------------------------------------------
+  // Auto-fallback orchestration
+  // ------------------------------------------------------------------
+  function buildAttemptPlan(keys) {
+    if (!keys || typeof keys !== 'object') return [];
+    return getVisionProviders()
+      .filter((p) => typeof keys[p.id] === 'string' && keys[p.id].length > 0)
+      .map((p) => ({ providerId: p.id, providerName: p.name, apiKey: keys[p.id] }));
+  }
+
+  /**
+   * Generate metadata with cross-provider auto-fallback.
+   * @returns {Promise<{title: string, description?: string, keywords: string, category: number, provider: string}>}
+   */
+  async function generateMetadataWithFallback({ keys, imageBase64, mimeType, platform, filename, formula }) {
+    const plan = buildAttemptPlan(keys);
+    if (!plan.length) {
+      throw new Error('No API keys synced. Open csvtree.pro.bd → Settings → API Keys and add at least one provider (Groq\'s free tier is the easiest). The extension auto-falls back through every key you save.');
+    }
+
+    const instruction = buildMetadataPrompt({ platform, filename, formula });
+    const errors = [];
+
+    for (let i = 0; i < plan.length; i++) {
+      const { providerId, providerName, apiKey } = plan[i];
+      const provider = getProvider(providerId);
+      try {
+        const raw = await callOneProvider(provider, apiKey, instruction, imageBase64, mimeType);
+        const jsonStr = extractJsonFromText(raw);
+        if (!jsonStr) {
+          errors.push({ providerId, message: 'no JSON in response' });
+          continue;
+        }
+        const parsed = JSON.parse(jsonStr);
+        const title = String(parsed.title || '').trim();
+        const keywords = String(parsed.keywords || '').trim();
+        if (!title || !keywords) {
+          errors.push({ providerId, message: 'incomplete metadata (missing title/keywords)' });
+          continue;
+        }
+        const rawCategory = Number(parsed.category);
+        const category = Number.isFinite(rawCategory) && rawCategory > 0 ? rawCategory : 3;
+        return {
+          title: title.slice(0, 200),
+          description: String(parsed.description || '').trim(),
+          keywords,
+          category,
+          provider: providerName,
+          attempts: i + 1,
+          errors,
+        };
+      } catch (err) {
+        errors.push({ providerId, message: err && err.message ? err.message : String(err) });
+      }
+    }
+
+    const tried = errors.map((e) => `${e.providerId}: ${e.message}`).join(' | ');
+    throw new Error(`All ${plan.length} synced provider(s) failed. ${tried}`);
+  }
+
+  // ------------------------------------------------------------------
+  // chrome.storage helpers (SW runs them; storage is per-extension)
+  // ------------------------------------------------------------------
+  function getLocal(keys) {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.get(keys, (d) => resolve(d || {}));
+      } catch { resolve({}); }
+    });
+  }
+
+  function setLocal(patch) {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.set(patch, () => resolve());
+      } catch { resolve(); }
+    });
+  }
+
+  // Handle the `csvtree-site-keys-sync` message pushed by the site-bridge
+  // content script: deobfuscate keys, store `keys`/`keysMeta`, and mirror
+  // `userDoc` (credits, plan, email) into chrome.storage.local.
+  async function handleSiteSync({ raw, meta, userDoc }) {
+    const parsed = parseApiKeysObject(raw);
+    const providerIds = Object.keys(parsed);
+    const data = await getLocal(['keys', 'keysMeta', 'userDoc']);
+
+    if (providerIds.length > 0) {
+      const nextKeys = Object.assign({}, data.keys || {});
+      const nextMeta = Object.assign({}, data.keysMeta || {});
+      providerIds.forEach((pid) => {
+        const value = parsed[pid];
+        if (!value) return;
+        nextKeys[pid] = value;
+        nextMeta[pid] = { source: 'site', uid: (meta && meta.uid) || null, syncedAt: Date.now() };
+      });
+      await setLocal({ keys: nextKeys, keysMeta: nextMeta });
+    }
+
+    if (userDoc && userDoc.uid) {
+      await setLocal({
+        userDoc: {
+          uid: userDoc.uid,
+          email: userDoc.email || '',
+          displayName: userDoc.displayName || '',
+          photoURL: userDoc.photoURL || '',
+          plan: userDoc.plan || 'free',
+          credits: Number(userDoc.credits) || 0,
+          creditsLifetime: Number(userDoc.creditsLifetime) || 0,
+          creditsUsed: Number(userDoc.creditsUsed) || 0,
+          generations: Number(userDoc.generations) || 0,
+          blocked: !!userDoc.blocked,
+          syncedAt: Date.now(),
+        },
+      });
+    }
+  }
+
+  // Ask any open csvtree.pro.bd tab to debit credits on the user's
+  // Firestore doc (AuthContext dedupes by jobId).
+  function debitCreditOnSite({ amount, reason, jobId }) {
+    try {
+      chrome.tabs.query(
+        { url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] },
+        (tabs) => {
+          void chrome.runtime.lastError;
+          (tabs || []).forEach((tab) => {
+            if (tab.id == null) return;
+            chrome.tabs.sendMessage(
+              tab.id,
+              { type: 'csvtree-extension-credit-debit', amount: Number(amount) || 1, reason: reason || 'extension-metadata', jobId: jobId || null },
+              () => void chrome.runtime.lastError,
+            );
+          });
+        },
+      );
+    } catch { /* nothing to do */ }
+  }
+
+  self.MDGBackend = {
+    SITE_ORIGIN,
+    PROXY_URL,
+    PROVIDERS,
+    deobfuscate,
+    parseApiKeysObject,
+    getProvider,
+    buildAttemptPlan,
+    buildMetadataPrompt,
+    extractJsonFromText,
+    generateMetadataWithFallback,
+    handleSiteSync,
+    debitCreditOnSite,
+    getLocal,
+    setLocal,
+  };
+})();

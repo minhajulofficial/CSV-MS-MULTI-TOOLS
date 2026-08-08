@@ -122,6 +122,49 @@ export const SEED_EXTENSIONS = [
     downloads: 0,
     seed: true,
   },
+  {
+    id: 'ai-metadata-generator',
+    name: 'CSV Tree - AI Metadata Generator',
+    shortDescription: 'Auto-generate AI titles, descriptions and keywords for your stock submissions.',
+    description:
+      'Generate complete metadata (title, description, keywords and category) for stock contributors — right inside Adobe Stock, Shutterstock, Freepik, Dreamstime, Vecteezy, 123RF, Pixabay, DepositPhotos and StockSaver. Uses the API keys you save in your CSV Tree account (Groq, Gemini, OpenAI, Mistral, OpenRouter, Cloudflare and more) with automatic cross-provider fallback. Sign in once on csvtree.pro.bd and credits, plan and keys sync to the extension automatically.',
+    howToUse: `## Quick start
+
+1. Install the extension (see Install guide below).
+2. Open csvtree.pro.bd and sign in — add at least one AI provider API key in Settings → API Keys (Groq's free tier is the easiest to start with).
+3. Visit any supported stock contributor site (Adobe Stock, Shutterstock, Freepik, Dreamstime, etc.).
+4. Click the CSV Tree toolbar icon to open the side panel, or use the in-page panel.
+5. Click **Detect Asset** to pick the asset, then **Generate** — the extension calls your saved AI providers in order and falls back automatically if one fails.
+6. Review the title, description and keywords, then **Apply to Form** or **Copy All**.
+
+## Credits
+
+- Generation costs 1 credit from your CSV Tree account.
+- Premium accounts can customize the metadata formula (title style, keyword counts, custom instructions).`,
+    version: '2.2.18',
+    author: 'CSV Tree',
+    category: 'metadata',
+    targetSites: [
+      'contributor.stock.adobe.com',
+      'submit.shutterstock.com',
+      'contributor.freepik.com',
+      'dreamstime.com',
+      'vecteezy.com',
+      '123rf.com',
+      'pixabay.com',
+      'depositphotos.com',
+      'stocksaver.app',
+    ],
+    iconUrl: '/extensions/csvtree-ai-metadata-generator-icon.png',
+    screenshots: [],
+    downloadUrl: '/extensions/csvtree-ai-metadata-generator-v2.2.18.zip',
+    fileName: 'csvtree-ai-metadata-generator-v2.2.18.zip',
+    fileSize: 86504,
+    featured: true,
+    published: true,
+    downloads: 0,
+    seed: true,
+  },
 ];
 
 // Merge a built-in seed entry with any Firestore overrides. Firestore

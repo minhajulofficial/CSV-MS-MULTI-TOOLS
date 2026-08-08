@@ -56,6 +56,7 @@ function checkRateLimit(ip) {
 // NVIDIA quotas.
 const ALLOWED_EXTENSION_IDS = new Set([
   'niohglhmciippohfdmfhipfbeelhmjdj',
+  'lgdidhecincgdkbbaenhjlifmnofpeli',
 ]);
 
 function isAllowedOrigin(origin) {

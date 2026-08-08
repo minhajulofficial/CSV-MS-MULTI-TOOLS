@@ -1,0 +1,113 @@
+﻿{
+    "action":  {
+                   "default_icon":  {
+                                        "128":  "icons/icon128.png",
+                                        "16":  "icons/icon16.png",
+                                        "48":  "icons/icon48.png"
+                                    },
+                   "default_title":  "CSV Tree - Open side panel"
+               },
+    "background":  {
+                       "service_worker":  "background.js"
+                   },
+    "content_scripts":  [
+                            {
+                                "js":  [
+                                           "shutterstock-network-observer.js"
+                                       ],
+                                "matches":  [
+                                                "https://submit.shutterstock.com/*"
+                                            ],
+                                "run_at":  "document_start",
+                                "world":  "MAIN"
+                            },
+                            {
+                                "js":  [
+                                           "site-bridge-main.js"
+                                       ],
+                                "matches":  [
+                                                "https://csvtree.pro.bd/*",
+                                                "https://www.csvtree.pro.bd/*",
+                                                "http://localhost:3000/*"
+                                            ],
+                                "run_at":  "document_idle",
+                                "world":  "MAIN"
+                            },
+                            {
+                                "js":  [
+                                           "site-bridge-isolated.js"
+                                       ],
+                                "matches":  [
+                                                "https://csvtree.pro.bd/*",
+                                                "https://www.csvtree.pro.bd/*",
+                                                "http://localhost:3000/*"
+                                            ],
+                                "run_at":  "document_idle"
+                            },
+                            {
+                                "js":  [
+                                           "content.js"
+                                       ],
+                                "matches":  [
+                                                "https://contributor.stock.adobe.com/*",
+                                                "https://submit.shutterstock.com/*",
+                                                "https://contributor.freepik.com/*",
+                                                "https://www.dreamstime.com/*",
+                                                "https://www.vecteezy.com/*",
+                                                "https://www.123rf.com/*",
+                                                "https://pixabay.com/*",
+                                                "https://depositphotos.com/*",
+                                                "https://www.depositphotos.com/*",
+                                                "https://stocksaver.app/*"
+                                            ],
+                                "run_at":  "document_idle"
+                            }
+                        ],
+    "description":  "Sign in on csvtree.pro.bd, then auto-generate AI titles, descriptions, keywords \u0026 rerank unsold assets on Adobe Stock, Shutterstock, Freepik, Dreamstime+ using your saved API keys.",
+    "host_permissions":  [
+                             "https://contributor.stock.adobe.com/*",
+                             "https://submit.shutterstock.com/*",
+                             "https://contributor.freepik.com/*",
+                             "https://www.dreamstime.com/*",
+                             "https://www.vecteezy.com/*",
+                             "https://www.123rf.com/*",
+                             "https://pixabay.com/*",
+                             "https://depositphotos.com/*",
+                             "https://www.depositphotos.com/*",
+                             "https://stocksaver.app/*",
+                             "https://csvtree.pro.bd/*",
+                             "https://www.csvtree.pro.bd/*",
+                             "\u003call_urls\u003e"
+                         ],
+    "icons":  {
+                  "128":  "icons/icon128.png",
+                  "16":  "icons/icon16.png",
+                  "48":  "icons/icon48.png"
+              },
+    "key":  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArfl3zDcjK1Hx9V/U2ihS3k7GvY5aLKYWRA+/M0dV/r3Dv5iN0MfsTYMjqTzGhC+PRULbHSTaUWT3fXSo9b2Kl1oignOr6cynvrZDM9aXDPOItlnPe0g9VxXYsW/sZ5XeiafzmGUwwdoMZIdTo+byf8gDmMuRnCmEvt86M4UqyI8VuDY6gJEeGFXuTn0FIy5f2b2M6Tv2UFJ+pJrrNgn6UwOEW7naH7uu23frmNtNJz3qh2thSVjk3xj9cKCnHDI/LMrboJz5uv9/BrL3JW/v2LBKohFp62jQnow40Nt0TcZjJKJinzi6hUJtkxLQ9kMvGL2YEDspVtALr3W8pf5GAwIDAQAB",
+    "manifest_version":  3,
+    "name":  "CSV Tree - AI Metadata Generator",
+    "permissions":  [
+                        "storage",
+                        "clipboardWrite",
+                        "sidePanel",
+                        "tabs",
+                        "offscreen"
+                    ],
+    "side_panel":  {
+                       "default_path":  "sidepanel.html"
+                   },
+    "version":  "2.2.18",
+    "web_accessible_resources":  [
+                                     {
+                                         "matches":  [
+                                                         "\u003call_urls\u003e"
+                                                     ],
+                                         "resources":  [
+                                                           "icons/icon16.png",
+                                                           "icons/icon48.png",
+                                                           "icons/icon128.png"
+                                                       ]
+                                     }
+                                 ]
+}
