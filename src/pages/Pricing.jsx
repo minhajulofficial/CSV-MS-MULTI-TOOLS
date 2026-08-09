@@ -94,7 +94,7 @@ export default function Pricing() {
         </div>
         <h1 className="text-3xl md:text-4xl font-extrabold mb-3">Simple, transparent credits.</h1>
         <p className="text-gray-500 dark:text-gray-400 max-w-xl mx-auto">
-          Each generation uses 1 credit. Upgrade any time, downgrade any time, cancel any time.
+          Each generation draws credits from your balance. Upgrade any time, downgrade any time, cancel any time.
         </p>
       </div>
 
@@ -155,7 +155,7 @@ export default function Pricing() {
       <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 md:p-8">
         <h2 className="text-lg font-bold mb-4">Frequently asked</h2>
         <div className="grid md:grid-cols-2 gap-6">
-          <Faq q="What is a credit?" a="One credit equals one generation — that is one image processed in either Metadata or Image-to-Prompt mode." />
+          <Faq q="What is a credit?" a="One credit lets you process one image in an AI-powered tool — Metadata, Image-to-Prompt or Upscaler." />
           <Faq q="Do unused credits roll over?" a="Yes, unused monthly credits roll over for up to 60 days on Starter, 90 days on Pro and Business." />
           <Faq q="Can I bring my own API key?" a="Yes. You can plug in your own Groq, Gemini, OpenAI, Mistral or OpenRouter key in Settings — that path does not consume credits." />
           <Faq q="Is there a refund policy?" a="If something is broken on our end and we cannot fix it, we will refund unused credits within 14 days." />

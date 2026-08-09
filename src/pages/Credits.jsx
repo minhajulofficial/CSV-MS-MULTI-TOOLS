@@ -64,7 +64,7 @@ export default function Credits() {
         </div>
         <div>
           <h1 className="text-2xl font-bold">Your credits</h1>
-          <p className="text-xs text-gray-500 dark:text-gray-400">1 credit = 1 generation</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Credits power AI tools across the site and the extension</p>
         </div>
       </div>
 

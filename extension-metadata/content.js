@@ -26,6 +26,7 @@
   let bulkExpectedItem = null;
   let shutterstockNetworkEvents = [];
   let lastShutterstockKeywordScope = null;
+  let lastClickedShutterstockCard = null;
 
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
@@ -133,7 +134,11 @@
     const title = String(result.title || '').replace(/\s+/g, ' ').trim();
     const keywords = String(result.keywords || '');
     const keywordList = keywords.split(',').map(k => k.trim()).filter(Boolean);
-    const minKeywords = platform === 'pixabay' ? 20 : 35;
+    // Shutterstock/Adobe target 35–50 keywords, but the AI occasionally lands
+    // just under the target (e.g. 34). Hard-failing the whole generation on a
+    // 1–10 keyword shortfall is worse than accepting slightly lean metadata
+    // (the apply step top-ups toward 35 anyway). Keep a firm floor at 25.
+    const minKeywords = platform === 'pixabay' ? 20 : 25;
     const combined = `${title} ${keywords}`.toLowerCase();
     const promptLeakPatterns = [
       /knife tactical combat with double-edged blade/,
@@ -231,12 +236,12 @@
       return node.getAttribute?.('aria-selected') === 'true' ||
         node.getAttribute?.('data-selected') === 'true' ||
         /rgb\(0,\s*117,\s*255\)|rgb\(0,\s*112,\s*210\)|rgb\(33,\s*150,\s*243\)|#0075ff|#0070d2|#2196f3/i.test(borderText) ||
-        /(^|\s|--|_)(is-selected|selected|active|checked)(\s|$|--|_)/i.test(cls);
+        /(^|\s|--|_)(is-selected|selected|active|checked|Mui-selected)(\s|$|--|_)/i.test(cls);
     };
     for (let node = el, depth = 0; node && depth < 6 && !node.closest?.('#mdg-floating-panel'); node = node.parentElement, depth++) {
       if (hasSignal(node)) return true;
     }
-    return !!el.querySelector?.('[aria-selected="true"], [data-selected="true"], input[type="checkbox"]:checked, .is-selected, .selected, .checked');
+    return !!el.querySelector?.('[aria-selected="true"], [data-selected="true"], input[type="checkbox"]:checked, .is-selected, .selected, .checked, .Mui-selected');
   }
 
   function findBulkStartIndex(queue) {
@@ -1565,6 +1570,23 @@
 
   // ========== PANEL EVENTS ==========
   function setupPanelEvents() {
+    // Track the Shutterstock grid card the user actually clicked so
+    // detection prefers that file instead of falling back to the largest
+    // visible image (which could be a different asset's preview).
+    if (detectPlatform() === 'shutterstock') {
+      document.addEventListener('click', (e) => {
+        const t = e.target;
+        if (!t || t.closest?.('#mdg-floating-panel')) return;
+        const candidate = t.closest?.('article, li, [class*="asset"]:not([class*="panel"]), [class*="thumbnail"], [class*="card"], [data-automation], [data-testid]') || null;
+        if (candidate && candidate.querySelector?.('img[src]')) {
+          const rect = candidate.getBoundingClientRect();
+          // Only count small grid tiles, not the large detail-panel preview.
+          if (rect.width <= 460 && rect.height <= 380) {
+            lastClickedShutterstockCard = candidate;
+          }
+        }
+      }, true);
+    }
     document.getElementById('mdg-minimize-btn').addEventListener('click', toggleMinimize);
     document.getElementById('mdg-settings-btn').addEventListener('click', openFormulaModal);
     document.getElementById('mdg-formula-close').addEventListener('click', closeFormulaModal);
@@ -1925,8 +1947,15 @@
 
     if (platform === 'shutterstock') {
       const cards = getShutterstockAssetCards();
-      const selectedCard = (bulkExpectedItem?.card && (isBulkMode || hasSelectedMarker(bulkExpectedItem.card)) ? bulkExpectedItem.card : null)
-        || cards.find(card => hasSelectedMarker(card))
+      const markerCard = cards.find(card => hasSelectedMarker(card)) || null;
+      // Prefer the card the user actually clicked most recently; fall back to
+      // a marker-detected card; finally the current bulk item.
+      const clickedCard = (lastClickedShutterstockCard && lastClickedShutterstockCard.querySelector?.('img[src]'))
+        ? lastClickedShutterstockCard
+        : null;
+      const selectedCard = clickedCard
+        || markerCard
+        || (bulkExpectedItem?.card && (isBulkMode || hasSelectedMarker(bulkExpectedItem.card)) ? bulkExpectedItem.card : null)
         || null;
       const selectedImg = selectedCard?.querySelector?.('img[src]');
       if (selectedImg?.src) {
@@ -3242,10 +3271,13 @@ Filename: "${filename}"`;
   }
 
   function findShutterstockDescriptionElement() {
-    const descCandidates = Array.from(document.querySelectorAll('textarea, input[type="text"], [contenteditable="true"], [role="textbox"]'))
+    // Shutterstock's detail panel description field can be a MUI TextField
+    // (real <textarea>/<input>) or a contenteditable. Require only a
+    // reasonable size so short-but-valid fields still match.
+    const descCandidates = Array.from(document.querySelectorAll('textarea, input[type="text"], [contenteditable="true"], [role="textbox"], [data-testid*="description" i], [name*="description" i]'))
       .filter(el => {
         const r = el.getBoundingClientRect();
-        if (r.width < 100 || r.height < 20) return false;
+        if (r.width < 60 || r.height < 14) return false;
         if (el.closest('#mdg-floating-panel')) return false;
         const metaText = `${el.getAttribute('aria-label') || ''} ${el.getAttribute('placeholder') || ''} ${el.getAttribute('name') || ''}`.toLowerCase();
         if (/keyword|category|search|file/.test(metaText)) return false;
@@ -3257,7 +3289,8 @@ Filename: "${filename}"`;
       const aria = (el.getAttribute('aria-label') || '').toLowerCase();
       const placeholder = (el.getAttribute('placeholder') || '').toLowerCase();
       const name = (el.getAttribute('name') || '').toLowerCase();
-      if ((/description|caption/.test(ctx) || /description|caption/.test(aria) || /description|caption/.test(placeholder) || /description|caption/.test(name)) && !/keyword/.test(aria)) {
+      const testid = (el.getAttribute('data-testid') || '').toLowerCase();
+      if ((/description|caption|details/.test(ctx) || /description|caption/.test(aria) || /description|caption/.test(placeholder) || /description|caption/.test(name) || /description/.test(testid)) && !/keyword/.test(aria)) {
         return el;
       }
     }
@@ -3618,7 +3651,15 @@ Filename: "${filename}"`;
     console.log('[MDG-SS] Applying Shutterstock metadata', { descLen: description.length, kwCount: keywords.length, categoryValue, categoryName });
 
     // ===== DESCRIPTION =====
+    // Shutterstock opens the edit detail panel only after a tile is clicked;
+    // give it a moment to render before deciding the field is missing.
     let descEl = findShutterstockDescriptionElement();
+    if (!descEl) {
+      for (let i = 0; i < 12 && !descEl; i++) {
+        await sleep(350);
+        descEl = findShutterstockDescriptionElement();
+      }
+    }
 
     if (descEl) {
       const descriptionReady = await setShutterstockDescriptionValue(descEl, description);
@@ -3961,34 +4002,53 @@ Filename: "${filename}"`;
         }
         console.log('[MDG] Dreamstime bulk: queued current asset', id);
       } else if (isUploadsPage()) {
-        // Get all visible asset cards - Adobe uploads uses different selectors
-        // Look for image containers with thumbnails
-        const allImages = Array.from(document.querySelectorAll('img'))
-          .filter(img => {
-            if (!img.src) return false;
-            // Filter to only relevant thumbnails (exclude icons, logos, etc.)
-            const rect = img.getBoundingClientRect();
-            const isVisible = rect.width > 50 && rect.height > 50;
-            const isInGrid = img.closest('[class*="grid"], [class*="Gallery"], [class*="file"], .content-grid, main');
-            const isNotUI = !img.closest('header, footer, nav, .menu, .sidebar, [class*="menu"], [class*="header"]');
-            const hasRelevantSrc = img.src.includes('ftcdn') || img.src.includes('as1.') || img.src.includes('blob:') || img.src.includes('stock.adobe');
-            return isVisible && isNotUI && (isInGrid || hasRelevantSrc);
+        // Get all visible asset cards - Adobe uploads uses different selectors.
+        // For Shutterstock use the dedicated card scanner (the generic Adobe
+        // CDN filter below only matches ftcdn/as1./stock.adobe URLs and would
+        // drop every Shutterstock thumbnail → "No assets to process!").
+        if (platform === 'shutterstock') {
+          const ssCards = getShutterstockAssetCards().filter(c => {
+            const img = c.querySelector('img');
+            if (!img?.src) return false;
+            const r = img.getBoundingClientRect();
+            return r.width > 45 && r.height > 45;
           });
-        
-        console.log('[MDG] Uploads bulk - found', allImages.length, 'potential asset images');
-        
-        for (const img of allImages) {
-          // Find the clickable card/container for this image
-          const card = img.closest('[class*="Card"], [class*="file"], [class*="asset"], [class*="thumbnail"], [class*="item"], figure, article, li') || img.parentElement;
-          const key = platform === 'shutterstock' ? getShutterstockCardKey(card, img) : `img:${normalizeImageUrl(img.src)}`;
-          if (processedAssetKeys.has(key)) continue;
-          
-          if (card) {
+          for (const card of ssCards) {
+            const img = card.querySelector('img');
+            if (!img?.src) continue;
+            const key = getShutterstockCardKey(card, img);
+            if (processedAssetKeys.has(key)) continue;
             bulkQueue.push({ card, key, img: img.src });
           }
+          console.log('[MDG] Shutterstock uploads bulk queue built:', bulkQueue.length, 'items');
+        } else {
+          const allImages = Array.from(document.querySelectorAll('img'))
+            .filter(img => {
+              if (!img.src) return false;
+              // Filter to only relevant thumbnails (exclude icons, logos, etc.)
+              const rect = img.getBoundingClientRect();
+              const isVisible = rect.width > 50 && rect.height > 50;
+              const isInGrid = img.closest('[class*="grid"], [class*="Gallery"], [class*="file"], .content-grid, main');
+              const isNotUI = !img.closest('header, footer, nav, .menu, .sidebar, [class*="menu"], [class*="header"]');
+              const hasRelevantSrc = img.src.includes('ftcdn') || img.src.includes('as1.') || img.src.includes('blob:') || img.src.includes('stock.adobe');
+              return isVisible && isNotUI && (isInGrid || hasRelevantSrc);
+            });
+          
+          console.log('[MDG] Uploads bulk - found', allImages.length, 'potential asset images');
+          
+          for (const img of allImages) {
+            // Find the clickable card/container for this image
+            const card = img.closest('[class*="Card"], [class*="file"], [class*="asset"], [class*="thumbnail"], [class*="item"], figure, article, li') || img.parentElement;
+            const key = `img:${normalizeImageUrl(img.src)}`;
+            if (processedAssetKeys.has(key)) continue;
+            
+            if (card) {
+              bulkQueue.push({ card, key, img: img.src });
+            }
+          }
+          
+          console.log('[MDG] Uploads bulk queue built:', bulkQueue.length, 'items');
         }
-        
-        console.log('[MDG] Uploads bulk queue built:', bulkQueue.length, 'items');
       } else if (isPortfolioPage()) {
         // Get all visible thumbnails (unsold ones will be filtered during processing)
         const cards = (platform === 'shutterstock' ? getShutterstockAssetCards() : Array.from(document.querySelectorAll('.content-thumbnail')))

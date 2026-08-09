@@ -102,7 +102,7 @@ export default function Landing() {
         { q: 'What is CSV Tree?', a: 'CSV Tree is an AI-powered toolkit for microstock contributors. It bundles metadata generation, image-to-prompt reverse engineering, AI upscaling, background removal, silhouette vectorization, file conversion, color palette extraction, ASCII art and a microstock trend analyzer into a single workspace.' },
         { q: 'How does image-to-prompt work?', a: 'Upload any image and CSV Tree uses a vision-capable AI model (Groq Llama vision, Gemini 2.0 Flash, GPT-4o Mini, Pixtral or OpenRouter) to produce a descriptive text prompt you can paste into Midjourney, DALL·E, Stable Diffusion or any other image model.' },
         { q: 'Which microstock platforms are supported?', a: 'Metadata is optimized for AdobeStock, Shutterstock, Magnific (Freepik), Vecteezy, Depositphotos, 123RF, Dreamstime and a generic format that fits every other site.' },
-        { q: 'Is CSV Tree free?', a: 'Yes. Sign up gets you 50 free credits. Background remover, vectorizer, converter, palette, ASCII and analyzer are always free and run entirely in your browser.' },
+        { q: 'Is CSV Tree free?', a: `Yes. Sign up gets you ${freePlan.credits} free credits to start. Background remover, vectorizer, converter, palette, ASCII and analyzer are always free and run entirely in your browser.` },
       ].map(({ q, a }) => ({
         '@type': 'Question',
         name: q,
@@ -142,7 +142,7 @@ export default function Landing() {
                 onClick={() => openAuth('signup')}
                 className="px-5 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20 inline-flex items-center gap-1.5 glow-pulse"
               >
-                Get 50 free credits <ArrowRight size={12} />
+                Get {freePlan.credits} free credits <ArrowRight size={12} />
               </button>
               <button
                 onClick={() => setShowTutorial(true)}
@@ -154,7 +154,7 @@ export default function Landing() {
             <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-4 uppercase tracking-wider">No credit card required · Sign in with Google or email</p>
           </section>
 
-          <StatsStrip />
+          <StatsStrip freeCredits={freePlan.credits} />
 
           <ToolsShowcase tools={settings?.tools} />
 
@@ -174,7 +174,7 @@ export default function Landing() {
 
           <FAQ />
 
-          <FinalCTA onSignIn={() => openAuth('signup')} />
+          <FinalCTA freeCredits={freePlan.credits} onSignIn={() => openAuth('signup')} />
         </div>
         <Footer />
       </main>
@@ -188,11 +188,11 @@ export default function Landing() {
 // Compact stats strip directly under the hero. Reinforces the
 // "multi-tool" pitch in a single horizontal scan before the visitor
 // scrolls into the tool grid.
-function StatsStrip() {
+function StatsStrip({ freeCredits = 50 }) {
   const stats = [
     { icon: Wrench,        label: '11 creator tools' },
     { icon: Layers,        label: '8 microstock platforms' },
-    { icon: Sparkles,      label: '50 free credits' },
+    { icon: Sparkles,      label: `${freeCredits} free credits` },
     { icon: Shield,        label: 'No watermark, no upload' },
   ];
   return (
@@ -291,7 +291,7 @@ function ToolsShowcase({ tools }) {
           Every tool you need, one workspace.
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mt-3 leading-relaxed">
-          Metadata, upscale, background removal, vector tracing, file conversion, market research — every step of a microstock workflow lives here. Most tools run free in your browser; the AI ones charge a single credit per run.
+          Metadata, upscale, background removal, vector tracing, file conversion, market research — every step of a microstock workflow lives here. Most tools run free in your browser; the AI ones draw on your credit balance per run.
         </p>
       </div>
 
@@ -577,7 +577,7 @@ function PricingTeaser({ prices, freePlan, onSignIn }) {
           <Crown size={12} /> Pricing
         </div>
         <h2 className="text-2xl md:text-3xl font-extrabold">Simple credits. Cancel anytime.</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">One credit powers any AI tool — metadata, upscale, more. Browser tools stay free.</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">Credits power the AI tools — metadata, upscale and more. Browser tools stay free.</p>
       </div>
       <div className="flex flex-wrap justify-center gap-4">
         {tiers.map((tier) => {
@@ -634,7 +634,7 @@ function FAQ() {
   const items = [
     { q: 'What is CSV Tree?', a: 'A toolkit for microstock contributors. Generate metadata, reverse prompts from images, upscale, remove backgrounds, vectorize silhouettes, convert files, study trends — every step of the workflow under one login.' },
     { q: 'How does image-to-prompt work?', a: 'Drop any image in. A vision-capable AI model (Groq Llama vision, Gemini 2.0 Flash, GPT-4o Mini, Pixtral 12B or any model on OpenRouter) returns a detailed text prompt you can paste straight into Midjourney, DALL·E, Stable Diffusion or any other image generator.' },
-    { q: 'Which tools cost credits?', a: 'The AI Metadata Generator and Image to Prompt mode cost one credit per run. The upscaler AI engine is also credit-based. Everything else — browser upscaler, BG remover, vectorizer, converter, palette, ASCII, analyzer — is free.' },
+    { q: 'Which tools cost credits?', a: 'The AI Metadata Generator and Image to Prompt mode draw from your credit balance per run. The upscaler AI engine is also credit-based. Everything else — browser upscaler, BG remover, vectorizer, converter, palette, ASCII, analyzer — is free.' },
     { q: 'Which AI providers are supported?', a: 'Groq (Llama 4 Scout vision), Google Gemini 2.0 Flash, OpenAI GPT-4o Mini, Mistral (Pixtral 12B) and OpenRouter. You can plug in your own keys in Settings.' },
     { q: 'How do I pay from Bangladesh?', a: 'Use bKash or Nagad "Send Money" — instructions appear on the credits page after you pick a plan.' },
     { q: 'Do unused credits expire?', a: 'No. Free credits never expire. Subscription credits roll over for up to 60–90 days depending on the plan.' },
@@ -657,13 +657,13 @@ function FAQ() {
   );
 }
 
-function FinalCTA({ onSignIn }) {
+function FinalCTA({ onSignIn, freeCredits = 50 }) {
   return (
     <section className="my-12">
       <div className="rounded-3xl border border-green-200 dark:border-green-900 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-900/30 p-8 md:p-12 text-center floating-dots animate-scale-in">
         <Globe2 size={28} className="mx-auto text-green-500 mb-3" />
         <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">Get your entire microstock toolkit in one tab.</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl mx-auto">Sign up free, get 50 credits, and ship your next batch tonight — metadata, upscaled assets, transparent cutouts, the lot.</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl mx-auto">Sign up free, get {freeCredits} credits, and ship your next batch tonight — metadata, upscaled assets, transparent cutouts, the lot.</p>
         <button
           onClick={onSignIn}
           className="mt-5 inline-flex items-center gap-1.5 px-6 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all"

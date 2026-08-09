@@ -29,7 +29,7 @@ export default function Terms() {
         AI providers (Groq, Google, OpenAI, Mistral, OpenRouter).
       </Section>
       <Section title="Credits and billing">
-        Each successful generation consumes one credit. Failed generations do not consume credits. Subscription credits
+        Each successful AI generation draws credits from your account balance. Failed generations do not consume credits. Subscription credits
         renew on the same calendar day each month. Cancellations stop renewal but keep your remaining credits until the
         end of the billing period.
       </Section>

@@ -31,7 +31,7 @@ export default function Extensions() {
     <PageLayout maxWidth="max-w-6xl">
       <SiteMeta
         title="Extensions — Browser tools for microstock contributors | CSV Tree"
-        description="Free Chrome extensions for microstock contributors. Batch upload, auto-download, prompt automation and more."
+        description="Chrome extensions for microstock contributors. Batch upload, auto-download, prompt automation and more."
       />
 
       <div className="mb-8">

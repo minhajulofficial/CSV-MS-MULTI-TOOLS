@@ -45,7 +45,25 @@ async function ensureOffscreenDocument() {
 async function startOffscreenAudio() {
   try {
     const ready = await ensureOffscreenDocument();
-    if (ready) chrome.runtime.sendMessage({ cmd: 'mdg_offscreen_start' }).catch(() => {});
+    if (ready) {
+      // The offscreen doc may still be booting right after createDocument;
+      // "Offscreen document closed before fully loading" is a benign race, so
+      // retry a couple of times instead of surfacing a scary warning.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await new Promise((resolve) => {
+            chrome.runtime.sendMessage({ cmd: 'mdg_offscreen_start' }, (resp) => {
+              void chrome.runtime.lastError;
+              if (resp && resp.ok) { resolve(true); return; }
+              resolve(false);
+            });
+          });
+          break;
+        } catch {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+    }
   } catch (e) {
     console.warn('[MDG] offscreen keep-awake failed', e?.message || e);
   }
