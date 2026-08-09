@@ -172,6 +172,28 @@ export const SEED_EXTENSIONS = [
 // editing the source code.
 function mergeWithSeed(seed, fsDoc) {
   if (!fsDoc) return seed;
+  // A `seedRef` doc is only an auto-mirror created when someone first
+  // clicks Download (see incrementDownloadCount) — it snapshots the seed
+  // at that moment, so its copy of version/url/fileSize is stale once the
+  // seed bumps. Keep the seed's catalog fields authoritative for those and
+  // only keep the counters/updatedAt from Firestore.
+  if (fsDoc.seedRef === true) {
+    return {
+      ...seed,
+      ...fsDoc,
+      version: seed.version,
+      downloadUrl: seed.downloadUrl,
+      fileName: seed.fileName,
+      fileSize: seed.fileSize,
+      name: seed.name,
+      shortDescription: seed.shortDescription,
+      description: seed.description,
+      howToUse: seed.howToUse,
+      targetSites: Array.isArray(fsDoc.targetSites) ? fsDoc.targetSites : seed.targetSites,
+      screenshots: Array.isArray(fsDoc.screenshots) ? fsDoc.screenshots : seed.screenshots,
+      seed: true,
+    };
+  }
   return {
     ...seed,
     ...fsDoc,
