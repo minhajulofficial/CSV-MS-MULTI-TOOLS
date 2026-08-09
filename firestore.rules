@@ -66,6 +66,15 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Microstock Analyzer reference data — one doc per platform (royalty
+    // facts, payout info, 2026 trend topics). Public read so the
+    // /tools/analyzer page shows real, admin-maintained data; only the
+    // admin can write (override a seed or add a new platform).
+    match /microstock_platforms/{platformId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // Privileged app config (e.g. the admin-provisioned Replicate API
     // token used by the cloud upscaler). Only the admin can read or
     // write — the proxy reads via Firebase Admin SDK on the server,

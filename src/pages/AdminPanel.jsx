@@ -69,6 +69,7 @@ import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import PricingTiersEditor from '../components/admin/PricingTiersEditor';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
+import MicrostockTab from '../components/admin/MicrostockTab';
 import SiteMeta from '../components/SiteMeta';
 import { findSecretInTree } from '../utils/secretGuard';
 
@@ -96,6 +97,7 @@ const TAB_GROUPS = [
       { id: 'siteconfig', label: 'Site config', icon: Palette },
       { id: 'announcements', label: 'Announcements', icon: Megaphone },
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
+      { id: 'microstock', label: 'Microstock data', icon: Sparkles },
     ],
   },
   {
@@ -868,6 +870,10 @@ export default function AdminPanel() {
 
       {tab === 'extensions' && (
         <ExtensionsTab />
+      )}
+
+      {tab === 'microstock' && (
+        <MicrostockTab />
       )}
 
       {tab === 'reports' && (
