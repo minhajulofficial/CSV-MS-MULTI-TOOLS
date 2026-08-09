@@ -120,16 +120,31 @@ export async function logUsage(opts) {
   }
 }
 
+// Pull the "create the index" URL out of a Firestore missing-index
+// error. The SDK embeds a one-click console link inside the message;
+// surfacing it turns an opaque failure into a fixable one.
+export function indexUrlFromError(error) {
+  const msg = typeof error?.message === 'string' ? error.message : '';
+  const m = msg.match(/https:\/\/console\.firebase\.google\.com[^\s"']+/);
+  return m ? m[0].replace(/[),;]+$/, '') : null;
+}
+
 /**
- * Fetch usage logs. Admin-only at the Firestore rule level — non-admin
- * callers will receive an empty array because the query is rejected.
+ * Fetch usage logs. Firestore rules scope reads to the caller: admin
+ * gets every row, a signed-in user only gets their own rows (the
+ * caller must pass `uid` — see firestore.rules).
+ *
+ * Query errors are NOT swallowed — a missing composite index or a
+ * rules mismatch is returned as `error` so the UI can explain what
+ * happened instead of showing a misleading "no data" state.
  *
  * @param {object} [opts]
  * @param {Date}   [opts.since]    Lower bound (createdAt >= since).
  * @param {Date}   [opts.until]    Upper bound (createdAt <  until).
  * @param {string} [opts.uid]      Restrict to a single user.
  * @param {number} [opts.max=MAX_LOGS_PER_QUERY]
- * @returns {Promise<{rows: object[], hitLimit: boolean}>}
+ * @returns {Promise<{rows: object[], hitLimit: boolean, error: object|null}>}
+ *   `error` is `{ code, message, indexUrl }` or `null` on success.
  */
 export async function listUsageLogs(opts = {}) {
   const max = Math.min(MAX_LOGS_PER_QUERY, Number(opts.max) || MAX_LOGS_PER_QUERY);
@@ -154,9 +169,17 @@ export async function listUsageLogs(opts = {}) {
     snap.forEach((doc) => rows.push({ id: doc.id, ...doc.data() }));
     const hitLimit = rows.length > max;
     if (hitLimit) rows.length = max;
-    return { rows, hitLimit };
-  } catch {
-    return { rows: [], hitLimit: false };
+    return { rows, hitLimit, error: null };
+  } catch (e) {
+    return {
+      rows: [],
+      hitLimit: false,
+      error: {
+        code: e?.code || 'unknown',
+        message: e?.message || String(e),
+        indexUrl: indexUrlFromError(e),
+      },
+    };
   }
 }
 
@@ -237,6 +260,79 @@ export function aggregateUsage(rows) {
     byDay: sortByDayAsc([...byDay.entries()]),
     byMonth: sortByDayAsc([...byMonth.entries()]),
   };
+}
+
+// Client-side search + status filter over fetched rows. `q` matches
+// tool / provider / model / email / uid (case-insensitive substring);
+// `status` is 'all' | 'success' | 'fail'. Both pages re-run
+// aggregateUsage() over the filtered result so KPIs and breakdowns stay
+// in sync with what the user is searching for.
+export function filterUsageRows(rows = [], q = '', status = 'all') {
+  const needle = q.trim().toLowerCase();
+  return rows.filter((row) => {
+    if (status !== 'all' && row.status !== status) return false;
+    if (!needle) return true;
+    const hay = [
+      row.tool,
+      row.provider,
+      row.model,
+      row.email,
+      row.uid,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(needle);
+  });
+}
+
+// Serialize usage rows into CSV for the export buttons in the reports
+// UIs. Firestore timestamps are rendered as local date strings.
+export function usageRowsToCsv(rows = []) {
+  const escape = (v) => {
+    const s = v == null ? '' : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const cols = [
+    'createdAt', 'email', 'tool', 'provider', 'model',
+    'status', 'count', 'credits', 'neurons', 'errorReason', 'uid',
+  ];
+  const header = cols.map(escape).join(',');
+  const body = rows.map((row) => {
+    let ts = row?.createdAt;
+    if (ts && typeof ts?.toDate === 'function') ts = ts.toDate();
+    else if (ts instanceof Date) { /* keep */ }
+    else ts = null;
+    const when = ts && !Number.isNaN(ts.getTime()) ? ts.toISOString() : '';
+    const vals = {
+      createdAt: when,
+      email: row?.email,
+      tool: row?.tool,
+      provider: row?.provider,
+      model: row?.model,
+      status: row?.status,
+      count: row?.count,
+      credits: row?.credits,
+      neurons: row?.neurons,
+      errorReason: row?.errorReason,
+      uid: row?.uid,
+    };
+    return cols.map((c) => escape(vals[c])).join(',');
+  });
+  return [header, ...body].join('\r\n');
+}
+
+// Trigger a client-side CSV download from a string.
+export function downloadCsv(filename, csv) {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 // Helper for the Reports UI — compute a Date n days back at UTC

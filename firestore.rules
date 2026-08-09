@@ -172,6 +172,14 @@ service cloud.firestore {
     //            this — users explicitly asked for "admin chile
     //            reset korte parbe" while everyone else is locked
     //            out.
+    //
+    //   indexes: the per-user and per-email report queries need two
+    //            composite indexes defined in firestore.indexes.json
+    //            (uid ASC + createdAt DESC, email ASC + createdAt
+    //            DESC). Deploy with: firebase deploy --only
+    //            firestore:indexes. If the indexes are missing the
+    //            read is rejected and the Reports UIs show a link to
+    //            create them.
     match /usage_logs/{logId} {
       allow create: if isAdmin() || (
         isSignedIn()
