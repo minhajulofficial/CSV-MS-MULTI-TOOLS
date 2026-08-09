@@ -1577,13 +1577,21 @@
       document.addEventListener('click', (e) => {
         const t = e.target;
         if (!t || t.closest?.('#mdg-floating-panel')) return;
-        const candidate = t.closest?.('article, li, [class*="asset"]:not([class*="panel"]), [class*="thumbnail"], [class*="card"], [data-automation], [data-testid]') || null;
-        if (candidate && candidate.querySelector?.('img[src]')) {
-          const rect = candidate.getBoundingClientRect();
-          // Only count small grid tiles, not the large detail-panel preview.
-          if (rect.width <= 460 && rect.height <= 380) {
-            lastClickedShutterstockCard = candidate;
+        // Walk up from the clicked element, preferring the closest container
+        // that actually holds an image. Shutterstock's DOM varies, so any
+        // ancestor with an <img> that looks like a grid tile counts.
+        let node = t;
+        let candidate = null;
+        for (let depth = 0; node && depth < 8 && node !== document.body; node = node.parentElement, depth++) {
+          const img = node.querySelector?.('img[src]');
+          const rect = node.getBoundingClientRect?.();
+          if (img && rect && rect.width > 30 && rect.height > 30 && rect.width <= 520 && rect.height <= 460) {
+            candidate = node;
+            break;
           }
+        }
+        if (candidate && candidate.querySelector?.('img[src]')) {
+          lastClickedShutterstockCard = candidate;
         }
       }, true);
     }
@@ -2011,31 +2019,51 @@
 
   function getShutterstockAssetCards() {
     if (detectPlatform() !== 'shutterstock') return [];
-    const candidates = Array.from(document.querySelectorAll('article, li, [class*="asset" i], [class*="thumbnail" i], [class*="card" i], [data-automation], [data-testid]'));
+    // Broad candidate scan: cover the many container structures Shutterstock
+    // has shipped over the years (article/li/div/figure + semantic classes +
+    // automation/testid hooks). We do NOT hard-require a matching class since
+    // the uploads grid has changed class names repeatedly.
+    const candidates = Array.from(document.querySelectorAll(
+      'article, li, figure, div, section, [data-automation], [data-testid]'
+    ));
     const seen = new Set();
     const seenAssetKeys = new Set();
-    return candidates.filter(card => {
-      if (!card || seen.has(card) || card.closest('#mdg-floating-panel, aside, footer, header, nav')) return false;
+    const cards = [];
+    for (const card of candidates) {
+      if (!card || seen.has(card) || card.closest('#mdg-floating-panel, aside, footer, header, nav, [role="dialog"], [class*="sidebar" i], [class*="menu" i]')) continue;
       seen.add(card);
-      const img = card.querySelector?.('img[src]');
-      if (!img?.src) return false;
-      const cardRect = card.getBoundingClientRect?.();
-      if (cardRect && (cardRect.width > 420 || cardRect.height > 360)) return false;
-      const relevantImgs = Array.from(card.querySelectorAll?.('img[src]') || [])
-        .filter(candidate => {
-          const cr = candidate.getBoundingClientRect?.();
-          return cr && cr.width > 45 && cr.height > 45;
-        });
-      if (relevantImgs.length > 1) return false;
+      const imgs = Array.from(card.querySelectorAll('img[src]')).filter(img => {
+        const r = img.getBoundingClientRect?.();
+        return r && r.width >= 30 && r.height >= 30;
+      });
+      if (!imgs.length) continue;
+      // Pick the largest image — avoids picking tiny icons/badges and also
+      // tolerates cards that contain an extra hover/status thumbnail.
+      imgs.sort((a, b) => {
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        return (rb.width * rb.height) - (ra.width * ra.height);
+      });
+      const img = imgs[0];
       const r = img.getBoundingClientRect();
-      if (r.width < 45 || r.height < 45) return false;
+      const cardRect = card.getBoundingClientRect?.();
+      // Exclude the big detail-panel preview, keep grid tiles of any size.
+      if (cardRect && (cardRect.width > 520 || cardRect.height > 460)) continue;
       const text = (card.textContent || '').trim();
-      if (!(/\.(jpe?g|png|eps|ai|svg|mov|mp4)\b/i.test(text) || /cdn\.shutterstock\.com|thumb_|shutterstock/i.test(img.src))) return false;
+      // Loose relevance: a Shutterstock image URL, a filename-looking text,
+      // or any reasonably-sized image inside a non-text node is accepted.
+      const srcOk = /shutterstock|thumb_|cdn\.|images\.|image\.|stock-photo|_crop|\.jpe?g|\.png|\.webp/i.test(img.src || '');
+      const textOk = /\.(jpe?g|png|eps|ai|svg|mov|mp4|webp)\b|shutterstock|image|photo|asset/i.test(text);
+      if (!srcOk && !textOk) continue;
+      // Skip cards that are essentially pure text/navigation.
+      const textLen = text.replace(/\s+/g, '').length;
+      if (textLen > 0 && !textOk) continue;
       const key = getShutterstockCardKey(card, img);
-      if (key && seenAssetKeys.has(key)) return false;
+      if (key && seenAssetKeys.has(key)) continue;
       if (key) seenAssetKeys.add(key);
-      return true;
-    });
+      cards.push(card);
+    }
+    return cards;
   }
 
   function getShutterstockFilenameFromCard(card, img) {
@@ -2551,7 +2579,10 @@ Filename: "${filename}"`;
       } else if (generationAsset.imageData) {
         // Save the original URL so server can fetch it if base64 fails
         imageUrl = generationAsset.imageData;
-        const shouldSkipClientImageRead = platform === 'shutterstock' && useFastMode && /cdn\.shutterstock\.com/i.test(generationAsset.imageData);
+        // Shutterstock CDN hosts (thumb./image./ak./static. + cdn.) block CORS,
+        // so a client-side canvas read always taints. Skip it and let the
+        // service worker fetch the URL server-side instead.
+        const shouldSkipClientImageRead = platform === 'shutterstock' && /shutterstock\.com/i.test(generationAsset.imageData);
         if (shouldSkipClientImageRead) {
           console.log('[MDG-SS] Skipping client image read for Shutterstock CDN; using server-side imageUrl');
         } else {
@@ -4011,7 +4042,7 @@ Filename: "${filename}"`;
             const img = c.querySelector('img');
             if (!img?.src) return false;
             const r = img.getBoundingClientRect();
-            return r.width > 45 && r.height > 45;
+            return r.width > 30 && r.height > 30;
           });
           for (const card of ssCards) {
             const img = card.querySelector('img');
@@ -4057,7 +4088,7 @@ Filename: "${filename}"`;
             const img = c.querySelector('img');
             if (!img?.src) return false;
             const r = img.getBoundingClientRect();
-            return r.width > 45 && r.height > 45;
+            return r.width > 30 && r.height > 30;
           });
         
         for (const card of cards) {
