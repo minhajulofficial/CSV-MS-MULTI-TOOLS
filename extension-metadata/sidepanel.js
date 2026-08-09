@@ -437,8 +437,15 @@ function setupHomeControls() {
   document.getElementById('sp-apply-btn')?.addEventListener('click', () => sendCmd('apply'));
   document.getElementById('sp-copy-btn')?.addEventListener('click', () => sendCmd('copy'));
   document.getElementById('sp-next-btn')?.addEventListener('click', () => sendCmd('next'));
-  document.getElementById('sp-bulk-btn')?.addEventListener('click', () => sendCmd('bulk_start'));
+  document.getElementById('sp-bulk-btn')?.addEventListener('click', async () => {
+    const ask = document.getElementById('sp-ask-bulk')?.checked;
+    await chrome.storage.local.set({ mdg_ask_bulk_selection: !!ask });
+    sendCmd('bulk_start', { ask: !!ask });
+  });
   document.getElementById('sp-stop-btn')?.addEventListener('click', () => sendCmd('bulk_stop'));
+  document.getElementById('sp-ask-bulk')?.addEventListener('change', async (e) => {
+    await chrome.storage.local.set({ mdg_ask_bulk_selection: !!e.target.checked });
+  });
   document.getElementById('sp-logout-btn')?.addEventListener('click', () => sendCmd('logout'));
   document.getElementById('sp-meta-kwlink')?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -465,6 +472,11 @@ function setupHomeControls() {
   // Refresh when tab changes
   chrome.tabs.onActivated.addListener(refreshHome);
   chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === 'complete') refreshHome(); });
+
+  // "Ask me which assets to process" defaults to OFF every time the side
+  // panel opens (unchecked). It is never restored from a previous session.
+  const askCb = document.getElementById('sp-ask-bulk');
+  if (askCb) askCb.checked = false;
 
   refreshHome();
 }

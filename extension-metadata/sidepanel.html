@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CSV Tree</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+Bengali:wght@100..900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
@@ -74,6 +77,10 @@
           </div>
           <button id="sp-bulk-btn" class="btn primary full">⚡ Start Bulk Generation</button>
           <button id="sp-stop-btn" class="btn full hidden" style="background:#ef4444;color:#fff;">■ Stop</button>
+          <label class="bulk-ask-toggle" title="When enabled, you can pick which detected assets to process before the bulk run starts. When off, every detected asset is processed automatically.">
+            <input type="checkbox" id="sp-ask-bulk" />
+            <span>Ask me which assets to process</span>
+          </label>
 
           <div id="sp-bulk-progress" class="card hidden">
             <div class="row-between"><span class="muted small">Bulk progress</span><span id="sp-bulk-count" class="acct-val">0 / 0</span></div>

@@ -1,4 +1,5 @@
-// CSV Tree In-Page Content Script (ReRank-style floating panel)
+// CSV Tree In-Page Content Script (ReRank-style floating panel)  [BUILD v4.1]
+console.log('[MDG-BUILD] content.js v4.1 loaded');
 (() => {
   // Session + credits come from chrome.storage.local — mirrored by the
   // site bridge (csvtree.pro.bd) or read from the site-linked account.
@@ -41,14 +42,15 @@
     primary: '#10b981',        // CSV Tree emerald primary
     primaryDark: '#059669',    // Emerald darker
     primaryLight: '#34d399',   // Emerald lighter
+    teal: '#14b8a6',           // CSV Tree gradient partner
     primaryGlow: 'rgba(16, 185, 129, 0.3)',
-    bg: 'rgba(6, 16, 12, 0.97)',
-    bgCard: '#0c2018',
-    bgInput: '#123026',
-    border: '#14532d',
-    borderLight: '#1e6b3d',
-    text: '#fafafa',
-    textMuted: '#a1a1aa',
+    bg: 'rgba(17, 24, 39, 0.97)',      // gray-900
+    bgCard: '#1f2937',                 // gray-800
+    bgInput: '#374151',                // gray-700
+    border: '#374151',
+    borderLight: '#4b5563',
+    text: '#f3f4f6',
+    textMuted: '#9ca3af',
     success: '#22c55e',
     warning: '#f59e0b',
     error: '#ef4444'
@@ -203,9 +205,70 @@
     return item?.img?.src || item?.img || item?.card?.querySelector?.('img')?.src || '';
   }
 
+  function upgradeShutterstockImageSize(src) {
+    // Shutterstock thumbnails encode the width in the path (e.g. -260nw-, -600w-).
+    // Bump grid thumbnails to a larger preview so the selection modal shows a
+    // clear, bigger image while keeping the load lightweight.
+    if (!src || !/shutterstock/i.test(src)) return src;
+    return String(src)
+      .replace(/(-?\d+)nw-/i, '-1000w-')
+      .replace(/(\d{3,4})w-/i, '1000w-');
+  }
+
+  function resolveBestImageSource(img) {
+    if (!img) return '';
+    // 1) currentSrc reflects what the browser actually rendered (srcset-aware)
+    try { if (img.currentSrc && !/^data:/i.test(img.currentSrc)) return img.currentSrc; } catch {}
+    // 2) srcset: pick the largest-width candidate (lazy grids put the real image here)
+    const srcset = img.getAttribute?.('srcset') || '';
+    if (srcset) {
+      let best = '';
+      let bestW = 0;
+      for (const part of srcset.split(',')) {
+        const seg = part.trim().split(/\s+/);
+        const url = seg[0];
+        if (!url) continue;
+        const w = parseInt((seg[1] || '').replace(/\D/g, ''), 10) || 0;
+        if (w >= bestW) { bestW = w; best = url; }
+      }
+      if (best) return best;
+    }
+    // 3) common lazy-load data attributes
+    for (const attr of ['data-src', 'data-lazy-src', 'data-original', 'data-lazy']) {
+      const v = img.getAttribute?.(attr);
+      if (v && !/^data:/i.test(v)) return v;
+    }
+    // 4) plain src, as long as it's not an empty placeholder
+    const src = img.getAttribute?.('src') || img.src || '';
+    return /^data:image\/gif/i.test(src) ? '' : src;
+  }
+
   function getQueueItemKey(item) {
     const src = getQueueItemImageSrc(item);
     return item?.key || (src ? getImageKeyFromSrc(src) : '');
+  }
+
+  function getLiveShutterstockCard(item) {
+    // Re-resolve the card from the live DOM because virtualized grids detach
+    // captured elements once scrolled out of view; clicking a detached node
+    // is a silent no-op.
+    if (!item) return item?.card || null;
+    const expectedSrc = getQueueItemImageSrc(item);
+    if (!expectedSrc) return item.card || null;
+    const cards = getShutterstockAssetCards();
+    if (cards.length) {
+      const byImage = cards.find(card => {
+        const img = card.querySelector('img[src]');
+        return img?.src && imageUrlsLookSame(expectedSrc, img.src);
+      });
+      if (byImage) return byImage;
+    }
+    // Fall back to the last-clicked card if it still matches, else the original.
+    if (lastClickedShutterstockCard && lastClickedShutterstockCard.isConnected) {
+      const img = lastClickedShutterstockCard.querySelector('img[src]');
+      if (img?.src && imageUrlsLookSame(expectedSrc, img.src)) return lastClickedShutterstockCard;
+    }
+    return item.card && item.card.isConnected ? item.card : null;
   }
 
   function imageUrlsLookSame(a, b) {
@@ -223,7 +286,13 @@
     };
     const ta = tail(na);
     const tb = tail(nb);
-    return !!ta && !!tb && (ta === tb || ta.includes(tb) || tb.includes(ta));
+    if (!!ta && !!tb && (ta === tb || ta.includes(tb) || tb.includes(ta))) return true;
+    // Shutterstock/Adobe asset IDs are long numeric tokens embedded in the URL
+    // path; thumbnail and preview URLs share them even when the tail differs
+    // (e.g. 260nw vs 600w size suffixes).
+    const idA = (na.match(/(\d{7,})/) || [])[1];
+    const idB = (nb.match(/(\d{7,})/) || [])[1];
+    return !!idA && idA === idB;
   }
 
   function hasSelectedMarker(el) {
@@ -1003,7 +1072,7 @@
             case 'apply': await handleApply(); break;
             case 'copy': await handleCopyAll(); break;
             case 'next': await handleNext(); break;
-            case 'bulk_start': await handleBulkMode(); break;
+            case 'bulk_start': await handleBulkMode(msg.payload || {}); break;
             case 'bulk_stop': handleStopBulk(); break;
             case 'background_keepalive_pulse':
               // Lightweight read keeps the content script responsive to the
@@ -1051,7 +1120,7 @@
       boxShadow: `0 8px 32px rgba(0, 0, 0, 0.5), 0 0 60px ${THEME.primaryGlow}`,
       minWidth: '320px',
       maxWidth: '360px',
-      fontFamily: "'Inter', 'Segoe UI', -apple-system, sans-serif",
+      fontFamily: "'Inter', 'Noto Sans Bengali', 'Segoe UI', -apple-system, sans-serif",
       color: THEME.text,
       transition: 'opacity 0.3s ease, transform 0.3s ease'
     });
@@ -1170,7 +1239,12 @@
           </div>
         </div>
 
-        <div id="mdg-error" style="display: none; background: rgba(239, 68, 68, 0.15); border: 1px solid ${THEME.error}; color: #fca5a5; padding: 10px; border-radius: 8px; font-size: 12px; margin-top: 8px;"></div>
+        <div id="mdg-error" style="display: none; background: rgba(239, 68, 68, 0.15); border: 1px solid ${THEME.error}; color: #fca5a5; padding: 10px; border-radius: 8px; font-size: 12px; margin-top: 8px;">
+          <div id="mdg-error-text"></div>
+          <button id="mdg-retry-btn" style="display: none; margin-top: 8px; background: ${THEME.bgCard}; color: ${THEME.text}; border: 1px solid ${THEME.border}; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">
+            🔄 Retry Generation
+          </button>
+        </div>
 
         <div style="margin-top: 10px; text-align: center;">
           <button id="mdg-logout-btn" style="background: none; border: none; color: ${THEME.textMuted}; font-size: 11px; cursor: pointer;">Sign Out</button>
@@ -1607,6 +1681,11 @@
     document.getElementById('mdg-logout-btn').addEventListener('click', handleLogout);
     document.getElementById('mdg-detect-btn').addEventListener('click', handleDetect);
     document.getElementById('mdg-generate-btn').addEventListener('click', handleGenerate);
+    document.getElementById('mdg-retry-btn')?.addEventListener('click', async () => {
+      hideError();
+      try { await handleDetect(); } catch {}
+      await handleGenerate();
+    });
     document.getElementById('mdg-apply-btn').addEventListener('click', handleApply);
     document.getElementById('mdg-copy-btn').addEventListener('click', handleCopyAll);
     document.getElementById('mdg-next-btn').addEventListener('click', handleNext);
@@ -2102,7 +2181,11 @@
     const text = (card?.textContent || '').replace(/\s+/g, ' ').toLowerCase();
     const filename = getShutterstockFilenameFromCard(card, img).toLowerCase();
     const ids = (text.match(/\b\d{7,}\b/g) || []);
-    return [filename, ...ids]
+    // Shutterstock/Adobe embed the asset ID in the image URL as a long number
+    // token; include it so panel-text confirmation works even when the card
+    // itself shows no filename or ID text.
+    const urlIds = ((img?.src || '').match(/\d{7,}/g) || []);
+    return [filename, ...ids, ...urlIds]
       .map(v => String(v || '').trim().toLowerCase())
       .filter(v => v && !/^shutterstock-\d+\.jpg$/i.test(v) && !/^\.?jpe?g$/i.test(v) && !/^\.?png$/i.test(v));
   }
@@ -2116,18 +2199,37 @@
     if (detectPlatform() !== 'shutterstock') return true;
     const expectedSrc = getQueueItemImageSrc(item);
     const expectedIds = getShutterstockCardIdentifiers(item?.card);
-    for (let attempt = 0; attempt < 20; attempt++) {
+    let lastReason = '';
+    for (let attempt = 0; attempt < 25; attempt++) {
       if (hasSelectedMarker(item?.card)) return true;
       const selectedCard = getShutterstockAssetCards().find(card => hasSelectedMarker(card));
       const selectedImg = selectedCard?.querySelector?.('img[src]');
       if (selectedImg?.src && imageUrlsLookSame(expectedSrc, selectedImg.src)) return true;
       const panelText = getShutterstockDetailPanelText();
       if (expectedIds.length && expectedIds.some(id => panelText.includes(id))) return true;
-      if (attempt === 2 || attempt === 6 || attempt === 12) {
-        triggerClick(item.card);
+      const panelImg = getShutterstockDetailPanelImage();
+      if (panelImg && imageUrlsLookSame(expectedSrc, panelImg)) return true;
+      if (attempt === 2 || attempt === 6 || attempt === 12 || attempt === 18 || attempt === 24) {
+        const clickCard = getLiveShutterstockCard(item) || item.card;
+        if (clickCard) triggerClick(clickCard);
       }
       await sleep(300);
+      if (attempt === 8 || attempt === 16 || attempt === 24) {
+        console.log('[MDG-SS] Selection check', attempt, {
+          expectedSrc: expectedSrc.slice(0, 80),
+          expectedIds,
+          cardConnected: !!item.card?.isConnected,
+          cardVisible: isVisibleElement(item.card),
+          markerOnCard: hasSelectedMarker(item.card),
+          markerAnywhere: getShutterstockAssetCards().some(card => hasSelectedMarker(card)),
+          panelTextLen: panelText.length,
+          panelTextSample: panelText.slice(0, 120),
+          panelImg: (panelImg || '').slice(0, 80),
+          liveCard: !!getLiveShutterstockCard(item)
+        });
+      }
     }
+    console.warn('[MDG-SS] Bulk selection confirmation failed. last panel text:', lastReason || getShutterstockDetailPanelText().slice(0, 200));
     return false;
   }
 
@@ -2565,6 +2667,12 @@ Filename: "${filename}"`;
     hideError();
     hideResults();
 
+    // Auto-retry loop: transient failures (rate limits, timeouts, weak AI
+    // output like too-few keywords) retry with re-detection up to 3 times
+    // before giving up and showing the manual Retry button.
+    const MAX_GEN_ATTEMPTS = 3;
+    for (let genAttempt = 1; genAttempt <= MAX_GEN_ATTEMPTS; genAttempt++) {
+
     try {
       const generationAsset = { ...detectedAsset };
       const filename = generationAsset.filename || (generationAsset.assetId ? `adobe-file-${generationAsset.assetId}.jpg` : `asset-${Date.now()}.jpg`);
@@ -2668,12 +2776,6 @@ Filename: "${filename}"`;
         }
       }
 
-      validateGeneratedMetadata(result, {
-        platform,
-        filename,
-        hasVisualInput: Boolean(imageBase64 || imageUrl),
-      });
-
       result.assetKey = getAssetKey(generationAsset);
       result.assetId = generationAsset.assetId || null;
       result.imageKey = generationAsset.imageData ? getImageKeyFromSrc(generationAsset.imageData) : '';
@@ -2735,6 +2837,16 @@ Filename: "${filename}"`;
         } catch (e) { console.warn('[MDG] Title pre-enforce failed', e); }
       }
 
+      // Validate AFTER keyword enrichment/padding so that Shutterstock's
+      // top-up keywords (title/description harvest + supplements) count
+      // toward the floor. Validating the raw AI output (e.g. 23-24 keywords)
+      // before padding caused spurious "AI returned only N keywords" failures.
+      validateGeneratedMetadata(result, {
+        platform,
+        filename,
+        hasVisualInput: Boolean(imageBase64 || imageUrl),
+      });
+
       lastGeneratedMeta = result;
       showResults(result);
 
@@ -2752,18 +2864,32 @@ Filename: "${filename}"`;
       const rawMsg = e?.message || String(e);
       const errMsg = sanitizeErrorMessage(rawMsg);
 
+      // Decide whether this is worth auto-retrying. Validation failures
+      // ("AI returned only N keywords", weak title, incomplete metadata)
+      // and transient network errors all benefit from a re-detect + retry.
+      const isRetryable = /429|rate limit|timeout|abort|AI returned only|returned incomplete|weak title|incomplete metadata|example\/dummy/i.test(rawMsg);
+
+      if (isRetryable && genAttempt < MAX_GEN_ATTEMPTS) {
+        console.warn(`[MDG] Auto-retry ${genAttempt}/${MAX_GEN_ATTEMPTS} after:`, rawMsg);
+        setStatus(`Retrying (${genAttempt}/${MAX_GEN_ATTEMPTS})...`, THEME.warning);
+        showProgress(Math.min(20, genAttempt * 7));
+        await sleep(1200 * genAttempt);
+        try { await handleDetect(); } catch {}
+        continue;
+      }
+
       // User-friendly error messages
       if (/429|rate limit/i.test(rawMsg)) {
-        showError('AI service busy. Please wait 1-2 minutes and try again.');
+        showError('AI service busy. Please wait 1-2 minutes and try again.', true);
         setStatus('Rate Limited', THEME.warning);
       } else if (/timeout|abort/i.test(rawMsg)) {
-        showError('Request timed out. Please try again.');
+        showError('Request timed out. Please try again.', true);
         setStatus('Timeout', THEME.warning);
       } else if (/credits|Insufficient/i.test(rawMsg)) {
         showError(`Not enough credits. Buy more at ${SITE_ORIGIN}/credits`);
         setStatus('No Credits', THEME.warning);
       } else {
-        showError('Generation failed: ' + errMsg);
+        showError('Generation failed: ' + errMsg, true);
         setStatus('Error', THEME.error);
       }
 
@@ -2771,6 +2897,7 @@ Filename: "${filename}"`;
     } finally {
       isProcessing = false;
       hideProgress();
+    }
     }
   }
 
@@ -3999,7 +4126,7 @@ Filename: "${filename}"`;
   }
   
   // ========== BULK MODE ==========
-  async function handleBulkMode() {
+  async function handleBulkMode(opts = {}) {
     if (isBulkMode) return;
     
     isBulkMode = true;
@@ -4109,6 +4236,27 @@ Filename: "${filename}"`;
         return;
       }
 
+      // Optional: let the user hand-pick which detected assets to process.
+      // Dreamstime is one-asset-per-page so there is nothing to choose from.
+      const askSelection = !!opts.ask && detectPlatform() !== 'dreamstime';
+      if (askSelection) {
+        const picked = await showBulkSelectionModal(bulkQueue);
+        if (picked === null) {
+          // User cancelled — leave everything as it was, exit bulk mode.
+          setStatus('Bulk cancelled', '#f59e0b');
+          endBulkMode();
+          return;
+        }
+        bulkQueue = picked;
+        bulkTotal = bulkQueue.length;
+        if (bulkTotal === 0) {
+          setStatus('No assets selected!', '#f59e0b');
+          endBulkMode();
+          return;
+        }
+        console.log('[MDG] Bulk selection confirmed:', bulkTotal, 'assets');
+      }
+
       // Resume from the currently selected card so the user can continue from
       // wherever they left off (e.g. after manually doing #1-10, selecting #11
       // should start the bulk at #11, not #1).
@@ -4142,9 +4290,24 @@ Filename: "${filename}"`;
         bulkExpectedItem = item;
         
         // Click on the asset to select it (Dreamstime has no card — single asset per page)
-        if (item.card) {
-          item.card.scrollIntoView?.({ block: 'center' });
-          triggerClick(item.card);
+        let liveCard = item.card;
+        if (detectPlatform() === 'shutterstock') {
+          liveCard = getLiveShutterstockCard(item);
+          if (!liveCard) {
+            console.warn('[MDG-SS] Live card not found for bulk item', i + 1, 'key:', itemKey);
+            showError('Shutterstock grid changed under bulk mode (asset not found). Restart bulk after scrolling back.');
+            bulkStoppedEarly = true;
+            break;
+          }
+          if (liveCard !== item.card) {
+            console.log('[MDG-SS] Re-resolved live card for item', i + 1);
+            item.card = liveCard;
+          }
+        }
+        if (liveCard) {
+          liveCard.scrollIntoView?.({ block: 'center' });
+          await sleep(150);
+          triggerClick(liveCard);
         }
         if (detectPlatform() === 'shutterstock') {
           const selected = await waitForShutterstockBulkSelection(item);
@@ -4273,6 +4436,214 @@ Filename: "${filename}"`;
     const sb = document.getElementById('mdg-stop-btn'); if (sb) sb.style.display = 'none';
     const bp = document.getElementById('mdg-bulk-progress'); if (bp) bp.style.display = 'none';
     pushState({ bulk: null });
+  }
+
+  // ========== BULK ASSET SELECTION MODAL ==========
+  // When "Ask me which assets to process" is enabled, show an overlay listing
+  // every detected asset (thumbnail + checkbox). Returns the filtered queue,
+  // or null when the user cancels.
+  function showBulkSelectionModal(queue) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.id = 'mdg-select-overlay';
+      Object.assign(overlay.style, {
+        position: 'fixed', inset: '0', zIndex: '2147483647',
+        background: 'rgba(17, 24, 39, 0.8)', backdropFilter: 'blur(6px)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px',
+        fontFamily: "'Inter', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      });
+      const modal = document.createElement('div');
+      modal.style.cssText = `background:#1f2937;border:1px solid #374151;border-radius:16px;max-width:1400px;width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.5);`;
+      overlay.appendChild(modal);
+
+      // Header
+      const header = document.createElement('div');
+      header.style.cssText = `display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #374151;`;
+      const title = document.createElement('div');
+      title.style.cssText = `font-weight:700;font-size:14px;color:#f3f4f6;`;
+      title.textContent = `Select assets to process (${queue.length} detected) - v4.1`;
+      const closeBtn = document.createElement('button');
+      closeBtn.textContent = '✕';
+      closeBtn.style.cssText = `background:transparent;border:none;color:#9ca3af;cursor:pointer;font-size:16px;padding:4px 8px;border-radius:8px;`;
+      closeBtn.addEventListener('mouseenter', () => closeBtn.style.color = '#f3f4f6');
+      closeBtn.addEventListener('click', () => { cleanup(); resolve(null); });
+      header.appendChild(title);
+      header.appendChild(closeBtn);
+      modal.appendChild(header);
+
+      // Toolbar: select all / none / counter
+      const toolbar = document.createElement('div');
+      toolbar.style.cssText = `display:flex;gap:10px;align-items:center;padding:10px 18px;border-bottom:1px solid #374151;flex-wrap:wrap;`;
+      const selectAll = document.createElement('button');
+      selectAll.textContent = 'Select all';
+      const selectNone = document.createElement('button');
+      selectNone.textContent = 'Clear';
+      [selectAll, selectNone].forEach(btn => {
+        btn.style.cssText = `background:#374151;border:1px solid #4b5563;color:#e5e7eb;border-radius:999px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;`;
+        btn.addEventListener('mouseenter', () => { btn.style.borderColor = '#10b981'; btn.style.background = 'rgba(16,185,129,.15)'; });
+        btn.addEventListener('mouseleave', () => { btn.style.borderColor = '#4b5563'; btn.style.background = '#374151'; });
+      });      const counter = document.createElement('div');
+      counter.style.cssText = `font-size:12px;color:#9ca3af;margin-left:auto;`;
+      toolbar.appendChild(selectAll);
+      toolbar.appendChild(selectNone);
+      toolbar.appendChild(counter);
+      modal.appendChild(toolbar);      // Force our own stylesheet so the host page CSS can never override the layout.
+      const ownStyle = document.createElement('style');
+      ownStyle.textContent = `
+        #mdg-select-overlay * { box-sizing: border-box; }
+        #mdg-select-overlay .mdg-sel-list { display: grid !important; grid-template-columns: repeat(3, 1fr) !important; grid-auto-rows: 360px !important; gap: 16px !important; align-content: start !important; overflow-y: auto !important; flex: 1 !important; padding: 12px 18px !important; }
+        #mdg-select-overlay .mdg-sel-tile { display: flex !important; flex-direction: column !important; min-width: 0 !important; overflow: hidden !important; height: 360px !important; min-height: 360px !important; max-height: 360px !important; background: #111827 !important; border: 1px solid #374151 !important; border-radius: 12px !important; }
+        #mdg-select-overlay .mdg-sel-imgwrap { position: relative !important; width: 100% !important; height: 320px !important; min-height: 320px !important; flex: none !important; overflow: hidden !important; background: #111827 !important; }
+        #mdg-select-overlay .mdg-sel-img { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; display: block !important; padding: 4px; }
+      `;
+      overlay.appendChild(ownStyle);
+      console.log('[MDG-SEL] modal v4.1 (3-col, fixed 320px cards, object-fit contain)');
+
+      // List: fixed 3 columns, one row of 3 at a time, then scrolls down.
+      const list = document.createElement('div');
+      list.className = 'mdg-sel-list';
+      list.style.cssText = `overflow-y:auto;padding:12px 18px;flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-content:start;`;
+      modal.appendChild(list);
+
+      const items = queue.map((item, idx) => {
+        const cardImg = item?.card?.querySelector?.('img[src]');
+        const resolved = resolveBestImageSource(cardImg) || getQueueItemImageSrc(item);
+        const srcCandidates = [upgradeShutterstockImageSize(resolved), resolved, getQueueItemImageSrc(item)].filter(Boolean);
+        const label = getShutterstockFilenameFromCard(item?.card, item?.card?.querySelector?.('img[src]'))
+          .replace(/^shutterstock-\d+\.jpg$/i, '')
+          .replace(/\.(jpe?g|png|eps|ai|svg|mov|mp4)$/i, '')
+          .replace(/[-_]+/g, ' ')
+          .trim();
+        const tile = document.createElement('label');
+        tile.className = 'mdg-sel-tile';
+        tile.style.cssText = `display:flex;flex-direction:column;border:1px solid #374151;border-radius:12px;overflow:hidden;cursor:pointer;background:#111827;height:360px;min-height:360px;max-height:360px;`;
+        const imgWrap = document.createElement('div');
+        imgWrap.className = 'mdg-sel-imgwrap';
+        imgWrap.style.cssText = `position:relative;width:100%;height:320px;min-height:320px;background:#111827;overflow:hidden;`;
+        const img = document.createElement('img');
+        img.className = 'mdg-sel-img';
+        img.src = srcCandidates[0];
+        img.style.cssText = `position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;transition:transform .2s ease;`;
+        img.addEventListener('mouseenter', () => { img.style.transform = 'scale(1.12)'; });
+        img.addEventListener('mouseleave', () => { img.style.transform = 'scale(1)'; });
+        let candidateIdx = 0;
+        img.addEventListener('load', () => {
+          if (!img.__mdgLogged) console.log('[MDG-SEL] Thumbnail OK', idx + 1, String(img.currentSrc || img.src).slice(0, 100));
+        });
+        img.addEventListener('error', () => {
+          if (!img.__mdgLogged) {
+            img.__mdgLogged = true;
+            console.warn('[MDG-SEL] Thumbnail load failed for item', idx + 1, { src: img.src, candidates: srcCandidates, cardImgSrc: cardImg?.getAttribute?.('src') });
+          }
+          candidateIdx++;
+          const next = srcCandidates[candidateIdx];
+          if (next && next !== img.src) { img.src = next; return; }
+          img.style.display = 'none';
+          imgWrap.innerHTML = '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:28px;color:#334155;">🖼️</div>';
+        });
+        imgWrap.appendChild(img);
+        const checkRow = document.createElement('div');
+        checkRow.style.cssText = `display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid #374151;`;
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = true;
+        cb.style.cssText = `accent-color:#10b981;cursor:pointer;`;
+        cb.addEventListener('change', updateCounter);
+        const num = document.createElement('span');
+        num.textContent = `${idx + 1}`;
+        num.style.cssText = `font-size:12px;color:#6b7280;margin-left:auto;font-weight:700;`;
+        const titleEl = document.createElement('div');
+        titleEl.textContent = label || `Asset ${idx + 1}`;
+        titleEl.style.cssText = `font-size:11px;color:#9ca3af;line-height:1.2;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;`;
+        checkRow.appendChild(cb);
+        checkRow.appendChild(titleEl);
+        checkRow.appendChild(num);
+        tile.appendChild(imgWrap);
+        tile.appendChild(checkRow);
+        // Clicking anywhere on the tile toggles the checkbox (unless clicking the checkbox itself).
+        tile.addEventListener('click', (e) => {
+          if (e.target === cb) return;
+          cb.checked = !cb.checked;
+          updateCounter();
+        });
+        list.appendChild(tile);
+        return { cb, idx };
+      });
+
+      // Footer
+      const footer = document.createElement('div');
+      footer.style.cssText = `display:flex;gap:10px;padding:12px 18px;border-top:1px solid #1e293b;`;
+
+      // Wire Select all / Clear once items exist (they toggle every checkbox).
+      selectAll.addEventListener('click', () => {
+        items.forEach(it => { it.cb.checked = true; });
+        updateCounter();
+      });
+      selectNone.addEventListener('click', () => {
+        items.forEach(it => { it.cb.checked = false; });
+        updateCounter();
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.style.cssText = `background:transparent;border:1px solid #4b5563;color:#9ca3af;border-radius:999px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer;transition:all .15s;`;
+      cancelBtn.addEventListener('mouseenter', () => cancelBtn.style.borderColor = '#10b981');
+      cancelBtn.addEventListener('mouseleave', () => cancelBtn.style.borderColor = '#4b5563');
+      cancelBtn.addEventListener('click', () => { cleanup(); resolve(null); });
+      const startBtn = document.createElement('button');
+      startBtn.style.cssText = `flex:1;background:linear-gradient(135deg,#10b981,#14b8a6);color:#fff;border:none;border-radius:999px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 8px 30px -8px rgba(16,185,129,.55);`;
+      startBtn.addEventListener('mouseenter', () => startBtn.style.filter = 'brightness(1.08)');
+      startBtn.addEventListener('mouseleave', () => startBtn.style.filter = 'none');
+      startBtn.addEventListener('click', () => {
+        const selected = items.filter(i => i.cb.checked).map(i => queue[i.idx]);
+        cleanup();
+        resolve(selected);
+      });
+      footer.appendChild(cancelBtn);
+      footer.appendChild(startBtn);
+      modal.appendChild(footer);
+
+      function updateCounter() {
+        const n = items.filter(i => i.cb.checked).length;
+        counter.textContent = `${n} / ${queue.length} selected`;
+        startBtn.textContent = n === 0 ? 'Select at least one' : `Process ${n} asset${n === 1 ? '' : 's'}`;
+        startBtn.disabled = n === 0;
+        startBtn.style.opacity = n === 0 ? '0.5' : '1';
+        startBtn.style.cursor = n === 0 ? 'not-allowed' : 'pointer';
+      }
+
+      function cleanup() {
+        document.removeEventListener('keydown', onKey);
+        if (overlay.parentElement) overlay.remove();
+      }
+      function onKey(e) {
+        if (e.key === 'Escape') { cleanup(); resolve(null); }
+        if (e.key === 'Enter' && items.some(i => i.cb.checked)) {
+          const selected = items.filter(i => i.cb.checked).map(i => queue[i.idx]);
+          cleanup();
+          resolve(selected);
+        }
+      }
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(overlay);
+      updateCounter();
+
+      // Diagnostic: report the real computed layout so we can see if host page
+      // CSS is overriding our scoped rules.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        try {
+          const firstTile = list.querySelector('.mdg-sel-tile');
+          const firstWrap = list.querySelector('.mdg-sel-imgwrap');
+          console.log('[MDG-SEL] LAYOUT DIAG', {
+            listDisplay: getComputedStyle(list).display,
+            listCols: getComputedStyle(list).gridTemplateColumns,
+            tileDisplay: firstTile ? getComputedStyle(firstTile).display : 'none',
+            imgWrapHeight: firstWrap ? getComputedStyle(firstWrap).height : 'none',
+            tileRect: firstTile ? { w: firstTile.getBoundingClientRect().width, h: firstTile.getBoundingClientRect().height } : null,
+          });
+        } catch (err) { console.warn('[MDG-SEL] LAYOUT DIAG failed', err); }
+      }));
+    });
   }
 
   // ===== Background-tab throttle prevention =====
@@ -4802,10 +5173,48 @@ Filename: "${filename}"`;
     el.style.display = 'block';
     el.style.visibility = 'visible';
     try { el.focus?.(); } catch {}
-    ['pointerover', 'mouseover', 'pointerenter', 'mouseenter', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(type => {
-      const EventCtor = type.startsWith('pointer') && typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
-      el.dispatchEvent(new EventCtor(type, { bubbles: true, cancelable: true, view: window, pointerId: 1, pointerType: 'mouse', button: 0, buttons: type.includes('down') ? 1 : 0 }));
+    const targets = [];
+    const img = el.querySelector?.('img[src]');
+    if (img && img !== el) targets.push(img);
+    const clickable = getClickableElement(img || el);
+    if (clickable && !targets.includes(clickable)) targets.push(clickable);
+    targets.push(el);
+    targets.forEach(target => {
+      try { target.click?.(); } catch {}
+      ['pointerover', 'mouseover', 'pointerenter', 'mouseenter', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(type => {
+        const EventCtor = type.startsWith('pointer') && typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
+        target.dispatchEvent(new EventCtor(type, { bubbles: true, cancelable: true, view: window, pointerId: 1, pointerType: 'mouse', button: 0, buttons: type.includes('down') ? 1 : 0 }));
+      });
     });
+  }
+
+  function getShutterstockDetailPanelImage() {
+    // The detail panel preview sits near the Save button. Prefer that region;
+    // fall back to the largest image on the page (grid tiles are capped at
+    // ~520x460, so a big preview wins over tiles).
+    const saveBtn = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"]'))
+      .filter(b => !b.closest('#mdg-floating-panel') && isVisibleElement(b))
+      .find(b => /^save\b/i.test((b.textContent || b.value || '').trim()));
+    let nearSave = null;
+    if (saveBtn) {
+      for (let p = saveBtn.parentElement, depth = 0; p && depth < 12; p = p.parentElement, depth++) {
+        const imgsNear = Array.from(p.querySelectorAll?.('img[src]') || []).filter(img => isVisibleElement(img) && !img.closest('#mdg-floating-panel'));
+        for (const img of imgsNear) {
+          const r = img.getBoundingClientRect?.();
+          const area = (r?.width || 0) * (r?.height || 0);
+          if (area > (nearSave?.area || 0)) nearSave = { src: img.src, area };
+        }
+      }
+    }
+    if (nearSave && nearSave.area >= 40000) return nearSave.src;
+    let best = null;
+    const imgs = Array.from(document.querySelectorAll('img[src]')).filter(img => isVisibleElement(img) && !img.closest('#mdg-floating-panel'));
+    for (const img of imgs) {
+      const r = img.getBoundingClientRect?.();
+      const area = (r?.width || 0) * (r?.height || 0);
+      if (area > (best?.area || 0)) best = { src: img.src, area };
+    }
+    return best && best.area >= 40000 ? best.src : '';
   }
 
   async function setInputValue(el, value, pressEnter = false) {
@@ -4845,11 +5254,15 @@ Filename: "${filename}"`;
     pushState({ status: { text, color } });
   }
 
-  function showError(msg) {
+  function showError(msg, showRetry = false) {
     const el = document.getElementById('mdg-error');
     if (el) {
-      el.textContent = msg;
+      const textEl = document.getElementById('mdg-error-text');
+      if (textEl) textEl.textContent = msg;
+      else el.textContent = msg;
       el.style.display = 'block';
+      const rb = document.getElementById('mdg-retry-btn');
+      if (rb) rb.style.display = showRetry ? 'block' : 'none';
     }
     pushState({ error: msg });
   }
@@ -4857,6 +5270,8 @@ Filename: "${filename}"`;
   function hideError() {
     const el = document.getElementById('mdg-error');
     if (el) el.style.display = 'none';
+    const rb = document.getElementById('mdg-retry-btn');
+    if (rb) rb.style.display = 'none';
     pushState({ error: null });
   }
 

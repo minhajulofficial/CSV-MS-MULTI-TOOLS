@@ -5,6 +5,7 @@
                                         "16":  "icons/icon16.png",
                                         "48":  "icons/icon48.png"
                                     },
+                   "default_popup":  "popup.html",
                    "default_title":  "CSV Tree - Open side panel"
                },
     "background":  {
@@ -97,7 +98,7 @@
     "side_panel":  {
                        "default_path":  "sidepanel.html"
                    },
-    "version":  "2.2.19",
+    "version":  "2.2.20",
     "web_accessible_resources":  [
                                      {
                                          "matches":  [
