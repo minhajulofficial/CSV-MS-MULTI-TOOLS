@@ -72,6 +72,7 @@ import ReportsTab from '../components/admin/ReportsTab';
 import MicrostockTab from '../components/admin/MicrostockTab';
 import IntelAdminTab from '../components/admin/IntelAdminTab';
 import SiteMeta from '../components/SiteMeta';
+import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
 
 // Sidebar tabs grouped into thematic sections so the admin panel
@@ -610,7 +611,8 @@ export default function AdminPanel() {
         </aside>
 
         <div className="flex-1 min-w-0 page-enter">
-      {tab === 'overview' && (
+          <ErrorBoundary>
+          {tab === 'overview' && (
         <div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6 stagger-children">
             <StatCard label="Total Users" value={stats.total} icon={<UsersIcon size={16}/>} color="green" />
@@ -1147,6 +1149,7 @@ export default function AdminPanel() {
         </div>
       )}
 
+          </ErrorBoundary>
         </div>
       </div>
 
