@@ -10,6 +10,10 @@ import { LoadingBlock } from './IntelUi';
 const OverviewView = lazy(() => import('./views/OverviewView'));
 const KeywordResearchView = lazy(() => import('./views/KeywordResearchView'));
 const NicheAnalyzerView = lazy(() => import('./views/NicheAnalyzerView'));
+const HeatmapView = lazy(() => import('./views/HeatmapView'));
+const TrendsView = lazy(() => import('./views/TrendsView'));
+const ContentGapsView = lazy(() => import('./views/ContentGapsView'));
+const CompareView = lazy(() => import('./views/CompareView'));
 
 const NAV = {
   overview: { icon: 'grid', label: 'Overview' },
@@ -109,6 +113,34 @@ export default function MarketIntelligenceModule() {
       return (
         <Suspense fallback={<LoadingBlock label="Loading niche analyzer…" />}>
           <NicheAnalyzerView />
+        </Suspense>
+      );
+    }
+    if (view === 'heatmap') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading heatmap…" />}>
+          <HeatmapView />
+        </Suspense>
+      );
+    }
+    if (view === 'trends') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading trend analyzer…" />}>
+          <TrendsView />
+        </Suspense>
+      );
+    }
+    if (view === 'gaps') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading content gaps…" />}>
+          <ContentGapsView />
+        </Suspense>
+      );
+    }
+    if (view === 'compare') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading compare…" />}>
+          <CompareView />
         </Suspense>
       );
     }
