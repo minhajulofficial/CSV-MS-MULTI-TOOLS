@@ -4,7 +4,7 @@
 // trust over its own guessing. Every output row is an AI Insight; the
 // model is required to separate dataDriven points from inferences.
 import React, { useMemo, useRef, useState } from 'react';
-import { Send, Loader2, Sparkles, RefreshCw } from 'lucide-react';
+import { Send, Loader2, Sparkles } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useSiteSettings } from '../../../contexts/SettingsContext';
 import { useToast } from '../../../contexts/ToastContext';

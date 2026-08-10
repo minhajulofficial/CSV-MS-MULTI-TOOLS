@@ -137,3 +137,88 @@ export async function askMarketAnalyst(question, researchContext = '', callbacks
     dataType: 'ai_insight',
   };
 }
+
+function ideasInstruction(nicheName, gapContext, count) {
+  return `You are a content strategist for microstock contributors focused on the niche "${nicheName}".
+CURATED GAP CONTEXT (labelled data - build on it):
+${gapContext || 'No curated gaps attached.'}
+
+Generate ${count} concrete, sellable content ideas for this niche. Prioritise the gaps; avoid generic cliches.
+
+Return STRICT JSON only:
+{
+  "ideas": [
+    {
+      "title": "short sellable title",
+      "angle": "what makes it different from existing supply",
+      "style": "production style (photo-real / flat vector / editorial...)",
+      "orientation": "landscape | portrait | square | multi",
+      "keywords": ["6-8 stock-style keywords"]
+    }
+  ]
+}
+Do not mention real client or marketplace names. Be concrete about the scene.`;
+}
+
+/**
+ * AI content-idea expansion for a niche (Phase 6). Based on curated gap
+ * context; ideas are AI Insight, the gaps are curated DATA.
+ */
+export async function generateContentIdeas(nicheName, gapContext, count = 6, callbacks = {}) {
+  const { text, provider, fallback } = await runVisionAi(
+    ideasInstruction(nicheName, gapContext, count),
+    PLACEHOLDER_PNG_B64,
+    'image/png',
+    callbacks,
+  );
+  const parsed = parseJsonStrict(text);
+  const raw = Array.isArray(parsed.ideas) ? parsed.ideas : [];
+  return {
+    ideas: raw.slice(0, count).map((i) => ({
+      title: i.title || 'Untitled idea',
+      angle: i.angle || '',
+      style: i.style || '',
+      orientation: i.orientation || 'landscape',
+      keywords: Array.isArray(i.keywords) ? i.keywords : [],
+    })),
+    provider,
+    fallback,
+    dataType: 'ai_insight',
+  };
+}
+
+function promptInstruction(spec) {
+  return `You are a prompt engineer for an AI image generator (stock-legal output only, no trademarked characters).
+Input spec:
+${spec}
+
+Write a professional generation prompt and supporting fields. Return STRICT JSON only:
+{
+  "prompt": "full detailed prompt, 60-120 words, scene + subject + lighting + style + camera",
+  "negativePrompt": "common failure words to exclude",
+  "ratio": "one of: 1:1 | 16:9 | 4:5 | 9:16"
+}
+Keep the prompt non-branded and commercially safe.`;
+}
+
+/**
+ * AI polish of an image-generation prompt (Phase 6). The template part is
+ * the UI's job (Computed); this only improves wording (AI Insight).
+ */
+export async function generateAiPrompt(spec, callbacks = {}) {
+  const { text, provider, fallback } = await runVisionAi(
+    promptInstruction(spec),
+    PLACEHOLDER_PNG_B64,
+    'image/png',
+    callbacks,
+  );
+  const parsed = parseJsonStrict(text);
+  return {
+    prompt: parsed.prompt || '',
+    negativePrompt: parsed.negativePrompt || '',
+    ratio: parsed.ratio || '1:1',
+    provider,
+    fallback,
+    dataType: 'ai_insight',
+  };
+}
