@@ -2049,3 +2049,47 @@ export function formatBytes(n) {
 }
 
 export { ADMIN_EMAIL };
+
+// ---------------------------------------------------------------------------
+// Generic vision/text call used by the Market Intelligence module.
+//
+// Sends `instructionText` (+ optional base64 image) through the SAME
+// provider/key/fallback machinery as metadata generation, so the user's
+// configured providers and admin-provided keys are respected. The caller
+// is responsible for parsing structured JSON out of `text`.
+//
+// @param {string} instructionText - the prompt
+// @param {string|null} [imageBase64] - data URI WITHOUT the `data:...;base64,` prefix
+// @param {string} [mimeType='image/png']
+// @param {object} [callbacks] - onFallback({ from, to, reason })
+export async function runVisionAi(instructionText, imageBase64 = null, mimeType = 'image/png', callbacks = {}) {
+  const selected = getSelectedProvider();
+  const plan = buildAttemptPlan(selected);
+  if (!plan.length) {
+    throw new Error(`No API key configured for ${getProvider(selected).name}. Click "API Keys" to add one.`);
+  }
+  const errors = [];
+  let lastProvider = null;
+  for (let i = 0; i < plan.length; i++) {
+    const { providerId, keyValue } = plan[i];
+    try {
+      const text = await withRetry(providerId, () =>
+        callProvider(providerId, keyValue, instructionText, imageBase64, mimeType)
+      );
+      lastProvider = providerId;
+      markKeyUsed(providerId, keyValue);
+      return { text, provider: lastProvider, fallback: lastProvider !== selected };
+    } catch (err) {
+      const isAuth = isKeyAuthError(err);
+      const isRate = isRateLimitError(err);
+      if (isAuth || isRate) markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
+      errors.push({ providerId, message: err.message || String(err) });
+      if (i + 1 < plan.length && callbacks.onFallback) {
+        try {
+          callbacks.onFallback({ from: providerId, to: plan[i + 1].providerId, reason: err.message || String(err) });
+        } catch {}
+      }
+    }
+  }
+  throw new Error(`All AI providers failed: ${errors.map((e) => e.message).join(' | ')}`);
+}

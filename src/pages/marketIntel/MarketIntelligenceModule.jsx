@@ -14,6 +14,10 @@ const HeatmapView = lazy(() => import('./views/HeatmapView'));
 const TrendsView = lazy(() => import('./views/TrendsView'));
 const ContentGapsView = lazy(() => import('./views/ContentGapsView'));
 const CompareView = lazy(() => import('./views/CompareView'));
+const AssetResearchView = lazy(() => import('./views/AssetResearchView'));
+const ImageAnalyzerView = lazy(() => import('./views/ImageAnalyzerView'));
+const SimilarityView = lazy(() => import('./views/SimilarityView'));
+const PortfolioResearchView = lazy(() => import('./views/PortfolioResearchView'));
 
 const NAV = {
   overview: { icon: 'grid', label: 'Overview' },
@@ -141,6 +145,34 @@ export default function MarketIntelligenceModule() {
       return (
         <Suspense fallback={<LoadingBlock label="Loading compare…" />}>
           <CompareView />
+        </Suspense>
+      );
+    }
+    if (view === 'asset') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading asset research…" />}>
+          <AssetResearchView />
+        </Suspense>
+      );
+    }
+    if (view === 'image') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading image analyzer…" />}>
+          <ImageAnalyzerView />
+        </Suspense>
+      );
+    }
+    if (view === 'similarity') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading similarity search…" />}>
+          <SimilarityView />
+        </Suspense>
+      );
+    }
+    if (view === 'portfolio') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading portfolio research…" />}>
+          <PortfolioResearchView />
         </Suspense>
       );
     }
