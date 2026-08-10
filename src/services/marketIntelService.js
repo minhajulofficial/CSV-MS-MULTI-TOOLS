@@ -209,8 +209,12 @@ export async function listExports(uid) {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
-export async function addExportRecord(uid, { type, format, summary, fileName }) {
-  return addOwned(exportColl(uid), { uid, type, format, summary, fileName });
+export function subscribeExports(uid, cb) {
+  return onSnapshot(query(exportColl(uid), orderBy('createdAt', 'desc')), cb);
+}
+
+export async function addExportRecord(uid, { type, format, summary, fileName, content = null }) {
+  return addOwned(exportColl(uid), { uid, type, format, summary, fileName, content });
 }
 
 // Sub-collection helpers for project notes/items (kept simple; items are

@@ -2,26 +2,33 @@
 // Two layers: curated gap shortlist (Curated, from our library) and an
 // optional AI expansion pass (AI Insight) that builds on those gaps.
 import React, { useMemo, useState } from 'react';
-import { Lightbulb, Loader2, Sparkles } from 'lucide-react';
+import { Lightbulb, Loader2, Sparkles, Bookmark, Check } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useSiteSettings } from '../../../contexts/SettingsContext';
 import { useToast } from '../../../contexts/ToastContext';
-import { chargeIntelAction, MARKET_INTEL_CONFIG_DEFAULTS, allNiches } from '../../../services/marketIntelService';
+import { chargeIntelAction, addSavedIdea, MARKET_INTEL_CONFIG_DEFAULTS, allNiches } from '../../../services/marketIntelService';
 import { generateContentIdeas } from '../../../services/intelAi';
 import { IntelCard, ProvenanceTag, NoteBanner, EmptyState } from '../IntelUi';
 
-function IdeaCard({ badge, badgeTone, idea, onUse }) {
+function IdeaCard({ badge, badgeTone, idea, onUse, onSave, savingKey }) {
   return (
     <div className="rounded-xl border border-gray-100 dark:border-gray-800 p-3 flex flex-col gap-1.5">
       <div className="flex items-start justify-between gap-2">
         <span className="text-[11px] font-extrabold leading-snug">{idea.title}</span>
-        <span
-          className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold ${
-            badgeTone === 'green' ? 'bg-green-50 text-green-600 dark:bg-green-900/20 dark:text-green-300' : 'bg-sky-50 text-sky-600 dark:bg-sky-900/20 dark:text-sky-300'
-          }`}
-        >
-          {badge}
-        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          <span
+            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+              badgeTone === 'green' ? 'bg-green-50 text-green-600 dark:bg-green-900/20 dark:text-green-300' : 'bg-sky-50 text-sky-600 dark:bg-sky-900/20 dark:text-sky-300'
+            }`}
+          >
+            {badge}
+          </span>
+          {onSave && (
+            <button onClick={() => onSave(idea)} disabled={savingKey === idea.title} title="Save to Workspace" className="p-1 rounded hover:bg-green-50 dark:hover:bg-green-900/20 text-gray-400 hover:text-green-600 transition-colors">
+              {savingKey === idea.title ? <Check size={12} className="text-green-500" /> : <Bookmark size={12} />}
+            </button>
+          )}
+        </div>
       </div>
       <p className="text-[10px] text-gray-500 leading-relaxed">{idea.angle}</p>
       <p className="text-[10px] text-gray-600 dark:text-gray-400">
@@ -62,6 +69,24 @@ export default function ContentIdeasView() {
 
   const niche = niches.find((n) => n.id === nicheId) || niches[0] || null;
   const gapContext = niche ? (niche.gaps || []).slice(0, 4).map((g) => g.title + ' - ' + g.content).join('\n') : '';
+
+  const [savingKey, setSavingKey] = useState(null);
+
+  async function saveIdea(idea) {
+    if (!currentUser?.uid) {
+      toast.error('Sign in to save ideas.');
+      return;
+    }
+    setSavingKey(idea.title);
+    try {
+      await addSavedIdea(currentUser.uid, { ...idea, nicheName: niche?.name || null });
+      toast.success('Idea saved to Workspace.');
+    } catch {
+      toast.error('Save failed.');
+    } finally {
+      setTimeout(() => setSavingKey(null), 1200);
+    }
+  }
 
   function switchNiche(id) {
     setNicheId(id);
@@ -119,6 +144,8 @@ export default function ContentIdeasView() {
                   badge="Curated"
                   badgeTone="green"
                   idea={{ title: g.title, angle: g.demandSignal + '. ' + g.content, style: g.style, orientation: g.orientation, keywords: g.keywords }}
+                  onSave={saveIdea}
+                  savingKey={savingKey}
                 />
               ))}
             </div>
@@ -158,6 +185,8 @@ export default function ContentIdeasView() {
                     badgeTone="sky"
                     idea={idea}
                     onUse={(idea) => setOnUseIdea({ ...idea, nicheName: niche.name, nicheId: niche.id })}
+                    onSave={saveIdea}
+                    savingKey={savingKey}
                   />
                 ))}
               </div>

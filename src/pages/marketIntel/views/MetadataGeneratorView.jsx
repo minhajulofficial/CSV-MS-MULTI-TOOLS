@@ -8,7 +8,7 @@ import { Download, Copy, Check, Trash2, Loader2, Sparkles, Plus, FileJson, FileT
 import { useAuth } from '../../../contexts/AuthContext';
 import { useSiteSettings } from '../../../contexts/SettingsContext';
 import { useToast } from '../../../contexts/ToastContext';
-import { chargeIntelAction, MARKET_INTEL_CONFIG_DEFAULTS, allNiches } from '../../../services/marketIntelService';
+import { chargeIntelAction, addExportRecord, MARKET_INTEL_CONFIG_DEFAULTS, allNiches } from '../../../services/marketIntelService';
 import { generateAssetMetadata } from '../../../services/intelAi';
 import { IntelCard, ProvenanceTag, NoteBanner, EmptyState } from '../IntelUi';
 
@@ -123,17 +123,34 @@ export default function MetadataGeneratorView() {
     const body = rows
       .map((r) => ['"' + r.title.replace(/"/g, '""') + '"', '"' + r.description.replace(/"/g, '""') + '"', '"' + r.keywords.join(', ').replace(/"/g, '""') + '"', '"' + r.label + '"'].join(','))
       .join('\n');
-    download('microstock-metadata.csv', head + '\n' + body, 'text/csv');
+    const content = head + '\n' + body;
+    download('microstock-metadata.csv', content, 'text/csv');
+    if (currentUser?.uid) {
+      addExportRecord(currentUser.uid, { type: 'metadata', format: 'csv', summary: rows.length + ' metadata row(s)', fileName: 'microstock-metadata.csv', content })
+        .then(() => toast.success('CSV downloaded and recorded in Workspace.'))
+        .catch(() => toast.info('Downloaded (record save failed).'));
+    }
   }
 
   function exportJSON() {
     if (!rows.length) return;
-    download('microstock-metadata.json', JSON.stringify(rows.map((r) => ({ title: r.title, description: r.description, keywords: r.keywords, provenance: r.label })), null, 2), 'application/json');
+    const content = JSON.stringify(rows.map((r) => ({ title: r.title, description: r.description, keywords: r.keywords, provenance: r.label })), null, 2);
+    download('microstock-metadata.json', content, 'application/json');
+    if (currentUser?.uid) {
+      addExportRecord(currentUser.uid, { type: 'metadata', format: 'json', summary: rows.length + ' metadata row(s)', fileName: 'microstock-metadata.json', content })
+        .then(() => toast.success('JSON downloaded and recorded in Workspace.'))
+        .catch(() => toast.info('Downloaded (record save failed).'));
+    }
   }
 
   function printPDF() {
     if (!rows.length) return;
     window.print();
+    if (currentUser?.uid) {
+      addExportRecord(currentUser.uid, { type: 'metadata', format: 'pdf', summary: rows.length + ' metadata row(s) - printed via browser dialog', fileName: 'microstock-metadata', content: null })
+        .then(() => toast.success('PDF export recorded (browser print).'))
+        .catch(() => {});
+    }
   }
 
   return (

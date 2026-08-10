@@ -22,6 +22,10 @@ const AnalystView = lazy(() => import('./views/AnalystView'));
 const ContentIdeasView = lazy(() => import('./views/ContentIdeasView'));
 const PromptGeneratorView = lazy(() => import('./views/PromptGeneratorView'));
 const MetadataGeneratorView = lazy(() => import('./views/MetadataGeneratorView'));
+const SavedIdeasView = lazy(() => import('./views/SavedIdeasView'));
+const ProjectsView = lazy(() => import('./views/ProjectsView'));
+const HistoryView = lazy(() => import('./views/HistoryView'));
+const ExportsView = lazy(() => import('./views/ExportsView'));
 
 const NAV = {
   overview: { icon: 'grid', label: 'Overview' },
@@ -205,6 +209,34 @@ export default function MarketIntelligenceModule() {
       return (
         <Suspense fallback={<LoadingBlock label="Loading metadata generator…" />}>
           <MetadataGeneratorView />
+        </Suspense>
+      );
+    }
+    if (view === 'saved') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading saved ideas…" />}>
+          <SavedIdeasView />
+        </Suspense>
+      );
+    }
+    if (view === 'projects') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading projects…" />}>
+          <ProjectsView />
+        </Suspense>
+      );
+    }
+    if (view === 'history') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading history…" />}>
+          <HistoryView />
+        </Suspense>
+      );
+    }
+    if (view === 'exports') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading exports…" />}>
+          <ExportsView />
         </Suspense>
       );
     }
