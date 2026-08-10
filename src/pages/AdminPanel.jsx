@@ -70,6 +70,7 @@ import PricingTiersEditor from '../components/admin/PricingTiersEditor';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import MicrostockTab from '../components/admin/MicrostockTab';
+import IntelAdminTab from '../components/admin/IntelAdminTab';
 import SiteMeta from '../components/SiteMeta';
 import { findSecretInTree } from '../utils/secretGuard';
 
@@ -98,6 +99,7 @@ const TAB_GROUPS = [
       { id: 'announcements', label: 'Announcements', icon: Megaphone },
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
       { id: 'microstock', label: 'Microstock data', icon: Sparkles },
+      { id: 'intel', label: 'Market Intel', icon: Sparkles },
     ],
   },
   {
@@ -144,6 +146,17 @@ function mergeSettings(s) {
     })(),
     freePlan: { ...(DEFAULT_SETTINGS.freePlan || {}), ...(s?.freePlan || {}) },
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
+    marketIntel: {
+      ...DEFAULT_SETTINGS.marketIntel,
+      ...(s?.marketIntel || {}),
+      ai: { ...(DEFAULT_SETTINGS.marketIntel?.ai || {}), ...(s?.marketIntel?.ai || {}) },
+      credits: { ...(DEFAULT_SETTINGS.marketIntel?.credits || {}), ...(s?.marketIntel?.credits || {}) },
+      scoring: {
+        weights: { ...(DEFAULT_SETTINGS.marketIntel?.scoring?.weights || {}), ...(s?.marketIntel?.scoring?.weights || {}) },
+        thresholds: { ...(DEFAULT_SETTINGS.marketIntel?.scoring?.thresholds || {}), ...(s?.marketIntel?.scoring?.thresholds || {}) },
+      },
+      features: { ...(DEFAULT_SETTINGS.marketIntel?.features || {}), ...(s?.marketIntel?.features || {}) },
+    },
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
     globalScripts: { ...DEFAULT_SETTINGS.globalScripts, ...(s?.globalScripts || {}) },
@@ -874,6 +887,15 @@ export default function AdminPanel() {
 
       {tab === 'microstock' && (
         <MicrostockTab />
+      )}
+
+      {tab === 'intel' && settingsDraft && (
+        <IntelAdminTab
+          settingsDraft={settingsDraft}
+          setSettingsDraft={setSettingsDraft}
+          onSave={handleSaveSettings}
+          saving={savingSettings}
+        />
       )}
 
       {tab === 'reports' && (

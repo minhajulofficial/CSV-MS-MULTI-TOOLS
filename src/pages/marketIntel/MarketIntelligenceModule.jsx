@@ -59,6 +59,33 @@ const SECTIONS = [
   { key: 'workspace', navId: 'sectionWorkspace', items: ['saved', 'projects', 'history', 'exports'] },
 ];
 
+// Maps each view to its admin feature flag (settings.marketIntel.features).
+const VIEW_FEATURE = {
+  keywords: 'keywordResearch',
+  niche: 'nicheAnalyzer',
+  heatmap: 'heatmap',
+  trends: 'trendAnalyzer',
+  gaps: 'contentGaps',
+  image: 'imageAnalyzer',
+  similarity: 'similaritySearch',
+  portfolio: 'portfolioResearch',
+  asset: 'assetResearch',
+  compare: 'compare',
+  analyst: 'aiAnalyst',
+  ideas: 'contentIdeas',
+  prompt: 'promptGenerator',
+  metadata: 'metadataGenerator',
+  saved: 'workspace',
+  projects: 'workspace',
+  history: 'workspace',
+  exports: 'workspace',
+};
+
+function viewEnabled(view, cfg) {
+  const f = VIEW_FEATURE[view];
+  return !f || cfg.features?.[f] !== false;
+}
+
 function viewSection(view) {
   const s = SECTIONS.find((sec) => sec.items.includes(view));
   return s ? s.key : 'overview';
@@ -106,8 +133,19 @@ export default function MarketIntelligenceModule() {
 
   const section = viewSection(view);
 
+  // Hide admin-disabled views from the sidebar; fall back to Overview if
+  // the current view gets disabled while someone is on it.
+  const visible = useMemo(
+    () =>
+      SECTIONS.map((sec) => ({ ...sec, items: sec.items.filter((it) => viewEnabled(it, moduleCfg)) })).filter(
+        (sec) => sec.key === 'overview' || sec.items.length > 0,
+      ),
+    [moduleCfg],
+  );
+  const effectiveView = section === 'overview' || visible.some((s) => s.items.includes(view)) ? view : 'overview';
+
   const renderView = () => {
-    if (view === 'overview') {
+    if (view === 'overview' || effectiveView !== view) {
       return (
         <Suspense fallback={<LoadingBlock label="Loading dashboard…" />}>
           <OverviewView go={setView} />
@@ -248,7 +286,7 @@ export default function MarketIntelligenceModule() {
       {/* Sidebar nav */}
       <nav className="hidden lg:block w-52 shrink-0">
         <div className="sticky top-[72px] space-y-0.5">
-          {SECTIONS.map((sec) => (
+          {visible.map((sec) => (
             <div key={sec.key} className="mb-2">
               <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">
                 {NAV[sec.navId].label}
@@ -281,7 +319,7 @@ export default function MarketIntelligenceModule() {
 
       {/* Mobile section chips */}
       <div className="lg:hidden mb-1 flex gap-1.5 overflow-x-auto pb-2">
-        {SECTIONS.map((sec) => (
+        {visible.map((sec) => (
           <button
             key={sec.key}
             onClick={() => setView(sec.navId === 'overview' ? 'overview' : sec.items[0])}
