@@ -88,6 +88,29 @@ service cloud.firestore {
         allow create: if isOwner(uid) && request.resource.data.uid == uid;
         allow read, update, delete: if isOwner(uid) || isAdmin();
       }
+
+      // Asset Tracker user-owned data (microstock portfolio tracking).
+      // Same owner scoping as the other sub-collections above: the owner
+      // creates/reads/updates/deletes their own docs, the admin can all of
+      // them. at_assets holds imported/uploaded assets, at_snapshots holds
+      // the user's periodic download observations, at_tracked and at_saved
+      // are follow + save lists.
+      match /at_assets/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
+      match /at_snapshots/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
+      match /at_tracked/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
+      match /at_saved/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
     }
 
     // App-wide settings — readable by everyone, only admin can write.

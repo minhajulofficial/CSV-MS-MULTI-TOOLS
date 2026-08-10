@@ -35,6 +35,7 @@ import {
   Activity,
   Lightbulb,
   Sparkles,
+  LayoutGrid,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -47,6 +48,7 @@ import { listMicrostockPlatforms, getMicrostockMeta } from '../services/microsto
 import { MICROSTOCK_CONTENT_TYPES } from '../data/microstockSeedData';
 
 const MarketIntelligenceModule = lazy(() => import('./marketIntel/MarketIntelligenceModule'));
+const AssetTrackerModule = lazy(() => import('./assetTracker/AssetTrackerModule'));
 
 const TONE = {
   red: {
@@ -306,11 +308,21 @@ export default function ToolMicrostockAnalyzer() {
             >
               <Sparkles size={13} /> Market Intelligence
             </button>
+            <button
+              onClick={() => setMode('assets')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'assets' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+            >
+              <LayoutGrid size={13} /> Asset Tracker
+            </button>
           </div>
 
           {mode === 'intel' ? (
             <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
               <MarketIntelligenceModule />
+            </Suspense>
+          ) : mode === 'assets' ? (
+            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+              <AssetTrackerModule />
             </Suspense>
           ) : (
             <>
