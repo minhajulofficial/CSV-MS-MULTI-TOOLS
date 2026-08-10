@@ -21,6 +21,7 @@ const PortfolioResearchView = lazy(() => import('./views/PortfolioResearchView')
 const AnalystView = lazy(() => import('./views/AnalystView'));
 const ContentIdeasView = lazy(() => import('./views/ContentIdeasView'));
 const PromptGeneratorView = lazy(() => import('./views/PromptGeneratorView'));
+const MetadataGeneratorView = lazy(() => import('./views/MetadataGeneratorView'));
 
 const NAV = {
   overview: { icon: 'grid', label: 'Overview' },
@@ -197,6 +198,13 @@ export default function MarketIntelligenceModule() {
       return (
         <Suspense fallback={<LoadingBlock label="Loading prompt generator…" />}>
           <PromptGeneratorView />
+        </Suspense>
+      );
+    }
+    if (view === 'metadata') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading metadata generator…" />}>
+          <MetadataGeneratorView />
         </Suspense>
       );
     }

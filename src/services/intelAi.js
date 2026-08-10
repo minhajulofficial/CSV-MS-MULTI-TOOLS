@@ -222,3 +222,39 @@ export async function generateAiPrompt(spec, callbacks = {}) {
     dataType: 'ai_insight',
   };
 }
+
+function metadataInstruction(context) {
+  return `You are a metadata specialist for microstock contributors.
+ASSET CONTEXT:
+${context}
+
+Write one production-ready metadata set. Return STRICT JSON only:
+{
+  "title": "searchable title, max 60 chars, no jargony filler",
+  "description": "1-3 sentences describing exactly what is in the image, honest",
+  "keywords": ["12-20 singular stock-style keywords, no brand names, no competitor names"]
+}
+Titles and keywords should target how buyers search. Do not add marketplace claims.`;
+}
+
+/**
+ * AI metadata generation for a single asset (Phase 7). The template
+ * route in the view is Computed; this pass is AI Insight.
+ */
+export async function generateAssetMetadata(context, callbacks = {}) {
+  const { text, provider, fallback } = await runVisionAi(
+    metadataInstruction(context),
+    PLACEHOLDER_PNG_B64,
+    'image/png',
+    callbacks,
+  );
+  const parsed = parseJsonStrict(text);
+  return {
+    title: parsed.title || '',
+    description: parsed.description || '',
+    keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
+    provider,
+    fallback,
+    dataType: 'ai_insight',
+  };
+}
