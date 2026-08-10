@@ -8,6 +8,8 @@ import { MARKET_INTEL_DISCLAIMER } from '../../services/intelProviders';
 import { LoadingBlock } from './IntelUi';
 
 const OverviewView = lazy(() => import('./views/OverviewView'));
+const KeywordResearchView = lazy(() => import('./views/KeywordResearchView'));
+const NicheAnalyzerView = lazy(() => import('./views/NicheAnalyzerView'));
 
 const NAV = {
   overview: { icon: 'grid', label: 'Overview' },
@@ -93,6 +95,20 @@ export default function MarketIntelligenceModule() {
       return (
         <Suspense fallback={<LoadingBlock label="Loading dashboard…" />}>
           <OverviewView go={setView} />
+        </Suspense>
+      );
+    }
+    if (view === 'keywords') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading keyword research…" />}>
+          <KeywordResearchView />
+        </Suspense>
+      );
+    }
+    if (view === 'niche') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading niche analyzer…" />}>
+          <NicheAnalyzerView />
         </Suspense>
       );
     }
