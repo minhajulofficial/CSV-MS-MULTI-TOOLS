@@ -144,6 +144,17 @@ export default function MarketIntelligenceModule() {
   );
   const effectiveView = section === 'overview' || visible.some((s) => s.items.includes(view)) ? view : 'overview';
 
+  if (moduleCfg.enabled === false) {
+    return (
+      <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6">
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          <b>Market Intelligence is disabled</b> by the site admin. Ask the admin to re-enable it in
+          Admin Panel → Content → Market Intel.
+        </p>
+      </div>
+    );
+  }
+
   const renderView = () => {
     if (view === 'overview' || effectiveView !== view) {
       return (
