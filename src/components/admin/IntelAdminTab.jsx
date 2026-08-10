@@ -5,7 +5,7 @@
 // Single source of truth for the default shape:
 //   src/services/intelProviders.js -> MARKET_INTEL_CONFIG_DEFAULTS
 import React from 'react';
-import { Loader2, Save, Coins, Sliders, ListChecks } from 'lucide-react';
+import { Loader2, Save, Coins, Sliders, ListChecks, Sparkles } from 'lucide-react';
 
 const CREDIT_ACTIONS = [
   { key: 'keywordResearch', label: 'Keyword Research' },
@@ -51,7 +51,7 @@ function Section({ icon: Icon, title, hint, children }) {
   return (
     <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
       <h3 className="text-sm font-bold mb-1 flex items-center gap-2">
-        <Icon size={14} className="text-green-500" /> {title}
+        {Icon ? <Icon size={14} className="text-green-500" /> : <Sparkles size={14} className="text-green-500" />} {title}
       </h3>
       {hint && <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{hint}</p>}
       {children}
