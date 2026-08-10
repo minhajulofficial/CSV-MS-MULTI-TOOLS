@@ -1,0 +1,162 @@
+// Microstock Intelligence - module host (Phase 1: Overview + full nav).
+// Lives inside the Microstock Analyzer page. Sections:
+//   Overview | Market Intelligence | AI Lab | Workspace
+import React, { Suspense, lazy, useMemo, useState } from 'react';
+import { LayoutGrid, Search as SearchIcon, Sparkles, FolderOpen } from 'lucide-react';
+import { useSiteSettings } from '../../contexts/SettingsContext';
+import { MARKET_INTEL_DISCLAIMER } from '../../services/intelProviders';
+import { LoadingBlock } from './IntelUi';
+
+const OverviewView = lazy(() => import('./views/OverviewView'));
+
+const NAV = {
+  overview: { icon: 'grid', label: 'Overview' },
+  sectionMarket: { icon: 'search', label: 'Market Intelligence' },
+  keywords: { icon: 'search', label: 'Keyword Research' },
+  niche: { icon: 'search', label: 'Niche Analyzer' },
+  heatmap: { icon: 'search', label: 'Market Heatmap' },
+  trends: { icon: 'search', label: 'Trend Analyzer' },
+  gaps: { icon: 'search', label: 'Content Gaps' },
+  asset: { icon: 'search', label: 'Asset Research' },
+  image: { icon: 'search', label: 'Image Analyzer' },
+  similarity: { icon: 'search', label: 'Similarity Search' },
+  portfolio: { icon: 'search', label: 'Portfolio Research' },
+  compare: { icon: 'search', label: 'Compare' },
+  sectionAilab: { icon: 'sparkles', label: 'AI Lab' },
+  analyst: { icon: 'sparkles', label: 'AI Market Analyst' },
+  ideas: { icon: 'sparkles', label: 'Content Ideas' },
+  prompt: { icon: 'sparkles', label: 'Prompt Generator' },
+  metadata: { icon: 'sparkles', label: 'Metadata Generator' },
+  sectionWorkspace: { icon: 'folder', label: 'Workspace' },
+  saved: { icon: 'folder', label: 'Saved Research' },
+  projects: { icon: 'folder', label: 'Projects' },
+  history: { icon: 'folder', label: 'History' },
+  exports: { icon: 'folder', label: 'Exports' },
+};
+
+const SECTIONS = [
+  { key: 'overview', navId: 'overview', items: [] },
+  { key: 'market', navId: 'sectionMarket', items: ['keywords', 'niche', 'heatmap', 'trends', 'gaps', 'asset', 'image', 'similarity', 'portfolio', 'compare'] },
+  { key: 'ailab', navId: 'sectionAilab', items: ['analyst', 'ideas', 'prompt', 'metadata'] },
+  { key: 'workspace', navId: 'sectionWorkspace', items: ['saved', 'projects', 'history', 'exports'] },
+];
+
+function viewSection(view) {
+  const s = SECTIONS.find((sec) => sec.items.includes(view));
+  return s ? s.key : 'overview';
+}
+
+const PHASE_NOTE = {
+  keywords: 2, niche: 2, heatmap: 3, trends: 3, gaps: 3,
+  image: 4, similarity: 4,
+  analyst: 5,
+  ideas: 6, prompt: 6,
+  metadata: 7,
+  saved: 8, projects: 8, history: 8, exports: 8,
+  asset: 3, portfolio: 4, compare: 3,
+};
+
+function PlaceholderView({ view, cfg }) {
+  const phase = PHASE_NOTE[view] || 2;
+  return (
+    <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6">
+      <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-2">
+        <Sparkles size={12} /> {NAV[view]?.label}
+      </div>
+      <h3 className="text-lg font-extrabold">Being built in Phase {phase}</h3>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
+        This view is part of the planned Market Intelligence workflow and will light up as the phased build
+        progresses (keyword &amp; niche research after Overview, then scoring/heatmap/trends, image &amp; similarity,
+        AI Market Analyst, ideas/prompts, metadata/export, workspace and admin controls).
+      </p>
+      <p className="text-[10px] text-gray-400 mt-3">Feature enabled in settings: config ready, UI pending.</p>
+    </div>
+  );
+}
+
+export default function MarketIntelligenceModule() {
+  const { settings } = useSiteSettings();
+  const [view, setView] = useState('overview');
+
+  const moduleCfg = useMemo(() => settings?.marketIntel || {}, [settings]);
+
+  const Icon = ({ id }) => (
+    <span className="text-green-500">
+      {id === 'grid' ? <LayoutGrid size={13} /> : id === 'sparkles' ? <Sparkles size={13} /> : id === 'folder' ? <FolderOpen size={13} /> : <SearchIcon size={13} />}
+    </span>
+  );
+
+  const section = viewSection(view);
+
+  const renderView = () => {
+    if (view === 'overview') {
+      return (
+        <Suspense fallback={<LoadingBlock label="Loading dashboard…" />}>
+          <OverviewView go={setView} />
+        </Suspense>
+      );
+    }
+    return <PlaceholderView view={view} cfg={moduleCfg} />;
+  };
+
+  return (
+    <div className="flex gap-4 mt-6">
+      {/* Sidebar nav */}
+      <nav className="hidden lg:block w-52 shrink-0">
+        <div className="sticky top-[72px] space-y-0.5">
+          {SECTIONS.map((sec) => (
+            <div key={sec.key} className="mb-2">
+              <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">
+                {NAV[sec.navId].label}
+              </div>
+              <button
+                onClick={() => setView(sec.navId === 'overview' ? 'overview' : sec.items[0])}
+                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                  section === sec.key ? 'bg-green-50 dark:bg-green-900/20 text-green-600' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'
+                }`}
+              >
+                <Icon id={NAV[sec.navId].icon} />
+                {NAV[sec.navId].label}
+              </button>
+              {sec.items.map((it) => (
+                <button
+                  key={it}
+                  onClick={() => setView(it)}
+                  className={`w-full flex items-center gap-2 pl-6 pr-2 py-1.5 rounded-lg text-[10px] transition-colors ${
+                    view === it ? 'bg-green-50 dark:bg-green-900/20 text-green-600 font-bold' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'
+                  }`}
+                >
+                  <Icon id={NAV[it].icon} />
+                  {NAV[it].label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </nav>
+
+      {/* Mobile section chips */}
+      <div className="lg:hidden mb-1 flex gap-1.5 overflow-x-auto pb-2">
+        {SECTIONS.map((sec) => (
+          <button
+            key={sec.key}
+            onClick={() => setView(sec.navId === 'overview' ? 'overview' : sec.items[0])}
+            className={`shrink-0 px-3 py-1.5 rounded-full border text-[10px] font-bold transition-colors ${
+              section === sec.key ? 'bg-green-50 dark:bg-green-900/20 text-green-600 border-green-300 dark:border-green-800' : 'text-gray-500 border-gray-200 dark:border-gray-700'
+            }`}
+          >
+            {NAV[sec.navId].label}
+          </button>
+        ))}
+      </div>
+
+      {/* Content */}
+      <div className="flex-1 min-w-0 space-y-4">
+        {renderView()}
+        <p className="text-[9px] text-gray-400 dark:text-gray-600 text-center leading-relaxed mt-6">
+          {MARKET_INTEL_DISCLAIMER}
+        </p>
+      </div>
+    </div>
+  );
+}

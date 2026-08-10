@@ -67,6 +67,27 @@ service cloud.firestore {
         allow create: if isOwner(uid) && request.resource.data.uid == uid;
         allow read, update, delete: if isOwner(uid) || isAdmin();
       }
+
+      // Market Intelligence user-owned research. Same owner scoping as the
+      // history / csv_batches blocks above: the owner (uid == auth.uid) can
+      // create/read/update/delete their own rows, the admin can all of it.
+      // Research history is append-mostly but users may prune their own.
+      match /research_history/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
+      match /research_projects/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
+      match /saved_ideas/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
+      match /research_exports/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
     }
 
     // App-wide settings — readable by everyone, only admin can write.
@@ -80,6 +101,14 @@ service cloud.firestore {
     // /tools/analyzer page shows real, admin-maintained data; only the
     // admin can write (override a seed or add a new platform).
     match /microstock_platforms/{platformId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Market Intelligence imported/override signal docs (Imported Dataset
+    // Provider). Public read so every research view can enrich the curated
+    // seed; only admin writes so provenance stays controlled.
+    match /market_intel/{docId} {
       allow read: if true;
       allow write: if isAdmin();
     }

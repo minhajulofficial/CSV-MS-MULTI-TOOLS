@@ -16,6 +16,7 @@ import {
   deleteField,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import { MARKET_INTEL_CONFIG_DEFAULTS } from './intelProviders';
 
 export const ADMIN_EMAIL = 'minhajulofficial.bd@gmail.com';
 export const DEFAULT_NEW_USER_CREDITS = 50;
@@ -408,6 +409,10 @@ export const DEFAULT_SETTINGS = {
 
   // Daily / monthly credit top-up policy.
   creditReset: DEFAULT_CREDIT_RESET,
+  // Microstock Intelligence module options (credits, scoring weights,
+  // opportunity thresholds, feature flags, AI toggle). Admin-editable
+  // from the Settings tab; deep-merged with these defaults.
+  marketIntel: MARKET_INTEL_CONFIG_DEFAULTS,
   // Which AI providers are exposed to non-admin users in the API Keys
   // modal. Admin can flip them on/off here. Defaults to every provider
   // enabled — admin must explicitly disable any they don't trust /

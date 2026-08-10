@@ -14,7 +14,7 @@
 //     sources and commits src/data/microstockPulse.json, which this page
 //     reads as a transparent "auto-check" reliability signal.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -34,6 +34,7 @@ import {
   Download,
   Activity,
   Lightbulb,
+  Sparkles,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -44,6 +45,8 @@ import { useToast } from '../contexts/ToastContext';
 import pulseSnapshot from '../data/microstockPulse.json';
 import { listMicrostockPlatforms, getMicrostockMeta } from '../services/microstockService';
 import { MICROSTOCK_CONTENT_TYPES } from '../data/microstockSeedData';
+
+const MarketIntelligenceModule = lazy(() => import('./marketIntel/MarketIntelligenceModule'));
 
 const TONE = {
   red: {
@@ -151,6 +154,7 @@ export default function ToolMicrostockAnalyzer() {
   const [query, setQuery] = useState('');
   const [copied, setCopied] = useState(null);
   const [brief, setBrief] = useState(false);
+  const [mode, setMode] = useState('analyzer');
 
   const load = useCallback(async (isBg) => {
     if (isBg) setSyncing(true);
@@ -289,6 +293,27 @@ export default function ToolMicrostockAnalyzer() {
             </p>
           </header>
 
+          <div className="inline-flex items-center gap-1 p-1 mb-4 rounded-xl bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold">
+            <button
+              onClick={() => setMode('analyzer')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'analyzer' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+            >
+              <BarChart3 size={13} /> Analyzer
+            </button>
+            <button
+              onClick={() => setMode('intel')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'intel' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+            >
+              <Sparkles size={13} /> Market Intelligence
+            </button>
+          </div>
+
+          {mode === 'intel' ? (
+            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+              <MarketIntelligenceModule />
+            </Suspense>
+          ) : (
+            <>
           {/* ---- Auto-check reliability strip (nightly CI probe) ---- */}
           <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 mb-4">
             <div className="flex flex-wrap items-center gap-3 text-[11px]">
@@ -620,6 +645,8 @@ export default function ToolMicrostockAnalyzer() {
                   </p>
                 </>
               )}
+            </>
+          )}
             </>
           )}
         </div>
