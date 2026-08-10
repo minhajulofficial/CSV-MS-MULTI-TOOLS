@@ -38,6 +38,7 @@ const ToolConverter  = React.lazy(() => import('./pages/ToolConverter'));
 const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
 const ToolMicrostockAnalyzer = React.lazy(() => import('./pages/ToolMicrostockAnalyzer'));
 const ToolStockBuilder = React.lazy(() => import('./pages/ToolStockBuilder'));
+const CsvPage = React.lazy(() => import('./pages/CsvPage'));
 
 function ToolFallback() {
   return (
@@ -151,6 +152,16 @@ function App() {
                     <Suspense fallback={<ToolFallback />}>
                       <ToolStockBuilder />
                     </Suspense>
+                  }
+                />
+                <Route
+                  path="/tools/csv"
+                  element={
+                    <ToolGateGuard toolKey="csvImport">
+                      <Suspense fallback={<ToolFallback />}>
+                        <CsvPage />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route path="/pricing" element={<Pricing />} />

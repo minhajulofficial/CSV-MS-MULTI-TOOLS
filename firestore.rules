@@ -58,6 +58,15 @@ service cloud.firestore {
         allow update: if isOwner(uid) || isAdmin();
         allow delete: if isOwner(uid) || isAdmin();
       }
+
+      // CSV Tree imports ("items landscape"). One doc per imported batch
+      // (rows stored as an array). Users create/edit/read/delete their own;
+      // the admin can read/delete any. Stored under the user's own
+      // subcollection so queries need no composite index.
+      match /csv_batches/{batchId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
     }
 
     // App-wide settings — readable by everyone, only admin can write.

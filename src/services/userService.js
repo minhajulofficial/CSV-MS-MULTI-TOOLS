@@ -34,8 +34,9 @@ export const TOOL_META = {
   palette:    { label: 'Color Palette',              route: '/tools/palette' },
   ascii:      { label: 'ASCII Vision',               route: '/tools/ascii' },
   vectorizer: { label: 'B&W Silhouette Vectorizer',  route: '/tools/vectorizer' },
-  analyzer:   { label: 'Microstock Analyzer',        route: '/tools/analyzer' },
-stockBuilder: { label: 'Stock Image Builder',       route: '/tools/stock-builder' },
+analyzer:   { label: 'Microstock Analyzer',        route: '/tools/analyzer' },
+  stockBuilder: { label: 'Stock Image Builder',       route: '/tools/stock-builder' },
+  csvImport:  { label: 'CSV Import',                 route: '/tools/csv' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -58,6 +59,7 @@ export const DEFAULT_TOOLS = {
   vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true,  uploadLimit: 20  },
   analyzer:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: false },
   stockBuilder: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false },
+  csvImport:  { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
 };
 
 // Tools that have a batch / multi-file upload queue. Admin can edit

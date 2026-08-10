@@ -11,6 +11,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
   Moon, Sun, Puzzle, LineChart, PanelLeftClose, PanelLeftOpen, SquareStack,
+  Database,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
 // move other tools into / out of the secondary section later.
 const MORE_TOOLS = [
   { key: 'analyzer', to: '/tools/analyzer', label: 'Microstock Analyzer', Icon: BarChart3 },
+  { key: 'csvImport', to: '/tools/csv', label: 'CSV Import', Icon: Database },
 ];
 
 // Secondary section entries that bypass the tool-gating config — they
