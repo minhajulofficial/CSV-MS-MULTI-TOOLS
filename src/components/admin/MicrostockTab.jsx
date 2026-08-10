@@ -28,6 +28,7 @@ import {
   getMicrostockPlatform,
   saveMicrostockPlatform,
   deleteMicrostockPlatform,
+  touchMicrostockMeta,
   SEED_PLATFORMS,
 } from '../../services/microstockService';
 import { useToast } from '../../contexts/ToastContext';
@@ -78,6 +79,7 @@ export default function MicrostockTab() {
   const [err, setErr] = useState(null);
   const [newId, setNewId] = useState('');
   const [showNew, setShowNew] = useState(false);
+  const [markingMeta, setMarkingMeta] = useState(false);
 
   const refresh = useCallback(async () => {
     const l = await listMicrostockPlatforms();
@@ -175,6 +177,20 @@ export default function MicrostockTab() {
     setShowNew(false);
   }
 
+  async function handleMarkRefreshed() {
+    setMarkingMeta(true);
+    try {
+      await touchMicrostockMeta();
+      toast?.success('Pulse stamped — analyzer now shows admin refresh time');
+    } catch (e) {
+      const msg = e?.code === 'permission-denied'
+        ? 'Permission denied — redeploy firestore.rules with admin write before marking.' : `Failed: ${e?.message || String(e)}`;
+      toast?.error?.(msg);
+    } finally {
+      setMarkingMeta(false);
+    }
+  }
+
   const seedOnly = !(list || []).some((p) => p.id === selectedId) && SEED_PLATFORMS.some((s) => s.id === selectedId);
   const addedById = !(list || []).some((p) => p.id === selectedId) && !SEED_PLATFORMS.some((s) => s.id === selectedId) && draft.trim();
 
@@ -207,6 +223,14 @@ export default function MicrostockTab() {
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[11px] font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
           >
             <Plus size={11} /> Add platform
+          </button>
+          <button
+            onClick={handleMarkRefreshed}
+            disabled={markingMeta}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-100 dark:hover:bg-amber-900/30 disabled:opacity-40 transition-colors"
+            title="Stamp the global freshness date so the analyzer's 'admin refresh' indicator updates"
+          >
+            {markingMeta ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} Mark refreshed
           </button>
 
           <div className="ml-auto flex items-center gap-2">

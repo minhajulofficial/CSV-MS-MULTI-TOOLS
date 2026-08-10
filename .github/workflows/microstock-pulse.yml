@@ -1,0 +1,39 @@
+# Automated Microstock Analyzer source probe.
+#
+# Runs every night (04:00 UTC) and on manual trigger: fetches the
+# platforms' own official trend / royalty / contributor pages and writes
+# the reachability snapshot to src/data/microstockPulse.json, committing
+# it only when something actually changed. The Microstock Analyzer reads
+# that snapshot client-side and shows a live "auto-check" status.
+#
+# The probe records status + <title> only — no personal data, no download
+# scraping. Sources that legitimately block bots (403) stay non-ok without
+# being "dead"; the analyzer surfaces that transparently.
+
+name: microstock-pulse
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run pulse probe
+        run: node scripts/microstockPulse.mjs
+      - name: Commit snapshot if changed
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: 'chore: automated microstock source probe'
+          commit_user_name: 'csvtree-pulse-bot'
+          commit_user_email: 'actions@github.com'
+          file_pattern: 'src/data/microstockPulse.json'

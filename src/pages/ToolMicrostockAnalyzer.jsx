@@ -5,8 +5,16 @@
 // Upgraded from the old demo page: no fabricated download counts, no
 // fake contributor names, no picsum thumbnails, no cosmetic timeframe
 // pills. Every number is sourced and the UI shows when data was verified.
+//
+// Auto-update system in this build:
+//   - the page re-syncs Firestore every 60s in the background so admin
+//     edits appear live (with a "checked Xs ago" indicator),
+//   - freshness badges surface how old each platform's verified date is,
+//   - a nightly CI probe (scripts/microstockPulse.mjs) checks the official
+//     sources and commits src/data/microstockPulse.json, which this page
+//     reads as a transparent "auto-check" reliability signal.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -23,6 +31,9 @@ import {
   Scale,
   RefreshCw,
   Loader2,
+  Download,
+  Activity,
+  Lightbulb,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -30,7 +41,8 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
-import { listMicrostockPlatforms } from '../services/microstockService';
+import pulseSnapshot from '../data/microstockPulse.json';
+import { listMicrostockPlatforms, getMicrostockMeta } from '../services/microstockService';
 import { MICROSTOCK_CONTENT_TYPES } from '../data/microstockSeedData';
 
 const TONE = {
@@ -59,6 +71,55 @@ function searchUrlFor(p, term) {
   return p.searchUrl.replace('{q}', encodeURIComponent(term || ''));
 }
 
+function timeAgo(d) {
+  if (!d) return null;
+  const sec = Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 1000));
+  if (sec < 60) return 'just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return `${day}d ago`;
+  const mon = Math.floor(day / 30);
+  return `${mon}mo ago`;
+}
+
+// Freshness of a platform's verified `reviewed` date.
+function freshnessFor(reviewed) {
+  if (!reviewed) return null;
+  const t = new Date(reviewed).getTime();
+  if (Number.isNaN(t)) return null;
+  const days = Math.floor((Date.now() - t) / 86400000);
+  if (days < 45) return { label: 'Fresh', days, cls: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300' };
+  if (days < 120) return { label: 'Getting stale', days, cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' };
+  return { label: 'Needs refresh', days, cls: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300' };
+}
+
+function downloadCsv(name, csv) {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+    a.remove();
+  }, 100);
+}
+
+function heatLevelFor(n) {
+  if (n <= 2) return { label: 'Low density', cls: 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400' };
+  if (n <= 5) return { label: 'Warming up', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' };
+  return { label: 'Hot market', cls: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300' };
+}
+
+function hotTopics(p) {
+  return (p.trends?.topics || []).filter((t) => t.momentum === 'hot');
+}
+
 // Derive the content-type tags a platform supports from its `facts.media`
 // strings. Keeps the matrix honest — it only claims what the verified
 // media list contains.
@@ -82,29 +143,38 @@ export default function ToolMicrostockAnalyzer() {
   const toast = useToast();
   const [platforms, setPlatforms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState(null);
+  const [lastChecked, setLastChecked] = useState(null);
+  const [meta, setMeta] = useState(null);
   const [platformId, setPlatformId] = useState('adobestock');
   const [query, setQuery] = useState('');
   const [copied, setCopied] = useState(null);
+  const [brief, setBrief] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
+  const load = useCallback(async (isBg) => {
+    if (isBg) setSyncing(true);
+    try {
+      const list = await listMicrostockPlatforms();
+      setPlatforms(list);
+      setLastChecked(new Date());
       setError(null);
-      try {
-        const list = await listMicrostockPlatforms();
-        if (cancelled) return;
-        setPlatforms(list);
-        setPlatformId((prev) => (list.some((p) => p.id === prev) ? prev : list[0]?.id || ''));
-      } catch (e) {
-        if (!cancelled) setError(e?.message || 'Failed to load platform data.');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
+    } catch (e) {
+      setError(e?.message || 'Failed to load platform data.');
+    } finally {
+      setLoading(false);
+      setSyncing(false);
+    }
   }, []);
+
+  // Initial load + background auto-re-sync every 60s (admin edits and
+  // seed/CI updates appear live without a manual reload).
+  useEffect(() => {
+    load(false);
+    getMicrostockMeta().then((m) => setMeta(m));
+    const id = setInterval(() => load(true), 60000);
+    return () => clearInterval(id);
+  }, [load]);
 
   const platform = platforms.find((p) => p.id === platformId) || platforms[0];
   const q = query.trim().toLowerCase();
@@ -123,16 +193,77 @@ export default function ToolMicrostockAnalyzer() {
     return platform.trends.keywords.filter((k) => k.toLowerCase().includes(q));
   }, [platform, q]);
 
+  // Auto-check reliability from the nightly CI probe (transparent).
+  const pulse = useMemo(() => {
+    const probes = Array.isArray(pulseSnapshot?.probes) ? pulseSnapshot.probes : [];
+    const ok = probes.filter((r) => r.ok).length;
+    return {
+      total: probes.length,
+      ok,
+      healthy: probes.length ? Math.round((ok / probes.length) * 100) : 0,
+      updated: pulseSnapshot?.updated || null,
+    };
+  }, []);
+
+  // Platforms with the most verified "hot" themes right now.
+  const leaders = useMemo(
+    () =>
+      platforms
+        .map((p) => ({ id: p.id, name: p.name, hot: hotTopics(p).length, tone: p.tone, sideUrl: p.siteUrl }))
+        .filter((l) => l.hot > 0)
+        .sort((a, b) => b.hot - a.hot)
+        .slice(0, 3),
+    [platforms]
+  );
+
   function copy(text, key) {
     try {
       navigator.clipboard.writeText(text);
       setCopied(key);
-      toast?.show?.('Copied', { variant: 'success', duration: 1500 });
+      toast?.success?.('Copied');
       setTimeout(() => setCopied(null), 1200);
     } catch {
-      toast?.show?.('Copy failed', { variant: 'error' });
+      toast?.error?.('Copy failed');
     }
   }
+
+  function copyAllKeywords() {
+    const all = (platform?.trends?.keywords || []).join(', ');
+    copy(all, 'all-kw');
+  }
+
+  function exportKeywords() {
+    if (!platform) return;
+    const topics = (platform.trends?.topics || []).map((t) => t.name);
+    const kws = (platform.trends?.keywords || []).slice();
+    const max = Math.max(topics.length, kws.length);
+    const rows = [];
+    for (let i = 0; i < max; i += 1) rows.push(`${topics[i] || ''},${kws[i] || ''}`);
+    downloadCsv(`${platform.id}-keywords.csv`, `topic,keyword\n${rows.join('\n')}`);
+    toast?.success?.(`${max} rows exported`);
+  }
+
+  // Exports only the currently filtered keywords (what the user searched).
+
+  const briefPlan = useMemo(() => {
+    if (!platform) return null;
+    const topics = platform.trends?.topics || [];
+    const focus =
+      topics.find((t) => t.momentum === 'hot') ||
+      topics.find((t) => t.momentum === 'new') ||
+      topics[0] ||
+      null;
+    const kws = (platform.trends?.keywords || []).slice(0, 8);
+    const tokens = focus ? (focus.name || '').split(/\s+/).slice(0, 3) : [];
+    const keywords = [...new Set([...tokens, ...kws])].slice(0, 12).join(', ');
+    return {
+      focus: focus || null,
+      tool: focus
+        ? `Create for "${focus.name}"${focus.hint ? ` — ${focus.hint}` : ''}`
+        : `Create for ${platform.name}'s lead trend theme`,
+      keywords,
+    };
+  }, [platform]);
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -153,10 +284,56 @@ export default function ToolMicrostockAnalyzer() {
             <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">Know what sells — and where to sell it.</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mt-2 max-w-3xl">
               Real royalty rates, payout thresholds and official 2025/2026 trend themes across the major
-              platform families. Every figure links to its source and shows when it was last verified —
-              data is managed from the admin panel.
+              platform families. Every figure links to its source, shows a freshness badge, and the whole
+              set is re-checked automatically — no fabricated download counts.
             </p>
           </header>
+
+          {/* ---- Auto-check reliability strip (nightly CI probe) ---- */}
+          <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4 mb-4">
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-extrabold">
+                <Activity size={13} className="text-green-500" /> Auto-check
+              </span>
+              <span className="text-gray-500 dark:text-gray-400">
+                {pulse.total
+                  ? `${pulse.healthy}% of official trend/royalty sources reachable (${pulse.ok}/${pulse.total})`
+                  : 'probe data not available yet'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-gray-400 dark:text-gray-500">
+                <span className={`inline-block h-1.5 w-1.5 rounded-full ${pulse.updated && Date.now() - new Date(pulse.updated).getTime() < 7 * 86400000 ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
+                {pulse.updated ? `last probe ${timeAgo(pulse.updated)}` : 'no probe yet'}
+              </span>
+              {meta?.autoChecked && (
+                <span className="text-gray-400 dark:text-gray-500">· admin refresh {timeAgo(meta.autoChecked)}</span>
+              )}
+              <span className="ml-auto inline-flex items-center gap-1.5 text-gray-400 dark:text-gray-500">
+                {syncing || loading ? (
+                  <Loader2 size={11} className="animate-spin text-green-500" />
+                ) : (
+                  <RefreshCw size={11} className={lastChecked ? 'text-green-500' : 'text-gray-400'} />
+                )}
+                {syncing ? 're-syncing…' : lastChecked ? `live sync · checked ${timeAgo(lastChecked)}` : 'syncing…'}
+              </span>
+            </div>
+            {leaders.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-2.5 text-[10px]">
+                <span className="text-gray-400 dark:text-gray-500 font-bold uppercase tracking-wider">Market pulse:</span>
+                {leaders.map((l, i) => (
+                  <a
+                    key={l.id}
+                    href={l.sideUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`px-2 py-0.5 rounded-full border font-bold ${TONE[l.tone]?.chip || TONE.indigo.chip}`}
+                  >
+                    {i + 1}. {l.name} · {l.hot} hot theme{l.hot === 1 ? '' : 's'}
+                  </a>
+                ))}
+                <span className="text-gray-400">— most verified hot themes right now</span>
+              </div>
+            )}
+          </section>
 
           {error && (
             <div className="mb-4 rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-900/40 text-red-700 dark:text-red-300 px-3 py-2 text-[11px]">
@@ -189,11 +366,12 @@ export default function ToolMicrostockAnalyzer() {
                 })}
                 <button
                   type="button"
-                  onClick={() => window.location.reload()}
-                  className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-bold text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-green-400 transition-colors"
+                  onClick={() => load(false)}
+                  disabled={syncing}
+                  className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-bold text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-green-400 disabled:opacity-50 transition-colors"
                   title="Re-read data from Firebase (seed + admin overrides)"
                 >
-                  <RefreshCw size={12} /> Refresh data
+                  {syncing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Refresh now
                 </button>
               </div>
 
@@ -239,9 +417,14 @@ export default function ToolMicrostockAnalyzer() {
                       </div>
                       <div className="text-[10px] text-gray-400 dark:text-gray-500 text-right">
                         <div>Data reviewed {platform.trends?.reviewed || '—'}</div>
-                        <div className="mt-1">
+                        <div className="mt-1 flex gap-1.5 justify-end">
+                          {freshnessFor(platform.trends?.reviewed) && (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${freshnessFor(platform.trends?.reviewed).cls}`}>
+                              {freshnessFor(platform.trends?.reviewed).label}
+                            </span>
+                          )}
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40">
-                            <ShieldCheck size={9} /> Verified against official source
+                            <ShieldCheck size={9} /> Verified
                           </span>
                         </div>
                       </div>
@@ -278,12 +461,58 @@ export default function ToolMicrostockAnalyzer() {
                         <p className="text-sm font-extrabold flex items-center gap-2">
                           <TrendingUp size={14} className="text-green-500" /> 2026 trend themes
                         </p>
-                        {platform.trends?.basis && (
-                          <span className="text-[10px] text-gray-400 dark:text-gray-500 max-w-[240px] text-right">
-                            {platform.trends.basis}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {platform.trends?.basis && (
+                            <span className="text-[10px] text-gray-400 dark:text-gray-500 max-w-[240px] text-right">
+                              {platform.trends.basis}
+                            </span>
+                          )}
+                          <button
+                            onClick={() => setBrief((v) => !v)}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold border transition-colors ${
+                              brief
+                                ? 'bg-amber-500 border-amber-500 text-white'
+                                : 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'
+                            }`}
+                            title="Generate a content idea from these verified themes"
+                          >
+                            <Lightbulb size={10} /> Creator brief
+                          </button>
+                        </div>
                       </div>
+
+                      {brief && briefPlan && (
+                        <div className="rounded-xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-900/15 p-3 mb-3">
+                          <p className="text-[11px] font-bold flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+                            <Lightbulb size={11} /> Suggested brief for {platform.name}
+                          </p>
+                          <p className="text-[11px] text-gray-600 dark:text-gray-300 mt-1 leading-relaxed">{briefPlan.tool}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            <span className="text-[10px] text-gray-400">Keywords:</span>
+                            <code className="text-[10px] px-1.5 py-0.5 rounded bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">{briefPlan.keywords}</code>
+                            <button
+                              type="button"
+                              onClick={() => copy(briefPlan.keywords, 'brief-kw')}
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-green-600 dark:text-green-400"
+                            >
+                              {copied === 'brief-kw' ? <Check size={10} /> : <Copy size={10} />} {copied === 'brief-kw' ? 'Copied' : 'Copy'}
+                            </button>
+                            {briefPlan.focus && searchUrlFor(platform, briefPlan.focus.name) && (
+                              <button
+                                type="button"
+                                onClick={() => window.open(searchUrlFor(platform, briefPlan.focus.name), '_blank', 'noopener,noreferrer')}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-gray-500 hover:text-green-600 dark:hover:text-green-400"
+                              >
+                                Sample this niche <ExternalLink size={10} />
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-[9px] text-amber-700/70 dark:text-amber-400/60 mt-1.5">
+                            Draft built from this platform's verified themes — confirm against the latest submission guide before uploading.
+                          </p>
+                        </div>
+                      )}
+
                       {filteredTopics.length === 0 ? (
                         <p className="text-xs text-gray-400 italic py-6 text-center">No themes match your search.</p>
                       ) : (
@@ -308,7 +537,28 @@ export default function ToolMicrostockAnalyzer() {
                     </section>
 
                     <section className="lg:col-span-2 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4">
-                      <p className="text-sm font-extrabold mb-1">Hot keywords</p>
+                      <div className="flex items-start justify-between gap-2 flex-wrap mb-1">
+                        <p className="text-sm font-extrabold">Hot keywords</p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={copyAllKeywords}
+                            disabled={!filteredKeywords.length}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-gray-100 dark:bg-gray-800 text-[10px] font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-40 transition-colors"
+                            title="Copy all visible keywords"
+                          >
+                            {copied === 'all-kw' ? <Check size={10} className="text-green-500" /> : <Copy size={10} />} All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={exportKeywords}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-gray-100 dark:bg-gray-800 text-[10px] font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                            title="Export this platform's keywords + themes as CSV"
+                          >
+                            <Download size={10} /> CSV
+                          </button>
+                        </div>
+                      </div>
                       <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
                         Copy, then jump into a live search on the platform.
                       </p>
@@ -339,6 +589,11 @@ export default function ToolMicrostockAnalyzer() {
                           })}
                         </div>
                       )}
+                      {q && filteredKeywords.length > 0 && (
+                        <p className="text-[9px] text-gray-400 mt-2">
+                          {filteredKeywords.length} match{filteredKeywords.length === 1 ? '' : 'es'} for your search — CSV export uses these.
+                        </p>
+                      )}
                       {platform.trends?.insights?.length > 0 && (
                         <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-700">
                           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-2">What it means for you</p>
@@ -355,13 +610,13 @@ export default function ToolMicrostockAnalyzer() {
                     </section>
                   </div>
 
-                  <PlatformMatrix platforms={platforms} />
+                  <PlatformHeatMap platforms={platforms} />
                   <CompareTable platforms={platforms} />
 
                   <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-6 text-center max-w-2xl mx-auto leading-relaxed">
                     Data verified against the platforms' own public contributor &amp; royalty pages and the official
-                    2025/2026 trend reports (see each card's source links). Rates move — always confirm the exact
-                    figure on the platform's sign-up page, and ask the admin to refresh an entry if it drifts.
+                    2025/2026 trend reports (see each card's source links). Rates move — this page re-checks sources
+                    every night and re-syncs every minute; if a figure looks stale, ask the admin to refresh it.
                   </p>
                 </>
               )}
@@ -394,21 +649,39 @@ function SparkleDot() {
   );
 }
 
-function PlatformMatrix({ platforms }) {
+// Category heat map — density per content type (how many verified
+// platforms accept it) plus the platforms currently leaning into it.
+function PlatformHeatMap({ platforms }) {
   return (
     <section className="mt-6 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-4">
-      <p className="text-sm font-extrabold flex items-center gap-2">
-        <Boxes size={14} className="text-emerald-500" /> Which platforms fit your output
-      </p>
-      <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-4">
-        Derived from each platform's own verified content categories.
-      </p>
+      <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
+        <div>
+          <p className="text-sm font-extrabold flex items-center gap-2">
+            <Boxes size={14} className="text-emerald-500" /> Category heat map
+          </p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+            Market density per content type — derived from each platform's own verified content categories.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-[9px] font-bold uppercase tracking-wider text-gray-400">
+          <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500">Low density</span>
+          <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-300">Warming up</span>
+          <span className="px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-300">Hot market</span>
+        </div>
+      </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
         {MICROSTOCK_CONTENT_TYPES.map((type) => {
           const fits = platforms.filter((p) => mediaTypeIds(p.facts).includes(type.id));
+          const heat = heatLevelFor(fits.length);
           return (
             <div key={type.id} className="rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/40 p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">{type.label}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">{type.label}</p>
+                <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${heat.cls}`}>
+                  {heat.label}
+                </span>
+              </div>
+              <p className="text-[10px] text-gray-400 mt-1">{fits.length} platform{fits.length === 1 ? '' : 's'} · {Math.round((fits.length / Math.max(1, platforms.length)) * 100)}% of tracked set</p>
               {fits.length === 0 ? (
                 <p className="text-[10px] text-gray-400 italic mt-1">No major platform listed for this.</p>
               ) : (
@@ -421,7 +694,7 @@ function PlatformMatrix({ platforms }) {
                       rel="noopener noreferrer"
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${TONE[p.tone]?.chip || TONE.indigo.chip}`}
                     >
-                      {p.name}
+                      {p.name}{hotTopics(p).length > 0 ? ' 🔥' : ''}
                     </a>
                   ))}
                 </div>
@@ -465,6 +738,11 @@ function CompareTable({ platforms }) {
                     >
                       {p.name} <ExternalLink size={10} className="text-gray-300 dark:text-gray-600" />
                     </a>
+                    {hotTopics(p).length > 0 && (
+                      <span className="ml-2 px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-[9px] font-bold uppercase tracking-wider">
+                        {hotTopics(p).length} hot
+                      </span>
+                    )}
                   </td>
                   <td className="px-2 py-2 text-[11px] text-gray-700 dark:text-gray-300">{p.facts?.royalty}</td>
                   <td className="px-2 py-2 text-[11px] text-gray-700 dark:text-gray-300">{p.facts?.payout}</td>

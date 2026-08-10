@@ -1,0 +1,109 @@
+{
+  "updated": "2026-08-10T04:01:20.372Z",
+  "probes": [
+    {
+      "label": "Adobe Creative Trends",
+      "url": "https://business.adobe.com/resources/creative-trends-report.html",
+      "ok": false,
+      "status": 0,
+      "title": "This operation was aborted",
+      "fetchedAt": "2026-08-10T04:01:06.362Z"
+    },
+    {
+      "label": "Adobe Stock royalty rates",
+      "url": "https://helpx.adobe.com/stock/contributor/payments-earnings/royalties-pricing/royalty-rates-assets.html",
+      "ok": true,
+      "status": 200,
+      "title": "Adobe Stock royalty rates for contributors | Stock Contributor",
+      "fetchedAt": "2026-08-10T04:01:06.837Z"
+    },
+    {
+      "label": "Shutterstock contributor",
+      "url": "https://www.shutterstock.com/contributor",
+      "ok": false,
+      "status": 403,
+      "title": "shutterstock.com",
+      "fetchedAt": "2026-08-10T04:01:06.842Z"
+    },
+    {
+      "label": "Getty VisualGPS (Cultural Trends)",
+      "url": "https://www.gettyimages.com/visualgps/creative-trends/culture/2026-human-craft-or-ai-potential",
+      "ok": true,
+      "status": 200,
+      "title": "Getty Images",
+      "fetchedAt": "2026-08-10T04:01:06.845Z"
+    },
+    {
+      "label": "Depositphotos / Magnific",
+      "url": "https://depositphotos.com/seller-price.html",
+      "ok": true,
+      "status": 200,
+      "title": "Sell Stock Photos, Illustrations &amp; Vector Art | DepositPhotos",
+      "fetchedAt": "2026-08-10T04:01:06.849Z"
+    },
+    {
+      "label": "Freepik contributor guide",
+      "url": "https://www.freepik.com/contributor-guide",
+      "ok": false,
+      "status": 403,
+      "title": "That request didn't go through. Our security filter flagged something. You don't have permission to access this page.",
+      "fetchedAt": "2026-08-10T04:01:06.852Z"
+    },
+    {
+      "label": "Dreamstime contributor",
+      "url": "https://www.dreamstime.com/sell-stock-photos-images",
+      "ok": false,
+      "status": 403,
+      "title": "Access to this page has been denied",
+      "fetchedAt": "2026-08-10T04:01:06.855Z"
+    },
+    {
+      "label": "123RF contributors",
+      "url": "https://www.123rf.com/contributors/",
+      "ok": true,
+      "status": 200,
+      "title": "Stock Photos, Vectors and Royalty Free Images from 123RF",
+      "fetchedAt": "2026-08-10T04:01:06.860Z"
+    },
+    {
+      "label": "Vecteezy contribute",
+      "url": "https://www.vecteezy.com/contributors",
+      "ok": true,
+      "status": 200,
+      "title": "Become a Vecteezy Contributor Today!",
+      "fetchedAt": "2026-08-10T04:01:06.862Z"
+    },
+    {
+      "label": "Pond5 contributor",
+      "url": "https://www.pond5.com/contributor",
+      "ok": false,
+      "status": 403,
+      "title": "pond5.com",
+      "fetchedAt": "2026-08-10T04:01:06.869Z"
+    },
+    {
+      "label": "Alamy contributor",
+      "url": "https://www.alamy.com/contributor/",
+      "ok": true,
+      "status": 200,
+      "title": "Capture, upload, earn: Submit your creatives, maximize your income",
+      "fetchedAt": "2026-08-10T04:01:06.887Z"
+    },
+    {
+      "label": "Envato contributor",
+      "url": "https://contributor.envato.com/",
+      "ok": false,
+      "status": 0,
+      "title": "fetch failed",
+      "fetchedAt": "2026-08-10T04:01:06.896Z"
+    },
+    {
+      "label": "Zedge contributor",
+      "url": "https://contributors.zedge.net/",
+      "ok": false,
+      "status": 0,
+      "title": "fetch failed",
+      "fetchedAt": "2026-08-10T04:01:06.898Z"
+    }
+  ]
+}

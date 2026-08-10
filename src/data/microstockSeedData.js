@@ -45,8 +45,8 @@ export const MICROSTOCK_PLATFORMS = [
       ],
     },
     sources: [
+      'https://helpx.adobe.com/stock/contributor/payments-earnings/royalties-pricing/royalty-rates-assets.html',
       'https://business.adobe.com/resources/creative-trends-report.html',
-      'https://helpx.adobe.com/stock/contributor/help/royalty-rates.html',
     ],
   },
 
@@ -196,7 +196,7 @@ export const MICROSTOCK_PLATFORMS = [
         'Creators bet on organic textures + human warmth outperforming sterile AI polish.',
       ],
     },
-    sources: ['https://blog.depositphotos.com/design-trends.html'],
+    sources: ['https://depositphotos.com/seller-price.html', 'https://blog.depositphotos.com/design-trends.html'],
   },
 
   {
@@ -231,7 +231,7 @@ export const MICROSTOCK_PLATFORMS = [
         'Exclusive content pays up to 60%, so exclusivity can double royalty if the buyer still finds you.',
       ],
     },
-    sources: ['https://www.dreamstime.com', 'https://www.dreamstime.com/contribute-royalties'],
+    sources: ['https://www.dreamstime.com/sell-stock-photos-images', 'https://www.dreamstime.com'],
   },
 
   {

@@ -101,4 +101,32 @@ export async function deleteMicrostockPlatform(id) {
   await deleteDoc(doc(db, COLLECTION, id));
 }
 
+/**
+ * Global data meta (freshness pulse) stored as a doc in the same
+ * collection (`microstock_platforms/_meta`). `autoChecked` is bumped by
+ * the nightly probe pipeline and by the admin "Mark refreshed" action so
+ * the analyzer can show how fresh the data set is.
+ */
+export async function getMicrostockMeta() {
+  try {
+    const snap = await getDoc(doc(db, COLLECTION, '_meta'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      ...d,
+      autoChecked: d.autoChecked?.toDate?.() || null,
+      createdAt: d.createdAt?.toDate?.() || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Admin only (rules enforce) — stamp the collection as manually checked. */
+export async function touchMicrostockMeta() {
+  await setDoc(doc(db, COLLECTION, '_meta'), {
+    autoChecked: serverTimestamp(),
+  });
+}
+
 export { MICROSTOCK_PLATFORMS as SEED_PLATFORMS };
