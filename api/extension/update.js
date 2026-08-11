@@ -4,7 +4,7 @@
 //                          remote kill switch).
 //   * updateAvailable    → tell the extension a newer build exists.
 //   * version / minVersion → informational fields the admin can set.
-const { getDb, sendJson, getConfigDoc } = require('../_lib/photoroomApi');
+const { getDb, sendJson, getConfigDoc, backendConfigured } = require('../_lib/photoroomApi');
 
 module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') {
@@ -20,6 +20,19 @@ module.exports = async function handler(req, res) {
   }
 
   const installedVersion = (req.query && req.query.version) || '';
+
+  if (!backendConfigured()) {
+    const out = {
+      ok: true,
+      updateAvailable: false,
+      enabled: true,
+      version: '',
+      minVersion: '',
+      installedVersion,
+    };
+    sendJson(res, 200, { ...out, data: { ...out } });
+    return;
+  }
 
   try {
     const db = getDb();

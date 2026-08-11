@@ -2,7 +2,7 @@
 // Product catalog surfaced inside the extension (buy credits / plans).
 // Reads active docs from Firestore `photoroom_products`, ordered by the
 // admin-set `order` field.
-const { getDb, sendJson } = require('./_lib/photoroomApi');
+const { getDb, sendJson, backendConfigured } = require('./_lib/photoroomApi');
 
 module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') {
@@ -14,6 +14,11 @@ module.exports = async function handler(req, res) {
   }
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, valid: false, message: 'Method not allowed. Use GET.' });
+    return;
+  }
+
+  if (!backendConfigured()) {
+    sendJson(res, 200, { products: [], data: { products: [] } });
     return;
   }
 

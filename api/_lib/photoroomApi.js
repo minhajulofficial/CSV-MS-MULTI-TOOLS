@@ -33,6 +33,14 @@ const { getDb } = require('./firebaseAdmin');
 const LICENSES_COLLECTION = 'photoroom_licenses';
 const CONFIG_COLLECTION = 'photoroom_config';
 
+// True when the Firebase Admin SDK service account is configured on
+// Vercel (FIREBASE_ADMIN_SDK_JSON). When it is missing, every Firestore
+// read throws — the handlers use this guard to degrade gracefully with a
+// clean JSON response instead of a raw 500.
+function backendConfigured() {
+  return !!process.env.FIREBASE_ADMIN_SDK_JSON;
+}
+
 // Builds the response body for a handled license flow. `payload` is the
 // flat field set the worker reads; it is echoed both top-level and under
 // `data` for envelope-compatibility.
@@ -113,6 +121,7 @@ async function getConfigDoc(db, docId, fallback) {
 module.exports = {
   LICENSES_COLLECTION,
   CONFIG_COLLECTION,
+  backendConfigured,
   body,
   success,
   failure,

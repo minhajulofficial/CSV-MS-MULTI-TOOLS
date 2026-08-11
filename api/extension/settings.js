@@ -2,7 +2,7 @@
 // Global extension settings shown to every install. Admin maintains the
 // values in Firestore at `photoroom_config/settings`; defaults here are
 // used until the admin saves their first config.
-const { getDb, sendJson, getConfigDoc } = require('../_lib/photoroomApi');
+const { getDb, sendJson, getConfigDoc, backendConfigured } = require('../_lib/photoroomApi');
 
 const DEFAULTS = {
   buy_license_url: 'https://csvtree.pro.bd/pricing',
@@ -21,6 +21,21 @@ module.exports = async function handler(req, res) {
   }
   if (req.method !== 'GET') {
     sendJson(res, 405, { ok: false, valid: false, message: 'Method not allowed. Use GET.' });
+    return;
+  }
+
+  if (!backendConfigured()) {
+    const def = {
+      buy_license_url: DEFAULTS.buy_license_url,
+      buy_credit_url: DEFAULTS.buy_credit_url,
+      expiry_warning_days: DEFAULTS.expiry_warning_days,
+      hide_ai_tools_promo: DEFAULTS.hide_ai_tools_promo,
+      buyLicenseUrl: DEFAULTS.buy_license_url,
+      buyCreditsUrl: DEFAULTS.buy_credit_url,
+      expiryWarningDays: DEFAULTS.expiry_warning_days,
+      hideAiToolsPromo: DEFAULTS.hide_ai_tools_promo,
+    };
+    sendJson(res, 200, { ...def, data: { ...def } });
     return;
   }
 

@@ -2,6 +2,7 @@
 // Activate a license key from the extension. Body: { licenseKey, deviceId }.
 const {
   getDb,
+  backendConfigured,
   success,
   failure,
   sendJson,
@@ -21,6 +22,10 @@ module.exports = async function handler(req, res) {
   }
   if (req.method !== 'POST') {
     sendJson(res, 405, { ok: false, valid: false, message: 'Method not allowed. Use POST.' });
+    return;
+  }
+  if (!backendConfigured()) {
+    sendJson(res, 200, failure('License service is temporarily unavailable. Please try again later.'));
     return;
   }
 
