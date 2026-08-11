@@ -71,6 +71,7 @@ import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import MicrostockTab from '../components/admin/MicrostockTab';
 import IntelAdminTab from '../components/admin/IntelAdminTab';
+import AssetTrackerAdminTab from '../components/admin/AssetTrackerAdminTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -101,6 +102,7 @@ const TAB_GROUPS = [
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
       { id: 'microstock', label: 'Microstock data', icon: Sparkles },
       { id: 'intel', label: 'Market Intel', icon: Sparkles },
+      { id: 'assettracker', label: 'Asset Tracker', icon: BarChart3 },
     ],
   },
   {
@@ -157,6 +159,12 @@ function mergeSettings(s) {
         thresholds: { ...(DEFAULT_SETTINGS.marketIntel?.scoring?.thresholds || {}), ...(s?.marketIntel?.scoring?.thresholds || {}) },
       },
       features: { ...(DEFAULT_SETTINGS.marketIntel?.features || {}), ...(s?.marketIntel?.features || {}) },
+    },
+    assetTracker: {
+      ...DEFAULT_SETTINGS.assetTracker,
+      ...(s?.assetTracker || {}),
+      credits: { ...(DEFAULT_SETTINGS.assetTracker?.credits || {}), ...(s?.assetTracker?.credits || {}) },
+      features: { ...(DEFAULT_SETTINGS.assetTracker?.features || {}), ...(s?.assetTracker?.features || {}) },
     },
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
@@ -893,6 +901,15 @@ export default function AdminPanel() {
 
       {tab === 'intel' && settingsDraft && (
         <IntelAdminTab
+          settingsDraft={settingsDraft}
+          setSettingsDraft={setSettingsDraft}
+          onSave={handleSaveSettings}
+          saving={savingSettings}
+        />
+      )}
+
+      {tab === 'assettracker' && settingsDraft && (
+        <AssetTrackerAdminTab
           settingsDraft={settingsDraft}
           setSettingsDraft={setSettingsDraft}
           onSave={handleSaveSettings}

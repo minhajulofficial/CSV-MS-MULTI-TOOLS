@@ -71,7 +71,7 @@ function fmtDate(d) {
   }
 }
 
-export default function AssetDetailView({ assetId, onBack }) {
+export default function AssetDetailView({ assetId, onBack, aiOff = false }) {
   const { currentUser } = useAuth();
   const { settings } = useSiteSettings();
   const toast = useToast();
@@ -372,6 +372,12 @@ export default function AssetDetailView({ assetId, onBack }) {
         subtitle={'Costs 1 credit · real asset -> observed data -> AI reasoning'}
         action={<ProvenanceTag source="ai_insight" />}
       >
+        {aiOff ? (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            <b>AI analysis is disabled</b> by the site admin.
+          </p>
+        ) : (
+        <>
         <NoteBanner tone="blue">
           The model reasons over this asset's labelled data only. It marks its own inferences and will flag sample data
           as sample. It never claims real marketplace numbers and does not speak for Adobe.
@@ -403,6 +409,8 @@ export default function AssetDetailView({ assetId, onBack }) {
               <PromptList icon={Sparkles} title="Avoid" items={ai.avoid} tone="red" />
             </div>
           </div>
+        )}
+        </>
         )}
       </IntelCard>
 

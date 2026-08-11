@@ -7,7 +7,7 @@
 // can deep-link into a specific asset (approximating the intended
 // /microstock-analyze/assets/[id] route without app-router surgery).
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { LayoutGrid, Trophy, Users, Bookmark } from 'lucide-react';
+import { LayoutGrid, Trophy, Users, Bookmark, ArrowLeft } from 'lucide-react';
 import { useSiteSettings } from '../../contexts/SettingsContext';
 import { assetTrackerConfig } from '../../services/assetTracker';
 import { LoadingBlock } from '../marketIntel/IntelUi';
@@ -24,6 +24,17 @@ const TABS = [
   { key: 'contributor', label: 'Contributor', icon: Users },
   { key: 'collections', label: 'Collections', icon: Bookmark },
 ];
+
+const FEATURE_FOR_TAB = {
+  gallery: 'gallery',
+  leaderboards: 'leaderboards',
+  contributor: 'contributor',
+  collections: 'collections',
+};
+
+function featureOn(cfg, key) {
+  return !cfg || cfg.features?.[key] !== false;
+}
 
 function hashAssetId() {
   const m = window.location.hash.match(/^#asset-(.+)$/);
@@ -62,11 +73,33 @@ export default function AssetTrackerModule() {
     );
   }
 
+  const visibleTabs = TABS.filter((t) => featureOn(cfg, FEATURE_FOR_TAB[t.key]));
+  const detailOff = !featureOn(cfg, 'detail');
+  const aiOff = !featureOn(cfg, 'aiAnalysis');
+  const effectiveView = view === 'gallery' || visibleTabs.some((t) => t.key === view) ? view : visibleTabs[0]?.key || 'gallery';
+
+  if (selectedId && detailOff) {
+    // Detail feature disabled - return a clear notice instead of the page.
+    return (
+      <div className="mt-6">
+        <button onClick={() => setSelectedId(null)} className="mb-3 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:border-green-400 transition-colors">
+          <ArrowLeft size={12} /> Back to gallery
+        </button>
+        <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6">
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            <b>Asset detail is disabled</b> by the site admin. Use the gallery or other tabs instead.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (selectedId) {
     return (
       <Suspense fallback={<LoadingBlock label="Loading asset…" />}>
         <AssetDetailView
           assetId={selectedId}
+          aiOff={aiOff}
           onBack={() => {
             setSelectedId(null);
             setView('gallery');
@@ -76,18 +109,23 @@ export default function AssetTrackerModule() {
     );
   }
 
+  const openAsset = (a) => {
+    if (detailOff) return;
+    setSelectedId(a.id);
+  };
+
   return (
     <div className="mt-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold">
-          {TABS.map((t) => {
+          {visibleTabs.map((t) => {
             const Icon = t.icon;
             return (
               <button
                 key={t.key}
                 onClick={() => setView(t.key)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${
-                  view === t.key ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'
+                  effectiveView === t.key ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'
                 }`}
               >
                 <Icon size={13} /> {t.label}
@@ -97,24 +135,24 @@ export default function AssetTrackerModule() {
         </div>
       </div>
 
-      {view === 'gallery' && (
+      {effectiveView === 'gallery' && (
         <Suspense fallback={<LoadingBlock label="Loading gallery…" />}>
-          <AssetsGalleryView onOpen={(a) => setSelectedId(a.id)} />
+          <AssetsGalleryView onOpen={openAsset} />
         </Suspense>
       )}
-      {view === 'leaderboards' && (
+      {effectiveView === 'leaderboards' && (
         <Suspense fallback={<LoadingBlock label="Loading leaderboards…" />}>
-          <LeaderboardsView onOpen={(a) => setSelectedId(a.id)} />
+          <LeaderboardsView onOpen={openAsset} />
         </Suspense>
       )}
-      {view === 'contributor' && (
+      {effectiveView === 'contributor' && (
         <Suspense fallback={<LoadingBlock label="Loading contributor research…" />}>
-          <ContributorView onOpen={(a) => setSelectedId(a.id)} />
+          <ContributorView onOpen={openAsset} />
         </Suspense>
       )}
-      {view === 'collections' && (
+      {effectiveView === 'collections' && (
         <Suspense fallback={<LoadingBlock label="Loading collections…" />}>
-          <CollectionsView onOpen={(a) => setSelectedId(a.id)} />
+          <CollectionsView onOpen={openAsset} />
         </Suspense>
       )}
     </div>
