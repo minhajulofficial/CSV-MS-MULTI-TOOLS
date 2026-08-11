@@ -6,7 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { Trophy, TrendingUp, ArrowUpDown, Info } from 'lucide-react';
 import useAssetTracker from '../useAssetTracker';
 import { statusFor } from '../../../services/assetTracker';
-import { IntelCard, ProvenanceTag, MomentumBadge, EmptyState, NoteBanner } from '../../marketIntel/IntelUi';
+import { IntelCard, ProvenanceTag, MomentumBadge, EmptyState } from '../../marketIntel/IntelUi';
 
 const TIMEFRAMES = [
   { key: 'today', label: 'Today' },

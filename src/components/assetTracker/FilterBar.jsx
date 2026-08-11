@@ -7,7 +7,6 @@ import { Search, SlidersHorizontal, X } from 'lucide-react';
 
 const CONTENT_TYPES = ['photo', 'vector', 'video', '3d', 'template'];
 const TREND_FILTERS = ['rising', 'climbing', 'cooling', 'declining'];
-const AI_FILTERS = ['ai', 'non-ai'];
 
 export default function FilterBar({ filters, setFilters, resultCount }) {
   const set = (patch) => setFilters((f) => ({ ...f, ...patch }));
