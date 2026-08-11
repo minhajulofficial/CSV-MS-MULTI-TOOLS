@@ -72,6 +72,7 @@ import ReportsTab from '../components/admin/ReportsTab';
 import MicrostockTab from '../components/admin/MicrostockTab';
 import IntelAdminTab from '../components/admin/IntelAdminTab';
 import AssetTrackerAdminTab from '../components/admin/AssetTrackerAdminTab';
+import PhotoroomAdminTab from '../components/admin/PhotoroomAdminTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -103,6 +104,7 @@ const TAB_GROUPS = [
       { id: 'microstock', label: 'Microstock data', icon: Sparkles },
       { id: 'intel', label: 'Market Intel', icon: Sparkles },
       { id: 'assettracker', label: 'Asset Tracker', icon: BarChart3 },
+      { id: 'photoroom', label: 'Photoroom Ext', icon: Sparkles },
     ],
   },
   {
@@ -915,6 +917,10 @@ export default function AdminPanel() {
           onSave={handleSaveSettings}
           saving={savingSettings}
         />
+      )}
+
+      {tab === 'photoroom' && (
+        <PhotoroomAdminTab />
       )}
 
       {tab === 'reports' && (
