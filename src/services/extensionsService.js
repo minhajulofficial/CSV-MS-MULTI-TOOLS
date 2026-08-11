@@ -165,6 +165,45 @@ export const SEED_EXTENSIONS = [
     downloads: 0,
     seed: true,
   },
+  {
+    id: 'photoroom',
+    name: 'CSV Tree - Photoroom',
+    shortDescription: 'Photoroom image editing tools right inside your browser, with licensed access.',
+    description:
+      'Bring Photoroom-style editing to your browser workflow. Remove backgrounds, clean up product photos and apply AI touches without bouncing between tabs — powered by the CSV Tree Photoroom license and credit system. Licenses, credit balance, featured product catalog and remote update control are managed from your CSV Tree account (csvtree.pro.bd) and synced to the extension automatically.',
+    howToUse: `## Quick start
+
+1. Install the extension (see Install guide below).
+2. Open csvtree.pro.bd and sign in — issue or buy a license key if you do not have one yet.
+3. Click the CSV Tree Photoroom toolbar icon to open the side panel.
+4. Load an image and pick a product / tool from the catalog, or edit directly with your licensed plan.
+5. When the action is done, download the result.
+
+## Licenses & credits
+
+- Every install validates against CSV Tree's license server (\`/api/activate\`, \`/api/validate\`).
+- Tool usage can deduct credits from your account — the current credit balance shows in the panel.
+- Trials may be hidden based on the admin's global promo settings.
+
+## Permissions explained
+
+- \`downloads\` — saves edited images to your computer.
+- \`sidePanel\` — renders the control UI.
+- \`https://api.photoroom.com/*\` — calls the official Photoroom API for image processing.`,
+    version: '1.0.0',
+    author: 'CSV Tree',
+    category: 'photography',
+    targetSites: ['www.photoroom.com', 'api.photoroom.com'],
+    iconUrl: '/extensions/csvtree-photoroom-icon.png',
+    screenshots: [],
+    downloadUrl: '/extensions/csvtree-photoroom-v1.0.0.zip',
+    fileName: 'csvtree-photoroom-v1.0.0.zip',
+    fileSize: 445,
+    featured: true,
+    published: true,
+    downloads: 0,
+    seed: true,
+  },
 ];
 
 // Merge a built-in seed entry with any Firestore overrides. Firestore
