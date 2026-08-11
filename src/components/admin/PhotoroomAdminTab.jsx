@@ -80,10 +80,8 @@ export default function PhotoroomAdminTab() {
   const [licDraft, setLicDraft] = useState(null);
   const [licDirty, setLicDirty] = useState(false);
 
-  const [config, setConfig] = useState(null);
   const [cfgDraft, setCfgDraft] = useState(null);
   const [cfgDirty, setCfgDirty] = useState(false);
-
   const [products, setProducts] = useState(null);
   const [prodDraft, setProdDraft] = useState(null);
   const [prodDirty, setProdDirty] = useState(false);
@@ -96,7 +94,6 @@ export default function PhotoroomAdminTab() {
       listPhotoroomProducts().catch((e) => { setErr(e.message); return []; }),
     ]);
     setLicenses(l);
-    setConfig(c);
     setProducts(p);
     setCfgDraft((prev) => {
       if (!c) return prev;
