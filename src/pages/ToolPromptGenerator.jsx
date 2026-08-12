@@ -95,21 +95,6 @@ function Card({ title, icon: Icon, subtitle, action, children }) {
   );
 }
 
-function Field({ label, value, onChange, placeholder, hint }) {
-  return (
-    <div>
-      <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">{label}</label>
-      <input
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs font-semibold text-gray-700 dark:text-gray-200 placeholder:text-gray-400 placeholder:font-normal focus:outline-none focus:border-green-400 transition-colors"
-      />
-      {hint && <p className="text-[10px] text-gray-400 mt-1">{hint}</p>}
-    </div>
-  );
-}
-
 function Num({ label, value, onChange, placeholder, min, max, suffix }) {
   return (
     <div>
