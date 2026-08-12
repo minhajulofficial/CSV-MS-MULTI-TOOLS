@@ -4,7 +4,7 @@ import {
   Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
-  Lock, MousePointerClick, Wand2, SquareStack,
+  Lock, MousePointerClick, Wand2, SquareStack, Puzzle,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
@@ -43,6 +43,7 @@ export default function Landing() {
     'background remover', 'image vectorizer', 'silhouette SVG',
     'PNG to JPG converter', 'image color palette', 'ASCII art generator',
     'microstock analyzer', 'stock photography tools', 'CSV Tree',
+    'microstock chrome extensions', 'photoroom extension',
   ];
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://csvtree.pro.bd';
   const siteName = brand.name || 'CSV Tree';
@@ -157,6 +158,8 @@ export default function Landing() {
           <StatsStrip freeCredits={freePlan.credits} />
 
           <ToolsShowcase tools={settings?.tools} />
+
+          <ExtensionsStrip />
 
           <ToolDeepDive />
 
@@ -625,6 +628,47 @@ function PricingTeaser({ prices, freePlan, onSignIn }) {
             </div>
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+function ExtensionsStrip() {
+  const exts = [
+    { key: 'ai-metadata', name: 'CSV Tree - AI Metadata Generator', desc: 'Auto-fill titles, keywords and descriptions while you upload.', to: '/extensions/ai-metadata-generator' },
+    { key: 'flow', name: 'Flow Image Automation', desc: 'Auto-generate and download images at scale on Google Flow.', to: '/extensions/flow-image-automation' },
+    { key: 'photoroom', name: 'CSV Tree - Photoroom', desc: 'Background removal + batch upscaling inside Photoroom, credit-based.', to: '/photoroom' },
+  ];
+  return (
+    <section className="my-14">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-2">
+            <Puzzle size={12} /> Extensions
+          </div>
+          <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">Extend beyond the browser</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-2xl">
+            Chrome extensions that plug straight into the microstock sites you already use.
+          </p>
+        </div>
+        <Link to="/extensions" className="inline-flex items-center gap-2 text-xs font-bold text-green-600 dark:text-green-400 hover:underline shrink-0">
+          Browse all extensions <ArrowRight size={11} />
+        </Link>
+      </div>
+      <div className="grid sm:grid-cols-3 gap-4">
+        {exts.map((e) => (
+          <Link
+            key={e.key}
+            to={e.to}
+            className="group rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-5 hover-lift transition-all"
+          >
+            <div className="w-9 h-9 rounded-xl bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center mb-3">
+              <Puzzle size={15} />
+            </div>
+            <h3 className="text-sm font-extrabold mb-1">{e.name}</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{e.desc}</p>
+          </Link>
+        ))}
       </div>
     </section>
   );

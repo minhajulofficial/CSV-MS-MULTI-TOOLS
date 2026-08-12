@@ -11,13 +11,13 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
   Moon, Sun, Puzzle, LineChart, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Database, Wand2,
+  Database, Wand2, Star,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
-import { isAdmin, DEFAULT_TOOLS } from '../services/userService';
+import { isAdmin, DEFAULT_TOOLS, getToolOrder } from '../services/userService';
 
 const NAV_ITEMS = [
   { key: 'generator',  to: '/',                  label: 'Generator',          Icon: Sparkles    },
@@ -62,8 +62,9 @@ export default function ToolNav() {
   function withCfg(list) {
     return list.map((it) => {
       const cfg = { ...DEFAULT_TOOLS[it.key], ...(tools[it.key] || {}) };
-      return { ...it, cfg };
+      return { ...it, cfg, order: getToolOrder(settings, it.key) };
     })
+      .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
       // Hide disabled tools from non-admins; admin always sees everything
       // so they can test gating in production.
       .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
@@ -333,6 +334,9 @@ function ToolLink({ item, location, admin, currentUser, onNavigate, collapsed })
           <Icon size={13} />
         </span>
         <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
+        {cfg.featured && (
+          <Star size={11} className={`${isActive ? 'text-white/90' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Featured" />
+        )}
         {access === 'premium' && (
           <Crown size={11} className={`${isActive ? 'text-white' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Premium" />
         )}

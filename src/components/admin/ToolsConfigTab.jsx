@@ -1,8 +1,8 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Upload, Infinity as InfinityIcon, Wand2,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Database, Star, ArrowUp, ArrowDown,
 } from 'lucide-react';
-import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET, TOOLS_WITH_UPLOAD_LIMIT } from '../../services/userService';
+import { TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys } from '../../services/userService';
 import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
 
 const ICONS = {
@@ -15,7 +15,9 @@ const ICONS = {
   ascii:      Hash,
   vectorizer: Scissors,
   analyzer:   BarChart3,
+  stockBuilder: SquareStack,
   promptGenerator: Wand2,
+  csvImport:  Database,
 };
 
 const ACCESS_TONES = {
@@ -32,11 +34,32 @@ const ACCESS_TONES = {
 export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave, saving }) {
   const tools = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
   const reset = { ...DEFAULT_CREDIT_RESET, ...(settingsDraft.creditReset || {}) };
+  // Admin-controlled display order — the rail / dropdown / marketing pages
+  // all read `sortedToolKeys`. Render the rows in this order and number
+  // them so "move up / move down" is intuitive.
+  const sortedKeys = sortedToolKeys(settingsDraft);
 
   function patchTool(key, patch) {
     setSettingsDraft({
       ...settingsDraft,
       tools: { ...tools, [key]: { ...tools[key], ...patch } },
+    });
+  }
+
+  // Swap the explicit `order` values of two adjacent tools. Tools that
+  // still use a default get an explicit value written so the swap sticks.
+  function swapOrder(a, b) {
+    const cur = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
+    const orderOf = (k) => (Number.isFinite(Number(cur[k]?.order)) ? Number(cur[k]?.order) : sortedToolKeys(settingsDraft).indexOf(k));
+    const oa = orderOf(a);
+    const ob = orderOf(b);
+    setSettingsDraft({
+      ...settingsDraft,
+      tools: {
+        ...(settingsDraft.tools || {}),
+        [a]: { ...cur[a], order: ob },
+        [b]: { ...cur[b], order: oa },
+      },
     });
   }
 
@@ -54,14 +77,16 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
           <Wrench size={14} className="text-green-500" /> Tool gating
         </h2>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-          Decide who gets each tool and how many credits a successful run costs. Changes apply live the moment
-          you hit <em>Save settings</em>. Every tool requires login by default — flip the <em>Login</em>{' '}
-          chip to <em>Public</em> if you want a tool reachable without signing in. Disabling a tool hides it
-          from the Tools dropdown for everyone except the admin (you).
+          Decide who gets each tool, how many credits a successful run costs, <em>where</em> it appears in the
+          site navigation and whether it&apos;s highlighted as featured. Use <em>Position</em> (or the ▲ / ▼ arrows)
+          to control which tools sit on top and which sink to the bottom — every menu reads this ordering. Changes
+          apply live the moment you hit <em>Save settings</em>. Every tool requires login by default — flip the{' '}
+          <em>Login</em> chip to <em>Public</em> if you want a tool reachable without signing in. Disabling a tool
+          hides it from the Tools dropdown for everyone except the admin (you).
         </p>
 
         <div className="grid gap-3">
-          {TOOL_KEYS.map((key) => {
+          {sortedKeys.map((key) => {
             const cfg = { ...DEFAULT_TOOLS[key], ...tools[key] };
             const Icon = ICONS[key] || Wrench;
             const meta = TOOL_META[key] || { label: key };
@@ -69,6 +94,8 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
             const cost = Number(cfg.cost) || 0;
             const enabled = cfg.enabled !== false;
             const requireLogin = cfg.requireLogin !== false;
+            const featured = !!cfg.featured;
+            const rank = sortedKeys.indexOf(key) + 1;
             const supportsUploadLimit = TOOLS_WITH_UPLOAD_LIMIT.includes(key);
             // 0 / blank / unset → unlimited. Keep the raw value so the input
             // can show empty when admin clears it.
@@ -154,6 +181,63 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     className={`w-10 h-5 rounded-full flex items-center transition-colors ${enabled ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}
                   >
                     <span className="block w-4 h-4 rounded-full bg-white shadow mx-0.5" />
+                  </button>
+                </div>
+
+                <div className="col-span-2 sm:col-span-4 flex items-center gap-2 flex-wrap pt-2 mt-1 border-t border-gray-200 dark:border-gray-700">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                    <ArrowUp size={10} /> Position
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => rank > 1 && swapOrder(key, sortedKeys[rank - 2])}
+                    disabled={rank <= 1}
+                    title="Move up in menus"
+                    className="p-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:text-green-600 hover:border-green-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                  >
+                    <ArrowUp size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rank < sortedKeys.length && swapOrder(key, sortedKeys[rank])}
+                    disabled={rank >= sortedKeys.length}
+                    title="Move down in menus"
+                    className="p-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:text-green-600 hover:border-green-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                  >
+                    <ArrowDown size={11} />
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={Number.isFinite(Number(cfg.order)) ? cfg.order : ''}
+                    placeholder="auto"
+                    title="Sort position — lower appears higher in menus"
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === '') {
+                        patchTool(key, { order: undefined });
+                        return;
+                      }
+                      patchTool(key, { order: Math.max(0, Math.floor(Number(v) || 0)) });
+                    }}
+                    className="w-16 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none focus:border-green-500 transition-all"
+                  />
+                  <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                    #{rank} in menus
+                  </span>
+                  <span className="mx-1 h-4 w-px bg-gray-200 dark:bg-gray-700" />
+                  <button
+                    type="button"
+                    onClick={() => patchTool(key, { featured: !featured })}
+                    title={featured ? 'Remove highlight' : 'Highlight this tool as featured'}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider border transition-all ${
+                      featured
+                        ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800/60'
+                        : 'bg-white text-gray-500 border-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-700 hover:border-amber-400'
+                    }`}
+                  >
+                    <Star size={9} className={featured ? 'fill-current' : ''} /> Highlight
                   </button>
                 </div>
 

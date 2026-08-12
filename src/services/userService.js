@@ -28,18 +28,18 @@ export const DEFAULT_GENERATION_COST = 1;
 export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'stockBuilder', 'promptGenerator'];
 
 export const TOOL_META = {
-  generator:  { label: 'Metadata Generator',         route: '/' },
-  upscaler:   { label: 'Image Upscaler',             route: '/tools/upscaler' },
-  bgRemover:  { label: 'Background Remover',         route: '/tools/bg-remover' },
-  converter:  { label: 'File Converter',             route: '/tools/converter' },
-  bento:      { label: 'Bento Builder',              route: '/tools/bento' },
-  palette:    { label: 'Color Palette',              route: '/tools/palette' },
-  ascii:      { label: 'ASCII Vision',               route: '/tools/ascii' },
-  vectorizer: { label: 'B&W Silhouette Vectorizer',  route: '/tools/vectorizer' },
-analyzer:   { label: 'Microstock Analyzer',        route: '/tools/analyzer' },
-  stockBuilder: { label: 'Stock Image Builder',       route: '/tools/stock-builder' },
-  promptGenerator: { label: 'AI Prompt Generator',     route: '/tools/prompt-generator' },
-  csvImport:  { label: 'CSV Import',                 route: '/tools/csv' },
+  generator:  { label: 'Metadata Generator', route: '/', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
+  upscaler:   { label: 'Image Upscaler', route: '/tools/upscaler', tagline: 'Upscale photos 2–6× with crisp detail for premium portfolios.' },
+  bgRemover:  { label: 'Background Remover', route: '/tools/bg-remover', tagline: 'Cut out backgrounds in one click — perfect for product shots.' },
+  converter:  { label: 'File Converter', route: '/tools/converter', tagline: 'Convert JPG, PNG, WebP and more between formats in bulk.' },
+  bento:      { label: 'Bento Builder', route: '/tools/bento', tagline: 'Design clean bento grids from your best images.' },
+  palette:    { label: 'Color Palette', route: '/tools/palette', tagline: 'Extract professional palettes and JSON schemes from any image.' },
+  ascii:      { label: 'ASCII Vision', route: '/tools/ascii', tagline: 'Turn images into shareable ASCII art instantly.' },
+  vectorizer: { label: 'B&W Silhouette Vectorizer', route: '/tools/vectorizer', tagline: 'Convert photos to crisp black-and-white SVG silhouettes.' },
+  analyzer:   { label: 'Microstock Analyzer', route: '/tools/analyzer', tagline: 'Score demand, competition and opportunity across agencies.' },
+  stockBuilder: { label: 'Stock Image Builder', route: '/tools/stock-builder', tagline: 'Compose sellable stock images with props, poses and layouts.' },
+  promptGenerator: { label: 'AI Prompt Generator', route: '/tools/prompt-generator', tagline: 'Generate production-ready AI image prompts for microstock platforms.' },
+  csvImport:  { label: 'CSV Import', route: '/tools/csv', tagline: 'Bulk-import and process product data straight from CSV files.' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -50,21 +50,54 @@ analyzer:   { label: 'Microstock Analyzer',        route: '/tools/analyzer' },
 // queue per session (0 = unlimited). Only the tools listed in
 // TOOLS_WITH_UPLOAD_LIMIT actually surface this in the admin UI — single-file
 // tools (palette, ascii, bento, analyzer…) ignore it.
+// order controls where the tool appears in the nav rail, the Topbar Tools
+// dropdown and the marketing /tools page (lower = higher up). featured
+// highlights the tool in those surfaces (star / ring). Both are editable
+// live from the admin panel (Tools & Credits tab).
 // Admin can override every value live from the admin panel.
 export const DEFAULT_TOOLS = {
-  generator: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true,  uploadLimit: 100 },
-  upscaler:  { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true,  uploadLimit: 20  },
-  bgRemover: { enabled: true, accessLevel: 'free',    cost: 1, requireLogin: true,  uploadLimit: 20  },
-  converter: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true,  uploadLimit: 30  },
-  bento:      { enabled: false, accessLevel: 'free',    cost: 0, requireLogin: true },
-  palette:    { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
-  ascii:      { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
-  vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true,  uploadLimit: 20  },
-  analyzer:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: false },
-  stockBuilder: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false },
-  promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true },
-  csvImport:  { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
+  generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, order: 10, featured: true },
+  upscaler:    { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 40, featured: false },
+  bgRemover:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 30, featured: false },
+  converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false },
+  bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false },
+  palette:     { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 70, featured: false },
+  ascii:       { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 80, featured: false },
+  vectorizer:  { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 20, order: 20, featured: false },
+  analyzer:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 110, featured: false },
+  stockBuilder:{ enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 90, featured: false },
+  promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 100, featured: true },
+  csvImport:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 120, featured: false },
 };
+
+// Effective sort order for a tool. Admin's `order` (from settings.tools)
+// wins; otherwise the DEFAULT_TOOLS value; otherwise a high number so
+// unknown tools sink to the bottom.
+export function getToolOrder(settings, key) {
+  const raw = settings?.tools?.[key]?.order;
+  if (raw !== undefined && raw !== null && Number.isFinite(Number(raw))) return Number(raw);
+  const def = DEFAULT_TOOLS[key];
+  if (def && Number.isFinite(Number(def.order))) return Number(def.order);
+  return 999;
+}
+
+// True when the admin has highlighted this tool (featured flag). Falls
+// back to the DEFAULT_TOOLS value so brand-new tools light up sensibly.
+export function isToolHighlighted(settings, key) {
+  const def = DEFAULT_TOOLS[key] || {};
+  const cfg = { ...def, ...(settings?.tools?.[key] || {}) };
+  return !!cfg.featured;
+}
+
+// TOOL_KEYS sorted by the admin's `order` (stable by registry index).
+// Every surface that lists tools (nav rail, dropdown, marketing page,
+// admin editor) should use this so the admin's ordering is consistent.
+export function sortedToolKeys(settings) {
+  return TOOL_KEYS
+    .map((key, index) => ({ key, index, order: getToolOrder(settings, key) }))
+    .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.index - b.index))
+    .map((x) => x.key);
+}
 
 // Tools that have a batch / multi-file upload queue. Admin can edit
 // `uploadLimit` for these from the Tools & Credits tab. Other tools

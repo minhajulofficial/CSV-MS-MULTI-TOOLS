@@ -558,9 +558,9 @@ export default function AdminPanel() {
         <aside
           className={`shrink-0 transition-[width] duration-200 ease-out ${
             sidebarCollapsed ? 'w-14' : 'w-52'
-          }`}
+          } sticky top-[72px] max-h-[calc(100vh-96px)] overflow-y-auto`}
         >
-          <div className="sticky top-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/50 p-1.5 space-y-0.5">
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/50 p-1.5 space-y-0.5">
             <button
               type="button"
               onClick={() => setSidebarCollapsed((c) => !c)}
@@ -802,6 +802,11 @@ export default function AdminPanel() {
                     <div className="flex items-start justify-between gap-3 flex-wrap">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold">{p.planName || p.planId} · {p.methodLabel || p.method}</p>
+                        {String(p.planId || '').startsWith('pr-') && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 text-[9px] font-bold uppercase tracking-wider">
+                            <Puzzle size={9} /> Photoroom
+                          </span>
+                        )}
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                           {p.userEmail || p.uid} · {dt}
                         </p>
@@ -820,13 +825,14 @@ export default function AdminPanel() {
                           <button
                             onClick={async () => {
                               try {
+                                const isPhotoroom = String(p.planId || '').startsWith('pr-');
                                 const credits = (settingsDraft?.prices || {})[p.planId]?.credits || 0;
-                                if (credits > 0) {
+                                if (!isPhotoroom && credits > 0) {
                                   await grantCredits(p.uid, credits);
                                   await setUserPlan(p.uid, p.planId);
                                 }
                                 await updatePaymentRequest(p.id, { status: 'approved', approvedAt: Date.now(), approvedBy: currentUser?.email });
-                                toast.success('Approved & credits granted.');
+                                toast.success(isPhotoroom ? 'Approved — issue the Photoroom license to the buyer.' : 'Approved & credits granted.');
                                 refreshPayments();
                                 refreshUsers();
                               } catch {

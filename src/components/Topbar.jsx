@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Puzzle,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { isAdmin } from '../services/userService';
+import { isAdmin, getToolOrder } from '../services/userService';
 import AuthModal from './AuthModal';
 import SiteBrand from './SiteBrand';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
@@ -75,6 +75,16 @@ export default function Topbar({
             <Sparkles size={11} /> Generator
           </Link>
           <ToolsDropdown />
+          {!currentUser && (
+            <Link to="/tools" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">
+              Tools
+            </Link>
+          )}
+          {!currentUser && (
+            <Link to="/extensions" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
+              <Puzzle size={11} /> Extensions
+            </Link>
+          )}
           <Link to="/events" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
             <Calendar size={11} /> Events
           </Link>
@@ -256,7 +266,8 @@ function ToolsDropdown() {
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack },
     { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Wand2 },
   ]
-    .map((it) => ({ ...it, cfg: tools[it.key] || {} }))
+    .map((it) => ({ ...it, cfg: { ...tools[it.key] || {} }, order: getToolOrder(settings, it.key) }))
+    .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
     // Hide disabled tools from non-admins; admin always sees everything
     // so they can test gating in production.
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
@@ -288,7 +299,11 @@ function ToolsDropdown() {
                   onClick={() => setOpen(false)}
                   className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                 >
-                  <span className="flex items-center gap-2"><Icon size={12} /> {label}</span>
+                  <span className="flex items-center gap-2">
+                    <Icon size={12} />
+                    {label}
+                    {cfg.featured && <Star size={9} className="text-amber-500 fill-current" aria-label="Featured" />}
+                  </span>
                   <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${badge.cls}`}>
                     {badge.text}
                   </span>

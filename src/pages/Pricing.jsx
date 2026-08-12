@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Sparkles, ArrowRight } from 'lucide-react';
+import { Check, Sparkles, ArrowRight, Coins, Puzzle, Loader2 } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
 import AdSlot from '../components/AdSlot';
 import SiteMeta from '../components/SiteMeta';
@@ -18,6 +18,22 @@ export default function Pricing() {
   // so by the time this component renders `settings` reflects Firestore.
   const { settings } = useSiteSettings();
   const [paymentPlan, setPaymentPlan] = useState(null);
+  const [extPacks, setExtPacks] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const base = process.env.REACT_APP_API_BASE || '';
+        const res = await fetch(`${base}/api/products`);
+        const json = await res.json();
+        if (alive && json?.products) setExtPacks(json.products);
+      } catch {
+        if (alive) setExtPacks([]);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
 
   const prices = settings?.prices;
   const freePlan = normalizeFreePlan(settings?.freePlan);
@@ -150,6 +166,78 @@ export default function Pricing() {
             </div>
           );
         })}
+      </div>
+
+      {/* Extension pricing */}
+      <div className="mt-16">
+        <div className="flex items-center gap-2 mb-1">
+          <h2 className="text-xl font-extrabold tracking-tight">Browser extensions</h2>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 text-[9px] font-bold uppercase tracking-wider">
+            <Puzzle size={9} /> Extensions
+          </span>
+        </div>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
+          Extend your workflow with tools that run right inside the microstock sites you already use.
+        </p>
+        <div className="grid md:grid-cols-3 gap-5 stagger-children">
+          <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 flex flex-col">
+            <p className="text-xs font-extrabold mb-1">AI Metadata Generator</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-4 flex-1">Auto-fill titles, keywords and descriptions while you upload.</p>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-green-600 dark:text-green-400 mb-3">Free</span>
+            <Link to="/extensions/ai-metadata-generator" className="mt-auto inline-block text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+              Learn more <ArrowRight size={10} className="inline" />
+            </Link>
+          </div>
+          <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 flex flex-col">
+            <p className="text-xs font-extrabold mb-1">Flow Image Automation</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-4 flex-1">Auto-generate and download images at scale on Google Flow.</p>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-green-600 dark:text-green-400 mb-3">Free</span>
+            <Link to="/extensions/flow-image-automation" className="mt-auto inline-block text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+              Learn more <ArrowRight size={10} className="inline" />
+            </Link>
+          </div>
+          <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 flex flex-col">
+            <p className="text-xs font-extrabold mb-1">CSV Tree - Photoroom</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-4 flex-1">Background removal + batch upscaling inside Photoroom, credit-based.</p>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-3">Credit packs</span>
+            <Link to="/photoroom" className="mt-auto inline-block text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+              See packs <ArrowRight size={10} className="inline" />
+            </Link>
+          </div>
+        </div>
+
+        {/* Photoroom credit packs */}
+        {extPacks && extPacks.length > 0 && (
+          <div className="mt-8">
+            <h3 className="text-sm font-extrabold tracking-tight mb-1 flex items-center gap-2">
+              <Coins size={13} className="text-amber-500" /> Photoroom credit packs
+            </h3>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+              One credit = one background removal or upscale. Packs never expire.
+            </p>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {extPacks.map((p) => (
+                <Link
+                  key={p.id}
+                  to="/photoroom"
+                  className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-4 hover:border-green-400 transition-colors"
+                >
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">{p.name}</p>
+                  <p className="text-lg font-extrabold tracking-tight mt-1">
+                    {p.currency === 'BDT' ? '' : '$'}{Number(p.price || 0).toLocaleString()}
+                    {p.currency === 'BDT' ? ' BDT' : ''}
+                  </p>
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400">{Number(p.credits || 0).toLocaleString()} credits</p>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+        {extPacks === null && (
+          <p className="mt-6 inline-flex items-center gap-2 text-[11px] text-gray-400 dark:text-gray-500">
+            <Loader2 size={11} className="animate-spin text-green-500" /> Loading Photoroom packs…
+          </p>
+        )}
       </div>
 
       <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 md:p-8">

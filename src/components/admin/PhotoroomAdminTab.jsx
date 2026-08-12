@@ -26,6 +26,12 @@ import {
   Save,
   Trash2,
   Sparkles,
+  BarChart3,
+  ShieldCheck,
+  Link2,
+  ExternalLink,
+  Coins,
+  ShieldOff,
 } from 'lucide-react';
 import {
   listPhotoroomLicenses,
@@ -71,7 +77,7 @@ const emptyLicense = (key) => ({
 
 export default function PhotoroomAdminTab() {
   const toast = useToast();
-  const [tab, setTab] = useState('licenses');
+  const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -276,6 +282,31 @@ export default function PhotoroomAdminTab() {
     </button>
   );
 
+  const licStats = useMemo(() => {
+    return (licenses || []).reduce(
+      (acc, l) => {
+        acc.total += 1;
+        if (l.status === 'active') acc.active += 1;
+        else acc.revoked += 1;
+        acc.credits += Number(l.creditsRemaining) || 0;
+        return acc;
+      },
+      { total: 0, active: 0, revoked: 0, credits: 0 },
+    );
+  }, [licenses]);
+
+  const activeProducts = useMemo(
+    () => (products || []).filter((p) => p.active).length,
+    [products],
+  );
+
+  const overviewCards = [
+    { label: 'Licenses issued', value: licStats.total, icon: <KeyRound size={14} />, tone: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400', sub: `${licStats.active} active · ${licStats.revoked} revoked` },
+    { label: 'Credits remaining', value: licStats.credits.toLocaleString(), icon: <Coins size={14} />, tone: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400', sub: 'across all license keys' },
+    { label: 'Active products', value: activeProducts, icon: <Sparkles size={14} />, tone: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400', sub: `${(products || []).length} total in catalog` },
+    { label: 'Extension', value: cfgDraft?.update?.enabled === false ? 'KILLED' : (cfgDraft?.update?.version || '1.0.6'), icon: cfgDraft?.update?.enabled === false ? <ShieldOff size={14} /> : <ShieldCheck size={14} />, tone: cfgDraft?.update?.enabled === false ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' : 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400', sub: cfgDraft?.update?.enabled === false ? 'kill switch is ON' : 'running normally' },
+  ];
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
@@ -288,6 +319,7 @@ export default function PhotoroomAdminTab() {
           every install from here (via the Vercel <code className="font-mono">/api</code> functions).
         </p>
         <div className="flex flex-wrap items-center gap-2 mt-4">
+          {navBtn('overview', 'Overview')}
           {navBtn('licenses', 'Licenses')}
           {navBtn('settings', 'Settings')}
           {navBtn('products', 'Products')}
@@ -301,6 +333,96 @@ export default function PhotoroomAdminTab() {
         <ReportBanner tone="error" icon={<AlertTriangle size={14} />}>
           {err}
         </ReportBanner>
+      )}
+
+      {tab === 'overview' && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center shadow-md shrink-0">
+                <Sparkles size={20} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-extrabold tracking-tight">CSV Tree - Photoroom</h3>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  v{cfgDraft?.update?.version || '1.0.6'} · photography · app.photoroom.com
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 stagger-children">
+              {overviewCards.map((c) => (
+                <div key={c.label} className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className={`p-1.5 rounded-lg ${c.tone}`}>{c.icon}</div>
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{c.label}</span>
+                  </div>
+                  <p className="text-2xl font-extrabold tracking-tight">{c.value}</p>
+                  <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">{c.sub}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-4">
+            <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+              <h4 className="text-sm font-bold mb-1 flex items-center gap-1.5">
+                <Link2 size={13} className="text-green-500" /> Buy links served to the extension
+              </h4>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+                Shown inside the side panel when a user runs out of credits or needs a license. Update these from
+                the Settings tab.
+              </p>
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-600 dark:text-gray-300">License</span>
+                  <a
+                    href={cfgDraft?.settings?.buy_license_url || ''}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-green-600 dark:text-green-400 hover:underline font-mono text-[10px] truncate"
+                  >
+                    {cfgDraft?.settings?.buy_license_url || '—'} <ExternalLink size={9} />
+                  </a>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-600 dark:text-gray-300">Credits</span>
+                  <a
+                    href={cfgDraft?.settings?.buy_credit_url || ''}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-green-600 dark:text-green-400 hover:underline font-mono text-[10px] truncate"
+                  >
+                    {cfgDraft?.settings?.buy_credit_url || '—'} <ExternalLink size={9} />
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+              <h4 className="text-sm font-bold mb-1 flex items-center gap-1.5">
+                <BarChart3 size={13} className="text-green-500" /> Quick actions
+              </h4>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+                Jump straight into the most common maintenance tasks.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => setTab('licenses')} className={`${btnGhost} justify-center !py-2`}>
+                  <KeyRound size={11} /> Manage licenses
+                </button>
+                <button onClick={() => setTab('products')} className={`${btnGhost} justify-center !py-2`}>
+                  <Sparkles size={11} /> Product catalog
+                </button>
+                <button onClick={() => setTab('settings')} className={`${btnGhost} justify-center !py-2`}>
+                  <Save size={11} /> Buy URLs &amp; kill switch
+                </button>
+                <button onClick={() => { setErr(null); refreshAll(); }} className={`${btnGhost} justify-center !py-2`}>
+                  <RefreshCw size={11} /> Refresh data
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {tab === 'licenses' && (

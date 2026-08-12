@@ -9,8 +9,11 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import AdminRoute from './components/auth/AdminRoute';
 import ToolGateGuard from './components/ToolGateGuard';
 import GlobalScripts from './components/GlobalScripts';
+import PublicOnly from './components/PublicOnly';
 import Dashboard from './pages/Dashboard';
 import Landing from './pages/Landing';
+import Tools from './pages/Tools';
+import Photoroom from './pages/Photoroom';
 import ApiSettings from './pages/ApiSettings';
 import AdminPanel from './pages/AdminPanel';
 import HistoryPage from './pages/HistoryPage';
@@ -60,7 +63,9 @@ function App() {
               <GlobalScripts />
               <Routes>
                 <Route path="/" element={<Dashboard />} />
-                <Route path="/welcome" element={<Landing />} />
+                <Route path="/tools" element={<PublicOnly><Tools /></PublicOnly>} />
+                <Route path="/welcome" element={<PublicOnly><Landing /></PublicOnly>} />
+                <Route path="/photoroom" element={<Photoroom />} />
                 <Route path="/settings" element={<ApiSettings />} />
                 <Route path="/admin" element={<AdminRoute><AdminPanel /></AdminRoute>} />
                 <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
