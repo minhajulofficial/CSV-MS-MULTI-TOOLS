@@ -1,21 +1,22 @@
-// Microstock Prompt Generator — service layer.
+// Microstock Prompt Generator — service layer (redesigned).
 //
-// Everything the standalone prompt-builder tool needs:
-//   * constant banks (AI models, microstock platforms, aspect ratios,
-//     style-fusion chips, moods, lighting, camera presets, negative
-//     caption bank)
-//   * buildTemplatePrompt()   deterministic compiler used for the live
-//                             preview (free, computed client-side)
-//   * polishPromptWithAi()    optional AI rewrite pass that rides the
-//                             existing BYOK provider/key/fallback
-//                             machinery from aiApi.runVisionAi
-//   * Firestore persistence   save/load/delete prompt drafts per user
-//   * CSV helpers             parse a concept CSV, build + download an
-//                             export CSV
+// Purpose-built prompts for microstock sites: best, unique, 100 % acceptable
+// image-generation text. Everything here exists to turn a user's keywords
+// + optional reference image + filters into clean, stock-legal prompts.
 //
-// The template part is Computed (client-side, deterministic); the AI
-// polish pass is AI Insight and costs credits (charged by the tool's
-// gating config via useToolGate).
+//  * filter banks      image type (raster / vector), raster subtype, vector
+//                       color format + type + icon grid + color count +
+//                       trace-friendly flag, size presets + custom size
+//  * compileMicrostockPrompt()  deterministic local compiler (live preview,
+//                               works without AI keys)
+//  * researchKeywordsWithAi()   keyword → researched keyword expansion
+//  * describeReferenceImage()   reference image → subject/description (vision)
+//  * ipAuditWithAi()            IP / copyright / trademark risk audit
+//  * polishNWithAi()            generate `count` polished prompt variants
+//  * export helpers             TXT + CSV
+//
+// The compiler is Computed (client-side); the AI passes are AI Insight and
+// cost credits (charged by the tool's gating via useToolGate).
 
 import {
   addDoc,
@@ -50,7 +51,7 @@ export const TARGET_MODELS = [
   { id: 'firefly',     name: 'Adobe Firefly',     note: 'Ratio set separately', arSuffix: false },
   { id: 'imagen3',     name: 'Google Imagen 3',   note: 'Ratio set separately', arSuffix: false },
   { id: 'ideogram',    name: 'Ideogram',          note: 'Append --ar {ratio}', arSuffix: true },
-  { id: 'recraft',     name: 'Recraft',           note: 'Ratio set separately', arSuffix: false },
+  { id: 'recraft',     name: 'Recraft',           note: 'Good for vector styles', arSuffix: false },
 ];
 
 export const STOCK_PLATFORMS = [
@@ -76,184 +77,344 @@ export const ASPECT_RATIOS = [
   { value: '9:21', label: 'Ultra-tall',  hint: '9:21' },
 ];
 
-// Style-fusion chips. Selecting several blends their phrases into the
-// positive prompt (deterministic — the user sees the raw effect live).
-export const STYLE_CHIPS = [
-  { id: 'photorealistic', label: 'Photo-real',     phrase: 'ultra-photorealistic, true-to-life texture and material detail' },
-  { id: 'cinematic',      label: 'Cinematic',      phrase: 'cinematic color grading, dramatic lighting, shallow depth of field' },
-  { id: 'minimal',        label: 'Minimal',        phrase: 'minimalist composition, generous negative space, clean lines' },
-  { id: 'flatVector',     label: 'Flat vector',    phrase: 'flat vector illustration, clean geometric shapes, consistent balanced palette' },
-  { id: '3dRender',       label: '3D render',      phrase: 'high-quality 3D render, soft studio lighting, subtle subsurface detail' },
-  { id: 'watercolor',     label: 'Watercolor',     phrase: 'soft watercolor illustration, organic paper texture, gentle edges' },
-  { id: 'darkMoody',      label: 'Dark & moody',   phrase: 'dark moody atmosphere, deep shadows, high contrast' },
-  { id: 'brightAiry',     label: 'Bright & airy',  phrase: 'bright and airy, soft diffused daylight, pastel palette' },
-  { id: 'editorial',      label: 'Editorial',      phrase: 'editorial photography, documentary style, natural light, candid feel' },
-  { id: 'macro',          label: 'Macro',          phrase: 'extreme macro detail, razor-sharp focus' },
-  { id: 'isometric',      label: 'Isometric',      phrase: 'isometric 3D composition, consistent 45-degree angle' },
-  { id: 'lineArt',        label: 'Line art',       phrase: 'delicate line art, minimal shading, single-color strokes' },
+// Image type — the single most important filter for stock submissions.
+export const IMAGE_TYPES = [
+  { id: 'raster', label: 'Raster', hint: 'Photo / pixel — print & web', note: 'Photorealistic or rendered raster output.' },
+  { id: 'vector', label: 'Vector', hint: 'Scalable flat artwork — no gradient', note: 'Clean vectors built for AI tracing / Live Trace.' },
 ];
 
-export const SHORT_STYLES = ['flatVector', 'lineArt', '3dRender'];
-
-export const MOOD_OPTIONS = [
-  'serene', 'energetic', 'moody', 'playful', 'professional', 'cozy',
-  'dramatic', 'minimal', 'nostalgic', 'futuristic',
+// Raster subtypes — "type" of the raster deliverable.
+export const RASTER_TYPES = [
+  { id: 'background',      label: 'Background',      phrase: 'versatile seamless background image' },
+  { id: 'showcase',        label: 'Showcase',        phrase: 'hero showcase image for a product or brand' },
+  { id: 'mockup',          label: 'Mockup',          phrase: 'presentation mockup on a realistic surface' },
+  { id: 'banner',          label: 'Banner',          phrase: 'wide-format banner' },
+  { id: 'poster',          label: 'Poster',          phrase: 'print-ready poster' },
+  { id: 'wallpaper',       label: 'Wallpaper',       phrase: 'desktop wallpaper composition' },
+  { id: 'texture',         label: 'Texture',         phrase: 'macro texture' },
+  { id: 'pattern',         label: 'Pattern',         phrase: 'seamless repeating pattern' },
+  { id: 'product',         label: 'Product shot',    phrase: 'professional product photograph' },
+  { id: 'lifestyle',       label: 'Lifestyle scene', phrase: 'lifestyle scene with people using the subject' },
+  { id: 'scene',           label: 'Scene',           phrase: 'cinematic scene' },
+  { id: 'flatlay',         label: 'Flat lay',        phrase: 'top-down flat lay' },
+  { id: 'editorial',       label: 'Editorial',       phrase: 'editorial photograph with space for copy' },
+  { id: 'food',            label: 'Food',            phrase: 'appetizing food photography' },
+  { id: 'travel',          label: 'Travel',          phrase: 'destination travel photograph' },
+  { id: 'corporate',       label: 'Corporate',       phrase: 'clean corporate / business scene' },
+  { id: 'portrait',        label: 'Portrait',        phrase: 'studio portrait' },
+  { id: 'landscape',       label: 'Landscape',       phrase: 'landscape photograph' },
 ];
 
-export const LIGHTING_OPTIONS = [
-  'natural daylight', 'golden hour', 'studio softbox', 'neon glow',
-  'overcast diffused', 'rim light', 'candlelight', 'dramatic spot',
+// Vector color formats.
+export const VECTOR_COLOR_FORMATS = [
+  { id: 'color',     label: 'Color',           phrase: 'solid flat color fills' },
+  { id: 'bw',        label: 'Black & white',   phrase: 'black and white, monochrome' },
+  { id: 'silhouette',label: 'Silhouette',      phrase: 'solid silhouette with negative space' },
 ];
 
-export const CAMERA_BANK = [
-  { id: '',            phrase: '' },
-  { id: 'portrait85',  phrase: '85mm f/1.8 portrait',          hint: 'Portrait / bokeh' },
-  { id: 'product50',   phrase: '50mm f/8 product shot',        hint: 'Product / flat lay' },
-  { id: 'wide24',      phrase: '24mm f/11 wide landscape',     hint: 'Landscape / space' },
-  { id: 'macro100',    phrase: '100mm f/5.6 macro',            hint: 'Macro detail' },
-  { id: 'tele200',     phrase: '200mm f/2.8 compressed',       hint: 'Isolation / crowds' },
+// Vector deliverable types.
+export const VECTOR_TYPES = [
+  { id: 'icon',        label: 'Icon',          phrase: 'icon' },
+  { id: 'symbol',      label: 'Symbol',        phrase: 'symbol' },
+  { id: 'graphics',    label: 'Graphic element', phrase: 'graphic element' },
+  { id: 'badge',       label: 'Badge / emblem', phrase: 'badge, emblem, monogram' },
+  { id: 'ornament',    label: 'Ornament',      phrase: 'ornamental flourish / divider' },
+  { id: 'label',       label: 'Label / tag',   phrase: 'label, tag, price-tag' },
+  { id: 'sticker',     label: 'Sticker',       phrase: 'sticker-style graphic' },
+  { id: 'pattern',     label: 'Pattern',       phrase: 'seamless pattern' },
+  { id: 'infographic', label: 'Infographic element', phrase: 'infographic element' },
+  { id: 'illustration',label: 'Illustration',  phrase: 'scene illustration' },
 ];
 
-// Negative-prompt caption bank. Selecting one seeds the negative prompt;
-// "Auto-safety" appends brand/trademark exclusions.
+// Icon modes + grid layouts.
+export const ICON_MODES = [
+  { id: 'single', label: 'Single icon' },
+  { id: 'multi',  label: 'Icon set' },
+];
+
+export const ICON_LAYOUTS = [
+  { id: 'row',    label: 'Row' },
+  { id: 'column', label: 'Column' },
+  { id: 'grid',   label: 'Grid' },
+];
+
+export const VECTOR_COLOR_COUNTS = [1, 2, 3, 4, 5, 6];
+
+// Size presets — preset list per image type plus free custom.
+export const SIZE_PRESETS = [
+  { id: 'raster-small',  kind: 'raster', label: '1024 × 1024', w: 1024, h: 1024, note: 'Fast preview' },
+  { id: 'raster-2k',     kind: 'raster', label: '2048 × 2048', w: 2048, h: 2048, note: 'Web / social' },
+  { id: 'raster-4k',     kind: 'raster', label: '4096 × 4096', w: 4096, h: 4096, note: 'Agency-print safe' },
+  { id: 'raster-3:2',    kind: 'raster', label: '4096 × 2730', w: 4096, h: 2730, note: 'Landscape 3:2' },
+  { id: 'raster-2:3',    kind: 'raster', label: '2730 × 4096', w: 2730, h: 4096, note: 'Portrait 2:3' },
+  { id: 'raster-16:9',   kind: 'raster', label: '4096 × 2304', w: 4096, h: 2304, note: 'Widescreen 16:9' },
+  { id: 'vector-512',    kind: 'vector', label: '512 × 512',   w: 512,  h: 512,  note: 'Compact icon' },
+  { id: 'vector-1k',     kind: 'vector', label: '1024 × 1024', w: 1024, h: 1024, note: 'Standard icon' },
+  { id: 'vector-2k',     kind: 'vector', label: '2048 × 2048', w: 2048, h: 2048, note: 'Retina / print' },
+];
+
+// Negative-caption banks (seeded default quality fixes).
 export const CAPTION_BANK = [
   {
     id: 'default',
     label: 'General quality',
-    negative: 'blurry, low quality, low resolution, watermark, text, logo, signature, cropped, out of frame, deformed hands, extra fingers, bad anatomy, ugly, duplicate, jpeg artifacts',
+    negative: 'blurry, low quality, low resolution, watermark, text, logo, signature, cropped, out of frame, deformed hands, extra fingers, bad anatomy, ugly, duplicate, jpeg artifacts, noise, oversharpened',
   },
   {
     id: 'photoreal',
     label: 'Photo-real fixes',
-    negative: 'plastic skin, oversharpened, HDR halos, contrast boosted, fake bokeh, uncanny valley, wax skin',
+    negative: 'plastic skin, oversharpened, HDR halos, contrast boosted, fake bokeh, uncanny valley, wax skin, cartoon character, illustration style in a photo',
   },
   {
     id: 'vector',
     label: 'Vector / flat fixes',
-    negative: 'rasterized edges, inconsistent stroke width, gradient banding, messy bezier, duplicate shapes, drop shadows on flat shapes',
+    negative: 'gradient, gradient mesh, shading, soft shadows, drop shadows, raster effects, halftone, blur, noise, texture, photorealism, depth of field, perspective distortion',
   },
   {
     id: 'render3d',
     label: '3D render fixes',
-    negative: 'blender default render, flat shading, topology lines, viewport grid, untextured grey, clay material, wrong scale',
-  },
-  {
-    id: 'text-art',
-    label: 'Text & typography',
-    negative: 'garbled text, misspelled words, random letters, lorem ipsum, QR codes, barcodes',
+    negative: 'blender default render, flat shading, topology lines, viewport grid, untextured grey, clay material, wrong scale, low poly artifacts',
   },
 ];
 
-const AUTO_SAFETY_NEGATIVES = 'trademarked characters, brand logos, celebrity likenesses, copyrighted anime, copyrighted movie characters';
+// Local IP / copyright risk heuristics. The AI audit is the real check; this
+// list catches the most common stock-site rejections (brands, celebrities,
+// characters, logos) before a prompt is generated.
+export const IP_RISK_TERMS = [
+  'nike', 'adidas', 'gucci', 'louis vuitton', 'dior', 'chanel', 'versace',
+  'lacoste', 'puma', 'reebok', 'apple logo', 'google logo', 'microsoft',
+  'samsung logo', 'xiaomi', 'huawei', 'disney', 'mickey mouse', 'minnie mouse',
+  'star wars', 'pokemon', 'pikachu', 'mario', 'super mario', 'sonic',
+  'harry potter', 'lord of the rings', 'marvel', 'avengers', 'spider-man',
+  'spiderman', 'batman', 'superman', 'wonder woman', 'iron man', 'captain america',
+  'mcdonald', 'kfc', 'burger king', 'coca-cola', 'pepsi', 'starbucks',
+  'red bull', 'monster energy', 'tesla logo', 'bmw logo', 'mercedes-benz logo',
+  'audi logo', 'ferrari logo', 'lamborghini', 'porsche logo', 'rolls-royce',
+  'harley-davidson', 'lego', 'barbie', 'hello kitty', 'sanrio', 'garfield',
+  'peanuts', 'snoopy', 'garfield', 'trump', 'biden', 'obama', 'queen elizabeth',
+  'taylor swift', 'beyonce', 'elon musk', 'cristiano ronaldo', 'lionel messi',
+  'virat kohli', 'shah rukh khan', 'tom cruise', 'bruce lee',
+];
+export const IP_RISK_PATTERNS = [
+  /\b(logo\sof|branded|brand name|trademark)\b/i,
+  /\b(celebrit|famous|well-known|real person)\b/i,
+  /\bcopyright(ed)?\b/i,
+];
 
-// Length presets append progressively richer detail phrases.
-const LENGTH_EXTRA = {
-  short: [],
-  medium: ['sharp focus', 'professional composition', 'high level of detail'],
+export const AUTO_SAFETY_NEGATIVES =
+  'trademarked logos, brand names, copyrighted characters, celebrity likenesses, real people faces, watermarks, signatures, recognizable buildings';
+
+// Detail tiers used to expand the prompt toward the requested character count.
+const DETAIL_TIERS = {
+  short: ['clean composition', 'sharp detail'],
+  medium: ['clean composition', 'sharp detail', 'professional lighting', 'balanced color', 'commercially usable'],
   long: [
-    'sharp focus', 'professional composition', 'high level of detail',
-    'intricate texture detail', 'wide tonal range', 'balanced negative space',
-    'visually rich but uncluttered scene',
+    'clean composition', 'sharp detail', 'professional lighting', 'balanced color',
+    'commercially usable', 'wide tonal range', 'tasteful negative space',
+    'consistent rendering', 'accurate scale and proportion', 'high-resolution output',
   ],
 };
+
 export const LENGTH_OPTIONS = [
-  { id: 'short',  label: 'Short',  hint: 'Fast / low-cost image models' },
-  { id: 'medium', label: 'Medium', hint: 'Balanced — recommended for stock' },
-  { id: 'long',   label: 'Long',   hint: 'Max detail for high-end models' },
+  { id: 'short',  label: 'Short',  hint: '~200–400 chars' },
+  { id: 'medium', label: 'Medium', hint: '~400–800 chars' },
+  { id: 'long',   label: 'Long',   hint: '~800+ chars' },
 ];
 
-// "Surprise me" sample concepts.
-export const SAMPLE_CONCEPTS = [
-  { subject: 'a minimalist flat-lay of a laptop, coffee cup and plant on a warm oak desk', action: 'arranged diagonally for depth', environment: 'home office', props: 'open notebook, glasses, small cactus', colors: 'warm neutrals with sage green accent', mood: 'calm, productive', lighting: 'soft window daylight from the left', camera: '50mm f/8 product shot', composition: 'top-down view, generous negative space' },
-  { subject: 'a young delivery rider on a scooter crossing a rainy city junction at dusk', action: 'moving left to right with motion blur on the background', environment: 'downtown street with neon shop signs', props: 'yellow waterproof jacket, delivery bag', colors: 'cool blue-tinted scene with warm neon highlights', mood: 'energetic, metropolitan', lighting: 'mixed neon and wet-street reflections', camera: '85mm f/1.8 portrait', composition: 'rule of thirds, rider on the right third' },
-  { subject: 'a single ripe avocado split open on a light stone plate', action: 'showing the creamy green interior', environment: 'bright kitchen counter', props: 'sprig of coriander, slice of grainy bread', colors: 'green and cream with soft shadows', mood: 'fresh, healthy', lighting: 'studio softbox from above', camera: '100mm f/5.6 macro', composition: 'centered, clean background' },
-  { subject: 'a grandfather and child planting a small sapling in a garden', action: 'sharing a watering can, smiling', environment: 'suburban backyard in spring', props: 'gardening gloves, trowel', colors: 'fresh greens and earthy browns', mood: 'warm, hopeful, family', lighting: 'golden hour backlight', camera: '200mm f/2.8 compressed', composition: 'candid, shallow depth of field' },
-  { subject: 'an isometric illustration of a tiny startup office interior', action: 'staff working at desks, coffee machine in the corner', environment: 'open-plan office with a ping-pong table', props: 'monitors, plants, whiteboard', colors: 'flat dusty-teal and coral accents', mood: 'playful, productive', lighting: 'soft diffused ambient', camera: '', composition: 'isometric 45-degree view, clean flat style' },
-  { subject: 'close-up of a macro dewdrop balancing on the tip of a green grass blade', action: 'reflecting the blurred garden bokeh inside the drop', environment: 'soft-focus garden background', props: 'strands of morning grass', colors: 'emerald green with jewel-like highlights', mood: 'serene, delicate', lighting: 'early morning backlight', camera: '100mm f/5.6 macro', composition: 'extreme close-up, shallow depth of field' },
+// Variation seeds for deterministic multi-prompt output (local path).
+const VARIATION_OPENERS = [
+  'A professional stock image of',
+  'High-quality commercial photo of',
+  'Clean, saleable stock photo of',
+  'Versatile stock-ready image of',
+];
+const VARIATION_STRENGTHS = [
+  'sharp focus, good lighting, natural color',
+  'balanced composition, soft depth of field',
+  'studio-consistent light, generous negative space',
 ];
 
 // ---------------------------------------------------------------------------
-// Template compiler (deterministic — Computed data, free to use)
+// Convenience helpers
+// ---------------------------------------------------------------------------
+
+export function tokenize(input) {
+  return String(input || '')
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 60);
+}
+
+export function findIpRisks(text) {
+  const low = String(text || '').toLowerCase();
+  const hits = [];
+  IP_RISK_TERMS.forEach((t) => {
+    if (low.includes(t)) hits.push(t);
+  });
+  IP_RISK_PATTERNS.forEach((re) => {
+    if (re.exec(low)) hits.push(re.source);
+  });
+  return [...new Set(hits)];
+}
+
+// ---------------------------------------------------------------------------
+// Local compiler (deterministic — Computed data, free to use)
 // ---------------------------------------------------------------------------
 
 /**
- * Build the positive + negative prompt template from the form fields and
- * output options. Fully deterministic — no AI involved — so it can be
- * rendered live as the user types. Returns null when there's no subject.
+ * Build the positive + negative prompt from the full form state. Returns
+ * null until there is a keyword / description to hang the prompt on.
  *
- * @param {object} fields { subject, action, environment, props, colors,
- *                          mood, lighting, camera, composition, negativeWords }
- * @param {object} opts   { ratio, model, platform, length, styles,
- *                          captionBankId, autoAugment }
+ * @param {object} s  flat form state (see DEFAULT_STATE in the page):
+ *   keywords, description, negativeWords, referenceNote,
+ *   imageType, rasterType, vectorColorFormat, vectorType,
+ *   iconMode, iconLayout, iconColCount, vectorColorCount, iconCount,
+ *   traceFriendly, sizeId, customW, customH,
+ *   model, platform, ratio, length, captionBankId, autoAugment, ipCheck
  */
-export function buildTemplatePrompt(fields = {}, opts = {}) {
-  const subject = String(fields.subject || '').trim();
+export function compileMicrostockPrompt(s = {}) {
+  const keywords = tokenize(s.keywords);
+  const concept = String(s.description || '').trim();
+  const subject = concept || keywords.join(', ') || (s.referenceNote || '').trim();
   if (!subject) return null;
 
-  const model = TARGET_MODELS.find((m) => m.id === opts.model) || TARGET_MODELS[0];
-  const platform = STOCK_PLATFORMS.find((p) => p.id === opts.platform) || STOCK_PLATFORMS[0];
-  const styles = (opts.styles || []).filter((s) => STYLE_CHIPS.some((c) => c.id === s));
-  const stylePhrase = styles.map((s) => (STYLE_CHIPS.find((c) => c.id === s) || {}).phrase).filter(Boolean).join(', ');
-  const isVector = styles.some((s) => s === 'flatVector' || s === 'lineArt');
-  const is3d = styles.some((s) => s === '3dRender');
-  const kind = isVector
-    ? 'Professional microstock vector illustration'
-    : is3d
-      ? 'Professional microstock 3D render'
-      : 'Professional microstock photograph';
+  const model = TARGET_MODELS.find((m) => m.id === s.model) || TARGET_MODELS[0];
+  const platform = STOCK_PLATFORMS.find((p) => p.id === s.platform) || STOCK_PLATFORMS[0];
+  const lengthKey = (s.length && LENGTH_OPTIONS.some((l) => l.id === s.length)) ? s.length : 'medium';
+  const detailPhrase = (DETAIL_TIERS[lengthKey] || DETAIL_TIERS.medium).join(', ');
+  const isVector = s.imageType === 'vector';
 
-  const camera = CAMERA_BANK.find((c) => c.id === (fields.camera || '')) || CAMERA_BANK[0];
-  const cameraPhrase = camera && camera.phrase ? `captured with ${camera.phrase}` : '';
+  let positive;
+  let negative;
+  const meta = { kind: isVector ? 'vector' : 'raster' };
 
-  const length = (opts.length && LENGTH_EXTRA[opts.length]) || LENGTH_EXTRA.medium;
-  const platformLabel =
-    opts.platform === 'general' ? 'stock content marketplaces' : platform.name || 'microstock platforms';
+  if (isVector) {
+    const vType = VECTOR_TYPES.find((t) => t.id === s.vectorType) || VECTOR_TYPES[0];
+    const vColor = VECTOR_COLOR_FORMATS.find((c) => c.id === s.vectorColorFormat) || VECTOR_COLOR_FORMATS[0];
+    const colorCount = Number(s.vectorColorCount) || 2;
 
-  const parts = [];
-  if (stylePhrase) parts.push(stylePhrase);
-  parts.push(`${kind} of ${subject}${fields.action ? `, ${String(fields.action).trim()}` : ''}`);
-  if (fields.environment) parts.push(`environment: ${String(fields.environment).trim()}`);
-  if (fields.props) parts.push(`props: ${String(fields.props).trim()}`);
-  if (fields.colors) parts.push(`color palette: ${String(fields.colors).trim()}`);
-  if (fields.mood) parts.push(`mood: ${String(fields.mood).trim()}`);
-  if (fields.lighting) parts.push(`lighting: ${String(fields.lighting).trim()}`);
-  if (cameraPhrase) parts.push(cameraPhrase);
-  if (fields.composition) parts.push(`composition: ${String(fields.composition).trim()}`);
-  parts.push(`clean commercial-quality result, optimized for ${platformLabel}`);
-  parts.push(...length);
+    let subjectPhrase = subject;
+    if (vType.id === 'icon' && s.iconMode === 'multi') {
+      const cols = Number(s.iconColCount) || 4;
+      const count = Number(s.iconCount) || 4;
+      const rows = Math.ceil(count / cols);
+      subjectPhrase = `a responsive icon set of ${count} related icons of ${subject} arranged in ${rows === 1 ? 'a single row' : `a clean ${rows} × ${cols} grid`}, sharing one consistent style`;
+    } else if (vType.id === 'icon') {
+      subjectPhrase = `a single flat ${vColor.id === 'silhouette' ? 'silhouette' : 'icon'} of ${subject}`;
+    } else {
+      subjectPhrase = `a flat vector ${vType.id === 'pattern' ? 'pattern' : vType.phrase + ' of'} ${subject}`;
+    }
 
-  let prompt = parts.filter(Boolean).join(', ').replace(/\s{2,}/g, ' ').trim();
-  // Midjourney / Ideogram accept an inline --ar flag; others set the
-  // ratio in their own tools, so we only annotate in the preview.
-  if (model.arSuffix && opts.ratio) {
-    prompt += ` --ar ${opts.ratio}`;
+    const colorPhrase =
+      vColor.id === 'color'
+        ? `${colorCount === 1 ? 'one flat color' : `${colorCount} flat colors`}, deliberately chosen palette, ${vColor.phrase}`
+        : vColor.phrase;
+
+    const trace = s.traceFriendly !== false
+      ? 'trace-friendly: simple geometric shapes, smooth closed paths, few anchor points, uniform stroke weight, crisp clean edges, no gradient, no gradient mesh, no shading, no texture, no raster effects, fully scalable'
+      : 'vector, no gradient, crisp edges';
+
+    positive =
+      `Vector stock graphic: ${subjectPhrase}. ${colorPhrase}. ${trace}. Flat ${vType.id === 'icon' ? (s.iconMode === 'multi' ? 'icon set' : 'icon') : vType.phrase}. ` +
+      `Uniform style across all elements, simple silhouette, minimal detail, consistent spacing, white or transparent background, microstock-compatible. ${detailPhrase}.`;
+
+    negative = (CAPTION_BANK.find((b) => b.id === 'vector') || CAPTION_BANK[0]).negative;
+  } else {
+    const rType = RASTER_TYPES.find((r) => r.id === s.rasterType) || RASTER_TYPES[0];
+    const opener = VARIATION_OPENERS[Math.floor(Math.random() * VARIATION_OPENERS.length)];
+    positive =
+      `${opener} ${rType.phrase}: ${subject}. High-resolution photograph, crisp focus, true colors, ` +
+      `honest materials, no retouching artifacts. Optimized for ${platform.name} licensing. ${detailPhrase}.`;
+    negative = (CAPTION_BANK.find((b) => b.id === s.captionBankId) || CAPTION_BANK[0]).negative;
   }
 
-  // Negative prompt: seeded caption bank + optional auto-safety + user words.
-  const bank = CAPTION_BANK.find((b) => b.id === opts.captionBankId) || CAPTION_BANK[0];
-  const negParts = [bank.negative];
-  if (opts.autoAugment) negParts.push(AUTO_SAFETY_NEGATIVES);
-  if (fields.negativeWords) negParts.push(String(fields.negativeWords).trim());
-  const negativePrompt = [...new Set(negParts.filter(Boolean).join(', ').split(','))]
-    .map((s) => s.trim())
+  const negParts = [negative];
+  if (s.autoAugment) negParts.push(AUTO_SAFETY_NEGATIVES);
+  if (s.ipCheck) negParts.push('trademarks, brand logos, copyrighted characters, celebrity likenesses, real faces');
+  if (s.negativeWords) negParts.push(String(s.negativeWords).trim());
+  negative = [...new Set(negParts.filter(Boolean).join(', ').split(','))]
+    .map((x) => x.trim())
     .filter(Boolean)
     .join(', ');
 
+  // Constrain to the requested character length when possible.
+  positive = fitLength(positive, s.minChars, s.maxChars);
+
+  if (model.arSuffix && s.ratio) positive += ` --ar ${s.ratio}`;
+
   return {
-    prompt,
-    negativePrompt,
-    ratio: opts.ratio || '1:1',
+    prompt: positive,
+    negativePrompt: negative,
+    ratio: s.ratio || '1:1',
     model: model.id,
     modelName: model.name,
     platform: platform.id,
     platformName: platform.name,
-    length: opts.length || 'medium',
-    styles,
+    length: lengthKey,
+    imageType: isVector ? 'vector' : 'raster',
+    vectorType: isVector ? (s.vectorType || 'icon') : '',
+    rasterType: !isVector ? (s.rasterType || 'background') : '',
+    size: sizeLabel(s),
+    meta,
   };
 }
 
+/** Build `count` deterministic variants off one compilation (local path). */
+export function buildVariants(s, count = 3) {
+  const base = compileMicrostockPrompt({ ...s, minChars: 0, maxChars: 0 });
+  if (!base) return [];
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const opener = VARIATION_OPENERS[i % VARIATION_OPENERS.length];
+    const strength = VARIATION_STRENGTHS[i % VARIATION_STRENGTHS.length];
+    const isVector = s.imageType === 'vector';
+    let prompt = base.prompt;
+    if (!isVector && !base.ratio) {
+      // swap the generic opener so each variant reads differently
+      const reIntro = /^A professional stock image of|^High-quality commercial photo of|^Clean, saleable stock photo of|^Versatile stock-ready image of/;
+      prompt = base.prompt.replace(reIntro, opener) + `, ${strength}`;
+    }
+    out.push({
+      ...base,
+      prompt: fitLength(prompt, s.minChars, s.maxChars),
+      variant: i + 1,
+      pro: false,
+      ts: Date.now() + i,
+    });
+  }
+  return out;
+}
+
+function fitLength(text, minChars, maxChars) {
+  let t = String(text || '').trim();
+  const min = Number(minChars) || 0;
+  const max = Number(maxChars) || 0;
+  if (max > 0 && t.length > max) {
+    // Trim from the back, keep the ratio/tail if any.
+    const tailIdx = t.lastIndexOf(' --ar ');
+    const tail = tailIdx > 0 ? t.slice(tailIdx) : '';
+    let core = tailIdx > 0 ? t.slice(0, tailIdx) : t;
+    const need = max - tail.length;
+    core = core.slice(0, need).replace(/[,.]?$/, '');
+    t = core + tail;
+  }
+  if (min > 0 && t.length < min && !t.endsWith('--ar')) {
+    t = t + ', ' + DETAIL_TIERS.long.slice(0, 4).join(', ');
+  }
+  return t.replace(/\s{2,}/g, ' ').trim();
+}
+
+export function sizeLabel(s = {}) {
+  if (s.sizeId === 'custom' && (Number(s.customW) > 0 || Number(s.customH) > 0)) {
+    return `${Number(s.customW) || '?'} × ${Number(s.customH) || '?'} px`;
+  }
+  const p = SIZE_PRESETS.find((x) => x.id === s.sizeId);
+  return p ? p.label : '—';
+}
+
 // ---------------------------------------------------------------------------
-// AI polish pass (AI Insight — costs credits, charged by the caller)
+// AI passes (AI Insight — credits charged by the caller)
 // ---------------------------------------------------------------------------
 
 export function parseJsonStrict(text) {
@@ -274,58 +435,137 @@ export function parseJsonStrict(text) {
   }
 }
 
-function polishInstruction(template, fields) {
-  const spec = {
-    subject: fields.subject,
-    action: fields.action,
-    environment: fields.environment,
-    props: fields.props,
-    colors: fields.colors,
-    mood: fields.mood,
-    lighting: fields.lighting,
-    camera: fields.camera,
-    composition: fields.composition,
-    templatePrompt: template.prompt,
-    baseNegative: template.negativePrompt,
-    ratio: template.ratio,
-    targetModel: template.modelName,
-    targetPlatform: template.platformName,
-  };
-  return `You are a senior AI prompt engineer writing image-generation prompts for a microstock contributor toolkit.
-
-Rewrite the prompt below into a single production-grade prompt and keep the negative prompt clean. Honor the user's fields but improve word choice, ordering and specificity. Keep the output stock-legal (no trademarked characters or brand claims).
-
-FORM FIELDS:
-${JSON.stringify(spec, null, 2)}
-
-Return STRICT JSON only (no markdown, no prose):
+function describeImageAs() {
+  return `Return STRICT JSON only, no markdown, no prose:
 {
-  "prompt": "rewritten detailed prompt",
-  "negativePrompt": "cleaned comma-separated negative prompt",
-  "ratio": "one of the provided ratio values"
+  "description":"one vivid sentence describing what should appear in this microstock image",
+  "subject":"the core subject phrase",
+  "keywords":["5-8 microstock-safe keywords"]
 }`;
 }
 
 /**
- * Ask the AI model to polish the computed template. Rides the same
- * BYOK provider/key/fallback stack as every other tool. The caller is
- * responsible for the credit charge via the tool's gating config.
+ * Expand a short keyword list into researched, microstock-ready keywords.
  */
-export async function polishPromptWithAi(template, fields, callbacks = {}) {
-  const { text, provider, fallback } = await runVisionAi(
-    polishInstruction(template, fields),
-    PLACEHOLDER_PNG_B64,
-    'image/png',
-    callbacks,
-  );
+export async function researchKeywordsWithAi(keywords, callbacks = {}) {
+  const instruction = `You are a microstock keyword researcher. Turn these user keywords into a deeper, sales-optimized set:
+USER: "${keywords}"
+
+Rules: no brands, no celebrities, no trademarked characters. Add buyer-intent synonyms, style/format qualifiers and commercial-use phrasings.
+
+${describeImageAs()}`;
+  const { text, provider, fallback } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', callbacks);
   const parsed = parseJsonStrict(text);
   return {
-    prompt: parsed.prompt || template.prompt,
-    negativePrompt: parsed.negativePrompt || template.negativePrompt,
-    ratio: parsed.ratio || template.ratio,
+    description: parsed.description || keywords,
+    subject: parsed.subject || keywords,
+    keywords: Array.isArray(parsed.keywords) ? parsed.keywords : tokenize(keywords),
     provider,
     fallback,
   };
+}
+
+/**
+ * Analyze an uploaded reference image (vision) into subject + description +
+ * keywords so the prompt can clone or riff off it.
+ */
+export async function describeReferenceImage(imageBase64, mimeType = 'image/png', callbacks = {}) {
+  const instruction = `Describe this image professionally for a microstock prompt generator. Capture content, style, color, arrangement. Avoid any brand/celebrity/character names — keep it generic.
+
+${describeImageAs()}`;
+  const { text, provider, fallback } = await runVisionAi(instruction, imageBase64, mimeType, callbacks);
+  const parsed = parseJsonStrict(text);
+  return {
+    description: parsed.description || '',
+    subject: parsed.subject || '',
+    keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
+    provider,
+    fallback,
+  };
+}
+
+/**
+ * AI IP / copyright audit: flag brand, celebrity, character or other
+ * rejectable content before the prompt is generated.
+ */
+export async function ipAuditWithAi(text, callbacks = {}) {
+  const instruction = `You are a microstock submission reviewer. Audit this concept text for content that must NOT appear in a stock image prompt (brands, logos, celebrities, real people likeness, copyrighted characters, famous buildings, recognizable products).
+
+CONCEPT:
+"${text}"
+
+Return STRICT JSON only:
+{
+  "safe": true or false,
+  "risks": ["list each risky term found, or []"],
+  "note": "one short sentence: either okay-to-proceed or why it is risky"
+}`;
+  const { text: raw, provider, fallback } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', callbacks);
+  const parsed = parseJsonStrict(raw);
+  return {
+    safe: parsed.safe !== false,
+    risks: Array.isArray(parsed.risks) ? parsed.risks : [],
+    note: parsed.note || '',
+    provider,
+    fallback,
+  };
+}
+
+/**
+ * Generate a set of `count` polished prompt variants honoring min/max length.
+ * Returns { prompts: [{prompt, negativePrompt}], provider, fallback }.
+ */
+export async function polishNWithAi(s, compiled, count = 3, callbacks = {}) {
+  const minChars = Number(s.minChars) || 0;
+  const maxChars = Number(s.maxChars) || 0;
+  const lenReq = `${minChars > 0 ? `at least ${minChars}` : ''}${minChars > 0 && maxChars > 0 ? ' and ' : ''}${maxChars > 0 ? `at most ${maxChars}` : ''} characters`.trim() || 'well-balanced';
+  const fieldsSpec = {
+    keywords: tokenize(s.keywords),
+    description: s.description,
+    negativeWords: s.negativeWords,
+    imageType: s.imageType,
+    rasterType: s.rasterType,
+    vector: s.imageType === 'vector' ? {
+      colorFormat: s.vectorColorFormat,
+      type: s.vectorType,
+      iconMode: s.iconMode,
+      iconLayout: s.iconLayout,
+      iconCount: s.iconCount,
+      iconColCount: s.iconColCount,
+      colorCount: s.vectorColorCount,
+      traceFriendly: s.traceFriendly !== false,
+    } : undefined,
+    size: sizeLabel(s),
+    model: compiled.modelName,
+    platform: compiled.platformName,
+    ratio: compiled.ratio,
+  };
+  const instruction = `You are a senior AI prompt engineer writing image-generation prompts for a microstock contributor toolkit.
+
+Produce exactly ${count} DIFFERENT, unique, non-redundant production-grade prompts from this brief. Each must be stock-legal (no brands, no celebrities, no copyrighted characters), microstock-acceptable, and each between ${lenReq} characters.
+
+BRIEF:
+${JSON.stringify(fieldsSpec, null, 2)}
+
+BASE TEMPLATE:
+${compiled.prompt}
+
+Return STRICT JSON only:
+{
+  "prompts": [
+    { "prompt": "variant 1", "negativePrompt": "comma-separated negatives" },
+    { "prompt": "variant 2", "negativePrompt": "..." }
+  ]
+}`;
+  const { text, provider, fallback } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', callbacks);
+  const parsed = parseJsonStrict(text);
+  const list = Array.isArray(parsed.prompts)
+    ? parsed.prompts.map((p) => ({
+        prompt: fitLength(String(p.prompt || '').trim(), minChars, maxChars),
+        negativePrompt: String(p.negativePrompt || compiled.negativePrompt),
+      }))
+    : [];
+  return { prompts: list, provider, fallback };
 }
 
 // ---------------------------------------------------------------------------
@@ -346,23 +586,12 @@ export function subscribeDrafts(uid, cb) {
   }, () => cb([]));
 }
 
-export async function listDrafts(uid) {
-  if (!uid) return [];
-  const snap = await getDocs(query(draftsColl(uid), orderBy('updatedAt', 'desc')));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-}
-
-/**
- * Create or update a draft. Pass `id` to update an existing doc. The
- * `draft` payload holds the form snapshot (fields + opts) plus a name.
- */
 export async function saveDraft(uid, draft) {
   if (!uid) throw new Error('Sign in to save drafts.');
   const payload = {
     uid,
     name: String(draft.name || 'Untitled draft'),
-    fields: draft.fields || {},
-    opts: draft.opts || {},
+    state: draft.state || {},
     updatedAt: serverTimestamp(),
   };
   if (draft.id) {
@@ -378,16 +607,16 @@ export async function deleteDraft(uid, id) {
   await deleteDoc(doc(draftsColl(uid), id));
 }
 
+export async function listDrafts(uid) {
+  if (!uid) return [];
+  const snap = await getDocs(query(draftsColl(uid), orderBy('updatedAt', 'desc')));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
 // ---------------------------------------------------------------------------
-// CSV helpers
+// CSV / TXT helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Parse an uploaded CSV of concepts. Reads the `subject` column
- * (case-insensitive) or falls back to the first column. Also carries any
- * other columns through so a contributor can pre-fill action/environment.
- * Returns [{ subject, ...row }].
- */
 export function conceptsFromCsv(text) {
   const { headers, rows } = parseCSV(text);
   const subjectKey =
@@ -399,23 +628,49 @@ export function conceptsFromCsv(text) {
     .filter((r) => r.subject);
 }
 
-/** Build a CSV export from generated prompt rows. */
 export function buildPromptCsv(items) {
-  const headers = ['Subject', 'Prompt', 'Negative Prompt', 'Ratio', 'Model', 'Platform'];
+  const headers = [
+    'Subject', 'Image Type', 'Type', 'Size', 'Ratio', 'Model',
+    'Platform', 'Prompt', 'Negative Prompt', 'Variant',
+  ];
   const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   const rows = (items || []).map((it) => [
     esc(it.subject),
-    esc(it.prompt),
-    esc(it.negativePrompt),
+    esc(it.imageType),
+    esc(it.vectorType || it.rasterType || ''),
+    esc(it.size),
     esc(it.ratio),
     esc(it.modelName),
     esc(it.platformName),
+    esc(it.prompt),
+    esc(it.negativePrompt),
+    esc(it.variant || ''),
   ]);
   return [headers.map((h) => `"${h}"`).join(','), ...rows.map((r) => r.join(','))].join('\n');
 }
 
-export function downloadText(content, filename) {
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+export function buildPromptTxt(items) {
+  return (items || [])
+    .map((it, i) => {
+      const head = [];
+      if (it.subject) head.push(`Subject: ${it.subject}`);
+      if (it.imageType) head.push(`Image Type: ${it.imageType}${it.vectorType || it.rasterType ? ` (${it.vectorType || it.rasterType})` : ''}`);
+      if (it.size) head.push(`Size: ${it.size}`);
+      if (it.ratio) head.push(`Ratio: ${it.ratio}`);
+      if (it.modelName) head.push(`Model: ${it.modelName}`);
+      return `Prompt ${i + 1}${it.variant ? ` (variant ${it.variant})` : ''}
+${head.join('  |  ')}
+
+${it.prompt}
+
+Negative: ${it.negativePrompt}
+`;
+    })
+    .join('\n' + '-'.repeat(60) + '\n\n');
+}
+
+export function downloadText(content, filename, type = 'text/csv;charset=utf-8;') {
+  const blob = new Blob([content], { type });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = filename;
