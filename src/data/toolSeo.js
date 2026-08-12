@@ -220,6 +220,28 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/stock-builder', 'Stock Image Builder'),
     ],
   },
+  promptGenerator: {
+    title: 'AI Microstock Prompt Generator',
+    description:
+      'Free AI prompt generator for microstock contributors. Build production-grade Midjourney, DALL·E 3, SDXL, FLUX, Leonardo, Firefly and Imagen prompts from concept fields, choose ratio and platform, then polish wording with AI. No image upload needed.',
+    keywords: [
+      'microstock prompt generator',
+      'AI image prompt builder',
+      'midjourney prompt generator',
+      'stable diffusion prompt maker',
+      'adobe stock prompt tool',
+      'shutterstock ai image prompts',
+      'prompt template builder',
+      'text to image prompt engineer',
+      'negative prompt bank',
+      'bulk prompt generator csv',
+      'microstock ai content',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'AI Microstock Prompt Generator', slug: '/tools/prompt-generator', description: 'Build production-grade AI image-generation prompts for microstock with model, ratio and platform targeting, plus optional AI polish.' }),
+      breadcrumbLd('/tools/prompt-generator', 'AI Microstock Prompt Generator'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {

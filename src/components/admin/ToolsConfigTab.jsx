@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Upload, Infinity as InfinityIcon,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, BarChart3, Upload, Infinity as InfinityIcon, Wand2,
 } from 'lucide-react';
 import { TOOL_KEYS, TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET, TOOLS_WITH_UPLOAD_LIMIT } from '../../services/userService';
 import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
@@ -15,6 +15,7 @@ const ICONS = {
   ascii:      Hash,
   vectorizer: Scissors,
   analyzer:   BarChart3,
+  promptGenerator: Wand2,
 };
 
 const ACCESS_TONES = {

@@ -25,7 +25,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'stockBuilder'];
+export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'stockBuilder', 'promptGenerator'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator',         route: '/' },
@@ -38,6 +38,7 @@ export const TOOL_META = {
   vectorizer: { label: 'B&W Silhouette Vectorizer',  route: '/tools/vectorizer' },
 analyzer:   { label: 'Microstock Analyzer',        route: '/tools/analyzer' },
   stockBuilder: { label: 'Stock Image Builder',       route: '/tools/stock-builder' },
+  promptGenerator: { label: 'AI Prompt Generator',     route: '/tools/prompt-generator' },
   csvImport:  { label: 'CSV Import',                 route: '/tools/csv' },
 };
 
@@ -61,6 +62,7 @@ export const DEFAULT_TOOLS = {
   vectorizer: { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true,  uploadLimit: 20  },
   analyzer:   { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: false },
   stockBuilder: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false },
+  promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true },
   csvImport:  { enabled: true, accessLevel: 'free',    cost: 0, requireLogin: true },
 };
 

@@ -89,6 +89,14 @@ service cloud.firestore {
         allow read, update, delete: if isOwner(uid) || isAdmin();
       }
 
+      // AI Microstock Prompt Generator - saved prompt drafts. Same owner
+      // scoping as the other user sub-collections: the owner creates,
+      // reads, updates and deletes their own drafts; the admin can all.
+      match /prompt_drafts/{docId} {
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+      }
+
       // Asset Tracker user-owned data (microstock portfolio tracking).
       // Same owner scoping as the other sub-collections above: the owner
       // creates/reads/updates/deletes their own docs, the admin can all of

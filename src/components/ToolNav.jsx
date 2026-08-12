@@ -11,7 +11,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
   Moon, Sun, Puzzle, LineChart, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Database,
+  Database, Wand2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -29,6 +29,7 @@ const NAV_ITEMS = [
   { key: 'palette',    to: '/tools/palette',     label: 'Color Palette',      Icon: Palette     },
   { key: 'ascii',      to: '/tools/ascii',       label: 'ASCII Vision',       Icon: Hash        },
   { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Builder', Icon: SquareStack },
+  { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'Prompt Generator', Icon: Wand2 },
 ];
 
 // Tools listed under the "More" section instead of the main Menu rail.

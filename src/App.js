@@ -38,6 +38,7 @@ const ToolConverter  = React.lazy(() => import('./pages/ToolConverter'));
 const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
 const ToolMicrostockAnalyzer = React.lazy(() => import('./pages/ToolMicrostockAnalyzer'));
 const ToolStockBuilder = React.lazy(() => import('./pages/ToolStockBuilder'));
+const ToolPromptGenerator = React.lazy(() => import('./pages/ToolPromptGenerator'));
 const CsvPage = React.lazy(() => import('./pages/CsvPage'));
 
 function ToolFallback() {
@@ -152,6 +153,16 @@ function App() {
                     <Suspense fallback={<ToolFallback />}>
                       <ToolStockBuilder />
                     </Suspense>
+                  }
+                />
+                <Route
+                  path="/tools/prompt-generator"
+                  element={
+                    <ToolGateGuard toolKey="promptGenerator">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolPromptGenerator />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route
