@@ -1,43 +1,25 @@
 // AI image upscaler tool tuned for microstock contributors.
 //
-// Backed by the shared PixelBoost service
-// (https://github.com/minhajulofficial/pixelboost-upscaler). Two
-// engines are exposed:
+// Two engines, selected per-request:
 //
-//   * Fast        – Pillow LANCZOS + UnsharpMask + mild contrast bump
-//                   on the backend. ~50 ms per image. Cannot invent
-//                   detail, but produces a clean smooth enlargement
-//                   suitable for thumbnail-to-medium previews.
-//                   Endpoint: POST /upscale.
-//   * AI Enhance  – Real-ESRGAN running on a HuggingFace Space worker
-//                   (CPU). 20-90 s per image on free tier, plus a
-//                   one-off ~30 s wake-up if the Space went idle.
-//                   Uses the async job API
-//                   (POST /jobs/upscale-ai → poll GET /jobs/{id} →
-//                   GET /jobs/{id}/result) so requests don't time out
-//                   at the Cloudflare/Render ~100 s edge boundary.
+//   * Server (backed by the shared PixelBoost service):
+//       - Fast        — Pillow LANCZOS on the backend (~50 ms).
+//       - AI Fast     — Real-ESRGAN realesr-general-x4v3 (HF Space worker).
+//       - AI Plus     — RealESRGAN_x4plus (best quality, slower).
+//       - Anime       — RealESRGAN_x4plus_anime_6B (illustrations).
+//     AI modes use the async job API (POST /jobs/upscale-ai → poll → result).
+//     Scales 2/3/4/6/8. Requests go through the same-origin Vercel proxy
+//     (/api/upscale-proxy) which injects the shared abuse-protection token
+//     server-side so the token never ships to the browser.
 //
-// Each engine supports 2x / 4x / 6x scales. The set of allowed
-// scales is auto-detected on mount from the backend's `GET /` response
-// (the PixelBoost API publishes a `scales` array since PR #14), and we
-// fall back to the full {2,4,6} set if the backend is briefly
-// unreachable. The AI worker is natively 4x; the backend handles other
-// scales by chaining LANCZOS (down for 2x, up for 6x), which can
-// soften AI-recovered detail — we surface a warning when AI mode is
-// paired with 6x.
+//   * Your PC (fully on-device — nothing is uploaded):
+//       - Fast        — pure client-side LANCZOS via canvas. Instant.
+//       - AI         — Real-ESRGAN x4v3 via onnxruntime-web. WebGPU when
+//                       available, else WASM. Model (~5 MB) cached once.
 //
-// The output format selector exposes PNG / JPEG / WebP — PNG and JPEG are
-// produced directly by the backend, WebP is re-encoded client-side
-// from the PNG response via canvas.toBlob.
-//
-// Multiple images can be queued. They process sequentially so we
-// never have two long AI jobs in flight at once (the HF Space's
-// concurrency is 1 anyway). The currently-processing item is
-// abortable via an AbortController; the rest of the queue stays
-// untouched and can be resumed by hitting "Upscale Queue" again.
-//
-// Bulk download zips every "done" item into a single archive using
-// JSZip (already a dependency for the other tools).
+// The engine choice is remembered. A banner shows when the AI model needs a
+// one-time download; the WebGPU capability is surfaced so users know which
+// device path they're on. Both compute paths support PNG / JPEG / WebP.
 
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -47,6 +29,7 @@ import {
   ArrowLeft, Upload, ZoomIn, X, Download, Loader2,
   Image as ImageIcon, Sparkles, Sliders, FileImage,
   Trash2, StopCircle, Plus, Zap, Wand2, Package,
+  Server, Cpu, Palette, Globe, HardDrive, Shield,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -59,54 +42,57 @@ import { getToolUploadLimit } from '../services/userService';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import AuthModal from '../components/AuthModal';
+import { runLocalUpscale, canUseWebGpu, isModelCached, modelSizeEstimateMB } from '../services/localUpscale';
 
-// PixelBoost backend. Override via REACT_APP_PIXELBOOST_API_URL when
-// pointing at a staging deploy or a self-hosted Render service.
+// PixelBoost backend (used directly when DIRECT_MODE, or as the proxy's
+// fallback). Override via env for staging / self-hosted.
 const API_BASE = (process.env.REACT_APP_PIXELBOOST_API_URL || 'https://pixelboost-backend-q659.onrender.com').replace(/\/+$/, '');
+// When REACT_APP_PIXELBOOST_API_URL is set, the deploy is self-hosted and
+// should talk to the backend directly (optionally with a token). Otherwise we
+// use the same-origin Vercel proxy which injects the shared token server-side.
+const DIRECT_MODE = !!process.env.REACT_APP_PIXELBOOST_API_URL;
+const DIRECT_TOKEN = process.env.REACT_APP_PIXELBOOST_TOKEN || '';
+const PROXY_BASE = typeof window !== 'undefined' ? `${window.location.origin}/api/upscale-proxy` : '';
 
-const MODE_OPTIONS = [
-  {
-    id: 'fast',
-    label: 'Fast',
-    blurb: 'Pillow LANCZOS · ~50 ms',
-    Icon: Zap,
-  },
-  {
-    id: 'ai',
-    label: 'AI Enhance',
-    blurb: 'Real-ESRGAN · 20–90 s · recovers detail',
-    Icon: Wand2,
-  },
+const ENGINE_SERVER = 'server';
+const ENGINE_LOCAL = 'local';
+
+const SERVER_MODES = [
+  { id: 'fast', label: 'Fast', blurb: 'Pillow LANCZOS · ~50 ms', Icon: Zap },
+  { id: 'ai-fast', label: 'AI Fast', blurb: 'x4v3 · detail · ~15–40 s', Icon: Wand2 },
+  { id: 'ai-plus', label: 'AI Plus', blurb: 'x4plus · best quality', Icon: Sparkles },
+  { id: 'anime', label: 'Anime', blurb: 'illustrations & line art', Icon: Palette },
+];
+
+const LOCAL_MODES = [
+  { id: 'fast', label: 'Fast', blurb: 'Browser LANCZOS · instant', Icon: Zap },
+  { id: 'ai', label: 'AI', blurb: 'Real-ESRGAN · private', Icon: Wand2 },
 ];
 
 const SCALE_OPTIONS = [
   { id: 2, label: '2×', blurb: 'Double' },
+  { id: 3, label: '3×', blurb: 'Triple' },
   { id: 4, label: '4×', blurb: 'Quad' },
   { id: 6, label: '6×', blurb: 'Six' },
+  { id: 8, label: '8×', blurb: 'Eight' },
 ];
-// Used until the backend's GET / response tells us which scales it
-// actually supports. Keeps 6× visible while we wait for the probe.
-const FALLBACK_SCALE_IDS = [2, 4, 6];
+const FALLBACK_SCALE_IDS = [2, 3, 4, 6, 8];
 
-// Backend accepts jpg/png. WebP is re-encoded in the browser from the
-// PNG response so the user can pick it without us needing to ship a
-// custom backend build.
 const FORMAT_OPTIONS = [
-  { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  blurb: 'Lossless',  backendFormat: 'png', clientEncode: false },
+  { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  blurb: 'Lossless', backendFormat: 'png', clientEncode: false },
   { id: 'jpg',  label: 'JPEG', ext: 'jpg',  mime: 'image/jpeg', blurb: 'Smaller',   backendFormat: 'jpg', clientEncode: false },
   { id: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', blurb: 'Modern',    backendFormat: 'png', clientEncode: true  },
 ];
 
-const MAX_FILE_BYTES = 20 * 1024 * 1024; // matches the backend's MAX_JOB_INPUT_BYTES
-// MAX_BATCH_FILES is now admin-configurable via settings.tools.upscaler.uploadLimit
-// (read at render-time below). 0 / blank → Infinity (no batch cap).
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const ENGINE_STORAGE = 'csvtree_upscaler_engine';
 const MODE_STORAGE = 'csvtree_upscaler_mode';
 const SCALE_STORAGE = 'csvtree_upscaler_scale';
 const FORMAT_STORAGE = 'csvtree_upscaler_format';
 const QUALITY_STORAGE = 'csvtree_upscaler_quality';
 
 const AI_POLL_INTERVAL_MS = 2000;
-const AI_POLL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes hard ceiling
+const AI_POLL_TIMEOUT_MS = 5 * 60 * 1000;
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -147,72 +133,91 @@ async function readErrorDetail(res) {
   return `${res.status} ${res.statusText}`.trim();
 }
 
-// POST /upscale — sync fast-mode path. Returns the upscaled blob.
-async function runFastUpscale({ file, scale, fmt, quality, signal, onProgress }) {
-  onProgress(10, 'Uploading…');
-  const body = new FormData();
-  body.append('file', file, file.name);
-  body.append('scale', String(scale));
-  body.append('format', fmt.backendFormat);
-  body.append('quality', String(quality));
-  body.append('mode', 'fast');
-
-  const res = await fetch(`${API_BASE}/upscale`, { method: 'POST', body, signal });
-  if (!res.ok) throw new Error(await readErrorDetail(res));
-  onProgress(85, 'Decoding…');
-  const blob = await res.blob();
-  return blob;
+async function fetchViaProxy(path, { method = 'POST', body, signal, headers = {} } = {}) {
+  // Self-hosted / staging deploy → straight to the configured backend.
+  if (DIRECT_MODE) {
+    const directHeaders = { ...headers };
+    if (DIRECT_TOKEN) directHeaders['X-PixelBoost-Token'] = DIRECT_TOKEN;
+    const directRes = await fetch(`${API_BASE}${path}`, { method, headers: directHeaders, body, signal });
+    return directRes;
+  }
+  // Prefer the same-origin proxy which injects the shared token server-side.
+  if (PROXY_BASE) {
+    try {
+      const res = await fetch(`${PROXY_BASE}?${method === 'GET' ? path.split('?')[1] || '' : ''}`, {
+        method,
+        headers: { ...headers, 'X-Proxy-Path': path.split('?')[0] },
+        body: method === 'POST' ? body : undefined,
+        signal,
+      });
+      if (res.ok || res.status === 401 || res.status === 403) return res;
+      // 404 = unknown route / proxy not deployed → fall back to direct.
+      if (res.status !== 404) return res;
+    } catch {
+      // Proxy unreachable → fall back to direct.
+    }
+  }
+  const directRes = await fetch(`${API_BASE}${path}`, { method, headers, body, signal });
+  return directRes;
 }
 
-// POST /jobs/upscale-ai → poll → GET /jobs/{id}/result.
-async function runAiUpscale({ file, scale, fmt, quality, signal, onProgress }) {
+async function runServerUpscale({ file, scale, fmt, quality, mode, signal, onProgress }) {
+  if (mode === 'fast') {
+    onProgress(10, 'Uploading…');
+    const body = new FormData();
+    body.append('file', file, file.name);
+    body.append('scale', String(scale));
+    body.append('format', fmt.backendFormat || fmt.id);
+    body.append('quality', String(quality));
+    body.append('mode', 'fast');
+    const res = await fetchViaProxy('/upscale', { method: 'POST', body, signal });
+    if (!res.ok) throw new Error(await readErrorDetail(res));
+    onProgress(85, 'Decoding…');
+    return res.blob();
+  }
+
+  // Async AI modes.
   onProgress(5, 'Submitting…');
   const body = new FormData();
   body.append('file', file, file.name);
   body.append('scale', String(scale));
-  body.append('format', fmt.backendFormat);
+  body.append('format', fmt.backendFormat || fmt.id);
   body.append('quality', String(quality));
-
-  const submit = await fetch(`${API_BASE}/jobs/upscale-ai`, { method: 'POST', body, signal });
+  body.append('mode', mode);
+  const submit = await fetchViaProxy('/jobs/upscale-ai', { method: 'POST', body, signal });
   if (!submit.ok) throw new Error(await readErrorDetail(submit));
   const submitData = await submit.json();
   const jobId = submitData?.id;
   if (!jobId) throw new Error('Backend did not return a job id.');
 
-  // Poll until done. The backend tracks `progress` (0..1) but for
-  // long-running AI jobs that value is mostly 0 → 0.1 → 1.0, so we
-  // also nudge the UI through a slow synthetic ramp to reassure
-  // the user that the request hasn't stalled.
   const startedAt = Date.now();
   let lastBackendProgress = 0;
   while (true) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (Date.now() - startedAt > AI_POLL_TIMEOUT_MS) {
-      throw new Error('AI job timed out after 5 minutes. The HuggingFace Space may be offline.');
+      throw new Error('AI job timed out after 5 minutes. The server worker may be offline.');
     }
     await sleep(AI_POLL_INTERVAL_MS, signal);
-    const statusRes = await fetch(`${API_BASE}/jobs/${jobId}`, { signal });
+    const statusRes = await fetchViaProxy(`/jobs/${jobId}`, {
+      method: 'GET',
+      signal,
+      headers: { Accept: 'application/json' },
+    });
     if (!statusRes.ok) {
-      if (statusRes.status === 404) {
-        throw new Error('Job not found on the server (it may have expired).');
-      }
+      if (statusRes.status === 404) throw new Error('Job not found on the server (it may have expired).');
       throw new Error(await readErrorDetail(statusRes));
     }
     const status = await statusRes.json();
-    if (status.status === 'error') {
-      throw new Error(status.error || 'AI job failed.');
-    }
+    if (status.status === 'error') throw new Error(status.error || 'AI job failed.');
     const backendPct = Math.round(Math.max(0, Math.min(1, status.progress || 0)) * 100);
     if (backendPct > lastBackendProgress) lastBackendProgress = backendPct;
-    // Map backend status → user-visible stage.
     let stage = 'AI worker is queued…';
-    if (status.status === 'running') stage = 'AI Enhance running…';
-    if (status.status === 'done')    stage = 'Finalising…';
-    // Cap synthetic ramp at 90 until the result is fetched.
+    if (status.status === 'running') stage = 'AI running…';
+    if (status.status === 'done') stage = 'Finalising…';
     const synthetic = Math.min(90, 10 + Math.floor((Date.now() - startedAt) / 1000));
     onProgress(Math.max(synthetic, lastBackendProgress), stage);
     if (status.status === 'done') {
-      const resultRes = await fetch(`${API_BASE}/jobs/${jobId}/result`, { signal });
+      const resultRes = await fetchViaProxy(`/jobs/${jobId}/result`, { method: 'GET', signal });
       if (!resultRes.ok) throw new Error(await readErrorDetail(resultRes));
       onProgress(95, 'Decoding…');
       return resultRes.blob();
@@ -220,14 +225,12 @@ async function runAiUpscale({ file, scale, fmt, quality, signal, onProgress }) {
   }
 }
 
-// Re-encode a backend blob as WebP via canvas. Used when the user
-// picks WebP (the backend only emits PNG / JPEG natively).
 function loadImageElement(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Could not decode upscaled image.'));
+    img.onerror = () => reject(new Error('Could not decode image.'));
     img.src = src;
   });
 }
@@ -243,11 +246,7 @@ async function transcodeToWebp(blob, qualityPct) {
     ctx.drawImage(img, 0, 0);
     const q = Math.max(0.4, Math.min(1, qualityPct / 100));
     return await new Promise((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Could not encode WebP.'))),
-        'image/webp',
-        q,
-      );
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode WebP.'))), 'image/webp', q);
     });
   } finally {
     URL.revokeObjectURL(url);
@@ -279,7 +278,6 @@ function loadSetting(key, fallback, validator) {
 export default function ToolUpscaler() {
   const toast = useToast();
   const { settings: siteSettings } = useSiteSettings();
-  // Admin-configurable queue cap. Infinity → no cap.
   const maxBatchFiles = getToolUploadLimit(siteSettings, 'upscaler');
   const hasBatchCap = Number.isFinite(maxBatchFiles);
   const gate = useToolGate('upscaler');
@@ -288,13 +286,11 @@ export default function ToolUpscaler() {
 
   const [showAuth, setShowAuth] = useState(false);
   const [items, setItems] = useState([]);
-  const [mode, setMode] = useState(() => loadSetting(MODE_STORAGE, 'fast',
-    (v) => MODE_OPTIONS.some((m) => m.id === v)));
+  const [engine, setEngine] = useState(() => loadSetting(ENGINE_STORAGE, ENGINE_SERVER,
+    (v) => v === ENGINE_SERVER || v === ENGINE_LOCAL));
+  const [mode, setMode] = useState(() => loadSetting(MODE_STORAGE, 'fast', () => true));
   const [scale, setScale] = useState(() => loadSetting(SCALE_STORAGE, 2,
     (v) => SCALE_OPTIONS.some((s) => s.id === v)));
-  // Subset of SCALE_OPTIONS the live backend advertises at GET /. Updated
-  // once the probe lands; defaults to the full set so the UI is never
-  // empty (and the buttons match what current PixelBoost supports).
   const [availableScaleIds, setAvailableScaleIds] = useState(FALLBACK_SCALE_IDS);
   const [format, setFormat] = useState(() => loadSetting(FORMAT_STORAGE, 'png',
     (v) => FORMAT_OPTIONS.some((f) => f.id === v)));
@@ -302,23 +298,30 @@ export default function ToolUpscaler() {
     (v) => Number.isInteger(v) && v >= 50 && v <= 100));
   const [processing, setProcessing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [webgpu, setWebgpu] = useState(null); // null=unknown, true/false
+  const [modelCached, setModelCached] = useState(false);
 
+  useEffect(() => { try { localStorage.setItem(ENGINE_STORAGE, engine); } catch { /* */ } }, [engine]);
   useEffect(() => { try { localStorage.setItem(MODE_STORAGE, mode); } catch { /* */ } }, [mode]);
   useEffect(() => { try { localStorage.setItem(SCALE_STORAGE, String(scale)); } catch { /* */ } }, [scale]);
   useEffect(() => { try { localStorage.setItem(FORMAT_STORAGE, format); } catch { /* */ } }, [format]);
   useEffect(() => { try { localStorage.setItem(QUALITY_STORAGE, String(quality)); } catch { /* */ } }, [quality]);
 
-  // Probe the backend for the set of scales it actually accepts. Older
-  // PixelBoost deploys only support {2, 4}; current ones accept {2, 4,
-  // 6}. Falling back to {2, 4, 6} keeps the UI populated when the
-  // probe fails (the backend will surface its own 400 on submit, which
-  // is more honest than silently hiding scales the user can't see why).
+  // Detect WebGPU + model cache (for the "Your PC · AI" path).
+  useEffect(() => {
+    setWebgpu(canUseWebGpu());
+    let alive = true;
+    isModelCached().then((cached) => { if (alive) setModelCached(cached); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  // Probe the server backend for the scales it accepts.
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/`, { signal: controller.signal });
+        const res = await fetchViaProxy('/', { method: 'GET', signal: controller.signal, headers: { Accept: 'application/json' } });
         if (!res.ok) return;
         const data = await res.json();
         const raw = Array.isArray(data?.scales) ? data.scales : [];
@@ -328,9 +331,6 @@ export default function ToolUpscaler() {
           .sort((a, b) => a - b);
         if (!active || supported.length === 0) return;
         setAvailableScaleIds(supported);
-        // If the persisted scale is no longer supported by this backend,
-        // snap to the largest supported scale that's <= the current one,
-        // else the smallest.
         setScale((curr) => {
           if (supported.includes(curr)) return curr;
           const lower = supported.filter((s) => s <= curr);
@@ -357,7 +357,13 @@ export default function ToolUpscaler() {
   const doneCount   = useMemo(() => items.filter((i) => i.status === 'done').length, [items]);
   const failedCount = useMemo(() => items.filter((i) => i.status === 'failed').length, [items]);
   const fmtChoice   = useMemo(() => FORMAT_OPTIONS.find((f) => f.id === format) || FORMAT_OPTIONS[0], [format]);
-  const modeChoice  = useMemo(() => MODE_OPTIONS.find((m) => m.id === mode) || MODE_OPTIONS[0], [mode]);
+
+  const activeModes = useMemo(() => (engine === ENGINE_LOCAL ? LOCAL_MODES : SERVER_MODES), [engine]);
+  // If the persisted mode isn't valid for the current engine, snap to the first.
+  useEffect(() => {
+    if (!activeModes.some((m) => m.id === mode)) setMode(activeModes[0].id);
+  }, [activeModes, mode]);
+  const modeChoice = useMemo(() => activeModes.find((m) => m.id === mode) || activeModes[0], [activeModes, mode]);
 
   const updateItem = useCallback((id, patch) => {
     setItems((curr) => curr.map((it) => (it.id === id ? { ...it, ...patch } : it)));
@@ -437,6 +443,36 @@ export default function ToolUpscaler() {
     });
   }
 
+  async function runOne(item, signal) {
+    const onProgress = (pct, stage) => updateItem(item.id, { progress: pct, stage });
+    let blob;
+    if (engine === ENGINE_LOCAL) {
+      updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
+      blob = await runLocalUpscale(item.file, {
+        mode,
+        scale,
+        quality,
+        format: fmtChoice,
+        onProgress,
+      });
+    } else {
+      blob = await runServerUpscale({
+        file: item.file,
+        scale,
+        fmt: fmtChoice,
+        quality,
+        mode,
+        signal,
+        onProgress,
+      });
+    }
+    if (engine === ENGINE_SERVER && fmtChoice.clientEncode && fmtChoice.id === 'webp') {
+      onProgress(97, 'Encoding WebP…');
+      blob = await transcodeToWebp(blob, quality);
+    }
+    return blob;
+  }
+
   async function runQueue() {
     if (processing) return;
     const queued = items.filter((it) => it.status === 'queued');
@@ -471,21 +507,8 @@ export default function ToolUpscaler() {
           continue;
         }
         updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
-        const onProgress = (pct, stage) => updateItem(item.id, { progress: pct, stage });
         try {
-          const runner = mode === 'ai' ? runAiUpscale : runFastUpscale;
-          let blob = await runner({
-            file: item.file,
-            scale,
-            fmt: fmtChoice,
-            quality,
-            signal: abortRef.current.signal,
-            onProgress,
-          });
-          if (fmtChoice.clientEncode) {
-            onProgress(97, 'Encoding WebP…');
-            blob = await transcodeToWebp(blob, quality);
-          }
+          const blob = await runOne(item, abortRef.current.signal);
           const url = URL.createObjectURL(blob);
           updateItem(item.id, {
             status: 'done',
@@ -495,7 +518,10 @@ export default function ToolUpscaler() {
             resultSize: blob.size,
             resultExt: fmtChoice.ext,
           });
-          gate.charge({ mode, scale, format: fmtChoice.id }).catch(() => {});
+          // On-device runs consume no server resources → no credit charge.
+          if (engine === ENGINE_SERVER) {
+            gate.charge({ mode, scale, format: fmtChoice.id }).catch(() => {});
+          }
         } catch (err) {
           if (err?.name === 'AbortError' || err?.message === 'Aborted') {
             updateItem(item.id, { status: 'cancelled', stage: '', progress: 0 });
@@ -563,6 +589,22 @@ export default function ToolUpscaler() {
     }
   }
 
+  function switchEngine(next) {
+    setEngine(next);
+  }
+
+  const localAiSelected = engine === ENGINE_LOCAL && mode === 'ai';
+  const serverAI = engine === ENGINE_SERVER && mode !== 'fast';
+  const aiUpscaleNote = serverAI
+    ? 'Server modes run on free CPU workers; first run after idle adds ~30 s wake-up. AI Plus is best quality but slower.'
+    : localAiSelected
+      ? `Runs entirely on this device. Model (~${modelSizeEstimateMB()} MB) downloads once; ${webgpu ? 'WebGPU detected — fast path.' : 'WebGPU not detected — using WASM (slower).'}`
+      : '';
+
+  const engineNote = engine === ENGINE_SERVER
+    ? 'Images are sent to the PixelBoost server for processing. Best for huge or 8× upscales.'
+    : 'Everything runs in your browser — nothing is uploaded. Best for privacy and free unlimited use.';
+
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta {...(getToolSeo('upscaler') || {})} />
@@ -582,15 +624,27 @@ export default function ToolUpscaler() {
             <div className="flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
-                <CreditCostBadge cost={gate.cost} />
+                {engine === ENGINE_SERVER
+                  ? <CreditCostBadge cost={gate.cost} />
+                  : <span className="text-[10px] font-bold uppercase tracking-wider text-green-600 dark:text-green-400 bg-green-100 dark:bg-green-900/30 px-2 py-1 rounded-md">Free · runs on your PC</span>}
               </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Enlarge photos 2× to 6× with two engines: instant Fast mode (Pillow LANCZOS) or Real-ESRGAN AI Enhance for genuine detail recovery. Powered by the open-source PixelBoost backend.
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-3xl leading-relaxed">
+                Enlarge photos 2× to 8×. Up to four server AI tiers (Real-ESRGAN) or fully-private on-device upscaling (WebGPU/WASM) — your choice.
               </p>
             </div>
           </header>
 
           <ToolGateBanner gate={gate} toolLabel="Image Upscaler" onSignIn={() => setShowAuth(true)} />
+
+          {engine === ENGINE_LOCAL && localAiSelected && !modelCached && (
+            <div className="mb-4 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-900/20 p-3 flex items-start gap-3">
+              <HardDrive size={16} className="text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+                <strong>On-device AI:</strong> the Real-ESRGAN model (~{modelSizeEstimateMB()} MB) will be downloaded once on first run, then cached. Your images never leave this device.
+                {webgpu === false && ' Your browser lacks WebGPU, so inference uses the slower WASM backend — consider Server mode for large images.'}
+              </p>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
@@ -735,9 +789,36 @@ export default function ToolUpscaler() {
                 <Sliders size={11} /> Settings
               </div>
 
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Engine</p>
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Where to run</p>
               <div className="grid grid-cols-2 gap-2 mb-1">
-                {MODE_OPTIONS.map((opt) => {
+                {[
+                  { id: ENGINE_SERVER, label: 'Server', Icon: Server, note: 'Free tier' },
+                  { id: ENGINE_LOCAL, label: 'Your PC', Icon: Cpu, note: 'CPU / GPU' },
+                ].map((opt) => {
+                  const Icon = opt.Icon;
+                  const active = engine === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      onClick={() => switchEngine(opt.id)}
+                      disabled={processing}
+                      className={`px-2 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border flex items-center justify-center gap-1.5 ${
+                        active
+                          ? 'bg-pink-500 border-pink-500 text-white'
+                          : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
+                      } ${processing ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    >
+                      <Icon size={12} />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-3">{engineNote}</p>
+
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Mode</p>
+              <div className="grid grid-cols-2 gap-2 mb-1">
+                {activeModes.map((opt) => {
                   const Icon = opt.Icon;
                   const active = mode === opt.id;
                   return (
@@ -759,45 +840,36 @@ export default function ToolUpscaler() {
               </div>
               <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
                 {modeChoice.blurb}
-                {mode === 'ai' && (
-                  <span className="block mt-1 text-[10px] text-amber-600 dark:text-amber-400">
-                    First run after idle can add ~30 s for the Space to wake.
-                  </span>
-                )}
               </p>
 
               <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Scale</p>
-              <div className="grid grid-cols-3 gap-1.5 mb-2">
+              <div className="grid grid-cols-5 gap-1.5 mb-2">
                 {SCALE_OPTIONS.map((opt) => {
-                  const supported = availableScaleIds.includes(opt.id);
+                  const supported = engine === ENGINE_LOCAL || availableScaleIds.includes(opt.id);
                   return (
                     <button
                       key={opt.id}
                       onClick={() => setScale(opt.id)}
                       disabled={processing || !supported}
                       title={supported ? opt.blurb : 'Not supported on this backend'}
-                      className={`px-2 py-2 rounded-lg text-center transition-all border ${
+                      className={`px-1 py-2 rounded-lg text-center transition-all border ${
                         scale === opt.id
                           ? 'bg-pink-500 border-pink-500 text-white'
                           : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
                       } ${(processing || !supported) ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
-                      <p className="text-[12px] font-bold leading-none">{opt.label}</p>
-                      <p className={`text-[9px] mt-0.5 ${scale === opt.id ? 'text-pink-100' : 'text-gray-400 dark:text-gray-500'}`}>
+                      <p className="text-[11px] font-bold leading-none">{opt.label}</p>
+                      <p className={`text-[8px] mt-0.5 ${scale === opt.id ? 'text-pink-100' : 'text-gray-400 dark:text-gray-500'}`}>
                         {opt.blurb}
                       </p>
                     </button>
                   );
                 })}
               </div>
-              {mode === 'ai' && scale === 6 && (
-                <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug mb-4">
-                  Real-ESRGAN is natively 4×; 6× chains an extra LANCZOS upscale on top of the AI output, which can soften recovered detail. Fast mode handles 6× directly.
-                </p>
+              {aiUpscaleNote && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug mb-4">{aiUpscaleNote}</p>
               )}
-              {!(mode === 'ai' && scale === 6) && (
-                <div className="mb-4" />
-              )}
+              {!aiUpscaleNote && <div className="mb-4" />}
 
               <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
                 <FileImage size={11} /> Format
@@ -874,17 +946,17 @@ export default function ToolUpscaler() {
               )}
 
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                <p>
-                  <strong className="text-gray-700 dark:text-gray-300">Fast mode:</strong>{' '}
-                  Pillow LANCZOS on the backend. ~50 ms / image. Smooth enlargement but cannot invent missing detail.
+                <p className="flex items-center gap-1.5">
+                  <Globe size={11} className="shrink-0" />
+                  <span><strong className="text-gray-700 dark:text-gray-300">Server:</strong> Fast (Pillow) or Real-ESRGAN AI Fast / AI Plus / Anime on shared free workers. Scales 2–8×.</span>
                 </p>
-                <p>
-                  <strong className="text-gray-700 dark:text-gray-300">AI Enhance:</strong>{' '}
-                  Real-ESRGAN on a HuggingFace Space (CPU). 20–90 s / image, recovers texture and edges. Input capped at 4 MP.
+                <p className="flex items-center gap-1.5">
+                  <Cpu size={11} className="shrink-0" />
+                  <span><strong className="text-gray-700 dark:text-gray-300">Your PC:</strong> Fast (instant) or Real-ESRGAN AI via onnxruntime — {webgpu ? 'WebGPU' : 'WASM'}{webgpu ? '' : ' (no WebGPU found)'}. Nothing is uploaded.</span>
                 </p>
-                <p>
-                  <strong className="text-gray-700 dark:text-gray-300">Privacy:</strong>{' '}
-                  Images are sent to the PixelBoost service for processing. Results are not stored after the job finishes.
+                <p className="flex items-center gap-1.5">
+                  <Shield size={11} className="shrink-0" />
+                  <span><strong className="text-gray-700 dark:text-gray-300">Privacy:</strong> Server images aren't stored after the job; Your PC images never leave the device.</span>
                 </p>
               </div>
             </aside>
