@@ -24,12 +24,13 @@
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Upload, ZoomIn, X, Download, Loader2,
   Image as ImageIcon, Sparkles, Sliders, FileImage,
   Trash2, StopCircle, Plus, Zap, Wand2, Package,
-  Server, Cpu, Palette, Globe, HardDrive, Shield,
+  Server, Cpu, Palette, Globe, HardDrive, Shield, Eye,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -40,6 +41,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { getToolUploadLimit } from '../services/userService';
 import { useToolGate } from '../hooks/useToolGate';
+import useEscapeKey from '../hooks/useEscapeKey';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import AuthModal from '../components/AuthModal';
 import { runLocalUpscale, canUseWebGpu, isModelCached, modelSizeEstimateMB } from '../services/localUpscale';
@@ -116,6 +118,16 @@ function sleep(ms, signal) {
       if (signal.aborted) onAbort();
       else signal.addEventListener('abort', onAbort, { once: true });
     }
+  });
+}
+
+// Read {width, height} of an <img> from any object URL / src.
+function readImageDims(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => resolve({ width: 0, height: 0 });
+    img.src = src;
   });
 }
 
@@ -264,6 +276,73 @@ function statusBadge(status) {
   }
 }
 
+// Full-screen before/after preview — mirrors the main PixelBoost site's modal.
+// Original + upscaled side by side with dimensions and file sizes.
+function BeforeAfterPreview({ item, fmtExt, onClose }) {
+  useEscapeKey(onClose);
+  if (typeof document === 'undefined') return null;
+
+  const dims = (d) => (d && d.width ? `${d.width} × ${d.height}` : '');
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Before / after preview"
+    >
+      <div
+        className="relative w-full max-w-6xl max-h-full overflow-y-auto rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl modal-content"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-3 top-3 z-10 rounded-full bg-gray-100 dark:bg-gray-800 p-2 text-gray-600 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+          aria-label="Close preview"
+        >
+          <X size={18} />
+        </button>
+        <div className="border-b border-gray-200 dark:border-gray-800 px-5 py-4 pr-14">
+          <h3 className="truncate text-base font-bold text-gray-900 dark:text-white">{item.file?.name || 'Image'}</h3>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            {item.resultExt || fmtExt} · tap or click outside to dismiss
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2 md:p-5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
+              <span className="font-bold text-gray-700 dark:text-gray-200">Original</span>
+              <span>{dims(item.origDims)}</span>
+            </div>
+            <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 flex items-center justify-center min-h-[160px]">
+              {item.originalUrl
+                ? <img src={item.originalUrl} alt="Original" className="h-auto w-full" />
+                : <ImageIcon size={28} className="text-gray-400" />}
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{formatBytes(item.file?.size)}</p>
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
+              <span className="font-bold text-pink-600 dark:text-pink-300">Upscaled</span>
+              <span>{dims(item.resultDims)}</span>
+            </div>
+            <div className="overflow-hidden rounded-xl border border-pink-300 dark:border-pink-800/60 bg-gray-100 dark:bg-gray-800 flex items-center justify-center min-h-[160px] shadow-lg shadow-pink-500/10">
+              {item.resultUrl
+                ? <img src={item.resultUrl} alt="Upscaled" className="h-auto w-full" />
+                : <div className="flex items-center text-gray-500">No result</div>}
+            </div>
+            <p className="text-xs text-green-600 dark:text-green-400">
+              {item.resultSize ? formatBytes(item.resultSize) : ''}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function loadSetting(key, fallback, validator) {
   try {
     const raw = localStorage.getItem(key);
@@ -300,6 +379,7 @@ export default function ToolUpscaler() {
   const [dragOver, setDragOver] = useState(false);
   const [webgpu, setWebgpu] = useState(null); // null=unknown, true/false
   const [modelCached, setModelCached] = useState(false);
+  const [previewId, setPreviewId] = useState(null);
 
   useEffect(() => { try { localStorage.setItem(ENGINE_STORAGE, engine); } catch { /* */ } }, [engine]);
   useEffect(() => { try { localStorage.setItem(MODE_STORAGE, mode); } catch { /* */ } }, [mode]);
@@ -404,9 +484,20 @@ export default function ToolUpscaler() {
         resultUrl: null,
         resultSize: null,
         resultExt: '',
+        origDims: null,
+        resultDims: null,
         error: '',
       }));
       return [...curr, ...next];
+    });
+    // Read original dimensions asynchronously (for the preview header).
+    valid.slice(0, hasBatchCap ? maxBatchFiles : valid.length).forEach((file) => {
+      const url = URL.createObjectURL(file);
+      readImageDims(url).then((dims) => {
+        URL.revokeObjectURL(url);
+        if (!dims.width) return;
+        setItems((curr) => curr.map((it) => (it.file === file ? { ...it, origDims: dims } : it)));
+      }).catch(() => URL.revokeObjectURL(url));
     });
   }, [toast, hasBatchCap, maxBatchFiles]);
 
@@ -518,6 +609,9 @@ export default function ToolUpscaler() {
             resultSize: blob.size,
             resultExt: fmtChoice.ext,
           });
+          readImageDims(url).then((dims) => {
+            if (dims.width) updateItem(item.id, { resultDims: dims });
+          }).catch(() => {});
           // On-device runs consume no server resources → no credit charge.
           if (engine === ENGINE_SERVER) {
             gate.charge({ mode, scale, format: fmtChoice.id }).catch(() => {});
@@ -717,14 +811,25 @@ export default function ToolUpscaler() {
                       const badge = statusBadge(item.status);
                       return (
                         <div
-                          key={item.id}
-                          className="flex items-stretch gap-3 p-2 rounded-xl border border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-700 transition-colors"
-                        >
-                          <div className="w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
-                            {item.originalUrl
-                              ? <img src={item.originalUrl} alt={item.file.name} className="w-full h-full object-cover" />
-                              : <ImageIcon size={18} className="text-gray-400" />}
-                          </div>
+                            key={item.id}
+                            onClick={() => { if (item.status === 'done' && item.resultUrl) setPreviewId(item.id); }}
+                            className={`flex items-stretch gap-3 p-2 rounded-xl border border-gray-100 dark:border-gray-800 ${
+                              item.status === 'done' && item.resultUrl
+                                ? 'cursor-pointer hover:border-pink-300 dark:hover:border-pink-700 hover:shadow-sm transition-all'
+                                : 'hover:border-gray-200 dark:hover:border-gray-700'
+                            } transition-colors`}
+                            title={item.status === 'done' && item.resultUrl ? 'Click to preview before / after' : undefined}
+                          >
+                            <div className="relative w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
+                              {(item.resultUrl || item.originalUrl)
+                                ? <img src={item.resultUrl || item.originalUrl} alt={item.file.name} className="w-full h-full object-cover" />
+                                : <ImageIcon size={18} className="text-gray-400" />}
+                              {item.status === 'done' && item.resultUrl && (
+                                <span className="absolute inset-0 grid place-items-center bg-black/30 opacity-0 hover:opacity-100 transition-opacity">
+                                  <ZoomIn size={16} className="text-white" />
+                                </span>
+                              )}
+                            </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-2">
                               <p className="text-xs font-medium truncate" title={item.file.name}>{item.file.name}</p>
@@ -758,9 +863,18 @@ export default function ToolUpscaler() {
                             )}
                           </div>
                           <div className="flex flex-col items-end justify-center gap-1 shrink-0">
+                            {item.status === 'done' && item.resultUrl && (
+                              <button
+                                onClick={(e) => { e.stopPropagation(); setPreviewId(item.id); }}
+                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-pink-50 dark:hover:bg-pink-900/20 transition-colors flex items-center gap-1"
+                                title="Preview before / after"
+                              >
+                                <Eye size={11} />
+                              </button>
+                            )}
                             {item.resultUrl && (
                               <button
-                                onClick={() => downloadItem(item)}
+                                onClick={(e) => { e.stopPropagation(); downloadItem(item); }}
                                 className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-pink-600 dark:text-pink-300 hover:bg-pink-50 dark:hover:bg-pink-900/20 transition-colors flex items-center gap-1"
                                 title={`Download as ${(item.resultExt || fmtChoice.ext).toUpperCase()}`}
                               >
@@ -768,7 +882,7 @@ export default function ToolUpscaler() {
                               </button>
                             )}
                             <button
-                              onClick={() => removeItem(item.id)}
+                              onClick={(e) => { e.stopPropagation(); removeItem(item.id); }}
                               disabled={processing && item.status === 'processing'}
                               className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
                               title="Remove from queue"
@@ -966,6 +1080,14 @@ export default function ToolUpscaler() {
       </main>
 
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
+
+      {previewId && (
+        <BeforeAfterPreview
+          item={items.find((i) => i.id === previewId) || { file: { name: '' }, status: 'done', resultUrl: '', originalUrl: '', origDims: null, resultDims: null, resultSize: null, resultExt: '' }}
+          fmtExt={fmtChoice.ext}
+          onClose={() => setPreviewId(null)}
+        />
+      )}
     </div>
   );
 }
