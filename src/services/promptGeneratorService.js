@@ -478,7 +478,7 @@ function extractBlock(s) {
 function repairJson(raw) {
   let cleaned = cleanQuotes(raw);
   cleaned = cleaned
-    .replace(/([,{\[]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, '$1"$2":')
+    .replace(/([,{[]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, '$1"$2":')
     .replace(/,\s*([}\]])/g, '$1');
   return cleaned;
 }
