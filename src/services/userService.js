@@ -39,7 +39,6 @@ export const TOOL_META = {
   analyzer:   { label: 'Microstock Analyzer', route: '/tools/analyzer', tagline: 'Score demand, competition and opportunity across agencies.' },
   stockBuilder: { label: 'Stock Image Builder', route: '/tools/stock-builder', tagline: 'Compose sellable stock images with props, poses and layouts.' },
   promptGenerator: { label: 'AI Prompt Generator', route: '/tools/prompt-generator', tagline: 'Generate production-ready AI image prompts for microstock platforms.' },
-  csvImport:  { label: 'CSV Import', route: '/tools/csv', tagline: 'Bulk-import and process product data straight from CSV files.' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -67,7 +66,6 @@ export const DEFAULT_TOOLS = {
   analyzer:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 110, featured: false },
   stockBuilder:{ enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 90, featured: false },
   promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 100, featured: true },
-  csvImport:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 120, featured: false },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)
@@ -585,6 +583,7 @@ export const DEFAULT_SETTINGS = {
     showSourceIcon: true,
     sourceUrl: 'https://github.com/minhajulofficial/microstock-metadata-generator-ui',
     sourceLabel: 'View source',
+    navLinks: [],
   },
 
   // Footer

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Puzzle,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -75,16 +75,6 @@ export default function Topbar({
             <Sparkles size={11} /> Generator
           </Link>
           <ToolsDropdown />
-          {!currentUser && (
-            <Link to="/tools" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">
-              Tools
-            </Link>
-          )}
-          {!currentUser && (
-            <Link to="/extensions" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
-              <Puzzle size={11} /> Extensions
-            </Link>
-          )}
           <Link to="/events" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
             <Calendar size={11} /> Events
           </Link>
@@ -99,6 +89,15 @@ export default function Topbar({
           >
             <DiscordIcon size={12} /> Discord
           </a>
+          {Array.isArray(header.navLinks) && header.navLinks
+            .filter((l) => l && l.enabled !== false && String(l.label || '').trim() && String(l.href || '').trim())
+            .map((l) => {
+              const href = String(l.href).trim();
+              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors';
+              return href.startsWith('/')
+                ? <Link key={l.id || href} to={href} className={linkCls}>{l.label}</Link>
+                : <a key={l.id || href} href={href} target="_blank" rel="noopener noreferrer" className={linkCls}>{l.label}</a>;
+            })}
         </nav>
 
         <div className="flex items-center gap-1.5">

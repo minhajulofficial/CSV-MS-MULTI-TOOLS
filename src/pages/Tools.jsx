@@ -7,7 +7,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, Scissors, BarChart3, SquareStack, Wand2, Database,
+  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, Scissors, BarChart3, SquareStack, Wand2,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -28,7 +28,6 @@ const ICONS = {
   analyzer: BarChart3,
   stockBuilder: SquareStack,
   promptGenerator: Wand2,
-  csvImport: Database,
 };
 
 export default function Tools() {

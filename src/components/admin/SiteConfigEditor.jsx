@@ -313,6 +313,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
 
   const brand = draft.brand || {};
   const header = draft.header || {};
+  const navLinks = Array.isArray(header.navLinks) ? header.navLinks : [];
   const footer = draft.footer || {};
   const banners = draft.banners || [];
   // adSlots is stored as { slotId: config } so AdSlot.jsx can do an O(1)
@@ -462,6 +463,28 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Toggle value={header.showStatusIcon !== false} onChange={(v) => patch('header', { showStatusIcon: v })} label="Show status indicator" />
           <Toggle value={header.showSourceIcon !== false} onChange={(v) => patch('header', { showSourceIcon: v })} label="Show source code link" />
           <Toggle value={header.showRefresh !== false} onChange={(v) => patch('header', { showRefresh: v })} label="Show refresh button" />
+        </div>
+        <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Topbar nav links</p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+            Custom links shown in the topbar after the built-in ones. Use a site path (e.g. /tools) for internal pages or
+            a full https:// URL for external links (opens in a new tab).
+          </p>
+          <ListEditor
+            items={navLinks}
+            onChange={(list) => patch('header', { navLinks: list })}
+            newItem={{ label: 'New link', href: '/', enabled: true }}
+            addLabel="Add nav link"
+            renderItem={(l, idx, update) => (
+              <div className="grid md:grid-cols-2 gap-3">
+                <Field label="Label"><Text value={l.label} onChange={(v) => update({ label: v })} placeholder="About" /></Field>
+                <Field label="URL / path"><Text value={l.href} onChange={(v) => update({ href: v })} placeholder="/about or https://..." /></Field>
+                <div className="flex items-end">
+                  <Toggle value={l.enabled !== false} onChange={(v) => update({ enabled: v })} label="Show in topbar" />
+                </div>
+              </div>
+            )}
+          />
         </div>
       </Section>
 
