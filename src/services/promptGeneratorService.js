@@ -417,22 +417,110 @@ export function sizeLabel(s = {}) {
 // AI passes (AI Insight — credits charged by the caller)
 // ---------------------------------------------------------------------------
 
-export function parseJsonStrict(text) {
-  const safe = typeof text === 'string' ? text : JSON.stringify(text);
-  const cleaned = safe.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const m = cleaned.match(/\{[\s\S]*\}/);
+function cleanQuotes(s) {
+  const out = [];
+  let m = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
     if (m) {
-      try {
-        return JSON.parse(m[0]);
-      } catch {
-        throw new Error('AI returned invalid JSON.');
+      if (ch === '\\') {
+        out.push(ch);
+        const nx = s[i + 1];
+        if (nx === '\n') { out.push('\\n'); i++; }
+        else if (nx !== undefined) { out.push(nx); i++; }
+        continue;
       }
+      if (ch === '\n') { out.push('\\n'); continue; }
+      if (ch === '\r' || ch === '\t') { out.push(' '); continue; }
+      if (ch === m.cl) { out.push('"'); m = null; continue; }
+      if (ch === '"' || ch === '\u201C' || ch === '\u201D') { out.push('\\"'); continue; }
+      if (ch === "'" || ch === '\u2018' || ch === '\u2019') {
+        if (m.op === "'" || m.op === '\u2018') { out.push('\\\''); continue; }
+        out.push(ch);
+        continue;
+      }
+      out.push(ch);
+      continue;
     }
-    throw new Error('AI returned invalid JSON.');
+    if (ch === '"' || ch === '\u201C') { m = { op: ch, cl: ch === '\u201C' ? '\u201D' : '"' }; out.push('"'); continue; }
+    if (ch === "'" || ch === '\u2018') { m = { op: ch, cl: ch === '\u2018' ? '\u2019' : "'" }; out.push('"'); continue; }
+    if (ch === '\u201D' || ch === '\u2019') { m = { op: ch, cl: ch }; out.push('"'); continue; }
+    out.push(ch);
   }
+  return out.join('');
+}
+
+function extractBlock(s) {
+  const isQ = (c) => c === '"' || c === "'" || c === '\u201C' || c === '\u201D' || c === '\u2018' || c === '\u2019';
+  const attempt = (open, close) => {
+    const start = s.indexOf(open);
+    if (start === -1) return null;
+    let depth = 0;
+    let quote = null;
+    let esc = false;
+    for (let i = start; i < s.length; i++) {
+      const ch = s[i];
+      if (esc) { esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (quote) { if (ch === quote) quote = null; continue; }
+      if (isQ(ch)) { quote = ch; continue; }
+      if (ch === open) { depth++; continue; }
+      if (ch === close) { depth--; if (depth === 0) return { block: s.slice(start, i + 1), start }; }
+    }
+    return null;
+  };
+  const a = attempt('{', '}');
+  const b = attempt('[', ']');
+  if (a && (!b || a.start <= b.start)) return a.block;
+  return b ? b.block : null;
+}
+
+function repairJson(raw) {
+  let cleaned = cleanQuotes(raw);
+  cleaned = cleaned
+    .replace(/([,{\[]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, '$1"$2":')
+    .replace(/,\s*([}\]])/g, '$1');
+  return cleaned;
+}
+
+function buildJsonCandidates(raw) {
+  const stripFences = (s) =>
+    s
+      .replace(/```(?:json|javascript|js|text|plain)?\s*/gi, '')
+      .replace(/```\s*/g, '')
+      .trim();
+  const normalizeSmart = (s) =>
+    s.replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  const r = String(raw ?? '');
+  const cleaned = stripFences(r);
+  const blockRaw = extractBlock(r);
+  const blockCleaned = extractBlock(cleaned);
+  const list = [];
+  const push = (v) => {
+    const t = String(v || '').trim();
+    if (t && !list.some((x) => x === t)) list.push(t);
+  };
+  push(cleaned);
+  if (blockRaw) push(blockRaw);
+  if (blockCleaned && blockCleaned !== blockRaw) push(blockCleaned);
+  push(repairJson(cleaned));
+  if (blockRaw) push(repairJson(blockRaw));
+  push(normalizeSmart(cleaned));
+  if (blockRaw) push(normalizeSmart(blockRaw));
+  return list;
+}
+
+export function parseJsonStrict(text) {
+  if (typeof text === 'object' && text !== null) return text;
+  const errors = [];
+  for (const c of buildJsonCandidates(String(text ?? ''))) {
+    try {
+      return JSON.parse(c);
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+  throw new Error('AI returned invalid JSON.');
 }
 
 function describeImageAs() {
