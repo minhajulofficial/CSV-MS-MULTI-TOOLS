@@ -14,7 +14,7 @@
 
 // onnxruntime-web is imported dynamically (only when the on-device AI path is
 // actually used) so the site-wide bundle doesn't grow by several MB.
-const ORT_VERSION = '1.27.0';
+const ORT_VERSION = '1.21.0';
 const MODEL_CACHE = 'pixelboost-models-v1';
 
 // Two verified public copies of the same export (NCHW, opset 17, official
