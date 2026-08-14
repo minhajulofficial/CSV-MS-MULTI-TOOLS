@@ -94,7 +94,7 @@ const FORMAT_STORAGE = 'csvtree_upscaler_format';
 const QUALITY_STORAGE = 'csvtree_upscaler_quality';
 
 const AI_POLL_INTERVAL_MS = 2000;
-const AI_POLL_TIMEOUT_MS = 5 * 60 * 1000;
+const AI_POLL_TIMEOUT_MS = 10 * 60 * 1000;
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -207,7 +207,7 @@ async function runServerUpscale({ file, scale, fmt, quality, mode, signal, onPro
   while (true) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (Date.now() - startedAt > AI_POLL_TIMEOUT_MS) {
-      throw new Error('AI job timed out after 5 minutes. The server worker may be offline.');
+      throw new Error('AI job timed out after 10 minutes. The server worker may be offline.');
     }
     await sleep(AI_POLL_INTERVAL_MS, signal);
     const statusRes = await fetchViaProxy(`/jobs/${jobId}`, {

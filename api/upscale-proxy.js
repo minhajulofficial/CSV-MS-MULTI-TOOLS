@@ -36,6 +36,11 @@ const ALLOWED_EXTENSION_IDS = new Set([
 
 function isAllowedOrigin(origin) {
   if (!origin) return true;
+  // Sandboxed iframes, some privacy tools and non-browser clients send the
+  // literal string "null" instead of omitting the header. Treat it like an
+  // absent origin — the shared-token injection is the real protection here,
+  // the origin check is only defense-in-depth against page hotlinking.
+  if (origin === 'null') return true;
   if (origin.startsWith('chrome-extension://')) {
     const id = origin.slice('chrome-extension://'.length).replace(/\/$/, '');
     return ALLOWED_EXTENSION_IDS.has(id);
