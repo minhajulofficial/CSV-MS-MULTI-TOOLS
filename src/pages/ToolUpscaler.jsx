@@ -61,8 +61,8 @@ const ENGINE_LOCAL = 'local';
 
 const SERVER_MODES = [
   { id: 'fast', label: 'Fast', blurb: 'Pillow LANCZOS · ~50 ms', Icon: Zap },
-  { id: 'ai-fast', label: 'AI Fast', blurb: 'x4v3 · detail · ~15–40 s', Icon: Wand2 },
-  { id: 'ai-plus', label: 'AI Plus', blurb: 'x4plus · best quality', Icon: Sparkles },
+  { id: 'ai-fast', label: 'AI Fast', blurb: 'x4v3 · detail · ~15–60 s', Icon: Wand2 },
+  { id: 'ai-plus', label: 'AI Plus', blurb: 'x4plus · best quality · 1–5 min', Icon: Sparkles },
   { id: 'anime', label: 'Anime', blurb: 'illustrations & line art', Icon: Palette },
 ];
 
@@ -94,7 +94,7 @@ const FORMAT_STORAGE = 'csvtree_upscaler_format';
 const QUALITY_STORAGE = 'csvtree_upscaler_quality';
 
 const AI_POLL_INTERVAL_MS = 2000;
-const AI_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+const AI_POLL_TIMEOUT_MS = 30 * 60 * 1000;
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -207,7 +207,7 @@ async function runServerUpscale({ file, scale, fmt, quality, mode, signal, onPro
   while (true) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (Date.now() - startedAt > AI_POLL_TIMEOUT_MS) {
-      throw new Error('AI job timed out after 10 minutes. The server worker may be offline.');
+      throw new Error('AI job is taking longer than 30 minutes and will not complete. Try Fast mode or a smaller image.');
     }
     await sleep(AI_POLL_INTERVAL_MS, signal);
     const statusRes = await fetchViaProxy(`/jobs/${jobId}`, {
