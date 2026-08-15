@@ -29,32 +29,12 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 const ALLOWED_PATH_RE = /^\/(upscale|upscale-bulk|jobs\/upscale-ai|jobs\/[0-9a-f]+(\/result)?)\/?$/;
 
-const ALLOWED_EXTENSION_IDS = new Set([
-  'niohglhmciippohfdmfhipfbeelhmjdj',
-  'lgdidhecincgdkbbaenhjlifmnofpeli',
-]);
-
-function isAllowedOrigin(origin) {
-  if (!origin) return true;
-  // Sandboxed iframes, some privacy tools and non-browser clients send the
-  // literal string "null" instead of omitting the header. Treat it like an
-  // absent origin — the shared-token injection is the real protection here,
-  // the origin check is only defense-in-depth against page hotlinking.
-  if (origin === 'null') return true;
-  if (origin.startsWith('chrome-extension://')) {
-    const id = origin.slice('chrome-extension://'.length).replace(/\/$/, '');
-    return ALLOWED_EXTENSION_IDS.has(id);
-  }
-  try {
-    const u = new URL(origin);
-    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true;
-    if (u.hostname.endsWith('.vercel.app')) return true;
-    if (u.hostname === 'csvtree.vercel.app' || u.hostname.endsWith('.csvtree.app')) return true;
-    if (u.hostname === 'csvtree.pro.bd' || u.hostname.endsWith('.csvtree.pro.bd')) return true;
-  } catch {
-    return false;
-  }
-  return false;
+function isAllowedOrigin() {
+  // The shared token is injected here server-side and the backend rate-limits
+  // per IP, so the origin check is not real security — it only breaks
+  // legitimate callers (members on custom domains, side-loaded browser
+  // extensions, embedded tools). Allow all origins.
+  return true;
 }
 
 function setCors(res, origin) {

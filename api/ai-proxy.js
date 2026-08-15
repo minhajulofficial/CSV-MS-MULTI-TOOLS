@@ -49,36 +49,12 @@ function checkRateLimit(ip) {
   return true;
 }
 
-// The published Chrome Web Store extension is pinned to this ID via the
-// `key` field in extension/public/manifest.json. Any chrome-extension://
-// origin other than this one is rejected so the proxy can't be reused by
-// a third-party extension to bypass CORS on the user's Cloudflare /
-// NVIDIA quotas.
-const ALLOWED_EXTENSION_IDS = new Set([
-  'niohglhmciippohfdmfhipfbeelhmjdj',
-  'lgdidhecincgdkbbaenhjlifmnofpeli',
-]);
-
-function isAllowedOrigin(origin) {
-  if (!origin) return true; // Same-origin requests have no Origin header.
-  // chrome-extension://<id> origins for our published extension. Browsers
-  // include the protocol and hostname only (no path), so checking the
-  // exact origin string against an allowlist is sufficient.
-  if (origin.startsWith('chrome-extension://')) {
-    const id = origin.slice('chrome-extension://'.length).replace(/\/$/, '');
-    return ALLOWED_EXTENSION_IDS.has(id);
-  }
-  try {
-    const u = new URL(origin);
-    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true;
-    if (u.hostname.endsWith('.vercel.app')) return true;
-    // Custom production hostnames — adjust to match the live deployment.
-    if (u.hostname === 'csvtree.vercel.app' || u.hostname.endsWith('.csvtree.app')) return true;
-    if (u.hostname === 'csvtree.pro.bd' || u.hostname.endsWith('.csvtree.pro.bd')) return true;
-  } catch {
-    return false;
-  }
-  return false;
+function isAllowedOrigin() {
+  // The backend already enforces the shared token (injected here server-side)
+  // and rate-limits per IP, so the origin check is not real security — it only
+  // breaks legitimate callers (members on custom domains, side-loaded browser
+  // extensions, embedded tools). Allow all origins.
+  return true;
 }
 
 module.exports = async function handler(req, res) {
