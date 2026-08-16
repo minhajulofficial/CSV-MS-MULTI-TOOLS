@@ -11,7 +11,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
   Moon, Sun, Puzzle, LineChart, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star,
+  Wand2, Star, Droplets,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -22,6 +22,7 @@ import { isAdmin, DEFAULT_TOOLS, getToolOrder } from '../services/userService';
 const NAV_ITEMS = [
   { key: 'generator',  to: '/',                  label: 'Generator',          Icon: Sparkles    },
   { key: 'vectorizer', to: '/tools/vectorizer',  label: 'Vectorizer',         Icon: Scissors    },
+  { key: 'colorVectorizer', to: '/tools/color-vectorizer', label: 'Color Vectorizer', Icon: Droplets },
   { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },
   { key: 'upscaler',   to: '/tools/upscaler',    label: 'Image Upscaler',     Icon: ZoomIn      },
   { key: 'converter',  to: '/tools/converter',   label: 'File Converter',     Icon: FileSymlink },

@@ -171,6 +171,31 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/vectorizer', 'B&W Silhouette Vectorizer'),
     ],
   },
+  colorVectorizer: {
+    title: 'Color Vectorizer',
+    description:
+      'Free in-browser color vectorizer. Turn any photo into a clean multi-color vector with automatic color quantization and background removal — Vector-Magic style. No upload, no API key; download as SVG, EPS or PNG.',
+    keywords: [
+      'color vectorizer',
+      'photo to vector',
+      'image to svg color',
+      'raster to vector color',
+      'vector magic alternative',
+      'multi color vector',
+      'logo vectorizer',
+      'png to svg color',
+      'jpg to vector',
+      'free vectorizer online',
+    ],
+    jsonLd: [
+      softwareLd({
+        name: 'Color Vectorizer',
+        slug: '/tools/color-vectorizer',
+        description: 'Free in-browser color photo-to-vector converter with automatic quantization and background removal.',
+      }),
+      breadcrumbLd('/tools/color-vectorizer', 'Color Vectorizer'),
+    ],
+  },
   analyzer: {
     title: 'Microstock Analyzer',
     description:
