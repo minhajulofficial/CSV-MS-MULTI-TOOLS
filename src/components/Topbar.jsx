@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Link2,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -257,7 +257,6 @@ function ToolsDropdown() {
   const tools = settings?.tools || {};
 
   const items = [
-    { key: 'analyzer',   to: '/tools/analyzer',   label: 'Microstock Analyzer', Icon: BarChart3  },
     { key: 'bgRemover',  to: '/tools/bg-remover', label: 'BG Remover',       Icon: ImageMinus  },
     { key: 'upscaler',   to: '/tools/upscaler',   label: 'Image Upscaler',   Icon: ZoomIn      },
     { key: 'vectorizer', to: '/tools/vectorizer', label: 'Vectorizer',   Icon: Scissors    },
@@ -273,14 +272,22 @@ function ToolsDropdown() {
   // Secondary tools grouped under a "More tools" divider in the dropdown,
   // mirroring the sidebar's secondary rail.
   const moreItems = [
-    { key: 'converter',  to: '/tools/converter',  label: 'File Converter',   Icon: FileSymlink },
-    { key: 'bento',      to: '/tools/bento',      label: 'Bento Builder',    Icon: LayoutGrid  },
-    { key: 'palette',    to: '/tools/palette',    label: 'Color Palette',    Icon: Palette     },
-    { key: 'ascii',      to: '/tools/ascii',      label: 'ASCII Vision',     Icon: Hash        },
+    { key: 'analyzer',  to: '/tools/analyzer',  label: 'Microstock Analyzer', Icon: BarChart3  },
   ]
     .map((it) => ({ ...it, cfg: { ...tools[it.key] || {} }, order: getToolOrder(settings, it.key) }))
     .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
+
+  // Tools that live only inside the "Others Tools" flyout — mirrors the
+  // sidebar popup (File Converter, Color Palette, ASCII Vision, Bento
+  // Builder, Useful Links). These never appear in the main lists.
+  const othersItems = [
+    { key: 'converter',  to: '/tools/converter',  label: 'File Converter',   Icon: FileSymlink },
+    { key: 'palette',    to: '/tools/palette',    label: 'Color Palette',    Icon: Palette     },
+    { key: 'ascii',      to: '/tools/ascii',      label: 'ASCII Vision',     Icon: Hash        },
+    { key: 'bento',      to: '/tools/bento',      label: 'Bento Builder',    Icon: LayoutGrid  },
+    { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links',  Icon: Link2       },
+  ];
 
   return (
     <div className="relative" onMouseLeave={() => setOpen(false)}>
@@ -304,7 +311,16 @@ function ToolsDropdown() {
                 {moreItems.map(renderRow)}
               </>
             )}
-            {items.length === 0 && moreItems.length === 0 && (
+            {othersItems.length > 0 && (
+              <>
+                <div className="mt-1 mb-1 flex items-center gap-2 px-3 pt-2 border-t border-gray-100 dark:border-gray-800">
+                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">Others Tools</span>
+                  <span className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
+                </div>
+                {othersItems.map(renderRow)}
+              </>
+            )}
+            {items.length === 0 && moreItems.length === 0 && othersItems.length === 0 && (
               <div className="px-3 py-3 text-[11px] text-gray-500 dark:text-gray-400 text-center">
                 Tools temporarily off.
               </div>

@@ -5,17 +5,19 @@
 // disabled tools are hidden from non-admins, premium and login-locked
 // tools render a small lock badge.
 
-import React, { useState } from 'react';
+import React, { Fragment, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronDown, Link2,
+  Wand2, Star, ChevronRight, Link2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
+import PopoverBackdrop from './popups/PopoverBackdrop';
 import { isAdmin, DEFAULT_TOOLS, getToolOrder } from '../services/userService';
 
 const NAV_ITEMS = [
@@ -31,11 +33,18 @@ const NAV_ITEMS = [
 // Kept as a list so it's trivial to move tools into / out of the secondary
 // section later.
 const MORE_TOOLS = [
+  { key: 'analyzer',  to: '/tools/analyzer',  label: 'Microstock Analyzer', Icon: BarChart3 },
+];
+
+// Tools inside the "Others Tools" popup (opens from the Menu rail, below
+// Stock Builder — like csvnest's "All tools" flyout). These live ONLY in
+// the popup and nowhere else in the sidebar.
+const OTHERS_TOOLS = [
   { key: 'converter', to: '/tools/converter', label: 'File Converter', Icon: FileSymlink },
-  { key: 'bento',     to: '/tools/bento',     label: 'Bento Builder',  Icon: LayoutGrid  },
   { key: 'palette',   to: '/tools/palette',   label: 'Color Palette',  Icon: Palette     },
   { key: 'ascii',     to: '/tools/ascii',     label: 'ASCII Vision',   Icon: Hash        },
-  { key: 'analyzer',  to: '/tools/analyzer',  label: 'Microstock Analyzer', Icon: BarChart3 },
+  { key: 'bento',     to: '/tools/bento',     label: 'Bento Builder',  Icon: LayoutGrid  },
+  { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links', Icon: Link2 },
 ];
 
 // Secondary section entries that bypass the tool-gating config — they
@@ -47,7 +56,9 @@ const MORE_STATIC = [
 
 export default function ToolNav() {
   const [open, setOpen] = useState(false);
-  const [allToolsOpen, setAllToolsOpen] = useState(true);
+  const [othersOpen, setOthersOpen] = useState(false);
+  const [othersPos, setOthersPos] = useState(null);
+  const othersBtnRef = useRef(null);
   const location = useLocation();
   const { currentUser } = useAuth();
   const { settings } = useSiteSettings();
@@ -70,18 +81,24 @@ export default function ToolNav() {
   const items = withCfg(NAV_ITEMS);
   const moreTools = withCfg(MORE_TOOLS);
 
-  // The "All tools" accordion shows every tool (main + secondary) plus the
-  // static entries (Useful Links, Extensions, Events). Clicking the group
-  // header expands / collapses the list in place.
-  const allTools = [
-    ...items,
-    ...moreTools,
-    { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links', Icon: Link2, cfg: { requireLogin: false } },
-    ...MORE_STATIC.map((s) => ({ ...s, cfg: { requireLogin: false } })),
-    { key: 'events', to: '/events', label: 'Events', Icon: Calendar, cfg: { requireLogin: false } },
-  ];
+  function close() { setOpen(false); closeOthers(); }
 
-  function close() { setOpen(false); }
+  function toggleOthers() {
+    const el = othersBtnRef.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      setOthersPos({
+        top: r.top,
+        left: Math.min(r.left + r.width + 10, (typeof window !== 'undefined' ? window.innerWidth : 1000) - 232),
+      });
+    }
+    setOthersOpen((v) => !v);
+  }
+
+  function closeOthers() {
+    setOthersOpen(false);
+    setOthersPos(null);
+  }
 
   return (
     <>
@@ -147,35 +164,8 @@ export default function ToolNav() {
           {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
           <ul className={`space-y-1 stagger-children ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
             {items.map((it) => (
-              <ToolLink
-                key={it.key}
-                item={it}
-                location={location}
-                admin={admin}
-                currentUser={currentUser}
-                onNavigate={close}
-                collapsed={collapsed}
-              />
-            ))}
-          </ul>
-
-          {/* All tools — expandable accordion listing every tool. Clicking
-              the header toggles the full list in place. */}
-          <button
-            type="button"
-            onClick={() => setAllToolsOpen((v) => !v)}
-            aria-expanded={allToolsOpen}
-            className={`mt-5 w-full flex items-center justify-between px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors ${collapsed ? 'lg:hidden' : ''}`}
-          >
-            <span>All tools</span>
-            <ChevronDown size={12} className={`transition-transform duration-200 ${allToolsOpen ? '' : '-rotate-90'}`} />
-          </button>
-          {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
-          {allToolsOpen && (
-            <ul className={`space-y-1 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
-              {allTools.map((it) => (
+              <Fragment key={it.key}>
                 <ToolLink
-                  key={it.key}
                   item={it}
                   location={location}
                   admin={admin}
@@ -183,9 +173,38 @@ export default function ToolNav() {
                   onNavigate={close}
                   collapsed={collapsed}
                 />
-              ))}
-            </ul>
-          )}
+                {it.key === 'stockBuilder' && (
+                  <li>
+                    <button
+                      type="button"
+                      ref={othersBtnRef}
+                      onClick={toggleOthers}
+                      aria-expanded={othersOpen}
+                      title={collapsed ? 'Others Tools' : undefined}
+                      aria-label="Others Tools"
+                      className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
+                        collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
+                      } ${
+                        othersOpen
+                          ? 'bg-green-500 text-white shadow-sm'
+                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        othersOpen
+                          ? 'bg-white/20 text-white'
+                          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                      }`}>
+                        <LayoutGrid size={13} />
+                      </span>
+                      <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>Others Tools</span>
+                      <ChevronRight size={12} className={`transition-transform duration-200 ${collapsed ? 'lg:hidden' : ''} ${othersOpen ? 'rotate-90' : ''}`} />
+                    </button>
+                  </li>
+                )}
+              </Fragment>
+            ))}
+          </ul>
 
           <p className={`mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>More tools</p>
           {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
@@ -256,6 +275,52 @@ export default function ToolNav() {
           csvtree.pro.bd
         </div>
       </aside>
+
+      {/* Others Tools flyout — csvnest-style popup listing the secondary
+          tools. Anchored to the sidebar trigger and rendered through a
+          portal so it floats above the page content. */}
+      {othersOpen && othersPos && createPortal(
+        <>
+          <PopoverBackdrop onClose={closeOthers} />
+          <div
+            className="fixed z-50 w-56 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden py-1"
+            style={{ top: othersPos.top, left: othersPos.left }}
+            role="menu"
+            aria-label="Others Tools"
+          >
+            <div className="px-3 py-2 text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 border-b border-gray-100 dark:border-gray-800">
+              Others Tools
+            </div>
+            {OTHERS_TOOLS.map(({ key, to, label, Icon }) => {
+              const isActive = location.pathname === to
+                || (to !== '/' && location.pathname.startsWith(to));
+              return (
+                <Link
+                  key={key}
+                  to={to}
+                  onClick={closeOthers}
+                  role="menuitem"
+                  className={`flex items-center gap-2.5 px-3 py-2 text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
+                      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70'
+                  }`}
+                >
+                  <span className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
+                    isActive
+                      ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+                      : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                  }`}>
+                    <Icon size={12} />
+                  </span>
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+        </>,
+        document.body
+      )}
     </>
   );
 }
