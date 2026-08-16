@@ -10,34 +10,33 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
-  Moon, Sun, Puzzle, LineChart, PanelLeftClose, PanelLeftOpen, SquareStack,
+  Puzzle, LineChart, PanelLeftClose, PanelLeftOpen, SquareStack,
   Wand2, Star, Droplets,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import { isAdmin, DEFAULT_TOOLS, getToolOrder } from '../services/userService';
 
 const NAV_ITEMS = [
-  { key: 'generator',  to: '/',                  label: 'Generator',          Icon: Sparkles    },
+  { key: 'generator',  to: '/tools/generator', label: 'Generator',      Icon: Sparkles    },
   { key: 'vectorizer', to: '/tools/vectorizer',  label: 'Vectorizer',         Icon: Scissors    },
   { key: 'colorVectorizer', to: '/tools/color-vectorizer', label: 'Color Vectorizer', Icon: Droplets },
   { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },
   { key: 'upscaler',   to: '/tools/upscaler',    label: 'Image Upscaler',     Icon: ZoomIn      },
-  { key: 'converter',  to: '/tools/converter',   label: 'File Converter',     Icon: FileSymlink },
-  { key: 'bento',      to: '/tools/bento',       label: 'Bento Builder',      Icon: LayoutGrid  },
-  { key: 'palette',    to: '/tools/palette',     label: 'Color Palette',      Icon: Palette     },
-  { key: 'ascii',      to: '/tools/ascii',       label: 'ASCII Vision',       Icon: Hash        },
   { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Builder', Icon: SquareStack },
   { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'Prompt Generator', Icon: Wand2 },
 ];
 
-// Tools listed under the "More" section instead of the main Menu rail.
-// Currently only Microstock Analyzer — kept as a list so it's trivial to
-// move other tools into / out of the secondary section later.
+// Tools listed under the "More tools" section instead of the main Menu rail.
+// Kept as a list so it's trivial to move tools into / out of the secondary
+// section later.
 const MORE_TOOLS = [
-  { key: 'analyzer', to: '/tools/analyzer', label: 'Microstock Analyzer', Icon: BarChart3 },
+  { key: 'converter', to: '/tools/converter', label: 'File Converter', Icon: FileSymlink },
+  { key: 'bento',     to: '/tools/bento',     label: 'Bento Builder',  Icon: LayoutGrid  },
+  { key: 'palette',   to: '/tools/palette',   label: 'Color Palette',  Icon: Palette     },
+  { key: 'ascii',     to: '/tools/ascii',     label: 'ASCII Vision',   Icon: Hash        },
+  { key: 'analyzer',  to: '/tools/analyzer',  label: 'Microstock Analyzer', Icon: BarChart3 },
 ];
 
 // Secondary section entries that bypass the tool-gating config — they
@@ -51,7 +50,6 @@ export default function ToolNav() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const { currentUser, userDoc } = useAuth();
-  const { isDark, toggleTheme } = useTheme();
   const { settings } = useSiteSettings();
   const { collapsed, toggle: toggleCollapsed } = useToolNav();
 
@@ -151,7 +149,7 @@ export default function ToolNav() {
             ))}
           </ul>
 
-          <p className={`mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>More</p>
+          <p className={`mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>More tools</p>
           {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
           <ul className={`space-y-1 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
             {moreTools.map((it) => (
@@ -256,37 +254,6 @@ export default function ToolNav() {
                 </Link>
               </li>
             )}
-            {/* Theme toggle. Mirrors the Sun/Moon button in the topbar but
-                lives here too so it's discoverable in the More menu — same
-                ThemeContext, so flipping either one updates everything. */}
-            <li>
-              <button
-                type="button"
-                onClick={toggleTheme}
-                aria-pressed={isDark}
-                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-                title={collapsed ? (isDark ? 'Light mode' : 'Dark mode') : undefined}
-                className={`w-full flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-colors ${
-                  collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                }`}
-              >
-                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                  isDark
-                    ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400'
-                    : 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400'
-                }`}>
-                  {isDark ? <Sun size={13} /> : <Moon size={13} />}
-                </span>
-                <span className={`flex-1 text-left ${collapsed ? 'lg:hidden' : ''}`}>{isDark ? 'Light mode' : 'Dark mode'}</span>
-                <span className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${collapsed ? 'lg:hidden' : ''} ${
-                  isDark ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'
-                }`}>
-                  <span className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
-                    isDark ? 'translate-x-3.5' : 'translate-x-0.5'
-                  }`} />
-                </span>
-              </button>
-            </li>
           </ul>
         </nav>
 

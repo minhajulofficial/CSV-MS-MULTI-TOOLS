@@ -28,7 +28,7 @@ export const DEFAULT_GENERATION_COST = 1;
 export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'colorVectorizer', 'analyzer', 'stockBuilder', 'promptGenerator'];
 
 export const TOOL_META = {
-  generator:  { label: 'Metadata Generator', route: '/', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
+  generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
   upscaler:   { label: 'Image Upscaler', route: '/tools/upscaler', tagline: 'Upscale photos 2–6× with crisp detail for premium portfolios.' },
   bgRemover:  { label: 'Background Remover', route: '/tools/bg-remover', tagline: 'Cut out backgrounds in one click — perfect for product shots.' },
   converter:  { label: 'File Converter', route: '/tools/converter', tagline: 'Convert JPG, PNG, WebP and more between formats in bulk.' },

@@ -50,8 +50,8 @@ export default function Landing() {
   const siteDesc = brand.description ||
     'AI-powered toolkit for microstock contributors. Generate metadata, reverse prompts from images, upscale, remove backgrounds, vectorize silhouettes, convert files, and study microstock trends — every step of the stock workflow in one workspace.';
   const toolList = [
-    { name: 'AI Metadata Generator', path: '/' },
-    { name: 'Image to Prompt',       path: '/?mode=img2prompt' },
+    { name: 'AI Metadata Generator', path: '/tools/generator' },
+    { name: 'Image to Prompt',       path: '/tools/generator?mode=img2prompt' },
     { name: 'Image Upscaler',        path: '/tools/upscaler' },
     { name: 'Background Remover',    path: '/tools/bg-remover' },
     { name: 'Silhouette Vectorizer', path: '/tools/vectorizer' },
@@ -217,7 +217,7 @@ function StatsStrip({ freeCredits = 50 }) {
 function ToolsShowcase({ tools }) {
   const items = [
     {
-      key: 'generator', to: '/',                  label: 'AI Metadata Generator',
+      key: 'generator', to: '/tools/generator', label: 'AI Metadata Generator',
       Icon: Sparkles,   gradient: 'from-green-400 to-emerald-600',
       blurb: 'AI-powered titles, descriptions and keywords in seconds. Optimized for AdobeStock, Shutterstock, Magnific (freepik), Vecteezy and 4 more platforms.',
       featured: true,
@@ -228,7 +228,7 @@ function ToolsShowcase({ tools }) {
       blurb: 'Sixteen procedural generators in one workspace — posters, neon backgrounds, dark art, light FX, patterns, stickers, badges, speech bubbles and more.',
     },
     {
-      key: 'img2prompt', cfgKey: 'generator', to: '/?mode=img2prompt', label: 'Image to Prompt',
+      key: 'img2prompt', cfgKey: 'generator', to: '/tools/generator?mode=img2prompt', label: 'Image to Prompt',
       Icon: Wand2,       gradient: 'from-amber-400 to-orange-600',
       blurb: 'Reverse-engineer the prompt behind any image. Get a clean, detailed text description ready to paste into Midjourney, DALL·E, SDXL or any image model.',
     },
@@ -358,7 +358,7 @@ function ToolDeepDive() {
   const blocks = [
     {
       key: 'generator',
-      to: '/',
+      to: '/tools/generator',
       Icon: Sparkles,
       gradient: 'from-green-400 to-emerald-600',
       tag: 'Metadata',
@@ -370,7 +370,7 @@ function ToolDeepDive() {
     },
     {
       key: 'img2prompt',
-      to: '/?mode=img2prompt',
+      to: '/tools/generator?mode=img2prompt',
       Icon: Wand2,
       gradient: 'from-amber-400 to-orange-600',
       tag: 'Image to Prompt',

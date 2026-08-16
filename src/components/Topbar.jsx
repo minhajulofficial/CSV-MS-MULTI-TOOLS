@@ -71,7 +71,7 @@ export default function Topbar({
         </div>
 
         <nav className="hidden md:flex items-center gap-4 ml-6">
-          <Link to="/" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
+          <Link to="/tools/generator" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
             <Sparkles size={11} /> Generator
           </Link>
           <ToolsDropdown />
@@ -206,7 +206,10 @@ export default function Topbar({
                       </div>
                     </div>
                     <Link to="/credits" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                      <CreditCard size={13} /> Credits & Plan
+                      <CreditCard size={13} /> Credits
+                    </Link>
+                    <Link to="/reports" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+                      <History size={13} /> My reports
                     </Link>
                     <Link to="/pricing" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                       <DollarSign size={13} /> Pricing
@@ -259,10 +262,6 @@ function ToolsDropdown() {
     { key: 'upscaler',   to: '/tools/upscaler',   label: 'Image Upscaler',   Icon: ZoomIn      },
     { key: 'vectorizer', to: '/tools/vectorizer', label: 'B&W Vectorizer',   Icon: Scissors    },
     { key: 'colorVectorizer', to: '/tools/color-vectorizer', label: 'Color Vectorizer', Icon: Droplets },
-    { key: 'converter',  to: '/tools/converter',  label: 'File Converter',   Icon: FileSymlink },
-    { key: 'bento',      to: '/tools/bento',      label: 'Bento Builder',    Icon: LayoutGrid  },
-    { key: 'palette',    to: '/tools/palette',    label: 'Color Palette',    Icon: Palette     },
-    { key: 'ascii',      to: '/tools/ascii',      label: 'ASCII Vision',     Icon: Hash        },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack },
     { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Wand2 },
   ]
@@ -270,6 +269,18 @@ function ToolsDropdown() {
     .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
     // Hide disabled tools from non-admins; admin always sees everything
     // so they can test gating in production.
+    .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
+
+  // Secondary tools grouped under a "More tools" divider in the dropdown,
+  // mirroring the sidebar's secondary rail.
+  const moreItems = [
+    { key: 'converter',  to: '/tools/converter',  label: 'File Converter',   Icon: FileSymlink },
+    { key: 'bento',      to: '/tools/bento',      label: 'Bento Builder',    Icon: LayoutGrid  },
+    { key: 'palette',    to: '/tools/palette',    label: 'Color Palette',    Icon: Palette     },
+    { key: 'ascii',      to: '/tools/ascii',      label: 'ASCII Vision',     Icon: Hash        },
+  ]
+    .map((it) => ({ ...it, cfg: { ...tools[it.key] || {} }, order: getToolOrder(settings, it.key) }))
+    .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
 
   return (
@@ -284,33 +295,17 @@ function ToolsDropdown() {
       {open && (
         <div className="absolute left-0 top-full pt-2 w-60 z-50">
           <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg overflow-hidden">
-            {items.map(({ to, label, Icon, cfg }) => {
-              const access = cfg.accessLevel || 'free';
-              const cost = Number(cfg.cost) || 0;
-              const badge = access === 'premium'
-                ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
-                : cost > 0
-                  ? { text: `${cost} cr`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
-                  : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
-              return (
-                <Link
-                  key={to}
-                  to={to}
-                  onClick={() => setOpen(false)}
-                  className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <span className="flex items-center gap-2">
-                    <Icon size={12} />
-                    {label}
-                    {cfg.featured && <Star size={9} className="text-amber-500 fill-current" aria-label="Featured" />}
-                  </span>
-                  <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${badge.cls}`}>
-                    {badge.text}
-                  </span>
-                </Link>
-              );
-            })}
-            {items.length === 0 && (
+            {items.map(renderRow)}
+            {moreItems.length > 0 && (
+              <>
+                <div className="mt-1 mb-1 flex items-center gap-2 px-3 pt-2 border-t border-gray-100 dark:border-gray-800">
+                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">More tools</span>
+                  <span className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
+                </div>
+                {moreItems.map(renderRow)}
+              </>
+            )}
+            {items.length === 0 && moreItems.length === 0 && (
               <div className="px-3 py-3 text-[11px] text-gray-500 dark:text-gray-400 text-center">
                 Tools temporarily off.
               </div>
@@ -320,4 +315,31 @@ function ToolsDropdown() {
       )}
     </div>
   );
+
+  function renderRow({ to, label, Icon, cfg }) {
+    const access = cfg.accessLevel || 'free';
+    const cost = Number(cfg.cost) || 0;
+    const badge = access === 'premium'
+      ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
+      : cost > 0
+        ? { text: `${cost} cr`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
+        : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
+    return (
+      <Link
+        key={to}
+        to={to}
+        onClick={() => setOpen(false)}
+        className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+      >
+        <span className="flex items-center gap-2">
+          <Icon size={12} />
+          {label}
+          {cfg.featured && <Star size={9} className="text-amber-500 fill-current" aria-label="Featured" />}
+        </span>
+        <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${badge.cls}`}>
+          {badge.text}
+        </span>
+      </Link>
+    );
+  }
 }

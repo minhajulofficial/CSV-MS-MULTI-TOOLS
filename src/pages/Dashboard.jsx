@@ -12,10 +12,13 @@ import MaintenanceScreen from '../components/MaintenanceScreen';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin } from '../services/userService';
+import { getToolSeo } from '../data/toolSeo';
 
 export default function Dashboard() {
   const { currentUser } = useAuth();
   const { settings: siteSettings } = useSiteSettings();
+
+  const generatorMeta = getToolSeo('generator') || {};
 
   // Logged-out users see the public marketing landing page.
   if (!currentUser) {
@@ -38,7 +41,7 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-      <SiteMeta />
+      <SiteMeta {...generatorMeta} />
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 

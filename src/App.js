@@ -62,7 +62,8 @@ function App() {
               <ToolNavProvider>
               <GlobalScripts />
               <Routes>
-                <Route path="/" element={<Dashboard />} />
+                <Route path="/" element={<Landing />} />
+                <Route path="/tools/generator" element={<Dashboard />} />
                 <Route path="/tools" element={<PublicOnly><Tools /></PublicOnly>} />
                 <Route path="/welcome" element={<PublicOnly><Landing /></PublicOnly>} />
                 <Route path="/photoroom" element={<Photoroom />} />

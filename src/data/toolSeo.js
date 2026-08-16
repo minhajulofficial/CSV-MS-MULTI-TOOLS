@@ -37,6 +37,27 @@ function breadcrumbLd(slug, name) {
 }
 
 export const TOOL_SEO = {
+  generator: {
+    title: 'AI Metadata Generator',
+    description:
+      'Free AI metadata generator for microstock contributors. Upload your image and get optimized titles, descriptions and keywords for AdobeStock, Shutterstock, Magnific (freepik), Vecteezy, Depositphotos, 123RF and Dreamstime — plus reverse image-to-prompt. Export CSV or TXT.',
+    keywords: [
+      'AI metadata generator',
+      'microstock keywords generator',
+      'Adobe Stock title description keywords',
+      'Shutterstock metadata generator',
+      'image to prompt',
+      'reverse prompt from image',
+      'CSV metadata export',
+      'bulk metadata generator',
+      'microstock SEO',
+      'stock photo description generator',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'AI Metadata Generator', slug: '/tools/generator', description: 'Free AI-powered titles, descriptions and keywords for microstock uploads, plus reverse image-to-prompt.' }),
+      breadcrumbLd('/tools/generator', 'AI Metadata Generator'),
+    ],
+  },
   upscaler: {
     title: 'Image Upscaler',
     description:
