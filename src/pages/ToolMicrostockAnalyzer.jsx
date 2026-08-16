@@ -48,7 +48,7 @@ import { listMicrostockPlatforms, getMicrostockMeta } from '../services/microsto
 import { MICROSTOCK_CONTENT_TYPES } from '../data/microstockSeedData';
 
 const MarketIntelligenceModule = lazy(() => import('./marketIntel/MarketIntelligenceModule'));
-const AssetTrackerModule = lazy(() => import('./assetTracker/AssetTrackerModule'));
+const AdobeAnalyticsTool = lazy(() => import('../components/adobeAnalytics/AdobeAnalyticsTool'));
 
 const TONE = {
   red: {
@@ -156,7 +156,11 @@ export default function ToolMicrostockAnalyzer() {
   const [query, setQuery] = useState('');
   const [copied, setCopied] = useState(null);
   const [brief, setBrief] = useState(false);
-  const [mode, setMode] = useState('analyzer');
+  const [mode, setMode] = useState(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const t = sp.get('tab');
+    return t === 'adobe' || t === 'adobe-analytics' ? 'adobe' : 'analyzer';
+  });
 
   const load = useCallback(async (isBg) => {
     if (isBg) setSyncing(true);
@@ -309,10 +313,10 @@ export default function ToolMicrostockAnalyzer() {
               <Sparkles size={13} /> Market Intelligence
             </button>
             <button
-              onClick={() => setMode('assets')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'assets' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+              onClick={() => setMode('adobe')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'adobe' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
             >
-              <LayoutGrid size={13} /> Asset Tracker
+              <LayoutGrid size={13} /> Adobe Analytics
             </button>
           </div>
 
@@ -320,9 +324,9 @@ export default function ToolMicrostockAnalyzer() {
             <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
               <MarketIntelligenceModule />
             </Suspense>
-          ) : mode === 'assets' ? (
+          ) : mode === 'adobe' ? (
             <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
-              <AssetTrackerModule />
+              <AdobeAnalyticsTool />
             </Suspense>
           ) : (
             <>
