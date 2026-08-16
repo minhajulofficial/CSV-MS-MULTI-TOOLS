@@ -3,7 +3,8 @@
 // angles. Gap Score is Computed from the niche's labelled signals;
 // suggestions come from curated editorial research, not AI hallucination.
 import React, { useMemo, useState } from 'react';
-import { Unplug, Loader2, CheckCircle2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Unplug, Loader2, CheckCircle2, BarChart3 } from 'lucide-react';
 import { useSiteSettings } from '../../../contexts/SettingsContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useToast } from '../../../contexts/ToastContext';
@@ -16,6 +17,7 @@ export default function ContentGapsView() {
   const { settings } = useSiteSettings();
   const { currentUser } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
   const [query, setQuery] = useState('Remote Work');
   const [ranQuery, setRanQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -110,7 +112,14 @@ export default function ContentGapsView() {
                 <div className="mt-auto pt-3">
                   <div className="flex flex-wrap gap-1">
                     {(g.keywords || []).map((kw) => (
-                      <span key={kw} className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[9px] font-bold text-gray-500 dark:text-gray-400">{kw}</span>
+                      <button
+                        key={kw}
+                        onClick={() => navigate(`/tools/analyzer?tab=adobe&q=${encodeURIComponent(kw)}&searchType=keyword`)}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[9px] font-bold text-gray-500 dark:text-gray-400 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-300 transition-colors"
+                        title={`See live Adobe Stock top downloads for "${kw}"`}
+                      >
+                        <BarChart3 size={9} /> {kw}
+                      </button>
                     ))}
                   </div>
                   <div className="mt-2 flex items-center gap-1.5">

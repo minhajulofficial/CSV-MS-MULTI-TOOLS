@@ -6,26 +6,23 @@
 // sort / generative-AI, and inspect each asset's title, category, keywords,
 // downloads, upload date and AI status. Click a contributor to drill into
 // their portfolio.
+//
+// Deep-linkable: /tools/analyzer?tab=adobe&q=<keyword>&searchType=keyword
+//                 /tools/analyzer?tab=adobe&q=<contributorId>&searchType=contributor
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   Search,
   Loader2,
   Lock,
-  Unlock,
-  User,
-  Tags,
-  Type,
-  Download,
-  Calendar,
-  ExternalLink,
   Sparkles,
+  ShieldCheck,
+  BarChart3,
   ChevronLeft,
   ChevronRight,
-  Check,
-  Image as ImageIcon,
-  BarChart3,
 } from 'lucide-react';
+import AssetCard from './AssetCard';
 import { useToast } from '../../contexts/ToastContext';
 
 const PAGE_SIZE = 100;
@@ -53,31 +50,21 @@ const AI_OPTIONS = [
   { value: 'only', label: 'Only AI' },
 ];
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function formatDate(s) {
-  if (!s) return '';
-  const t = s.split('-');
-  if (t.length !== 3) return s;
-  const [, m, d] = t;
-  const month = parseInt(m, 10);
-  if (month < 1 || month > 12) return s;
-  const day = parseInt(d, 10);
-  if (Number.isNaN(day)) return s;
-  return `${day} ${MONTHS[month - 1]} ${t[0]}`;
-}
-
-function firstToken(ct) {
-  if (!ct) return null;
-  const tok = ct.split('/')[0];
-  if (!tok) return null;
-  return tok.charAt(0).toUpperCase() + tok.slice(1);
+function parseDeepLink(search) {
+  const sp = new URLSearchParams(search || '');
+  const q = sp.get('q');
+  const st = sp.get('searchType');
+  return {
+    q: q || '',
+    mode: st === 'contributor' ? 'contributor' : st === 'keyword' ? 'keyword' : null,
+  };
 }
 
 export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrade }) {
   const toast = useToast();
+  const location = useLocation();
   const [query, setQuery] = useState('');
-  const [searchMode, setSearchMode] = useState('keyword'); // keyword | contributor
+  const [searchMode, setSearchMode] = useState('keyword');
   const [sort, setSort] = useState('relevance');
   const [type, setType] = useState('all');
   const [ai, setAi] = useState('all');
@@ -90,24 +77,39 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
-  const ranRef = useRef(false);
+  const [deepLink, setDeepLink] = useState(() => parseDeepLink(location.search));
+  const lastDeepRef = useRef(null);
   const abortRef = useRef(null);
 
-  const qParam = searchMode === 'contributor' ? 'creator_id' : 'keyword';
+  // Keep deep-link (q / searchType) in sync with the URL so the Analyzer's
+  // "Top downloads" buttons (and contributor drill-downs) work while mounted.
+  useEffect(() => {
+    const dl = parseDeepLink(location.search);
+    setDeepLink(dl);
+    if (isLocked) return;
+    if (!dl.q) return;
+    const key = `${dl.mode || 'keyword'}:${dl.q.trim()}`;
+    if (lastDeepRef.current === key) return;
+    lastDeepRef.current = key;
+    setQuery(dl.q);
+    if (dl.mode) setSearchMode(dl.mode);
+    run(1, dl.q, dl.mode || 'keyword');
+  }, [location.search, isLocked, run]);
 
   const run = useCallback(
-    async (pageNumber) => {
+    async (pageNumber, q = query, mode = searchMode) => {
       if (isLocked) return;
-      const q = query.trim();
-      if (!q) return;
+      const trimmed = (q || '').trim();
+      if (!trimmed) return;
       if (abortRef.current) abortRef.current.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setLoading(true);
       setError(null);
       try {
+        const qp = mode === 'contributor' ? 'creator_id' : 'keyword';
         const params = new URLSearchParams({
-          [qParam]: q,
+          [qp]: trimmed,
           offset: String((pageNumber - 1) * PAGE_SIZE),
           sort,
           type,
@@ -129,25 +131,8 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
         setLoading(false);
       }
     },
-    [qParam, query, sort, type, ai, isLocked]
+    [sort, type, ai, isLocked]
   );
-
-  // Support deep-link ?q=...&searchType=contributor (used by "Search by this
-  // Contributor").
-  useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    const q = sp.get('q');
-    const st = sp.get('searchType');
-    if (q) {
-      setQuery(q);
-      if (st === 'contributor') setSearchMode('contributor');
-      if (!ranRef.current && !isLocked) {
-        ranRef.current = true;
-        run(1);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   function copy(text, key) {
     try {
@@ -210,7 +195,7 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
           onSubmit={(e) => {
             e.preventDefault();
             if (isLocked) { openPremiumUpgrade?.(); return; }
-            run(1);
+            run(1, query, searchMode);
           }}
           className="space-y-3"
         >
@@ -233,7 +218,7 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 w-full sm:w-auto">Sort</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">Sort</label>
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value)}
@@ -282,7 +267,7 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
           )}
           {nonAiCount !== null && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/40 text-emerald-700 dark:text-emerald-300 font-bold">
-              <Unlock size={11} /> {nonAiCount.toLocaleString()} non-AI
+              <ShieldCheck size={11} /> {nonAiCount.toLocaleString()} non-AI
             </span>
           )}
         </div>
@@ -309,7 +294,7 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
         </div>
       ) : results && results.length === 0 ? (
         <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-10 text-center">
-          <ImageIcon size={22} className="mx-auto text-gray-300 dark:text-gray-600" />
+          <BarChart3 size={22} className="mx-auto text-gray-300 dark:text-gray-600" />
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
             {query.trim() ? `Couldn't find any assets matching "${query.trim()}" — try a different keyword.` : 'No results yet — run an analysis above.'}
           </p>
@@ -327,7 +312,7 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
       {results && results.length > 0 && (
         <div className="flex items-center justify-between gap-2">
           <button
-            onClick={() => run(page - 1)}
+            onClick={() => run(page - 1, query, searchMode)}
             disabled={page <= 1 || loading}
             className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:border-green-400 disabled:opacity-40 transition-colors"
           >
@@ -335,7 +320,7 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
           </button>
           <span className="text-[11px] text-gray-500 dark:text-gray-400 font-bold">Page {page}</span>
           <button
-            onClick={() => run(page + 1)}
+            onClick={() => run(page + 1, query, searchMode)}
             disabled={!hasNext || loading}
             className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:border-green-400 disabled:opacity-40 transition-colors"
           >
@@ -344,112 +329,5 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
         </div>
       )}
     </section>
-  );
-}
-
-function AssetCard({ asset: a, copied, onCopy, onOpen, contributorLink }) {
-  const ct = firstToken(a.contentType);
-  const isAi = a.aiStatus && a.aiStatus.toLowerCase().includes('ai');
-  return (
-    <article className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 overflow-hidden flex flex-col hover:border-green-400/60 hover:shadow-sm transition-all group">
-      <div className="relative aspect-[4/3] bg-gray-100 dark:bg-gray-950">
-        {a.thumbnailUrl ? (
-          <img src={a.thumbnailUrl} alt={a.title} loading="lazy" className="w-full h-full object-cover" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-gray-300 dark:text-gray-600">
-            <ImageIcon size={22} />
-          </div>
-        )}
-        <div className="absolute top-2 left-2 flex flex-col gap-1">
-          {ct && (
-            <span className="px-1.5 py-0.5 rounded bg-black/60 backdrop-blur text-white text-[9px] font-bold uppercase tracking-wider">
-              {ct}
-            </span>
-          )}
-        </div>
-        {a.aiStatus && (
-          <span className={`absolute top-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-bold backdrop-blur-md ${
-            isAi
-              ? 'bg-purple-500/90 text-white'
-              : 'bg-emerald-500/90 text-white'
-          }`}>
-            {isAi ? 'AI Generated' : 'Human-created'}
-          </span>
-        )}
-      </div>
-
-      <div className="p-3 flex-1 flex flex-col">
-        <p className="text-[11px] font-bold leading-snug line-clamp-2" title={a.title}>{a.title}</p>
-
-        <div className="flex items-center gap-1.5 mt-2">
-          {a.creatorId ? (
-            <button
-              onClick={() => window.open(contributorLink(a.creatorId), '_self')}
-              title={a.creatorName ? `${a.creatorName} · Search by this Contributor` : 'Search by this Contributor'}
-              className="inline-flex items-center gap-1 text-[10px] font-bold text-green-600 dark:text-green-400 hover:underline"
-            >
-              <User size={10} /> {a.creatorName || a.creatorId}
-            </button>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[10px] text-gray-400">
-              <User size={10} /> Contributor ID not available
-            </span>
-          )}
-        </div>
-
-        {a.categoryName && (
-          <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1.5">{a.categoryName}</p>
-        )}
-
-        {Array.isArray(a.keywords) && a.keywords.length > 0 && (
-          <div className="flex flex-wrap gap-1 mt-2">
-            {a.keywords.slice(0, 12).map((k) => (
-              <span key={k} className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[9px] text-gray-600 dark:text-gray-300">
-                {k}
-              </span>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center gap-3 mt-3 text-[10px] text-gray-500 dark:text-gray-400">
-          {a.downloadCount !== null && a.downloadCount !== undefined && (
-            <span className="inline-flex items-center gap-1">
-              <Download size={10} /> {a.downloadCount.toLocaleString()}
-            </span>
-          )}
-          {a.uploadDate && (
-            <span className="inline-flex items-center gap-1">
-              <Calendar size={10} /> {formatDate(a.uploadDate)}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
-          <button
-            onClick={() => onCopy(a.title, `t-${a.assetId}`)}
-            className="inline-flex items-center gap-1 text-[10px] font-bold text-gray-500 dark:text-gray-400 hover:text-green-600 dark:hover:text-green-400"
-            title="Copy title"
-          >
-            {copied === `t-${a.assetId}` ? <Check size={10} className="text-green-500" /> : <Type size={10} />} Copy
-          </button>
-          {Array.isArray(a.keywords) && a.keywords.length > 0 && (
-            <button
-              onClick={() => onCopy(a.keywords.join(', '), `k-${a.assetId}`)}
-              className="inline-flex items-center gap-1 text-[10px] font-bold text-gray-500 dark:text-gray-400 hover:text-green-600 dark:hover:text-green-400"
-              title="Copy keywords"
-            >
-              {copied === `k-${a.assetId}` ? <Check size={10} className="text-green-500" /> : <Tags size={10} />} Keywords
-            </button>
-          )}
-          <button
-            onClick={() => onOpen(a)}
-            className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md bg-gray-100 dark:bg-gray-800 text-[10px] font-bold text-gray-600 dark:text-gray-300 hover:bg-green-500 hover:text-white transition-colors"
-            title="Open in Adobe Stock"
-          >
-            Open in Stock <ExternalLink size={9} />
-          </button>
-        </div>
-      </div>
-    </article>
   );
 }

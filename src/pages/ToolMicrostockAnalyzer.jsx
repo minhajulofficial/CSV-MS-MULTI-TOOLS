@@ -15,7 +15,7 @@
 //     reads as a transparent "auto-check" reliability signal.
 
 import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   BarChart3,
@@ -49,6 +49,10 @@ import { MICROSTOCK_CONTENT_TYPES } from '../data/microstockSeedData';
 
 const MarketIntelligenceModule = lazy(() => import('./marketIntel/MarketIntelligenceModule'));
 const AdobeAnalyticsTool = lazy(() => import('../components/adobeAnalytics/AdobeAnalyticsTool'));
+const TrendingNichesTool = lazy(() => import('../components/adobeAnalytics/TrendingNichesTool'));
+const TopDownloadsTool = lazy(() => import('../components/adobeAnalytics/TopDownloadsTool'));
+
+const ANALYZER_TABS = ['analyzer', 'intel', 'adobe', 'niches', 'topdl'];
 
 const TONE = {
   red: {
@@ -146,6 +150,8 @@ function mediaTypeIds(facts) {
 
 export default function ToolMicrostockAnalyzer() {
   const toast = useToast();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [platforms, setPlatforms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -159,8 +165,30 @@ export default function ToolMicrostockAnalyzer() {
   const [mode, setMode] = useState(() => {
     const sp = new URLSearchParams(window.location.search);
     const t = sp.get('tab');
-    return t === 'adobe' || t === 'adobe-analytics' ? 'adobe' : 'analyzer';
+    return t === 'adobe' || t === 'adobe-analytics' ? 'adobe'
+      : t === 'niches' ? 'niches'
+      : t === 'topdl' ? 'topdl'
+      : t === 'intel' ? 'intel'
+      : 'analyzer';
   });
+
+  // Tab is driven by the URL (?tab=...) so deep links (e.g. Adobe Analytics
+  // contributor drill-downs, Market Intelligence quick links) work even while
+  // the analyzer is already mounted.
+  const goMode = useCallback(
+    (m) => {
+      setMode(m);
+      navigate({ search: `?tab=${m}` }, { replace: true });
+    },
+    [navigate]
+  );
+
+  useEffect(() => {
+    const t = new URLSearchParams(location.search).get('tab');
+    if (t && ANALYZER_TABS.includes(t)) {
+      setMode((prev) => (prev === t ? prev : t));
+    }
+  }, [location.search]);
 
   const load = useCallback(async (isBg) => {
     if (isBg) setSyncing(true);
@@ -299,24 +327,36 @@ export default function ToolMicrostockAnalyzer() {
             </p>
           </header>
 
-          <div className="inline-flex items-center gap-1 p-1 mb-4 rounded-xl bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold">
+          <div className="flex flex-wrap items-center gap-1 p-1 mb-4 rounded-xl bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold">
             <button
-              onClick={() => setMode('analyzer')}
+              onClick={() => goMode('analyzer')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'analyzer' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
             >
               <BarChart3 size={13} /> Analyzer
             </button>
             <button
-              onClick={() => setMode('intel')}
+              onClick={() => goMode('intel')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'intel' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
             >
               <Sparkles size={13} /> Market Intelligence
             </button>
             <button
-              onClick={() => setMode('adobe')}
+              onClick={() => goMode('adobe')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'adobe' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
             >
               <LayoutGrid size={13} /> Adobe Analytics
+            </button>
+            <button
+              onClick={() => goMode('niches')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'niches' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+            >
+              <TrendingUp size={13} /> Trending Niches
+            </button>
+            <button
+              onClick={() => goMode('topdl')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'topdl' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+            >
+              <Download size={13} /> Top Downloads
             </button>
           </div>
 
@@ -327,6 +367,14 @@ export default function ToolMicrostockAnalyzer() {
           ) : mode === 'adobe' ? (
             <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
               <AdobeAnalyticsTool />
+            </Suspense>
+          ) : mode === 'niches' ? (
+            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+              <TrendingNichesTool />
+            </Suspense>
+          ) : mode === 'topdl' ? (
+            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+              <TopDownloadsTool />
             </Suspense>
           ) : (
             <>
@@ -625,6 +673,14 @@ export default function ToolMicrostockAnalyzer() {
                                     <ExternalLink size={10} />
                                   </button>
                                 )}
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`?tab=adobe&q=${encodeURIComponent(term)}&searchType=keyword`)}
+                                  title={`Analyze "${term}" on Adobe Stock`}
+                                  className="text-gray-400 hover:text-green-500 transition-colors"
+                                >
+                                  <BarChart3 size={10} />
+                                </button>
                               </span>
                             );
                           })}

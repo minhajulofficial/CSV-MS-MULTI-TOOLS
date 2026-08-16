@@ -1,7 +1,8 @@
 // Microstock Intelligence - module host (Phase 1: Overview + full nav).
 // Lives inside the Microstock Analyzer page. Sections:
 //   Overview | Market Intelligence | AI Lab | Workspace
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { LayoutGrid, Search as SearchIcon, Sparkles, FolderOpen } from 'lucide-react';
 import { useSiteSettings } from '../../contexts/SettingsContext';
 import { MARKET_INTEL_DISCLAIMER } from '../../services/intelProviders';
@@ -121,7 +122,25 @@ function PlaceholderView({ view, cfg }) {
 
 export default function MarketIntelligenceModule() {
   const { settings } = useSiteSettings();
-  const [view, setView] = useState('overview');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [view, setView] = useState(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const v = sp.get('view');
+    return v && NAV[v] ? v : 'overview';
+  });
+
+  // Sync the active view with the URL (?view=...) so Market Intelligence can
+  // be deep-linked (e.g. ?tab=intel&view=keywords) from other tools.
+  useEffect(() => {
+    const v = new URLSearchParams(location.search).get('view');
+    if (v && NAV[v]) setView((prev) => (prev === v ? prev : v));
+  }, [location.search]);
+
+  const goView = (v) => {
+    setView(v);
+    navigate({ search: `?tab=intel&view=${v}` }, { replace: true });
+  };
 
   const moduleCfg = useMemo(() => settings?.marketIntel || {}, [settings]);
 
@@ -303,7 +322,7 @@ export default function MarketIntelligenceModule() {
                 {NAV[sec.navId].label}
               </div>
               <button
-                onClick={() => setView(sec.navId === 'overview' ? 'overview' : sec.items[0])}
+onClick={() => goView(sec.navId === 'overview' ? 'overview' : sec.items[0])}
                 className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
                   section === sec.key ? 'bg-green-50 dark:bg-green-900/20 text-green-600' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'
                 }`}
@@ -314,7 +333,7 @@ export default function MarketIntelligenceModule() {
               {sec.items.map((it) => (
                 <button
                   key={it}
-                  onClick={() => setView(it)}
+                  onClick={() => goView(it)}
                   className={`w-full flex items-center gap-2 pl-6 pr-2 py-1.5 rounded-lg text-[10px] transition-colors ${
                     view === it ? 'bg-green-50 dark:bg-green-900/20 text-green-600 font-bold' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'
                   }`}
@@ -333,7 +352,7 @@ export default function MarketIntelligenceModule() {
         {visible.map((sec) => (
           <button
             key={sec.key}
-            onClick={() => setView(sec.navId === 'overview' ? 'overview' : sec.items[0])}
+            onClick={() => goView(sec.navId === 'overview' ? 'overview' : sec.items[0])}
             className={`shrink-0 px-3 py-1.5 rounded-full border text-[10px] font-bold transition-colors ${
               section === sec.key ? 'bg-green-50 dark:bg-green-900/20 text-green-600 border-green-300 dark:border-green-800' : 'text-gray-500 border-gray-200 dark:border-gray-700'
             }`}

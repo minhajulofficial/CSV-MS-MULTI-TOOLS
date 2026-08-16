@@ -4,7 +4,8 @@
 // cluster words that are not in the curated library are modelled from
 // the parent keyword (clearly marked Estimated + low confidence).
 import React, { useMemo, useState } from 'react';
-import { Search, Download, Bookmark, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Download, Bookmark, Loader2, ChevronDown, ChevronUp, BarChart3 } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useSiteSettings } from '../../../contexts/SettingsContext';
 import { useToast } from '../../../contexts/ToastContext';
@@ -53,6 +54,7 @@ export default function KeywordResearchView() {
   const { settings } = useSiteSettings();
   const { currentUser } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
   const [query, setQuery] = useState('business meeting');
   const [ranQuery, setRanQuery] = useState('');
   const [sortBy, setSortBy] = useState('opportunity');
@@ -294,6 +296,13 @@ export default function KeywordResearchView() {
                         <span key={t} className="px-1 py-px rounded bg-gray-100 dark:bg-gray-800 text-[8px] font-bold text-gray-500 dark:text-gray-400">{t}</span>
                       ))}
                       <span className={`px-1 py-px rounded text-[8px] font-bold ${r.aiTag === 'ai' ? 'bg-violet-50 text-violet-600 dark:bg-violet-900/20 dark:text-violet-300' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'}`}>{r.aiTag}</span>
+                      <button
+                        onClick={() => navigate(`/tools/analyzer?tab=adobe&q=${encodeURIComponent(r.word)}&searchType=keyword`)}
+                        className="inline-flex items-center gap-1 px-1.5 py-px rounded bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 text-[8px] font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors"
+                        title={`See live Adobe Stock top downloads for "${r.word}"`}
+                      >
+                        <BarChart3 size={9} /> Top downloads
+                      </button>
                     </div>
                   </div>
                   <div className="hidden md:block"><ScoreMeter value={signalValue(r.signals?.demand)} tone="sky" /></div>
