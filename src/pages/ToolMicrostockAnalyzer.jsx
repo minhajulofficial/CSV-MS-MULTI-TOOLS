@@ -36,6 +36,7 @@ import {
   Lightbulb,
   Sparkles,
   LayoutGrid,
+  ListOrdered,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -51,8 +52,9 @@ const MarketIntelligenceModule = lazy(() => import('./marketIntel/MarketIntellig
 const AdobeAnalyticsTool = lazy(() => import('../components/adobeAnalytics/AdobeAnalyticsTool'));
 const TrendingNichesTool = lazy(() => import('../components/adobeAnalytics/TrendingNichesTool'));
 const TopDownloadsTool = lazy(() => import('../components/adobeAnalytics/TopDownloadsTool'));
+const TopKeywordsTool = lazy(() => import('../components/adobeAnalytics/TopKeywordsTool'));
 
-const ANALYZER_TABS = ['analyzer', 'intel', 'adobe', 'niches', 'topdl'];
+const ANALYZER_TABS = ['analyzer', 'intel', 'adobe', 'niches', 'topdl', 'topkw'];
 
 const TONE = {
   red: {
@@ -168,6 +170,7 @@ export default function ToolMicrostockAnalyzer() {
     return t === 'adobe' || t === 'adobe-analytics' ? 'adobe'
       : t === 'niches' ? 'niches'
       : t === 'topdl' ? 'topdl'
+      : t === 'topkw' ? 'topkw'
       : t === 'intel' ? 'intel'
       : 'analyzer';
   });
@@ -358,6 +361,12 @@ export default function ToolMicrostockAnalyzer() {
             >
               <Download size={13} /> Top Downloads
             </button>
+            <button
+              onClick={() => goMode('topkw')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${mode === 'topkw' ? 'bg-white dark:bg-gray-800 text-green-600 shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}
+            >
+              <ListOrdered size={13} /> Top Keywords
+            </button>
           </div>
 
           {mode === 'intel' ? (
@@ -375,6 +384,10 @@ export default function ToolMicrostockAnalyzer() {
           ) : mode === 'topdl' ? (
             <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
               <TopDownloadsTool />
+            </Suspense>
+          ) : mode === 'topkw' ? (
+            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+              <TopKeywordsTool />
             </Suspense>
           ) : (
             <>
