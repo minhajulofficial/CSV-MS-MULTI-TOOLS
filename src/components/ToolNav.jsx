@@ -9,9 +9,9 @@ import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
-  Palette, Hash, BarChart3, Lock, Crown, Menu, X, Coins, Calendar,
-  Puzzle, LineChart, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star,
+  Palette, Hash, BarChart3, Lock, Crown, Menu, X, Calendar,
+  Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
+  Wand2, Star, ChevronDown, Link2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -47,14 +47,14 @@ const MORE_STATIC = [
 
 export default function ToolNav() {
   const [open, setOpen] = useState(false);
+  const [allToolsOpen, setAllToolsOpen] = useState(true);
   const location = useLocation();
-  const { currentUser, userDoc } = useAuth();
+  const { currentUser } = useAuth();
   const { settings } = useSiteSettings();
   const { collapsed, toggle: toggleCollapsed } = useToolNav();
 
   const admin = isAdmin(currentUser);
   const tools = settings?.tools || {};
-  const credits = userDoc?.credits ?? 0;
 
   function withCfg(list) {
     return list.map((it) => {
@@ -69,6 +69,17 @@ export default function ToolNav() {
 
   const items = withCfg(NAV_ITEMS);
   const moreTools = withCfg(MORE_TOOLS);
+
+  // The "All tools" accordion shows every tool (main + secondary) plus the
+  // static entries (Useful Links, Extensions, Events). Clicking the group
+  // header expands / collapses the list in place.
+  const allTools = [
+    ...items,
+    ...moreTools,
+    { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links', Icon: Link2, cfg: { requireLogin: false } },
+    ...MORE_STATIC.map((s) => ({ ...s, cfg: { requireLogin: false } })),
+    { key: 'events', to: '/events', label: 'Events', Icon: Calendar, cfg: { requireLogin: false } },
+  ];
 
   function close() { setOpen(false); }
 
@@ -148,6 +159,34 @@ export default function ToolNav() {
             ))}
           </ul>
 
+          {/* All tools — expandable accordion listing every tool. Clicking
+              the header toggles the full list in place. */}
+          <button
+            type="button"
+            onClick={() => setAllToolsOpen((v) => !v)}
+            aria-expanded={allToolsOpen}
+            className={`mt-5 w-full flex items-center justify-between px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors ${collapsed ? 'lg:hidden' : ''}`}
+          >
+            <span>All tools</span>
+            <ChevronDown size={12} className={`transition-transform duration-200 ${allToolsOpen ? '' : '-rotate-90'}`} />
+          </button>
+          {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
+          {allToolsOpen && (
+            <ul className={`space-y-1 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
+              {allTools.map((it) => (
+                <ToolLink
+                  key={it.key}
+                  item={it}
+                  location={location}
+                  admin={admin}
+                  currentUser={currentUser}
+                  onNavigate={close}
+                  collapsed={collapsed}
+                />
+              ))}
+            </ul>
+          )}
+
           <p className={`mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>More tools</p>
           {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
           <ul className={`space-y-1 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
@@ -208,51 +247,6 @@ export default function ToolNav() {
                 <span className={collapsed ? 'lg:hidden' : ''}>Events</span>
               </Link>
             </li>
-            {currentUser && (
-              <li>
-                <Link
-                  to="/credits"
-                  onClick={close}
-                  title={collapsed ? `Credits (${credits})` : undefined}
-                  aria-label="Credits"
-                  className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-colors ${
-                    collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                  }`}
-                >
-                  <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400">
-                    <Coins size={13} />
-                  </span>
-                  <span className={`flex-1 ${collapsed ? 'lg:hidden' : ''}`}>Credits</span>
-                  <span className={`text-[10px] tabular-nums font-bold text-green-600 dark:text-green-400 ${collapsed ? 'lg:hidden' : ''}`}>{credits}</span>
-                </Link>
-              </li>
-            )}
-            {currentUser && (
-              <li>
-                <Link
-                  to="/reports"
-                  onClick={close}
-                  title={collapsed ? 'My reports' : undefined}
-                  aria-label="My reports"
-                  className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-                    collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                  } ${
-                    location.pathname === '/reports'
-                      ? 'bg-green-500 text-white shadow-sm'
-                      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                    location.pathname === '/reports'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400'
-                  }`}>
-                    <LineChart size={13} />
-                  </span>
-                  <span className={`flex-1 ${collapsed ? 'lg:hidden' : ''}`}>My reports</span>
-                </Link>
-              </li>
-            )}
           </ul>
         </nav>
 

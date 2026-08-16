@@ -42,6 +42,7 @@ const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
 const ToolMicrostockAnalyzer = React.lazy(() => import('./pages/ToolMicrostockAnalyzer'));
 const ToolStockBuilder = React.lazy(() => import('./pages/ToolStockBuilder'));
 const ToolPromptGenerator = React.lazy(() => import('./pages/ToolPromptGenerator'));
+const ToolUsefulLinks = React.lazy(() => import('./pages/ToolUsefulLinks'));
 
 function ToolFallback() {
   return (
@@ -171,6 +172,7 @@ function App() {
                     </ToolGateGuard>
                   }
                 />
+                <Route path="/tools/useful-links" element={<ToolUsefulLinks />} />
                 <Route path="/pricing" element={<Pricing />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/privacy" element={<Privacy />} />

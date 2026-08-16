@@ -16,13 +16,16 @@ import AuthModal from '../components/AuthModal';
 import SiteMeta from '../components/SiteMeta';
 import TutorialModal from '../components/popups/TutorialModal';
 import { useSiteSettings } from '../contexts/SettingsContext';
+import { useAuth } from '../contexts/AuthContext';
 import { DEFAULT_TOOLS } from '../services/userService';
 
 export default function Landing() {
   const { settings } = useSiteSettings();
+  const { currentUser } = useAuth();
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState('signup');
   const [showTutorial, setShowTutorial] = useState(false);
+  const loggedIn = !!currentUser;
   const brand = settings?.brand || {};
   const prices = settings?.prices || {};
   const freePlan = normalizeFreePlan(settings?.freePlan);
@@ -139,12 +142,21 @@ export default function Landing() {
               {brand.description || 'Drop your assets, pick a tool. Generate metadata, upscale images, remove backgrounds, vectorize silhouettes, convert files — every step of your stock workflow in one workspace.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 mt-7">
-              <button
-                onClick={() => openAuth('signup')}
-                className="px-5 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20 inline-flex items-center gap-1.5 glow-pulse"
-              >
-                Get {freePlan.credits} free credits <ArrowRight size={12} />
-              </button>
+              {loggedIn ? (
+                <Link
+                  to="/tools/generator"
+                  className="px-5 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20 inline-flex items-center gap-1.5 glow-pulse"
+                >
+                  Open your workspace <ArrowRight size={12} />
+                </Link>
+              ) : (
+                <button
+                  onClick={() => openAuth('signup')}
+                  className="px-5 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20 inline-flex items-center gap-1.5 glow-pulse"
+                >
+                  Get {freePlan.credits} free credits <ArrowRight size={12} />
+                </button>
+              )}
               <button
                 onClick={() => setShowTutorial(true)}
                 className="px-5 py-3 rounded-full border border-gray-200 dark:border-gray-700 hover:border-green-400 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1.5"
@@ -152,7 +164,9 @@ export default function Landing() {
                 <Play size={12} /> Watch tutorial
               </button>
             </div>
-            <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-4 uppercase tracking-wider">No credit card required · Sign in with Google or email</p>
+            {!loggedIn && (
+              <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-4 uppercase tracking-wider">No credit card required · Sign in with Google or email</p>
+            )}
           </section>
 
           <StatsStrip freeCredits={freePlan.credits} />
@@ -171,13 +185,13 @@ export default function Landing() {
 
           <HowItWorks onLearnMore={() => setShowTutorial(true)} />
 
-          <PricingTeaser prices={prices} freePlan={freePlan} onSignIn={() => openAuth('signup')} />
+          <PricingTeaser prices={prices} freePlan={freePlan} loggedIn={loggedIn} onSignIn={() => openAuth('signup')} />
 
           <AdSlot slotId="dashboard-bottom" />
 
           <FAQ />
 
-          <FinalCTA freeCredits={freePlan.credits} onSignIn={() => openAuth('signup')} />
+          <FinalCTA freeCredits={freePlan.credits} loggedIn={loggedIn} onSignIn={() => openAuth('signup')} />
         </div>
         <Footer />
       </main>
@@ -549,7 +563,7 @@ function HowItWorks({ onLearnMore }) {
   );
 }
 
-function PricingTeaser({ prices, freePlan, onSignIn }) {
+function PricingTeaser({ prices, freePlan, loggedIn, onSignIn }) {
   // Landing teaser caps the bullet list at 4 items to keep cards compact.
   const trimFeatures = (list) => (Array.isArray(list) ? list.slice(0, 4) : []);
   const paidTiers = sortedPriceEntries(prices).map(([id, plan]) => ({
@@ -617,9 +631,15 @@ function PricingTeaser({ prices, freePlan, onSignIn }) {
                 ))}
               </ul>
               {isFree ? (
-                <button onClick={onSignIn} className="w-full py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 transition-all">
-                  Start free
-                </button>
+                loggedIn ? (
+                  <Link to="/tools/generator" className="w-full py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 transition-all flex items-center justify-center gap-1.5">
+                    Open workspace <ArrowRight size={11} />
+                  </Link>
+                ) : (
+                  <button onClick={onSignIn} className="w-full py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 transition-all">
+                    Start free
+                  </button>
+                )
               ) : (
                 <Link to="/pricing" className="w-full py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-wider bg-green-500 hover:bg-green-600 text-white transition-all flex items-center justify-center gap-1.5">
                   See details <ArrowRight size={11} />
@@ -701,19 +721,34 @@ function FAQ() {
   );
 }
 
-function FinalCTA({ onSignIn, freeCredits = 50 }) {
+function FinalCTA({ onSignIn, loggedIn, freeCredits = 50 }) {
   return (
     <section className="my-12">
       <div className="rounded-3xl border border-green-200 dark:border-green-900 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-900/30 p-8 md:p-12 text-center floating-dots animate-scale-in">
         <Globe2 size={28} className="mx-auto text-green-500 mb-3" />
         <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">Get your entire microstock toolkit in one tab.</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl mx-auto">Sign up free, get {freeCredits} credits, and ship your next batch tonight — metadata, upscaled assets, transparent cutouts, the lot.</p>
-        <button
-          onClick={onSignIn}
-          className="mt-5 inline-flex items-center gap-1.5 px-6 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all"
-        >
-          Create your account <ArrowRight size={12} />
-        </button>
+        {loggedIn ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl mx-auto">
+            You're signed in — your workspace is ready. Jump back in and ship your next batch.
+          </p>
+        ) : (
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl mx-auto">Sign up free, get {freeCredits} credits, and ship your next batch tonight — metadata, upscaled assets, transparent cutouts, the lot.</p>
+        )}
+        {loggedIn ? (
+          <Link
+            to="/tools/generator"
+            className="mt-5 inline-flex items-center gap-1.5 px-6 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all"
+          >
+            Open your workspace <ArrowRight size={12} />
+          </Link>
+        ) : (
+          <button
+            onClick={onSignIn}
+            className="mt-5 inline-flex items-center gap-1.5 px-6 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all"
+          >
+            Create your account <ArrowRight size={12} />
+          </button>
+        )}
       </div>
     </section>
   );

@@ -36,6 +36,7 @@ import {
   PanelLeftOpen,
   Puzzle,
   Activity,
+  Link2,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -69,6 +70,7 @@ import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import PricingTiersEditor from '../components/admin/PricingTiersEditor';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
+import UsefulLinksTab from '../components/admin/UsefulLinksTab';
 import MicrostockTab from '../components/admin/MicrostockTab';
 import IntelAdminTab from '../components/admin/IntelAdminTab';
 import AssetTrackerAdminTab from '../components/admin/AssetTrackerAdminTab';
@@ -101,6 +103,7 @@ const TAB_GROUPS = [
       { id: 'siteconfig', label: 'Site config', icon: Palette },
       { id: 'announcements', label: 'Announcements', icon: Megaphone },
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
+      { id: 'usefullinks', label: 'Useful Links', icon: Link2 },
       { id: 'microstock', label: 'Microstock data', icon: Sparkles },
       { id: 'intel', label: 'Market Intel', icon: Sparkles },
       { id: 'assettracker', label: 'Asset Tracker', icon: BarChart3 },
@@ -901,6 +904,10 @@ export default function AdminPanel() {
 
       {tab === 'extensions' && (
         <ExtensionsTab />
+      )}
+
+      {tab === 'usefullinks' && (
+        <UsefulLinksTab />
       )}
 
       {tab === 'microstock' && (
