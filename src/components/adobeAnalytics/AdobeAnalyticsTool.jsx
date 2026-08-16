@@ -23,32 +23,10 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import AssetCard from './AssetCard';
+import { SORT_OPTIONS, TYPE_OPTIONS, AI_OPTIONS } from './adobeFilters';
 import { useToast } from '../../contexts/ToastContext';
 
 const PAGE_SIZE = 100;
-
-const SORT_OPTIONS = [
-  { value: 'relevance', label: 'Relevance' },
-  { value: 'newest', label: 'Newest' },
-  { value: 'featured', label: 'Featured' },
-  { value: 'downloads', label: 'Most Downloads' },
-];
-
-const TYPE_OPTIONS = [
-  { value: 'all', label: 'All Asset Types' },
-  { value: 'photo', label: 'Photos' },
-  { value: 'illustration', label: 'Illustrations' },
-  { value: 'vector', label: 'Vectors' },
-  { value: 'video', label: 'Videos' },
-  { value: '3d', label: '3D' },
-  { value: 'template', label: 'Templates' },
-];
-
-const AI_OPTIONS = [
-  { value: 'all', label: 'All Content (Include AI)' },
-  { value: 'exclude', label: 'Exclude AI' },
-  { value: 'only', label: 'Only AI' },
-];
 
 function parseDeepLink(search) {
   const sp = new URLSearchParams(search || '');

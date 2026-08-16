@@ -12,6 +12,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import AssetCard from './AssetCard';
+import { FilterSelects } from './adobeFilters';
 import { getTrendingNiches, AGGREGATE_NICHES } from '../../services/trendingNiches';
 import { useToast } from '../../contexts/ToastContext';
 
@@ -25,9 +26,11 @@ export default function TopDownloadsTool() {
   const [updated, setUpdated] = useState(null);
   const [copied, setCopied] = useState(null);
   const [scannedNiches, setScannedNiches] = useState(0);
+  const [type, setType] = useState('all');
+  const [ai, setAi] = useState('all');
   const abortRef = useRef(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (t, a) => {
     if (abortRef.current) abortRef.current.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -40,7 +43,7 @@ export default function TopDownloadsTool() {
 
       const responses = await Promise.all(
         targets.map(async (n) => {
-          const params = new URLSearchParams({ keyword: n.name, offset: '0', sort: 'downloads', type: 'all', ai: 'all' });
+          const params = new URLSearchParams({ keyword: n.name, offset: '0', sort: 'downloads', type: t, ai: a });
           const res = await fetch(`/api/adobe-search?${params}`, { signal: ctrl.signal });
           const data = await res.json();
           return (data.success && Array.isArray(data.data)) ? data.data : [];
@@ -68,8 +71,8 @@ export default function TopDownloadsTool() {
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load(type, ai);
+  }, [load, type, ai]);
 
   function copy(text, key) {
     try {
@@ -108,12 +111,15 @@ export default function TopDownloadsTool() {
             </p>
           </div>
           <button
-            onClick={load}
+            onClick={() => load(type, ai)}
             disabled={loading}
             className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
           >
             {loading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Refresh
           </button>
+        </div>
+        <div className="mt-3 border-t border-gray-100 dark:border-gray-800 pt-3">
+          <FilterSelects type={type} ai={ai} onType={setType} onAi={setAi} />
         </div>
         {updated && !loading && (
           <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-2">

@@ -17,6 +17,7 @@ import {
   Search as SearchIcon,
 } from 'lucide-react';
 import AssetCard from './AssetCard';
+import { FilterSelects } from './adobeFilters';
 import { getTrendingNiches } from '../../services/trendingNiches';
 import { useToast } from '../../contexts/ToastContext';
 
@@ -35,9 +36,11 @@ export default function TrendingNichesTool() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
+  const [type, setType] = useState('all');
+  const [ai, setAi] = useState('all');
   const abortRef = useRef(null);
 
-  const fetchStats = useCallback(async (list) => {
+  const fetchStats = useCallback(async (list, t, a) => {
     setStatsLoading(true);
     setStatsError(null);
     const target = list.length > 12 ? list.slice(0, 12) : list;
@@ -45,7 +48,7 @@ export default function TrendingNichesTool() {
     try {
       const responses = await Promise.all(
         target.map(async (n) => {
-          const params = new URLSearchParams({ keyword: n.name, offset: '0', sort: 'downloads', type: 'all', ai: 'all' });
+          const params = new URLSearchParams({ keyword: n.name, offset: '0', sort: 'downloads', type: t, ai: a });
           const res = await fetch(`/api/adobe-search?${params}`);
           const data = await res.json();
           return { name: n.name, ok: res.ok && data.success, total: data.total_count ?? null, top: (data.data || [])[0] || null, error: data.error || null };
@@ -64,22 +67,25 @@ export default function TrendingNichesTool() {
   }, []);
 
   useEffect(() => {
+    let live = true;
     getTrendingNiches()
       .then((list) => {
+        if (!live) return;
         setNiches(list);
-        fetchStats(list);
+        fetchStats(list, type, ai);
       })
       .catch((e) => setStatsError(e.message || 'Failed to load niches.'));
-  }, [fetchStats]);
+    return () => { live = false; };
+  }, [fetchStats, type, ai]);
 
-  const run = useCallback(async (niche, pageNumber) => {
+  const run = useCallback(async (niche, pageNumber, t, a) => {
     if (abortRef.current) abortRef.current.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ keyword: niche, offset: String((pageNumber - 1) * PAGE_SIZE), sort: 'downloads', type: 'all', ai: 'all' });
+      const params = new URLSearchParams({ keyword: niche, offset: String((pageNumber - 1) * PAGE_SIZE), sort: 'downloads', type: t, ai: a });
       const res = await fetch(`/api/adobe-search?${params}`, { signal: ctrl.signal });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || `Request failed (${res.status})`);
@@ -94,12 +100,23 @@ export default function TrendingNichesTool() {
     }
   }, []);
 
+  // Refresh the opened niche's top-downloads when filters change.
+  useEffect(() => {
+    if (selected) {
+      setResults(null);
+      setPage(1);
+      setHasNext(false);
+      run(selected, 1, type, ai);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, ai]);
+
   function openNiche(n) {
     setSelected(n);
     setResults(null);
     setPage(1);
     setHasNext(false);
-    run(n, 1);
+    run(n, 1, type, ai);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -153,6 +170,9 @@ export default function TrendingNichesTool() {
               </span>
             )}
           </div>
+          <div className="mt-3 border-t border-gray-100 dark:border-gray-800 pt-3">
+            <FilterSelects type={type} ai={ai} onType={setType} onAi={setAi} />
+          </div>
         </div>
 
         {error && (
@@ -188,7 +208,7 @@ export default function TrendingNichesTool() {
         {results && results.length > 0 && (
           <div className="flex items-center justify-between gap-2">
             <button
-              onClick={() => run(selected, page - 1)}
+              onClick={() => run(selected, page - 1, type, ai)}
               disabled={page <= 1 || loading}
               className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:border-green-400 disabled:opacity-40 transition-colors"
             >
@@ -196,7 +216,7 @@ export default function TrendingNichesTool() {
             </button>
             <span className="text-[11px] text-gray-500 dark:text-gray-400 font-bold">Page {page}</span>
             <button
-              onClick={() => run(selected, page + 1)}
+              onClick={() => run(selected, page + 1, type, ai)}
               disabled={!hasNext || loading}
               className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:border-green-400 disabled:opacity-40 transition-colors"
             >
@@ -229,6 +249,9 @@ export default function TrendingNichesTool() {
           {statsError && !statsLoading && (
             <span className="ml-auto text-[10px] text-amber-600 dark:text-amber-400">{statsError}</span>
           )}
+        </div>
+        <div className="mt-3 border-t border-gray-100 dark:border-gray-800 pt-3">
+          <FilterSelects type={type} ai={ai} onType={setType} onAi={setAi} />
         </div>
       </div>
 
