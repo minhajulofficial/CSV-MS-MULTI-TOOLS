@@ -77,27 +77,11 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
-  const [deepLink, setDeepLink] = useState(() => parseDeepLink(location.search));
   const lastDeepRef = useRef(null);
   const abortRef = useRef(null);
 
-  // Keep deep-link (q / searchType) in sync with the URL so the Analyzer's
-  // "Top downloads" buttons (and contributor drill-downs) work while mounted.
-  useEffect(() => {
-    const dl = parseDeepLink(location.search);
-    setDeepLink(dl);
-    if (isLocked) return;
-    if (!dl.q) return;
-    const key = `${dl.mode || 'keyword'}:${dl.q.trim()}`;
-    if (lastDeepRef.current === key) return;
-    lastDeepRef.current = key;
-    setQuery(dl.q);
-    if (dl.mode) setSearchMode(dl.mode);
-    run(1, dl.q, dl.mode || 'keyword');
-  }, [location.search, isLocked, run]);
-
   const run = useCallback(
-    async (pageNumber, q = query, mode = searchMode) => {
+    async (pageNumber, q, mode) => {
       if (isLocked) return;
       const trimmed = (q || '').trim();
       if (!trimmed) return;
@@ -133,6 +117,20 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
     },
     [sort, type, ai, isLocked]
   );
+
+  // Keep deep-link (q / searchType) in sync with the URL so the Analyzer's
+  // "Top downloads" buttons (and contributor drill-downs) work while mounted.
+  useEffect(() => {
+    const dl = parseDeepLink(location.search);
+    if (isLocked) return;
+    if (!dl.q) return;
+    const key = `${dl.mode || 'keyword'}:${dl.q.trim()}`;
+    if (lastDeepRef.current === key) return;
+    lastDeepRef.current = key;
+    setQuery(dl.q);
+    if (dl.mode) setSearchMode(dl.mode);
+    run(1, dl.q, dl.mode || 'keyword');
+  }, [location.search, isLocked, run]);
 
   function copy(text, key) {
     try {

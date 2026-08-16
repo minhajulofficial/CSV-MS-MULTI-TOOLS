@@ -8,7 +8,6 @@ import {
   Trophy,
   Loader2,
   RefreshCw,
-  Check,
   Search as SearchIcon,
   TrendingUp,
 } from 'lucide-react';
