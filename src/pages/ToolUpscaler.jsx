@@ -45,6 +45,7 @@ import useEscapeKey from '../hooks/useEscapeKey';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import AuthModal from '../components/AuthModal';
 import { runLocalUpscale, canUseWebGpu, isModelCached, modelSizeEstimateMB } from '../services/localUpscale';
+import { splitForUpscale, recombineAlpha } from '../services/alphaPreserve';
 
 // PixelBoost backend (used directly when DIRECT_MODE, or as the proxy's
 // fallback). Override via env for staging / self-hosted.
@@ -537,6 +538,7 @@ export default function ToolUpscaler() {
   async function runOne(item, signal) {
     const onProgress = (pct, stage) => updateItem(item.id, { progress: pct, stage });
     let blob;
+    let split = null;
     if (engine === ENGINE_LOCAL) {
       updateItem(item.id, { status: 'processing', progress: 0, stage: 'Starting…', error: '' });
       blob = await runLocalUpscale(item.file, {
@@ -547,8 +549,15 @@ export default function ToolUpscaler() {
         onProgress,
       });
     } else {
+      // Server engines (Pillow LANCZOS / Real-ESRGAN) can't see the alpha
+      // channel, so a transparent PNG would come back with a black background.
+      // Composite over white, upscale that, then re-attach the alpha channel
+      // client-side so transparent PNGs stay "same to same".
+      split = await splitForUpscale(item.file);
+      const sendFile = split.hasAlpha ? split.rgbBlob : item.file;
+      if (split.hasAlpha) onProgress(12, 'Preparing transparency…');
       blob = await runServerUpscale({
-        file: item.file,
+        file: sendFile,
         scale,
         fmt: fmtChoice,
         quality,
@@ -556,8 +565,19 @@ export default function ToolUpscaler() {
         signal,
         onProgress,
       });
+      if (split.hasAlpha && (fmtChoice.id === 'png' || fmtChoice.id === 'webp')) {
+        onProgress(93, 'Restoring transparency…');
+        blob = await recombineAlpha(
+          blob,
+          split.alphaData,
+          split.width,
+          split.height,
+          fmtChoice.id === 'webp' ? 'image/webp' : 'image/png',
+          fmtChoice.id === 'webp' ? Math.max(0.4, Math.min(1, quality / 100)) : undefined,
+        );
+      }
     }
-    if (engine === ENGINE_SERVER && fmtChoice.clientEncode && fmtChoice.id === 'webp') {
+    if (engine === ENGINE_SERVER && fmtChoice.clientEncode && fmtChoice.id === 'webp' && !split?.hasAlpha) {
       onProgress(97, 'Encoding WebP…');
       blob = await transcodeToWebp(blob, quality);
     }

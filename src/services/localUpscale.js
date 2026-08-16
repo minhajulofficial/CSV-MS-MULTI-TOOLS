@@ -12,6 +12,8 @@
 //
 // Everything runs locally: no image ever leaves the device.
 
+import { hasAlpha, extractAlpha, compositeOverWhite, combineStraight } from './alphaPreserve';
+
 // onnxruntime-web is imported dynamically (only when the on-device AI path is
 // actually used) so the site-wide bundle doesn't grow by several MB.
 const ORT_VERSION = '1.21.0';
@@ -249,6 +251,8 @@ export async function runLocalUpscale(blob, { mode, scale, quality, format, onPr
   let fullW = targetW;
   let fullH = targetH;
   let aiIm = null;
+  let aiInput = null;
+  let aiAlpha = null;
 
   if (mode === 'ai') {
     const { session, inputName, outputName, ort } = await ensureSession(
@@ -261,8 +265,16 @@ export async function runLocalUpscale(blob, { mode, scale, quality, format, onPr
     const srcCtx = srcCanvas.getContext('2d');
     srcCtx.drawImage(bitmap, 0, 0);
     const im = srcCtx.getImageData(0, 0, srcW, srcH);
+    // Real-ESRGAN can't see alpha, so a transparent PNG would come back with a
+    // black background. Composite over white for the model, keep the alpha
+    // channel, and re-attach it after inference.
+    aiInput = im;
+    if (hasAlpha(im.data)) {
+      aiAlpha = extractAlpha(im.data, srcW, srcH);
+      aiInput = new ImageData(compositeOverWhite(im.data, srcW, srcH), srcW, srcH);
+    }
     onProgress(2, 'Running AI inference…');
-    aiIm = await inferTiled(session, ort, im, inputName, outputName, (p) =>
+    aiIm = await inferTiled(session, ort, aiInput, inputName, outputName, (p) =>
       onProgress(Math.min(90, 2 + p * 0.88), 'Running AI inference…'),
     );
     fullW = aiIm.width;
@@ -284,6 +296,24 @@ export async function runLocalUpscale(blob, { mode, scale, quality, format, onPr
     ctx.drawImage(bitmap, 0, 0, srcW, srcH, 0, 0, targetW, targetH);
   }
   bitmap.close?.();
+
+  // Re-attach the upscaled alpha channel so transparent PNGs stay transparent.
+  if (aiAlpha && format.id !== 'jpg') {
+    const alphaCanvas = makeCanvas(targetW, targetH);
+    const aCtx = alphaCanvas.getContext('2d');
+    aCtx.imageSmoothingEnabled = true;
+    aCtx.imageSmoothingQuality = 'high';
+    const alphaSrc = makeCanvas(srcW, srcH);
+    alphaSrc.getContext('2d').putImageData(new ImageData(aiAlpha, srcW, srcH), 0, 0);
+    aCtx.drawImage(alphaSrc, 0, 0, srcW, srcH, 0, 0, targetW, targetH);
+    const alphaOut = aCtx.getImageData(0, 0, targetW, targetH).data;
+    const rgbData = ctx.getImageData(0, 0, targetW, targetH).data;
+    ctx.putImageData(
+      new ImageData(combineStraight(rgbData, alphaOut, targetW, targetH), targetW, targetH),
+      0,
+      0,
+    );
+  }
 
   onProgress(95, 'Encoding…');
   let qualityArg;
