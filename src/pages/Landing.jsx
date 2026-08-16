@@ -4,7 +4,7 @@ import {
   Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
-  Lock, MousePointerClick, Wand2, SquareStack, Puzzle,
+  Lock, MousePointerClick, Wand2, SquareStack, Puzzle, BadgeCheck,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
@@ -285,6 +285,11 @@ function ToolsShowcase({ tools }) {
       key: 'ascii',     to: '/tools/ascii',      label: 'ASCII Vision',
       Icon: Hash,       gradient: 'from-emerald-400 to-teal-600',
       blurb: 'Turn images into rich, animated ASCII art. Tweak charset, width, color, contrast — export .txt or .png.',
+    },
+    {
+      key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover',
+      Icon: BadgeCheck, gradient: 'from-teal-400 to-cyan-600',
+      blurb: 'Strip C2PA, XMP, EXIF and PNG metadata losslessly so AI-generated images no longer carry the "AI info" label. 100% in-browser.',
     },
   ]
     // `cfgKey` lets a card inherit the gating of another tool. The

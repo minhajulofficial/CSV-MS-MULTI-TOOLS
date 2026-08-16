@@ -12,7 +12,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, Link2,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -45,6 +45,7 @@ const OTHERS_TOOLS = [
   { key: 'ascii',     to: '/tools/ascii',     label: 'ASCII Vision',   Icon: Hash        },
   { key: 'bento',     to: '/tools/bento',     label: 'Bento Builder',  Icon: LayoutGrid  },
   { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links', Icon: Link2 },
+  { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
 ];
 
 // Secondary section entries that bypass the tool-gating config — they

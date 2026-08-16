@@ -268,6 +268,32 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/prompt-generator', 'AI Microstock Prompt Generator'),
     ],
   },
+  aiLabelRemover: {
+    title: 'AI Label Remover — Strip C2PA, XMP & EXIF Metadata',
+    description:
+      'Free browser-based AI label remover. Strip C2PA Content Credentials, XMP and EXIF metadata from JPG, PNG and WebP images losslessly — pixels are never re-encoded and your files never leave your device. Remove the "AI info" label before uploading to Instagram, Facebook or stock agencies.',
+    keywords: [
+      'remove AI label',
+      'AI label remover',
+      'strip C2PA metadata',
+      'remove content credentials',
+      'remove XMP metadata',
+      'strip EXIF data',
+      'bypass instagram AI label',
+      'instagram made with AI label remove',
+      'c2pa remover',
+      'content credentials remover',
+      'remove ai info label',
+      'jpg metadata stripper',
+      'png metadata remover',
+      'webp metadata stripper',
+      'ai generated label remover',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'AI Label Remover', slug: '/tools/ai-label-remover', description: 'Strip C2PA, XMP and EXIF metadata from JPG, PNG and WebP losslessly in your browser.' }),
+      breadcrumbLd('/tools/ai-label-remover', 'AI Label Remover'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {

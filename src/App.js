@@ -43,6 +43,7 @@ const ToolMicrostockAnalyzer = React.lazy(() => import('./pages/ToolMicrostockAn
 const ToolStockBuilder = React.lazy(() => import('./pages/ToolStockBuilder'));
 const ToolPromptGenerator = React.lazy(() => import('./pages/ToolPromptGenerator'));
 const ToolUsefulLinks = React.lazy(() => import('./pages/ToolUsefulLinks'));
+const ToolAiLabelRemover = React.lazy(() => import('./pages/ToolAiLabelRemover'));
 
 function ToolFallback() {
   return (
@@ -173,6 +174,16 @@ function App() {
                   }
                 />
                 <Route path="/tools/useful-links" element={<ToolUsefulLinks />} />
+                <Route
+                  path="/tools/ai-label-remover"
+                  element={
+                    <ToolGateGuard toolKey="aiLabelRemover">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolAiLabelRemover />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
                 <Route path="/pricing" element={<Pricing />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/privacy" element={<Privacy />} />

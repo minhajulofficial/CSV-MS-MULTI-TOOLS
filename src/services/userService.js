@@ -25,7 +25,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'stockBuilder', 'promptGenerator'];
+export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'stockBuilder', 'promptGenerator', 'aiLabelRemover'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -39,6 +39,7 @@ export const TOOL_META = {
   analyzer:   { label: 'Microstock Analyzer', route: '/tools/analyzer', tagline: 'Score demand, competition and opportunity across agencies.' },
   stockBuilder: { label: 'Stock Image Builder', route: '/tools/stock-builder', tagline: 'Compose sellable stock images with props, poses and layouts.' },
   promptGenerator: { label: 'AI Prompt Generator', route: '/tools/prompt-generator', tagline: 'Generate production-ready AI image prompts for microstock platforms.' },
+  aiLabelRemover: { label: 'AI Label Remover', route: '/tools/ai-label-remover', tagline: 'Strip C2PA, XMP, EXIF and PNG metadata losslessly, right in your browser.' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -66,6 +67,7 @@ export const DEFAULT_TOOLS = {
   analyzer:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 110, featured: false },
   stockBuilder:{ enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 90, featured: false },
   promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 100, featured: true },
+  aiLabelRemover: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 75, featured: false },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)
