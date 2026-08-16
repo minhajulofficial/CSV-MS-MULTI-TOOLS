@@ -4,7 +4,7 @@ import {
   Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
-  Lock, MousePointerClick, Wand2, SquareStack, Puzzle, Droplets,
+  Lock, MousePointerClick, Wand2, SquareStack, Puzzle,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
@@ -243,14 +243,9 @@ function ToolsShowcase({ tools }) {
       blurb: 'Cut subjects out cleanly with IS-Net (ONNX). Transparent PNGs in seconds, all in your browser.',
     },
     {
-      key: 'vectorizer', to: '/tools/vectorizer', label: 'B&W Silhouette Vectorizer',
+      key: 'vectorizer', to: '/tools/vectorizer', label: 'Vectorizer',
       Icon: Scissors,    gradient: 'from-indigo-400 to-purple-600',
-      blurb: 'Trace any photo into a clean black & white silhouette SVG. Free, in-browser — perfect for microstock contributors.',
-    },
-    {
-      key: 'colorVectorizer', to: '/tools/color-vectorizer', label: 'Color Vectorizer',
-      Icon: Droplets,   gradient: 'from-rose-400 to-orange-500',
-      blurb: 'Vector-Magic-style color vectorizer — automatic color quantization, background removal and smooth curve tracing into multi-color SVG/EPS.',
+      blurb: 'Trace any photo into a clean black & white silhouette or a full-color vector with automatic quantization and background removal. Free, in-browser — perfect for microstock contributors.',
     },
     {
       key: 'converter', to: '/tools/converter',  label: 'File Converter',
@@ -410,23 +405,11 @@ function ToolDeepDive() {
       Icon: Scissors,
       gradient: 'from-indigo-400 to-purple-600',
       tag: 'Vectorizer',
-      headline: 'Clean black & white silhouette SVGs.',
+      headline: 'Two models: clean silhouettes or full-color vectors.',
       body:
-        'Trace any photo into a single-color vector silhouette. Tune threshold, smoothing and simplification live. Perfect for icons, stickers, Etsy-style microstock contributions and print-on-demand artwork.',
-      chips: ['SVG', 'Adjustable threshold', 'Live preview'],
+        'Trace any photo into a single-color vector silhouette, or switch to the color model for Vector-Magic-style output — automatic k-means color quantization, dominant-background removal and smooth Catmull-Rom curves, exported as SVG, EPS or PNG. All in your browser.',
+      chips: ['B&W silhouettes', 'Multi-color', 'Background removal', 'SVG · EPS · PNG'],
       cta: 'Open vectorizer',
-    },
-    {
-      key: 'colorVectorizer',
-      to: '/tools/color-vectorizer',
-      Icon: Droplets,
-      gradient: 'from-rose-400 to-orange-500',
-      tag: 'Color Vectorizer',
-      headline: 'Full-color raster-to-vector, Vector-Magic style.',
-      body:
-        'Drop in a logo or product photo and get a clean multi-color vector. Automatic k-means color quantization, dominant-background removal and smooth Catmull-Rom curves — export as SVG, EPS or PNG, all in your browser.',
-      chips: ['Multi-color', 'Background removal', 'SVG · EPS · PNG'],
-      cta: 'Open color vectorizer',
     },
   ];
 

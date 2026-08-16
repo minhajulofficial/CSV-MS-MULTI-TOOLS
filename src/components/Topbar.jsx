@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Droplets,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -260,8 +260,7 @@ function ToolsDropdown() {
     { key: 'analyzer',   to: '/tools/analyzer',   label: 'Microstock Analyzer', Icon: BarChart3  },
     { key: 'bgRemover',  to: '/tools/bg-remover', label: 'BG Remover',       Icon: ImageMinus  },
     { key: 'upscaler',   to: '/tools/upscaler',   label: 'Image Upscaler',   Icon: ZoomIn      },
-    { key: 'vectorizer', to: '/tools/vectorizer', label: 'B&W Vectorizer',   Icon: Scissors    },
-    { key: 'colorVectorizer', to: '/tools/color-vectorizer', label: 'Color Vectorizer', Icon: Droplets },
+    { key: 'vectorizer', to: '/tools/vectorizer', label: 'Vectorizer',   Icon: Scissors    },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack },
     { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Wand2 },
   ]

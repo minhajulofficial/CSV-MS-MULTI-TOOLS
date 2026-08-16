@@ -585,7 +585,7 @@ export function buildColorEpsString({ layers, width, height, transparentBg, bgCo
   return `%!PS-Adobe-3.0 EPSF-3.0
 %%BoundingBox: 0 0 ${width} ${height}
 %%HiResBoundingBox: 0 0 ${width} ${height}
-%%Creator: CSV Tree Color Vectorizer (csvtree.pro.bd)
+%%Creator: CSV Tree Vectorizer (csvtree.pro.bd)
 %%Title: ${safeTitle}
 %%CreationDate: ${date}
 %%LanguageLevel: 2

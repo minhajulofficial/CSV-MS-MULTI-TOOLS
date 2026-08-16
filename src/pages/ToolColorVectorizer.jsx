@@ -9,18 +9,12 @@
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
-import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, Upload, Palette as PaletteIcon, Download, Loader2,
+  Upload, Palette as PaletteIcon, Download, Loader2,
   Trash2, RotateCcw, Eye, FileImage, Layers, Image as ImageIcon,
   CheckCircle2, AlertCircle, X, Package, ZoomIn, ZoomOut, Move,
   Sparkles, Sliders, FileType2, Gauge, Droplets,
 } from 'lucide-react';
-import Topbar from '../components/Topbar';
-import ToolNav from '../components/ToolNav';
-import Footer from '../components/Footer';
-import SiteMeta from '../components/SiteMeta';
-import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { getToolUploadLimit } from '../services/userService';
@@ -274,10 +268,10 @@ function RangeRow({ label, value, setValue, min, max, step, unit, hint, format }
   );
 }
 
-export default function ToolColorVectorizer() {
+export default function ColorVectorizerPane() {
   const toast = useToast();
   const { settings: siteSettings } = useSiteSettings();
-  const maxBatchFiles = getToolUploadLimit(siteSettings, 'colorVectorizer');
+  const maxBatchFiles = getToolUploadLimit(siteSettings, 'vectorizer');
   const hasBatchCap = Number.isFinite(maxBatchFiles);
   const fileInputRef = useRef();
 
@@ -632,31 +626,8 @@ export default function ToolColorVectorizer() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-      <SiteMeta {...(getToolSeo('colorVectorizer') || {})} />
-      <ToolNav />
-      <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
-
-      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
-        <div className="max-w-[1100px] mx-auto px-3 md:px-5 py-6">
-          <Link to="/tools/generator" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-4 transition-colors">
-            <ArrowLeft size={14} /> Back to Generator
-          </Link>
-
-          <header className="flex items-start gap-4 mb-5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-400 to-orange-500 text-white flex items-center justify-center shadow-lg shrink-0">
-              <PaletteIcon size={22} />
-            </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold">Color Vectorizer</h1>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Turn any photo into a clean, multi-color vector — automatic color quantization, background removal
-                and smooth curve tracing, like a desktop vector-magic tool. Download as SVG, EPS or PNG, fully in your browser.
-              </p>
-            </div>
-          </header>
-
-          <div className="inline-flex items-center gap-1 p-1 rounded-full bg-gray-100 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 mb-5">
+    <>
+      <div className="inline-flex items-center gap-1 p-1 rounded-full bg-gray-100 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 mb-5">
             <button
               type="button"
               onClick={() => setMode('single')}
@@ -967,10 +938,7 @@ export default function ToolColorVectorizer() {
               </p>
             </div>
           </section>
-        </div>
-        <Footer />
-      </main>
-    </div>
+    </>
   );
 }
 

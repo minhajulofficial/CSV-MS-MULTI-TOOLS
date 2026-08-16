@@ -89,11 +89,6 @@
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://csvtree.pro.bd/tools/color-vectorizer</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
     <loc>https://csvtree.pro.bd/tools/analyzer</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>

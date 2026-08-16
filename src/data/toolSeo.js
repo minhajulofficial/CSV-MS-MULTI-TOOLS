@@ -168,53 +168,33 @@ export const TOOL_SEO = {
     ],
   },
   vectorizer: {
-    title: 'B&W Silhouette Vectorizer',
+    title: 'Vectorizer',
     description:
-      'Free in-browser image vectorizer. Convert any photo into a clean black & white silhouette SVG — perfect for microstock contributors. No signup, no API key, no upload — your image never leaves your device.',
+      'Free in-browser image vectorizer with two models: turn any photo into a clean black & white silhouette, or a full-color vector with automatic color quantization and background removal. No signup, no API key, no upload — your image never leaves your device.',
     keywords: [
       'free image vectorizer',
       'B&W silhouette vectorizer',
+      'color vectorizer',
       'image to SVG',
       'silhouette maker online',
       'raster to vector',
       'black and white silhouette',
+      'photo to vector',
+      'multi color vector',
+      'vector magic alternative',
       'microstock silhouette',
       'browser based vectorizer',
       'png to svg',
       'jpg to svg',
-    ],
-    jsonLd: [
-      softwareLd({
-        name: 'B&W Silhouette Vectorizer',
-        slug: '/tools/vectorizer',
-        description: 'Free in-browser image-to-SVG vectorizer that produces clean black & white silhouettes.',
-      }),
-      breadcrumbLd('/tools/vectorizer', 'B&W Silhouette Vectorizer'),
-    ],
-  },
-  colorVectorizer: {
-    title: 'Color Vectorizer',
-    description:
-      'Free in-browser color vectorizer. Turn any photo into a clean multi-color vector with automatic color quantization and background removal — Vector-Magic style. No upload, no API key; download as SVG, EPS or PNG.',
-    keywords: [
-      'color vectorizer',
-      'photo to vector',
-      'image to svg color',
-      'raster to vector color',
-      'vector magic alternative',
-      'multi color vector',
-      'logo vectorizer',
-      'png to svg color',
       'jpg to vector',
-      'free vectorizer online',
     ],
     jsonLd: [
       softwareLd({
-        name: 'Color Vectorizer',
-        slug: '/tools/color-vectorizer',
-        description: 'Free in-browser color photo-to-vector converter with automatic quantization and background removal.',
+        name: 'Vectorizer',
+        slug: '/tools/vectorizer',
+        description: 'Free in-browser image-to-SVG vectorizer with B&W silhouette and full-color tracing.',
       }),
-      breadcrumbLd('/tools/color-vectorizer', 'Color Vectorizer'),
+      breadcrumbLd('/tools/vectorizer', 'Vectorizer'),
     ],
   },
   analyzer: {

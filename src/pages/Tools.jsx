@@ -7,7 +7,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, Scissors, BarChart3, SquareStack, Wand2, Droplets,
+  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, Scissors, BarChart3, SquareStack, Wand2,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -25,7 +25,6 @@ const ICONS = {
   palette: Palette,
   ascii: Hash,
   vectorizer: Scissors,
-  colorVectorizer: Droplets,
   analyzer: BarChart3,
   stockBuilder: SquareStack,
   promptGenerator: Wand2,

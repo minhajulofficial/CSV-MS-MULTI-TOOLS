@@ -14,12 +14,13 @@ import {
   ArrowLeft, Upload, Scissors, Download, Loader2, Wand2,
   Trash2, RotateCcw, Eye, FileImage, Layers, Image as ImageIcon,
   CheckCircle2, AlertCircle, X, Package, ZoomIn, ZoomOut, Move,
-  Sparkles, Sliders, FileType2, Gauge,
+  Sparkles, Sliders, FileType2, Gauge, Droplets,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
+import ColorVectorizerPane from './ToolColorVectorizer';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -776,6 +777,7 @@ export default function ToolVectorizer() {
   const [pngScale, setPngScale] = useState(2);
 
   const [mode, setMode] = useState('single');
+  const [subTool, setSubTool] = useState('bw');
   const [batchItems, setBatchItems] = useState([]);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchDragOver, setBatchDragOver] = useState(false);
@@ -1130,14 +1132,43 @@ export default function ToolVectorizer() {
               <Scissors size={22} />
             </div>
             <div>
-              <h1 className="text-2xl md:text-3xl font-bold">B&amp;W Silhouette Vectorizer</h1>
+              <h1 className="text-2xl md:text-3xl font-bold">Vectorizer</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Drop a photo and trace it into a clean black &amp; white silhouette — denoise, despeckle, and tweak with live preview, then download as SVG, EPS or PNG.
+                Two models in one tool. Trace photos into clean black &amp; white silhouettes, or full-color vectors with automatic quantization and background removal — denoise, despeckle, and tweak with live preview, then download as SVG, EPS or PNG.
                 Microstock-ready (Adobe Stock, Shutterstock, Vecteezy, Magnific (freepik)). Runs entirely in your browser.
               </p>
             </div>
           </header>
 
+          <div className="inline-flex items-center gap-1 p-1 rounded-full bg-gray-100 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 mb-5">
+            <button
+              type="button"
+              onClick={() => setSubTool('bw')}
+              className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                subTool === 'bw'
+                  ? 'bg-white dark:bg-gray-900 text-indigo-600 dark:text-indigo-300 shadow-sm'
+                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+              }`}
+            >
+              <Scissors size={12} /> B&amp;W silhouette
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTool('color')}
+              className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                subTool === 'color'
+                  ? 'bg-white dark:bg-gray-900 text-indigo-600 dark:text-indigo-300 shadow-sm'
+                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+              }`}
+            >
+              <Droplets size={12} /> Color
+            </button>
+          </div>
+
+          {subTool === 'color' ? (
+            <ColorVectorizerPane />
+          ) : (
+          <>
           <div className="inline-flex items-center gap-1 p-1 rounded-full bg-gray-100 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-800 mb-5">
             <button
               type="button"
@@ -1480,6 +1511,8 @@ export default function ToolVectorizer() {
               </p>
             </div>
           </section>
+          </>
+          )}
         </div>
         <Footer />
       </main>
