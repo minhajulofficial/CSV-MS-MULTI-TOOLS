@@ -294,6 +294,57 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/ai-label-remover', 'AI Label Remover'),
     ],
   },
+  ditherStudio: {
+    title: 'Dither Studio — Bayer, Error Diffusion & Dot Halftone Generator',
+    description:
+      'Free browser-based dithering tool. Apply threshold, Bayer 2x2–16x16 ordered dithering, Floyd-Steinberg, Atkinson, Jarvis, Stucki and Burkes error diffusion, scanlines, crosshatch or dot halftone to any image. Adjust highlights, midtones, shadows, brightness, contrast and palette, then export PNG, SVG vector or copy to clipboard — 100% in your browser.',
+    keywords: [
+      'dithering tool',
+      'image dithering',
+      'bayer matrix dither',
+      'floyd-steinberg online',
+      'atkinson dithering',
+      'error diffusion',
+      'dot halftone generator',
+      'pixel dither effect',
+      'retro pixel art effect',
+      'dither image to svg',
+      'ordered dithering',
+      'scanline dither',
+      'crosshatch effect image',
+      'dither png',
+      'image posterize pixelate',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Dither Studio', slug: '/tools/dither-studio', description: 'Premium image dithering — thresholds, Bayer matrices, error diffusion, scanlines, crosshatch and dot halftone, with PNG / SVG export.' }),
+      breadcrumbLd('/tools/dither-studio', 'Dither Studio'),
+    ],
+  },
+  halftoneStudio: {
+    title: 'Halftone Studio — Halftone Dot & Stippling Generator',
+    description:
+      'Free professional halftone and stippling generator. Turn any photo into amplitude-modulated dot grids (square, hexagonal or radial), threshold-matrix dithers, or character patterns. Control spacing, rotation, dot shape and size, source colors and more, then export as PNG or SVG vector — all in your browser.',
+    keywords: [
+      'halftone generator',
+      'halftone dot pattern',
+      'stippling generator',
+      'photo to halftone',
+      'halftone effect online',
+      'dot grid image',
+      'halftone svg',
+      'amplitude modulation halftone',
+      'comic dot effect',
+      'halftone pattern generator',
+      'bmp halftone',
+      'retro dot art',
+      'screen printing halftone',
+      'halftone image to vector',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Halftone Studio', slug: '/tools/halftone-studio', description: 'Professional halftone & stippling generator — amplitude-modulated dot grids, threshold matrices and character patterns with PNG / SVG export.' }),
+      breadcrumbLd('/tools/halftone-studio', 'Halftone Studio'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {

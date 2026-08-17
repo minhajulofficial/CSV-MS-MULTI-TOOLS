@@ -45,6 +45,8 @@ const ToolStockBuilder = React.lazy(() => import('./pages/ToolStockBuilder'));
 const ToolPromptGenerator = React.lazy(() => import('./pages/ToolPromptGenerator'));
 const ToolUsefulLinks = React.lazy(() => import('./pages/ToolUsefulLinks'));
 const ToolAiLabelRemover = React.lazy(() => import('./pages/ToolAiLabelRemover'));
+const ToolDitherStudio = React.lazy(() => import('./pages/ToolDitherStudio'));
+const ToolHalftoneStudio = React.lazy(() => import('./pages/ToolHalftoneStudio'));
 
 function ToolFallback() {
   return (
@@ -182,6 +184,26 @@ function App() {
                     <ToolGateGuard toolKey="aiLabelRemover">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolAiLabelRemover />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/dither-studio"
+                  element={
+                    <ToolGateGuard toolKey="ditherStudio">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolDitherStudio />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/halftone-studio"
+                  element={
+                    <ToolGateGuard toolKey="halftoneStudio">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolHalftoneStudio />
                       </Suspense>
                     </ToolGateGuard>
                   }

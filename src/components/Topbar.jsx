@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Link2, BadgeCheck,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -288,6 +288,8 @@ function ToolsDropdown() {
     { key: 'bento',      to: '/tools/bento',      label: 'Bento Builder',    Icon: LayoutGrid  },
     { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links',  Icon: Link2       },
     { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
+    { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
+    { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
   ]
     .map((it) => ({ ...it, cfg: { ...tools[it.key] || {} }, order: getToolOrder(settings, it.key) }))
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
@@ -320,7 +322,9 @@ function ToolsDropdown() {
                   <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">Others Tools</span>
                   <span className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
                 </div>
-                {othersItems.map(renderRow)}
+                <div className="grid grid-cols-2 gap-1 p-1.5">
+                  {othersItems.map(renderGridRow)}
+                </div>
               </>
             )}
             {items.length === 0 && moreItems.length === 0 && othersItems.length === 0 && (
@@ -357,6 +361,22 @@ function ToolsDropdown() {
         <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${badge.cls}`}>
           {badge.text}
         </span>
+      </Link>
+    );
+  }
+
+  function renderGridRow({ to, label, Icon }) {
+    return (
+      <Link
+        key={to}
+        to={to}
+        onClick={() => setOpen(false)}
+        className="flex flex-col items-center gap-1.5 px-2 py-3 rounded-lg text-center transition-colors text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
+      >
+        <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+          <Icon size={14} />
+        </span>
+        <span className="text-[10px] font-bold leading-tight">{label}</span>
       </Link>
     );
   }

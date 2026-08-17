@@ -4,7 +4,7 @@ import {
   Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
-  Lock, MousePointerClick, Wand2, SquareStack, Puzzle, BadgeCheck,
+  Lock, MousePointerClick, Wand2, SquareStack, Puzzle, BadgeCheck, Grid3x3, Dices,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
@@ -290,6 +290,16 @@ function ToolsShowcase({ tools }) {
       key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover',
       Icon: BadgeCheck, gradient: 'from-teal-400 to-cyan-600',
       blurb: 'Strip C2PA, XMP, EXIF and PNG metadata losslessly so AI-generated images no longer carry the "AI info" label. 100% in-browser.',
+    },
+    {
+      key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio',
+      Icon: Grid3x3, gradient: 'from-lime-400 to-green-600',
+      blurb: 'Premium image dithering — Bayer matrices, Floyd-Steinberg, Atkinson, dot halftone and more. Export PNG or SVG vector.',
+    },
+    {
+      key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio',
+      Icon: Dices, gradient: 'from-orange-400 to-red-500',
+      blurb: 'Professional halftone & stippling — amplitude-modulated dot grids, threshold matrices and character patterns. PNG or SVG export.',
     },
   ]
     // `cfgKey` lets a card inherit the gating of another tool. The

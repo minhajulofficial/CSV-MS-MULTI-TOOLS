@@ -12,7 +12,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -46,6 +46,8 @@ const OTHERS_TOOLS = [
   { key: 'bento',     to: '/tools/bento',     label: 'Bento Builder',  Icon: LayoutGrid  },
   { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links', Icon: Link2 },
   { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
+  { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
+  { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
 ];
 
 // Secondary section entries that bypass the tool-gating config — they
@@ -277,14 +279,14 @@ export default function ToolNav() {
         </div>
       </aside>
 
-      {/* Others Tools flyout — csvnest-style popup listing the secondary
-          tools. Anchored to the sidebar trigger and rendered through a
-          portal so it floats above the page content. */}
+      {/* Others Tools flyout — grid popup listing the secondary tools.
+          Anchored to the sidebar trigger and rendered through a portal so
+          it floats above the page content. */}
       {othersOpen && othersPos && createPortal(
         <>
           <PopoverBackdrop onClose={closeOthers} />
           <div
-            className="fixed z-50 w-56 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden py-1"
+            className="fixed z-50 w-[272px] rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden"
             style={{ top: othersPos.top, left: othersPos.left }}
             role="menu"
             aria-label="Others Tools"
@@ -292,32 +294,34 @@ export default function ToolNav() {
             <div className="px-3 py-2 text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 border-b border-gray-100 dark:border-gray-800">
               Others Tools
             </div>
-            {OTHERS_TOOLS.map(({ key, to, label, Icon }) => {
-              const isActive = location.pathname === to
-                || (to !== '/' && location.pathname.startsWith(to));
-              return (
-                <Link
-                  key={key}
-                  to={to}
-                  onClick={closeOthers}
-                  role="menuitem"
-                  className={`flex items-center gap-2.5 px-3 py-2 text-xs font-semibold transition-colors ${
-                    isActive
-                      ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
-                      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70'
-                  }`}
-                >
-                  <span className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
-                    isActive
-                      ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
-                      : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
-                  }`}>
-                    <Icon size={12} />
-                  </span>
-                  {label}
-                </Link>
-              );
-            })}
+            <div className="grid grid-cols-2 gap-1 p-2">
+              {OTHERS_TOOLS.map(({ key, to, label, Icon }) => {
+                const isActive = location.pathname === to
+                  || (to !== '/' && location.pathname.startsWith(to));
+                return (
+                  <Link
+                    key={key}
+                    to={to}
+                    onClick={closeOthers}
+                    role="menuitem"
+                    className={`flex flex-col items-center gap-1.5 px-2 py-3 rounded-lg text-center transition-colors ${
+                      isActive
+                        ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
+                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      isActive
+                        ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+                        : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                    }`}>
+                      <Icon size={14} />
+                    </span>
+                    <span className="text-[10px] font-bold leading-tight">{label}</span>
+                  </Link>
+                );
+              })}
+            </div>
           </div>
         </>,
         document.body
