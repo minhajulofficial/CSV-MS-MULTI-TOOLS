@@ -286,7 +286,7 @@ function BeforeAfterPreview({ item, fmtExt, onClose }) {
   const dims = (d) => (d && d.width ? `${d.width} × ${d.height}` : '');
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-3 sm:p-6"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

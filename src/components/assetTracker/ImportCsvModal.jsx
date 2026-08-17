@@ -49,7 +49,7 @@ export default function ImportCsvModal({ onClose, onImport }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 bg-black/50 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 bg-black/50">
       <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-full max-w-xl my-8 shadow-xl">
         <div className="flex items-start justify-between gap-3 p-4 border-b border-gray-100 dark:border-gray-800">
           <div>

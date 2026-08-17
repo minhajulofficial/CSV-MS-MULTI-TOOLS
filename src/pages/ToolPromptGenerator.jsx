@@ -1187,7 +1187,7 @@ export default function ToolPromptGenerator() {
       {/* Docs modal */}
       {showDocs && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowDocs(false)} />
+          <div className="absolute inset-0 bg-black/40" onClick={() => setShowDocs(false)} />
           <div className="relative w-full max-w-lg max-h-[80vh] overflow-y-auto rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl">
             <div className="sticky top-0 bg-white dark:bg-gray-900 px-5 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2"><BookOpen size={15} className="text-green-500" /> How the Prompt Generator works</h3>

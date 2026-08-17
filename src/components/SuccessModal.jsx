@@ -77,7 +77,7 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
   // `fixed` element into an `absolute`-positioned one — making the modal
   // appear far below the viewport when the page has many results.
   return createPortal(
-    <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 modal-overlay" onClick={close}>
+    <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4 modal-overlay" onClick={close}>
       <div
         className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden modal-content max-h-[calc(100vh-2rem)] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}

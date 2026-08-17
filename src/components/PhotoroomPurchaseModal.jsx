@@ -274,7 +274,7 @@ export default function PhotoroomPurchaseModal({ product, onClose }) {
 function Wrapper({ children, onClose }) {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center modal-overlay px-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
+      <div className="absolute inset-0 bg-black/50" />
       <div
         className="relative w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-2xl modal-content max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}

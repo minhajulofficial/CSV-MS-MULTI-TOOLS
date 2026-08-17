@@ -107,7 +107,7 @@ export default function ToolNav() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="lg:hidden fixed top-[14px] left-3 z-50 p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 bg-white/95 dark:bg-gray-900/95 shadow-sm border border-gray-100 dark:border-gray-800 backdrop-blur transition-colors"
+        className="lg:hidden fixed top-[14px] left-3 z-50 p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 bg-white dark:bg-gray-900 shadow-sm border border-gray-100 dark:border-gray-800 transition-colors"
         aria-label="Toggle navigation"
       >
         {open ? <X size={18} /> : <Menu size={18} />}
@@ -115,7 +115,7 @@ export default function ToolNav() {
 
       {/* Mobile overlay */}
       {open && (
-        <div className="lg:hidden fixed inset-0 bg-black/40 z-40 backdrop-blur-sm" onClick={close} />
+        <div className="lg:hidden fixed inset-0 bg-black/40 z-40" onClick={close} />
       )}
 
       <aside

@@ -28,7 +28,7 @@ export default function TutorialModal({ onClose }) {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center modal-overlay px-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
+      <div className="absolute inset-0 bg-black/50" />
       <div
         onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-xl rounded-2xl bg-gradient-to-b from-white to-gray-50 dark:from-gray-900 dark:to-gray-950 border border-gray-200 dark:border-gray-800 shadow-2xl overflow-hidden modal-content max-h-[90vh] flex flex-col"

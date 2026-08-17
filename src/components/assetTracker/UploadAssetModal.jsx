@@ -63,7 +63,7 @@ export default function UploadAssetModal({ onClose, onSave }) {
     'w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/40';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 bg-black/50 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 bg-black/50">
       <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 w-full max-w-lg my-8 shadow-xl">
         <div className="flex items-start justify-between gap-3 p-4 border-b border-gray-100 dark:border-gray-800">
           <div>
