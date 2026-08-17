@@ -108,8 +108,15 @@ input[type='range']::-moz-range-thumb {
   to   { transform: scale(1);    opacity: 1; }
 }
 
-/* Stagger children: apply .stagger-children on the parent */
-.stagger-children > * { animation: slideUp 0.45s ease-out both; }
+/* Stagger children: apply .stagger-children on the parent.
+   Uses `backwards` fill mode (not `both`/`forwards`) so the final
+   `translateY(0)` keyframe is NOT persisted as a permanent transform.
+   A lingering identity transform on an ancestor creates a containing
+   block, which makes every `position: fixed` element inside the page
+   (Topbar, modals) lay out relative to that ancestor instead of the
+   viewport — and on Windows Chrome/Edge this also triggers the
+   intermittent full-black compositor bug when such layers re-composite. */
+.stagger-children > * { animation: slideUp 0.45s ease-out backwards; }
 .stagger-children > *:nth-child(1) { animation-delay: 0.04s; }
 .stagger-children > *:nth-child(2) { animation-delay: 0.08s; }
 .stagger-children > *:nth-child(3) { animation-delay: 0.12s; }

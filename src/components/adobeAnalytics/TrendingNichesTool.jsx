@@ -272,7 +272,7 @@ export default function TrendingNichesTool() {
                     <TrendingUp size={20} />
                   </div>
                 )}
-                <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur text-white text-[9px] font-bold uppercase tracking-wider">Trending</span>
+                <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-bold uppercase tracking-wider">Trending</span>
               </div>
               <div className="p-3">
                 <p className="text-xs font-extrabold">{n.name}</p>

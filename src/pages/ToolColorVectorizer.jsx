@@ -111,7 +111,7 @@ function ZoomablePreview({ src, alt, height = 360, busy = false, placeholder }) 
         )}
       </div>
       {src && (
-        <div className="absolute bottom-2 right-2 flex items-center gap-1 bg-white/90 dark:bg-gray-900/90 backdrop-blur rounded-full border border-gray-200 dark:border-gray-700 px-1 py-0.5 shadow-sm">
+        <div className="absolute bottom-2 right-2 flex items-center gap-1 bg-white/90 dark:bg-gray-900/90 rounded-full border border-gray-200 dark:border-gray-700 px-1 py-0.5 shadow-sm">
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))}
@@ -153,7 +153,7 @@ function ZoomablePreview({ src, alt, height = 360, busy = false, placeholder }) 
         </div>
       )}
       {src && zoom > 1 && (
-        <div className="absolute top-2 left-2 inline-flex items-center gap-1 bg-white/90 dark:bg-gray-900/90 backdrop-blur rounded-full border border-gray-200 dark:border-gray-700 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 shadow-sm">
+        <div className="absolute top-2 left-2 inline-flex items-center gap-1 bg-white/90 dark:bg-gray-900/90 rounded-full border border-gray-200 dark:border-gray-700 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 shadow-sm">
           <Move size={10} /> drag to pan
         </div>
       )}

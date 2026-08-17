@@ -55,7 +55,7 @@ function ToastItem({ toast, onClose }) {
     cls = 'border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:border-amber-800 dark:text-amber-300';
   }
   return (
-    <div className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 shadow-lg backdrop-blur ${cls}`}>
+    <div className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 shadow-lg ${cls}`}>
       <Icon size={16} className="mt-0.5 flex-shrink-0" />
       <p className="text-xs flex-1 leading-relaxed break-words">{message}</p>
       <button onClick={onClose} className="opacity-60 hover:opacity-100 transition-opacity">

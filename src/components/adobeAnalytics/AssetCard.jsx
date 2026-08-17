@@ -62,13 +62,13 @@ export default function AssetCard({ asset: a, copied, onCopy, onOpen, contributo
             </span>
           )}
           {ct && (
-            <span className="px-1.5 py-0.5 rounded bg-black/60 backdrop-blur text-white text-[9px] font-bold uppercase tracking-wider">
+            <span className="px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-bold uppercase tracking-wider">
               {ct}
             </span>
           )}
         </div>
         {a.aiStatus && (
-          <span className={`absolute top-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-bold backdrop-blur-md ${
+          <span className={`absolute top-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-bold ${
             isAi ? 'bg-purple-500/90 text-white' : 'bg-emerald-500/90 text-white'
           }`}>
             {isAi ? 'AI Generated' : 'Human-created'}

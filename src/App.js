@@ -9,6 +9,7 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import AdminRoute from './components/auth/AdminRoute';
 import ToolGateGuard from './components/ToolGateGuard';
 import GlobalScripts from './components/GlobalScripts';
+import ErrorBoundary from './components/ErrorBoundary';
 import PublicOnly from './components/PublicOnly';
 import Dashboard from './pages/Dashboard';
 import Landing from './pages/Landing';
@@ -62,6 +63,7 @@ function App() {
             <SettingsProvider>
               <ToolNavProvider>
               <GlobalScripts />
+              <ErrorBoundary fullPage>
               <Routes>
                 <Route path="/" element={<Landing />} />
                 <Route path="/tools/generator" element={<Dashboard />} />
@@ -194,6 +196,7 @@ function App() {
                 <Route path="/signup" element={<Navigate to="/" replace />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
+              </ErrorBoundary>
               </ToolNavProvider>
             </SettingsProvider>
           </AuthProvider>
