@@ -331,9 +331,9 @@ export default function ToolNav() {
 // identical no matter where the tool lives.
 function ToolLink({ item, location, admin, currentUser, onNavigate, collapsed }) {
   const { key, to, label, Icon, cfg } = item;
-  const access = cfg.accessLevel || 'free';
-  const cost = Number(cfg.cost) || 0;
-  const requireLogin = cfg.requireLogin !== false;
+  const access = cfg?.accessLevel || 'free';
+  const cost = Number(cfg?.cost) || 0;
+  const requireLogin = cfg?.requireLogin !== false;
   const locked = !admin && requireLogin && !currentUser;
   const isActive = location.pathname === to
     || (to !== '/' && location.pathname.startsWith(to));
@@ -360,7 +360,7 @@ function ToolLink({ item, location, admin, currentUser, onNavigate, collapsed })
           <Icon size={13} />
         </span>
         <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
-        {cfg.featured && (
+        {cfg?.featured && (
           <Star size={11} className={`${isActive ? 'text-white/90' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Featured" />
         )}
         {access === 'premium' && (

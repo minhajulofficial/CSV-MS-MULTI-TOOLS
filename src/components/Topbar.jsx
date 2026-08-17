@@ -288,7 +288,9 @@ function ToolsDropdown() {
     { key: 'bento',      to: '/tools/bento',      label: 'Bento Builder',    Icon: LayoutGrid  },
     { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links',  Icon: Link2       },
     { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
-  ];
+  ]
+    .map((it) => ({ ...it, cfg: { ...tools[it.key] || {} }, order: getToolOrder(settings, it.key) }))
+    .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
 
   return (
     <div className="relative" onMouseLeave={() => setOpen(false)}>
@@ -333,8 +335,8 @@ function ToolsDropdown() {
   );
 
   function renderRow({ to, label, Icon, cfg }) {
-    const access = cfg.accessLevel || 'free';
-    const cost = Number(cfg.cost) || 0;
+    const access = (cfg?.accessLevel) || 'free';
+    const cost = Number(cfg?.cost) || 0;
     const badge = access === 'premium'
       ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
       : cost > 0
@@ -350,7 +352,7 @@ function ToolsDropdown() {
         <span className="flex items-center gap-2">
           <Icon size={12} />
           {label}
-          {cfg.featured && <Star size={9} className="text-amber-500 fill-current" aria-label="Featured" />}
+          {cfg?.featured && <Star size={9} className="text-amber-500 fill-current" aria-label="Featured" />}
         </span>
         <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${badge.cls}`}>
           {badge.text}
