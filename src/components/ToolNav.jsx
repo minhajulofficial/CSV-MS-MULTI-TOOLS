@@ -12,12 +12,13 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import PopoverBackdrop from './popups/PopoverBackdrop';
+import ToolGuidePopup from './popups/ToolGuidePopup';
 import { isAdmin, DEFAULT_TOOLS, getToolOrder } from '../services/userService';
 
 const NAV_ITEMS = [
@@ -61,6 +62,7 @@ export default function ToolNav() {
   const [open, setOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [othersPos, setOthersPos] = useState(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const othersBtnRef = useRef(null);
   const location = useLocation();
   const { currentUser } = useAuth();
@@ -228,6 +230,24 @@ export default function ToolNav() {
                 collapsed={collapsed}
               />
             ))}
+            {/* Tools Guide — always visible, opens the all-tools reference
+                popup regardless of the admin tool toggles. */}
+            <li>
+              <button
+                type="button"
+                onClick={() => setGuideOpen(true)}
+                title={collapsed ? 'Tools Guide' : undefined}
+                aria-label="Tools Guide"
+                className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
+                  collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
+                } text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white`}
+              >
+                <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                  <BookOpen size={13} />
+                </span>
+                <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>Tools Guide</span>
+              </button>
+            </li>
             {MORE_STATIC.map(({ key, to, label, Icon }) => {
               const isActive = location.pathname === to
                 || (to !== '/' && location.pathname.startsWith(to));
@@ -330,6 +350,10 @@ export default function ToolNav() {
           </div>
         </>,
         document.body
+      )}
+
+      {guideOpen && (
+        <ToolGuidePopup onClose={() => setGuideOpen(false)} />
       )}
     </>
   );
