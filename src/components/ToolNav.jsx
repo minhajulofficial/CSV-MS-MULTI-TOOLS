@@ -90,10 +90,15 @@ export default function ToolNav() {
     const el = othersBtnRef.current;
     if (el) {
       const r = el.getBoundingClientRect();
-      setOthersPos({
-        top: r.top,
-        left: Math.min(r.left + r.width + 10, (typeof window !== 'undefined' ? window.innerWidth : 1000) - 232),
-      });
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1000;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+      // Popup is ~272px wide; keep it inside the viewport horizontally.
+      const left = Math.min(r.left + r.width + 10, vw - 280);
+      // Clamp vertically so the bottom row of tools never falls below the
+      // viewport edge when the trigger sits low in the sidebar.
+      const POPUP_MAX_H = 360;
+      const top = Math.min(r.top, Math.max(8, vh - POPUP_MAX_H - 8));
+      setOthersPos({ top, left });
     }
     setOthersOpen((v) => !v);
   }
@@ -286,7 +291,7 @@ export default function ToolNav() {
         <>
           <PopoverBackdrop onClose={closeOthers} />
           <div
-            className="fixed z-50 w-[272px] rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden"
+            className="fixed z-50 w-[272px] rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl max-h-[calc(100vh-16px)] overflow-y-auto"
             style={{ top: othersPos.top, left: othersPos.left }}
             role="menu"
             aria-label="Others Tools"

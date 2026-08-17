@@ -304,8 +304,8 @@ function ToolsDropdown() {
         Tools <ChevronDown size={11} />
       </button>
       {open && (
-        <div className="absolute left-0 top-full pt-2 w-60 z-50">
-          <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg overflow-hidden">
+        <div className="absolute left-0 top-full pt-2 w-64 z-50">
+          <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg max-h-[calc(100vh-88px)] overflow-y-auto">
             {items.map(renderRow)}
             {moreItems.length > 0 && (
               <>
