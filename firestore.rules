@@ -136,6 +136,14 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Useful Links catalog (admin "Useful Links" tab ↔ /tools/useful-links).
+    // Public read so signed-out visitors see the grid; only the admin can
+    // create / edit / unpublish / delete rows (seed overrides included).
+    match /usefulLinks/{linkId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // Photoroom browser extension backend (CSV Tree - Photoroom).
     //
     //   photoroom_config/settings  → buy URLs, expiry-warning days,
