@@ -7,10 +7,12 @@
 //       - AI Fast     — Real-ESRGAN realesr-general-x4v3 (HF Space worker).
 //       - AI Plus     — RealESRGAN_x4plus (best quality, slower).
 //       - Anime       — RealESRGAN_x4plus_anime_6B (illustrations).
-//     AI modes use the async job API (POST /jobs/upscale-ai → poll → result).
-//     Scales 2/3/4/6/8. Requests go through the same-origin Vercel proxy
-//     (/api/upscale-proxy) which injects the shared abuse-protection token
-//     server-side so the token never ships to the browser.
+//     All server modes use the async job API (POST /jobs/upscale-ai with the
+//     chosen mode → poll → result). Fast rides the same reliable queue as the
+//     AI modes instead of the old blocking /upscale call. Scales 2/3/4/6/8.
+//     Requests go through the same-origin Vercel proxy (/api/upscale-proxy)
+//     which injects the shared abuse-protection token server-side so the
+//     token never ships to the browser.
 //
 //   * Your PC (fully on-device — nothing is uploaded):
 //       - Fast        — pure client-side LANCZOS via canvas. Instant.
@@ -175,22 +177,13 @@ async function fetchViaProxy(path, { method = 'POST', body, signal, headers = {}
 }
 
 async function runServerUpscale({ file, scale, fmt, quality, mode, signal, onProgress }) {
-  if (mode === 'fast') {
-    onProgress(10, 'Uploading…');
-    const body = new FormData();
-    body.append('file', file, file.name);
-    body.append('scale', String(scale));
-    body.append('format', fmt.backendFormat || fmt.id);
-    body.append('quality', String(quality));
-    body.append('mode', 'fast');
-    const res = await fetchViaProxy('/upscale', { method: 'POST', body, signal });
-    if (!res.ok) throw new Error(await readErrorDetail(res));
-    onProgress(85, 'Decoding…');
-    return res.blob();
-  }
-
-  // Async AI modes.
-  onProgress(5, 'Submitting…');
+  // Fast (Pillow LANCZOS) and the AI modes are all served by the backend's
+  // async job pipeline. We route Fast through /jobs/upscale-ai (with mode=
+  // 'fast') instead of the old synchronous /upscale call so it rides the same
+  // reliable queue the AI modes use and never hits the proxy's 60s blocking
+  // timeout. Verified live: a mode='fast' job submits, runs and returns a
+  // result just like the AI modes.
+  onProgress(5, mode === 'fast' ? 'Uploading…' : 'Submitting…');
   const body = new FormData();
   body.append('file', file, file.name);
   body.append('scale', String(scale));
@@ -208,7 +201,7 @@ async function runServerUpscale({ file, scale, fmt, quality, mode, signal, onPro
   while (true) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (Date.now() - startedAt > AI_POLL_TIMEOUT_MS) {
-      throw new Error('AI job is taking longer than 30 minutes and will not complete. Try Fast mode or a smaller image.');
+      throw new Error('This job is taking longer than 30 minutes and will not complete. Try a smaller image.');
     }
     await sleep(AI_POLL_INTERVAL_MS, signal);
     const statusRes = await fetchViaProxy(`/jobs/${jobId}`, {
@@ -221,11 +214,11 @@ async function runServerUpscale({ file, scale, fmt, quality, mode, signal, onPro
       throw new Error(await readErrorDetail(statusRes));
     }
     const status = await statusRes.json();
-    if (status.status === 'error') throw new Error(status.error || 'AI job failed.');
+    if (status.status === 'error') throw new Error(status.error || 'Upscale job failed.');
     const backendPct = Math.round(Math.max(0, Math.min(1, status.progress || 0)) * 100);
     if (backendPct > lastBackendProgress) lastBackendProgress = backendPct;
-    let stage = 'AI worker is queued…';
-    if (status.status === 'running') stage = 'AI running…';
+    let stage = mode === 'fast' ? 'Worker is queued…' : 'AI worker is queued…';
+    if (status.status === 'running') stage = mode === 'fast' ? 'Upscaling…' : 'AI running…';
     if (status.status === 'done') stage = 'Finalising…';
     const synthetic = Math.min(90, 10 + Math.floor((Date.now() - startedAt) / 1000));
     onProgress(Math.max(synthetic, lastBackendProgress), stage);
