@@ -61,10 +61,10 @@ export const SEED_USEFUL_LINKS = [
   },
   {
     id: 'flow-image-automation',
-    name: 'Flow Image Automation',
+    name: 'Flow Image Automation update version',
     shortDescription: 'Automate text-to-image generation on Google Flow and download results at scale.',
     description: 'A shared Google Flow tool that queues text-to-image prompts, runs them sequentially and saves every generated image to disk — built for batch generation workflows.',
-    url: 'https://labs.google/fx/tools/flow/shared/tool/cf33a185-ace7-46e3-b63b-ecbfab74d280',
+    url: 'https://labs.google/fx/tools/flow/shared/tool/0ffb2e7d-9528-4c65-8337-ec33697be54a',
     logoUrl: '',
     category: 'Automation',
     featured: false,
