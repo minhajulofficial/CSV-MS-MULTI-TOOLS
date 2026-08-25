@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sliders, Type, FileText, Image as ImageIcon, Sparkles, Camera, Sun, Key, Brain } from 'lucide-react';
+import { Sliders, Type, Image as ImageIcon, Sparkles, Camera, Sun, Key, Brain } from 'lucide-react';
 import { getProvider, getSelectedProvider } from '../services/aiApi';
 import { DREAMSTIME_CATEGORIES, AI_CATEGORY_ID } from '../services/dreamstimeRules';
 import ExtensionPromoCard from './ExtensionPromoCard';

@@ -4,6 +4,8 @@
  * platform's official upload-metadata template.
  */
 
+import { toCategoryNames } from './dreamstimeRules';
+
 export const PLATFORMS = [
   {
     id: 'general',
@@ -56,10 +58,10 @@ export const PLATFORMS = [
   {
     id: 'dreamstime',
     name: 'Dreamstime',
-    description: 'Standard 4-column metadata.',
-    headers: ['Filename', 'Title', 'Description', 'Keywords'],
+    description: 'Standard 4-column metadata plus the up-to-3 Dreamstime categories.',
+    headers: ['Filename', 'Title', 'Description', 'Keywords', 'Categories'],
     separator: ',',
-    fields: ['filename', 'title', 'description', 'keywords'],
+    fields: ['filename', 'title', 'description', 'keywords', 'categories'],
   },
   {
     id: 'depositphotos',
@@ -91,6 +93,7 @@ export function getPlatform(id) {
  * Adobe Stock     → ['title', 'keywords']
  * Shutterstock    → ['description', 'keywords']
  * Magnific (freepik) → ['title', 'keywords', 'prompt', 'baseModel']
+ * Dreamstime      → ['title', 'description', 'keywords', 'categories']
  * General / etc.  → ['title', 'description', 'keywords']
  */
 export function getCardFields(platformId, mode = 'metadata') {
@@ -103,6 +106,7 @@ export const CARD_FIELD_LABELS = {
   title: 'Title',
   description: 'Description',
   keywords: 'Keywords',
+  categories: 'Categories',
   prompt: 'Prompt',
   baseModel: 'Base-Model',
 };
@@ -138,6 +142,17 @@ function valueFor(field, result, options) {
       return result.description || '';
     case 'keywords':
       return Array.isArray(result.keywords) ? result.keywords.join(',') : (result.keywords || '');
+    case 'categories': {
+      // Categories can arrive three ways: as names from the AI response, as
+      // a comma-separated string once the user has edited the field by hand,
+      // or not at all — in which case we fall back to the ids picked in the
+      // sidebar and passed down through `options`. Everything is normalised
+      // to canonical Dreamstime names, capped at the platform maximum.
+      let raw = result.categories;
+      if (typeof raw === 'string') raw = raw.split(',');
+      if (!Array.isArray(raw) || !raw.length) raw = options?.dreamstimeCategories || [];
+      return toCategoryNames(raw).slice(0, 3).join(', ');
+    }
     case 'prompt':
       return result.prompt || '';
     case 'baseModel':
