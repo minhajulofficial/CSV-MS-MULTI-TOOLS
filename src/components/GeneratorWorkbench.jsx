@@ -14,7 +14,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit } from '../services/userService';
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
-import { validateDreamstime } from '../services/dreamstimeRules';
+import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
 import ApiKeysModal from './ApiKeysModal';
 import SuccessModal from './SuccessModal';
@@ -202,12 +202,12 @@ export default function GeneratorWorkbench() {
   // for Dreamstime.
   useEffect(() => {
     if (platform === 'dreamstime') {
-      updateSetting('titleLengthMin', 5);
-      updateSetting('titleLengthMax', 250);
-      updateSetting('keywordsCountMin', 7);
-      updateSetting('keywordsCountMax', 80);
-      updateSetting('descriptionLengthMin', 50);
-      updateSetting('descriptionLengthMax', 756);
+      updateSetting('titleLengthMin', DREAMSTIME_LIMITS.titleMin);
+      updateSetting('titleLengthMax', DREAMSTIME_LIMITS.titleMax);
+      updateSetting('keywordsCountMin', DREAMSTIME_LIMITS.kwMin);
+      updateSetting('keywordsCountMax', DREAMSTIME_LIMITS.kwMax);
+      updateSetting('descriptionLengthMin', DREAMSTIME_LIMITS.descMin);
+      updateSetting('descriptionLengthMax', DREAMSTIME_LIMITS.descMax);
     } else {
       updateSetting('titleLengthMin', 40);
       updateSetting('titleLengthMax', 100);
@@ -253,8 +253,12 @@ export default function GeneratorWorkbench() {
       negativeTitleWords: settings.useNegativeTitle ? settings.negativeTitleWords : '',
       negativeKeywords: settings.useNegativeKeywords ? settings.negativeKeywords : '',
       descriptionUnit: platform === 'dreamstime' ? 'chars' : 'words',
-      descriptionCharMin: 50,
-      descriptionCharMax: 756,
+      // In char mode the description slider *is* the budget, so it has to be
+      // forwarded — previously these were pinned at 50/756 and the slider had
+      // no effect. Still clamped to Dreamstime's own ceiling so a stale stored
+      // setting can never exceed the platform limit.
+      descriptionCharMin: Math.max(1, settings.descriptionLengthMin),
+      descriptionCharMax: Math.min(DREAMSTIME_LIMITS.descMax, settings.descriptionLengthMax),
       descPrefix: settings.useDescPrefix ? settings.descPrefix : '',
       descSuffix: settings.useDescSuffix ? settings.descSuffix : '',
       isAIGenerated: settings.isAIGenerated || false,
@@ -932,6 +936,35 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, se
                             max={kMax}
                             ok={ok}
                           />
+                        </div>
+                      );
+                    }
+                    // Dreamstime measures the description in characters, so
+                    // surface the same count/target badge the title gets.
+                    // Word-mode platforms carry no bounds and stay plain.
+                    if (field === 'description') {
+                      const dMin = result?.descriptionBoundsMin;
+                      const dMax = result?.descriptionBoundsMax;
+                      const len = value.length;
+                      const hasBounds = Number.isFinite(dMin) && Number.isFinite(dMax);
+                      const ok = !hasBounds ? true : len >= dMin && len <= dMax;
+                      return (
+                        <div key={field}>
+                          <Field
+                            label={hasBounds ? `${labelBase} (${len} chars)` : labelBase}
+                            value={value}
+                            placeholder={placeholder}
+                            rows={rows}
+                          />
+                          {hasBounds && (
+                            <BoundsBadge
+                              current={len}
+                              unit="chars"
+                              min={dMin}
+                              max={dMax}
+                              ok={ok}
+                            />
+                          )}
                         </div>
                       );
                     }
