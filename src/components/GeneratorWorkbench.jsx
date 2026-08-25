@@ -14,6 +14,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit } from '../services/userService';
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
+import { validateDreamstime } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
 import ApiKeysModal from './ApiKeysModal';
 import SuccessModal from './SuccessModal';
@@ -43,6 +44,8 @@ const DEFAULT_SETTINGS = {
   keywordsCountMax: 30,
   descriptionLengthMin: 12,
   descriptionLengthMax: 30,
+  dreamstimeCategories: [],
+  isAIGenerated: false,
   usePrefix: false,
   useSuffix: false,
   useNegativeTitle: false,
@@ -190,6 +193,29 @@ export default function GeneratorWorkbench() {
     setStats({ done: 0, total: 0, success: 0, failed: 0, etaSec: 0 });
   }
 
+  // When the export platform is Dreamstime, apply its contributor limits
+  // (title 5–250 chars, description ≤ 756 chars, keywords 7–80). Switching
+  // away restores the standard defaults. This is the "different rules flow"
+  // for Dreamstime.
+  useEffect(() => {
+    if (platform === 'dreamstime') {
+      updateSetting('titleLengthMin', 5);
+      updateSetting('titleLengthMax', 250);
+      updateSetting('keywordsCountMin', 7);
+      updateSetting('keywordsCountMax', 80);
+      updateSetting('descriptionLengthMin', 50);
+      updateSetting('descriptionLengthMax', 756);
+    } else {
+      updateSetting('titleLengthMin', 40);
+      updateSetting('titleLengthMax', 100);
+      updateSetting('keywordsCountMin', 20);
+      updateSetting('keywordsCountMax', 30);
+      updateSetting('descriptionLengthMin', 12);
+      updateSetting('descriptionLengthMax', 30);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [platform]);
+
   function buildOptions() {
     // The LLM is given both a strict character budget for the title and a
     // rough word range derived from it (~6 chars per word). The char
@@ -223,6 +249,11 @@ export default function GeneratorWorkbench() {
       suffix: settings.useSuffix ? settings.suffix : '',
       negativeTitleWords: settings.useNegativeTitle ? settings.negativeTitleWords : '',
       negativeKeywords: settings.useNegativeKeywords ? settings.negativeKeywords : '',
+      descriptionUnit: platform === 'dreamstime' ? 'chars' : 'words',
+      descriptionCharMin: 50,
+      descriptionCharMax: 756,
+      dreamstimeCategories: settings.dreamstimeCategories || [],
+      isAIGenerated: settings.isAIGenerated || false,
     };
   }
 
@@ -909,6 +940,30 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy }) 
                       />
                     );
                   })}
+                  {platform === 'dreamstime' && result?.title && (() => {
+                    const warns = validateDreamstime(result, {
+                      categories: settings.dreamstimeCategories,
+                      isAIGenerated: settings.isAIGenerated,
+                    });
+                    if (!warns.length) return null;
+                    return (
+                      <div className="mt-3 space-y-1.5">
+                        {warns.map((w, i) => (
+                          <div
+                            key={i}
+                            className={`flex items-start gap-1.5 text-[10px] leading-snug rounded-lg px-2 py-1.5 ${
+                              w.level === 'error'
+                                ? 'bg-red-50 dark:bg-red-900/10 text-red-600 dark:text-red-300'
+                                : 'bg-amber-50 dark:bg-amber-900/10 text-amber-600 dark:text-amber-300'
+                            }`}
+                          >
+                            <AlertCircle size={11} className="mt-0.5 flex-shrink-0" />
+                            <span>{w.msg}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </>
               )}
             </>

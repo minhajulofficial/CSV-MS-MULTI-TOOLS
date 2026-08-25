@@ -17,6 +17,7 @@
 
 import { ADMIN_EMAIL } from './userService';
 import { syncKeysToFirestore, hydrateKeysFromFirestore } from './keySync';
+import { DREAMSTIME_CATEGORIES } from './dreamstimeRules';
 
 const STORAGE_KEY = 'csvtree_api_keys_v2';
 const LEGACY_STORAGE_KEY = 'csvtree_api_keys';
@@ -1045,6 +1046,11 @@ function buildPrompt(options) {
   }
 
   const isFreepik = platform === 'freepik';
+  const isDream = platform === 'dreamstime';
+  // Dreamstime measures the description in CHARACTERS (≤ 756), not words.
+  const descUnit = isDream ? 'chars' : 'words';
+  const dMin = isDream ? Number(options.descriptionCharMin) || 50 : descMin;
+  const dMax = isDream ? Number(options.descriptionCharMax) || 756 : descMax;
   // Strict char bound for title + strict count bound for keywords. We
   // still pass the legacy `titleMin/Max` word range because vision LLMs
   // think more naturally in words than in raw char counts — the char
@@ -1055,16 +1061,19 @@ function buildPrompt(options) {
   const keywordTarget = Math.round((kcMin + kcMax) / 2);
   const schema = [
     `  "title": "descriptive title between ${tcMin} and ${tcMax} characters",`,
-    `  "description": "detailed description with ${descMin}-${descMax} words",`,
+    `  "description": "detailed description between ${dMin} and ${dMax} ${descUnit}",`,
     `  "keywords": ["keyword1", "keyword2", ...]`,
   ];
   if (isFreepik) {
     schema.push('  ,"prompt": "single text-to-image prompt that could recreate this image, max 250 chars"');
     schema.push('  ,"baseModel": "leonardo"');
   }
+  if (isDream) {
+    schema.push('  ,"categories": ["<up to 3 Dreamstime category names>"]');
+  }
 
   let prompt = `You are a microstock metadata expert. Analyze this image and generate metadata optimized for ${platform === 'general' ? 'all microstock platforms' : platform}.
-
+ 
 Generate the following in valid JSON format:
 {
 ${schema.join('\n')}
@@ -1073,7 +1082,7 @@ ${schema.join('\n')}
 Requirements:
 - Title (STRICT): MUST be between ${tcMin} and ${tcMax} characters long. Aim for around ${titleCharTarget} characters. Count characters carefully. ~${titleMin}-${titleMax} words. Descriptive and SEO-friendly.
 - Keywords (STRICT): MUST return between ${kcMin} and ${kcMax} keywords. Aim for around ${keywordTarget} keywords. Each keyword should be 1-3 words${singleWordKw ? ', prefer single-word keywords where possible' : ''}. No duplicates.
-- Description: ${descMin} to ${descMax} words, natural and detailed${
+- Description: ${dMin} to ${dMax} ${descUnit}, natural and detailed${
     isFreepik
       ? `\n- Prompt: a single creative text-to-image prompt (under 250 characters) that captures the subject, style, lighting and composition\n- Base model: always set to "leonardo"`
       : ''
@@ -1087,6 +1096,12 @@ Requirements:
   if (negativeKeywords) prompt += `\n- Do NOT include any of these as keywords: ${negativeKeywords}`;
   if (prohibitedWords) prompt += `\n- STRICTLY NEVER use any of these prohibited words anywhere (title, description, keywords): ${prohibitedWords}`;
   if (customPrompt) prompt += `\n\nAdditional instructions: ${customPrompt}`;
+  if (isDream) {
+    const catNames = DREAMSTIME_CATEGORIES.map((c) => c.name).join(', ');
+    prompt += `\n- Dreamstime categories: pick up to 3 of [${catNames}] that best fit the image and return them as the "categories" array (names, not numbers).`;
+    prompt += `\n- If the image is AI-generated you MUST state clearly in the description that it is generated using AI, and you MUST include the "Illustrations & Clipart / AI generated" category.`;
+    prompt += `\n- Avoid ALL CAPS, avoid a title identical to the description, and keep every keyword relevant to what is actually visible.`;
+  }
 
   prompt += '\n\nReturn ONLY valid JSON, no markdown formatting or code blocks.';
   return prompt;
@@ -1928,6 +1943,24 @@ function enforceUserSettings(result, options) {
     result.keywordsBoundsMin = kcMin;
     result.keywordsBoundsMax = kcMax;
     result.keywordsBoundsOk = kws.length >= kcMin && kws.length <= kcMax;
+  }
+  // Description: Dreamstime measures it in characters (≤ 756). For other
+  // platforms the engine asks in words, so we only enforce a hard char cap
+  // when the caller flagged char mode.
+  if (typeof result.description === 'string') {
+    if (options.descriptionUnit === 'chars') {
+      const dMax = Number(options.descriptionCharMax) || 756;
+      const dMin = Number(options.descriptionCharMin) || 50;
+      let d = result.description;
+      if (d.length > dMax) d = d.slice(0, dMax).replace(/\s+\S*$/, '').trim();
+      result.description = d;
+      result.descriptionLength = d.length;
+      result.descriptionBoundsMin = dMin;
+      result.descriptionBoundsMax = dMax;
+      result.descriptionBoundsOk = d.length <= dMax && d.length >= dMin;
+    } else {
+      result.descriptionLength = result.description.length;
+    }
   }
   return result;
 }

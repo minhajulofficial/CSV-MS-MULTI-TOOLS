@@ -1,6 +1,7 @@
 import React from 'react';
-import { Sliders, Type, FileText, Image as ImageIcon, Sparkles, Camera, Sun, Key } from 'lucide-react';
+import { Sliders, Type, FileText, Image as ImageIcon, Sparkles, Camera, Sun, Key, Brain } from 'lucide-react';
 import { getProvider, getSelectedProvider } from '../services/aiApi';
+import { DREAMSTIME_CATEGORIES, AI_CATEGORY_ID } from '../services/dreamstimeRules';
 import ExtensionPromoCard from './ExtensionPromoCard';
 
 const PLATFORM_TILES = [
@@ -22,6 +23,7 @@ export default function GeneratorControls({
   onOpenApiKeys,
 }) {
   const provider = getProvider(getSelectedProvider());
+  const isDream = platform === 'dreamstime';
   return (
     <aside className="w-full lg:w-[300px] xl:w-[320px] flex-shrink-0 space-y-3">
       {/* Header card */}
@@ -94,7 +96,7 @@ export default function GeneratorControls({
 
             <RangeSlider
               label="Title length"
-              min={20}
+              min={5}
               max={250}
               step={5}
               valueMin={settings.titleLengthMin}
@@ -113,9 +115,9 @@ export default function GeneratorControls({
 
             <RangeSlider
               label="Description length"
-              min={5}
-              max={80}
-              step={1}
+              min={isDream ? 50 : 5}
+              max={isDream ? 756 : 80}
+              step={isDream ? 10 : 1}
               valueMin={settings.descriptionLengthMin}
               valueMax={settings.descriptionLengthMax}
               onChangeMin={(v) => {
@@ -124,14 +126,14 @@ export default function GeneratorControls({
               onChangeMax={(v) => {
                 updateSetting('descriptionLengthMax', Math.max(v, settings.descriptionLengthMin + 1));
               }}
-              suffix="words"
-              hint="Description length is enforced in words; longer responses are trimmed."
+              suffix={isDream ? 'chars' : 'words'}
+              hint={isDream ? 'Dreamstime measures the description in characters (≤ 756).' : 'Description length is enforced in words; longer responses are trimmed.'}
             />
 
             <RangeSlider
               label="Keywords count"
               min={5}
-              max={49}
+              max={80}
               step={1}
               valueMin={settings.keywordsCountMin}
               valueMax={settings.keywordsCountMax}
@@ -193,6 +195,59 @@ export default function GeneratorControls({
             </div>
 
             <OptionalOptions settings={settings} updateSetting={updateSetting} />
+
+            {isDream && (
+              <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-3">
+                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
+                  <Brain size={11} /> Dreamstime rules
+                </p>
+                <Toggle
+                  label="This is AI-generated"
+                  icon={<Brain size={11} />}
+                  checked={settings.isAIGenerated}
+                  onChange={(v) => updateSetting('isAIGenerated', v)}
+                />
+                <div>
+                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">
+                    Category (max 3)
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {DREAMSTIME_CATEGORIES.map((c) => {
+                      const active = (settings.dreamstimeCategories || []).includes(c.id);
+                      const atMax = !active && (settings.dreamstimeCategories || []).length >= 3;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          disabled={atMax}
+                          onClick={() => {
+                            const cur = settings.dreamstimeCategories || [];
+                            updateSetting(
+                              'dreamstimeCategories',
+                              active ? cur.filter((x) => x !== c.id) : [...cur, c.id],
+                            );
+                          }}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold text-left border transition-all ${
+                            active
+                              ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white'
+                              : atMax
+                                ? 'border-gray-200 dark:border-gray-700 text-gray-400 cursor-not-allowed'
+                                : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-green-400'
+                          }`}
+                        >
+                          {c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {settings.isAIGenerated && !(settings.dreamstimeCategories || []).includes(AI_CATEGORY_ID) && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1.5">
+                      AI images must include "Illustrations &amp; Clipart / AI generated".
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="px-4 pb-4 space-y-4">
