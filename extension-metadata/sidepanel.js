@@ -205,6 +205,9 @@ function readFormula() {
     title_custom_instructions: val('f-title-custom'),
     description_custom_instructions: val('f-desc-custom'),
     keywords_custom_instructions: val('f-kw-custom'),
+    // Dreamstime-only flag; the checkbox lives in the in-page formula modal
+    // (content.js) and is merged back in when the formula is loaded.
+    dreamstime_ai_generated: false,
   };
 }
 
@@ -216,8 +219,14 @@ function updateFormulaSummary() {
     ['Title', `~${clamp(f.title_max_length, 20, 260)} chars · ${f.title_formula === 'custom' ? 'custom instructions' : f.title_formula.replace('-', ' ')}`],
     ['Keywords', `${f.keyword_min_count}–${f.keyword_max_count} · ${f.keyword_type} · ${f.keyword_separator} separated`],
   ];
-  if (['shutterstock', 'dreamstime', 'stocksaver'].includes('') || f.description_custom_instructions || f.description_rules) {
+  // Description is required on Dreamstime / Shutterstock / Stocksaver, and the
+  // user may also have added custom instructions. (The old first clause used
+  // includes('') — always false — so the row only appeared with instructions.)
+  if (f.description_custom_instructions || f.description_rules || f.always_description) {
     rows.push(['Description', `${f.description_min_length}–${f.description_max_length} chars`]);
+  }
+  if (f.dreamstime_ai_generated) {
+    rows.push(['Dreamstime AI', 'AI category + "This is AI-generated." notice']);
   }
   const box = document.getElementById('formula-summary');
   if (!box) return;

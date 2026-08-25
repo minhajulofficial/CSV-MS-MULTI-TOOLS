@@ -1323,6 +1323,13 @@ console.log('[MDG-BUILD] content.js v4.1 loaded');
             <textarea id="mdgf-kw-custom" rows="2" style="width:100%;background:${THEME.bgInput};border:1px solid ${THEME.border};border-radius:6px;padding:6px;color:${THEME.text};font-size:12px;resize:vertical;"></textarea>
           </div>
 
+          <div style="margin-top:10px;padding:8px 10px;background:${THEME.bgInput};border:1px solid ${THEME.border};border-radius:8px;display:flex;align-items:center;gap:8px;">
+            <input type="checkbox" id="mdgf-ds-ai" style="accent-color:${THEME.primary};width:14px;height:14px;cursor:pointer;" />
+            <label for="mdgf-ds-ai" style="font-size:11px;color:${THEME.text};cursor:pointer;font-weight:500;">
+              Dreamstime: AI-generated asset
+            </label>
+          </div>
+
           <div id="mdgf-msg" style="font-size:11px;color:${THEME.textMuted};margin-top:8px;min-height:14px;"></div>
           <div style="display:flex;gap:6px;margin-top:8px;">
             <button type="submit" id="mdgf-save" style="flex:1;background:linear-gradient(135deg,${THEME.primary},${THEME.primaryDark});color:#fff;border:none;border-radius:8px;padding:9px;font-weight:600;cursor:pointer;font-size:12px;">Save</button>
@@ -1524,6 +1531,9 @@ console.log('[MDG-BUILD] content.js v4.1 loaded');
     keyword_separator: 'comma', keyword_type: 'mixed',
     description_rules: '', custom_prompt_instructions: '',
     title_custom_instructions: '', description_custom_instructions: '', keywords_custom_instructions: '',
+    // Dreamstime-only: forces the "Illustrations & Clipart / AI generated"
+    // category and makes every description end with the AI disclosure.
+    dreamstime_ai_generated: false,
   };
   let mdgHasCustomFormula = false;
 
@@ -1542,6 +1552,8 @@ console.log('[MDG-BUILD] content.js v4.1 loaded');
     set('mdgf-kw-sep', f.keyword_separator);
     set('mdgf-kw-type', f.keyword_type || 'mixed');
     set('mdgf-kw-custom', f.keywords_custom_instructions);
+    const dsAi = document.getElementById('mdgf-ds-ai');
+    if (dsAi) dsAi.checked = !!f.dreamstime_ai_generated;
     document.getElementById('mdgf-title-custom-wrap').style.display = f.title_formula === 'custom' ? 'block' : 'none';
   }
 
@@ -1564,6 +1576,7 @@ console.log('[MDG-BUILD] content.js v4.1 loaded');
       title_custom_instructions: val('mdgf-title-custom'),
       description_custom_instructions: val('mdgf-desc-custom'),
       keywords_custom_instructions: val('mdgf-kw-custom'),
+      dreamstime_ai_generated: !!document.getElementById('mdgf-ds-ai')?.checked,
     };
   }
 
@@ -4981,112 +4994,322 @@ Filename: "${filename}"`;
     console.log('[MDG] Portfolio metadata applied successfully');
   }
 
+  // ========== DREAMSTIME RULES ==========
+  // Ported from the web app's src/services/dreamstimeRules.js so the extension
+  // enforces the same contributor limits the site does. Content scripts have no
+  // module system, so these live inline instead of being imported.
+  const DREAMSTIME_LIMITS = {
+    titleMin: 5,
+    titleMax: 250,
+    descMin: 50,
+    descMax: 756,
+    kwMin: 7,
+    kwHardCap: 50, // Dreamstime drops anything past 50 on upload
+    maxCategories: 3,
+  };
+
+  const DREAMSTIME_AI_CATEGORY = 'Illustrations & Clipart / AI generated';
+  const DREAMSTIME_AI_DISCLOSURE = 'This is AI-generated.';
+
+  // Array index + 1 === Dreamstime's own category id.
+  const DREAMSTIME_CATEGORIES = [
+    'Abstract', 'Animals/Wildlife', 'Architecture/Buildings', 'Backgrounds/Textures',
+    'Business/Finance', 'Cartoons/Characters/Illustrations', 'Educational/Instructional',
+    'Festivals/Holidays', 'Food/Drink', 'Health/Beauty', 'Hospital/Medical', 'Industrial',
+    'Interiors', 'Landscapes', 'Logistics/Transportation', 'People', 'Plants/Flora',
+    'Objects', 'Religion', 'Science/Technology', 'Signs/Symbols', 'Sports/Recreation',
+    'Still Life', 'Fashion', DREAMSTIME_AI_CATEGORY, 'Travel/Leisure',
+  ];
+
+  function dreamstimeEndsWithDisclosure(text) {
+    return /this\s+is\s+ai[\s-]?generated\s*\.?\s*$/i.test(String(text || '').trim());
+  }
+
+  // Truncate without leaving a half word behind (the old code used a raw
+  // substring, which chopped titles mid-word).
+  function clampAtWordBoundary(text, max) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (s.length <= max) return s;
+    const cut = s.slice(0, Math.max(0, max));
+    const sp = cut.lastIndexOf(' ');
+    return (sp > Math.floor(max * 0.6) ? cut.slice(0, sp) : cut).trim();
+  }
+
+  async function getDreamstimeFormula() {
+    try {
+      const stored = await chrome.storage.local.get(['metadataFormula']);
+      return (stored && stored.metadataFormula) || {};
+    } catch {
+      return {};
+    }
+  }
+
+  // Accept whatever the model returned — a `categories` array of names, a comma
+  // string, or the legacy single `category` number — and map onto canonical names.
+  function resolveDreamstimeCategories(meta) {
+    const raw = [];
+    if (Array.isArray(meta && meta.categories)) raw.push(...meta.categories);
+    else if (typeof (meta && meta.categories) === 'string') raw.push(...meta.categories.split(','));
+    if (meta && meta.category != null && meta.category !== '') raw.push(meta.category);
+
+    const out = [];
+    raw.forEach((entry) => {
+      const s = String(entry == null ? '' : entry).trim();
+      if (!s) return;
+      const lower = s.toLowerCase();
+      let name = null;
+      if (/^\d+$/.test(s)) name = DREAMSTIME_CATEGORIES[Number(s) - 1] || null;
+      if (!name) name = DREAMSTIME_CATEGORIES.find(c => c.toLowerCase() === lower) || null;
+      if (!name) name = DREAMSTIME_CATEGORIES.find(c => c.toLowerCase().indexOf(lower) !== -1) || null;
+      if (name && out.indexOf(name) === -1) out.push(name);
+    });
+    return out;
+  }
+
+  const DREAMSTIME_FIELD_SPECS = {
+    title: {
+      direct: ['#title', 'input[name="M_title"]', 'input[name="title"]', 'textarea[name="M_title"]', 'textarea[name="title"]'],
+      candidates: 'input[type="text"], input:not([type]), textarea, [contenteditable="true"]',
+      positive: /\btitle\b|\bname\b/i,
+      negative: /keyword|descri|caption|search|categor|\bfile\b|\btags?\b|email|password/i,
+      minWidth: 80,
+    },
+    description: {
+      direct: ['#description', 'textarea[name="M_description"]', 'textarea[name="description"]'],
+      candidates: 'textarea, [contenteditable="true"], input[type="text"]',
+      positive: /descri|caption/i,
+      negative: /keyword|\btitle\b|search|categor|\bfile\b|\btags?\b/i,
+      minWidth: 80,
+    },
+    keywords: {
+      direct: ['#keywords', '#M_keywords', 'textarea[name="M_keywords"]', 'textarea[name="keywords"]', 'input[name="M_keywords"]', 'input[name="keywords"]'],
+      candidates: 'textarea, input[type="text"], input:not([type]), [contenteditable="true"]',
+      positive: /keyword|\btags?\b/i,
+      negative: /\btitle\b|descri|caption|search|categor|\bfile\b/i,
+      minWidth: 80,
+    },
+  };
+
+  function dreamstimeFieldMeta(el) {
+    const attrs = ['name', 'id', 'aria-label', 'placeholder', 'data-testid']
+      .map(a => el.getAttribute(a) || '').join(' ');
+    let labelText = '';
+    try {
+      const id = el.getAttribute('id');
+      if (id) {
+        const lbl = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+        if (lbl) labelText = lbl.textContent || '';
+      }
+      if (!labelText) {
+        const wrapLbl = el.closest('label');
+        if (wrapLbl) labelText = wrapLbl.textContent || '';
+      }
+    } catch {}
+    const holder = el.closest('div, td, li, fieldset, section, form');
+    const ctx = ((holder && holder.innerText) || '').replace(/\s+/g, ' ').slice(0, 200);
+    return `${attrs} ${labelText} ${ctx}`.toLowerCase();
+  }
+
+  // The old implementation relied purely on legacy ids (#title, M_keywords…)
+  // and gave up silently when they were absent. Keep those as a fast path, then
+  // fall back to scored discovery like the Shutterstock finders do, so a markup
+  // change degrades instead of breaking outright.
+  function findDreamstimeField(kind) {
+    const spec = DREAMSTIME_FIELD_SPECS[kind];
+    if (!spec) return null;
+
+    for (const sel of spec.direct) {
+      let el = null;
+      try { el = document.querySelector(sel); } catch {}
+      if (el && isVisibleElement(el) && !el.disabled && !el.closest('#mdg-floating-panel')) return el;
+    }
+
+    const candidates = Array.from(document.querySelectorAll(spec.candidates)).filter((el) => {
+      if (el.closest('#mdg-floating-panel')) return false;
+      if (el.disabled || el.readOnly || el.getAttribute('aria-disabled') === 'true') return false;
+      if (!isVisibleElement(el)) return false;
+      return el.getBoundingClientRect().width >= spec.minWidth;
+    });
+
+    const scored = candidates.map((el) => {
+      const meta = dreamstimeFieldMeta(el);
+      let score = 0;
+      if (spec.positive.test(meta)) score += 80;
+      if (spec.negative.test(meta)) score -= 90;
+      if (kind === 'description' && el.tagName === 'TEXTAREA') score += 25;
+      if (kind === 'keywords' && el.tagName === 'TEXTAREA') score += 15;
+      if (kind === 'title' && el.tagName === 'INPUT') score += 15;
+      if (String(el.value || '').trim()) score -= 5;
+      return { el, score };
+    }).sort((a, b) => b.score - a.score);
+
+    return scored.length && scored[0].score > 0 ? scored[0].el : null;
+  }
+
+  // Write, then read back and confirm. Returns false if the value never stuck,
+  // so the caller can fail loudly rather than pretend it worked.
+  async function setDreamstimeFieldValue(el, value, label) {
+    const target = String(value || '').trim();
+    if (!el || !target) return false;
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try { el.scrollIntoView?.({ block: 'center' }); } catch {}
+      el.focus();
+      await sleep(40);
+
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+        try { el.setSelectionRange?.(0, String(el.value || '').length); } catch {}
+        try { el.select?.(); } catch {}
+        let inserted = false;
+        try { inserted = document.execCommand('insertText', false, target); } catch {}
+        if (!inserted || normalizeShutterstockFieldText(el.value) !== normalizeShutterstockFieldText(target)) {
+          setNativeValue(el, '');
+          dispatchShutterstockTextEvents(el, '');
+          await sleep(30);
+          setNativeValue(el, target);
+        }
+        dispatchShutterstockTextEvents(el, target);
+      } else {
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          if (!document.execCommand('insertText', false, target)) el.textContent = target;
+        } catch {
+          el.textContent = target;
+        }
+        dispatchShutterstockTextEvents(el, target);
+      }
+
+      await sleep(120);
+      if (normalizeShutterstockFieldText(readShutterstockEditableValue(el)) === normalizeShutterstockFieldText(target)) {
+        el.blur();
+        await sleep(60);
+        return true;
+      }
+      console.warn(`[MDG] Dreamstime ${label} write attempt ${attempt} did not stick, retrying`);
+      await sleep(150);
+    }
+    return false;
+  }
+
+  // Dreamstime exposes Category 1/2/3 as <select>s on the edit page. Best-effort:
+  // a missing dropdown must not discard an otherwise good fill.
+  async function applyDreamstimeCategories(names) {
+    if (!names.length) return 0;
+    const selects = Array.from(document.querySelectorAll('select')).filter((s) => {
+      if (s.closest('#mdg-floating-panel')) return false;
+      if (!isVisibleElement(s) || s.disabled) return false;
+      return /categor/i.test(dreamstimeFieldMeta(s));
+    });
+    if (!selects.length) return 0;
+
+    const wanted = names.slice(0, DREAMSTIME_LIMITS.maxCategories);
+    let applied = 0;
+    for (let i = 0; i < selects.length && applied < wanted.length; i++) {
+      const sel = selects[i];
+      const want = wanted[applied].toLowerCase();
+      const opt = Array.from(sel.options).find((o) => {
+        const t = (o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        return t === want || t.indexOf(want) !== -1;
+      });
+      if (!opt) continue;
+      setNativeValue(sel, opt.value);
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(120);
+      applied++;
+    }
+    return applied;
+  }
+
   // ========== APPLY: DREAMSTIME ==========
   async function applyDreamstimeMetadata(meta) {
-    const title = (meta.title || '').substring(0, 110); // Dreamstime max 110 chars
-    const description = meta.description || meta.title || '';
-    const keywords = (meta.keywords || '').split(',').map(k => k.trim()).filter(k => k);
+    const formula = await getDreamstimeFormula();
+    const isAI = !!formula.dreamstime_ai_generated;
 
-    console.log('[MDG] Applying to Dreamstime:', { title: title.substring(0, 50), descLen: description.length, keywordCount: keywords.length });
-
-    // ===== APPLY TITLE =====
-    const titleInput = document.querySelector('#title, input[name="M_title"], input[name="title"], input[id="title"]');
-    if (titleInput) {
-      console.log('[MDG] Found Dreamstime title input');
-      titleInput.focus();
-      await sleep(50);
-      try { titleInput.select?.(); } catch {}
-      try { setNativeValue(titleInput, ''); } catch {}
-      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
-      await sleep(30);
-      try { titleInput.select?.(); } catch {}
-      let ok = false;
-      try { ok = document.execCommand('insertText', false, title); } catch {}
-      if (!ok) {
-        setNativeValue(titleInput, title);
-        titleInput.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      titleInput.dispatchEvent(new Event('change', { bubbles: true }));
-      titleInput.blur();
-      await sleep(200);
-    } else {
-      console.log('[MDG] Dreamstime title input not found');
+    // Title: Dreamstime allows 250 chars, not the 110 this used to cut at.
+    const title = clampAtWordBoundary(meta.title || '', DREAMSTIME_LIMITS.titleMax);
+    if (title.length < DREAMSTIME_LIMITS.titleMin) {
+      throw new Error(`Dreamstime title is too short (${title.length} chars, min ${DREAMSTIME_LIMITS.titleMin}).`);
     }
 
-    // ===== APPLY DESCRIPTION =====
-    const descInput = document.querySelector('#description, textarea[name="M_description"], textarea[name="description"], textarea[id="description"]');
-    if (descInput) {
-      console.log('[MDG] Found Dreamstime description input');
-      descInput.focus();
-      await sleep(50);
-      setNativeValue(descInput, description);
-      descInput.dispatchEvent(new Event('input', { bubbles: true }));
-      descInput.dispatchEvent(new Event('change', { bubbles: true }));
-      descInput.blur();
-      await sleep(200);
-    } else {
-      console.log('[MDG] Dreamstime description input not found');
+    // Description: never fall back to the title — Dreamstime explicitly rejects
+    // a description that duplicates it. Room for the AI disclosure is reserved
+    // before truncating so the mandatory sentence can't be what gets cut.
+    let description = String(meta.description || '').replace(/\s+/g, ' ').trim();
+    if (!description) {
+      throw new Error('Dreamstime requires a description but the model returned none.');
+    }
+    if (normalizeShutterstockFieldText(description).toLowerCase() === normalizeShutterstockFieldText(title).toLowerCase()) {
+      throw new Error('Dreamstime rejects an identical title and description — regenerate this asset.');
+    }
+    const tail = isAI && !dreamstimeEndsWithDisclosure(description) ? ` ${DREAMSTIME_AI_DISCLOSURE}` : '';
+    description = clampAtWordBoundary(description, DREAMSTIME_LIMITS.descMax - tail.length) + tail;
+
+    // Keywords: dedupe case-insensitively, then respect the hard cap of 50.
+    const seen = new Set();
+    let keywords = String(meta.keywords || '').split(',')
+      .map(k => k.trim())
+      .filter(Boolean)
+      .filter((k) => {
+        const key = k.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    if (keywords.length > DREAMSTIME_LIMITS.kwHardCap) keywords = keywords.slice(0, DREAMSTIME_LIMITS.kwHardCap);
+    if (keywords.length < DREAMSTIME_LIMITS.kwMin) {
+      throw new Error(`Dreamstime needs at least ${DREAMSTIME_LIMITS.kwMin} keywords, got ${keywords.length}.`);
     }
 
-    // ===== APPLY KEYWORDS =====
-    // Dreamstime has a keywords textarea or input - try various selectors
-    const kwSelectors = [
-      '#keywords', 
-      'textarea[name="M_keywords"]', 
-      'textarea[name="keywords"]',
-      'input[name="M_keywords"]',
-      'input[name="keywords"]',
-      'textarea[id="keywords"]',
-      '#M_keywords'
-    ];
-    
-    let kwInput = null;
-    for (const sel of kwSelectors) {
-      kwInput = document.querySelector(sel);
-      if (kwInput) {
-        console.log('[MDG] Found Dreamstime keywords input with:', sel);
-        break;
-      }
+    // Categories are auto-detected; the AI category is forced when flagged.
+    let categories = resolveDreamstimeCategories(meta);
+    if (isAI) {
+      categories = categories.filter(c => c !== DREAMSTIME_AI_CATEGORY);
+      categories.unshift(DREAMSTIME_AI_CATEGORY);
     }
-    
-    if (!kwInput) {
-      // Broader search: find inputs/textareas near "Keywords" label
-      const labels = Array.from(document.querySelectorAll('label, span, div'));
-      const kwLabel = labels.find(l => /^keywords?\s*$/i.test(l.textContent?.trim() || ''));
-      if (kwLabel) {
-        const forId = kwLabel.getAttribute('for');
-        if (forId) kwInput = document.getElementById(forId);
-        if (!kwInput) {
-          const container = kwLabel.closest('.form-group, .field-group, div');
-          if (container) kwInput = container.querySelector('textarea, input[type="text"]');
-        }
-      }
-    }
-    
-    if (kwInput) {
-      console.log('[MDG] Applying', keywords.length, 'keywords to Dreamstime');
-      kwInput.focus();
-      await sleep(50);
-      
-      // Dreamstime typically accepts comma-separated keywords
-      const kwString = keywords.join(', ');
-      setNativeValue(kwInput, kwString);
-      kwInput.dispatchEvent(new Event('input', { bubbles: true }));
-      kwInput.dispatchEvent(new Event('change', { bubbles: true }));
-      kwInput.blur();
-      await sleep(200);
-    } else {
-      console.log('[MDG] Dreamstime keywords input not found, copying to clipboard');
-      await navigator.clipboard.writeText(keywords.join(', '));
+    categories = categories.slice(0, DREAMSTIME_LIMITS.maxCategories);
+
+    console.log('[MDG] Applying to Dreamstime:', {
+      titleLen: title.length, descLen: description.length,
+      keywordCount: keywords.length, categories, isAI,
+    });
+
+    // Every field below is mandatory and verified. Failing loudly is the whole
+    // point: the previous version logged and continued, so it reported
+    // "Applied!" after writing nothing at all.
+    const titleEl = findDreamstimeField('title');
+    if (!titleEl) throw new Error('Dreamstime title field not found on this page.');
+    const titleOk = await setDreamstimeFieldValue(titleEl, title, 'title');
+    if (!titleOk) throw new Error('Dreamstime title field did not accept the generated value.');
+
+    const descEl = findDreamstimeField('description');
+    if (!descEl) throw new Error('Dreamstime description field not found on this page.');
+    const descOk = await setDreamstimeFieldValue(descEl, description, 'description');
+    if (!descOk) throw new Error('Dreamstime description field did not accept the generated value.');
+
+    const kwEl = findDreamstimeField('keywords');
+    if (!kwEl) throw new Error('Dreamstime keywords field not found on this page.');
+    const kwOk = await setDreamstimeFieldValue(kwEl, keywords.join(', '), 'keywords');
+    if (!kwOk) throw new Error('Dreamstime keywords field did not accept the generated value.');
+
+    const catCount = await applyDreamstimeCategories(categories);
+    if (categories.length && !catCount) {
+      console.warn('[MDG] Dreamstime category selects not found — set them manually.');
+      if (isAI) setStatus('Applied — set the AI category manually', '#f59e0b');
     }
 
-    // Show Next button
     showNextButton();
-    
-    console.log('[MDG] Dreamstime metadata applied successfully');
+    console.log('[MDG] Dreamstime metadata applied and verified');
+
 
     // ===== AUTO SUBMIT (Dreamstime) =====
-    // Click "Submit commercial" automatically once metadata is filled in.
+    // Only reachable once title, description and keywords have all been written
+    // AND read back successfully — every failure above throws. Previously this
+    // could submit a completely unfilled asset.
     try {
       await sleep(600);
       const submitBtn = document.querySelector('#submitbutton, a#submitbutton, a[data-type="commercial"][id="submitbutton"]');

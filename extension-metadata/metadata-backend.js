@@ -392,10 +392,12 @@
       ? 'Prefer long-tail keyword phrases (2-4 words each).'
       : 'Mix single keywords and short phrases.';
 
+    const isAI = isDreamstime && !!(formula && formula.dreamstime_ai_generated);
+
     const categoryLine = isShutterstock
       ? '"category": <pick ONE Shutterstock Category 1 value from this exact list: 26=Abstract, 1=Animals/Wildlife, 11=Arts, 3=Backgrounds/Textures, 27=Beauty/Fashion, 2=Buildings/Landmarks, 4=Business/Finance, 31=Celebrities, 5=Editorial, 6=Education, 7=Food and Drink, 8=Healthcare/Medical, 10=Holidays, 21=Industrial, 22=Interiors, 12=Miscellaneous, 9=Nature, 25=Objects, 13=Parks/Outdoor, 14=People, 15=Religion, 17=Science, 18=Signs/Symbols, 16=Sports/Recreation, 0=Technology, 24=Transportation>'
       : isDreamstime
-      ? '"category": <number 1-26 for Dreamstime categories>'
+      ? '"categories": ["<up to 3 Dreamstime category names from: Abstract, Animals/Wildlife, Architecture/Buildings, Backgrounds/Textures, Business/Finance, Cartoons/Characters/Illustrations, Educational/Instructional, Festivals/Holidays, Food/Drink, Health/Beauty, Hospital/Medical, Industrial, Interiors, Landscapes, Logistics/Transportation, People, Plants/Flora, Objects, Religion, Science/Technology, Signs/Symbols, Sports/Recreation, Still Life, Fashion, Illustrations & Clipart / AI generated, Travel/Leisure>"]'
       : '"category": <number 1-21: 1=Animals, 2=Buildings, 3=Business, 4=Drinks, 5=Environment, 6=States of Mind, 7=Food, 8=Graphic Resources, 9=Hobbies, 10=Industry, 11=Landscape, 12=Lifestyle, 13=People, 14=Plants, 15=Culture, 16=Science, 17=Social Issues, 18=Sports, 19=Technology, 20=Transport, 21=Travel>';
 
     const requiresDesc = formula && formula.always_description
@@ -413,6 +415,10 @@
 
     const shutterstockKeywordRule = isShutterstock
       ? `\nSHUTTERSTOCK KEYWORD RULES:\n- Follow Shutterstock docs: 7-50 precise keywords, no keyword spam.\n- Prefer UNIQUE single words or compound terms. Avoid repeating the same root word in different phrases.\n- Do NOT output singular/plural duplicates or close variants like texture/textured, stroke/strokes, splatter/splatters.\n- Avoid unrelated concepts, links, trademarks, brand names, punctuation, hashtags, and quotes.`
+      : '';
+
+    const dreamstimeRule = isDreamstime
+      ? `\nDREAMSTIME CONTRIBUTOR RULES:\n- Title must be between 5 and 250 characters.\n- Description must expand on the title (not be identical) and be under 756 characters.${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include the "Illustrations & Clipart / AI generated" category in the categories array.' : ''}`
       : '';
 
 const titleRule = `TITLE (${tMin}-${tMax} characters, aim for ~${titleTarget}):
@@ -437,6 +443,7 @@ KEYWORDS (MUST be ${minKw} to ${kwMax} keywords - this is critical, count them):
 - ${kwShapeRule}
 - You MUST output at least ${minKw} keywords. If you have fewer, add more related terms.
 ${shutterstockKeywordRule}
+${dreamstimeRule}
 
 Return ONLY this JSON:
 ${jsonFormat}
@@ -599,10 +606,38 @@ Filename hint: ${filename}`;
           }
         }
 
+        const isDreamstime = platform === 'dreamstime';
+        const isAI = isDreamstime && !!(formula && formula.dreamstime_ai_generated);
+
+        // Description enforcement for Dreamstime: ensure it ends with "This is AI-generated."
+        // when the AI toggle is on, respecting the 756 character ceiling.
+        if (isDreamstime && description) {
+          const aiNotice = 'This is AI-generated.';
+          const needsNotice = isAI && !/this\s+is\s+ai[\s-]?generated\s*\.?\s*$/i.test(description);
+          const tail = needsNotice ? ` ${aiNotice}` : '';
+          const maxDesc = 756;
+          if (description.length + tail.length > maxDesc) {
+            const cut = description.slice(0, Math.max(0, maxDesc - tail.length));
+            const sp = cut.lastIndexOf(' ');
+            description = (sp > Math.floor(maxDesc * 0.6) ? cut.slice(0, sp) : cut).trim();
+          }
+          description = `${description}${tail}`.trim();
+        }
+
+        let categories = [];
+        if (isDreamstime) {
+          const rawCats = parsed.categories || [];
+          if (Array.isArray(rawCats)) categories.push(...rawCats);
+          if (isAI && !categories.includes('Illustrations & Clipart / AI generated')) {
+            categories.unshift('Illustrations & Clipart / AI generated');
+          }
+          categories = categories.slice(0, 3);
+        }
+
         const rawCategory = Number(parsed.category);
         const category = Number.isFinite(rawCategory) && rawCategory > 0 ? rawCategory : 3;
         const titleCase = formula && formula.title_case;
-        let finalTitle = title.slice(0, 200);
+        let finalTitle = title.slice(0, 250);
         if (titleCase === 'lowercase') finalTitle = finalTitle.toLowerCase();
         else if (titleCase === 'sentence-case') finalTitle = finalTitle.charAt(0).toUpperCase() + finalTitle.slice(1).toLowerCase();
         else if (titleCase === 'title-case') finalTitle = finalTitle.replace(/\b[a-z]/g, (c) => c.toUpperCase());
@@ -611,6 +646,7 @@ Filename hint: ${filename}`;
           description,
           keywords,
           category,
+          categories: isDreamstime ? categories : undefined,
           provider: providerName,
           attempts: i + 1,
           errors,
