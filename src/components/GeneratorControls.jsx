@@ -111,7 +111,22 @@ export default function GeneratorControls({
               hint="Title length is enforced — longer responses are truncated at a word boundary."
             />
 
-            <FixedRow icon={<FileText size={12} />} label="Description" value="150 chars (fixed)" />
+            <RangeSlider
+              label="Description length"
+              min={5}
+              max={80}
+              step={1}
+              valueMin={settings.descriptionLengthMin}
+              valueMax={settings.descriptionLengthMax}
+              onChangeMin={(v) => {
+                updateSetting('descriptionLengthMin', Math.min(v, settings.descriptionLengthMax - 1));
+              }}
+              onChangeMax={(v) => {
+                updateSetting('descriptionLengthMax', Math.max(v, settings.descriptionLengthMin + 1));
+              }}
+              suffix="words"
+              hint="Description length is enforced in words; longer responses are trimmed."
+            />
 
             <RangeSlider
               label="Keywords count"
@@ -328,17 +343,6 @@ function RangeSlider({ label, min, max, step = 1, valueMin, valueMax, onChangeMi
         </div>
       </div>
       {hint && <p className="text-[10px] text-gray-400 mt-1.5 leading-snug">{hint}</p>}
-    </div>
-  );
-}
-
-function FixedRow({ icon, label, value }) {
-  return (
-    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40">
-      <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
-        {icon} {label}
-      </span>
-      <span className="text-[11px] font-bold text-gray-900 dark:text-white">{value}</span>
     </div>
   );
 }
