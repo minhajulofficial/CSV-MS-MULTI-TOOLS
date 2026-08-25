@@ -727,6 +727,7 @@ export default function GeneratorWorkbench() {
               entry={entry}
               mode={mode}
               platform={platform}
+              settings={settings}
               onRemove={() => removeFile(entry.id)}
               onRegenerate={() => handleRegenerate(entry.id)}
               busy={processing}
@@ -748,7 +749,7 @@ export default function GeneratorWorkbench() {
   );
 }
 
-function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy }) {
+function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, settings }) {
   const [copiedField, setCopiedField] = useState(null);
   const isPrompt = mode === 'img2prompt';
   const result = entry.result;
