@@ -1,7 +1,7 @@
 import React from 'react';
 import { Sliders, Type, Image as ImageIcon, Sparkles, Camera, Sun, Key, Brain } from 'lucide-react';
 import { getProvider, getSelectedProvider } from '../services/aiApi';
-import { DREAMSTIME_CATEGORIES, AI_CATEGORY_ID } from '../services/dreamstimeRules';
+import { AI_DISCLOSURE } from '../services/dreamstimeRules';
 import ExtensionPromoCard from './ExtensionPromoCard';
 
 const PLATFORM_TILES = [
@@ -168,6 +168,26 @@ export default function GeneratorControls({
                 onChange={(v) => updateSetting('suffix', v)}
               />
               <ToggleWithInput
+                label="Description Prefix"
+                icon={<Type size={11} />}
+                placeholder='e.g. "Stock image of "'
+                hint="Always added to the start of every description."
+                checked={settings.useDescPrefix}
+                onToggle={(v) => updateSetting('useDescPrefix', v)}
+                value={settings.descPrefix || ''}
+                onChange={(v) => updateSetting('descPrefix', v)}
+              />
+              <ToggleWithInput
+                label="Description Suffix"
+                icon={<Type size={11} />}
+                placeholder='e.g. " Ideal for print and web."'
+                hint={isDream ? 'Added to the end of every description, before the AI notice.' : 'Always added to the end of every description.'}
+                checked={settings.useDescSuffix}
+                onToggle={(v) => updateSetting('useDescSuffix', v)}
+                value={settings.descSuffix || ''}
+                onChange={(v) => updateSetting('descSuffix', v)}
+              />
+              <ToggleWithInput
                 label="Negative Title Words"
                 icon={<Sparkles size={11} />}
                 placeholder="comma-separated, e.g. cheap, ugly, low quality"
@@ -197,7 +217,7 @@ export default function GeneratorControls({
             <OptionalOptions settings={settings} updateSetting={updateSetting} />
 
             {isDream && (
-              <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-3">
+              <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-2">
                 <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
                   <Brain size={11} /> Dreamstime rules
                 </p>
@@ -207,45 +227,11 @@ export default function GeneratorControls({
                   checked={settings.isAIGenerated}
                   onChange={(v) => updateSetting('isAIGenerated', v)}
                 />
-                <div>
-                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">
-                    Category (max 3)
-                  </p>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {DREAMSTIME_CATEGORIES.map((c) => {
-                      const active = (settings.dreamstimeCategories || []).includes(c.id);
-                      const atMax = !active && (settings.dreamstimeCategories || []).length >= 3;
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          disabled={atMax}
-                          onClick={() => {
-                            const cur = settings.dreamstimeCategories || [];
-                            updateSetting(
-                              'dreamstimeCategories',
-                              active ? cur.filter((x) => x !== c.id) : [...cur, c.id],
-                            );
-                          }}
-                          className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold text-left border transition-all ${
-                            active
-                              ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-gray-900 dark:border-white'
-                              : atMax
-                                ? 'border-gray-200 dark:border-gray-700 text-gray-400 cursor-not-allowed'
-                                : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-green-400'
-                          }`}
-                        >
-                          {c.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {settings.isAIGenerated && !(settings.dreamstimeCategories || []).includes(AI_CATEGORY_ID) && (
-                    <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1.5">
-                      AI images must include "Illustrations &amp; Clipart / AI generated".
-                    </p>
-                  )}
-                </div>
+                <p className="text-[10px] text-gray-400 dark:text-gray-500 leading-snug">
+                  {settings.isAIGenerated
+                    ? `Categories are detected automatically, "Illustrations & Clipart / AI generated" is added for you, and every description ends with "${AI_DISCLOSURE}"`
+                    : 'Categories are detected automatically from the image (max 3).'}
+                </p>
               </div>
             )}
           </div>

@@ -44,10 +44,11 @@ const DEFAULT_SETTINGS = {
   keywordsCountMax: 30,
   descriptionLengthMin: 12,
   descriptionLengthMax: 30,
-  dreamstimeCategories: [],
   isAIGenerated: false,
   usePrefix: false,
   useSuffix: false,
+  useDescPrefix: false,
+  useDescSuffix: false,
   useNegativeTitle: false,
   useNegativeKeywords: false,
   // Prompt mode — strict character bounds (LLM is asked for a length in
@@ -61,6 +62,8 @@ const DEFAULT_SETTINGS = {
   // Hidden / advanced
   prefix: '',
   suffix: '',
+  descPrefix: '',
+  descSuffix: '',
   negativeTitleWords: '',
   negativeKeywords: '',
   negativePromptWords: '',
@@ -252,7 +255,8 @@ export default function GeneratorWorkbench() {
       descriptionUnit: platform === 'dreamstime' ? 'chars' : 'words',
       descriptionCharMin: 50,
       descriptionCharMax: 756,
-      dreamstimeCategories: settings.dreamstimeCategories || [],
+      descPrefix: settings.useDescPrefix ? settings.descPrefix : '',
+      descSuffix: settings.useDescSuffix ? settings.descSuffix : '',
       isAIGenerated: settings.isAIGenerated || false,
     };
   }
@@ -943,7 +947,7 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, se
                   })}
                   {platform === 'dreamstime' && result?.title && (() => {
                     const warns = validateDreamstime(result, {
-                      categories: settings.dreamstimeCategories,
+                      categories: result.categories,
                       isAIGenerated: settings.isAIGenerated,
                     });
                     if (!warns.length) return null;

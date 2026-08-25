@@ -47,6 +47,18 @@ export const DREAMSTIME_CATEGORIES = [
 
 export const AI_CATEGORY_ID = 25;
 
+/**
+ * Dreamstime requires an AI-generated asset to declare itself. We standardise
+ * on one sentence and force it to be the *last* thing in the description so a
+ * reviewer sees it without having to read the whole entry.
+ */
+export const AI_DISCLOSURE = 'This is AI-generated.';
+
+/** True when `text` already finishes with the AI disclosure sentence. */
+export function endsWithAIDisclosure(text) {
+  return /this\s+is\s+ai[\s-]?generated\s*\.?\s*$/i.test(String(text || '').trim());
+}
+
 export const DREAMSTIME_LIMITS = {
   titleMin: 5,
   titleMax: 250,
@@ -229,12 +241,12 @@ export function validateDreamstime(meta, opts = {}) {
   }
 
   // ---- AI-generated rules ----
+  // The disclosure has to be the closing sentence, not just mentioned
+  // somewhere — that's what the generator now enforces, so anything else
+  // means the text was hand-edited afterwards.
   if (isAI) {
-    const aiMentioned = /ai|artificial intelligence|generated|generative|midjourney|stable diffusion|dall|flux|text-?to-?image|machine learning/i.test(
-      `${title} ${desc}`,
-    );
-    if (!aiMentioned) {
-      out.push({ level: 'error', msg: 'AI-generated image: the description/title must clearly state it is generated using AI.' });
+    if (!endsWithAIDisclosure(desc)) {
+      out.push({ level: 'error', msg: `AI-generated image: the description must end with "${AI_DISCLOSURE}".` });
     }
     if (!cats.includes(AI_CATEGORY_ID)) {
       out.push({ level: 'error', msg: 'AI-generated image: must include the "Illustrations & Clipart / AI generated" category.' });

@@ -17,7 +17,14 @@
 
 import { ADMIN_EMAIL } from './userService';
 import { syncKeysToFirestore, hydrateKeysFromFirestore } from './keySync';
-import { DREAMSTIME_CATEGORIES } from './dreamstimeRules';
+import {
+  DREAMSTIME_CATEGORIES,
+  AI_CATEGORY_ID,
+  AI_DISCLOSURE,
+  endsWithAIDisclosure,
+  toCategoryIds,
+  toCategoryNames,
+} from './dreamstimeRules';
 
 const STORAGE_KEY = 'csvtree_api_keys_v2';
 const LEGACY_STORAGE_KEY = 'csvtree_api_keys';
@@ -1099,7 +1106,9 @@ Requirements:
   if (isDream) {
     const catNames = DREAMSTIME_CATEGORIES.map((c) => c.name).join(', ');
     prompt += `\n- Dreamstime categories: pick up to 3 of [${catNames}] that best fit the image and return them as the "categories" array (names, not numbers).`;
-    prompt += `\n- If the image is AI-generated you MUST state clearly in the description that it is generated using AI, and you MUST include the "Illustrations & Clipart / AI generated" category.`;
+    if (options.isAIGenerated) {
+      prompt += `\n- This image IS AI-generated: finish the description with exactly "${AI_DISCLOSURE}" as its last sentence, and include the "Illustrations & Clipart / AI generated" category.`;
+    }
     prompt += `\n- Avoid ALL CAPS, avoid a title identical to the description, and keep every keyword relevant to what is actually visible.`;
   }
 
@@ -1944,23 +1953,41 @@ function enforceUserSettings(result, options) {
     result.keywordsBoundsMax = kcMax;
     result.keywordsBoundsOk = kws.length >= kcMin && kws.length <= kcMax;
   }
-  // Description: Dreamstime measures it in characters (≤ 756). For other
-  // platforms the engine asks in words, so we only enforce a hard char cap
-  // when the caller flagged char mode.
+  // Description: apply the user's prefix/suffix, then (for AI-generated
+  // Dreamstime uploads) force the disclosure to be the closing sentence.
+  // Dreamstime measures the description in characters (≤ 756), so we reserve
+  // room for the disclosure *before* truncating the body — otherwise the
+  // mandatory sentence would be the first thing cut off.
   if (typeof result.description === 'string') {
-    if (options.descriptionUnit === 'chars') {
-      const dMax = Number(options.descriptionCharMax) || 756;
-      const dMin = Number(options.descriptionCharMin) || 50;
-      let d = result.description;
-      if (d.length > dMax) d = d.slice(0, dMax).replace(/\s+\S*$/, '').trim();
-      result.description = d;
-      result.descriptionLength = d.length;
+    const charMode = options.descriptionUnit === 'chars';
+    const dMax = charMode ? (Number(options.descriptionCharMax) || 756) : Infinity;
+    const dMin = charMode ? (Number(options.descriptionCharMin) || 50) : 0;
+    const needsDisclosure = options.platform === 'dreamstime' && !!options.isAIGenerated;
+
+    let d = applyAffix(result.description, options.descPrefix, options.descSuffix);
+    const tail = needsDisclosure && !endsWithAIDisclosure(d) ? ` ${AI_DISCLOSURE}` : '';
+    if (Number.isFinite(dMax) && d.length + tail.length > dMax) {
+      d = d.slice(0, Math.max(0, dMax - tail.length)).replace(/\s+\S*$/, '').trim();
+    }
+    d = `${d}${tail}`.trim();
+
+    result.description = d;
+    result.descriptionLength = d.length;
+    if (charMode) {
       result.descriptionBoundsMin = dMin;
       result.descriptionBoundsMax = dMax;
       result.descriptionBoundsOk = d.length <= dMax && d.length >= dMin;
-    } else {
-      result.descriptionLength = result.description.length;
     }
+  }
+  // Categories are auto-detected by the model. Normalise whatever came back
+  // to canonical ids, force the "AI generated" category when the user flagged
+  // the batch, then store names capped at the platform maximum.
+  if (options.platform === 'dreamstime') {
+    let catIds = toCategoryIds(result.categories);
+    if (options.isAIGenerated && !catIds.includes(AI_CATEGORY_ID)) {
+      catIds = [AI_CATEGORY_ID, ...catIds];
+    }
+    result.categories = toCategoryNames(catIds).slice(0, 3);
   }
   return result;
 }
