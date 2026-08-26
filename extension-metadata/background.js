@@ -107,12 +107,42 @@ function stopKeepAwakeForTab(tabId) {
   if (keepAwakeTabs.size === 0) stopKeepAwakePulse();
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+const SUPPORTED_URLS = [
+  'https://contributor.stock.adobe.com/*',
+  'https://submit.shutterstock.com/*',
+  'https://contributor.freepik.com/*',
+  'https://www.vecteezy.com/*',
+  'https://www.123rf.com/*',
+  'https://pixabay.com/*',
+  'https://depositphotos.com/*',
+  'https://www.depositphotos.com/*',
+  'https://stocksaver.app/*',
+  'https://*.dreamstime.com/*',
+  'https://dreamstime.com/*',
+];
+
+async function reinjectContentScripts() {
+  try {
+    const tabs = await chrome.tabs.query({ url: SUPPORTED_URLS });
+    for (const tab of tabs) {
+      if (tab.id == null) continue;
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id, allFrames: false },
+          files: ['content.js'],
+        });
+      } catch {}
+    }
+  } catch {}
+}
+
+chrome.runtime.onInstalled.addListener(async () => {
   try {
     chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
   } catch (e) {
     console.warn('[MDG] sidePanel.setPanelBehavior failed', e);
   }
+  await reinjectContentScripts();
 });
 
 chrome.runtime.onStartup?.addListener?.(() => {

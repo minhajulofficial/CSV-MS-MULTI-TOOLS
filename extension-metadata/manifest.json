@@ -95,7 +95,8 @@
         "clipboardWrite",
         "sidePanel",
         "tabs",
-        "offscreen"
+        "offscreen",
+        "scripting"
     ],
     "side_panel": {
         "default_path": "sidepanel.html"
