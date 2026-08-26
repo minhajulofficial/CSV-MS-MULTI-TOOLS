@@ -5325,35 +5325,14 @@ Filename: "${filename}"`;
     if (!names.length) return 0;
     const wanted = names.slice(0, DREAMSTIME_LIMITS.maxCategories);
 
-    // Dreamstime's contributor page renders 3 category selectors with
-    // ids M_Category_1 / M_Category_2 / M_Category_3 and corresponding
-    // subcategory selects M_Subcategory_1..3. Only the main category
-    // selects should be filled — subcategories depend on the main pick
-    // and are filled by the site's own cascading logic.
     const MAIN_CAT_IDS = ['M_Category_1', 'M_Category_2', 'M_Category_3'];
     let selectors = MAIN_CAT_IDS.map((id) => '#' + id).join(', ');
     let selects = dreamstimeQueryAll(selectors)
       .filter((s) => {
         if (s.closest('#mdg-floating-panel')) return false;
-        if (!isVisibleElement(s) || s.disabled) return false;
         return true;
       });
     console.log(`[MDG] Category lookup: selector="${selectors}" found=${selects.length}`);
-
-    // Last resort: any select whose options list contains category names.
-    if (!selects.length) {
-      const canon = DREAMSTIME_CATEGORIES.map((c) => c.toLowerCase());
-      selects = dreamstimeQueryAll('select').filter((s) => {
-        if (s.closest('#mdg-floating-panel')) return false;
-        if (!isVisibleElement(s) || s.disabled) return false;
-        let hits = 0;
-        Array.from(s.options || []).forEach((o) => {
-          const t = String(o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
-          if (t && canon.some((c) => c === t || c.includes(t) || t.includes(c))) hits++;
-        });
-        return hits >= 3;
-      });
-    }
 
     if (!selects.length) {
       console.warn('[MDG] Dreamstime category selects not found.', describeDreamstimeSelects());
@@ -5369,15 +5348,32 @@ Filename: "${filename}"`;
         return t === want || t.indexOf(want) !== -1 || want.indexOf(t) !== -1;
       });
       if (!opt) {
-        console.log(`[MDG] Category ${i + 1}: "${wanted[applied]}" not found in ${Array.from(sel.options).map(o => o.textContent.trim()).join(', ')}`);
+        console.log(`[MDG] Category ${i + 1}: "${wanted[applied]}" not found in options: ${Array.from(sel.options).map(o => o.textContent.trim()).join(', ')}`);
         continue;
       }
-      setNativeValue(sel, opt.value);
+
+      // Strategy 1: selectedIndex + full event sequence (works for most frameworks)
+      sel.selectedIndex = opt.index;
       sel.dispatchEvent(new Event('input', { bubbles: true }));
       sel.dispatchEvent(new Event('change', { bubbles: true }));
-      await sleep(200);
+
+      // Strategy 2: Also try the React native value setter approach
+      try {
+        const proto = Object.getPrototypeOf(sel);
+        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (desc && desc.set) desc.set.call(sel, opt.value);
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch {}
+
+      // Strategy 3: Simulate user interaction (mousedown → select → mouseup)
+      try {
+        sel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        sel.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      } catch {}
+
+      await sleep(300);
       applied++;
-      console.log(`[MDG] Dreamstime category ${i + 1} set to "${opt.textContent.trim()}" (value=${opt.value})`);
+      console.log(`[MDG] Dreamstime category ${i + 1} set to "${opt.textContent.trim()}" (value=${opt.value}, index=${opt.index})`);
     }
     return applied;
   }
@@ -5392,14 +5388,52 @@ Filename: "${filename}"`;
     const OPTION_SEL = '[role="option"], li[data-value], [data-value][role="menuitem"], .MuiMenuItem-root, ul[role="listbox"] > li';
     const readOpt = (o) => String(o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-    let triggers = dreamstimeQueryAll('[role="combobox"], [aria-haspopup="listbox"]')
+    // Dreamstime wraps native <select> in custom dropdown widgets.
+    // Look for the visible trigger elements near M_Category_1..3.
+    const MAIN_CAT_IDS = ['M_Category_1', 'M_Category_2', 'M_Category_3'];
+
+    // Dump DOM structure around category selects for debugging
+    for (const catId of MAIN_CAT_IDS) {
+      const sel = dreamstimeQueryOne('#' + catId);
+      if (!sel) continue;
+      const parent = sel.parentElement;
+      const grandparent = parent?.parentElement;
+      const siblings = parent ? Array.from(parent.children).map(c => `<${c.tagName.toLowerCase()} class="${(c.className||'').toString().slice(0,60)}" id="${c.id||''}" role="${c.getAttribute?.('role')||''}">`) : [];
+      console.log(`[MDG] DOM around #${catId}: parent=<${parent?.tagName?.toLowerCase()} class="${(parent?.className||'').toString().slice(0,80)}">, grandparent=<${grandparent?.tagName?.toLowerCase()} class="${(grandparent?.className||'').toString().slice(0,80)}">, siblings=[${siblings.join(', ')}]`);
+    }
+
+    // Strategy A: look for ARIA combobox/listbox triggers
+    let triggers = dreamstimeQueryAll('[role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="menu"]')
       .filter((el) => isVisibleElement(el) && !el.closest('#mdg-floating-panel'));
     if (!triggers.length) {
-      triggers = dreamstimeQueryAll('div[class*="select" i], button[class*="select" i]')
+      triggers = dreamstimeQueryAll('div[class*="select" i], button[class*="select" i], span[class*="select" i]')
         .filter((el) => isVisibleElement(el) && !el.closest('#mdg-floating-panel'));
     }
+
+    // Strategy B: for each M_Category_N, walk up from the <select> to find the clickable custom wrapper
+    if (!triggers.length) {
+      for (const catId of MAIN_CAT_IDS) {
+        const sel = dreamstimeQueryOne('#' + catId);
+        if (!sel) continue;
+        // Walk up to 5 levels looking for a visible clickable element
+        let node = sel;
+        for (let depth = 0; depth < 6 && node && node !== document.body; depth++) {
+          node = node.parentElement;
+          if (!node) break;
+          // Check if this node has a visible child that looks like a dropdown trigger
+          const clickable = node.querySelector('span, div, button');
+          if (clickable && isVisibleElement(clickable) && node.offsetHeight > 10) {
+            triggers.push(node);
+            break;
+          }
+        }
+      }
+    }
+
     const labeled = triggers.filter((t) => /categor/i.test(dreamstimeFieldMeta(t)));
     const queue = (labeled.length ? labeled : triggers).slice(0, 8);
+
+    console.log(`[MDG] Custom dropdown triggers found: ${queue.length}`);
 
     for (const trig of queue) {
       try {
@@ -5408,7 +5442,7 @@ Filename: "${filename}"`;
         await sleep(500);
         const opts = dreamstimeQueryAll(OPTION_SEL).filter(isVisibleElement);
         const hits = opts.filter((o) => canon.some((c) => c === readOpt(o) || c.includes(readOpt(o)) || readOpt(o).includes(c)));
-        if (hits.length < 3) continue; // not the category list
+        if (hits.length < 3) continue;
 
         let applied = 0;
         for (const want of wanted) {
