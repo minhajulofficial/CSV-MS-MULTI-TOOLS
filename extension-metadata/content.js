@@ -5573,6 +5573,7 @@ Filename: "${filename}"`;
 
     return out;
   }
+  function dreamstimeQueryOne(selector) { return dreamstimeQueryAll(selector)[0] || null; }
 
 
   // ========== APPLY: DREAMSTIME ==========
