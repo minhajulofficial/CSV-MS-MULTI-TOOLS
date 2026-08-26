@@ -5004,6 +5004,7 @@ Filename: "${filename}"`;
     descMin: 50,
     descMax: 756,
     kwMin: 7,
+    kwRecommendedMin: 10,
     kwHardCap: 50, // Dreamstime drops anything past 50 on upload
     maxCategories: 3,
   };
@@ -5033,6 +5034,17 @@ Filename: "${filename}"`;
     const cut = s.slice(0, Math.max(0, max));
     const sp = cut.lastIndexOf(' ');
     return (sp > Math.floor(max * 0.6) ? cut.slice(0, sp) : cut).trim();
+  }
+
+  // ALL CAPS gets assets rejected at review. Rather than blocking the apply,
+  // repair it to sentence case — same rule the site flags, fixed automatically.
+  function dreamstimeFixAllCaps(text) {
+    const s = String(text || '');
+    const ws = s.split(/\s+/).filter(Boolean);
+    if (!ws.length || !ws.every((w) => w === w.toUpperCase() && /[A-Z]/.test(w))) return s;
+    const lowered = s.toLowerCase();
+    console.warn('[MDG] Dreamstime: ALL CAPS text auto-corrected to sentence case');
+    return lowered.charAt(0).toUpperCase() + lowered.slice(1);
   }
 
   async function getDreamstimeFormula() {
@@ -5370,17 +5382,18 @@ Filename: "${filename}"`;
       }
     }
 
-    // ALL CAPS is explicitly disallowed.
+    // ALL CAPS is explicitly disallowed (normally auto-fixed upstream; these
+    // warns catch anything the fixer's strict all-words test lets through).
     const allCaps = (text) => {
       const ws = String(text || '').split(/\s+/).filter(Boolean);
       return ws.length > 0 && ws.every((w) => w === w.toUpperCase() && /[A-Z]/.test(w));
     };
-    if (allCaps(title)) out.push({ level: 'error', msg: 'Title is ALL CAPS — Dreamstime rejects capitalised titles.' });
-    if (allCaps(description)) out.push({ level: 'error', msg: 'Description is ALL CAPS — write it in normal sentence case.' });
+    if (allCaps(title)) out.push({ level: 'warn', msg: 'Title is ALL CAPS — Dreamstime rejects capitalised titles.' });
+    if (allCaps(description)) out.push({ level: 'warn', msg: 'Description is ALL CAPS — write it in normal sentence case.' });
 
-    // Keywords: floor, recommendation, spam-stem detection.
-    if (keywords.length < DREAMSTIME_LIMITS.kwHardCap) {
-      // no-op guard to keep structure obvious
+    // Keywords: recommendation floor, spam-stem detection.
+    if (keywords.length >= DREAMSTIME_LIMITS.kwMin && keywords.length < DREAMSTIME_LIMITS.kwRecommendedMin) {
+      out.push({ level: 'warn', msg: `${keywords.length} keywords will upload, but ${DREAMSTIME_LIMITS.kwRecommendedMin}+ is recommended for search ranking.` });
     }
     if (keywords.length > DREAMSTIME_LIMITS.kwHardCap) {
       out.push({ level: 'warn', msg: `${keywords.length} keywords exceed Dreamstime's cap of ${DREAMSTIME_LIMITS.kwHardCap}; extras will be dropped.` });
@@ -5410,6 +5423,14 @@ Filename: "${filename}"`;
   async function applyDreamstimeMetadata(meta) {
     const formula = await getDreamstimeFormula();
     const isAI = !!formula.dreamstime_ai_generated;
+
+    // Repair ALL-CAPS model output up front so every later step (validation,
+    // identical-check, writes) sees clean sentence case.
+    meta = {
+      ...meta,
+      title: dreamstimeFixAllCaps(meta.title),
+      description: dreamstimeFixAllCaps(meta.description),
+    };
 
     // Title: Dreamstime allows 250 chars, not the 110 this used to cut at.
     const title = clampAtWordBoundary(meta.title || '', DREAMSTIME_LIMITS.titleMax);
