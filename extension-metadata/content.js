@@ -5053,6 +5053,49 @@ Filename: "${filename}"`;
     DREAMSTIME_CATEGORY_BY_NAME[name.toLowerCase()] = Number(val);
   }
 
+  // Subcategories per main category (values from live Dreamstime DOM — see HTML dumps).
+  // Used to score which subcategory best matches title+keywords.
+  const DREAMSTIME_SUBCATEGORY_MAP = {
+    38: [{v:38,name:'Abstract'}], // Abstract subcats not yet dumped — scoring falls back to DOM options
+    29: [{v:31,name:'Birds'},{v:33,name:'Farm'},{v:36,name:'Insects'},{v:32,name:'Mammals'},{v:34,name:'Marine life'},{v:30,name:'Pets'},{v:35,name:'Reptiles & Amphibians'},{v:37,name:'Rodents'},{v:168,name:'Wildlife'}],
+    69: [{v:124,name:'Details'},{v:71,name:'Generic architecture'},{v:132,name:'Historic buildings'},{v:153,name:'Home'},{v:73,name:'Indoor'},{v:70,name:'Landmarks'},{v:131,name:'Modern buildings'},{v:130,name:'Night scenes'},{v:72,name:'Outdoor'},{v:174,name:'Ruins & Ancient'},{v:154,name:'Work places'}],
+    74: [{v:79,name:'Communications'},{v:78,name:'Computers'},{v:80,name:'Finance'},{v:77,name:'Industries'},{v:83,name:'Metaphors'},{v:84,name:'Objects'},{v:75,name:'People'},{v:81,name:'Still-life'},{v:76,name:'Teams'},{v:82,name:'Transportation'},{v:85,name:'Travel'}],
+    177: [{v:178,name:'Celebrities'},{v:185,name:'Commercial'},{v:179,name:'Events'},{v:184,name:'Landmarks'},{v:180,name:'People'},{v:181,name:'Politics'},{v:182,name:'Sports'},{v:183,name:'Weather & Environment'}],
+    188: [{v:204,name:'Chinese New Year'},{v:190,name:'Christmas'},{v:207,name:'Cinco de Mayo'},{v:203,name:'Diwali'},{v:193,name:'Easter'},{v:196,name:'Fathers Day'},{v:192,name:'Halloween'},{v:208,name:'Hanukkah'},{v:206,name:'Mardi Gras'},{v:195,name:'Mothers Day'},{v:189,name:'New Years'},{v:202,name:'Other'},{v:205,name:'Ramadan'},{v:191,name:'Thanksgiving'},{v:194,name:'Valentines Day'}],
+    108: [{v:210,name:'Artificial Intelligence'},{v:110,name:'Connectivity'},{v:113,name:'Equipment'},{v:111,name:'Internet'},{v:109,name:'Networking'}],
+    172: [{v:166,name:'3D & Computer generated'},{v:212,name:'Generative AI'},{v:167,name:'Hand drawn & Artistic'},{v:163,name:'Illustrations'},{v:186,name:'Vector'}],
+    86: [{v:101,name:'Agriculture'},{v:89,name:'Architecture'},{v:87,name:'Banking'},{v:93,name:'Cargo & Shipping'},{v:94,name:'Communications'},{v:91,name:'Computers'},{v:90,name:'Construction'},{v:150,name:'Education'},{v:136,name:'Entertainment'},{v:99,name:'Environment'},{v:127,name:'Food & Beverages'},{v:92,name:'Healthcare & Medical'},{v:96,name:'Insurance'},{v:95,name:'Legal'},{v:100,name:'Manufacturing'},{v:102,name:'Military'},{v:161,name:'Oil and gas'},{v:97,name:'Power and energy'},{v:157,name:'Sports'},{v:98,name:'Transportation'},{v:88,name:'Travel'}],
+    8: [{v:22,name:'Clouds and skies'},{v:17,name:'Deserts'},{v:14,name:'Details'},{v:27,name:'Fields & Meadows'},{v:25,name:'Flowers & Gardens'},{v:28,name:'Food ingredients'},{v:18,name:'Forests'},{v:137,name:'Fruits & Vegetables'},{v:11,name:'Generic vegetation'},{v:143,name:'Geologic and mineral'},{v:16,name:'Lakes and rivers'},{v:146,name:'Landscapes'},{v:15,name:'Mountains'},{v:12,name:'Plants and trees'},{v:19,name:'Sea & Ocean'},{v:26,name:'Seasons specific'},{v:23,name:'Sunsets & Sunrises'},{v:20,name:'Tropical'},{v:171,name:'Water'},{v:24,name:'Waterfalls'}],
+    133: [{v:142,name:'Clothing & Accessories'},{v:147,name:'Electronics'},{v:138,name:'Home related'},{v:135,name:'Isolated'},{v:151,name:'Music and sound'},{v:145,name:'Other'},{v:152,name:'Retro'},{v:156,name:'Sports'},{v:144,name:'Still life'},{v:140,name:'Tools'},{v:134,name:'Toys'}],
+    114: [{v:123,name:'Active'},{v:139,name:'Body parts'},{v:119,name:'Children'},{v:175,name:'Cosmetic & Makeup'},{v:115,name:'Couples'},{v:122,name:'Diversity'},{v:159,name:'Expressions'},{v:118,name:'Families'},{v:117,name:'Men'},{v:173,name:'Nudes'},{v:162,name:'Portraits'},{v:121,name:'Seniors'},{v:120,name:'Teens'},{v:116,name:'Women'},{v:160,name:'Workers'}],
+    103: [{v:105,name:'Computers'},{v:106,name:'Connections'},{v:129,name:'Electronics'},{v:148,name:'Other'},{v:107,name:'Retro'},{v:209,name:'Science'},{v:104,name:'Telecommunications'}],
+    55: [{v:56,name:'Africa'},{v:58,name:'America'},{v:176,name:'Antarctica'},{v:65,name:'Arts & Architecture'},{v:57,name:'Asia'},{v:60,name:'Australasian'},{v:62,name:'Cruise'},{v:63,name:'Cuisine'},{v:67,name:'Currencies'},{v:61,name:'Destination scenics'},{v:59,name:'Europe'},{v:68,name:'Flags'},{v:64,name:'Resorts'},{v:66,name:'Tropical'}],
+    197: [{v:201,name:'Banners'},{v:200,name:'Buttons'},{v:199,name:'Web Backgrounds & Textures'},{v:198,name:'Web Icons'}],
+  };
+
+  function dreamstimePickBestSubcategory(subOptions, hintText, isAI, catValue) {
+    // AI rule: Illustrations & Clipart + isAI => prefer "Generative AI"
+    if (isAI && String(catValue) === '172') {
+      const aiOpt = subOptions.find(o => String(o.value) === '212');
+      if (aiOpt) return aiOpt;
+    }
+    const hint = String(hintText || '').toLowerCase();
+    if (!hint.trim()) return subOptions.find(o => String(o.value) !== '0') || null;
+    let best = null; let bestScore = -1;
+    for (const opt of subOptions) {
+      if (String(opt.value) === '0') continue;
+      const t = String(opt.textContent||opt.name||'').toLowerCase();
+      const words = t.split(/[^a-z0-9]+/).filter(w=>w.length>2);
+      let score = 0;
+      for (const w of words) if (hint.includes(w)) score += w.length > 5 ? 2 : 1;
+      // exact phrase bonus
+      if (hint.includes(t)) score += 3;
+      if (score > bestScore) { bestScore = score; best = opt; }
+    }
+    // fallback: first non-zero
+    return best || subOptions.find(o => String(o.value) !== '0') || null;
+  }
+
   function dreamstimeEndsWithDisclosure(text) {
     return /this\s+is\s+ai[\s-]?generated\s*\.?\s*$/i.test(String(text || '').trim());
   }
@@ -5334,9 +5377,11 @@ Filename: "${filename}"`;
     console.log(`[MDG] Dreamstime chip-style keyword entry finished (${keywords.length} keywords)`);
   }
 
-  async function applyDreamstimeCategories(names) {
+  async function applyDreamstimeCategories(names, opts = {}) {
     if (!names.length) return 0;
     const wanted = names.slice(0, DREAMSTIME_LIMITS.maxCategories);
+    const hintText = String((opts.title || '') + ' ' + (Array.isArray(opts.keywords) ? opts.keywords.join(' ') : (opts.keywords||''))).trim();
+    const isAIHint = !!opts.isAI;
 
     const MAIN_CAT_IDS = ['M_Category_1', 'M_Category_2', 'M_Category_3'];
     let selectors = MAIN_CAT_IDS.map((id) => '#' + id).join(', ');
@@ -5413,6 +5458,29 @@ Filename: "${filename}"`;
       watchEntries.push({ catId: sel.id, value: String(opt.value) });
       applied++;
       console.log(`[MDG] Dreamstime category ${i + 1} = "${opt.textContent.trim()}" (value=${opt.value}, verified=${freshSel.value})`);
+
+      // Step 3b: pick and set corresponding subcategory (so "- select subcategory -" does not remain)
+      try {
+        const subSelLive = dreamstimeQueryOne('#' + subId);
+        if (subSelLive && subSelLive.options.length > 1) {
+          await sleep(300);
+          const subOpts = Array.from(subSelLive.options);
+          const bestSub = dreamstimePickBestSubcategory(subOpts, hintText, isAIHint, opt.value);
+          if (bestSub && String(bestSub.value) !== '0') {
+            subSelLive.value = bestSub.value;
+            subSelLive.selectedIndex = bestSub.index;
+            if (jq) { try { jq(subSelLive).val(bestSub.value).trigger('change'); } catch {} }
+            else { subSelLive.dispatchEvent(new Event('change', { bubbles: true })); }
+            await sleep(400);
+            const freshSub = dreamstimeQueryOne('#' + subId) || subSelLive;
+            freshSub.value = bestSub.value;
+            freshSub.selectedIndex = Array.from(freshSub.options).findIndex(o => String(o.value) === String(bestSub.value));
+            if (jq) { try { jq(freshSub).val(bestSub.value); } catch {} }
+            watchEntries.push({ catId: subId, value: String(bestSub.value) });
+            console.log(`[MDG] Dreamstime subcategory ${i + 1} = "${String(bestSub.textContent||bestSub.name||'').trim()}" (value=${bestSub.value}, verified=${freshSub.value})`);
+          }
+        }
+      } catch (e) { console.warn('[MDG] Subcategory apply failed', e); }
     }
 
     // Step 4: watchdog — Dreamstime may reset the selects again asynchronously.
@@ -5731,7 +5799,7 @@ Filename: "${filename}"`;
       kwOk = true;
     }
 
-    let catCount = await applyDreamstimeCategories(categories);
+    let catCount = await applyDreamstimeCategories(categories, { title, keywords, isAI });
     if (categories.length && !catCount) catCount = await applyDreamstimeCategoriesCustom(categories);
     if (categories.length && !catCount) {
       console.warn('[MDG] Dreamstime categories not applied.', describeDreamstimeSelects());
