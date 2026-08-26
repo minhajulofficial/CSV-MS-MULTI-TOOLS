@@ -5352,6 +5352,11 @@ Filename: "${filename}"`;
       return 0;
     }
 
+    const jq = window.jQuery || window.$;
+
+    // Collect desired values for the watchdog that runs after all categories are set.
+    const watchEntries = [];
+
     let applied = 0;
     for (let i = 0; i < selects.length && applied < wanted.length; i++) {
       const sel = selects[i];
@@ -5370,10 +5375,8 @@ Filename: "${filename}"`;
 
       let opt = null;
       if (targetValue != null) {
-        // Primary: find by option value (most reliable)
         opt = Array.from(sel.options).find((o) => String(o.value) === String(targetValue));
       }
-      // Fallback: text match
       if (!opt) {
         opt = Array.from(sel.options).find((o) => {
           const t = (o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -5385,22 +5388,50 @@ Filename: "${filename}"`;
         continue;
       }
 
-      // Set via jQuery (Dreamstime binds change handlers via jQuery, not native)
-      const jq = window.jQuery || window.$;
-      if (jq) {
-        jq(sel).val(opt.value).trigger('change');
-        console.log(`[MDG] jQuery category set: #${sel.id} = ${opt.value} ("${opt.textContent.trim()}")`);
-      }
-      // Also set natively as fallback
+      // Step 1: set value + trigger change so Dreamstime loads subcategories
       sel.value = opt.value;
       sel.selectedIndex = opt.index;
-      sel.dispatchEvent(new Event('input', { bubbles: true }));
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      if (jq) { try { jq(sel).val(opt.value).trigger('change'); } catch {} }
+      else { sel.dispatchEvent(new Event('change', { bubbles: true })); }
 
-      await sleep(400);
+      // Step 2: poll until the corresponding subcategory select loads
+      //         new options (meaning Dreamstime's AJAX completed)
+      const subId = sel.id.replace('M_Category_', 'M_Subcategory_');
+      for (let w = 0; w < 20; w++) {
+        await sleep(200);
+        const subSel = dreamstimeQueryOne('#' + subId);
+        if (subSel && subSel.options.length > 1) break;
+      }
+
+      // Step 3: re-set category AFTER Dreamstime's AJAX handler finished
+      //         (no trigger — avoids re-loading subcategories)
+      const freshSel = dreamstimeQueryOne('#' + sel.id) || sel;
+      freshSel.value = opt.value;
+      freshSel.selectedIndex = Array.from(freshSel.options).findIndex(o => o.value === String(opt.value));
+      if (jq) { try { jq(freshSel).val(opt.value); } catch {} }
+
+      watchEntries.push({ catId: sel.id, value: String(opt.value) });
       applied++;
-      console.log(`[MDG] Dreamstime category ${i + 1} set to "${opt.textContent.trim()}" (value=${opt.value}, index=${opt.index})`);
+      console.log(`[MDG] Dreamstime category ${i + 1} = "${opt.textContent.trim()}" (value=${opt.value}, verified=${freshSel.value})`);
     }
+
+    // Step 4: watchdog — Dreamstime may reset the selects again asynchronously.
+    //         Re-check every 500 ms for 5 seconds and re-apply if needed.
+    if (watchEntries.length) {
+      const watchdog = setInterval(() => {
+        for (const { catId, value } of watchEntries) {
+          const s = dreamstimeQueryOne('#' + catId);
+          if (s && s.value !== value) {
+            s.value = value;
+            s.selectedIndex = Array.from(s.options).findIndex(o => o.value === value);
+            if (jq) { try { jq(s).val(value); } catch {} }
+            console.log(`[MDG] Watchdog: re-applied #${catId} = ${value}`);
+          }
+        }
+      }, 500);
+      setTimeout(() => clearInterval(watchdog), 5000);
+    }
+
     return applied;
   }
 
