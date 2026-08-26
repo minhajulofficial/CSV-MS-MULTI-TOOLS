@@ -198,6 +198,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         .catch((e) => sendResponse({ ok: false, error: e?.message || String(e) }));
       return true;
 
+    // ---- relay: side panel → content script ----
+    case 'mdg_relay_to_content': {
+      const targetTabId = msg.tabId;
+      const payload = msg.payload || {};
+      if (typeof targetTabId !== 'number') {
+        sendResponse({ ok: false, error: 'No tab ID provided' });
+        return false;
+      }
+      (async () => {
+        for (let i = 0; i < 10; i++) {
+          try {
+            const resp = await chrome.tabs.sendMessage(targetTabId, payload);
+            sendResponse(resp);
+            return;
+          } catch (e) {
+            if (i < 9) await new Promise((r) => setTimeout(r, 300 + i * 100));
+          }
+        }
+        sendResponse({ ok: false, error: 'Content script not reachable. Please reload the contributor tab.' });
+      })();
+      return true;
+    }
+
     default:
       return false;
   }

@@ -159,7 +159,7 @@ export const SEED_EXTENSIONS = [
     screenshots: [],
     downloadUrl: '/extensions/csvtree-ai-metadata-generator-v2.3.0.zip',
     fileName: 'csvtree-ai-metadata-generator-v2.3.0.zip',
-    fileSize: 118362,
+    fileSize: 117305,
     featured: true,
     published: true,
     downloads: 0,

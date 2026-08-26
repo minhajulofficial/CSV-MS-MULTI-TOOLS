@@ -1097,6 +1097,12 @@ console.log('[MDG-BUILD] content.js v4.2 loaded');
               void document.body?.offsetHeight;
               break;
             case 'fast_toggle': handleFastModeToggle(); break;
+            case 'set_ai_toggle': {
+              const enabled = !!(msg.payload && msg.payload.enabled);
+              document.getElementById('mdgf-ds-ai').checked = enabled;
+              saveFormula({ ...getFormulaFromUI(), dreamstime_ai_generated: enabled });
+              break;
+            }
             case 'login': await handleLogin(msg.payload || {}); break;
             case 'logout': await handleLogout(); break;
             default: sendResponse({ ok: false, error: 'unknown cmd' }); return;
@@ -5325,20 +5331,14 @@ Filename: "${filename}"`;
     // selects should be filled — subcategories depend on the main pick
     // and are filled by the site's own cascading logic.
     const MAIN_CAT_IDS = ['M_Category_1', 'M_Category_2', 'M_Category_3'];
-    let selects = MAIN_CAT_IDS
-      .map((id) => document.getElementById(id))
-      .filter((s) => s && isVisibleElement(s) && !s.disabled);
-
-    // Fallback: search shadow/iframe roots if the main doc has no match.
-    if (!selects.length) {
-      selects = dreamstimeQueryAll('select')
-        .filter((s) => {
-          if (s.closest('#mdg-floating-panel')) return false;
-          if (!isVisibleElement(s) || s.disabled) return false;
-          const id = String(s.id || '');
-          return /^M_Category_\d$/.test(id);
-        });
-    }
+    let selectors = MAIN_CAT_IDS.map((id) => '#' + id).join(', ');
+    let selects = dreamstimeQueryAll(selectors)
+      .filter((s) => {
+        if (s.closest('#mdg-floating-panel')) return false;
+        if (!isVisibleElement(s) || s.disabled) return false;
+        return true;
+      });
+    console.log(`[MDG] Category lookup: selector="${selectors}" found=${selects.length}`);
 
     // Last resort: any select whose options list contains category names.
     if (!selects.length) {
@@ -5368,7 +5368,10 @@ Filename: "${filename}"`;
         const t = (o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
         return t === want || t.indexOf(want) !== -1 || want.indexOf(t) !== -1;
       });
-      if (!opt) continue;
+      if (!opt) {
+        console.log(`[MDG] Category ${i + 1}: "${wanted[applied]}" not found in ${Array.from(sel.options).map(o => o.textContent.trim()).join(', ')}`);
+        continue;
+      }
       setNativeValue(sel, opt.value);
       sel.dispatchEvent(new Event('input', { bubbles: true }));
       sel.dispatchEvent(new Event('change', { bubbles: true }));

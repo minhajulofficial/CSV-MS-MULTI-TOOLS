@@ -6,263 +6,197 @@
   <title>CSV Tree</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+Bengali:wght@100..900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
   <div class="app">
-    <!-- Header -->
-    <header class="header">
-      <div class="brand">
-        <img src="icons/icon48.png" alt="CSV Tree" class="brand-icon">
-        <div class="brand-text">
-          <div class="brand-name">CSV Tree</div>
-          <div class="brand-tag">AI metadata generator</div>
+    <header class="hdr">
+      <div class="hdr-left">
+        <img src="icons/icon48.png" class="hdr-icon" alt="">
+        <div>
+          <div class="hdr-brand">CSV Tree</div>
+          <div class="hdr-sub">AI metadata generator</div>
         </div>
       </div>
-      <div class="platform-pill hidden" id="platform-pill">
-        <span class="platform-dot" id="platform-dot"></span>
-        <span id="platform-name">—</span>
+      <div class="pill hidden" id="platform-pill">
+        <span class="pill-dot" id="platform-dot"></span>
+        <span id="platform-name"></span>
       </div>
     </header>
 
-    <!-- Tabs -->
-    <nav class="tabs">
-      <button class="tab active" data-tab="home">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-        Home
-      </button>
-      <button class="tab" data-tab="account">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        Account
-      </button>
+    <nav class="nav">
+      <button class="nav-btn active" data-tab="home">Home</button>
+      <button class="nav-btn" data-tab="account">Account</button>
     </nav>
 
-    <main class="main">
-      <!-- ===== HOME ===== -->
-      <section id="tab-home" class="tab-panel active">
+    <main class="content">
+      <section id="tab-home" class="panel active">
 
-        <!-- Not supported site -->
-        <div id="home-not-supported" class="card empty-state hidden">
-          <div class="empty-icon">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>
-          </div>
-          <div class="empty-title">Open a supported site</div>
-          <div class="empty-desc">Navigate to one of these contributor platforms, then come back.</div>
-          <div class="sites-grid">
-            <a href="https://contributor.stock.adobe.com" target="_blank" class="site-chip" data-site="adobe">Adobe Stock</a>
-            <a href="https://submit.shutterstock.com" target="_blank" class="site-chip" data-site="shutterstock">Shutterstock</a>
-            <a href="https://contributor.freepik.com" target="_blank" class="site-chip" data-site="freepik">Freepik</a>
-            <a href="https://www.dreamstime.com" target="_blank" class="site-chip" data-site="dreamstime">Dreamstime</a>
-            <a href="https://www.vecteezy.com" target="_blank" class="site-chip" data-site="vecteezy">Vecteezy</a>
-            <a href="https://www.123rf.com" target="_blank" class="site-chip" data-site="123rf">123RF</a>
+        <!-- NOT SUPPORTED -->
+        <div id="home-not-supported" class="view hidden">
+          <div class="empty">
+            <div class="empty-ico"><svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10A15.3 15.3 0 0112 2z"/></svg></div>
+            <div class="empty-h">Open a supported site</div>
+            <div class="empty-p">Navigate to a contributor platform, then come back.</div>
+            <div class="site-grid">
+              <a href="https://contributor.stock.adobe.com" target="_blank" class="site-chip">Adobe Stock</a>
+              <a href="https://submit.shutterstock.com" target="_blank" class="site-chip">Shutterstock</a>
+              <a href="https://contributor.freepik.com" target="_blank" class="site-chip">Freepik</a>
+              <a href="https://www.dreamstime.com" target="_blank" class="site-chip accent-dt">Dreamstime</a>
+              <a href="https://www.vecteezy.com" target="_blank" class="site-chip">Vecteezy</a>
+              <a href="https://www.123rf.com" target="_blank" class="site-chip">123RF</a>
+            </div>
           </div>
         </div>
 
-        <!-- Sign in required -->
-        <div id="home-signin" class="card empty-state hidden">
-          <div class="empty-icon signin-icon">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+        <!-- SIGN IN -->
+        <div id="home-signin" class="view hidden">
+          <div class="empty">
+            <div class="empty-ico si"><svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg></div>
+            <div class="empty-h">Sign in to CSV Tree</div>
+            <div class="empty-p">Your csvtree.pro.bd account powers the AI generator.</div>
+            <button id="sp-login-btn" class="btn pri full">Sign in on csvtree.pro.bd</button>
+            <div id="sp-login-error" class="err hidden"></div>
           </div>
-          <div class="empty-title">Sign in to CSV Tree</div>
-          <div class="empty-desc">Your csvtree.pro.bd account powers the AI generator. Credits and API keys sync automatically.</div>
-          <button id="sp-login-btn" class="btn primary full">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-            Sign in on csvtree.pro.bd
-          </button>
-          <div id="sp-login-error" class="error-banner hidden"></div>
-          <p class="muted small mt-8 text-center"><a href="https://csvtree.pro.bd/login" target="_blank" class="link">Create account</a></p>
         </div>
 
-        <!-- Controls (signed in + supported site) -->
-        <div id="home-controls" class="hidden">
+        <!-- CONTROLS -->
+        <div id="home-controls" class="view hidden">
 
-          <!-- Platform Rules Card -->
-          <div class="card rules-card" id="sp-rules-card">
-            <div class="rules-header">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-              <span class="rules-title" id="sp-rules-title">Platform Rules</span>
+          <!-- Rules -->
+          <div class="card rules" id="sp-rules-card">
+            <div class="rules-hdr">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              <span id="sp-rules-title">Platform Rules</span>
             </div>
-            <div class="rules-grid" id="sp-rules-grid">
-              <div class="rule-item"><span class="rule-label">Title</span><span class="rule-value" id="rule-title">—</span></div>
-              <div class="rule-item"><span class="rule-label">Description</span><span class="rule-value" id="rule-desc">—</span></div>
-              <div class="rule-item"><span class="rule-label">Keywords</span><span class="rule-value" id="rule-kw">—</span></div>
-              <div class="rule-item"><span class="rule-label">Categories</span><span class="rule-value" id="rule-cat">—</span></div>
+            <div class="rules-body">
+              <div class="rule"><span class="rl">Title</span><span class="rv" id="rule-title">—</span></div>
+              <div class="rule"><span class="rl">Description</span><span class="rv" id="rule-desc">—</span></div>
+              <div class="rule"><span class="rl">Keywords</span><span class="rv" id="rule-kw">—</span></div>
+              <div class="rule"><span class="rl">Categories</span><span class="rv" id="rule-cat">—</span></div>
             </div>
-          </div>
-
-          <!-- Fast Mode Card -->
-          <div class="card fast-card hidden" id="sp-fast-card">
-            <div class="fast-row">
-              <div class="fast-info">
-                <div class="fast-label">Fast Mode</div>
-                <div class="muted small">Premium AI · CSV Tree credits</div>
-              </div>
-              <span class="badge badge-active">ACTIVE</span>
-            </div>
-          </div>
-
-          <!-- Credits Card -->
-          <div class="card credits-card" id="sp-credits-card">
-            <div class="credits-row">
-              <div class="credits-label">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-                Credits
-              </div>
-              <span class="credits-count" id="credits-count">—</span>
-            </div>
-            <div class="credits-row credits-sub">
-              <span class="muted small">Cost per generation</span>
-              <span class="muted small" id="credits-cost">Free</span>
+            <div class="ai-toggle" id="ai-toggle-row">
+              <label class="sw-label">
+                <input type="checkbox" id="sp-ai-toggle" class="sw-input">
+                <span class="sw-track"><span class="sw-thumb"></span></span>
+                <span class="sw-text">AI-generated asset</span>
+              </label>
             </div>
           </div>
 
           <!-- Status -->
-          <div class="status-bar" id="sp-status-bar">
+          <div class="status" id="sp-status-bar">
             <span class="status-dot" id="sp-status-dot"></span>
             <span id="sp-status">Ready</span>
           </div>
 
-          <!-- Action Buttons -->
-          <div class="btn-group">
-            <button id="sp-detect-btn" class="btn btn-detect">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <!-- Action buttons -->
+          <div class="act-row">
+            <button id="sp-detect-btn" class="btn sec">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               Detect
             </button>
-            <button id="sp-generate-btn" class="btn primary" disabled>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <button id="sp-generate-btn" class="btn pri" disabled>
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
               Generate
             </button>
           </div>
 
-          <!-- Bulk Controls -->
-          <div class="bulk-section">
-            <button id="sp-bulk-btn" class="btn primary full">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              Start Bulk Generation
-            </button>
-            <button id="sp-stop-btn" class="btn btn-stop full hidden">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
-              Stop
-            </button>
-            <label class="toggle-row" title="When enabled, you can pick which detected assets to process before the bulk run starts.">
-              <input type="checkbox" id="sp-ask-bulk" class="toggle-input" />
-              <span class="toggle-label">Ask before processing each asset</span>
-            </label>
+          <!-- Bulk -->
+          <button id="sp-bulk-btn" class="btn pri full">Start Bulk Generation</button>
+          <button id="sp-stop-btn" class="btn danger full hidden">Stop</button>
+          <label class="chk-row">
+            <input type="checkbox" id="sp-ask-bulk" class="chk">
+            <span>Ask before processing each asset</span>
+          </label>
+
+          <!-- Bulk progress -->
+          <div class="card prog hidden" id="sp-bulk-progress">
+            <div class="prog-top">
+              <span class="dim">Bulk progress</span>
+              <span class="prog-ct" id="sp-bulk-count">0 / 0</span>
+            </div>
+            <div class="prog-bar"><div class="prog-fill" id="sp-bulk-bar" style="width:0%"></div></div>
           </div>
 
-          <!-- Bulk Progress -->
-          <div class="card progress-card hidden" id="sp-bulk-progress">
-            <div class="progress-header">
-              <span class="muted small">Bulk progress</span>
-              <span class="progress-count" id="sp-bulk-count">0 / 0</span>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill" id="sp-bulk-bar" style="width:0%"></div>
-            </div>
+          <!-- Thumbnail -->
+          <div class="card hidden" id="sp-thumb-card">
+            <img id="sp-thumb" class="thumb" alt="">
+            <div id="sp-thumb-info" class="dim sm mt6"></div>
           </div>
 
-          <!-- Thumbnail Preview -->
-          <div class="card thumb-card hidden" id="sp-thumb-card">
-            <img id="sp-thumb" class="thumb-img" alt="" />
-            <div id="sp-thumb-info" class="muted small mt-8"></div>
-          </div>
-
-          <!-- Metadata Preview -->
-          <div class="card meta-card hidden" id="sp-meta-card">
-            <div class="meta-header">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
-              <span class="meta-header-text">Metadata Ready</span>
+          <!-- Metadata -->
+          <div class="card meta hidden" id="sp-meta-card">
+            <div class="meta-hdr">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+              Metadata Ready
             </div>
-
-            <div class="meta-field">
-              <span class="meta-label">Title</span>
-              <span class="meta-value" id="sp-meta-title"></span>
+            <div class="mf">
+              <span class="ml">Title</span>
+              <span id="sp-meta-title" class="mv"></span>
             </div>
-            <div class="meta-field hidden" id="sp-meta-desc-row">
-              <span class="meta-label">Description</span>
-              <span class="meta-value meta-desc" id="sp-meta-desc"></span>
+            <div class="mf hidden" id="sp-meta-desc-row">
+              <span class="ml">Description</span>
+              <span id="sp-meta-desc" class="mv desc-scroll"></span>
             </div>
-            <div class="meta-field">
-              <span class="meta-label">Keywords</span>
-              <a href="#" id="sp-meta-kwlink" class="meta-link">0 keywords (click to view)</a>
-              <div id="sp-meta-kwlist" class="hidden meta-kwlist"></div>
+            <div class="mf">
+              <span class="ml">Keywords</span>
+              <a href="#" id="sp-meta-kwlink" class="mlink">0 keywords (click to view)</a>
+              <div id="sp-meta-kwlist" class="hidden kwlist"></div>
             </div>
-            <div class="meta-field hidden" id="sp-meta-cat-row">
-              <span class="meta-label">Category</span>
-              <span class="meta-value" id="sp-meta-cat"></span>
+            <div class="mf hidden" id="sp-meta-cat-row">
+              <span class="ml">Category</span>
+              <span id="sp-meta-cat" class="mv"></span>
             </div>
-
-            <div class="meta-actions">
-              <button id="sp-apply-btn" class="btn primary">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            <div class="meta-acts">
+              <button id="sp-apply-btn" class="btn pri">
+                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
                 Apply to Form
               </button>
-              <button id="sp-copy-btn" class="btn btn-ghost" title="Copy all metadata">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              <button id="sp-copy-btn" class="btn sec sm-btn" title="Copy all">
+                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
               </button>
             </div>
-            <button id="sp-next-btn" class="btn btn-ghost full mt-8 hidden">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-              Next Asset
-            </button>
+            <button id="sp-next-btn" class="btn sec full mt6 hidden">Next Asset →</button>
           </div>
 
           <!-- Error -->
-          <div id="sp-error" class="error-banner hidden"></div>
-
-          <!-- Logout -->
-          <button id="sp-logout-btn" class="btn-ghost-text">Sign out</button>
+          <div id="sp-error" class="err hidden"></div>
+          <button id="sp-logout-btn" class="ghost-link">Sign out</button>
         </div>
       </section>
 
-      <!-- ===== ACCOUNT ===== -->
-      <section id="tab-account" class="tab-panel">
+      <section id="tab-account" class="panel">
         <div id="logged-out-view">
-          <div class="card empty-state">
-            <div class="empty-icon">
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            </div>
-            <div class="empty-title">No account linked</div>
-            <div class="empty-desc">Sign in on csvtree.pro.bd to sync your credits, API keys, and subscription across the extension and web app.</div>
-            <a href="https://csvtree.pro.bd/login" target="_blank" class="btn primary full">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-              Sign in on csvtree.pro.bd
-            </a>
-            <p class="muted small mt-8 text-center">After signing in, your session syncs automatically.</p>
+          <div class="empty">
+            <div class="empty-ico"><svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
+            <div class="empty-h">No account linked</div>
+            <div class="empty-p">Sign in on csvtree.pro.bd to sync credits and API keys.</div>
+            <a href="https://csvtree.pro.bd/login" target="_blank" class="btn pri full">Sign in on csvtree.pro.bd</a>
           </div>
         </div>
         <div id="logged-in-view" class="hidden">
           <div class="card">
-            <div class="acct-field">
-              <span class="muted small">Signed in as</span>
-              <span id="user-email" class="acct-value"></span>
+            <div class="af"><span class="dim sm">Signed in as</span><span id="user-email" class="av"></span></div>
+            <div class="af hl"><span class="dim sm">Credits</span><span id="credits-count-acct" class="big-num">—</span></div>
+            <div class="af"><span class="dim sm">Cost per generation</span><span id="credits-cost-acct" class="av">Free</span></div>
+            <div class="af-btns">
+              <a href="https://csvtree.pro.bd/credits" target="_blank" class="btn pri">Buy credits</a>
+              <a href="https://csvtree.pro.bd/account" target="_blank" class="btn sec">Account</a>
             </div>
-            <div class="acct-field acct-highlight">
-              <span class="muted small">Credits</span>
-              <span id="credits-count-acct" class="credits-big">—</span>
-            </div>
-            <div class="acct-field">
-              <span class="muted small">Cost per generation</span>
-              <span id="credits-cost-acct" class="acct-value">Free</span>
-            </div>
-            <div class="acct-buttons">
-              <a href="https://csvtree.pro.bd/credits" target="_blank" class="btn primary">Buy credits</a>
-              <a href="https://csvtree.pro.bd/account" target="_blank" class="btn btn-ghost">Account</a>
-            </div>
-            <button id="sp-reload-btn" class="btn-ghost-text">Reload sync</button>
-            <button id="logout-btn" class="btn-ghost-text danger">Sign out</button>
+            <button id="sp-reload-btn" class="ghost-link">Reload sync</button>
+            <button id="logout-btn" class="ghost-link red">Sign out</button>
           </div>
         </div>
       </section>
     </main>
 
-    <footer class="footer">
-      <a href="https://csvtree.pro.bd" target="_blank" class="footer-link">csvtree.pro.bd</a>
-      <span class="version" id="ext-version"></span>
+    <footer class="ftr">
+      <a href="https://csvtree.pro.bd" target="_blank">csvtree.pro.bd</a>
+      <span id="ext-version" class="ver"></span>
     </footer>
   </div>
-
   <script src="sidepanel.js"></script>
 </body>
 </html>
