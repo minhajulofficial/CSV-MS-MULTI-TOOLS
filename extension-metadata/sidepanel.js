@@ -1,5 +1,68 @@
-// CSV Tree — Side Panel (v3: Formula removed, website-connected)
+// CSV Tree — Side Panel (v4: Modern UI + Platform Rules)
 const SITE_ORIGIN = 'https://csvtree.pro.bd';
+
+const PLATFORM_RULES = {
+  'dreamstime.com': {
+    name: 'Dreamstime',
+    color: '#ff6600',
+    rules: {
+      title: '5–150 chars',
+      desc: '50+ chars recommended',
+      keywords: '5 min · 10+ recommended · 500 hard cap',
+      categories: 'Up to 3',
+    },
+  },
+  'contributor.stock.adobe.com': {
+    name: 'Adobe Stock',
+    color: '#ff0000',
+    rules: {
+      title: '5–200 chars',
+      desc: '5–200 chars',
+      keywords: '5–250 keywords',
+      categories: 'Up to 10',
+    },
+  },
+  'submit.shutterstock.com': {
+    name: 'Shutterstock',
+    color: '#ee2b24',
+    rules: {
+      title: '5–200 chars',
+      desc: '50–500 chars recommended',
+      keywords: '7–49 keywords',
+      categories: 'Up to 1 category',
+    },
+  },
+  'contributor.freepik.com': {
+    name: 'Freepik',
+    color: '#0b7DED',
+    rules: {
+      title: '5–100 chars',
+      desc: '10+ words recommended',
+      keywords: '3–20 keywords',
+      categories: 'Up to 1 category',
+    },
+  },
+  'vecteezy.com': {
+    name: 'Vecteezy',
+    color: '#5427f5',
+    rules: {
+      title: '5–80 chars',
+      desc: 'Descriptive, 10+ words',
+      keywords: '5–15 keywords',
+      categories: 'Select best fit',
+    },
+  },
+  '123rf.com': {
+    name: '123RF',
+    color: '#189b48',
+    rules: {
+      title: '5–200 chars',
+      desc: '10+ words recommended',
+      keywords: '5–50 keywords',
+      categories: 'Select best fit',
+    },
+  },
+};
 
 let session = null;
 let isPremium = false;
@@ -67,20 +130,25 @@ async function fetchCreditsAndPremium() {
     const credits = Number(ud.credits) || 0;
     const charging = !!(cfg && cfg.chargeCredits);
     const cost = charging ? Math.max(0, Number(cfg.creditsPerGeneration) || 0) : 0;
+
+    // Home tab
     document.getElementById('credits-count').textContent = credits;
     const costEl = document.getElementById('credits-cost');
-    if (costEl) {
-      costEl.textContent = charging && cost > 0 ? `${cost} credit${cost === 1 ? '' : 's'} / generation` : 'Free';
-    }
+    if (costEl) costEl.textContent = charging && cost > 0 ? `${cost} credit${cost === 1 ? '' : 's'} / gen` : 'Free';
+
+    // Account tab
+    const creditsAcct = document.getElementById('credits-count-acct');
+    if (creditsAcct) creditsAcct.textContent = credits;
+    const costAcct = document.getElementById('credits-cost-acct');
+    if (costAcct) costAcct.textContent = charging && cost > 0 ? `${cost} credit${cost === 1 ? '' : 's'} / gen` : 'Free';
+
     isPremium = String(ud.plan || 'free').toLowerCase() !== 'free';
     await chrome.storage.local.set({ isPremium });
   } catch (e) { console.warn('[MDG-SP] credits fetch failed', e); }
 }
 
 async function reloadPanel() {
-  try {
-    await chrome.runtime.sendMessage({ cmd: 'mdg_reload_sync' });
-  } catch {}
+  try { await chrome.runtime.sendMessage({ cmd: 'mdg_reload_sync' }); } catch {}
   await new Promise(r => setTimeout(r, 400));
   await loadSession();
   await fetchCreditsAndPremium();
@@ -111,14 +179,17 @@ async function getActiveSupportedTab() {
   } catch { return null; }
 }
 
-async function sendCmd(cmd, payload) {
-  const t = await getActiveSupportedTab();
-  if (!t) { setHomeView('not-supported'); return null; }
-  try {
-    return await chrome.tabs.sendMessage(t.id, { cmd, payload });
-  } catch (e) {
-    console.warn('[MDG-SP] sendCmd failed', cmd, e);
-    return null;
+async function sendCmd(cmd, payload, retries = 3) {
+  for (let i = 0; i < retries; i++) {
+    const t = await getActiveSupportedTab();
+    if (!t) { setHomeView('not-supported'); return null; }
+    try {
+      const resp = await chrome.tabs.sendMessage(t.id, { cmd, payload });
+      return resp;
+    } catch (e) {
+      if (i < retries - 1) await new Promise(r => setTimeout(r, 350));
+      else { console.warn('[MDG-SP] sendCmd failed', cmd, e); return null; }
+    }
   }
 }
 
@@ -128,14 +199,63 @@ function setHomeView(view) {
   document.getElementById('home-controls').classList.toggle('hidden', view !== 'controls');
 }
 
+function updatePlatformIndicator(host) {
+  const pill = document.getElementById('platform-pill');
+  const name = document.getElementById('platform-name');
+  const dot = document.getElementById('platform-dot');
+  if (!host) { pill?.classList.add('hidden'); return; }
+
+  const key = Object.keys(PLATFORM_RULES).find(k => host.includes(k));
+  const info = key ? PLATFORM_RULES[key] : null;
+  if (!info) { pill?.classList.add('hidden'); return; }
+
+  pill?.classList.remove('hidden');
+  if (name) name.textContent = info.name;
+  if (dot) dot.style.background = info.color;
+
+  // Set CSS custom properties for platform accent
+  document.documentElement.style.setProperty('--platform', info.color);
+  document.documentElement.style.setProperty('--platform-soft', info.color + '1a');
+}
+
+function renderPlatformRules(host) {
+  const key = host ? Object.keys(PLATFORM_RULES).find(k => host.includes(k)) : null;
+  const info = key ? PLATFORM_RULES[key] : null;
+  const titleEl = document.getElementById('sp-rules-title');
+  const card = document.getElementById('sp-rules-card');
+
+  if (!info) {
+    if (titleEl) titleEl.textContent = 'Platform Rules';
+    document.getElementById('rule-title').textContent = '—';
+    document.getElementById('rule-desc').textContent = '—';
+    document.getElementById('rule-kw').textContent = '—';
+    document.getElementById('rule-cat').textContent = '—';
+    return;
+  }
+
+  if (titleEl) titleEl.textContent = `${info.name} Rules`;
+  document.getElementById('rule-title').textContent = info.rules.title;
+  document.getElementById('rule-desc').textContent = info.rules.desc;
+  document.getElementById('rule-kw').textContent = info.rules.keywords;
+  document.getElementById('rule-cat').textContent = info.rules.categories;
+
+  if (card) card.style.borderColor = info.color;
+}
+
 function renderHomeState(s) {
   if (!s) return;
   const st = document.getElementById('sp-status');
-  if (st && s.status) { st.textContent = s.status.text || 'Ready'; st.style.color = s.status.color || ''; }
+  if (st && s.status) { st.textContent = s.status.text || 'Ready'; }
+
+  const stDot = document.getElementById('sp-status-dot');
+  if (stDot && s.status?.color) stDot.style.background = s.status.color;
+
   const fast = document.getElementById('sp-fast-card');
-  if (fast) fast.style.display = s.fastModeAvailable ? '' : 'none';
+  if (fast) fast.classList.toggle('hidden', !s.fastModeAvailable);
+
   const genBtn = document.getElementById('sp-generate-btn');
   if (genBtn) genBtn.disabled = !s.canGenerate;
+
   const bulkBtn = document.getElementById('sp-bulk-btn');
   const stopBtn = document.getElementById('sp-stop-btn');
   const bp = document.getElementById('sp-bulk-progress');
@@ -152,6 +272,7 @@ function renderHomeState(s) {
     stopBtn?.classList.add('hidden');
     bp?.classList.add('hidden');
   }
+
   const tc = document.getElementById('sp-thumb-card');
   if (s.detected && s.detected.thumbUrl) {
     tc?.classList.remove('hidden');
@@ -160,6 +281,7 @@ function renderHomeState(s) {
   } else {
     tc?.classList.add('hidden');
   }
+
   const mc = document.getElementById('sp-meta-card');
   if (s.metadata && s.metadata.title) {
     mc?.classList.remove('hidden');
@@ -197,7 +319,11 @@ async function refreshHome() {
   const t = await getActiveSupportedTab();
   const stored = await chrome.storage.local.get(['userDoc', 'mdg_state']);
   const hasSession = !!(stored.userDoc && stored.userDoc.uid);
-  if (!t) { setHomeView('not-supported'); return; }
+  if (!t) { setHomeView('not-supported'); updatePlatformIndicator(null); return; }
+
+  // Detect platform from URL
+  try { updatePlatformIndicator(t.url); renderPlatformRules(t.url); } catch {}
+
   let resp = null;
   for (let i = 0; i < 12; i++) {
     try { resp = await chrome.tabs.sendMessage(t.id, { cmd: 'get_state' }); } catch {}

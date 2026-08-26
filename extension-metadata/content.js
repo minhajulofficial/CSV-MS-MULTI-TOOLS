@@ -1,8 +1,20 @@
-// CSV Tree In-Page Content Script (ReRank-style floating panel)  [BUILD v4.1]
-console.log('[MDG-BUILD] content.js v4.1 loaded');
+// CSV Tree In-Page Content Script (ReRank-style floating panel)  [BUILD v4.2]
+console.log('[MDG-BUILD] content.js v4.2 loaded');
 (() => {
-  // Session + credits come from chrome.storage.local — mirrored by the
-  // site bridge (csvtree.pro.bd) or read from the site-linked account.
+  // ── EARLY MESSAGE LISTENER ───────────────────────────────────────────
+  // Registered before any heavy code so the side panel can reach us the
+  // instant it opens.  Returns an error immediately during init so Chrome
+  // doesn't hang; the side panel retries automatically.
+  let _earlyReady = false;
+  try {
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (!msg || !msg.cmd) return;
+      if (_earlyReady) return false;
+      sendResponse({ ok: false, error: 'content script initializing' });
+      return false;
+    });
+  } catch {}
+
   const SITE_ORIGIN = 'https://csvtree.pro.bd';
 
   let isMinimized = false;
@@ -1064,6 +1076,8 @@ console.log('[MDG-BUILD] content.js v4.1 loaded');
   function setupSidePanelBridge() {
     if (_sidePanelBridgeSetup) return;
     _sidePanelBridgeSetup = true;
+    // The early listener registered at IIFE top is now superseded.
+    _earlyReady = true;
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!msg || !msg.cmd) return;
       (async () => {
@@ -5335,7 +5349,7 @@ Filename: "${filename}"`;
         let hits = 0;
         Array.from(s.options || []).forEach((o) => {
           const t = String(o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
-          if (t && canon.indexOf(t) !== -1) hits++;
+          if (t && canon.some((c) => c === t || c.includes(t) || t.includes(c))) hits++;
         });
         return hits >= 3;
       });
@@ -5352,7 +5366,7 @@ Filename: "${filename}"`;
       const want = wanted[applied].toLowerCase();
       const opt = Array.from(sel.options).find((o) => {
         const t = (o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
-        return t === want || t.indexOf(want) !== -1;
+        return t === want || t.indexOf(want) !== -1 || want.indexOf(t) !== -1;
       });
       if (!opt) continue;
       setNativeValue(sel, opt.value);
@@ -5390,7 +5404,7 @@ Filename: "${filename}"`;
         triggerClick(trig);
         await sleep(500);
         const opts = dreamstimeQueryAll(OPTION_SEL).filter(isVisibleElement);
-        const hits = opts.filter((o) => canon.indexOf(readOpt(o)) !== -1);
+        const hits = opts.filter((o) => canon.some((c) => c === readOpt(o) || c.includes(readOpt(o)) || readOpt(o).includes(c)));
         if (hits.length < 3) continue; // not the category list
 
         let applied = 0;
