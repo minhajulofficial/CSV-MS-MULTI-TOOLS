@@ -5300,14 +5300,36 @@ Filename: "${filename}"`;
 
   async function applyDreamstimeCategories(names) {
     if (!names.length) return 0;
-    const selects = Array.from(document.querySelectorAll('select')).filter((s) => {
-      if (s.closest('#mdg-floating-panel')) return false;
-      if (!isVisibleElement(s) || s.disabled) return false;
-      return /categor/i.test(dreamstimeFieldMeta(s));
-    });
-    if (!selects.length) return 0;
-
     const wanted = names.slice(0, DREAMSTIME_LIMITS.maxCategories);
+
+    // Candidate selects may live inside shadow roots or same-origin iframes,
+    // and the widget's own label isn't always the word "Category". Identify
+    // them by their OPTIONS when labelling fails: a select offering several
+    // canonical Dreamstime category names IS a category picker.
+    let selects = dreamstimeQueryAll('select').filter((s) =>
+      !s.closest('#mdg-floating-panel') && isVisibleElement(s) && !s.disabled);
+
+    const byLabel = selects.filter((s) => /categor/i.test(dreamstimeFieldMeta(s)));
+    if (byLabel.length) {
+      selects = byLabel;
+    } else {
+      const canon = DREAMSTIME_CATEGORIES.map((c) => c.toLowerCase());
+      const selfIdentified = selects.filter((s) => {
+        let hits = 0;
+        Array.from(s.options || []).forEach((o) => {
+          const t = String(o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          if (t && canon.indexOf(t) !== -1) hits++;
+        });
+        return hits >= 3;
+      });
+      if (selfIdentified.length) selects = selfIdentified;
+    }
+
+    if (!selects.length) {
+      console.warn('[MDG] Dreamstime category selects not found.', describeDreamstimeSelects());
+      return 0;
+    }
+
     let applied = 0;
     for (let i = 0; i < selects.length && applied < wanted.length; i++) {
       const sel = selects[i];
@@ -5324,6 +5346,20 @@ Filename: "${filename}"`;
       applied++;
     }
     return applied;
+  }
+
+  // Diagnostic dump for the case above: every visible select with its naming
+  // attributes and first options, logged so a failure report pins the widget.
+  function describeDreamstimeSelects() {
+    const selects = dreamstimeQueryAll('select')
+      .filter((s) => isVisibleElement(s) && !s.closest('#mdg-floating-panel'))
+      .slice(0, 10);
+    if (!selects.length) return 'No <select> elements were reachable.';
+    return selects.map((s, i) => {
+      const attrs = ['id', 'name', 'aria-label'].map((a) => (s.getAttribute(a) ? `${a}=${s.getAttribute(a)}` : '')).filter(Boolean).join(' ');
+      const opts = Array.from(s.options || []).slice(0, 3).map((o) => String(o.textContent || '').trim()).filter(Boolean).join('/');
+      return `#${i + 1} <select> ${attrs} [${opts}]`;
+    }).join(' | ');
   }
 
   // Mirror of the site's validateDreamstime(): same two-tier severities and
