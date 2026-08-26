@@ -397,7 +397,7 @@
     const categoryLine = isShutterstock
       ? '"category": <pick ONE Shutterstock Category 1 value from this exact list: 26=Abstract, 1=Animals/Wildlife, 11=Arts, 3=Backgrounds/Textures, 27=Beauty/Fashion, 2=Buildings/Landmarks, 4=Business/Finance, 31=Celebrities, 5=Editorial, 6=Education, 7=Food and Drink, 8=Healthcare/Medical, 10=Holidays, 21=Industrial, 22=Interiors, 12=Miscellaneous, 9=Nature, 25=Objects, 13=Parks/Outdoor, 14=People, 15=Religion, 17=Science, 18=Signs/Symbols, 16=Sports/Recreation, 0=Technology, 24=Transportation>'
       : isDreamstime
-      ? '"categories": ["<up to 3 Dreamstime category names from: Abstract, Animals/Wildlife, Architecture/Buildings, Backgrounds/Textures, Business/Finance, Cartoons/Characters/Illustrations, Educational/Instructional, Festivals/Holidays, Food/Drink, Health/Beauty, Hospital/Medical, Industrial, Interiors, Landscapes, Logistics/Transportation, People, Plants/Flora, Objects, Religion, Science/Technology, Signs/Symbols, Sports/Recreation, Still Life, Fashion, Illustrations & Clipart / AI generated, Travel/Leisure>"]'
+      ? '"categories": ["<up to 3 Dreamstime category names from: Abstract, Animals, Arts & Architecture, Business, Editorial, Holidays, IT & C, Illustrations & Clipart, Industries, Nature, Objects, People, Technology, Travel, Web Design Graphics>"]'
       : '"category": <number 1-21: 1=Animals, 2=Buildings, 3=Business, 4=Drinks, 5=Environment, 6=States of Mind, 7=Food, 8=Graphic Resources, 9=Hobbies, 10=Industry, 11=Landscape, 12=Lifestyle, 13=People, 14=Plants, 15=Culture, 16=Science, 17=Social Issues, 18=Sports, 19=Technology, 20=Transport, 21=Travel>';
 
     const requiresDesc = formula && formula.always_description
@@ -418,7 +418,7 @@
       : '';
 
     const dreamstimeRule = isDreamstime
-      ? `\nDREAMSTIME CONTRIBUTOR RULES (STRICT — violations cause rejection):\n- Title: 5-250 chars. Start with the main subject noun, then add descriptors. NO ALL CAPS.\n- Description: 50-756 chars. CRITICAL: The description MUST contain ZERO words from the title. Start with a completely different word. If the title says "golden retriever in a park", the description must NOT contain "golden", "retriever", or "park". Instead describe: artistic technique, lighting quality, color palette, commercial use case, emotional mood, background texture, composition style.\n  * Example: title="Golden retriever in a park" → description="A high-resolution photograph featuring warm natural lighting with soft bokeh background. Ideal for pet care marketing, veterinary clinics, and lifestyle branding. The composition uses a shallow depth of field with vibrant green tones and golden hour warmth."\n  * The description must add NEW information only — style, use case, colors, mood, technique.\n  * NEVER begin the description with the same word as the title.\n  * Write 2-3 complete sentences, not fragments.\n- Write everything in English. Never use ALL CAPS anywhere.\n- Do not mention model releases unless recognizable people are actually shown.\n- Do not add watermarks, copyright text, or logo references.\n- Keywords: 7-50 distinct relevant terms, no near-duplicate spam. Mix specific and broad terms.${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include the "Illustrations & Clipart / AI generated" category in the categories array.' : ''}`
+      ? `\nDREAMSTIME CONTRIBUTOR RULES (STRICT — violations cause rejection):\n- Title: 5-250 chars. Start with the main subject noun, then add descriptors. NO ALL CAPS.\n- Description: 50-756 chars. CRITICAL: The description MUST contain ZERO words from the title. Start with a completely different word. If the title says "golden retriever in a park", the description must NOT contain "golden", "retriever", or "park". Instead describe: artistic technique, lighting quality, color palette, commercial use case, emotional mood, background texture, composition style.\n  * Example: title="Golden retriever in a park" → description="A high-resolution photograph featuring warm natural lighting with soft bokeh background. Ideal for pet care marketing, veterinary clinics, and lifestyle branding. The composition uses a shallow depth of field with vibrant green tones and golden hour warmth."\n  * The description must add NEW information only — style, use case, colors, mood, technique.\n  * NEVER begin the description with the same word as the title.\n  * Write 2-3 complete sentences, not fragments.\n- Write everything in English. Never use ALL CAPS anywhere.\n- Do not mention model releases unless recognizable people are actually shown.\n- Do not add watermarks, copyright text, or logo references.\n- Keywords: 7-50 distinct relevant terms, no near-duplicate spam. Mix specific and broad terms.${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include "Illustrations & Clipart" in the categories array.' : ''}`
       : '';
 
 const titleRule = `TITLE (${tMin}-${tMax} characters, aim for ~${titleTarget}):
@@ -628,8 +628,8 @@ Filename hint: ${filename}`;
         if (isDreamstime) {
           const rawCats = parsed.categories || [];
           if (Array.isArray(rawCats)) categories.push(...rawCats);
-          if (isAI && !categories.includes('Illustrations & Clipart / AI generated')) {
-            categories.unshift('Illustrations & Clipart / AI generated');
+          if (isAI && !categories.includes('Illustrations & Clipart')) {
+            categories.unshift('Illustrations & Clipart');
           }
           categories = categories.slice(0, 3);
         }

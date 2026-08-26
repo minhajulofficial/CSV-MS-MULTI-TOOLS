@@ -17,35 +17,24 @@
 // only thing that needs editing.
 
 export const DREAMSTIME_CATEGORIES = [
-  { id: 1, name: 'Abstract' },
-  { id: 2, name: 'Animals/Wildlife' },
-  { id: 3, name: 'Architecture/Buildings' },
-  { id: 4, name: 'Backgrounds/Textures' },
-  { id: 5, name: 'Business/Finance' },
-  { id: 6, name: 'Cartoons/Characters/Illustrations' },
-  { id: 7, name: 'Educational/Instructional' },
-  { id: 8, name: 'Festivals/Holidays' },
-  { id: 9, name: 'Food/Drink' },
-  { id: 10, name: 'Health/Beauty' },
-  { id: 11, name: 'Hospital/Medical' },
-  { id: 12, name: 'Industrial' },
-  { id: 13, name: 'Interiors' },
-  { id: 14, name: 'Landscapes' },
-  { id: 15, name: 'Logistics/Transportation' },
-  { id: 16, name: 'People' },
-  { id: 17, name: 'Plants/Flora' },
-  { id: 18, name: 'Objects' },
-  { id: 19, name: 'Religion' },
-  { id: 20, name: 'Science/Technology' },
-  { id: 21, name: 'Signs/Symbols' },
-  { id: 22, name: 'Sports/Recreation' },
-  { id: 23, name: 'Still Life' },
-  { id: 24, name: 'Fashion' },
-  { id: 25, name: 'Illustrations & Clipart / AI generated' },
-  { id: 26, name: 'Travel/Leisure' },
+  { id: 38, name: 'Abstract' },
+  { id: 29, name: 'Animals' },
+  { id: 69, name: 'Arts & Architecture' },
+  { id: 74, name: 'Business' },
+  { id: 177, name: 'Editorial' },
+  { id: 188, name: 'Holidays' },
+  { id: 108, name: 'IT & C' },
+  { id: 172, name: 'Illustrations & Clipart' },
+  { id: 86, name: 'Industries' },
+  { id: 8, name: 'Nature' },
+  { id: 133, name: 'Objects' },
+  { id: 114, name: 'People' },
+  { id: 103, name: 'Technology' },
+  { id: 55, name: 'Travel' },
+  { id: 197, name: 'Web Design Graphics' },
 ];
 
-export const AI_CATEGORY_ID = 25;
+export const AI_CATEGORY_ID = 172;
 
 /**
  * Dreamstime requires an AI-generated asset to declare itself. We standardise

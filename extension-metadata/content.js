@@ -1099,8 +1099,13 @@ console.log('[MDG-BUILD] content.js v4.2 loaded');
             case 'fast_toggle': handleFastModeToggle(); break;
             case 'set_ai_toggle': {
               const enabled = !!(msg.payload && msg.payload.enabled);
-              document.getElementById('mdgf-ds-ai').checked = enabled;
-              saveFormula({ ...getFormulaFromUI(), dreamstime_ai_generated: enabled });
+              const cb = document.getElementById('mdgf-ds-ai');
+              if (cb) cb.checked = enabled;
+              chrome.storage.local.get(['metadataFormula']).then((st) => {
+                const f = (st && st.metadataFormula) || {};
+                f.dreamstime_ai_generated = enabled;
+                chrome.storage.local.set({ metadataFormula: f });
+              }).catch(() => {});
               break;
             }
             case 'login': await handleLogin(msg.payload || {}); break;
@@ -2371,7 +2376,7 @@ console.log('[MDG-BUILD] content.js v4.2 loaded');
     const categoryLine = platform === 'shutterstock'
       ? '"category": <pick ONE Shutterstock Category 1 value from this exact list: 26=Abstract, 1=Animals/Wildlife, 11=Arts, 3=Backgrounds/Textures, 27=Beauty/Fashion, 2=Buildings/Landmarks, 4=Business/Finance, 31=Celebrities, 5=Editorial, 6=Education, 7=Food and Drink, 8=Healthcare/Medical, 10=Holidays, 21=Industrial, 22=Interiors, 12=Miscellaneous, 9=Nature, 25=Objects, 13=Parks/Outdoor, 14=People, 15=Religion, 17=Science, 18=Signs/Symbols, 16=Sports/Recreation, 0=Technology, 24=Transportation>'
       : platform === 'dreamstime'
-      ? '"category": <number 1-26 for Dreamstime categories>'
+      ? '"categories": ["<up to 3 Dreamstime category names from: Abstract, Animals, Arts & Architecture, Business, Editorial, Holidays, IT & C, Illustrations & Clipart, Industries, Nature, Objects, People, Technology, Travel, Web Design Graphics>"]'
       : '"category": <number 1-21: 1=Animals, 2=Buildings, 3=Business, 4=Drinks, 5=Environment, 6=States of Mind, 7=Food, 8=Graphic Resources, 9=Hobbies, 10=Industry, 11=Landscape, 12=Lifestyle, 13=People, 14=Plants, 15=Culture, 16=Science, 17=Social Issues, 18=Sports, 19=Technology, 20=Transport, 21=Travel>';
 
     const requiresDesc = ['stocksaver', 'dreamstime', 'shutterstock'].includes(platform);
@@ -5032,18 +5037,21 @@ Filename: "${filename}"`;
     maxCategories: 3,
   };
 
-  const DREAMSTIME_AI_CATEGORY = 'Illustrations & Clipart / AI generated';
+  const DREAMSTIME_AI_CATEGORY = 'Illustrations & Clipart';
   const DREAMSTIME_AI_DISCLOSURE = 'This is AI-generated.';
 
-  // Array index + 1 === Dreamstime's own category id.
-  const DREAMSTIME_CATEGORIES = [
-    'Abstract', 'Animals/Wildlife', 'Architecture/Buildings', 'Backgrounds/Textures',
-    'Business/Finance', 'Cartoons/Characters/Illustrations', 'Educational/Instructional',
-    'Festivals/Holidays', 'Food/Drink', 'Health/Beauty', 'Hospital/Medical', 'Industrial',
-    'Interiors', 'Landscapes', 'Logistics/Transportation', 'People', 'Plants/Flora',
-    'Objects', 'Religion', 'Science/Technology', 'Signs/Symbols', 'Sports/Recreation',
-    'Still Life', 'Fashion', DREAMSTIME_AI_CATEGORY, 'Travel/Leisure',
-  ];
+  // Maps Dreamstime option value -> display name (matches actual DOM).
+  const DREAMSTIME_CATEGORY_MAP = {
+    38: 'Abstract', 29: 'Animals', 69: 'Arts & Architecture',
+    74: 'Business', 177: 'Editorial', 188: 'Holidays',
+    108: 'IT & C', 172: 'Illustrations & Clipart', 86: 'Industries',
+    8: 'Nature', 133: 'Objects', 114: 'People', 103: 'Technology',
+    55: 'Travel', 197: 'Web Design Graphics',
+  };
+  const DREAMSTIME_CATEGORY_BY_NAME = {};
+  for (const [val, name] of Object.entries(DREAMSTIME_CATEGORY_MAP)) {
+    DREAMSTIME_CATEGORY_BY_NAME[name.toLowerCase()] = Number(val);
+  }
 
   function dreamstimeEndsWithDisclosure(text) {
     return /this\s+is\s+ai[\s-]?generated\s*\.?\s*$/i.test(String(text || '').trim());
@@ -5093,9 +5101,14 @@ Filename: "${filename}"`;
       if (!s) return;
       const lower = s.toLowerCase();
       let name = null;
-      if (/^\d+$/.test(s)) name = DREAMSTIME_CATEGORIES[Number(s) - 1] || null;
-      if (!name) name = DREAMSTIME_CATEGORIES.find(c => c.toLowerCase() === lower) || null;
-      if (!name) name = DREAMSTIME_CATEGORIES.find(c => c.toLowerCase().indexOf(lower) !== -1) || null;
+      // Numeric: look up by Dreamstime option value
+      if (/^\d+$/.test(s)) name = DREAMSTIME_CATEGORY_MAP[Number(s)] || null;
+      // Exact name match
+      if (!name) name = Object.values(DREAMSTIME_CATEGORY_MAP).find(c => c.toLowerCase() === lower) || null;
+      // Fuzzy: AI category alias
+      if (!name && /illustration.*clip.*art/i.test(s)) name = DREAMSTIME_AI_CATEGORY;
+      // Substring fallback
+      if (!name) name = Object.values(DREAMSTIME_CATEGORY_MAP).find(c => c.toLowerCase().indexOf(lower) !== -1 || lower.indexOf(c.toLowerCase()) !== -1) || null;
       if (name && out.indexOf(name) === -1) out.push(name);
     });
     return out;
@@ -5342,36 +5355,49 @@ Filename: "${filename}"`;
     let applied = 0;
     for (let i = 0; i < selects.length && applied < wanted.length; i++) {
       const sel = selects[i];
-      const want = wanted[applied].toLowerCase();
-      const opt = Array.from(sel.options).find((o) => {
-        const t = (o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
-        return t === want || t.indexOf(want) !== -1 || want.indexOf(t) !== -1;
-      });
+      const want = wanted[applied];
+      const wantLower = want.toLowerCase();
+
+      // Resolve the wanted category name to a Dreamstime option value
+      let targetValue = DREAMSTIME_CATEGORY_BY_NAME[wantLower];
+      // Fuzzy: try partial match on known names
+      if (targetValue == null) {
+        const match = Object.entries(DREAMSTIME_CATEGORY_BY_NAME).find(
+          ([k]) => k.includes(wantLower) || wantLower.includes(k)
+        );
+        if (match) targetValue = match[1];
+      }
+
+      let opt = null;
+      if (targetValue != null) {
+        // Primary: find by option value (most reliable)
+        opt = Array.from(sel.options).find((o) => String(o.value) === String(targetValue));
+      }
+      // Fallback: text match
       if (!opt) {
-        console.log(`[MDG] Category ${i + 1}: "${wanted[applied]}" not found in options: ${Array.from(sel.options).map(o => o.textContent.trim()).join(', ')}`);
+        opt = Array.from(sel.options).find((o) => {
+          const t = (o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          return t === wantLower || t.includes(wantLower) || wantLower.includes(t);
+        });
+      }
+      if (!opt) {
+        console.log(`[MDG] Category ${i + 1}: "${want}" not found. Options: ${Array.from(sel.options).map(o => `${o.value}=${o.textContent.trim()}`).join(', ')}`);
         continue;
       }
 
-      // Strategy 1: selectedIndex + full event sequence (works for most frameworks)
+      // Set via jQuery (Dreamstime binds change handlers via jQuery, not native)
+      const jq = window.jQuery || window.$;
+      if (jq) {
+        jq(sel).val(opt.value).trigger('change');
+        console.log(`[MDG] jQuery category set: #${sel.id} = ${opt.value} ("${opt.textContent.trim()}")`);
+      }
+      // Also set natively as fallback
+      sel.value = opt.value;
       sel.selectedIndex = opt.index;
       sel.dispatchEvent(new Event('input', { bubbles: true }));
       sel.dispatchEvent(new Event('change', { bubbles: true }));
 
-      // Strategy 2: Also try the React native value setter approach
-      try {
-        const proto = Object.getPrototypeOf(sel);
-        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-        if (desc && desc.set) desc.set.call(sel, opt.value);
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-      } catch {}
-
-      // Strategy 3: Simulate user interaction (mousedown → select → mouseup)
-      try {
-        sel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-        sel.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      } catch {}
-
-      await sleep(300);
+      await sleep(400);
       applied++;
       console.log(`[MDG] Dreamstime category ${i + 1} set to "${opt.textContent.trim()}" (value=${opt.value}, index=${opt.index})`);
     }
@@ -5383,7 +5409,7 @@ Filename: "${filename}"`;
   // score the opened option list, click matches, reopen between picks.
   async function applyDreamstimeCategoriesCustom(names) {
     const wanted = names.slice(0, DREAMSTIME_LIMITS.maxCategories);
-    const canon = DREAMSTIME_CATEGORIES.map((c) => c.toLowerCase());
+    const canon = Object.values(DREAMSTIME_CATEGORY_MAP).map((c) => c.toLowerCase());
 
     const OPTION_SEL = '[role="option"], li[data-value], [data-value][role="menuitem"], .MuiMenuItem-root, ul[role="listbox"] > li';
     const readOpt = (o) => String(o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
