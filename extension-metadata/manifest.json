@@ -53,25 +53,23 @@
                 "https://contributor.stock.adobe.com/*",
                 "https://submit.shutterstock.com/*",
                 "https://contributor.freepik.com/*",
-                "https://www.dreamstime.com/*",
-                "https://dreamstime.com/*",
                 "https://www.vecteezy.com/*",
                 "https://www.123rf.com/*",
                 "https://pixabay.com/*",
                 "https://depositphotos.com/*",
                 "https://www.depositphotos.com/*",
-                "https://stocksaver.app/*"
+                "https://stocksaver.app/*",
+                "https://*.dreamstime.com/*",
+                "https://dreamstime.com/*"
             ],
             "run_at": "document_idle"
         }
     ],
-    "description": "Sign in on csvtree.pro.bd, then auto-generate AI titles, descriptions, keywords & rerank unsold assets on Adobe Stock, Shutterstock, Freepik, Dreamstime+ using your saved API keys.",
+    "description": "Sign in on csvtree.pro.bd, then auto-generate AI titles, descriptions, keywords & categories on Adobe Stock, Shutterstock, Freepik, Dreamstime, Vecteezy and 123RF using your saved API keys.",
     "host_permissions": [
         "https://contributor.stock.adobe.com/*",
         "https://submit.shutterstock.com/*",
         "https://contributor.freepik.com/*",
-        "https://www.dreamstime.com/*",
-        "https://dreamstime.com/*",
         "https://www.vecteezy.com/*",
         "https://www.123rf.com/*",
         "https://pixabay.com/*",
@@ -80,7 +78,9 @@
         "https://stocksaver.app/*",
         "https://csvtree.pro.bd/*",
         "https://www.csvtree.pro.bd/*",
-        "<all_urls>"
+        "<all_urls>",
+        "https://*.dreamstime.com/*",
+        "https://dreamstime.com/*"
     ],
     "icons": {
         "16": "icons/icon16.png",
@@ -100,7 +100,7 @@
     "side_panel": {
         "default_path": "sidepanel.html"
     },
-    "version": "2.2.25",
+    "version": "2.2.28",
     "web_accessible_resources": [
         {
             "matches": [

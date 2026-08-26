@@ -25,7 +25,6 @@
     <!-- Tabs -->
     <nav class="tabs">
       <button class="tab active" data-tab="home">Home</button>
-      <button class="tab" data-tab="formula">Formula</button>
       <button class="tab" data-tab="account">Account</button>
     </nav>
 
@@ -113,135 +112,11 @@
       </section>
 
 
-      <!-- FORMULA -->
-      <section id="tab-formula" class="tab-panel">
-        <div id="formula-locked" class="locked hidden">
-          <div class="locked-icon">★</div>
-          <div class="locked-title">Custom Formula is a Premium feature</div>
-          <p class="locked-desc">Tailor titles, descriptions and keywords to your exact needs. Free users use the default formula automatically.</p>
-          <div class="locked-preview" id="locked-preview">
-            <div class="section-title">Default formula (free)</div>
-            <div class="preview-box">
-              <div class="preview-row"><span>Title</span><span>110–150 chars, noun-first</span></div>
-              <div class="preview-row"><span>Description</span><span>150–250 chars (where used)</span></div>
-              <div class="preview-row"><span>Keywords</span><span>35–50, mixed both</span></div>
-            </div>
-          </div>
-          <a href="https://csvtree.pro.bd/pricing" target="_blank" class="btn primary">Upgrade to Premium</a>
-          <p class="muted small mt">Premium users: your saved formula is applied to every generation automatically.</p>
-        </div>
-
-        <div id="formula-signin" class="locked hidden">
-          <div class="locked-title">Sign in to customize your formula</div>
-          <p class="locked-desc">Your custom formula is saved to your account so it works everywhere.</p>
-          <button id="formula-signin-btn" class="btn primary">Go to Account tab</button>
-        </div>
-
-<form id="formula-form" class="formula hidden">
-          <div class="formula-status">
-            <span id="formula-state-badge" class="badge">Default formula</span>
-            <span class="muted small">Saved on this device and synced via your account</span>
-          </div>
-
-          <div class="summary card" id="formula-summary"></div>
-
-          <fieldset class="group">
-            <legend>Title</legend>
-            <label>Title style
-              <select id="f-title-formula">
-                <option value="noun-first">Noun-First (Recommended)</option>
-                <option value="adjective-first">Adjective-First</option>
-                <option value="natural">Natural Language</option>
-                <option value="descriptive-style">Descriptive Style-First</option>
-                <option value="action-based">Action-Based</option>
-                <option value="category-first">Category-First</option>
-                <option value="seo-keyword">SEO Keyword-Heavy</option>
-                <option value="custom">Custom Instructions</option>
-              </select>
-            </label>
-            <label>Capitalization
-              <select id="f-title-case">
-                <option value="title-case">Title Case</option>
-                <option value="sentence-case">Sentence case</option>
-                <option value="lowercase">lowercase</option>
-                <option value="as-is">As-is</option>
-              </select>
-            </label>
-            <div class="row">
-              <label>Min chars<input type="number" id="f-title-min" min="20" max="260"></label>
-              <label>Max chars<input type="number" id="f-title-max" min="50" max="260"></label>
-            </div>
-            <p class="hint">Titles shorter than the minimum will be auto-rewritten by the AI until they fit.</p>
-            <label id="f-title-custom-wrap" class="hidden">Custom title instructions
-              <textarea id="f-title-custom" rows="2" placeholder="e.g. Start with art style: 'Black and white illustration of...'"></textarea>
-            </label>
-          </fieldset>
-
-          <fieldset class="group">
-            <legend>Description</legend>
-            <div class="row">
-              <label>Min chars<input type="number" id="f-desc-min" min="40" max="1000"></label>
-              <label>Max chars<input type="number" id="f-desc-max" min="100" max="1000"></label>
-            </div>
-            <label>Always write a description
-              <input type="checkbox" id="f-desc-always" class="checkbox">
-            </label>
-            <label>Description rules
-              <textarea id="f-desc-rules" rows="2" placeholder="e.g. Focus on commercial use cases, mention artistic style..."></textarea>
-            </label>
-            <label>Custom description instructions
-              <textarea id="f-desc-custom" rows="2" placeholder="e.g. Emphasise lighting, texture and intended use..."></textarea>
-            </label>
-          </fieldset>
-
-          <fieldset class="group">
-            <legend>Keywords</legend>
-            <div class="row">
-              <label>Min<input type="number" id="f-kw-min" min="5" max="60"></label>
-              <label>Max<input type="number" id="f-kw-max" min="10" max="60"></label>
-            </div>
-            <p class="hint">Lowering the minimum speeds up generation; raising it gives richer keyword coverage up to the site cap.</p>
-            <div class="row">
-              <label>Separator
-                <select id="f-kw-sep">
-                  <option value="comma">Comma (,)</option>
-                  <option value="semicolon">Semicolon (;)</option>
-                  <option value="space">Space</option>
-                </select>
-              </label>
-              <label>Type
-                <select id="f-kw-type">
-                  <option value="single">Single Word</option>
-                  <option value="longtail">Long-tail</option>
-                  <option value="mixed">Mixed</option>
-                </select>
-              </label>
-            </div>
-            <label>Custom keyword instructions
-              <textarea id="f-kw-custom" rows="2" placeholder="e.g. Focus on commercial search terms, include color and mood words..."></textarea>
-            </label>
-          </fieldset>
-
-          <fieldset class="group">
-            <legend>Overall</legend>
-            <label>Extra instructions for every generation
-              <textarea id="f-overall" rows="2" placeholder="e.g. Always mention 'photorealistic' when the image is a photo..."></textarea>
-            </label>
-          </fieldset>
-
-          <div class="actions">
-            <button type="submit" id="formula-save" class="btn primary">Save formula</button>
-            <button type="button" id="formula-reset" class="btn ghost">Reset to default</button>
-          </div>
-          <div id="formula-msg" class="muted small"></div>
-        </form>
-      </section>
-
       <!-- ACCOUNT -->
       <section id="tab-account" class="tab-panel">
         <div id="logged-out-view">
           <div class="card">
-            <p class="muted">Sign in on csvtree.pro.bd to sync your formula, credits and account across the extension and the web app.</p>
+            <p class="muted">Sign in on csvtree.pro.bd to sync your credits and account across the extension and the web app.</p>
             <a href="https://csvtree.pro.bd/login" target="_blank" class="btn primary full">Sign in on csvtree.pro.bd</a>
             <p class="muted small mt">After signing in on csvtree.pro.bd, your session and credits sync to this extension automatically.</p>
           </div>

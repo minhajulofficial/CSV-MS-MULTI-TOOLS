@@ -5348,6 +5348,58 @@ Filename: "${filename}"`;
     return applied;
   }
 
+  // Custom-dropdown fallback (React portals / combobox widgets don't expose a
+  // native <select>). Mirrors the proven Shutterstock flow: click the trigger,
+  // score the opened option list, click matches, reopen between picks.
+  async function applyDreamstimeCategoriesCustom(names) {
+    const wanted = names.slice(0, DREAMSTIME_LIMITS.maxCategories);
+    const canon = DREAMSTIME_CATEGORIES.map((c) => c.toLowerCase());
+
+    const OPTION_SEL = '[role="option"], li[data-value], [data-value][role="menuitem"], .MuiMenuItem-root, ul[role="listbox"] > li';
+    const readOpt = (o) => String(o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+    let triggers = dreamstimeQueryAll('[role="combobox"], [aria-haspopup="listbox"]')
+      .filter((el) => isVisibleElement(el) && !el.closest('#mdg-floating-panel'));
+    if (!triggers.length) {
+      triggers = dreamstimeQueryAll('div[class*="select" i], button[class*="select" i]')
+        .filter((el) => isVisibleElement(el) && !el.closest('#mdg-floating-panel'));
+    }
+    const labeled = triggers.filter((t) => /categor/i.test(dreamstimeFieldMeta(t)));
+    const queue = (labeled.length ? labeled : triggers).slice(0, 8);
+
+    for (const trig of queue) {
+      try {
+        await sleep(120);
+        triggerClick(trig);
+        await sleep(500);
+        const opts = dreamstimeQueryAll(OPTION_SEL).filter(isVisibleElement);
+        const hits = opts.filter((o) => canon.indexOf(readOpt(o)) !== -1);
+        if (hits.length < 3) continue; // not the category list
+
+        let applied = 0;
+        for (const want of wanted) {
+          const target = hits.find((o) => {
+            const t = readOpt(o);
+            return t === want.toLowerCase() || t.indexOf(want.toLowerCase()) !== -1;
+          });
+          if (!target) continue;
+          if (!isVisibleElement(target)) { triggerClick(trig); await sleep(450); }
+          triggerClick(target);
+          await sleep(300);
+          applied++;
+        }
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+        if (applied) {
+          console.log(`[MDG] Dreamstime categories applied via custom dropdown (${applied})`);
+          return applied;
+        }
+      } catch (e) {
+        console.warn('[MDG] Dreamstime custom category dropdown attempt failed', e);
+      }
+    }
+    return 0;
+  }
+
   // Diagnostic dump for the case above: every visible select with its naming
   // attributes and first options, logged so a failure report pins the widget.
   function describeDreamstimeSelects() {
@@ -5553,10 +5605,11 @@ Filename: "${filename}"`;
       kwOk = true;
     }
 
-    const catCount = await applyDreamstimeCategories(categories);
+    let catCount = await applyDreamstimeCategories(categories);
+    if (categories.length && !catCount) catCount = await applyDreamstimeCategoriesCustom(categories);
     if (categories.length && !catCount) {
-      console.warn('[MDG] Dreamstime category selects not found — set them manually.');
-      if (isAI) setStatus('Applied — set the AI category manually', '#f59e0b');
+      console.warn('[MDG] Dreamstime categories not applied.', describeDreamstimeSelects());
+      setStatus(isAI ? 'Applied — set the AI category manually' : 'Applied — categories need manual pick', '#f59e0b');
     }
 
     showNextButton();

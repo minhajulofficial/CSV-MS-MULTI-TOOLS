@@ -24,8 +24,8 @@ import { db } from '../firebase/config';
 export const EXTENSION_CONFIG_DOC = 'settings/extension';
 
 export const DEFAULT_EXTENSION_CONFIG = Object.freeze({
-  chargeCredits: false,
-  creditsPerGeneration: 0,
+  chargeCredits: true,
+  creditsPerGeneration: 1,
   updatedAt: null,
   updatedBy: null,
 });
