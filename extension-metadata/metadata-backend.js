@@ -418,7 +418,7 @@
       : '';
 
     const dreamstimeRule = isDreamstime
-      ? `\nDREAMSTIME CONTRIBUTOR RULES:\n- Title must be between 5 and 250 characters.\n- Description must expand on the title (not be identical) and be under 756 characters.${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include the "Illustrations & Clipart / AI generated" category in the categories array.' : ''}`
+      ? `\nDREAMSTIME CONTRIBUTOR RULES:\n- Title must be between 5 and 250 characters.\n- Description must expand on the title (never restate it) and stay under 756 characters.\n- Be SPECIFIC in the description: name the location, landmark, species, material, or what makes this shot stand out. Generic one-line descriptions are rejected.\n- Write everything in English. Never use ALL CAPS anywhere.\n- Do not mention model releases unless recognizable people are actually shown.\n- Keywords must be distinct relevant terms — no near-duplicate variants of the same word (spam).${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include the "Illustrations & Clipart / AI generated" category in the categories array.' : ''}`
       : '';
 
 const titleRule = `TITLE (${tMin}-${tMax} characters, aim for ~${titleTarget}):

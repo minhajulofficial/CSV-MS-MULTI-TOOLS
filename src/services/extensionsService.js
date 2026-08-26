@@ -141,7 +141,7 @@ export const SEED_EXTENSIONS = [
 
 - Generations may deduct credits from your CSV Tree account (the per-run credit cost is set by the admin).
 - Premium accounts can customize the metadata formula (title style, keyword counts, custom instructions).`,
-    version: '2.2.21',
+    version: '2.2.23',
     author: 'CSV Tree',
     category: 'metadata',
     targetSites: [
@@ -157,9 +157,9 @@ export const SEED_EXTENSIONS = [
     ],
     iconUrl: '/extensions/csvtree-ai-metadata-generator-icon.png',
     screenshots: [],
-    downloadUrl: '/extensions/csvtree-ai-metadata-generator-v2.2.21.zip',
-    fileName: 'csvtree-ai-metadata-generator-v2.2.21.zip',
-    fileSize: 114448,
+    downloadUrl: '/extensions/csvtree-ai-metadata-generator-v2.2.23.zip',
+    fileName: 'csvtree-ai-metadata-generator-v2.2.23.zip',
+    fileSize: 117613,
     featured: true,
     published: true,
     downloads: 0,

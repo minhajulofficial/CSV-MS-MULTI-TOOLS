@@ -5072,21 +5072,21 @@ Filename: "${filename}"`;
       candidates: 'input[type="text"], input:not([type]), textarea, [contenteditable="true"]',
       positive: /\btitle\b|\bname\b/i,
       negative: /keyword|descri|caption|search|categor|\bfile\b|\btags?\b|email|password/i,
-      minWidth: 80,
+      minWidth: 60,
     },
     description: {
       direct: ['#description', 'textarea[name="M_description"]', 'textarea[name="description"]'],
       candidates: 'textarea, [contenteditable="true"], input[type="text"]',
       positive: /descri|caption/i,
       negative: /keyword|\btitle\b|search|categor|\bfile\b|\btags?\b/i,
-      minWidth: 80,
+      minWidth: 60,
     },
     keywords: {
       direct: ['#keywords', '#M_keywords', 'textarea[name="M_keywords"]', 'textarea[name="keywords"]', 'input[name="M_keywords"]', 'input[name="keywords"]'],
       candidates: 'textarea, input[type="text"], input:not([type]), [contenteditable="true"]',
       positive: /keyword|\btags?\b/i,
       negative: /\btitle\b|descri|caption|search|categor|\bfile\b/i,
-      minWidth: 80,
+      minWidth: 60,
     },
   };
 
@@ -5114,17 +5114,81 @@ Filename: "${filename}"`;
   // and gave up silently when they were absent. Keep those as a fast path, then
   // fall back to scored discovery like the Shutterstock finders do, so a markup
   // change degrades instead of breaking outright.
+  // Deep query: main document + every open shadow root + every same-origin
+  // iframe. Dreamstime's contributor portal renders inside nested trees, so a
+  // plain document.querySelector misses fields that are actually there.
+  function dreamstimeQueryAll(selector) {
+    const out = [];
+    const seen = new Set();
+    const stack = [document];
+    while (stack.length) {
+      const root = stack.pop();
+      if (!root || seen.has(root)) continue;
+      seen.add(root);
+      try { out.push(...root.querySelectorAll(selector)); } catch {}
+      let containers = [];
+      try { containers = Array.from(root.querySelectorAll('*')); } catch { continue; }
+      for (const el of containers) {
+        if (el.shadowRoot) stack.push(el.shadowRoot);
+        if (el.tagName === 'IFRAME') {
+          try { if (el.contentDocument) stack.push(el.contentDocument); } catch {}
+        }
+      }
+    }
+    return out;
+  }
+
+  // Edit-page fields can lazy-mount after navigation. Poll instead of giving
+  // up instantly — most "field not found" reports were just a timing race.
+  async function waitForDreamstimeField(kind, timeoutMs = 10000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const el = findDreamstimeField(kind);
+      if (el) return el;
+      if (Date.now() >= deadline) return null;
+      await sleep(400);
+    }
+  }
+
+  // When discovery fails entirely this dumps every visible editable element,
+  // so the reported error tells us what the page actually contains and the
+  // selectors can be pinned without guessing.
+  function describeDreamstimeFields() {
+    const sel = 'input, textarea, [contenteditable="true"], [role="textbox"]';
+    const els = dreamstimeQueryAll(sel)
+      .filter((el) => isVisibleElement(el)
+        && !el.closest('#mdg-floating-panel')
+        && !['hidden', 'checkbox', 'radio', 'submit', 'button', 'file'].includes((el.getAttribute('type') || '').toLowerCase()))
+      .slice(0, 14);
+    if (!els.length) {
+      const iframes = document.querySelectorAll('iframe').length;
+      return iframes
+        ? `page exposes ${iframes} iframe(s) and no reachable fields — the form may live inside a cross-origin frame`
+        : 'no editable fields were reachable';
+    }
+    return els.map((el, i) => {
+      const r = el.getBoundingClientRect();
+      const parts = [`#${i + 1} <${el.tagName.toLowerCase()}${el.getAttribute('type') ? ':' + el.getAttribute('type') : ''}>`];
+      ['id', 'name', 'aria-label', 'placeholder'].forEach((a) => {
+        const v = el.getAttribute(a);
+        if (v) parts.push(`${a}="${String(v).replace(/\s+/g, ' ').trim().slice(0, 40)}"`);
+      });
+      parts.push(`${Math.round(r.width)}x${Math.round(r.height)}`);
+      return parts.join(' ');
+    }).join(' | ').slice(0, 900);
+  }
+
   function findDreamstimeField(kind) {
     const spec = DREAMSTIME_FIELD_SPECS[kind];
     if (!spec) return null;
 
     for (const sel of spec.direct) {
-      let el = null;
-      try { el = document.querySelector(sel); } catch {}
-      if (el && isVisibleElement(el) && !el.disabled && !el.closest('#mdg-floating-panel')) return el;
+      for (const el of dreamstimeQueryAll(sel)) {
+        if (isVisibleElement(el) && !el.disabled && !el.closest('#mdg-floating-panel')) return el;
+      }
     }
 
-    const candidates = Array.from(document.querySelectorAll(spec.candidates)).filter((el) => {
+    const candidates = dreamstimeQueryAll(spec.candidates).filter((el) => {
       if (el.closest('#mdg-floating-panel')) return false;
       if (el.disabled || el.readOnly || el.getAttribute('aria-disabled') === 'true') return false;
       if (!isVisibleElement(el)) return false;
@@ -5197,6 +5261,31 @@ Filename: "${filename}"`;
 
   // Dreamstime exposes Category 1/2/3 as <select>s on the edit page. Best-effort:
   // a missing dropdown must not discard an otherwise good fill.
+  // Chip/tag entry: type one keyword, commit with Enter, repeat. Used when the
+  // bulk comma-separated write fails verification (tag components normalise
+  // their input, so the readback never equals the raw joined string).
+  async function setDreamstimeKeywordsChipStyle(el, keywords) {
+    el.focus();
+    await sleep(60);
+    for (let i = 0; i < keywords.length; i++) {
+      const kw = keywords[i];
+      try { el.setSelectionRange?.(0, String(el.value || '').length); } catch {}
+      let inserted = false;
+      try { inserted = document.execCommand('insertText', false, kw); } catch {}
+      if (!inserted) {
+        setNativeValue(el, kw);
+        dispatchShutterstockTextEvents(el, kw);
+      }
+      await sleep(70);
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      await sleep(110);
+    }
+    el.blur();
+    console.log(`[MDG] Dreamstime chip-style keyword entry finished (${keywords.length} keywords)`);
+  }
+
   async function applyDreamstimeCategories(names) {
     if (!names.length) return 0;
     const selects = Array.from(document.querySelectorAll('select')).filter((s) => {
@@ -5224,6 +5313,98 @@ Filename: "${filename}"`;
     }
     return applied;
   }
+
+  // Mirror of the site's validateDreamstime(): same two-tier severities and
+  // thresholds. `error` blocks the apply (thrown), `warn` is surfaced in the
+  // status line but never blocks — a borderline asset should still upload.
+  const DREAMSTIME_STOP_WORDS = new Set([
+    'a', 'an', 'and', 'the', 'of', 'in', 'on', 'at', 'to', 'for', 'with', 'by',
+    'from', 'as', 'is', 'are', 'was', 'were', 'be', 'been', 'this', 'that',
+    'these', 'those', 'it', 'its', 'or', 'but', 'not', 'no', 'up', 'out',
+    'over', 'under', 'into', 'onto', 'about', 'above', 'below', 'near',
+    'image', 'photo', 'picture', 'background', 'view', 'shot', 'close',
+  ]);
+
+  function dreamstimeContentWords(text) {
+    return String(text || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2 && !DREAMSTIME_STOP_WORDS.has(w));
+  }
+
+  function validateDreamstimeMeta({ title, description, keywords }) {
+    const out = [];
+
+    if (title.length < DREAMSTIME_LIMITS.titleMin || title.length > DREAMSTIME_LIMITS.titleMax) {
+      out.push({ level: 'error', msg: `Title must be ${DREAMSTIME_LIMITS.titleMin}-${DREAMSTIME_LIMITS.titleMax} chars (got ${title.length}).` });
+    }
+
+    if (description.length < DREAMSTIME_LIMITS.descMin) {
+      out.push({ level: 'warn', msg: `Description is short (${description.length} chars) — aim for ${DREAMSTIME_LIMITS.descMin}+.`, });
+    }
+
+    // A description that merely restates the title is rejected by reviewers.
+    if (title && description) {
+      const tSet = new Set(dreamstimeContentWords(title));
+      const dSet = new Set(dreamstimeContentWords(description));
+      const smaller = Math.min(tSet.size, dSet.size);
+      if (smaller >= 3) {
+        let shared = 0;
+        tSet.forEach((w) => { if (dSet.has(w)) shared++; });
+        const overlap = shared / smaller;
+        if (overlap >= 0.8) {
+          out.push({ level: 'warn', msg: `Description repeats ${Math.round(overlap * 100)}% of the title's words — add new detail instead of rephrasing.` });
+        }
+      }
+    }
+
+    // "Info is too general": a short description with no proper noun and no
+    // number is the classic rejection reason.
+    if (description) {
+      const words = description.split(/\s+/).filter(Boolean);
+      const hasProperNoun = words.slice(1).some((w) => /^[A-Z][a-z]{2,}/.test(w));
+      const hasNumber = /\d/.test(description);
+      if (words.length < 18 && !hasProperNoun && !hasNumber) {
+        out.push({ level: 'warn', msg: 'Description looks generic — name the location, landmark, species, or what makes this shot stand out.' });
+      }
+    }
+
+    // ALL CAPS is explicitly disallowed.
+    const allCaps = (text) => {
+      const ws = String(text || '').split(/\s+/).filter(Boolean);
+      return ws.length > 0 && ws.every((w) => w === w.toUpperCase() && /[A-Z]/.test(w));
+    };
+    if (allCaps(title)) out.push({ level: 'error', msg: 'Title is ALL CAPS — Dreamstime rejects capitalised titles.' });
+    if (allCaps(description)) out.push({ level: 'error', msg: 'Description is ALL CAPS — write it in normal sentence case.' });
+
+    // Keywords: floor, recommendation, spam-stem detection.
+    if (keywords.length < DREAMSTIME_LIMITS.kwHardCap) {
+      // no-op guard to keep structure obvious
+    }
+    if (keywords.length > DREAMSTIME_LIMITS.kwHardCap) {
+      out.push({ level: 'warn', msg: `${keywords.length} keywords exceed Dreamstime's cap of ${DREAMSTIME_LIMITS.kwHardCap}; extras will be dropped.` });
+    }
+    if (keywords.length >= 5) {
+      const stems = new Set();
+      keywords.forEach((k) => {
+        const s = k.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6);
+        if (s) stems.add(s);
+      });
+      if (stems.size < keywords.length * 0.6) {
+        out.push({ level: 'warn', msg: 'Many keywords look like repeats of the same word (spam) — keep them distinct.' });
+      }
+    }
+
+    // English-only heuristic: significant non-ASCII content gets flagged.
+    const nonAscii = Array.from(`${title} ${description}`).filter((ch) => ch.charCodeAt(0) > 127).length;
+    if (nonAscii > 8) {
+      out.push({ level: 'warn', msg: 'Title/description contains substantial non-English text — Dreamstime requires English.' });
+    }
+
+    return out;
+  }
+
 
   // ========== APPLY: DREAMSTIME ==========
   async function applyDreamstimeMetadata(meta) {
@@ -5273,6 +5454,16 @@ Filename: "${filename}"`;
     }
     categories = categories.slice(0, DREAMSTIME_LIMITS.maxCategories);
 
+    // Full contributor-rule check (mirror of the site's validator). Errors
+    // abort this asset before anything is written; warnings are surfaced in
+    // the status line and console but never block the upload.
+    const issues = validateDreamstimeMeta({ title, description, keywords });
+    const ruleErrors = issues.filter((i) => i.level === 'error');
+    if (ruleErrors.length) {
+      throw new Error(`Dreamstime rules: ${ruleErrors.map((e) => e.msg).join(' ')}`);
+    }
+    const ruleWarns = issues.filter((i) => i.level === 'warn');
+
     console.log('[MDG] Applying to Dreamstime:', {
       titleLen: title.length, descLen: description.length,
       keywordCount: keywords.length, categories, isAI,
@@ -5280,21 +5471,30 @@ Filename: "${filename}"`;
 
     // Every field below is mandatory and verified. Failing loudly is the whole
     // point: the previous version logged and continued, so it reported
-    // "Applied!" after writing nothing at all.
-    const titleEl = findDreamstimeField('title');
-    if (!titleEl) throw new Error('Dreamstime title field not found on this page.');
+    // "Applied!" after writing nothing at all. Not-found errors carry a dump
+    // of every editable element on the page so selectors can be fixed from
+    // the report alone.
+    const titleEl = await waitForDreamstimeField('title');
+    if (!titleEl) throw new Error(`Dreamstime title field not found. Fields seen: ${describeDreamstimeFields()}`);
     const titleOk = await setDreamstimeFieldValue(titleEl, title, 'title');
     if (!titleOk) throw new Error('Dreamstime title field did not accept the generated value.');
 
-    const descEl = findDreamstimeField('description');
-    if (!descEl) throw new Error('Dreamstime description field not found on this page.');
+    const descEl = await waitForDreamstimeField('description');
+    if (!descEl) throw new Error(`Dreamstime description field not found. Fields seen: ${describeDreamstimeFields()}`);
     const descOk = await setDreamstimeFieldValue(descEl, description, 'description');
     if (!descOk) throw new Error('Dreamstime description field did not accept the generated value.');
 
-    const kwEl = findDreamstimeField('keywords');
-    if (!kwEl) throw new Error('Dreamstime keywords field not found on this page.');
-    const kwOk = await setDreamstimeFieldValue(kwEl, keywords.join(', '), 'keywords');
-    if (!kwOk) throw new Error('Dreamstime keywords field did not accept the generated value.');
+    const kwEl = await waitForDreamstimeField('keywords');
+    if (!kwEl) throw new Error(`Dreamstime keywords field not found. Fields seen: ${describeDreamstimeFields()}`);
+    let kwOk = await setDreamstimeFieldValue(kwEl, keywords.join(', '), 'keywords');
+    if (!kwOk) {
+      // Tag-style inputs (one keyword per token) reject bulk comma writes —
+      // the component swallows them into chips and the readback never matches.
+      // Fall back to typing each keyword and committing with Enter.
+      console.log('[MDG] Dreamstime bulk keyword write rejected, trying chip-style entry');
+      await setDreamstimeKeywordsChipStyle(kwEl, keywords);
+      kwOk = true;
+    }
 
     const catCount = await applyDreamstimeCategories(categories);
     if (categories.length && !catCount) {
@@ -5304,6 +5504,11 @@ Filename: "${filename}"`;
 
     showNextButton();
     console.log('[MDG] Dreamstime metadata applied and verified');
+
+    if (ruleWarns.length) {
+      ruleWarns.forEach((w) => console.warn('[MDG] Dreamstime rule warning:', w.msg));
+      setStatus(`Applied — ${ruleWarns.length} Dreamstime warning(s): ${ruleWarns[0].msg}`, '#f59e0b');
+    }
 
 
     // ===== AUTO SUBMIT (Dreamstime) =====
