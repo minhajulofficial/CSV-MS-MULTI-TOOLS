@@ -1060,7 +1060,10 @@ console.log('[MDG-BUILD] content.js v4.1 loaded');
     }, 80);
   }
 
+  let _sidePanelBridgeSetup = false;
   function setupSidePanelBridge() {
+    if (_sidePanelBridgeSetup) return;
+    _sidePanelBridgeSetup = true;
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!msg || !msg.cmd) return;
       (async () => {
@@ -5302,19 +5305,33 @@ Filename: "${filename}"`;
     if (!names.length) return 0;
     const wanted = names.slice(0, DREAMSTIME_LIMITS.maxCategories);
 
-    // Candidate selects may live inside shadow roots or same-origin iframes,
-    // and the widget's own label isn't always the word "Category". Identify
-    // them by their OPTIONS when labelling fails: a select offering several
-    // canonical Dreamstime category names IS a category picker.
-    let selects = dreamstimeQueryAll('select').filter((s) =>
-      !s.closest('#mdg-floating-panel') && isVisibleElement(s) && !s.disabled);
+    // Dreamstime's contributor page renders 3 category selectors with
+    // ids M_Category_1 / M_Category_2 / M_Category_3 and corresponding
+    // subcategory selects M_Subcategory_1..3. Only the main category
+    // selects should be filled — subcategories depend on the main pick
+    // and are filled by the site's own cascading logic.
+    const MAIN_CAT_IDS = ['M_Category_1', 'M_Category_2', 'M_Category_3'];
+    let selects = MAIN_CAT_IDS
+      .map((id) => document.getElementById(id))
+      .filter((s) => s && isVisibleElement(s) && !s.disabled);
 
-    const byLabel = selects.filter((s) => /categor/i.test(dreamstimeFieldMeta(s)));
-    if (byLabel.length) {
-      selects = byLabel;
-    } else {
+    // Fallback: search shadow/iframe roots if the main doc has no match.
+    if (!selects.length) {
+      selects = dreamstimeQueryAll('select')
+        .filter((s) => {
+          if (s.closest('#mdg-floating-panel')) return false;
+          if (!isVisibleElement(s) || s.disabled) return false;
+          const id = String(s.id || '');
+          return /^M_Category_\d$/.test(id);
+        });
+    }
+
+    // Last resort: any select whose options list contains category names.
+    if (!selects.length) {
       const canon = DREAMSTIME_CATEGORIES.map((c) => c.toLowerCase());
-      const selfIdentified = selects.filter((s) => {
+      selects = dreamstimeQueryAll('select').filter((s) => {
+        if (s.closest('#mdg-floating-panel')) return false;
+        if (!isVisibleElement(s) || s.disabled) return false;
         let hits = 0;
         Array.from(s.options || []).forEach((o) => {
           const t = String(o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -5322,7 +5339,6 @@ Filename: "${filename}"`;
         });
         return hits >= 3;
       });
-      if (selfIdentified.length) selects = selfIdentified;
     }
 
     if (!selects.length) {
@@ -5342,8 +5358,9 @@ Filename: "${filename}"`;
       setNativeValue(sel, opt.value);
       sel.dispatchEvent(new Event('input', { bubbles: true }));
       sel.dispatchEvent(new Event('change', { bubbles: true }));
-      await sleep(120);
+      await sleep(200);
       applied++;
+      console.log(`[MDG] Dreamstime category ${i + 1} set to "${opt.textContent.trim()}" (value=${opt.value})`);
     }
     return applied;
   }
@@ -5871,7 +5888,6 @@ Filename: "${filename}"`;
 
   // Initialize
   function init() {
-    // Only run on supported sites
     const url = window.location.href;
     const supported = [
       'contributor.stock.adobe.com',
@@ -5883,12 +5899,14 @@ Filename: "${filename}"`;
     ];
     if (!supported.some(h => url.includes(h))) return;
 
+    // Register the message listener IMMEDIATELY so the side panel can
+    // reach us the moment it opens — don't wait for the 1.5s panel init.
+    setupSidePanelBridge();
+
     installShutterstockNetworkObserver();
 
-    // Wait for page to load
     setTimeout(createFloatingPanel, 1500);
 
-    // Add thumbnail indicators periodically (Adobe)
     if (url.includes('contributor.stock.adobe.com')) {
       setInterval(addThumbnailIndicators, 3000);
     }

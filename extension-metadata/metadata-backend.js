@@ -404,7 +404,7 @@
       ? true
       : ['stocksaver', 'dreamstime', 'shutterstock'].includes(platform);
     const descLine = requiresDesc
-      ? `\n  "description": "<${dMin}-${dMax} characters, COMPLETELY DIFFERENT from title, describe artistic style and use cases>",`
+      ? `\n  "description": "<${dMin}-${dMax} chars. 2-3 COMPLETELY NEW sentences that do NOT repeat the title. Describe artistic style, commercial use case, specific visual details (colors, lighting, texture, mood, composition). For Dreamstime: be detailed enough that a reviewer sees you analyzed the actual image.>",`
       : '';
 
     const jsonFormat = `{
@@ -418,7 +418,7 @@
       : '';
 
     const dreamstimeRule = isDreamstime
-      ? `\nDREAMSTIME CONTRIBUTOR RULES:\n- Title must be between 5 and 250 characters.\n- Description must expand on the title (never restate it) and stay under 756 characters.\n- Be SPECIFIC in the description: name the location, landmark, species, material, or what makes this shot stand out. Generic one-line descriptions are rejected.\n- Write everything in English. Never use ALL CAPS anywhere.\n- Do not mention model releases unless recognizable people are actually shown.\n- Keywords must be distinct relevant terms — no near-duplicate variants of the same word (spam).${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include the "Illustrations & Clipart / AI generated" category in the categories array.' : ''}`
+      ? `\nDREAMSTIME CONTRIBUTOR RULES (STRICT — violations cause rejection):\n- Title: 5-250 chars. Start with the main subject noun, then add descriptors. NO ALL CAPS.\n- Description: 50-756 chars. MUST be completely different from the title — expand with NEW information only.\n  * Describe the artistic style (photography, illustration, 3D render, vector, watercolor, etc.)\n  * Describe the intended commercial use case (web banner, editorial, packaging, social media, etc.)\n  * Mention specific details: colors, lighting, texture, mood, composition, background.\n  * NEVER restate or rephrase the title in the description.\n  * Write 2-3 complete sentences, not fragments.\n- Write everything in English. Never use ALL CAPS anywhere.\n- Do not mention model releases unless recognizable people are actually shown.\n- Do not add watermarks, copyright text, or logo references.\n- Keywords: 7-50 distinct relevant terms, no near-duplicate spam. Mix specific and broad terms.${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include the "Illustrations & Clipart / AI generated" category in the categories array.' : ''}`
       : '';
 
 const titleRule = `TITLE (${tMin}-${tMax} characters, aim for ~${titleTarget}):
