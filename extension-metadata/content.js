@@ -1101,11 +1101,12 @@ console.log('[MDG-BUILD] content.js v4.2 loaded');
               const enabled = !!(msg.payload && msg.payload.enabled);
               const cb = document.getElementById('mdgf-ds-ai');
               if (cb) cb.checked = enabled;
-              chrome.storage.local.get(['metadataFormula']).then((st) => {
+              try {
+                const st = await chrome.storage.local.get(['metadataFormula']);
                 const f = (st && st.metadataFormula) || {};
                 f.dreamstime_ai_generated = enabled;
-                chrome.storage.local.set({ metadataFormula: f });
-              }).catch(() => {});
+                await chrome.storage.local.set({ metadataFormula: f, mdg_ai_toggle: enabled });
+              } catch {}
               break;
             }
             case 'login': await handleLogin(msg.payload || {}); break;
@@ -5123,8 +5124,11 @@ Filename: "${filename}"`;
 
   async function getDreamstimeFormula() {
     try {
-      const stored = await chrome.storage.local.get(['metadataFormula']);
-      return (stored && stored.metadataFormula) || {};
+      const stored = await chrome.storage.local.get(['metadataFormula', 'mdg_ai_toggle']);
+      const f = (stored && stored.metadataFormula) || {};
+      // side-panel toggle is the source of truth — metadataFormula may be stale if relay failed
+      if (stored && typeof stored.mdg_ai_toggle === 'boolean') f.dreamstime_ai_generated = !!stored.mdg_ai_toggle;
+      return f;
     } catch {
       return {};
     }
@@ -5463,22 +5467,37 @@ Filename: "${filename}"`;
       try {
         const subSelLive = dreamstimeQueryOne('#' + subId);
         if (subSelLive && subSelLive.options.length > 1) {
-          await sleep(300);
+          await sleep(350);
           const subOpts = Array.from(subSelLive.options);
-          const bestSub = dreamstimePickBestSubcategory(subOpts, hintText, isAIHint, opt.value);
+          // always pick something — fallback is first non-zero
+          let bestSub = dreamstimePickBestSubcategory(subOpts, hintText, isAIHint, opt.value);
+          if (!bestSub) bestSub = subOpts.find(o => String(o.value) !== '0') || null;
+          console.log(`[MDG] Subcat candidates for ${opt.value} (${opt.textContent.trim()}): ${subOpts.map(o=>`${o.value}=${String(o.textContent||'').trim()}`).join(', ')} | hint="${hintText.slice(0,80)}" | picked=${bestSub?bestSub.value:'none'}`);
           if (bestSub && String(bestSub.value) !== '0') {
-            subSelLive.value = bestSub.value;
-            subSelLive.selectedIndex = bestSub.index;
-            if (jq) { try { jq(subSelLive).val(bestSub.value).trigger('change'); } catch {} }
+            // set via both native and jQuery
+            const setSub = (el, val) => {
+              el.value = String(val);
+              const idx = Array.from(el.options).findIndex(o => String(o.value) === String(val));
+              if (idx >= 0) el.selectedIndex = idx;
+              Array.from(el.options).forEach(o => o.selected = String(o.value) === String(val));
+              if (jq) { try { jq(el).val(String(val)); } catch {} }
+            };
+            setSub(subSelLive, bestSub.value);
+            if (jq) { try { jq(subSelLive).trigger('change'); } catch {} }
             else { subSelLive.dispatchEvent(new Event('change', { bubbles: true })); }
-            await sleep(400);
+            await sleep(500);
             const freshSub = dreamstimeQueryOne('#' + subId) || subSelLive;
-            freshSub.value = bestSub.value;
-            freshSub.selectedIndex = Array.from(freshSub.options).findIndex(o => String(o.value) === String(bestSub.value));
-            if (jq) { try { jq(freshSub).val(bestSub.value); } catch {} }
+            setSub(freshSub, bestSub.value);
+            await sleep(200);
+            if (freshSub.value !== String(bestSub.value)) {
+              console.warn(`[MDG] Subcat ${i+1} reverted to ${freshSub.value}, forcing again`);
+              setSub(freshSub, bestSub.value);
+            }
             watchEntries.push({ catId: subId, value: String(bestSub.value) });
             console.log(`[MDG] Dreamstime subcategory ${i + 1} = "${String(bestSub.textContent||bestSub.name||'').trim()}" (value=${bestSub.value}, verified=${freshSub.value})`);
           }
+        } else {
+          console.warn(`[MDG] Subcat select #${subId} not ready (opts=${dreamstimeQueryOne('#'+subId)?.options.length})`);
         }
       } catch (e) { console.warn('[MDG] Subcategory apply failed', e); }
     }

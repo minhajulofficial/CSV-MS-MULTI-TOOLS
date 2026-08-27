@@ -211,6 +211,13 @@ function setupAIToggle() {
   document.getElementById('sp-ai-toggle')?.addEventListener('change', async (e) => {
     const on = !!e.target.checked;
     await chrome.storage.local.set({ mdg_ai_toggle: on });
+    // also sync to metadataFormula so generation sees it even if content script relay fails
+    try {
+      const st = await chrome.storage.local.get(['metadataFormula']);
+      const f = (st && st.metadataFormula) || {};
+      f.dreamstime_ai_generated = on;
+      await chrome.storage.local.set({ metadataFormula: f });
+    } catch {}
     sendCmd('set_ai_toggle', { enabled: on });
   });
 }
