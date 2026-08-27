@@ -5440,6 +5440,18 @@ Filename: "${filename}"`;
         const subSel = dreamstimeQueryOne('#' + subId);
         if (subSel && subSel.options.length > 1) break;
       }
+      // If Dreamstime AJAX failed to populate subcategory (still 1 option), manually inject from our map so selection can succeed
+      let subCheck = dreamstimeQueryOne('#' + subId);
+      if (subCheck && subCheck.options.length <= 1) {
+        const entries = DREAMSTIME_SUBCATEGORY_MAP[opt.value] || DREAMSTIME_SUBCATEGORY_MAP[Number(opt.value)];
+        if (entries && entries.length) {
+          entries.forEach(({v, name}) => {
+            if (Array.from(subCheck.options).some(o=>String(o.value)===String(v))) return;
+            const o = document.createElement('option'); o.value = String(v); o.textContent = name; subCheck.appendChild(o);
+          });
+          console.log(`[MDG] Manually populated #${subId} with ${entries.length} options for cat ${opt.value}`);
+        }
+      }
       const freshSel = dreamstimeQueryOne('#' + sel.id) || sel;
       freshSel.value = opt.value;
       freshSel.selectedIndex = Array.from(freshSel.options).findIndex(o => o.value === String(opt.value));
@@ -5461,7 +5473,18 @@ Filename: "${filename}"`;
           if (s2 && s2.options.length > 1) break;
           await sleep(200);
         }
-        const subSelLive = dreamstimeQueryOne('#' + subId);
+        let subSelLive = dreamstimeQueryOne('#' + subId);
+        if (subSelLive && subSelLive.options.length <= 1) {
+          const entries = DREAMSTIME_SUBCATEGORY_MAP[catValue] || DREAMSTIME_SUBCATEGORY_MAP[Number(catValue)];
+          if (entries && entries.length) {
+            entries.forEach(({v, name}) => {
+              if (Array.from(subSelLive.options).some(o=>String(o.value)===String(v))) return;
+              const o = document.createElement('option'); o.value = String(v); o.textContent = name; subSelLive.appendChild(o);
+            });
+            console.log(`[MDG] Phase B manually populated #${subId} with ${entries.length} options`);
+          }
+        }
+        subSelLive = dreamstimeQueryOne('#' + subId);
         if (subSelLive && subSelLive.options.length > 1) {
           await sleep(350);
           const subOpts = Array.from(subSelLive.options);
@@ -5826,18 +5849,24 @@ Filename: "${filename}"`;
       for (let i = 1; i <= 3; i++) {
         const sub = dreamstimeQueryOne('#M_Subcategory_' + i);
         const cat = dreamstimeQueryOne('#M_Category_' + i);
-        if (cat && cat.value !== '0' && sub && sub.value === '0' && sub.options.length > 1) {
-          const first = Array.from(sub.options).find(o => String(o.value) !== '0');
-          if (first) {
-            try { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(sub, String(first.value)); } catch { sub.value = String(first.value); }
-            sub.selectedIndex = first.index;
-            Array.from(sub.options).forEach(o => o.selected = String(o.value) === String(first.value));
-            if (jq2) { try { jq2(sub).val(String(first.value)).trigger('change'); } catch {} }
-            sub.dispatchEvent(new Event('input', { bubbles: true }));
-            sub.dispatchEvent(new Event('change', { bubbles: true }));
-            console.log(`[MDG] Final guard subcategory ${i} forced to ${first.value} (${String(first.textContent||'').trim()})`);
+        if (cat && cat.value !== '0' && sub) {
+          if (sub.options.length <= 1) {
+            const entries = DREAMSTIME_SUBCATEGORY_MAP[cat.value] || DREAMSTIME_SUBCATEGORY_MAP[Number(cat.value)];
+            if (entries) entries.forEach(({v,name})=>{ if(!Array.from(sub.options).some(o=>String(o.value)===String(v))){ const o=document.createElement('option'); o.value=String(v); o.textContent=name; sub.appendChild(o); }});
           }
-        }
+          if (sub.value === '0' && sub.options.length > 1) {
+            const first = Array.from(sub.options).find(o => String(o.value) !== '0');
+            if (first) {
+              try { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(sub, String(first.value)); } catch { sub.value = String(first.value); }
+              sub.selectedIndex = first.index;
+              Array.from(sub.options).forEach(o => o.selected = String(o.value) === String(first.value));
+              if (jq2) { try { jq2(sub).val(String(first.value)).trigger('change'); } catch {} }
+              sub.dispatchEvent(new Event('input', { bubbles: true }));
+              sub.dispatchEvent(new Event('change', { bubbles: true }));
+              console.log(`[MDG] Final guard subcategory ${i} forced to ${first.value} (${String(first.textContent||'').trim()})`);
+            }
+          }
+          }
       }
       await sleep(400);
     } catch (e) { console.warn('[MDG] Final subcategory guard failed', e); }
