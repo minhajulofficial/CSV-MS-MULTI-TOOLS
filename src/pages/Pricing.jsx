@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin } from '../services/userService';
-import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
+import { planIconFor, normalizeFreePlan, sortedPriceEntries, filterActiveTiers } from '../utils/pricing';
 
 export default function Pricing() {
   const { currentUser, userDoc } = useAuth();
@@ -69,12 +69,15 @@ export default function Pricing() {
     setPaymentPlan(planId);
   }
 
-  const paidTiers = sortedPriceEntries(prices).map(([id, plan]) => ({
+  const paidTiers = filterActiveTiers(prices).map(([id, plan]) => ({
     id,
     name: plan.name,
     price: plan.price,
     credits: plan.credits,
     perMonth: plan.perMonth,
+    billingType: plan.billingType,
+    billingDurationDays: plan.billingDurationDays,
+    active: plan.active,
     highlight: plan.highlight,
     icon: plan.icon,
     blurb: plan.description,
@@ -138,10 +141,12 @@ export default function Pricing() {
               </div>
               <div className="mb-1">
                 <span className="text-4xl font-extrabold text-gray-900 dark:text-white">${tier.price}</span>
-                {tier.price > 0 && tier.perMonth !== false && <span className="text-sm text-gray-400">/mo</span>}
+                {tier.price > 0 && tier.billingType === 'yearly' && <span className="text-sm text-gray-400">/yr</span>}
+                {tier.price > 0 && (tier.billingType === 'monthly' || (!tier.billingType && tier.perMonth !== false)) && <span className="text-sm text-gray-400">/mo</span>}
+                {tier.price > 0 && tier.billingType === 'lifetime' && <span className="text-sm text-gray-400"> one-time</span>}
               </div>
               {tier.blurb && <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{tier.blurb}</p>}
-              <p className="text-xs font-semibold text-green-500 mb-5">{Number(tier.credits || 0).toLocaleString()} credits{tier.perMonth ? ' / month' : ''}</p>
+              <p className="text-xs font-semibold text-green-500 mb-5">{Number(tier.credits || 0).toLocaleString()} credits{tier.billingType === 'lifetime' ? ' lifetime' : tier.billingType === 'yearly' ? ' / year' : ' / month'}</p>
 
               <ul className="space-y-2 mb-6 flex-1">
                 {tier.features.map((f) => (

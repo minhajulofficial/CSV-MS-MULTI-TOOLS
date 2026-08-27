@@ -65,6 +65,10 @@ export default function PricingTiersEditor({
         price: 0,
         credits: 0,
         perMonth: true,
+        billingType: 'monthly',
+        billingDurationDays: 30,
+        currency: 'USD',
+        active: true,
         description: '',
         highlight: false,
         icon: 'sparkles',
@@ -273,15 +277,45 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
         </Field>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
-        <Field label="Billing period">
+        <Field label="Billing type">
           <select
-            value={safe.perMonth === false ? 'one-time' : 'monthly'}
-            onChange={(e) => onChange({ perMonth: e.target.value === 'monthly' })}
+            value={safe.billingType || (safe.perMonth === false ? 'lifetime' : 'monthly')}
+            onChange={(e) => {
+              const v = e.target.value;
+              onChange({ billingType: v, perMonth: v !== 'lifetime', billingDurationDays: v === 'lifetime' ? 0 : v === 'yearly' ? 365 : v === 'monthly' ? 30 : (safe.billingDurationDays || 30) });
+            }}
             className="input"
           >
-            <option value="monthly">Monthly (shows /mo)</option>
-            <option value="one-time">One-time (no /mo)</option>
+            <option value="monthly">Monthly (30 days)</option>
+            <option value="yearly">Yearly (365 days)</option>
+            <option value="lifetime">Lifetime (no expiry)</option>
+            <option value="custom">Custom days</option>
           </select>
+        </Field>
+        <Field label="Duration (days)" hint="0 = lifetime">
+          <input
+            type="number"
+            min={0}
+            value={Number.isFinite(safe.billingDurationDays) ? safe.billingDurationDays : (safe.billingType === 'yearly' ? 365 : safe.billingType === 'lifetime' ? 0 : 30)}
+            onChange={(e) => onChange({ billingDurationDays: Number(e.target.value) || 0 })}
+            className="input"
+            disabled={safe.billingType === 'lifetime' || (safe.billingType || (safe.perMonth === false ? 'lifetime' : 'monthly')) === 'lifetime'}
+          />
+        </Field>
+        <Field label="Currency">
+          <select value={safe.currency || 'USD'} onChange={(e) => onChange({ currency: e.target.value })} className="input">
+            <option value="USD">USD</option>
+            <option value="BDT">BDT</option>
+            <option value="EUR">EUR</option>
+          </select>
+        </Field>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+        <Field label="Active">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+            <input type="checkbox" checked={safe.active !== false} onChange={(e) => onChange({ active: e.target.checked })} className="rounded" />
+            <span className="text-xs">Active (visible on Pricing)</span>
+          </label>
         </Field>
         <Field label="Custom CTA label" hint='Defaults to "Choose {name}"'>
           <input
