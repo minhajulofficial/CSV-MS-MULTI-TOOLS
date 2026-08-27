@@ -142,9 +142,9 @@ export default function AssetCard({ asset: a, copied, onCopy, onOpen, contributo
           <button
             onClick={() => onOpen(a)}
             className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md bg-gray-100 dark:bg-gray-800 text-[10px] font-bold text-gray-600 dark:text-gray-300 hover:bg-green-500 hover:text-white transition-colors"
-            title="Open in Adobe Stock"
+            title={a.source === 'pexels' ? 'Open in Pexels' : 'Open in Adobe Stock'}
           >
-            Open in Stock <ExternalLink size={9} />
+            {a.source === 'pexels' ? 'Pexels' : 'Stock'} <ExternalLink size={9} />
           </button>
         </div>
       </div>

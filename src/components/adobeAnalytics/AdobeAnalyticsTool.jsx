@@ -55,6 +55,7 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
+  const [source, setSource] = useState(null);
   const lastDeepRef = useRef(null);
   const abortRef = useRef(null);
 
@@ -84,6 +85,7 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
         setTotal(data.total_count);
         setAiCount(data.ai_count);
         setNonAiCount(data.non_ai_count);
+        setSource(data.source || null);
         setPage(pageNumber);
         setHasNext((data.data || []).length >= PAGE_SIZE);
       } catch (e) {
@@ -236,6 +238,14 @@ export default function AdobeAnalyticsTool({ isLocked = false, openPremiumUpgrad
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 font-bold text-gray-700 dark:text-gray-200">
             {total !== null ? total.toLocaleString() : results.length} assets
           </span>
+          {source && (
+            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[9px] font-bold ${
+              source === 'pexels' ? 'bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800/40 text-teal-700 dark:text-teal-300'
+              : 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800/40 text-blue-700 dark:text-blue-300'
+            }`}>
+              {source === 'pexels' ? 'Pexels' : 'Adobe Stock'}
+            </span>
+          )}
           {aiCount !== null && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800/40 text-purple-700 dark:text-purple-300 font-bold">
               <Sparkles size={11} /> {aiCount.toLocaleString()} AI
