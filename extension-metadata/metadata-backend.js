@@ -418,7 +418,7 @@
       : '';
 
     const dreamstimeRule = isDreamstime
-      ? `\nDREAMSTIME CONTRIBUTOR RULES (STRICT — violations cause rejection):\n- Title: 5-250 chars. Start with the main subject noun, then add descriptors. NO ALL CAPS.\n- Description: 50-756 chars. CRITICAL: The description MUST contain ZERO words from the title. Start with a completely different word. If the title says "golden retriever in a park", the description must NOT contain "golden", "retriever", or "park". Instead describe: artistic technique, lighting quality, color palette, commercial use case, emotional mood, background texture, composition style.\n  * Example: title="Golden retriever in a park" → description="A high-resolution photograph featuring warm natural lighting with soft bokeh background. Ideal for pet care marketing, veterinary clinics, and lifestyle branding. The composition uses a shallow depth of field with vibrant green tones and golden hour warmth."\n  * The description must add NEW information only — style, use case, colors, mood, technique.\n  * NEVER begin the description with the same word as the title.\n  * Write 2-3 complete sentences, not fragments.\n- Write everything in English. Never use ALL CAPS anywhere.\n- Do not mention model releases unless recognizable people are actually shown.\n- Do not add watermarks, copyright text, or logo references.\n- Keywords: 7-50 distinct relevant terms, no near-duplicate spam. Mix specific and broad terms.${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include "Illustrations & Clipart" in the categories array.' : ''}`
+      ? `\nDREAMSTIME CONTRIBUTOR RULES (STRICT — violations cause rejection):\n- Title: ${tMin}-${tMax} chars (enforced). Start with the main subject noun, then add descriptors. NO ALL CAPS. MUST be ${tMin}-${tMax} characters.\n- Description: ${dMin}-${dMax} chars. CRITICAL: The description MUST contain ZERO words from the title and be ${dMin}-${dMax} characters. Start with a completely different word. If the title says "golden retriever in a park", the description must NOT contain "golden", "retriever", or "park". Instead describe: artistic technique, lighting quality, color palette, commercial use case, emotional mood, background texture, composition style.\n  * Example: title="Golden retriever in a park" → description="A high-resolution photograph featuring warm natural lighting with soft bokeh background. Ideal for pet care marketing, veterinary clinics, and lifestyle branding. The composition uses a shallow depth of field with vibrant green tones and golden hour warmth."\n  * The description must add NEW information only — style, use case, colors, mood, technique.\n  * NEVER begin the description with the same word as the title. Length MUST be ${dMin}-${dMax} chars.\n  * Write 2-3 complete sentences, not fragments.\n- Write everything in English. Never use ALL CAPS anywhere.\n- Do not mention model releases unless recognizable people are actually shown.\n- Do not add watermarks, copyright text, or logo references.\n- Keywords: EXACTLY ${minKw}-${kwMax} distinct relevant terms, no near-duplicate spam. Mix specific and broad terms. Count them — you MUST output between ${minKw} and ${kwMax}.${isAI ? '\n- This image IS AI-generated: finish the description with exactly "This is AI-generated." as its last sentence, and include "Illustrations & Clipart" in the categories array.' : ''}`
       : '';
 
 const titleRule = `TITLE (${tMin}-${tMax} characters, aim for ~${titleTarget}):
@@ -570,11 +570,14 @@ Filename hint: ${filename}`;
           continue;
         }
 
-        // Title undershoot retry — vision LLMs habitually return 40-70
-        // char titles. Re-prompt with the short title to extend it,
-        // mirroring the site's buildTitleExtendPrompt.
-        if (title.length < 40) {
-          const extendTitle = `The microstock title below is too short. Rewrite it so the new title is 110-150 characters. Aim for around 130 characters. Keep the same subject and stay accurate to this image — add concrete descriptors (material, colour, mood, setting, style, composition) instead of padding with filler or repeating words.\n\nCurrent title (${title.length} chars):\n${title}\n\nOUTPUT RULES:\n- Return ONLY the new title as plain text, no quotes, no JSON, no markdown.\n- Do NOT prepend "Title:", a label, or code fences.`;
+        // Title undershoot retry — respect user's Title min (from workbenchSettings/extension settings)
+        const tMinEnforce = formula && formula.title_min_length ? Math.max(20, Number(formula.title_min_length)) : 110;
+        const tMaxEnforce = formula && formula.title_max_length ? Math.min(260, Math.max(tMinEnforce, Number(formula.title_max_length))) : 150;
+        const dMinEnforce = formula && formula.description_min_length ? Math.max(40, Number(formula.description_min_length)) : 150;
+        const dMaxEnforce = formula && formula.description_max_length ? Math.min(1000, Math.max(dMinEnforce, Number(formula.description_max_length))) : 250;
+        if (title.length < tMinEnforce) {
+          const target = Math.round((tMinEnforce + tMaxEnforce)/2);
+          const extendTitle = `The microstock title below is too short (${title.length} chars, need ${tMinEnforce}-${tMaxEnforce}). Rewrite it so the new title is ${tMinEnforce}-${tMaxEnforce} characters (aim for ~${target}). Keep the same subject and stay accurate to this image — add concrete descriptors (material, colour, mood, setting, style, composition) instead of padding with filler or repeating words.\n\nCurrent title (${title.length} chars):\n${title}\n\nOUTPUT RULES:\n- Return ONLY the new title as plain text, no quotes, no JSON, no markdown.\n- Do NOT prepend "Title:", a label, or code fences.`;
           try {
             const retryRaw = await callOneProvider(provider, apiKey, extendTitle, imageBase64, mimeType);
             const longer = extractTitleText(retryRaw);
@@ -583,9 +586,23 @@ Filename hint: ${filename}`;
             // Keep the original short title rather than failing.
           }
         }
-        if (title.length < 30) {
+        if (title.length < Math.max(20, tMinEnforce - 10)) {
           errors.push({ providerId, message: 'title too short even after extending' });
           continue;
+        }
+        // Hard enforce max (truncate at word boundary)
+        if (title.length > tMaxEnforce) {
+          const cut = title.slice(0, tMaxEnforce);
+          const sp = cut.lastIndexOf(' ');
+          title = (sp > Math.floor(tMaxEnforce * 0.6) ? cut.slice(0, sp) : cut).trim();
+        }
+        if (description && (description.length < dMinEnforce || description.length > dMaxEnforce)) {
+          if (description.length > dMaxEnforce) {
+            const cut = description.slice(0, dMaxEnforce);
+            const sp = cut.lastIndexOf(' ');
+            description = (sp > Math.floor(dMaxEnforce * 0.6) ? cut.slice(0, sp) : cut).trim();
+          }
+          // if too short, keep as is — will be caught by Dreamstime validator but not hard-fail here
         }
 
         // Keyword-count undershoot: ask for ONLY the deficit and merge

@@ -101,7 +101,7 @@
     "side_panel": {
         "default_path": "sidepanel.html"
     },
-    "version": "2.3.11",
+    "version": "2.3.12",
     "web_accessible_resources": [
         {
             "matches": [
