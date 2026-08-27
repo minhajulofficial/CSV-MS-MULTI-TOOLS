@@ -2,16 +2,24 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { listUserSubscriptions, getSubscriptionStatus } from '../services/subscriptionService';
+import { listUserInvoices, downloadInvoice } from '../services/invoiceService';
+import { listMyPaymentRequests } from '../services/userService';
 import PageLayout from '../components/PageLayout';
 
 export default function DashboardSubscription() {
   const { currentUser } = useAuth();
   const [subs, setSubs] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!currentUser?.uid) return;
-    listUserSubscriptions(currentUser.uid).then(setSubs).finally(() => setLoading(false));
+    Promise.all([
+      listUserSubscriptions(currentUser.uid).then(setSubs),
+      listUserInvoices(currentUser.uid).then(setInvoices).catch(()=>{}),
+      listMyPaymentRequests(currentUser.uid).then(setPayments).catch(()=>{}),
+    ]).finally(() => setLoading(false));
   }, [currentUser]);
 
   const current = subs.find(s => ['active','expiring_soon','lifetime'].includes(getSubscriptionStatus(s)));
@@ -50,6 +58,42 @@ export default function DashboardSubscription() {
                     <td className="p-2">{s.startAt?.toDate ? s.startAt.toDate().toLocaleDateString() : ''} – {s.endAt?.toDate ? s.endAt.toDate().toLocaleDateString() : 'Lifetime'}</td>
                     <td className="p-2 text-right">${s.amountPaid ?? s.planPrice ?? 0}</td>
                     <td className="p-2"><span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-bold uppercase">{getSubscriptionStatus(s)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <h2 className="text-sm font-bold mb-2 mt-6">Invoices</h2>
+          <div className="rounded-xl border overflow-hidden bg-white dark:bg-gray-900 mb-6">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-50 dark:bg-gray-800"><tr><th className="p-2 text-left">Invoice</th><th className="p-2">Plan</th><th className="p-2 text-right">Amount</th><th className="p-2">Action</th></tr></thead>
+              <tbody>
+                {invoices.length===0 && <tr><td colSpan={4} className="p-4 text-center text-gray-500">No invoices yet.</td></tr>}
+                {invoices.map(inv => (
+                  <tr key={inv.id} className="border-t">
+                    <td className="p-2 font-mono">{inv.id}</td>
+                    <td className="p-2">{inv.planName}</td>
+                    <td className="p-2 text-right">{inv.currency} {inv.amount}</td>
+                    <td className="p-2"><button onClick={()=>downloadInvoice(inv)} className="text-green-500 font-semibold">Download</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <h2 className="text-sm font-bold mb-2">Payment History</h2>
+          <div className="rounded-xl border overflow-hidden bg-white dark:bg-gray-900 mb-6">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-50 dark:bg-gray-800"><tr><th className="p-2 text-left">Transaction</th><th className="p-2">Plan</th><th className="p-2 text-right">Amount</th><th className="p-2">Status</th></tr></thead>
+              <tbody>
+                {payments.length===0 && <tr><td colSpan={4} className="p-4 text-center text-gray-500">No payments yet.</td></tr>}
+                {payments.map(p => (
+                  <tr key={p.id} className="border-t">
+                    <td className="p-2 font-mono">{p.trxId || p.id}</td>
+                    <td className="p-2">{p.planName || p.planId}</td>
+                    <td className="p-2 text-right">{p.currency || 'BDT'} {p.amount}</td>
+                    <td className="p-2"><span className={`text-[10px] px-1.5 py-0.5 rounded font-bold uppercase ${p.status==='paid' || p.status==='approved' ? 'bg-green-100 text-green-700' : p.status==='pending' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100'}`}>{p.status}</span></td>
                   </tr>
                 ))}
               </tbody>
