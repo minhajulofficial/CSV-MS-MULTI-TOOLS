@@ -5820,6 +5820,27 @@ Filename: "${filename}"`;
       console.warn('[MDG] Dreamstime categories not applied.', describeDreamstimeSelects());
       setStatus(isAI ? 'Applied — set the AI category manually' : 'Applied — categories need manual pick', '#f59e0b');
     }
+    // Final subcategory guard: if any M_Subcategory_N still 0, force first non-zero (prevents pink "Please select one or more categories" error)
+    try {
+      const jq2 = window.jQuery || window.$;
+      for (let i = 1; i <= 3; i++) {
+        const sub = dreamstimeQueryOne('#M_Subcategory_' + i);
+        const cat = dreamstimeQueryOne('#M_Category_' + i);
+        if (cat && cat.value !== '0' && sub && sub.value === '0' && sub.options.length > 1) {
+          const first = Array.from(sub.options).find(o => String(o.value) !== '0');
+          if (first) {
+            try { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(sub, String(first.value)); } catch { sub.value = String(first.value); }
+            sub.selectedIndex = first.index;
+            Array.from(sub.options).forEach(o => o.selected = String(o.value) === String(first.value));
+            if (jq2) { try { jq2(sub).val(String(first.value)).trigger('change'); } catch {} }
+            sub.dispatchEvent(new Event('input', { bubbles: true }));
+            sub.dispatchEvent(new Event('change', { bubbles: true }));
+            console.log(`[MDG] Final guard subcategory ${i} forced to ${first.value} (${String(first.textContent||'').trim()})`);
+          }
+        }
+      }
+      await sleep(400);
+    } catch (e) { console.warn('[MDG] Final subcategory guard failed', e); }
 
     showNextButton();
     console.log('[MDG] Dreamstime metadata applied and verified');
