@@ -82,11 +82,6 @@ export default function Topbar({
           {header.showPricingLink !== false && (
             <Link to="/pricing" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">Pricing</Link>
           )}
-          {header.showSubscriptionLink !== false && (
-            <Link to="/dashboard/subscription" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">
-              <DollarSign size={11} /> Subscription
-            </Link>
-          )}
           <a
             href={header.discordUrl || 'https://discord.com/'}
             target="_blank"
@@ -219,6 +214,9 @@ export default function Topbar({
                     </Link>
                     <Link to="/pricing" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                       <DollarSign size={13} /> Pricing
+                    </Link>
+                    <Link to="/dashboard/subscription" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+                      <DollarSign size={13} /> Subscription
                     </Link>
                     <Link to="/settings" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                       <Settings size={13} /> API Settings
