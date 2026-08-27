@@ -369,16 +369,20 @@
   function buildMetadataPrompt({ platform, filename, formula }) {
     const isShutterstock = platform === 'shutterstock';
     const isDreamstime = platform === 'dreamstime';
-    const maxKw = isShutterstock || isDreamstime ? 50 : 49;
-    const minKw = formula && formula.keyword_min_count ? Number(formula.keyword_min_count) : 35;
-    const maxKwUser = formula && formula.keyword_max_count ? Number(formula.keyword_max_count) : maxKw;
+    const dreamDefaultMaxKw = 80, dreamDefaultTitleMax = 130, dreamDefaultDescMax = 250;
+    const maxKw = isDreamstime ? dreamDefaultMaxKw : isShutterstock ? 50 : 49;
+    const defaultKwMax = isDreamstime ? dreamDefaultMaxKw : maxKw;
+    const defaultTitleMax = isDreamstime ? dreamDefaultTitleMax : 150;
+    const defaultDescMax = isDreamstime ? dreamDefaultDescMax : 250;
+    const minKw = formula && formula.keyword_min_count ? Number(formula.keyword_min_count) : (isDreamstime ? 20 : 35);
+    const maxKwUser = formula && formula.keyword_max_count ? Number(formula.keyword_max_count) : defaultKwMax;
     const kwMax = Math.max(minKw, Math.min(maxKwUser, maxKw));
 
-    // Honor the user's formula bounds instead of hard-coded defaults.
-    const tMin = formula && formula.title_min_length ? Math.max(20, Number(formula.title_min_length)) : 110;
-    const tMax = formula && formula.title_max_length ? Math.min(260, Math.max(tMin, Number(formula.title_max_length))) : 150;
-    const dMin = formula && formula.description_min_length ? Math.max(40, Number(formula.description_min_length)) : 150;
-    const dMax = formula && formula.description_max_length ? Math.min(1000, Math.max(dMin, Number(formula.description_max_length))) : 250;
+    // Honor the user's formula bounds — Dreamstime defaults: title 130, desc 250, kw 80 (hard enforce, never exceed)
+    const tMin = formula && formula.title_min_length ? Math.max(5, Number(formula.title_min_length)) : (isDreamstime ? 5 : 40);
+    const tMax = formula && formula.title_max_length ? Math.min(260, Math.max(tMin, Number(formula.title_max_length))) : defaultTitleMax;
+    const dMin = formula && formula.description_min_length ? Math.max(40, Number(formula.description_min_length)) : (isDreamstime ? 50 : 12);
+    const dMax = formula && formula.description_max_length ? Math.min(1000, Math.max(dMin, Number(formula.description_max_length))) : defaultDescMax;
     const titleTarget = Math.round((tMin + tMax) / 2);
     const kwType = (formula && formula.keyword_type) || 'mixed';
     const separatorLabel = !formula || formula.keyword_separator === 'comma'

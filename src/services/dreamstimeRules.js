@@ -50,16 +50,16 @@ export function endsWithAIDisclosure(text) {
 
 export const DREAMSTIME_LIMITS = {
   titleMin: 5,
-  titleMax: 250,
+  titleMax: 130,
   descMin: 50,
-  descMax: 756,
+  descMax: 250,
   kwMin: 7,
   // Owner-requested floor. Between kwMin and kwRecommendedMin we warn
   // instead of erroring — 7-9 keywords still uploads fine, it's just weak
   // for search ranking.
   kwRecommendedMin: 10,
   kwMax: 80,
-  kwHardCap: 50,
+  kwHardCap: 80,
   maxCategories: 3,
   // Above this ratio of shared content words, the description is treated as
   // a restatement of the title rather than an expansion of it.

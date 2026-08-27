@@ -5026,12 +5026,12 @@ Filename: "${filename}"`;
   // module system, so these live inline instead of being imported.
   const DREAMSTIME_LIMITS = {
     titleMin: 5,
-    titleMax: 250,
+    titleMax: 130,
     descMin: 50,
-    descMax: 756,
+    descMax: 250,
     kwMin: 7,
     kwRecommendedMin: 10,
-    kwHardCap: 50, // Dreamstime drops anything past 50 on upload
+    kwHardCap: 80,
     maxCategories: 3,
   };
 
