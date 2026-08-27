@@ -653,6 +653,23 @@ Filename hint: ${filename}`;
           keywords = kwList.join(', ');
           console.log(`[MDG] Keyword fallback padded ${poolRaw.length} -> ${kwList.length}`);
         }
+        // Enforce single-word mode (from workbench singleWordKw) — must be single words only
+        const kwTypeEnforce = (formula && formula.keyword_type) || 'mixed';
+        if (kwTypeEnforce === 'single') {
+          const beforeFilter = kwList.length;
+          kwList = kwList.filter(k => !String(k).trim().includes(' '));
+          if (kwList.length < minKeywords) {
+            // pad with single words only
+            const singlePool = ['nature','snow','winter','holiday','festive','branch','berries','frost','red','white','pine','tree','cold','season','celebration','decor','botanical','flora','plant','bokeh','texture','background','isolated','art','design'];
+            const seen3 = new Set(kwList.map(k=>k.toLowerCase()));
+            for (const w of singlePool) {
+              if (kwList.length >= minKeywords) break;
+              if (!seen3.has(w.toLowerCase())) { seen3.add(w); kwList.push(w); }
+            }
+          }
+          if (kwList.length !== beforeFilter) console.log(`[MDG] Single-word filter ${beforeFilter} -> ${kwList.length}`);
+          keywords = kwList.join(', ');
+        }
 
         const isDreamstime = platform === 'dreamstime';
         const isAI = isDreamstime && !!(formula && formula.dreamstime_ai_generated);

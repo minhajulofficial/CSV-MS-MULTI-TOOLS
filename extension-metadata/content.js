@@ -5360,7 +5360,8 @@ Filename: "${filename}"`;
     el.focus();
     await sleep(40);
     for (let i = 0; i < keywords.length; i++) {
-      const kw = keywords[i];
+      const kw = keywords[i].trim();
+      if (!kw) continue;
       try { el.setSelectionRange?.(0, String(el.value || '').length); } catch {}
       let inserted = false;
       try { inserted = document.execCommand('insertText', false, kw); } catch {}
@@ -5368,17 +5369,19 @@ Filename: "${filename}"`;
         setNativeValue(el, kw);
         dispatchShutterstockTextEvents(el, kw);
       }
-      await sleep(30);
+      await sleep(35);
+      // Dreamstime chip field commits on Enter (and comma). The previous version also
+      // dispatched a stray comma which made chips render as "keywordadd" (comma handler
+      // appends the Add-button label). Keep only Enter.
       el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       el.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
-      // also try comma and semicolon as commit (Dreamstime accepts comma)
-      if (kw.length > 2) { el.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', keyCode: 188, which: 188, bubbles: true })); }
-      await sleep(55);
+      await sleep(60);
+      // Clear input for next keyword (Dreamstime clears on Enter, but ensure)
+      try { el.value = ''; } catch {}
     }
     el.blur();
-    // final blur/change to ensure chips committed
     el.dispatchEvent(new Event('change', { bubbles: true }));
     el.dispatchEvent(new Event('blur', { bubbles: true }));
     console.log(`[MDG] Dreamstime chip-style keyword entry finished (${keywords.length} keywords)`);
@@ -5833,20 +5836,10 @@ Filename: "${filename}"`;
 
     const kwEl = await waitForDreamstimeField('keywords');
     if (!kwEl) throw new Error(`Dreamstime keywords field not found. Fields seen: ${describeDreamstimeFields()}`);
-    // Dreamstime keyword field is chip-style: bulk comma write leaves raw text without Enter, chips not created.
-    // Always use chip-style with Enter for reliable placement (user reported need to press Enter).
-    try { kwEl.focus(); await sleep(80); } catch {}
-    // Clear any existing chips/input
-    try {
-      const container = kwEl.closest('div, form, section, .popup__form-element');
-      if (container) {
-        const chipCloses = container.querySelectorAll('.kwd-remove, .chip-remove, [class*="kwd"] i, [class*="chip"] i, .icn--close');
-        // Only remove chips near keywords field
-        chipCloses.forEach(c => { const p = c.closest('[class*="kwd"],[class*="chip"],.kwd'); if (p || c.closest('div')) try { c.click(); } catch {} });
-      }
-    } catch {}
-    try { setNativeValue(kwEl, ''); dispatchShutterstockTextEvents(kwEl, ''); } catch {}
-    await sleep(100);
+    // Dreamstime keyword field is chip-style: must commit each keyword with Enter
+    try { kwEl.focus(); await sleep(60); } catch {}
+    try { setNativeValue(kwEl, ''); dispatchShutterstockTextEvents(kwEl, ''); kwEl.value = ''; } catch {}
+    await sleep(80);
     await setDreamstimeKeywordsChipStyle(kwEl, keywords);
     let kwOk = true;
 

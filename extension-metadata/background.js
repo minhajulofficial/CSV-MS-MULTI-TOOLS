@@ -393,14 +393,15 @@ async function handleGenerateMetadata(payload) {
     if (wb.negativeKeywords) map._wb_negativeKeywords = wb.negativeKeywords;
     if (wb.negativePromptWords) map._wb_negativePrompt = wb.negativePromptWords;
     if (wb.singleWordKw) map.keyword_type = 'single';
+    else if (wb.singleWordKw === false) map.keyword_type = 'mixed';
     if (wb.useCustomPrompt && wb.customPrompt) map.custom_prompt_instructions = wb.customPrompt;
     if (wb.prohibitedWords) map._wb_prohibited = wb.prohibitedWords;
     if (wb.whiteBackground) map._wb_whiteBg = true;
     if (wb.cameraParameters) map._wb_camera = true;
     if (wb.transparent) map._wb_transparent = true;
     if (wb.isAIGenerated) map.dreamstime_ai_generated = true;
-    // only fill if not already set by explicit formula
-    Object.keys(map).forEach(k => { if (map[k] != null && mergedFormula[k] == null) mergedFormula[k] = map[k]; });
+    // workbench is source of truth (same like image-to-prompt) — override formula
+    Object.keys(map).forEach(k => { if (map[k] != null) mergedFormula[k] = map[k]; });
     // keep raw wb for prompt builder
     mergedFormula._workbench = wb;
   }
