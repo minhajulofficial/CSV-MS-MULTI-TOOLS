@@ -4364,11 +4364,11 @@ Filename: "${filename}"`;
             break;
           }
         } else if (detectPlatform() === 'dreamstime') {
-          // Wait for the edit page to be fully rendered
-          await sleep(600);
+          // Wait for the edit page to be fully rendered (fast)
+          await sleep(350);
         } else {
           // Non-Shutterstock platforms: brief wait for click/selection
-          await sleep(800);
+          await sleep(500);
         }
         
         // Detect the asset
@@ -4402,8 +4402,8 @@ Filename: "${filename}"`;
           if (itemKey) processedAssetKeys.add(itemKey);
           const detectedKey = getAssetKey(detectedAsset);
           if (detectedKey) processedAssetKeys.add(detectedKey);
-          // Wait for apply to complete
-          await sleep(detectPlatform() === 'shutterstock' ? 1800 : 500);
+          // Wait for apply to complete (faster for Dreamstime — chip entry already done)
+          await sleep(detectPlatform() === 'shutterstock' ? 1200 : detectPlatform() === 'dreamstime' ? 350 : 400);
         }
         
         bulkProcessed++;
@@ -4416,8 +4416,8 @@ Filename: "${filename}"`;
           const prevId = item.dreamstimeId || null;
           const navStart = Date.now();
           let newId = null;
-          while (Date.now() - navStart < 20000) {
-            await sleep(500);
+          while (Date.now() - navStart < 12000) {
+            await sleep(300);
             if (stopBulk) break;
             const m = window.location.href.match(/\/upload\/edit(\d+)/i) || window.location.href.match(/\/edit(\d+)/i);
             const id = m?.[1];
@@ -4429,16 +4429,16 @@ Filename: "${filename}"`;
               bulkQueue.push({ card: null, key, img: '', dreamstimeId: newId });
               bulkTotal = bulkQueue.length;
               updateBulkProgress();
-              // Give the new edit page time to fully render before next iteration
-              await sleep(1200);
+              // Give the new edit page time to fully render before next iteration (faster)
+              await sleep(600);
             }
           } else {
             console.log('[MDG] Dreamstime bulk: no further asset detected — ending bulk.');
           }
         }
 
-        // Small delay between assets
-        await sleep(500);
+        // Small delay between assets (faster)
+        await sleep(detectPlatform() === 'dreamstime' ? 250 : 300);
       }
 
       
@@ -5358,7 +5358,7 @@ Filename: "${filename}"`;
   // their input, so the readback never equals the raw joined string).
   async function setDreamstimeKeywordsChipStyle(el, keywords) {
     el.focus();
-    await sleep(60);
+    await sleep(40);
     for (let i = 0; i < keywords.length; i++) {
       const kw = keywords[i];
       try { el.setSelectionRange?.(0, String(el.value || '').length); } catch {}
@@ -5368,13 +5368,19 @@ Filename: "${filename}"`;
         setNativeValue(el, kw);
         dispatchShutterstockTextEvents(el, kw);
       }
-      await sleep(70);
+      await sleep(30);
       el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       el.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-      await sleep(110);
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      // also try comma and semicolon as commit (Dreamstime accepts comma)
+      if (kw.length > 2) { el.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', keyCode: 188, which: 188, bubbles: true })); }
+      await sleep(55);
     }
     el.blur();
+    // final blur/change to ensure chips committed
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('blur', { bubbles: true }));
     console.log(`[MDG] Dreamstime chip-style keyword entry finished (${keywords.length} keywords)`);
   }
 
@@ -5827,15 +5833,22 @@ Filename: "${filename}"`;
 
     const kwEl = await waitForDreamstimeField('keywords');
     if (!kwEl) throw new Error(`Dreamstime keywords field not found. Fields seen: ${describeDreamstimeFields()}`);
-    let kwOk = await setDreamstimeFieldValue(kwEl, keywords.join(', '), 'keywords');
-    if (!kwOk) {
-      // Tag-style inputs (one keyword per token) reject bulk comma writes —
-      // the component swallows them into chips and the readback never matches.
-      // Fall back to typing each keyword and committing with Enter.
-      console.log('[MDG] Dreamstime bulk keyword write rejected, trying chip-style entry');
-      await setDreamstimeKeywordsChipStyle(kwEl, keywords);
-      kwOk = true;
-    }
+    // Dreamstime keyword field is chip-style: bulk comma write leaves raw text without Enter, chips not created.
+    // Always use chip-style with Enter for reliable placement (user reported need to press Enter).
+    try { kwEl.focus(); await sleep(80); } catch {}
+    // Clear any existing chips/input
+    try {
+      const container = kwEl.closest('div, form, section, .popup__form-element');
+      if (container) {
+        const chipCloses = container.querySelectorAll('.kwd-remove, .chip-remove, [class*="kwd"] i, [class*="chip"] i, .icn--close');
+        // Only remove chips near keywords field
+        chipCloses.forEach(c => { const p = c.closest('[class*="kwd"],[class*="chip"],.kwd'); if (p || c.closest('div')) try { c.click(); } catch {} });
+      }
+    } catch {}
+    try { setNativeValue(kwEl, ''); dispatchShutterstockTextEvents(kwEl, ''); } catch {}
+    await sleep(100);
+    await setDreamstimeKeywordsChipStyle(kwEl, keywords);
+    let kwOk = true;
 
     let catCount = await applyDreamstimeCategories(categories, { title, keywords, isAI });
     if (categories.length && !catCount) catCount = await applyDreamstimeCategoriesCustom(categories);
