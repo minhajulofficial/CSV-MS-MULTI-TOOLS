@@ -5465,39 +5465,50 @@ Filename: "${filename}"`;
 
       // Step 3b: pick and set corresponding subcategory (so "- select subcategory -" does not remain)
       try {
+        // Re-poll: Dreamstime AJAX may still be in-flight after main re-assert
+        for (let w2 = 0; w2 < 15; w2++) {
+          const s2 = dreamstimeQueryOne('#' + subId);
+          if (s2 && s2.options.length > 1) break;
+          await sleep(200);
+        }
         const subSelLive = dreamstimeQueryOne('#' + subId);
         if (subSelLive && subSelLive.options.length > 1) {
           await sleep(350);
           const subOpts = Array.from(subSelLive.options);
-          // always pick something — fallback is first non-zero
           let bestSub = dreamstimePickBestSubcategory(subOpts, hintText, isAIHint, opt.value);
           if (!bestSub) bestSub = subOpts.find(o => String(o.value) !== '0') || null;
           console.log(`[MDG] Subcat candidates for ${opt.value} (${opt.textContent.trim()}): ${subOpts.map(o=>`${o.value}=${String(o.textContent||'').trim()}`).join(', ')} | hint="${hintText.slice(0,80)}" | picked=${bestSub?bestSub.value:'none'}`);
           if (bestSub && String(bestSub.value) !== '0') {
-            // set via both native and jQuery
             const setSub = (el, val) => {
-              el.value = String(val);
+              try { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el, String(val)); } catch { el.value = String(val); }
               const idx = Array.from(el.options).findIndex(o => String(o.value) === String(val));
               if (idx >= 0) el.selectedIndex = idx;
               Array.from(el.options).forEach(o => o.selected = String(o.value) === String(val));
               if (jq) { try { jq(el).val(String(val)); } catch {} }
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              el.dispatchEvent(new Event('change', { bubbles: true }));
             };
             setSub(subSelLive, bestSub.value);
-            if (jq) { try { jq(subSelLive).trigger('change'); } catch {} }
-            else { subSelLive.dispatchEvent(new Event('change', { bubbles: true })); }
-            await sleep(500);
+            if (jq) { try { jq(subSelLive).trigger('change').trigger('input'); } catch {} }
+            await sleep(600);
             const freshSub = dreamstimeQueryOne('#' + subId) || subSelLive;
             setSub(freshSub, bestSub.value);
-            await sleep(200);
+            await sleep(300);
             if (freshSub.value !== String(bestSub.value)) {
               console.warn(`[MDG] Subcat ${i+1} reverted to ${freshSub.value}, forcing again`);
               setSub(freshSub, bestSub.value);
+              if (jq) { try { jq(freshSub).trigger('change'); } catch {} }
             }
             watchEntries.push({ catId: subId, value: String(bestSub.value) });
             console.log(`[MDG] Dreamstime subcategory ${i + 1} = "${String(bestSub.textContent||bestSub.name||'').trim()}" (value=${bestSub.value}, verified=${freshSub.value})`);
           }
         } else {
-          console.warn(`[MDG] Subcat select #${subId} not ready (opts=${dreamstimeQueryOne('#'+subId)?.options.length})`);
+          console.warn(`[MDG] Subcat select #${subId} not ready after retry (opts=${dreamstimeQueryOne('#'+subId)?.options.length}) — will retry via watchdog after next tick`);
+          // still try to fill via Quick-category fallback: type category name into #input-quick-category
+          try {
+            const qc = document.getElementById('input-quick-category');
+            if (qc) { qc.focus(); qc.value = opt.textContent.trim(); qc.dispatchEvent(new Event('input',{bubbles:true})); }
+          } catch {}
         }
       } catch (e) { console.warn('[MDG] Subcategory apply failed', e); }
     }
