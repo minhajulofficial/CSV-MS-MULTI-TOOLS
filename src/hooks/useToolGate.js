@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import {
@@ -7,6 +7,7 @@ import {
   isAdmin,
   DEFAULT_TOOLS,
 } from '../services/userService';
+import { getCurrentSubscription, getSubscriptionStatus } from '../services/subscriptionService';
 
 /**
  * Returns the gating state for a single tool, taking the live admin
@@ -21,6 +22,11 @@ import {
 export function useToolGate(toolKey) {
   const { currentUser, userDoc } = useAuth();
   const { settings } = useSiteSettings();
+  const [subscription, setSubscription] = useState(null);
+  useEffect(() => {
+    if (!currentUser?.uid) { setSubscription(null); return; }
+    getCurrentSubscription(currentUser.uid).then(setSubscription).catch(() => setSubscription(null));
+  }, [currentUser?.uid]);
 
   return useMemo(() => {
     const allTools = settings?.tools || DEFAULT_TOOLS;
@@ -33,6 +39,8 @@ export function useToolGate(toolKey) {
     const plan = userDoc?.plan || 'free';
     const isPremium = plan && plan !== 'free';
     const blocked = !!userDoc?.blocked;
+    const subStatus = getSubscriptionStatus(subscription);
+    const hasActiveSub = subStatus === 'active' || subStatus === 'lifetime' || subStatus === 'expiring_soon';
 
     // Reasons the user cannot run, in priority order. The first non-null
     // reason wins. `null` means "go ahead".
@@ -46,7 +54,8 @@ export function useToolGate(toolKey) {
       else if (blocked) reason = 'blocked';
       else if (accessLevel === 'disabled') reason = 'disabled';
       else if (requireLogin && !currentUser) reason = 'sign-in-required';
-      else if (accessLevel === 'premium' && !isPremium) reason = 'premium-required';
+      else if (accessLevel === 'premium' && !isPremium && !hasActiveSub) reason = 'premium-required';
+      else if (accessLevel === 'premium' && subStatus === 'expired') reason = 'subscription-expired';
       else if (cost > 0 && !currentUser) reason = 'sign-in-required';
       else if (cost > 0 && credits < cost) reason = 'out-of-credits';
     }
@@ -90,6 +99,9 @@ export function useToolGate(toolKey) {
           ...(meta || {}),
         }).catch(() => {});
       },
+      subscription,
+      subStatus,
+      hasActiveSub,
     };
-  }, [toolKey, settings, currentUser, userDoc]);
+  }, [toolKey, settings, currentUser, userDoc, subscription]);
 }
