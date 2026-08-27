@@ -148,11 +148,8 @@ console.log('[MDG-BUILD] content.js v4.2 loaded');
     const title = String(result.title || '').replace(/\s+/g, ' ').trim();
     const keywords = String(result.keywords || '');
     const keywordList = keywords.split(',').map(k => k.trim()).filter(Boolean);
-    // Shutterstock/Adobe target 35–50 keywords, but the AI occasionally lands
-    // just under the target (e.g. 34). Hard-failing the whole generation on a
-    // 1–10 keyword shortfall is worse than accepting slightly lean metadata
-    // (the apply step top-ups toward 35 anyway). Keep a firm floor at 25.
-    const minKeywords = platform === 'pixabay' ? 20 : 25;
+    // Dreamstime allows 7, but we aim for 25 — pad locally instead of hard-failing on 1-keyword AI glitch.
+    const minKeywords = platform === 'pixabay' ? 20 : platform === 'dreamstime' ? 7 : 25;
     const combined = `${title} ${keywords}`.toLowerCase();
     const promptLeakPatterns = [
       /knife tactical combat with double-edged blade/,

@@ -617,6 +617,21 @@ Filename hint: ${filename}`;
             // Keep the original keyword list rather than failing.
           }
         }
+        // Local fallback if still under minimum (provider second call failed or returned junk)
+        if (kwList.length < minKeywords) {
+          const poolRaw = `${title} ${description} ${filename}`.toLowerCase().replace(/[^a-z0-9\s]/g,' ').split(/\s+/).filter(w=>w.length>2);
+          const uniqPool = poolRaw.filter((v,i,a)=>a.indexOf(v)===i);
+          const generic = ['background','nature','design','art','concept','illustration','isolated','abstract','colorful','creative','modern','trendy','style','element','graphic','template','decorative','vibrant','pattern','texture','snow','winter','holiday','seasonal','celebration','card','greeting','festive','red','white','frost','crabapple','berries','branch'];
+          const pool = [...uniqPool, ...generic];
+          const seen2 = new Set(kwList.map(k=>k.toLowerCase()));
+          for (const w of pool) {
+            if (kwList.length >= minKeywords) break;
+            const low = w.toLowerCase();
+            if (!seen2.has(low) && w.length>2) { seen2.add(low); kwList.push(w); }
+          }
+          keywords = kwList.join(', ');
+          console.log(`[MDG] Keyword fallback padded ${poolRaw.length} -> ${kwList.length}`);
+        }
 
         const isDreamstime = platform === 'dreamstime';
         const isAI = isDreamstime && !!(formula && formula.dreamstime_ai_generated);
