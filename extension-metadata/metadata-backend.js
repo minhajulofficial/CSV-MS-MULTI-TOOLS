@@ -457,6 +457,18 @@ Filename hint: ${filename}`;
       if (formula.keywords_custom_instructions) bits.push(`Keyword instructions: ${formula.keywords_custom_instructions}`);
       if (formula.description_rules) bits.push(`Description rules: ${formula.description_rules}`);
       if (formula.custom_prompt_instructions) bits.push(`Final overrides: ${formula.custom_prompt_instructions}`);
+      // workbench-synced fields (same like image-to-prompt extension)
+      if (formula._wb_prefix) bits.push(`Title must start with prefix "${formula._wb_prefix}"`);
+      if (formula._wb_suffix) bits.push(`Title must end with suffix "${formula._wb_suffix}"`);
+      if (formula._wb_descPrefix) bits.push(`Description must start with "${formula._wb_descPrefix}"`);
+      if (formula._wb_descSuffix) bits.push(`Description must end with "${formula._wb_descSuffix}"`);
+      if (formula._wb_negativeTitle) bits.push(`Do NOT use these words in title: ${formula._wb_negativeTitle}`);
+      if (formula._wb_negativeKeywords) bits.push(`Do NOT use these keywords: ${formula._wb_negativeKeywords}`);
+      if (formula._wb_prohibited) bits.push(`Prohibited words (never use): ${formula._wb_prohibited}`);
+      if (formula._wb_whiteBg) bits.push(`Prefer white background style`);
+      if (formula._wb_camera) bits.push(`Include camera parameters style`);
+      if (formula._wb_transparent) bits.push(`Transparent background style`);
+      if (formula._wb_negativePrompt) bits.push(`Negative prompt words to avoid: ${formula._wb_negativePrompt}`);
       if (bits.length) p += `\n\nUSER FORMULA OVERRIDES (follow these exactly):\n- ${bits.join('\n- ')}`;
     }
     return p;
@@ -691,10 +703,17 @@ Filename hint: ${filename}`;
   // content script: deobfuscate keys, store `keys`/`keysMeta`, and mirror
   // `userDoc` (credits, plan, email) + the admin's `extConfig` credit
   // policy into chrome.storage.local.
-  async function handleSiteSync({ raw, meta, userDoc, extConfig }) {
+  async function handleSiteSync({ raw, workbenchRaw, meta, userDoc, extConfig }) {
     const parsed = parseApiKeysObject(raw);
     const providerIds = Object.keys(parsed);
     const data = await getLocal(['keys', 'keysMeta', 'userDoc']);
+    // workbench settings sync (same like image-to-prompt extension)
+    try {
+      if (typeof workbenchRaw === 'string' && workbenchRaw) {
+        const wb = JSON.parse(workbenchRaw);
+        if (wb && typeof wb === 'object') await setLocal({ workbenchSettings: wb, workbenchSettingsRaw: workbenchRaw, workbenchSyncedAt: Date.now() });
+      }
+    } catch {}
 
     if (providerIds.length > 0) {
       const nextKeys = Object.assign({}, data.keys || {});

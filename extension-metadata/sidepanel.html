@@ -85,6 +85,22 @@
             </div>
           </div>
 
+          <!-- Workbench sync (same like image-to-prompt extension) -->
+          <div class="card" id="sp-workbench-card" style="border-left:3px solid var(--platform, #6366f1)">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <span style="font-weight:600;font-size:12px;display:flex;align-items:center;gap:6px"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4z"/></svg> Generator Settings</span>
+              <span id="sp-wb-badge" style="font-size:10px;padding:2px 6px;border-radius:999px;background:#10b981;color:#fff;display:none">Synced</span>
+            </div>
+            <div id="sp-wb-empty" class="dim sm">Open csvtree.pro.bd → Generator to sync title/description/keywords lengths & prefix/suffix. Changes sync automatically like image-to-prompt.</div>
+            <div id="sp-wb-details" class="hidden" style="font-size:11px;line-height:1.5">
+              <div>Title: <b id="sp-wb-title">—</b></div>
+              <div>Description: <b id="sp-wb-desc">—</b></div>
+              <div>Keywords: <b id="sp-wb-kw">—</b></div>
+              <div id="sp-wb-extra" class="dim" style="margin-top:4px"></div>
+            </div>
+            <a href="https://csvtree.pro.bd/generator" target="_blank" class="ghost-link" style="margin-top:6px;display:inline-block">Open Generator on main site →</a>
+          </div>
+
           <!-- Status -->
           <div class="status" id="sp-status-bar">
             <span class="status-dot" id="sp-status-dot"></span>

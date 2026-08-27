@@ -221,6 +221,27 @@ function setupAIToggle() {
     sendCmd('set_ai_toggle', { enabled: on });
   });
 }
+async function renderWorkbenchCard() {
+  try {
+    const { workbenchSettings } = await chrome.storage.local.get(['workbenchSettings']);
+    const badge = document.getElementById('sp-wb-badge');
+    const empty = document.getElementById('sp-wb-empty');
+    const details = document.getElementById('sp-wb-details');
+    if (!workbenchSettings) { badge?.classList.add('hidden'); empty?.classList.remove('hidden'); details?.classList.add('hidden'); return; }
+    badge?.classList.remove('hidden'); badge.textContent = 'Synced'; badge.style.display='inline-block';
+    empty?.classList.add('hidden'); details?.classList.remove('hidden');
+    const t1 = workbenchSettings.titleLengthMin ?? workbenchSettings.title_min_length ?? '—';
+    const t2 = workbenchSettings.titleLengthMax ?? workbenchSettings.title_max_length ?? '—';
+    const d1 = workbenchSettings.descriptionLengthMin ?? workbenchSettings.description_min_length ?? '—';
+    const d2 = workbenchSettings.descriptionLengthMax ?? workbenchSettings.description_max_length ?? '—';
+    const k1 = workbenchSettings.keywordsCountMin ?? workbenchSettings.keyword_min_count ?? '—';
+    const k2 = workbenchSettings.keywordsCountMax ?? workbenchSettings.keyword_max_count ?? '—';
+    const wt = document.getElementById('sp-wb-title'); if (wt) wt.textContent = `${t1}–${t2} chars`;
+    const wd = document.getElementById('sp-wb-desc'); if (wd) wd.textContent = `${d1}–${d2}`;
+    const wk = document.getElementById('sp-wb-kw'); if (wk) wk.textContent = `${k1}–${k2}`;
+    const extra = []; if (workbenchSettings.prefix) extra.push(`Prefix: ${workbenchSettings.prefix}`); if (workbenchSettings.suffix) extra.push(`Suffix: ${workbenchSettings.suffix}`); if (workbenchSettings.isAIGenerated) extra.push('AI: on'); const ex = document.getElementById('sp-wb-extra'); if (ex) ex.textContent = extra.join(' • ');
+  } catch {}
+}
 
 // ── Refresh ──
 async function refreshHome() {
@@ -228,7 +249,7 @@ async function refreshHome() {
   const stored = await chrome.storage.local.get(['userDoc', 'mdg_state']);
   const hasSession = !!(stored.userDoc && stored.userDoc.uid);
   if (!t) { setView('not-supported'); updatePlatform(null); return; }
-  updatePlatform(t.url); renderRules(t.url); syncAIToggle();
+  updatePlatform(t.url); renderRules(t.url); syncAIToggle(); renderWorkbenchCard();
 
   let resp = null;
   for (let i = 0; i < 15; i++) {
@@ -271,7 +292,7 @@ function setupHomeControls() {
     setTimeout(refreshHome, 800);
   });
   document.getElementById('sp-meta-kwlink')?.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('sp-meta-kwlist')?.classList.toggle('hidden'); });
-  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.mdg_state) renderHomeState(ch.mdg_state.newValue); });
+  chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.mdg_state) renderHomeState(ch.mdg_state.newValue); if (area === 'local' && ch.workbenchSettings) renderWorkbenchCard(); });
   chrome.tabs.onActivated.addListener(refreshHome);
   chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === 'complete') refreshHome(); });
   document.getElementById('sp-ask-bulk').checked = false;

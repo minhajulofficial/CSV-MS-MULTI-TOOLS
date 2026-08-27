@@ -16,6 +16,7 @@
 
   window.addEventListener(KEYS_EVENT, (e) => {
     const raw = e.detail?.raw || '';
+    const workbenchRaw = e.detail?.workbenchRaw || '';
     const meta = e.detail?.meta || null;
     const userDoc = e.detail?.userDoc || null;
     const extConfig = e.detail?.extConfig || null;
@@ -29,12 +30,12 @@
     const cfgKey = extConfig
       ? `${!!extConfig.chargeCredits}|${Number(extConfig.creditsPerGeneration) || 0}`
       : '';
-    const key = `${raw}|${meta?.uid || ''}|${userKey}|${cfgKey}`;
+    const key = `${raw}|${workbenchRaw}|${meta?.uid || ''}|${userKey}|${cfgKey}`;
     if (key === lastSent) return;
     lastSent = key;
     try {
       chrome.runtime.sendMessage(
-        { type: 'csvtree-site-keys-sync', raw, meta, userDoc, extConfig },
+        { type: 'csvtree-site-keys-sync', raw, workbenchRaw, meta, userDoc, extConfig },
         () => void chrome.runtime.lastError,
       );
     } catch {

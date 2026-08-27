@@ -171,6 +171,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'csvtree-site-keys-sync') {
     B.handleSiteSync({
       raw: msg.raw,
+      workbenchRaw: msg.workbenchRaw || '',
       meta: msg.meta || null,
       userDoc: msg.userDoc || null,
       extConfig: msg.extConfig || null,
@@ -372,7 +373,37 @@ async function handleGenerateMetadata(payload) {
     resolvedMime = 'image/jpeg';
   }
   resolvedMime = resolvedMime && resolvedMime.startsWith('image/') ? resolvedMime : 'image/jpeg';
-  const { keys, userDoc, extConfig } = await B.getLocal(['keys', 'userDoc', 'extConfig']);
+  const { keys, userDoc, extConfig, workbenchSettings } = await B.getLocal(['keys', 'userDoc', 'extConfig', 'workbenchSettings']);
+  // Merge main-site workbench settings (same like image-to-prompt extension) into formula
+  let mergedFormula = formula || {};
+  if (workbenchSettings && typeof workbenchSettings === 'object') {
+    const wb = workbenchSettings;
+    const map = {};
+    if (wb.titleLengthMin != null) map.title_min_length = wb.titleLengthMin;
+    if (wb.titleLengthMax != null) map.title_max_length = wb.titleLengthMax;
+    if (wb.descriptionLengthMin != null) map.description_min_length = isNaN(Number(wb.descriptionLengthMin)) ? undefined : Number(wb.descriptionLengthMin);
+    if (wb.descriptionLengthMax != null) map.description_max_length = isNaN(Number(wb.descriptionLengthMax)) ? undefined : Number(wb.descriptionLengthMax);
+    if (wb.keywordsCountMin != null) map.keyword_min_count = wb.keywordsCountMin;
+    if (wb.keywordsCountMax != null) map.keyword_max_count = wb.keywordsCountMax;
+    if (wb.prefix) map._wb_prefix = wb.prefix;
+    if (wb.suffix) map._wb_suffix = wb.suffix;
+    if (wb.descPrefix) map._wb_descPrefix = wb.descPrefix;
+    if (wb.descSuffix) map._wb_descSuffix = wb.descSuffix;
+    if (wb.negativeTitleWords) map._wb_negativeTitle = wb.negativeTitleWords;
+    if (wb.negativeKeywords) map._wb_negativeKeywords = wb.negativeKeywords;
+    if (wb.negativePromptWords) map._wb_negativePrompt = wb.negativePromptWords;
+    if (wb.singleWordKw) map.keyword_type = 'single';
+    if (wb.useCustomPrompt && wb.customPrompt) map.custom_prompt_instructions = wb.customPrompt;
+    if (wb.prohibitedWords) map._wb_prohibited = wb.prohibitedWords;
+    if (wb.whiteBackground) map._wb_whiteBg = true;
+    if (wb.cameraParameters) map._wb_camera = true;
+    if (wb.transparent) map._wb_transparent = true;
+    if (wb.isAIGenerated) map.dreamstime_ai_generated = true;
+    // only fill if not already set by explicit formula
+    Object.keys(map).forEach(k => { if (map[k] != null && mergedFormula[k] == null) mergedFormula[k] = map[k]; });
+    // keep raw wb for prompt builder
+    mergedFormula._workbench = wb;
+  }
   if (!keys || Object.keys(keys).length === 0) {
     throw new Error('No API keys synced. Open csvtree.pro.bd → Settings → API Keys and add at least one provider.');
   }
@@ -398,7 +429,7 @@ async function handleGenerateMetadata(payload) {
     mimeType: resolvedMime,
     platform: platform || 'adobe_stock',
     filename: filename || '',
-    formula,
+    formula: mergedFormula,
   });
   if (cost > 0) {
     B.debitCreditOnSite({ amount: cost, reason: 'extension-metadata', jobId: jobId || null });

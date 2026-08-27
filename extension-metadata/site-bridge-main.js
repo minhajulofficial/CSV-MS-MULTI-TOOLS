@@ -13,6 +13,7 @@
   // STORAGE_KEY. If the site rotates this name, this constant has to
   // change too.
   const STORAGE_KEY = 'csvtree_api_keys_v2';
+  const WORKBENCH_KEY = 'csvtree_workbench_settings';
   const KEYS_EVENT = 'csvtree:keys-sync';
   const USER_EVENT = 'csvtree:user-sync';
   const DEBIT_PUSH = 'csvtree:extension-credit-debit-push';   // isolated → main
@@ -34,6 +35,7 @@
   function emitKeysAndUser() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || '';
+      const workbenchRaw = localStorage.getItem(WORKBENCH_KEY) || '';
       const meta = {
         uid: (window.firebase && window.firebase.auth && window.firebase.auth().currentUser?.uid)
           || lastUserDoc?.uid
@@ -41,7 +43,7 @@
         ts: Date.now(),
       };
       window.dispatchEvent(new CustomEvent(KEYS_EVENT, {
-        detail: { raw, meta, userDoc: lastUserDoc, extConfig: lastExtConfig },
+        detail: { raw, workbenchRaw, meta, userDoc: lastUserDoc, extConfig: lastExtConfig },
       }));
     } catch {
       // Site may not have the store yet, ignore.
@@ -53,7 +55,7 @@
 
   // Re-sync when the storage event fires (changes in another tab).
   window.addEventListener('storage', (e) => {
-    if (!e.key || e.key === STORAGE_KEY) emitKeysAndUser();
+    if (!e.key || e.key === STORAGE_KEY || e.key === WORKBENCH_KEY) emitKeysAndUser();
   });
 
   // Light poll in case the user adds a key in the same tab — the
