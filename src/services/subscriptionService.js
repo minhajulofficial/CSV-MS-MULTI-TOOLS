@@ -1,6 +1,5 @@
 import { collection, doc, addDoc, updateDoc, getDoc, getDocs, query, where, orderBy, serverTimestamp, increment } from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { sortedPriceEntries } from '../utils/pricing';
+import { db } from '../firebase/config';
 
 // Central subscription state logic — never trust stored status alone
 export function getSubscriptionStatus(sub) {
