@@ -336,7 +336,7 @@ export default function AdminPanel() {
 
   async function togglePlan(user) {
     const { sortedPriceEntries } = await import('../utils/pricing');
-    const ids = ['free', ...sortedPriceEntries(settingsDraft?.prices || settings?.prices || {}).map(([id]) => id)];
+    const ids = ['free', ...sortedPriceEntries(settingsDraft?.prices || {}).map(([id]) => id)];
     const cur = ids.indexOf(user.plan || 'free');
     const next = ids[(cur + 1) % ids.length] || 'free';
     try {
@@ -686,7 +686,7 @@ export default function AdminPanel() {
               className="px-3 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 focus:outline-none focus:border-green-500">
               <option value="all">All plans</option>
               <option value="free">Free</option>
-              {sortedPriceEntries(settingsDraft?.prices || settings?.prices || {}).map(([id, plan]) => (
+              {sortedPriceEntries(settingsDraft?.prices || {}).map(([id, plan]) => (
                 <option key={id} value={id}>{plan.name}</option>
               ))}
             </select>
