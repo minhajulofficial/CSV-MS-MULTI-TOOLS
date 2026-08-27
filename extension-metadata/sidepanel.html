@@ -64,6 +64,19 @@
         <!-- CONTROLS -->
         <div id="home-controls" class="view hidden">
 
+          <!-- Home profile (csvtree base, modern) — shows name + credits on Home like Account -->
+          <div class="card" id="sp-home-profile" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:linear-gradient(135deg,var(--bg2) 0%,var(--bg3) 100%);border:1px solid var(--bd);">
+            <img id="sp-home-avatar" src="icons/icon48.png" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--bg4);border:1px solid var(--bd2);flex-shrink:0">
+            <div style="flex:1;min-width:0">
+              <div id="sp-home-name" style="font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--tx)">—</div>
+              <div id="sp-home-email" class="dim sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px">—</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0">
+              <div id="sp-home-credits" class="big-num" style="font-size:18px;line-height:1">—</div>
+              <div class="dim" style="font-size:8px;text-transform:uppercase;letter-spacing:.06em;font-weight:600">Credits</div>
+            </div>
+          </div>
+
           <!-- Rules -->
           <div class="card rules" id="sp-rules-card">
             <div class="rules-hdr">

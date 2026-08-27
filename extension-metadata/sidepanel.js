@@ -67,6 +67,15 @@ async function fetchCredits() {
     document.getElementById('credits-count-acct').textContent = credits;
     const c = document.getElementById('credits-cost-acct');
     if (c) c.textContent = charging && cost > 0 ? `${cost} cr/gen` : 'Free';
+    // Home profile (csvtree base, modern) — same data on Home
+    const hn = document.getElementById('sp-home-name');
+    const he = document.getElementById('sp-home-email');
+    const hc = document.getElementById('sp-home-credits');
+    const ha = document.getElementById('sp-home-avatar');
+    if (hn) hn.textContent = ud.displayName || ud.email?.split('@')[0] || 'User';
+    if (he) he.textContent = ud.email || '';
+    if (hc) hc.textContent = credits;
+    if (ha && ud.photoURL) ha.src = ud.photoURL;
     isPremium = String(ud.plan || 'free').toLowerCase() !== 'free';
     await chrome.storage.local.set({ isPremium });
   } catch {}

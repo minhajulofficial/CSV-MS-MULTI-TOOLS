@@ -176,7 +176,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       userDoc: msg.userDoc || null,
       extConfig: msg.extConfig || null,
     })
-      .then(() => sendResponse({ ok: true }))
+      .then(async () => {
+        // Flush any pending debits that accumulated while no site tab was open
+        // (same pattern as image-to-prompt's native queue — site bridge is fallback)
+        try {
+          const { pendingDebits } = await B.getLocal(['pendingDebits']);
+          if (Array.isArray(pendingDebits) && pendingDebits.length) {
+            const remain = [];
+            for (const p of pendingDebits) {
+              try { B.debitCreditOnSite({ amount: p.amount, reason: p.reason, jobId: p.jobId }); } catch { remain.push(p); }
+            }
+            await B.setLocal({ pendingDebits: remain });
+          }
+        } catch {}
+        sendResponse({ ok: true });
+      })
       .catch((e) => sendResponse({ ok: false, error: e?.message || String(e) }));
     return true;
   }
@@ -432,7 +446,29 @@ async function handleGenerateMetadata(payload) {
     filename: filename || '',
     formula: mergedFormula,
   });
-  if (cost > 0) {
+  if (cost > 0 && userDoc?.uid) {
+    // Optimistic local debit so UI updates immediately even if no site tab is open
+    // (mirrors image-to-prompt's native Firestore debit — site bridge is fallback)
+    try {
+      const newCredits = Math.max(0, (Number(userDoc.credits) || 0) - cost);
+      const newUsed = (Number(userDoc.creditsUsed) || 0) + cost;
+      const newGen = (Number(userDoc.generations) || 0) + 1;
+      await B.setLocal({ userDoc: { ...userDoc, credits: newCredits, creditsUsed: newUsed, generations: newGen, syncedAt: Date.now() } });
+    } catch {}
+    B.debitCreditOnSite({ amount: cost, reason: 'extension-metadata', jobId: jobId || null });
+    // If no site tab open, site-bridge debit will be lost — keep a pending debit
+    // that will be flushed the next time a site tab connects (like image-to-prompt's queue)
+    try {
+      const tabs = await chrome.tabs.query({ url: ['https://csvtree.pro.bd/*', 'https://www.csvtree.pro.bd/*'] });
+      if (!tabs || tabs.length === 0) {
+        const pending = (await B.getLocal(['pendingDebits'])).pendingDebits || [];
+        pending.push({ amount: cost, reason: 'extension-metadata', jobId: jobId || null, at: Date.now(), uid: userDoc.uid });
+        // keep last 20
+        while (pending.length > 20) pending.shift();
+        await B.setLocal({ pendingDebits: pending });
+      }
+    } catch {}
+  } else if (cost > 0) {
     B.debitCreditOnSite({ amount: cost, reason: 'extension-metadata', jobId: jobId || null });
   }
   return result;
