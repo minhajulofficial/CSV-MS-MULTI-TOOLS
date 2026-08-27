@@ -473,3 +473,36 @@ async function handleGenerateMetadata(payload) {
   }
   return result;
 }
+
+// --- Adobe Stock Analytics Sync ---
+// Syncs collected Adobe Stock data to the backend for web app display.
+
+const ANALYTICS_API = 'https://csvtree.pro.bd/api/adobe-analytics';
+
+async function syncAdobeAnalytics(data) {
+  try {
+    const res = await fetch(ANALYTICS_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      console.warn('[MDG] Adobe analytics sync failed:', res.status);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn('[MDG] Adobe analytics sync error:', e.message);
+    return false;
+  }
+}
+
+// Listen for Adobe Stock data from content script
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'adobe-analytics-sync') {
+    syncAdobeAnalytics(msg.data).then((ok) => {
+      sendResponse({ success: ok });
+    });
+    return true; // async
+  }
+});

@@ -141,7 +141,7 @@ export const SEED_EXTENSIONS = [
 
 - Generations may deduct credits from your CSV Tree account (the per-run credit cost is set by the admin).
 - Premium accounts can customize the metadata formula (title style, keyword counts, custom instructions).`,
-    version: '2.3.15',
+    version: '2.3.16',
     author: 'CSV Tree',
     category: 'metadata',
     targetSites: [

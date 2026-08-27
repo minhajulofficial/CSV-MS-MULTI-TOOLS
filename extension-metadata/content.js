@@ -2031,7 +2031,37 @@ console.log('[MDG-BUILD] content.js v4.2 loaded');
     return null;
   }
 
+  // --- Adobe Stock Analytics Sync ---
+  // Sends collected Adobe Stock data to backend for web app display.
 
+  async function syncAdobeAnalytics(data) {
+    try {
+      await chrome.runtime.sendMessage({
+        type: 'adobe-analytics-sync',
+        data,
+      });
+    } catch (e) {
+      console.warn('[MDG] Adobe analytics sync failed:', e.message);
+    }
+  }
+
+  // Auto-sync when Adobe Stock asset is detected
+  function autoSyncAdobeData(assetData) {
+    if (!assetData || assetData.platform !== 'adobe_stock') return;
+    if (!assetData.assetId) return;
+
+    syncAdobeAnalytics({
+      assets: [{
+        id: assetData.assetId,
+        assetId: assetData.assetId,
+        downloads: assetData.downloads || 0,
+        format: assetData.format,
+        pageType: assetData.pageType,
+        thumbnail: assetData.imageData?.substring(0, 200),
+        syncedAt: new Date().toISOString(),
+      }],
+    });
+  }
 
   // Enforce Adobe Stock title length: 110-150 characters
   // Expands short titles using keywords, truncates long ones
@@ -2796,6 +2826,12 @@ Filename: "${filename}"`;
       showProgress(80);
 
       const currentAsset = getCurrentDetectedAssetForPlatform(platform);
+      
+      // Auto-sync Adobe Stock data to backend
+      if (currentAsset && currentAsset.platform === 'adobe_stock') {
+        autoSyncAdobeData(currentAsset);
+      }
+      
       if (!currentAsset || !assetsMatch(generationAsset, currentAsset)) {
         // In bulk mode (or Dreamstime where each page = one asset that may
         // re-render mid-generation), re-detect and continue with the
@@ -3079,6 +3115,21 @@ Filename: "${filename}"`;
         return true;
       }
       setStatus('Applied!', '#22c55e');
+
+      // Sync applied metadata to backend
+      if (platform === 'adobe_stock' && detectedAsset) {
+        syncAdobeAnalytics({
+          assets: [{
+            id: detectedAsset.assetId,
+            assetId: detectedAsset.assetId,
+            title: lastGeneratedMeta.title,
+            keywords: lastGeneratedMeta.keywords,
+            category: lastGeneratedMeta.category,
+            downloads: detectedAsset.downloads || 0,
+            appliedAt: new Date().toISOString(),
+          }],
+        });
+      }
 
       // Mark as processed (stable key preferred)
       const key = getAssetKey(detectedAsset);
