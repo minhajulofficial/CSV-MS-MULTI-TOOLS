@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin } from '../services/userService';
-import { planIconFor, normalizeFreePlan, sortedPriceEntries, filterActiveTiers } from '../utils/pricing';
+import { planIconFor, normalizeFreePlan, filterActiveTiers } from '../utils/pricing';
 
 export default function Pricing() {
   const { currentUser, userDoc } = useAuth();
