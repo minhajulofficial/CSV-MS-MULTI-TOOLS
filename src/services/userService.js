@@ -563,6 +563,7 @@ export const DEFAULT_SETTINGS = {
   // Header / Topbar
   header: {
     showPricingLink: true,
+    showSubscriptionLink: true,
     showAboutLink: true,
     showContactLink: true,
     showStatusIcon: true,

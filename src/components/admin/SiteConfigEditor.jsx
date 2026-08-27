@@ -458,6 +458,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             <Field label="Source link URL"><Text value={header.sourceUrl} onChange={(v) => patch('header', { sourceUrl: v })} placeholder="https://github.com/..." /></Field>
           </div>
           <Toggle value={header.showPricingLink !== false} onChange={(v) => patch('header', { showPricingLink: v })} label="Show Pricing link" />
+          <Toggle value={header.showSubscriptionLink !== false} onChange={(v) => patch('header', { showSubscriptionLink: v })} label="Show Subscription link" />
           <Toggle value={header.showAboutLink !== false} onChange={(v) => patch('header', { showAboutLink: v })} label="Show About link" />
           <Toggle value={header.showContactLink !== false} onChange={(v) => patch('header', { showContactLink: v })} label="Show Contact link" />
           <Toggle value={header.showStatusIcon !== false} onChange={(v) => patch('header', { showStatusIcon: v })} label="Show status indicator" />
