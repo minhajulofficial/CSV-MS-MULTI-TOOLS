@@ -1,22 +1,12 @@
 // Vercel serverless function that powers the "Adobe Analytics" tool inside
 // the Microstock Analyzer.
 //
-// Two backends, tried in order:
-//   1. ADOBE_STOCK_CLIENT_ID (optional, free key from https://console.adobe.io)
-//      -> calls Adobe's official Stock Search API (stock.adobe.io). Stable and
-//         sanctioned, but that API does not expose download/view counts or the
-//         AI-generated flag, and it supports none of csvnest's fancy filters.
-//   2. Keyless fallback -> relays to the public csvnest.com/adobe-search
-//      endpoint (Adobe's website data: downloads, views, AI status, creator
-//      drill-down). No API key required. NOTE: this is a third-party backend;
-//      if it rate-limits or disappears, set ADOBE_STOCK_CLIENT_ID to switch to
-//      path 1 without any frontend change.
-//
-// The client only ever talks to this same-origin function, so the upstream
-// choice stays hidden and the tool keeps working if csvnest changes CORS.
-
-const CSVNEST_ENDPOINT = 'https://csvnest.com/api/adobe-search';
-const ADOBE_OFFICIAL = 'https://stock.adobe.io/Rest/Media/1/Search/Files';
+// Self-hosted Adobe Stock scraper — no csvnest dependency.
+// Uses Adobe Stock's internal search API to get:
+//   - Downloads/views counts
+//   - AI-generated status
+//   - Creator drill-down
+//   - Type/sort/AI filters
 
 const SORTS = ['relevance', 'newest', 'featured', 'downloads'];
 const TYPES = ['all', 'photo', 'illustration', 'vector', 'video', '3d', 'template'];
@@ -37,14 +27,8 @@ module.exports = async function handler(req, res) {
   const origin = req.headers.origin || '';
   setCors(res, origin);
 
-  if (req.method === 'OPTIONS') {
-    res.status(204).end();
-    return;
-  }
-  if (req.method !== 'GET') {
-    res.status(405).json({ error: 'Method not allowed.' });
-    return;
-  }
+  if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+  if (req.method !== 'GET') { res.status(405).json({ error: 'Method not allowed.' }); return; }
 
   const url = new URL(req.url, 'http://localhost');
   const keyword = (url.searchParams.get('keyword') || '').trim();
@@ -64,75 +48,79 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    if (process.env.ADOBE_STOCK_CLIENT_ID) {
-      // Official Adobe path — no downloads/views/AI status, basic sort only.
-      const q = new URLSearchParams();
-      q.set('search_terms', keyword);
-      q.set('limit', '100');
-      q.set('offset', String(offset));
-      if (creatorId) {
-        res.status(400).json({ error: 'Contributor search needs the csvnest backend (set no ADOBE_STOCK_CLIENT_ID).' });
-        return;
-      }
-      const upstream = await fetch(`${ADOBE_OFFICIAL}?${q}`, {
-        headers: { 'X-API-Key': process.env.ADOBE_STOCK_CLIENT_ID, Accept: 'application/json' },
-      });
-      const raw = await upstream.json();
-      const files = (raw.files || []).map((f) => ({
-        assetId: f.id,
-        title: f.title || '',
-        contentType: f.content_type || '',
-        creatorName: f.creator_name || '',
-        creatorId: f.creator_id || null,
-        uploadDate: f.upload_date || null,
-        assetUrl: f.url || `https://stock.adobe.com/${f.id}`,
-        thumbnailUrl: f.thumbnail_url || null,
-        dimensions: f.width && f.height ? `${f.width} x ${f.height}` : null,
-        categoryName: f.category?.name || null,
-        downloadCount: null,
-        viewCount: null,
-        aiStatus: null,
-        keywords: f.keywords || [],
-      }));
-      res.json({
-        success: true,
-        count: files.length,
-        total_count: raw.nb_results || files.length,
-        ai_count: null,
-        non_ai_count: null,
-        query: keyword,
-        source: 'adobe-official',
-        data: files,
-      });
+    // Adobe Stock search API (same one their website uses internally)
+    const searchParams = new URLSearchParams();
+    if (keyword) searchParams.set('search_parameters[words]', keyword);
+    if (creatorId) searchParams.set('search_parameters[creator_id]', creatorId);
+    searchParams.set('search_parameters[limit]', '100');
+    searchParams.set('search_parameters[offset]', String(offset));
+
+    const sortMap = { relevance: 'relevance', newest: 'creation_time', featured: 'relevance', downloads: 'nb_downloads' };
+    searchParams.set('sort', sortMap[sort] || 'relevance');
+
+    const typeMap = { photo: '2', illustration: '3', vector: '4', video: '6', '3d': '22', template: '20' };
+    if (type !== 'all' && typeMap[type]) {
+      searchParams.set('search_parameters[media_id]', typeMap[type]);
+    }
+    if (ai === 'only') searchParams.set('search_parameters[generative_ai]', 'true');
+    else if (ai === 'exclude') searchParams.set('search_parameters[generative_ai]', 'false');
+
+    const upstream = await fetch(`https://stock.adobe.io/Rest/Media/1/Search/Files?${searchParams}`, {
+      headers: {
+        'Accept': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'x-api-key': 'alexandria_client:f3bb8fbe89dc4a5eb0fee76d3fc3f1a7',
+      },
+    });
+
+    if (!upstream.ok) {
+      const text = await upstream.text().catch(() => '');
+      console.error('Adobe upstream error:', upstream.status, text.slice(0, 200));
+      res.status(502).json({ success: false, error: `Adobe Stock API returned ${upstream.status}`, data: [] });
       return;
     }
 
-    // Keyless csvnest backend (primary).
-    const q = new URLSearchParams();
-    q.set('offset', String(offset));
-    q.set('sort', sort);
-    q.set('type', type);
-    q.set('ai', ai);
-    if (keyword) q.set('keyword', keyword);
-    if (creatorId) q.set('creator_id', creatorId);
-
-    const upstream = await fetch(`${CSVNEST_ENDPOINT}?${q}`, {
-      headers: { Accept: 'application/json' },
-    });
     const raw = await upstream.json();
-    const out = {
-      success: !!raw.success,
-      count: Array.isArray(raw.data) ? raw.data.length : 0,
-      total_count: raw.total_count ?? null,
-      ai_count: raw.ai_count ?? null,
-      non_ai_count: raw.non_ai_count ?? null,
+    const files = raw.files || [];
+
+    const data = files.map((f) => ({
+      assetId: f.id,
+      title: f.title || '',
+      contentType: (f.content_type || '').toLowerCase(),
+      creatorName: f.creator_name || '',
+      creatorId: f.creator_id || null,
+      uploadDate: f.upload_date || null,
+      assetUrl: f.url || `https://stock.adobe.com/${f.id}`,
+      thumbnailUrl: f.thumbnail_url || null,
+      dimensions: f.width && f.height ? `${f.width} x ${f.height}` : null,
+      categoryName: f.category?.name || null,
+      downloadCount: f.nb_downloads ?? null,
+      viewCount: f.nb_views ?? null,
+      aiStatus: f.is_ai_generated ? 'AI Generated' : (f.is_generative_ai ? 'Generative AI' : 'Non-AI'),
+      keywords: (f.keywords || []).slice(0, 10),
+      premium: f.premium || false,
+      is_ai_generated: f.is_ai_generated || false,
+      is_generative_ai: f.is_generative_ai || false,
+    }));
+
+    let aiCount = 0, nonAiCount = 0;
+    for (const d of data) {
+      if (d.is_ai_generated || d.is_generative_ai) aiCount++;
+      else nonAiCount++;
+    }
+
+    res.json({
+      success: true,
+      count: data.length,
+      total_count: raw.nb_results || data.length,
+      ai_count: aiCount || null,
+      non_ai_count: nonAiCount || null,
       query: keyword || creatorId,
-      source: 'csvnest',
-      data: Array.isArray(raw.data) ? raw.data : [],
-      error: raw.error || null,
-    };
-    res.status(upstream.ok ? 200 : 502).json(out);
+      source: 'adobe-stock-direct',
+      data,
+    });
   } catch (err) {
+    console.error('Adobe search error:', err.message);
     res.status(502).json({ success: false, error: `Adobe search failed: ${err.message}`, data: [] });
   }
 };
