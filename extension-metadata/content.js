@@ -5405,27 +5405,22 @@ Filename: "${filename}"`;
 
     // Collect desired values for the watchdog that runs after all categories are set.
     const watchEntries = [];
+    const pendingSubs = []; // { subId, catValue, catName, hintText, isAI }
 
     let applied = 0;
+    // Phase A: set all main categories first (so all subcategory AJAX can fire without interleaving resets)
     for (let i = 0; i < selects.length && applied < wanted.length; i++) {
       const sel = selects[i];
       const want = wanted[applied];
       const wantLower = want.toLowerCase();
 
-      // Resolve the wanted category name to a Dreamstime option value
       let targetValue = DREAMSTIME_CATEGORY_BY_NAME[wantLower];
-      // Fuzzy: try partial match on known names
       if (targetValue == null) {
-        const match = Object.entries(DREAMSTIME_CATEGORY_BY_NAME).find(
-          ([k]) => k.includes(wantLower) || wantLower.includes(k)
-        );
+        const match = Object.entries(DREAMSTIME_CATEGORY_BY_NAME).find(([k]) => k.includes(wantLower) || wantLower.includes(k));
         if (match) targetValue = match[1];
       }
-
       let opt = null;
-      if (targetValue != null) {
-        opt = Array.from(sel.options).find((o) => String(o.value) === String(targetValue));
-      }
+      if (targetValue != null) opt = Array.from(sel.options).find((o) => String(o.value) === String(targetValue));
       if (!opt) {
         opt = Array.from(sel.options).find((o) => {
           const t = (o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -5437,35 +5432,33 @@ Filename: "${filename}"`;
         continue;
       }
 
-      // Step 1: set value + trigger change so Dreamstime loads subcategories
       sel.value = opt.value;
       sel.selectedIndex = opt.index;
       if (jq) { try { jq(sel).val(opt.value).trigger('change'); } catch {} }
       else { sel.dispatchEvent(new Event('change', { bubbles: true })); }
 
-      // Step 2: poll until the corresponding subcategory select loads
-      //         new options (meaning Dreamstime's AJAX completed)
       const subId = sel.id.replace('M_Category_', 'M_Subcategory_');
       for (let w = 0; w < 20; w++) {
         await sleep(200);
         const subSel = dreamstimeQueryOne('#' + subId);
         if (subSel && subSel.options.length > 1) break;
       }
-
-      // Step 3: re-set category AFTER Dreamstime's AJAX handler finished
-      //         (no trigger — avoids re-loading subcategories)
       const freshSel = dreamstimeQueryOne('#' + sel.id) || sel;
       freshSel.value = opt.value;
       freshSel.selectedIndex = Array.from(freshSel.options).findIndex(o => o.value === String(opt.value));
       if (jq) { try { jq(freshSel).val(opt.value); } catch {} }
 
       watchEntries.push({ catId: sel.id, value: String(opt.value) });
+      pendingSubs.push({ subId, catValue: String(opt.value), catName: opt.textContent.trim(), hintText, isAI: isAIHint });
       applied++;
       console.log(`[MDG] Dreamstime category ${i + 1} = "${opt.textContent.trim()}" (value=${opt.value}, verified=${freshSel.value})`);
+      await sleep(150);
+    }
 
-      // Step 3b: pick and set corresponding subcategory (so "- select subcategory -" does not remain)
+    // Phase B: now that all mains are set and their subcategory options loaded, pick and set each subcategory
+    for (let s = 0; s < pendingSubs.length; s++) {
+      const { subId, catValue, catName, hintText: ht, isAI } = pendingSubs[s];
       try {
-        // Re-poll: Dreamstime AJAX may still be in-flight after main re-assert
         for (let w2 = 0; w2 < 15; w2++) {
           const s2 = dreamstimeQueryOne('#' + subId);
           if (s2 && s2.options.length > 1) break;
@@ -5475,9 +5468,9 @@ Filename: "${filename}"`;
         if (subSelLive && subSelLive.options.length > 1) {
           await sleep(350);
           const subOpts = Array.from(subSelLive.options);
-          let bestSub = dreamstimePickBestSubcategory(subOpts, hintText, isAIHint, opt.value);
+          let bestSub = dreamstimePickBestSubcategory(subOpts, ht, isAI, catValue);
           if (!bestSub) bestSub = subOpts.find(o => String(o.value) !== '0') || null;
-          console.log(`[MDG] Subcat candidates for ${opt.value} (${opt.textContent.trim()}): ${subOpts.map(o=>`${o.value}=${String(o.textContent||'').trim()}`).join(', ')} | hint="${hintText.slice(0,80)}" | picked=${bestSub?bestSub.value:'none'}`);
+          console.log(`[MDG] Subcat candidates for ${catValue} (${catName}): ${subOpts.map(o=>`${o.value}=${String(o.textContent||'').trim()}`).join(', ')} | hint="${ht.slice(0,80)}" | picked=${bestSub?bestSub.value:'none'}`);
           if (bestSub && String(bestSub.value) !== '0') {
             const setSub = (el, val) => {
               try { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el, String(val)); } catch { el.value = String(val); }
@@ -5495,39 +5488,34 @@ Filename: "${filename}"`;
             setSub(freshSub, bestSub.value);
             await sleep(300);
             if (freshSub.value !== String(bestSub.value)) {
-              console.warn(`[MDG] Subcat ${i+1} reverted to ${freshSub.value}, forcing again`);
+              console.warn(`[MDG] Subcat ${s+1} reverted to ${freshSub.value}, forcing again`);
               setSub(freshSub, bestSub.value);
               if (jq) { try { jq(freshSub).trigger('change'); } catch {} }
             }
             watchEntries.push({ catId: subId, value: String(bestSub.value) });
-            console.log(`[MDG] Dreamstime subcategory ${i + 1} = "${String(bestSub.textContent||bestSub.name||'').trim()}" (value=${bestSub.value}, verified=${freshSub.value})`);
+            console.log(`[MDG] Dreamstime subcategory ${s + 1} = "${String(bestSub.textContent||bestSub.name||'').trim()}" (value=${bestSub.value}, verified=${freshSub.value})`);
           }
         } else {
-          console.warn(`[MDG] Subcat select #${subId} not ready after retry (opts=${dreamstimeQueryOne('#'+subId)?.options.length}) — will retry via watchdog after next tick`);
-          // still try to fill via Quick-category fallback: type category name into #input-quick-category
-          try {
-            const qc = document.getElementById('input-quick-category');
-            if (qc) { qc.focus(); qc.value = opt.textContent.trim(); qc.dispatchEvent(new Event('input',{bubbles:true})); }
-          } catch {}
+          console.warn(`[MDG] Subcat select #${subId} not ready after retry (opts=${dreamstimeQueryOne('#'+subId)?.options.length})`);
         }
       } catch (e) { console.warn('[MDG] Subcategory apply failed', e); }
     }
 
-    // Step 4: watchdog — Dreamstime may reset the selects again asynchronously.
-    //         Re-check every 500 ms for 5 seconds and re-apply if needed.
+    // Step 4: watchdog — Dreamstime may reset the selects again asynchronously (pink "Please select" error).
     if (watchEntries.length) {
       const watchdog = setInterval(() => {
         for (const { catId, value } of watchEntries) {
           const s = dreamstimeQueryOne('#' + catId);
           if (s && s.value !== value) {
-            s.value = value;
+            try { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s, String(value)); } catch { s.value = value; }
             s.selectedIndex = Array.from(s.options).findIndex(o => o.value === value);
+            Array.from(s.options).forEach(o => o.selected = String(o.value) === value);
             if (jq) { try { jq(s).val(value); } catch {} }
             console.log(`[MDG] Watchdog: re-applied #${catId} = ${value}`);
           }
         }
       }, 500);
-      setTimeout(() => clearInterval(watchdog), 5000);
+      setTimeout(() => clearInterval(watchdog), 10000);
     }
 
     return applied;
@@ -5850,7 +5838,7 @@ Filename: "${filename}"`;
     // AND read back successfully — every failure above throws. Previously this
     // could submit a completely unfilled asset.
     try {
-      await sleep(600);
+      await sleep(1500); // wait for subcategory watchdog to settle before submit (prevents "Please select one or more categories" pink error)
       const submitBtn = document.querySelector('#submitbutton, a#submitbutton, a[data-type="commercial"][id="submitbutton"]');
       if (submitBtn) {
         console.log('[MDG] Auto-clicking Dreamstime Submit commercial');
