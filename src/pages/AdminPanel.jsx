@@ -68,6 +68,7 @@ import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import PricingTiersEditor from '../components/admin/PricingTiersEditor';
+import UserSubscriptionManager from '../components/admin/UserSubscriptionManager';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import UsefulLinksTab from '../components/admin/UsefulLinksTab';
@@ -78,6 +79,7 @@ import PhotoroomAdminTab from '../components/admin/PhotoroomAdminTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
+import { sortedPriceEntries } from '../utils/pricing';
 
 // Sidebar tabs grouped into thematic sections so the admin panel
 // scales as new options get added.
@@ -333,9 +335,10 @@ export default function AdminPanel() {
   if (!admin) return <Navigate to="/" replace />;
 
   async function togglePlan(user) {
-    const order = ['free', 'starter', 'pro', 'business'];
-    const cur = order.indexOf(user.plan || 'free');
-    const next = order[(cur + 1) % order.length];
+    const { sortedPriceEntries } = await import('../utils/pricing');
+    const ids = ['free', ...sortedPriceEntries(settingsDraft?.prices || settings?.prices || {}).map(([id]) => id)];
+    const cur = ids.indexOf(user.plan || 'free');
+    const next = ids[(cur + 1) % ids.length] || 'free';
     try {
       await setUserPlan(user.id, next);
       setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, plan: next } : u)));
@@ -683,9 +686,9 @@ export default function AdminPanel() {
               className="px-3 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 focus:outline-none focus:border-green-500">
               <option value="all">All plans</option>
               <option value="free">Free</option>
-              <option value="starter">Starter</option>
-              <option value="pro">Pro</option>
-              <option value="business">Business</option>
+              {sortedPriceEntries(settingsDraft?.prices || settings?.prices || {}).map(([id, plan]) => (
+                <option key={id} value={id}>{plan.name}</option>
+              ))}
             </select>
           </div>
 
@@ -768,13 +771,18 @@ export default function AdminPanel() {
                     </div>
 
                     {isExpanded && (
-                      <UserExtras
-                        user={user}
-                        onSaveNote={(v) => handleSaveNote(user, v)}
-                        onSaveCategory={(v) => handleSaveCategory(user, v)}
-                        onSaveAdminKey={(provider, value) => handleSaveAdminKey(user, provider, value)}
-                        onSaveAdminKeyNote={(provider, note) => handleSaveAdminKeyNote(user, provider, note)}
-                      />
+                      <>
+                        <UserExtras
+                          user={user}
+                          onSaveNote={(v) => handleSaveNote(user, v)}
+                          onSaveCategory={(v) => handleSaveCategory(user, v)}
+                          onSaveAdminKey={(provider, value) => handleSaveAdminKey(user, provider, value)}
+                          onSaveAdminKeyNote={(provider, note) => handleSaveAdminKeyNote(user, provider, note)}
+                        />
+                        <div className="mt-4">
+                          <UserSubscriptionManager user={user} />
+                        </div>
+                      </>
                     )}
                   </div>
                 );
