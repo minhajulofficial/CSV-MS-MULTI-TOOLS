@@ -220,6 +220,28 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Data-driven subscription system (spec 2026-08-27): pricing_plans are inside settings/app.prices,
+    // but runtime instances are in top-level collections for queryability.
+    match /subscriptions/{subId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /payments/{payId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /invoices/{invId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+    match /subscription_events/{eventId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
     // Browser-extension catalog. Public read so anyone can browse
     // /extensions. Only admin can create / delete / fully edit; anyone
     // (including signed-out visitors) is allowed to bump the

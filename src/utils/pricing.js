@@ -32,14 +32,18 @@ export function normalizePricePlan(planId, plan, defaults) {
     price: Number(plan?.price ?? def.price ?? 0),
     credits: Number(plan?.credits ?? def.credits ?? 0),
     perMonth: plan?.perMonth ?? def.perMonth ?? true,
+    billingType: plan?.billingType ?? def.billingType ?? (plan?.perMonth === false ? 'lifetime' : 'monthly'),
+    billingDurationDays: Number.isFinite(plan?.billingDurationDays) ? plan.billingDurationDays : (Number.isFinite(def.billingDurationDays) ? def.billingDurationDays : (plan?.perMonth === false ? 0 : 30)),
     description: plan?.description ?? def.description ?? '',
     highlight: Boolean(plan?.highlight ?? def.highlight ?? false),
+    active: plan?.active !== undefined ? Boolean(plan.active) : (def.active !== undefined ? Boolean(def.active) : true),
     icon: plan?.icon ?? def.icon ?? 'sparkles',
     order: Number.isFinite(plan?.order) ? plan.order : (Number.isFinite(def.order) ? def.order : 99),
     features: Array.isArray(plan?.features) && plan.features.length > 0
       ? plan.features.filter((f) => typeof f === 'string' && f.trim().length > 0)
       : (Array.isArray(def.features) ? def.features : []),
     cta: plan?.cta ?? def.cta ?? '',
+    currency: plan?.currency ?? def.currency ?? 'USD',
   };
 }
 
@@ -69,6 +73,14 @@ export function sortedPriceEntries(prices, defaults) {
     return a[2] - b[2];
   });
   return entries.map(([id, plan]) => [id, plan]);
+}
+
+export function filterActiveTiers(prices, defaults) {
+  return sortedPriceEntries(prices, defaults).filter(([, plan]) => plan.active !== false);
+}
+
+export function getActivePlanIds(prices, defaults) {
+  return filterActiveTiers(prices, defaults).map(([id]) => id);
 }
 
 // Slug validation for plan IDs typed in the admin "add plan" flow.

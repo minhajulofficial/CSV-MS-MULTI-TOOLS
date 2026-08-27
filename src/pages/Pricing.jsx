@@ -244,7 +244,7 @@ export default function Pricing() {
         <h2 className="text-lg font-bold mb-4">Frequently asked</h2>
         <div className="grid md:grid-cols-2 gap-6">
           <Faq q="What is a credit?" a="One credit lets you process one image in an AI-powered tool — Metadata, Image-to-Prompt or Upscaler." />
-          <Faq q="Do unused credits roll over?" a="Yes, unused monthly credits roll over for up to 60 days on Starter, 90 days on Pro and Business." />
+          <Faq q="Do unused credits roll over?" a="Yes, unused monthly credits roll over for up to 60 days on Starter, 90 days on Pro." />
           <Faq q="Can I bring my own API key?" a="Yes. You can plug in your own Groq, Gemini, OpenAI, Mistral or OpenRouter key in Settings — that path does not consume credits." />
           <Faq q="Is there a refund policy?" a="If something is broken on our end and we cannot fix it, we will refund unused credits within 14 days." />
         </div>

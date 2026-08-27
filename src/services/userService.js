@@ -547,25 +547,6 @@ export const DEFAULT_SETTINGS = {
         'Priority email support',
       ],
     },
-    business: {
-      name: 'Business',
-      price: 99,
-      credits: 12000,
-      perMonth: true,
-      description: 'High volume agencies and teams.',
-      highlight: false,
-      icon: 'building2',
-      order: 3,
-      features: [
-        '12,000 credits per month',
-        'Unlimited bulk processing',
-        'Dedicated infrastructure',
-        'API access (coming soon)',
-        'Team seats (coming soon)',
-        'SLA + priority support',
-        'Onboarding assistance',
-      ],
-    },
   },
 
   // Branding
