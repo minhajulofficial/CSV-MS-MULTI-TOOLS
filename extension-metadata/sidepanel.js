@@ -242,6 +242,49 @@ async function renderWorkbenchCard() {
     const extra = []; if (workbenchSettings.prefix) extra.push(`Prefix: ${workbenchSettings.prefix}`); if (workbenchSettings.suffix) extra.push(`Suffix: ${workbenchSettings.suffix}`); if (workbenchSettings.isAIGenerated) extra.push('AI: on'); const ex = document.getElementById('sp-wb-extra'); if (ex) ex.textContent = extra.join(' • ');
   } catch {}
 }
+function setupWorkbenchEdit() {
+  const edit = document.getElementById('sp-wb-edit');
+  const btn = document.getElementById('sp-wb-edit-btn');
+  const save = document.getElementById('sp-wb-save');
+  const cancel = document.getElementById('sp-wb-cancel');
+  if (!edit || !btn) return;
+  btn.addEventListener('click', async () => {
+    const { workbenchSettings: wb } = await chrome.storage.local.get(['workbenchSettings']);
+    const s = wb || { titleLengthMin: 40, titleLengthMax: 100, descriptionLengthMin: 12, descriptionLengthMax: 30, keywordsCountMin: 20, keywordsCountMax: 30 };
+    document.getElementById('wb-tmin').value = s.titleLengthMin ?? s.title_min_length ?? 40;
+    document.getElementById('wb-tmax').value = s.titleLengthMax ?? s.title_max_length ?? 100;
+    document.getElementById('wb-dmin').value = s.descriptionLengthMin ?? s.description_min_length ?? 12;
+    document.getElementById('wb-dmax').value = s.descriptionLengthMax ?? s.description_max_length ?? 30;
+    document.getElementById('wb-kmin').value = s.keywordsCountMin ?? s.keyword_min_count ?? 20;
+    document.getElementById('wb-kmax').value = s.keywordsCountMax ?? s.keyword_max_count ?? 30;
+    document.getElementById('wb-prefix').value = s.prefix || '';
+    document.getElementById('wb-suffix').value = s.suffix || '';
+    document.getElementById('wb-negtitle').value = s.negativeTitleWords || '';
+    document.getElementById('wb-negkw').value = s.negativeKeywords || '';
+    document.getElementById('wb-single').checked = !!s.singleWordKw;
+    edit.classList.remove('hidden');
+    btn.classList.add('hidden');
+  });
+  cancel?.addEventListener('click', () => { edit.classList.add('hidden'); btn.classList.remove('hidden'); });
+  save?.addEventListener('click', async () => {
+    const wb = {
+      titleLengthMin: parseInt(document.getElementById('wb-tmin').value,10) || 40,
+      titleLengthMax: parseInt(document.getElementById('wb-tmax').value,10) || 100,
+      descriptionLengthMin: parseInt(document.getElementById('wb-dmin').value,10) || 12,
+      descriptionLengthMax: parseInt(document.getElementById('wb-dmax').value,10) || 30,
+      keywordsCountMin: parseInt(document.getElementById('wb-kmin').value,10) || 20,
+      keywordsCountMax: parseInt(document.getElementById('wb-kmax').value,10) || 30,
+      prefix: document.getElementById('wb-prefix').value.trim(),
+      suffix: document.getElementById('wb-suffix').value.trim(),
+      negativeTitleWords: document.getElementById('wb-negtitle').value.trim(),
+      negativeKeywords: document.getElementById('wb-negkw').value.trim(),
+      singleWordKw: !!document.getElementById('wb-single').checked,
+    };
+    await chrome.storage.local.set({ workbenchSettings: wb, workbenchSettingsRaw: JSON.stringify(wb), workbenchSyncedAt: Date.now() });
+    edit.classList.add('hidden'); btn.classList.remove('hidden');
+    renderWorkbenchCard();
+  });
+}
 
 // ── Refresh ──
 async function refreshHome() {
@@ -297,6 +340,7 @@ function setupHomeControls() {
   chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === 'complete') refreshHome(); });
   document.getElementById('sp-ask-bulk').checked = false;
   setupAIToggle();
+  setupWorkbenchEdit();
   refreshHome();
 }
 

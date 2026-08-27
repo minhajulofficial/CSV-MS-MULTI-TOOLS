@@ -91,14 +91,41 @@
               <span style="font-weight:600;font-size:12px;display:flex;align-items:center;gap:6px"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4z"/></svg> Generator Settings</span>
               <span id="sp-wb-badge" style="font-size:10px;padding:2px 6px;border-radius:999px;background:#10b981;color:#fff;display:none">Synced</span>
             </div>
-            <div id="sp-wb-empty" class="dim sm">Open csvtree.pro.bd → Generator to sync title/description/keywords lengths & prefix/suffix. Changes sync automatically like image-to-prompt.</div>
+            <div id="sp-wb-empty" class="dim sm">Open csvtree.pro.bd → Generator to sync, or edit below. Syncs automatically like image-to-prompt.</div>
             <div id="sp-wb-details" class="hidden" style="font-size:11px;line-height:1.5">
               <div>Title: <b id="sp-wb-title">—</b></div>
               <div>Description: <b id="sp-wb-desc">—</b></div>
               <div>Keywords: <b id="sp-wb-kw">—</b></div>
               <div id="sp-wb-extra" class="dim" style="margin-top:4px"></div>
             </div>
-            <a href="https://csvtree.pro.bd/generator" target="_blank" class="ghost-link" style="margin-top:6px;display:inline-block">Open Generator on main site →</a>
+            <!-- Editable controls (mirrors GeneratorControls.jsx) -->
+            <div id="sp-wb-edit" class="hidden" style="margin-top:8px;display:grid;gap:6px">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                <label class="dim sm" style="display:grid;gap:2px">Title min<input id="wb-tmin" type="number" min="5" max="250" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px"></label>
+                <label class="dim sm" style="display:grid;gap:2px">Title max<input id="wb-tmax" type="number" min="5" max="250" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px"></label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                <label class="dim sm" style="display:grid;gap:2px">Desc min<input id="wb-dmin" type="number" min="5" max="756" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px"></label>
+                <label class="dim sm" style="display:grid;gap:2px">Desc max<input id="wb-dmax" type="number" min="5" max="756" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px"></label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                <label class="dim sm" style="display:grid;gap:2px">Keywords min<input id="wb-kmin" type="number" min="5" max="80" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px"></label>
+                <label class="dim sm" style="display:grid;gap:2px">Keywords max<input id="wb-kmax" type="number" min="5" max="80" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px"></label>
+              </div>
+              <input id="wb-prefix" placeholder="Title prefix (e.g. Premium)" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px">
+              <input id="wb-suffix" placeholder="Title suffix" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px">
+              <input id="wb-negtitle" placeholder="Negative title words (comma)" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px">
+              <input id="wb-negkw" placeholder="Negative keywords (comma)" class="inp" style="padding:6px 8px;border-radius:8px;border:1px solid #374151;background:#111827;color:#f3f4f6;font-size:11px">
+              <label class="chk-row" style="margin:0"><input type="checkbox" id="wb-single" class="chk"> <span class="dim sm">Single-word keywords only</span></label>
+              <div style="display:flex;gap:6px;margin-top:2px">
+                <button id="sp-wb-save" class="btn pri sm" style="flex:1">Save</button>
+                <button id="sp-wb-cancel" class="btn sec sm" style="flex:1">Cancel</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+              <button id="sp-wb-edit-btn" class="btn sec sm">Edit Settings</button>
+              <a href="https://csvtree.pro.bd/generator" target="_blank" class="ghost-link" style="display:inline-flex;align-items:center">Open Generator →</a>
+            </div>
           </div>
 
           <!-- Status -->
