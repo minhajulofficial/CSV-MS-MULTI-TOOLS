@@ -24,6 +24,7 @@ import Privacy from './pages/Privacy';
 import Terms from './pages/Terms';
 import Contact from './pages/Contact';
 import Credits from './pages/Credits';
+import DashboardSubscription from './pages/DashboardSubscription';
 import Events from './pages/Events';
 import Extensions from './pages/Extensions';
 import ExtensionDetail from './pages/ExtensionDetail';
@@ -76,6 +77,7 @@ function App() {
                 <Route path="/admin" element={<AdminRoute><AdminPanel /></AdminRoute>} />
                 <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
                 <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+                <Route path="/dashboard/subscription" element={<ProtectedRoute><DashboardSubscription /></ProtectedRoute>} />
                 <Route path="/reports" element={<ProtectedRoute><UserReports /></ProtectedRoute>} />
                 <Route path="/events" element={<Events />} />
                 <Route path="/extensions" element={<Extensions />} />
