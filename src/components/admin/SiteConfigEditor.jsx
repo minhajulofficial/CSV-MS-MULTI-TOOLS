@@ -22,6 +22,7 @@ import {
   FileText,
   ExternalLink,
   Code2,
+  Wrench,
 } from 'lucide-react';
 import { detectSecret } from '../../utils/secretGuard';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -39,6 +40,7 @@ const SECTIONS = [
   { id: 'developer', label: 'Developer bio', icon: UserCircle, keywords: 'author about credit me' },
   { id: 'payments', label: 'Payments (bKash / Nagad)', icon: Wallet, keywords: 'bkash nagad mfs payment numbers' },
   { id: 'seo', label: 'SEO', icon: Globe, keywords: 'meta description keywords twitter og search' },
+  { id: 'tools', label: 'Tools', icon: Wrench, keywords: 'upscaler upscale external link pixelboost' },
   { id: 'pages', label: 'Pages (tutorials / events / offers)', icon: FileText, keywords: 'custom pages markdown slug url events offers' },
 ];
 
@@ -56,7 +58,7 @@ const CATEGORIES = [
     id: 'content',
     label: 'Content & Pages',
     description: 'Banners, custom pages, tutorial, notifications, popups and bio.',
-    sections: ['banners', 'pages', 'notifications', 'tutorial', 'successModal', 'developer'],
+    sections: ['banners', 'pages', 'notifications', 'tutorial', 'successModal', 'developer', 'tools'],
   },
   {
     id: 'monetization',
@@ -464,18 +466,6 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Toggle value={header.showStatusIcon !== false} onChange={(v) => patch('header', { showStatusIcon: v })} label="Show status indicator" />
           <Toggle value={header.showSourceIcon !== false} onChange={(v) => patch('header', { showSourceIcon: v })} label="Show source code link" />
           <Toggle value={header.showRefresh !== false} onChange={(v) => patch('header', { showRefresh: v })} label="Show refresh button" />
-        </div>
-        <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-800">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Image Upscaler (external link)</p>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
-            The internal upscaler has been removed. When enabled, every upscaler entry ("Open tool") links out to the
-            external URL below in a new tab. Leave disabled to hide upscaler entries entirely.
-          </p>
-          <div className="grid md:grid-cols-2 gap-4">
-            <Toggle value={header.upscaler?.enabled === true} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), enabled: v } })} label="Enable upscaler external link" />
-            <Field label="Upscaler URL"><Text value={header.upscaler?.url || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), url: v } })} placeholder="https://pixelboost.vercel.app" /></Field>
-            <Field label="Label"><Text value={header.upscaler?.label || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), label: v } })} placeholder="Image Upscaler" /></Field>
-          </div>
         </div>
         <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-800">
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Topbar nav links</p>
@@ -887,6 +877,21 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Field label="Canonical site URL"><Text value={seo.siteUrl} onChange={(v) => patch('seo', { siteUrl: v })} placeholder="https://..." /></Field>
           <Field label="OG image URL"><Text value={seo.ogImage} onChange={(v) => patch('seo', { ogImage: v })} placeholder="https://..." /></Field>
           <Field label="Twitter handle"><Text value={seo.twitter} onChange={(v) => patch('seo', { twitter: v })} placeholder="@yourhandle" /></Field>
+        </div>
+      </Section>
+
+      <Section id="tools" title="Tools" icon={Wrench} open={open} setOpen={setOpen} hidden={!isSectionVisible('tools')}>
+        <div className="mt-1 mb-4">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Image Upscaler (external link)</p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+            The internal upscaler has been removed. When enabled, every upscaler entry ("Open tool") links out to the
+            external URL below in a new tab. Leave disabled to hide upscaler entries entirely.
+          </p>
+          <div className="grid md:grid-cols-2 gap-4">
+            <Toggle value={header.upscaler?.enabled === true} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), enabled: v } })} label="Enable upscaler external link" />
+            <Field label="Upscaler URL"><Text value={header.upscaler?.url || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), url: v } })} placeholder="https://pixelboost.vercel.app" /></Field>
+            <Field label="Label"><Text value={header.upscaler?.label || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), label: v } })} placeholder="Image Upscaler" /></Field>
+          </div>
         </div>
       </Section>
 
