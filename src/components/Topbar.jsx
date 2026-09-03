@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { isAdmin, getToolOrder } from '../services/userService';
+import { isAdmin, getToolOrder, getUpscalerLink } from '../services/userService';
 import AuthModal from './AuthModal';
 import SiteBrand from './SiteBrand';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
@@ -263,7 +263,6 @@ function ToolsDropdown() {
 
   const items = [
     { key: 'bgRemover',  to: '/tools/bg-remover', label: 'BG Remover',       Icon: ImageMinus  },
-    { key: 'upscaler',   to: '/tools/upscaler',   label: 'Image Upscaler',   Icon: ZoomIn      },
     { key: 'vectorizer', to: '/tools/vectorizer', label: 'Vectorizer',   Icon: Scissors    },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack },
     { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Wand2 },
@@ -273,6 +272,14 @@ function ToolsDropdown() {
     // Hide disabled tools from non-admins; admin always sees everything
     // so they can test gating in production.
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
+
+  // External upscaler link, inserted after BG Remover when the admin has
+  // enabled + configured a URL. Clicking opens PixelBoost in a new tab.
+  const upscaler = getUpscalerLink(settings);
+  if (upscaler.active) {
+    const idx = items.findIndex((it) => it.key === 'bgRemover') + 1;
+    items.splice(idx, 0, { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn });
+  }
 
   // Secondary tools grouped under a "More tools" divider in the dropdown,
   // mirroring the sidebar's secondary rail.
@@ -358,31 +365,33 @@ function ToolsDropdown() {
     </div>
   );
 
-  function renderRow({ to, label, Icon, cfg }) {
+  function renderRow({ to, label, Icon, cfg, external }) {
     const access = (cfg?.accessLevel) || 'free';
     const cost = Number(cfg?.cost) || 0;
-    const badge = access === 'premium'
-      ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
-      : cost > 0
-        ? { text: `${cost} cr`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
-        : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
-    return (
-      <Link
-        key={to}
-        to={to}
-        onClick={() => setOpen(false)}
-        className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-      >
+    const badge = external
+      ? { text: 'Open', cls: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300' }
+      : access === 'premium'
+        ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
+        : cost > 0
+          ? { text: `${cost} cr`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
+          : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
+    const cls = "flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors";
+    const inner = (
+      <>
         <span className="flex items-center gap-2">
           <Icon size={12} />
           {label}
+          {external && <ExternalLink size={10} className="text-gray-400 dark:text-gray-500" aria-label="Opens in new tab" />}
           {cfg?.featured && <Star size={9} className="text-amber-500 fill-current" aria-label="Featured" />}
         </span>
         <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${badge.cls}`}>
           {badge.text}
         </span>
-      </Link>
+      </>
     );
+    return external
+      ? <a key={to} href={to} target="_blank" rel="noopener noreferrer" className={cls}>{inner}</a>
+      : <Link key={to} to={to} onClick={() => setOpen(false)} className={cls}>{inner}</Link>;
   }
 
   function renderGridRow({ to, label, Icon }) {

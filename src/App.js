@@ -34,7 +34,6 @@ import NotFound from './pages/NotFound';
 
 // Tools each bundle heavy AI / canvas dependencies (~3-40 MB). Lazy-load
 // them so users who never visit a tool route never download it.
-const ToolUpscaler   = React.lazy(() => import('./pages/ToolUpscaler'));
 const ToolBgRemover  = React.lazy(() => import('./pages/ToolBgRemover'));
 const ToolPalette    = React.lazy(() => import('./pages/ToolPalette'));
 const ToolAscii      = React.lazy(() => import('./pages/ToolAscii'));
@@ -88,16 +87,6 @@ function App() {
                     <ToolGateGuard toolKey="bgRemover">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolBgRemover />
-                      </Suspense>
-                    </ToolGateGuard>
-                  }
-                />
-                <Route
-                  path="/tools/upscaler"
-                  element={
-                    <ToolGateGuard toolKey="upscaler">
-                      <Suspense fallback={<ToolFallback />}>
-                        <ToolUpscaler />
                       </Suspense>
                     </ToolGateGuard>
                   }

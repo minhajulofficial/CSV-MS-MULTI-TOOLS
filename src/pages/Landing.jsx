@@ -4,7 +4,7 @@ import {
   Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
   ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
-  Lock, MousePointerClick, Wand2, SquareStack, Puzzle, BadgeCheck, Grid3x3, Dices,
+  Lock, MousePointerClick, Wand2, SquareStack, Puzzle, BadgeCheck, Grid3x3, Dices, ExternalLink,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
 import Topbar from '../components/Topbar';
@@ -17,7 +17,7 @@ import SiteMeta from '../components/SiteMeta';
 import TutorialModal from '../components/popups/TutorialModal';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
-import { DEFAULT_TOOLS } from '../services/userService';
+import { DEFAULT_TOOLS, getUpscalerLink } from '../services/userService';
 
 export default function Landing() {
   const { settings } = useSiteSettings();
@@ -52,10 +52,11 @@ export default function Landing() {
   const siteName = brand.name || 'CSV Tree';
   const siteDesc = brand.description ||
     'AI-powered toolkit for microstock contributors. Generate metadata, reverse prompts from images, upscale, remove backgrounds, vectorize silhouettes, convert files, and study microstock trends — every step of the stock workflow in one workspace.';
+  const upscalerLink = getUpscalerLink(settings);
   const toolList = [
     { name: 'AI Metadata Generator', path: '/tools/generator' },
     { name: 'Image to Prompt',       path: '/tools/generator?mode=img2prompt' },
-    { name: 'Image Upscaler',        path: '/tools/upscaler' },
+    ...(upscalerLink.active ? [{ name: 'Image Upscaler', url: upscalerLink.url }] : []),
     { name: 'Background Remover',    path: '/tools/bg-remover' },
     { name: 'Silhouette Vectorizer', path: '/tools/vectorizer' },
     { name: 'File Converter',        path: '/tools/converter' },
@@ -96,7 +97,7 @@ export default function Landing() {
         '@type': 'ListItem',
         position: i + 1,
         name: t.name,
-        url: `${origin}${t.path}`,
+        url: t.url || `${origin}${t.path}`,
       })),
     },
     {
@@ -229,6 +230,7 @@ function StatsStrip({ freeCredits = 50 }) {
 }
 
 function ToolsShowcase({ tools }) {
+  const { settings } = useSiteSettings();
   const items = [
     {
       key: 'generator', to: '/tools/generator', label: 'AI Metadata Generator',
@@ -309,7 +311,18 @@ function ToolsShowcase({ tools }) {
       const cfgKey = t.cfgKey || t.key;
       return { ...t, cfg: { ...DEFAULT_TOOLS[cfgKey], ...(tools?.[cfgKey] || {}) } };
     })
-    .filter((t) => t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled');
+    .filter((t) => {
+      if (t.key === 'upscaler') return getUpscalerLink(settings).active;
+      return t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled';
+    })
+    // External upscaler card opens in a new tab.
+    .map((t) => {
+      if (t.key === 'upscaler') {
+        const u = getUpscalerLink(settings);
+        return { ...t, to: u.url, label: u.label, external: true, cfg: { ...t.cfg, accessLevel: 'free', cost: 0 } };
+      }
+      return t;
+    });
 
   if (!items.length) return null;
 
@@ -328,24 +341,18 @@ function ToolsShowcase({ tools }) {
       </div>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 stagger-children">
-        {items.map(({ key, to, label, Icon, gradient, blurb, featured, cfg }) => {
+        {items.map(({ key, to, label, Icon, gradient, blurb, featured, cfg, external }) => {
           const access = cfg.accessLevel || 'free';
           const cost = Number(cfg.cost) || 0;
-          const badge = access === 'premium'
-            ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
-            : cost > 0
-              ? { text: `${cost} credits / run`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
-              : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
-          return (
-            <Link
-              key={key}
-              to={to}
-              className={`group relative rounded-2xl border bg-white dark:bg-gray-900/50 p-5 hover-lift transition-all ${
-                featured
-                  ? 'border-green-400 ring-1 ring-green-400/40 dark:border-green-500/60'
-                  : 'border-gray-200 dark:border-gray-800 hover:border-green-400'
-              }`}
-            >
+          const badge = external
+            ? { text: 'Open', cls: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' }
+            : access === 'premium'
+              ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
+              : cost > 0
+                ? { text: `${cost} credits / run`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
+                : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
+          const cardInner = (
+            <>
               {featured && (
                 <span className="absolute -top-2 right-3 text-[9px] px-1.5 py-0.5 rounded bg-green-500 text-white font-bold uppercase tracking-wider shadow">
                   Main app
@@ -362,10 +369,18 @@ function ToolsShowcase({ tools }) {
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{blurb}</p>
               <div className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-green-500 group-hover:gap-2 transition-all">
-                Open tool <ArrowRight size={12} />
+                Open tool {external ? <ExternalLink size={12} /> : <ArrowRight size={12} />}
               </div>
-            </Link>
+            </>
           );
+          const cardCls = `group relative rounded-2xl border bg-white dark:bg-gray-900/50 p-5 hover-lift transition-all ${
+            featured
+              ? 'border-green-400 ring-1 ring-green-400/40 dark:border-green-500/60'
+              : 'border-gray-200 dark:border-gray-800 hover:border-green-400'
+          }`;
+          return external
+            ? <a key={key} href={to} target="_blank" rel="noopener noreferrer" className={cardCls}>{cardInner}</a>
+            : <Link key={key} to={to} className={cardCls}>{cardInner}</Link>;
         })}
       </div>
     </section>
@@ -379,6 +394,7 @@ function ToolsShowcase({ tools }) {
 // purpose is to give visitors a concrete idea of what each tool does
 // without forcing them to open the tool page first.
 function ToolDeepDive() {
+  const { settings } = useSiteSettings();
   const blocks = [
     {
       key: 'generator',
@@ -442,6 +458,13 @@ function ToolDeepDive() {
     },
   ];
 
+  const upscalerLink = getUpscalerLink(settings);
+  const shownBlocks = blocks
+    .filter((b) => b.key !== 'upscaler' || upscalerLink.active)
+    .map((b) => b.key === 'upscaler'
+      ? { ...b, to: upscalerLink.url, external: true, cta: b.cta || upscalerLink.label }
+      : b);
+
   return (
     <section className="my-16 space-y-10">
       <div className="text-center">
@@ -456,7 +479,7 @@ function ToolDeepDive() {
         </p>
       </div>
 
-      {blocks.map((b, i) => {
+      {shownBlocks.map((b, i) => {
         const reverse = i % 2 === 1;
         return (
           <div
@@ -489,12 +512,23 @@ function ToolDeepDive() {
             <div>
               <h3 className="text-xl md:text-2xl font-extrabold tracking-tight leading-tight">{b.headline}</h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mt-3">{b.body}</p>
-              <Link
-                to={b.to}
-                className="mt-5 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all"
-              >
-                {b.cta} <ArrowRight size={12} />
-              </Link>
+              {b.external ? (
+                <a
+                  href={b.to}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-5 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all"
+                >
+                  {b.cta} <ExternalLink size={12} />
+                </a>
+              ) : (
+                <Link
+                  to={b.to}
+                  className="mt-5 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all"
+                >
+                  {b.cta} <ArrowRight size={12} />
+                </Link>
+              )}
             </div>
           </div>
         );

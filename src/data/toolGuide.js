@@ -72,26 +72,6 @@ const TOOL_GUIDE = [
     ],
   },
   {
-    key: 'upscaler',
-    name: 'Image Upscaler',
-    route: '/tools/upscaler',
-    category: 'Image Editing',
-    tagline: 'Upscale photos 2–8× with crisp detail for premium portfolios.',
-    what: 'Enlarges images up to 8× using either a server-side AI service or your own device (WebGPU/WASM), with batch support.',
-    how: [
-      'Choose Server or Your PC engine.',
-      'Pick a method (Fast, AI Fast, AI Plus, Anime) and scale.',
-      'Add one or several images.',
-      'Run — each result downloads individually.',
-    ],
-    options: [
-      { label: 'Engine', desc: 'Server uses our API; Your PC runs Real-ESRGAN on-device for free.' },
-      { label: 'Method', desc: 'Fast = LANCZOS resize; AI methods add real super-resolution detail.' },
-      { label: 'Scale', desc: '2× / 3× / 4× / 6× / 8× enlargement.' },
-      { label: 'Add / Clear', desc: 'Manage the batch list of images to process.' },
-    ],
-  },
-  {
     key: 'converter',
     name: 'File Converter',
     route: '/tools/converter',

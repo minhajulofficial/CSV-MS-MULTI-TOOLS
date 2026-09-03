@@ -6,7 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   X, Search, ArrowRight, BookOpen,
-  Sparkles, Scissors, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
+  Sparkles, Scissors, ImageMinus, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Wand2, BadgeCheck, Grid3x3, Dices,
   SquareStack, Link2,
 } from 'lucide-react';
@@ -16,7 +16,6 @@ const ICONS = {
   generator: Sparkles,
   vectorizer: Scissors,
   bgRemover: ImageMinus,
-  upscaler: ZoomIn,
   converter: FileSymlink,
   aiLabelRemover: BadgeCheck,
   stockBuilder: SquareStack,

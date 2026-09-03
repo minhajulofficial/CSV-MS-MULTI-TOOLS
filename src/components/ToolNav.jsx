@@ -12,20 +12,19 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, BarChart3, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import PopoverBackdrop from './popups/PopoverBackdrop';
 import ToolGuidePopup from './popups/ToolGuidePopup';
-import { isAdmin, DEFAULT_TOOLS, getToolOrder } from '../services/userService';
+import { isAdmin, DEFAULT_TOOLS, getToolOrder, getUpscalerLink } from '../services/userService';
 
 const NAV_ITEMS = [
   { key: 'generator',  to: '/tools/generator', label: 'Generator',      Icon: Sparkles    },
   { key: 'vectorizer', to: '/tools/vectorizer',  label: 'Vectorizer',         Icon: Scissors    },
   { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },
-  { key: 'upscaler',   to: '/tools/upscaler',    label: 'Image Upscaler',     Icon: ZoomIn      },
   { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Builder', Icon: SquareStack },
   { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'Prompt Generator', Icon: Wand2 },
 ];
@@ -85,6 +84,13 @@ export default function ToolNav() {
 
   const items = withCfg(NAV_ITEMS);
   const moreTools = withCfg(MORE_TOOLS);
+  const upscaler = getUpscalerLink(settings);
+  if (upscaler.active) {
+    // Insert the external upscaler link after "BG Remover", preserving the
+    // tool's previous position in the rail. Opens in a new tab.
+    const idx = items.findIndex((it) => it.key === 'bgRemover') + 1;
+    items.splice(idx, 0, { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn });
+  }
 
   function close() { setOpen(false); closeOthers(); }
 
@@ -363,55 +369,62 @@ export default function ToolNav() {
 // secondary "More" section. Keeps badge / lock / cost rendering
 // identical no matter where the tool lives.
 function ToolLink({ item, location, admin, currentUser, onNavigate, collapsed }) {
-  const { key, to, label, Icon, cfg } = item;
+  const { key, to, label, Icon, cfg, external } = item;
   const access = cfg?.accessLevel || 'free';
   const cost = Number(cfg?.cost) || 0;
   const requireLogin = cfg?.requireLogin !== false;
-  const locked = !admin && requireLogin && !currentUser;
-  const isActive = location.pathname === to
-    || (to !== '/' && location.pathname.startsWith(to));
-  return (
-    <li key={key}>
-      <Link
-        to={to}
-        onClick={onNavigate}
-        title={collapsed ? label : undefined}
-        aria-label={label}
-        className={`group flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-          collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-        } ${
-          isActive
-            ? 'bg-green-500 text-white shadow-sm'
-            : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-        }`}
-      >
-        <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+  const locked = !external && !admin && requireLogin && !currentUser;
+  const isActive = !external && (location.pathname === to
+    || (to !== '/' && location.pathname.startsWith(to)));
+  const linkCls = `group flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
+    collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
+  } ${
+    isActive
+      ? 'bg-green-500 text-white shadow-sm'
+      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+  }`;
+  const inner = (
+    <>
+      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+        isActive
+          ? 'bg-white/20 text-white'
+          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white'
+      }`}>
+        <Icon size={13} />
+      </span>
+      <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
+      {external && <ExternalLink size={11} className={collapsed ? 'lg:hidden' : ''} aria-label="Opens in new tab" />}
+      {cfg?.featured && (
+        <Star size={11} className={`${isActive ? 'text-white/90' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Featured" />
+      )}
+      {access === 'premium' && (
+        <Crown size={11} className={`${isActive ? 'text-white' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Premium" />
+      )}
+      {locked && (
+        <Lock size={11} className={`${isActive ? 'text-white/80' : 'text-gray-400'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Sign-in required" />
+      )}
+      {!locked && !external && cost > 0 && access !== 'premium' && (
+        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${collapsed ? 'lg:hidden' : ''} ${
           isActive
             ? 'bg-white/20 text-white'
-            : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white'
+            : 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
         }`}>
-          <Icon size={13} />
+          {cost}cr
         </span>
-        <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
-        {cfg?.featured && (
-          <Star size={11} className={`${isActive ? 'text-white/90' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Featured" />
-        )}
-        {access === 'premium' && (
-          <Crown size={11} className={`${isActive ? 'text-white' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Premium" />
-        )}
-        {locked && (
-          <Lock size={11} className={`${isActive ? 'text-white/80' : 'text-gray-400'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Sign-in required" />
-        )}
-        {!locked && cost > 0 && access !== 'premium' && (
-          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${collapsed ? 'lg:hidden' : ''} ${
-            isActive
-              ? 'bg-white/20 text-white'
-              : 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
-          }`}>
-            {cost}cr
-          </span>
-        )}
-      </Link>
+      )}
+    </>
+  );
+  return (
+    <li key={key}>
+      {external ? (
+        <a href={to} target="_blank" rel="noopener noreferrer" className={linkCls} title={collapsed ? label : undefined} aria-label={label}>
+          {inner}
+        </a>
+      ) : (
+        <Link to={to} onClick={onNavigate} className={linkCls} title={collapsed ? label : undefined} aria-label={label}>
+          {inner}
+        </Link>
+      )}
     </li>
   );
 }

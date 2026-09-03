@@ -58,27 +58,6 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/generator', 'AI Metadata Generator'),
     ],
   },
-  upscaler: {
-    title: 'Image Upscaler',
-    description:
-      'Free image upscaler with two engines: instant Fast mode (Pillow LANCZOS, ~50 ms) and Real-ESRGAN AI Enhance for detail recovery. Upscale microstock photos 2×, 4× or 6× to PNG or JPEG. No signup, no API key.',
-    keywords: [
-      'free image upscaler',
-      'AI image upscaler',
-      'Real-ESRGAN online',
-      'enlarge photo without losing quality',
-      '2x upscaler',
-      '4x upscaler',
-      '6x upscaler',
-      'microstock upscaler',
-      'super resolution',
-      'PixelBoost upscaler',
-    ],
-    jsonLd: [
-      softwareLd({ name: 'Image Upscaler', slug: '/tools/upscaler', description: 'Free image upscaler with Fast (LANCZOS) and Real-ESRGAN AI Enhance modes at 2×, 4× and 6×.' }),
-      breadcrumbLd('/tools/upscaler', 'Image Upscaler'),
-    ],
-  },
   bgRemover: {
     title: 'Background Remover',
     description:

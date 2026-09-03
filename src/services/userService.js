@@ -25,11 +25,10 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'upscaler', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'analyzer', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
-  upscaler:   { label: 'Image Upscaler', route: '/tools/upscaler', tagline: 'Upscale photos 2–6× with crisp detail for premium portfolios.' },
   bgRemover:  { label: 'Background Remover', route: '/tools/bg-remover', tagline: 'Cut out backgrounds in one click — perfect for product shots.' },
   converter:  { label: 'File Converter', route: '/tools/converter', tagline: 'Convert JPG, PNG, WebP and more between formats in bulk.' },
   bento:      { label: 'Bento Builder', route: '/tools/bento', tagline: 'Design clean bento grids from your best images.' },
@@ -59,7 +58,6 @@ export const TOOL_META = {
 // Admin can override every value live from the admin panel.
 export const DEFAULT_TOOLS = {
   generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, order: 10, featured: true },
-  upscaler:    { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 40, featured: false },
   bgRemover:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 30, featured: false },
   converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false },
   bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false },
@@ -106,7 +104,7 @@ export function sortedToolKeys(settings) {
 // Tools that have a batch / multi-file upload queue. Admin can edit
 // `uploadLimit` for these from the Tools & Credits tab. Other tools
 // either accept a single file or don't take an upload at all.
-export const TOOLS_WITH_UPLOAD_LIMIT = ['generator', 'upscaler', 'bgRemover', 'converter', 'vectorizer'];
+export const TOOLS_WITH_UPLOAD_LIMIT = ['generator', 'bgRemover', 'converter', 'vectorizer'];
 
 /**
  * Effective upload limit for a tool. Returns `Infinity` when admin has
@@ -121,6 +119,18 @@ export function getToolUploadLimit(settings, toolKey) {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return Infinity;
   return Math.floor(n);
+}
+
+// Effective external upscaler link, admin-managed from the Header settings.
+// Returns { enabled, url, label }. Only used when enabled is true AND a
+// non-empty https:// url is configured — otherwise callers hide the link.
+export function getUpscalerLink(settings) {
+  const u = settings?.header?.upscaler || {};
+  const enabled = u.enabled === true;
+  const url = String(u.url || '').trim();
+  const label = String(u.label || '').trim() || 'Image Upscaler';
+  const active = enabled && /^https?:\/\//.test(url);
+  return { enabled, url, label, active };
 }
 
 // Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.
@@ -138,9 +148,8 @@ export function isAdmin(user) {
   return !!user && user.email === ADMIN_EMAIL;
 }
 
-// True when the user is on a paid plan (or is the admin). Used by the
-// upscaler tool to gate premium-only models — admin counts as premium
-// so they can preview the locked options.
+// True when the user is on a paid plan (or is the admin). Admin counts as
+// premium so they can preview locked/premium-gated options.
 export function isPremium(userOrDoc) {
   if (!userOrDoc) return false;
   if (userOrDoc.email === ADMIN_EMAIL) return true;
@@ -571,6 +580,15 @@ export const DEFAULT_SETTINGS = {
     sourceUrl: 'https://github.com/minhajulofficial/microstock-metadata-generator-ui',
     sourceLabel: 'View source',
     navLinks: [],
+    // External "Image Upscaler" link. When enabled + a url is set, the
+    // upscaler links across the app (topbar dropdown, left rail, /tools
+    // page) point to this URL in a new tab instead of a removed internal
+    // tool. Admin manages this from the Header / Top bar settings.
+    upscaler: {
+      enabled: false,
+      url: '',
+      label: 'Image Upscaler',
+    },
   },
 
   // Footer

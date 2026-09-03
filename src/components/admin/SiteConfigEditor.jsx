@@ -466,6 +466,18 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Toggle value={header.showRefresh !== false} onChange={(v) => patch('header', { showRefresh: v })} label="Show refresh button" />
         </div>
         <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Image Upscaler (external link)</p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+            The internal upscaler has been removed. When enabled, every upscaler entry ("Open tool") links out to the
+            external URL below in a new tab. Leave disabled to hide upscaler entries entirely.
+          </p>
+          <div className="grid md:grid-cols-2 gap-4">
+            <Toggle value={header.upscaler?.enabled === true} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), enabled: v } })} label="Enable upscaler external link" />
+            <Field label="Upscaler URL"><Text value={header.upscaler?.url || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), url: v } })} placeholder="https://pixelboost.vercel.app" /></Field>
+            <Field label="Label"><Text value={header.upscaler?.label || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), label: v } })} placeholder="Image Upscaler" /></Field>
+          </div>
+        </div>
+        <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-800">
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Topbar nav links</p>
           <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
             Custom links shown in the topbar after the built-in ones. Use a site path (e.g. /tools) for internal pages or
