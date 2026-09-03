@@ -72,8 +72,6 @@ import UserSubscriptionManager from '../components/admin/UserSubscriptionManager
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import UsefulLinksTab from '../components/admin/UsefulLinksTab';
-import IntelAdminTab from '../components/admin/IntelAdminTab';
-import AssetTrackerAdminTab from '../components/admin/AssetTrackerAdminTab';
 import PhotoroomAdminTab from '../components/admin/PhotoroomAdminTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -105,8 +103,6 @@ const TAB_GROUPS = [
       { id: 'announcements', label: 'Announcements', icon: Megaphone },
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
       { id: 'usefullinks', label: 'Useful Links', icon: Link2 },
-      { id: 'intel', label: 'Market Intel', icon: Sparkles },
-      { id: 'assettracker', label: 'Asset Tracker', icon: BarChart3 },
       { id: 'photoroom', label: 'Photoroom Ext', icon: Sparkles },
     ],
   },
@@ -914,24 +910,6 @@ export default function AdminPanel() {
 
       {tab === 'usefullinks' && (
         <UsefulLinksTab />
-      )}
-
-      {tab === 'intel' && settingsDraft && (
-        <IntelAdminTab
-          settingsDraft={settingsDraft}
-          setSettingsDraft={setSettingsDraft}
-          onSave={handleSaveSettings}
-          saving={savingSettings}
-        />
-      )}
-
-      {tab === 'assettracker' && settingsDraft && (
-        <AssetTrackerAdminTab
-          settingsDraft={settingsDraft}
-          setSettingsDraft={setSettingsDraft}
-          onSave={handleSaveSettings}
-          saving={savingSettings}
-        />
       )}
 
       {tab === 'photoroom' && (
