@@ -72,7 +72,6 @@ import UserSubscriptionManager from '../components/admin/UserSubscriptionManager
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import UsefulLinksTab from '../components/admin/UsefulLinksTab';
-import MicrostockTab from '../components/admin/MicrostockTab';
 import IntelAdminTab from '../components/admin/IntelAdminTab';
 import AssetTrackerAdminTab from '../components/admin/AssetTrackerAdminTab';
 import PhotoroomAdminTab from '../components/admin/PhotoroomAdminTab';
@@ -106,7 +105,6 @@ const TAB_GROUPS = [
       { id: 'announcements', label: 'Announcements', icon: Megaphone },
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
       { id: 'usefullinks', label: 'Useful Links', icon: Link2 },
-      { id: 'microstock', label: 'Microstock data', icon: Sparkles },
       { id: 'intel', label: 'Market Intel', icon: Sparkles },
       { id: 'assettracker', label: 'Asset Tracker', icon: BarChart3 },
       { id: 'photoroom', label: 'Photoroom Ext', icon: Sparkles },
@@ -916,10 +914,6 @@ export default function AdminPanel() {
 
       {tab === 'usefullinks' && (
         <UsefulLinksTab />
-      )}
-
-      {tab === 'microstock' && (
-        <MicrostockTab />
       )}
 
       {tab === 'intel' && settingsDraft && (

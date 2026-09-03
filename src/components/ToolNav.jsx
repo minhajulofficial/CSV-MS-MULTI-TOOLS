@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
-  Palette, Hash, BarChart3, Lock, Crown, Menu, X, Calendar,
+  Palette, Hash, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
   Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink,
 } from 'lucide-react';
@@ -32,9 +32,7 @@ const NAV_ITEMS = [
 // Tools listed under the "More tools" section instead of the main Menu rail.
 // Kept as a list so it's trivial to move tools into / out of the secondary
 // section later.
-const MORE_TOOLS = [
-  { key: 'analyzer',  to: '/tools/analyzer',  label: 'Microstock Analyzer', Icon: BarChart3 },
-];
+const MORE_TOOLS = [];
 
 // Tools inside the "Others Tools" popup (opens from the Menu rail, below
 // Stock Builder — like csvnest's "All tools" flyout). These live ONLY in

@@ -40,7 +40,6 @@ const ToolAscii      = React.lazy(() => import('./pages/ToolAscii'));
 const ToolBento      = React.lazy(() => import('./pages/ToolBento'));
 const ToolConverter  = React.lazy(() => import('./pages/ToolConverter'));
 const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
-const ToolMicrostockAnalyzer = React.lazy(() => import('./pages/ToolMicrostockAnalyzer'));
 const ToolStockBuilder = React.lazy(() => import('./pages/ToolStockBuilder'));
 const ToolPromptGenerator = React.lazy(() => import('./pages/ToolPromptGenerator'));
 const ToolUsefulLinks = React.lazy(() => import('./pages/ToolUsefulLinks'));
@@ -142,14 +141,6 @@ function App() {
                   }
                 />
                 <Route path="/tools/color-vectorizer" element={<Navigate to="/tools/vectorizer" replace />} />
-                <Route
-                  path="/tools/analyzer"
-                  element={
-                    <Suspense fallback={<ToolFallback />}>
-                      <ToolMicrostockAnalyzer />
-                    </Suspense>
-                  }
-                />
                 <Route
                   path="/tools/stock-builder"
                   element={

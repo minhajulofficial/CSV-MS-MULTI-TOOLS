@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
 import {
   X, Search, ArrowRight, BookOpen,
   Sparkles, Scissors, ImageMinus, FileSymlink, LayoutGrid,
-  Palette, Hash, BarChart3, Wand2, BadgeCheck, Grid3x3, Dices,
+  Palette, Hash, Wand2, BadgeCheck, Grid3x3, Dices,
   SquareStack, Link2,
 } from 'lucide-react';
 import TOOL_GUIDE from '../../data/toolGuide';
@@ -22,7 +22,6 @@ const ICONS = {
   palette: Palette,
   ascii: Hash,
   bento: LayoutGrid,
-  analyzer: BarChart3,
   promptGenerator: Wand2,
   ditherStudio: Grid3x3,
   halftoneStudio: Dices,

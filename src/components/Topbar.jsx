@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar, ChevronDown, FileSymlink, Scissors, BarChart3, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -283,9 +283,7 @@ function ToolsDropdown() {
 
   // Secondary tools grouped under a "More tools" divider in the dropdown,
   // mirroring the sidebar's secondary rail.
-  const moreItems = [
-    { key: 'analyzer',  to: '/tools/analyzer',  label: 'Microstock Analyzer', Icon: BarChart3  },
-  ]
+  const moreItems = []
     .map((it) => ({ ...it, cfg: { ...tools[it.key] || {} }, order: getToolOrder(settings, it.key) }))
     .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));

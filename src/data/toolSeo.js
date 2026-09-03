@@ -176,31 +176,6 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/vectorizer', 'Vectorizer'),
     ],
   },
-  analyzer: {
-    title: 'Microstock Analyzer',
-    description:
-      'Live snapshot of trending categories, top-downloaded assets and hot search keywords across Adobe Stock, Shutterstock and Magnific (freepik). Know what sells before you shoot.',
-    keywords: [
-      'microstock analyzer',
-      'adobe stock trends',
-      'shutterstock trends',
-      'freepik trends',
-      'magnific trends',
-      'microstock keywords',
-      'trending categories microstock',
-      'top selling microstock',
-      'microstock contributor research',
-      'stock photo trends',
-    ],
-    jsonLd: [
-      softwareLd({
-        name: 'Microstock Analyzer',
-        slug: '/tools/analyzer',
-        description: 'Trending categories, top downloads and hot search keywords for Adobe Stock, Shutterstock and Magnific (freepik).',
-      }),
-      breadcrumbLd('/tools/analyzer', 'Microstock Analyzer'),
-    ],
-  },
   stockBuilder: {
     title: 'Stock Image Builder',
     description:

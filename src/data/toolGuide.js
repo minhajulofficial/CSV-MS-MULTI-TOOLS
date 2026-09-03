@@ -191,26 +191,6 @@ const TOOL_GUIDE = [
     ],
   },
   {
-    key: 'analyzer',
-    name: 'Microstock Analyzer',
-    route: '/tools/analyzer',
-    category: 'Research & Links',
-    tagline: 'Score demand, competition and opportunity across agencies.',
-    what: 'A live dashboard of microstock platform facts — royalty rates, payout thresholds, content types and trending topics — that auto-refreshes and can be searched or exported.',
-    how: [
-      'Open the Analyzer — data loads from the live feed.',
-      'Search to filter platforms or topics.',
-      'Refresh for the latest figures (auto-refreshes every 60 s).',
-      'Copy or download the table, or hit Apply to open a signup page.',
-    ],
-    options: [
-      { label: 'Search', desc: 'Filters platforms and topics by keyword.' },
-      { label: 'Refresh', desc: 'Forces a manual resync of the live data.' },
-      { label: 'Apply', desc: 'Opens that platform\u2019s contributor signup page.' },
-      { label: 'Copy / Download', desc: 'Exports the table data to clipboard or a file.' },
-    ],
-  },
-  {
     key: 'promptGenerator',
     name: 'AI Prompt Generator',
     route: '/tools/prompt-generator',

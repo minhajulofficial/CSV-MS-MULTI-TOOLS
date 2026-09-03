@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Sparkles, Zap, Layers, ArrowRight, Check, Cpu, Globe2, Shield, Crown,
   Upload as UploadIcon, Settings as SettingsIcon, Download, Play, BookOpen,
-  ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors, BarChart3,
+  ZoomIn, ImageMinus, LayoutGrid, Palette as PaletteIcon, Hash, Wrench, FileSymlink, Scissors,
   Lock, MousePointerClick, Wand2, SquareStack, Puzzle, BadgeCheck, Grid3x3, Dices, ExternalLink,
 } from 'lucide-react';
 import { planIconFor, normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
@@ -45,7 +45,7 @@ export default function Landing() {
     'Freepik metadata', 'Vecteezy keywords', 'image upscaler',
     'background remover', 'image vectorizer', 'silhouette SVG',
     'PNG to JPG converter', 'image color palette', 'ASCII art generator',
-    'microstock analyzer', 'stock photography tools', 'CSV Tree',
+    'stock photography tools', 'CSV Tree',
     'microstock chrome extensions', 'photoroom extension',
   ];
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://csvtree.pro.bd';
@@ -60,7 +60,6 @@ export default function Landing() {
     { name: 'Background Remover',    path: '/tools/bg-remover' },
     { name: 'Silhouette Vectorizer', path: '/tools/vectorizer' },
     { name: 'File Converter',        path: '/tools/converter' },
-    { name: 'Microstock Analyzer',   path: '/tools/analyzer' },
     { name: 'Color Palette',         path: '/tools/palette' },
     { name: 'ASCII Vision',          path: '/tools/ascii' },
     { name: 'Stock Image Builder',   path: '/tools/stock-builder' },
@@ -104,10 +103,10 @@ export default function Landing() {
       '@context': 'https://schema.org',
       '@type': 'FAQPage',
       mainEntity: [
-        { q: 'What is CSV Tree?', a: 'CSV Tree is an AI-powered toolkit for microstock contributors. It bundles metadata generation, image-to-prompt reverse engineering, AI upscaling, background removal, silhouette vectorization, file conversion, color palette extraction, ASCII art and a microstock trend analyzer into a single workspace.' },
+        { q: 'What is CSV Tree?', a: 'CSV Tree is an AI-powered toolkit for microstock contributors. It bundles metadata generation, image-to-prompt reverse engineering, AI upscaling, background removal, silhouette vectorization, file conversion, color palette extraction and ASCII art into a single workspace.' },
         { q: 'How does image-to-prompt work?', a: 'Upload any image and CSV Tree uses a vision-capable AI model (Groq Llama vision, Gemini 2.0 Flash, GPT-4o Mini, Pixtral or OpenRouter) to produce a descriptive text prompt you can paste into Midjourney, DALL·E, Stable Diffusion or any other image model.' },
         { q: 'Which microstock platforms are supported?', a: 'Metadata is optimized for AdobeStock, Shutterstock, Magnific (Freepik), Vecteezy, Depositphotos, 123RF, Dreamstime and a generic format that fits every other site.' },
-        { q: 'Is CSV Tree free?', a: `Yes. Sign up gets you ${freePlan.credits} free credits to start. Background remover, vectorizer, converter, palette, ASCII and analyzer are always free and run entirely in your browser.` },
+        { q: 'Is CSV Tree free?', a: `Yes. Sign up gets you ${freePlan.credits} free credits to start. Background remover, vectorizer, converter, palette and ASCII are always free and run entirely in your browser.` },
       ].map(({ q, a }) => ({
         '@type': 'Question',
         name: q,
@@ -267,11 +266,6 @@ function ToolsShowcase({ tools }) {
       key: 'converter', to: '/tools/converter',  label: 'File Converter',
       Icon: FileSymlink, gradient: 'from-sky-400 to-blue-600',
       blurb: 'Convert PNG ↔ JPG ↔ WebP, merge multiple images into a single PDF, or split a PDF into per-page images.',
-    },
-    {
-      key: 'analyzer',  to: '/tools/analyzer',   label: 'Microstock Analyzer',
-      Icon: BarChart3,  gradient: 'from-rose-400 to-fuchsia-600',
-      blurb: 'See trending categories, top-downloaded assets and hot search keywords on Adobe Stock, Shutterstock and Magnific (freepik). Know what sells before you shoot.',
     },
     {
       key: 'bento',     to: '/tools/bento',      label: 'Bento Builder',
@@ -747,7 +741,7 @@ function FAQ() {
   const items = [
     { q: 'What is CSV Tree?', a: 'A toolkit for microstock contributors. Generate metadata, reverse prompts from images, upscale, remove backgrounds, vectorize silhouettes, convert files, study trends — every step of the workflow under one login.' },
     { q: 'How does image-to-prompt work?', a: 'Drop any image in. A vision-capable AI model (Groq Llama vision, Gemini 2.0 Flash, GPT-4o Mini, Pixtral 12B or any model on OpenRouter) returns a detailed text prompt you can paste straight into Midjourney, DALL·E, Stable Diffusion or any other image generator.' },
-    { q: 'Which tools cost credits?', a: 'The AI Metadata Generator and Image to Prompt mode draw from your credit balance per run. The upscaler AI engine is also credit-based. Everything else — browser upscaler, BG remover, vectorizer, converter, palette, ASCII, analyzer — is free.' },
+    { q: 'Which tools cost credits?', a: 'The AI Metadata Generator and Image to Prompt mode draw from your credit balance per run. The upscaler AI engine is also credit-based. Everything else — browser upscaler, BG remover, vectorizer, converter, palette, ASCII — is free.' },
     { q: 'Which AI providers are supported?', a: 'Groq (Llama 4 Scout vision), Google Gemini 2.0 Flash, OpenAI GPT-4o Mini, Mistral (Pixtral 12B) and OpenRouter. You can plug in your own keys in Settings.' },
     { q: 'How do I pay from Bangladesh?', a: 'Use bKash or Nagad "Send Money" — instructions appear on the credits page after you pick a plan.' },
     { q: 'Do unused credits expire?', a: 'No. Free credits never expire. Subscription credits roll over for up to 60–90 days depending on the plan.' },
