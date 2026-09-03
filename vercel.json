@@ -6,6 +6,6 @@
     { "path": "/api/cron/expire-subscriptions", "schedule": "0 2 * * *" },
     { "path": "/api/cron/subscription-reminders", "schedule": "0 9 * * *" },
     { "path": "/api/cron/microstock-auto-sync", "schedule": "0 4 * * *" },
-    { "path": "/api/cron/aggregator-sync", "schedule": "0 */6 * * *" }
+    { "path": "/api/cron/aggregator-sync", "schedule": "0 6 * * *" }
   ]
 }
