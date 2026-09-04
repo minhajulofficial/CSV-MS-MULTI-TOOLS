@@ -31,12 +31,21 @@ import {
   Tag as TagIcon,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   Cpu,
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
   Activity,
   Link2,
+  Bell,
+  CreditCard,
+  Layers,
+  Globe,
+  Settings,
+  Monitor,
+  FileText,
+  Server,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -78,39 +87,108 @@ import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
 import { sortedPriceEntries } from '../utils/pricing';
 
-// Sidebar tabs grouped into thematic sections so the admin panel
-// scales as new options get added.
+// Modern Admin Panel Structure — WordPress-like hierarchy
 const TAB_GROUPS = [
   {
     label: 'Overview',
+    icon: BarChart3,
     items: [
       { id: 'overview', label: 'Overview', icon: BarChart3 },
       { id: 'reports', label: 'Reports', icon: Activity },
       { id: 'messages', label: 'Messages', icon: Mail },
+      { id: 'announcements', label: 'Announcements', icon: Megaphone },
+      {
+        id: 'notifications', label: 'Notifications', icon: Bell,
+        children: [
+          { id: 'notification-settings', label: 'Notification Settings', icon: Settings },
+        ],
+      },
     ],
   },
   {
     label: 'Users & Money',
+    icon: UsersIcon,
     items: [
-      { id: 'users', label: 'Users', icon: UsersIcon },
-      { id: 'payments', label: 'Payments', icon: Wallet },
+      {
+        id: 'users', label: 'Users', icon: UsersIcon,
+        children: [
+          { id: 'users-free', label: 'Free', icon: UsersIcon },
+          { id: 'users-pro', label: 'Pro', icon: Crown },
+          { id: 'users-plus', label: 'Plus / Lifetime', icon: Crown },
+        ],
+      },
+      {
+        id: 'payments', label: 'Payments', icon: Wallet,
+        children: [
+          { id: 'payment-methods', label: 'Payment Methods', icon: CreditCard },
+        ],
+      },
+      { id: 'pricing-tiers', label: 'Pricing Tiers', icon: Coins },
     ],
   },
   {
-    label: 'Content',
+    label: 'Content & Tools',
+    icon: Wrench,
     items: [
-      { id: 'siteconfig', label: 'Site config', icon: Palette },
-      { id: 'announcements', label: 'Announcements', icon: Megaphone },
+      {
+        id: 'tools', label: 'Tools', icon: Wrench,
+        children: [
+          { id: 'tools-all', label: 'All Tools', icon: Layers },
+          { id: 'tools-active', label: 'Active Tools', icon: Check },
+          { id: 'tools-inactive', label: 'Inactive Tools', icon: X },
+          { id: 'tools-add', label: 'Add New Tool', icon: Plus },
+        ],
+      },
+      {
+        id: 'credits-alignment', label: 'Credits & Alignment', icon: Coins,
+        children: [
+          { id: 'credit-rules', label: 'Credit Rules', icon: FileText },
+          { id: 'tool-credit-cost', label: 'Tool Credit Cost', icon: Coins },
+          { id: 'tool-order', label: 'Tool Order', icon: Layers },
+          { id: 'alignment-priority', label: 'Alignment / Priority', icon: Layers },
+        ],
+      },
+      {
+        id: 'ai-providers', label: 'AI Providers', icon: Cpu,
+        children: [
+          { id: 'ai-providers-list', label: 'Providers', icon: Cpu },
+          { id: 'ai-api-config', label: 'API Configuration', icon: KeyRound },
+          { id: 'ai-models', label: 'Models', icon: Server },
+          { id: 'ai-default-provider', label: 'Default Provider', icon: Settings },
+        ],
+      },
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
       { id: 'usefullinks', label: 'Useful Links', icon: Link2 },
-      { id: 'photoroom', label: 'Photoroom Ext', icon: Sparkles },
+      { id: 'photoroom', label: 'Photoroom', icon: Sparkles },
     ],
   },
   {
     label: 'System',
+    icon: Settings,
     items: [
-      { id: 'tools', label: 'Tools & Credits', icon: Wrench },
-      { id: 'settings', label: 'Settings', icon: Sliders },
+      {
+        id: 'settings', label: 'Settings', icon: Sliders,
+        children: [
+          { id: 'site-config', label: 'Site Config', icon: Palette,
+            children: [
+              { id: 'site-config-general', label: 'General', icon: Settings },
+              { id: 'site-config-branding', label: 'Branding', icon: Palette },
+              { id: 'site-config-logo', label: 'Logo & Favicon', icon: Layers },
+              { id: 'site-config-seo', label: 'SEO', icon: Globe },
+              { id: 'site-config-social', label: 'Social Links', icon: Link2 },
+              { id: 'site-config-contact', label: 'Contact Information', icon: Mail },
+              { id: 'site-config-email', label: 'Email Settings', icon: Mail },
+              { id: 'site-config-auth', label: 'Authentication', icon: KeyRound },
+              { id: 'site-config-maintenance', label: 'Maintenance Mode', icon: Wrench },
+              { id: 'site-config-registration', label: 'Registration', icon: UsersIcon },
+              { id: 'site-config-security', label: 'Security', icon: Shield },
+              { id: 'site-config-other', label: 'Other Site Config', icon: Sliders },
+            ],
+          },
+          { id: 'system-preferences', label: 'System Preferences', icon: Sliders },
+        ],
+      },
+      { id: 'system-status', label: 'System Status', icon: Monitor },
     ],
   },
 ];
@@ -220,6 +298,43 @@ export default function AdminPanel() {
   const [tab, setTab] = useState('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readInitialSidebarState);
   const [globalNavHidden, setGlobalNavHidden] = useState(readInitialGlobalNavHidden);
+  const [expandedNav, setExpandedNav] = useState(() => new Set(['overview', 'users', 'payments', 'tools', 'credits-alignment', 'ai-providers', 'settings', 'site-config']));
+  const toggleNav = (id) => setExpandedNav((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const isNavExpanded = (id) => expandedNav.has(id);
+  const isItemActive = (item) => {
+    if (tab === item.id) return true;
+    if (item.children) {
+      for (const c of item.children) {
+        if (tab === c.id) return true;
+        if (c.children && c.children.some((g) => tab === g.id)) return true;
+      }
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    setExpandedNav((prev) => {
+      const newExpanded = new Set(prev);
+      let changed = false;
+      for (const group of TAB_GROUPS) {
+        for (const item of group.items) {
+          if (item.children) {
+            for (const child of item.children) {
+              if (tab === child.id || (child.children && child.children.some((g) => tab === g.id))) {
+                if (!newExpanded.has(item.id)) { newExpanded.add(item.id); changed = true; }
+              }
+              if (child.children) {
+                for (const gc of child.children) {
+                  if (tab === gc.id && !newExpanded.has(child.id)) { newExpanded.add(child.id); changed = true; }
+                }
+              }
+            }
+          }
+        }
+      }
+      return changed ? newExpanded : prev;
+    });
+  }, [tab]);
   const [users, setUsers] = useState([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -310,7 +425,11 @@ export default function AdminPanel() {
   const filteredUsers = users.filter((u) => {
     const q = search.toLowerCase();
     const matchSearch = !q || (u.email || '').toLowerCase().includes(q) || (u.displayName || '').toLowerCase().includes(q);
-    const matchPlan = planFilter === 'all' || u.plan === planFilter;
+    let matchPlan = true;
+    if (tab === 'users-free') matchPlan = (u.plan || 'free') === 'free';
+    else if (tab === 'users-pro') matchPlan = u.plan === 'pro';
+    else if (tab === 'users-plus') matchPlan = ['business', 'plus', 'lifetime', 'premium'].includes(u.plan || '');
+    else matchPlan = planFilter === 'all' || u.plan === planFilter;
     return matchSearch && matchPlan;
   });
 
@@ -591,28 +710,101 @@ export default function AdminPanel() {
                 {sidebarCollapsed && groupIdx > 0 && (
                   <div className="h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />
                 )}
-                {group.items.map((t) => {
-                  const Icon = t.icon;
-                  const active = tab === t.id;
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+                  const itemActive = isItemActive(item);
+                  const expanded = isNavExpanded(item.id);
+                  // Leaf item (no children) — simple button
+                  if (!hasChildren) {
+                    const active = tab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => setTab(item.id)}
+                        title={sidebarCollapsed ? item.label : undefined}
+                        aria-label={item.label}
+                        className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${sidebarCollapsed ? 'justify-center' : ''} ${active ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'}`}
+                      >
+                        <Icon size={14} className="shrink-0" />
+                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      </button>
+                    );
+                  }
+                  // Parent with children — expandable
                   return (
-                    <button
-                      key={t.id}
-                      onClick={() => setTab(t.id)}
-                      title={sidebarCollapsed ? t.label : undefined}
-                      aria-label={t.label}
-                      className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
-                        sidebarCollapsed ? 'justify-center' : ''
-                      } ${
-                        active
-                          ? 'bg-green-500/10 text-green-600 dark:text-green-400'
-                          : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'
-                      }`}
-                    >
-                      <Icon size={14} className="shrink-0" />
-                      {!sidebarCollapsed && (
-                        <span className="truncate">{t.label}</span>
+                    <div key={item.id}>
+                      <button
+                        onClick={() => { setTab(item.id); if (!expanded) toggleNav(item.id); }}
+                        title={sidebarCollapsed ? item.label : undefined}
+                        className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${sidebarCollapsed ? 'justify-center' : 'justify-between'} ${itemActive ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'}`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon size={14} className="shrink-0" />
+                          {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                        </span>
+                        {!sidebarCollapsed && (
+                          <span onClick={(e) => { e.stopPropagation(); toggleNav(item.id); }} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded">
+                            {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                          </span>
+                        )}
+                      </button>
+                      {!sidebarCollapsed && expanded && (
+                        <div className="ml-3 pl-2 border-l border-gray-100 dark:border-gray-800 space-y-0.5 mt-0.5">
+                          {item.children.map((child) => {
+                            const ChildIcon = child.icon;
+                            const hasGrand = Array.isArray(child.children) && child.children.length > 0;
+                            const childExpanded = isNavExpanded(child.id);
+                            const childActive = tab === child.id || (hasGrand && child.children.some((g) => tab === g.id));
+                            if (!hasGrand) {
+                              const cActive = tab === child.id;
+                              return (
+                                <button
+                                  key={child.id}
+                                  onClick={() => setTab(child.id)}
+                                  className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors ${cActive ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'}`}
+                                >
+                                  <ChildIcon size={12} className="shrink-0" />
+                                  <span className="truncate">{child.label}</span>
+                                </button>
+                              );
+                            }
+                            // Grandchildren (e.g., Site Config)
+                            return (
+                              <div key={child.id}>
+                                <button
+                                  onClick={() => { setTab(child.id); if (!childExpanded) toggleNav(child.id); }}
+                                  className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors ${childActive ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'}`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0"><ChildIcon size={12} className="shrink-0" /><span className="truncate">{child.label}</span></span>
+                                  <span onClick={(e) => { e.stopPropagation(); toggleNav(child.id); }} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded">
+                                    {childExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                                  </span>
+                                </button>
+                                {childExpanded && (
+                                  <div className="ml-3 pl-2 border-l border-gray-100 dark:border-gray-800 space-y-0.5 mt-0.5">
+                                    {child.children.map((gc) => {
+                                      const GcIcon = gc.icon;
+                                      const gcActive = tab === gc.id;
+                                      return (
+                                        <button
+                                          key={gc.id}
+                                          onClick={() => setTab(gc.id)}
+                                          className={`w-full flex items-center gap-2 px-2 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-colors ${gcActive ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'}`}
+                                        >
+                                          <GcIcon size={10} className="shrink-0" />
+                                          <span className="truncate">{gc.label}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </React.Fragment>
@@ -663,8 +855,13 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {tab === 'users' && (
+      {(tab === 'users' || tab === 'users-free' || tab === 'users-pro' || tab === 'users-plus') && (
         <div>
+          <div className="flex items-center gap-2 mb-3">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Users & Money → Users</span>
+            <span className="text-gray-300 dark:text-gray-600">›</span>
+            <span className="text-xs font-bold text-green-600 dark:text-green-400">{tab === 'users-free' ? 'Free' : tab === 'users-pro' ? 'Pro' : tab === 'users-plus' ? 'Plus / Lifetime' : 'All Users'}</span>
+          </div>
           <div className="flex items-center gap-2 mb-4 flex-wrap">
             <div className="relative flex-1 min-w-[200px]">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -676,7 +873,7 @@ export default function AdminPanel() {
                 className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 transition-all"
               />
             </div>
-            <select value={planFilter} onChange={(e) => setPlanFilter(e.target.value)}
+            <select value={tab === 'users-free' ? 'free' : tab === 'users-pro' ? 'pro' : tab === 'users-plus' ? 'plus' : planFilter} onChange={(e) => { if (tab.startsWith('users-')) setTab(e.target.value === 'free' ? 'users-free' : e.target.value === 'pro' ? 'users-pro' : e.target.value === 'plus' ? 'users-plus' : 'users'); else setPlanFilter(e.target.value); }}
               className="px-3 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 focus:outline-none focus:border-green-500">
               <option value="all">All plans</option>
               <option value="free">Free</option>
@@ -881,6 +1078,182 @@ export default function AdminPanel() {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {(tab === 'payment-methods') && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Wallet size={16} className="text-green-500" /> Payment Methods</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Configure which payment methods are enabled site-wide. Users will see only enabled methods at checkout.</p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {Object.entries(settingsDraft.payments?.methods || {}).map(([key, cfg]) => (
+                <div key={key} className="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+                  <span className="text-sm font-bold capitalize">{key}</span>
+                  <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...settingsDraft.payments, methods: { ...settingsDraft.payments.methods, [key]: { ...(cfg || {}), enabled: !cfg.enabled } } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${cfg.enabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+                </div>
+              ))}
+            </div>
+          </div>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
+          </button>
+        </div>
+      )}
+
+      {(tab === 'pricing-tiers' || tab === 'pricing-tiers') && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Coins size={16} className="text-green-500" /> Pricing Tiers</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Manage all pricing plans here. This is the single source of truth for Free / Starter / Pro / Business tiers.</p>
+          </div>
+          <PricingTiersEditor
+            freePlan={settingsDraft.freePlan}
+            prices={settingsDraft.prices}
+            onChangeFreePlan={(next) => setSettingsDraft({ ...settingsDraft, freePlan: next })}
+            onChangePrices={(next) => setSettingsDraft({ ...settingsDraft, prices: next })}
+          />
+          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save Pricing
+          </button>
+        </div>
+      )}
+
+      {(tab === 'notifications' || tab === 'notification-settings') && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Bell size={16} className="text-green-500" /> {tab === 'notification-settings' ? 'Notification Settings' : 'Notifications'}</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">{tab === 'notification-settings' ? 'Configure notification delivery, frequency, and channels.' : 'Operational notifications and admin activity. Separate from site configuration.'}</p>
+            {tab === 'notification-settings' ? (
+              <div className="space-y-3">
+                <BoolField label="Enable notifications" value={settingsDraft.notifications?.enabled !== false} onChange={(v) => setSettingsDraft({ ...settingsDraft, notifications: { ...(settingsDraft.notifications || {}), enabled: v } })} />
+                <BoolField label="Email notifications" value={!!settingsDraft.notifications?.emailEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notifications: { ...(settingsDraft.notifications || {}), emailEnabled: v } })} />
+                <BoolField label="Push notifications" value={!!settingsDraft.notifications?.pushEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notifications: { ...(settingsDraft.notifications || {}), pushEnabled: v } })} />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {(settingsDraft.notifications || []).length === 0 ? <p className="text-sm text-gray-500 text-center py-8">No notifications yet.</p> : (settingsDraft.notifications || []).map((n, i) => (
+                  <div key={i} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+                    <p className="text-sm font-medium">{n.title || n.message || `Notification ${i+1}`}</p>
+                    <p className="text-xs text-gray-500">{n.body || n.text || ''}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
+          </button>
+        </div>
+      )}
+
+      {(tab === 'tools' || tab === 'tools-all' || tab === 'tools-active' || tab === 'tools-inactive' || tab === 'tools-add') && settingsDraft && (
+        <div className="space-y-4">
+          {tab === 'tools-add' ? (
+            <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-8 text-center">
+              <Plus size={32} className="mx-auto mb-3 text-green-500" />
+              <h2 className="text-lg font-bold mb-2">Add New Tool</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">Create a new tool from scratch. Define its General, Configuration, AI Provider, Credits, Limits, Access, Input/Output, UI and Advanced settings.</p>
+              <button onClick={() => setTab('tools-all')} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider">Go to All Tools</button>
+            </div>
+          ) : (
+            <ToolsConfigTab
+              settingsDraft={settingsDraft}
+              setSettingsDraft={setSettingsDraft}
+              onSave={handleSaveSettings}
+              saving={savingSettings}
+              filter={tab === 'tools-active' ? 'active' : tab === 'tools-inactive' ? 'inactive' : 'all'}
+            />
+          )}
+        </div>
+      )}
+
+      {(tab === 'credits-alignment' || tab === 'credit-rules' || tab === 'tool-credit-cost' || tab === 'tool-order' || tab === 'alignment-priority') && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Coins size={16} className="text-green-500" /> Credits & Alignment — {tab === 'credit-rules' ? 'Credit Rules' : tab === 'tool-credit-cost' ? 'Tool Credit Cost' : tab === 'tool-order' ? 'Tool Order' : tab === 'alignment-priority' ? 'Alignment / Priority' : 'Overview'}</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Manage credit rules, per-tool costs, tool order and alignment priority from one place.</p>
+          </div>
+          <ToolsConfigTab
+            settingsDraft={settingsDraft}
+            setSettingsDraft={setSettingsDraft}
+            onSave={handleSaveSettings}
+            saving={savingSettings}
+            filter="all"
+          />
+        </div>
+      )}
+
+      {(tab === 'ai-providers' || tab === 'ai-providers-list' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-default-provider') && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Cpu size={16} className="text-green-500" /> AI Providers — {tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : 'Providers'}</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">AI Providers are separate from System Settings so tool configuration stays logically clean.</p>
+            {tab === 'ai-api-config' ? (
+              <div className="space-y-3">
+                <p className="text-sm text-gray-600 dark:text-gray-300">Configure API keys and endpoints for each provider. Keys are stored securely and never exposed to clients.</p>
+                <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-sm text-amber-800 dark:text-amber-200">API Configuration — manage provider keys in Firebase Console or via admin-provided keys per user.</div>
+              </div>
+            ) : tab === 'ai-models' ? (
+              <div className="space-y-2">
+                {PROVIDERS.map((p) => (
+                  <div key={p.id} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                    <div><p className="text-sm font-bold">{p.name}</p><p className="text-xs text-gray-500">{p.model}</p></div>
+                    <span className={`text-[10px] px-2 py-1 rounded-full font-bold uppercase ${settingsDraft.aiProviders?.[p.id] !== false ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>{settingsDraft.aiProviders?.[p.id] !== false ? 'On' : 'Off'}</span>
+                  </div>
+                ))}
+              </div>
+            ) : tab === 'ai-default-provider' ? (
+              <div className="space-y-3">
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-400">Default Provider</label>
+                <select value={settingsDraft.aiProviders?.defaultProvider || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, aiProviders: { ...(settingsDraft.aiProviders || {}), defaultProvider: e.target.value } })} className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm">
+                  <option value="">— Auto —</option>
+                  {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-2">
+                {PROVIDERS.map((p) => {
+                  const enabled = settingsDraft.aiProviders?.[p.id] !== false;
+                  return (
+                    <div key={p.id} className={`p-3 rounded-lg border ${enabled ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700' : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 opacity-60'}`}>
+                      <p className="text-sm font-bold">{p.name}</p>
+                      <p className="text-xs text-gray-500">{p.model}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(tab === 'site-config' || tab.startsWith('site-config-') || tab === 'system-preferences') && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+            <h2 className="text-base font-bold flex items-center gap-2"><Palette size={16} className="text-green-500" /> Site Config {tab !== 'site-config' && `› ${tab.replace('site-config-', '').replace(/-/g, ' ')}`}</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">All site configuration lives under System → Settings → Site Config. Use the sidebar to jump to a specific section.</p>
+          </div>
+          <SiteConfigEditor draft={settingsDraft} setDraft={setSettingsDraft} filterSection={tab.startsWith('site-config-') ? tab.replace('site-config-', '') : undefined} />
+          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save site config
+          </button>
+        </div>
+      )}
+
+      {(tab === 'system-status') && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Monitor size={16} className="text-green-500" /> System Status</h2>
+            <div className="grid md:grid-cols-3 gap-3">
+              <StatCard label="Users" value={stats.total} icon={<UsersIcon size={16}/>} color="green" />
+              <StatCard label="Paid" value={stats.pro + stats.business + stats.starter} icon={<Crown size={16}/>} color="yellow" />
+              <StatCard label="Blocked" value={stats.blocked} icon={<Ban size={16}/>} color="red" />
+            </div>
+            <div className="mt-4 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+              <p className="text-xs font-mono">Build: {typeof window !== 'undefined' ? window.location.hostname : 'csvtree'} · Env: {process.env.NODE_ENV} · Firebase: csvtree</p>
+            </div>
+          </div>
         </div>
       )}
 
