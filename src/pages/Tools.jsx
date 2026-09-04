@@ -7,7 +7,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, Scissors, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, ExternalLink, Crown, ChevronDown, X,
+  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, Scissors, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, ExternalLink, Crown,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -36,20 +36,10 @@ export default function Tools() {
   const { settings } = useSiteSettings();
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState('signup');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [allToolsOpen, setAllToolsOpen] = useState(false);
-  const [filter, setFilter] = useState('all');
 
   const tools = { ...DEFAULT_TOOLS, ...(settings?.tools || {}) };
   const keys = sortedToolKeys(settings);
   const upscaler = getUpscalerLink(settings);
-  const filteredKeys = filter === 'all' ? keys : keys.filter((k) => {
-    const cfg = tools[k] || {};
-    if (filter === 'free') return cfg.accessLevel !== 'premium' && cfg.accessLevel !== 'disabled' && cfg.enabled !== false;
-    if (filter === 'premium') return cfg.accessLevel === 'premium';
-    if (filter === 'featured') return !!cfg.featured;
-    return true;
-  });
 
   function openAuth(mode) {
     setAuthMode(mode || 'signup');
@@ -62,84 +52,9 @@ export default function Tools() {
         title="All Tools — Creator toolkit for microstock contributors | CSV Tree"
         description="Every CSV Tree tool in one place — metadata generator, image upscaler, background remover, bento builder, stock builder, AI prompt generator and more."
       />
-      <Topbar sidebarCollapsed onToggleSidebar={() => setSidebarOpen((v) => !v)} hideSidebarToggle={false} />
+      <Topbar sidebarCollapsed onToggleSidebar={() => {}} hideSidebarToggle />
 
-      {/* Full-screen left sidebar */}
-      <aside className={`fixed top-0 left-0 h-screen w-[320px] bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 z-40 flex flex-col transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
-        <div className="h-[56px] flex items-center justify-between px-4 border-b border-gray-100 dark:border-gray-800 shrink-0">
-          <span className="text-sm font-extrabold">Tools</span>
-          <button onClick={() => setSidebarOpen(false)} className="lg:hidden p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"><X size={16} /></button>
-        </div>
-
-        <div className="p-3 border-b border-gray-100 dark:border-gray-800">
-          <div className="relative">
-            <button onClick={() => setAllToolsOpen((v) => !v)} className="w-full flex items-center justify-between px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-bold hover:border-green-500 transition-colors">
-              <span className="flex items-center gap-2"><Wrench size={14} className="text-green-500" /> All Tools</span>
-              <ChevronDown size={14} className={`transition-transform ${allToolsOpen ? 'rotate-180' : ''}`} />
-            </button>
-            {allToolsOpen && (
-              <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl z-10 max-h-[60vh] overflow-y-auto">
-                <div className="p-2 flex gap-1 flex-wrap">
-                  {['all', 'free', 'premium', 'featured'].map((f) => (
-                    <button key={f} onClick={() => setFilter(f)} className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${filter === f ? 'bg-green-500 text-white' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200'}`}>{f}</button>
-                  ))}
-                </div>
-                <div className="p-2 space-y-1">
-                  {filteredKeys.map((key) => {
-                    const meta = TOOL_META[key] || { label: key };
-                    const Icon = ICONS[key] || Wrench;
-                    const cfg = tools[key] || {};
-                    if (cfg.enabled === false) return null;
-                    return (
-                      <Link key={key} to={meta.route} onClick={() => setSidebarOpen(false)} className="flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 text-sm">
-                        <span className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0"><Icon size={12} className="text-gray-600 dark:text-gray-300" /></span>
-                        <span className="truncate font-medium">{meta.label}</span>
-                        {cfg.featured && <Star size={10} className="text-amber-500 fill-current ml-auto" />}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-3 space-y-1">
-          {filteredKeys.map((key) => {
-            const meta = TOOL_META[key] || { label: key, route: '/', tagline: '' };
-            const Icon = ICONS[key] || Wrench;
-            const cfg = tools[key] || {};
-            if (cfg.enabled === false) return null;
-            const premium = cfg.accessLevel === 'premium';
-            return (
-              <Link key={key} to={meta.route} onClick={() => setSidebarOpen(false)} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 border border-transparent hover:border-gray-200 dark:hover:border-gray-700 transition-colors group">
-                <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center shadow-sm group-hover:shadow-md transition-shadow shrink-0">
-                  <Icon size={13} />
-                </span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold truncate">{meta.label}</p>
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{meta.tagline?.slice(0, 40)}</p>
-                </div>
-                {premium && <Crown size={10} className="text-amber-500 shrink-0" />}
-              </Link>
-            );
-          })}
-          {upscaler.active && (
-            <a href={upscaler.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-900/20 border border-transparent hover:border-blue-200 dark:hover:border-blue-800 transition-colors">
-              <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-400 to-cyan-600 text-white flex items-center justify-center shrink-0"><ZoomIn size={13} /></span>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold">{upscaler.label}</p>
-                <p className="text-[10px] text-gray-500">External</p>
-              </div>
-              <ExternalLink size={10} className="text-blue-500" />
-            </a>
-          )}
-        </div>
-      </aside>
-
-      {sidebarOpen && <div className="lg:hidden fixed inset-0 bg-black/40 z-30" onClick={() => setSidebarOpen(false)} />}
-
-      <main className="flex-1 pt-[56px] lg:pl-[320px]">
+      <main className="flex-1 pt-[56px]">
         <div className="max-w-6xl mx-auto px-4 pt-10 pb-16 w-full">
           {/* Hero */}
           <div className="text-center max-w-2xl mx-auto mb-10">

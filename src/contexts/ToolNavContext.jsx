@@ -13,7 +13,7 @@ import React, {
 } from 'react';
 
 const STORAGE_KEY = 'csvtree_toolnav_collapsed';
-const EXPANDED_WIDTH = '320px';
+const EXPANDED_WIDTH = '220px';
 const COLLAPSED_WIDTH = '60px';
 
 const ToolNavContext = createContext({
