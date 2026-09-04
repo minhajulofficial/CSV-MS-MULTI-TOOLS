@@ -75,7 +75,10 @@ export default function FlowAiProAdminTab() {
       await saveFlowAiConfig(next);
       setConfig(next);
       toast.success('Saved');
-    } catch { toast.error('Save failed'); }
+    } catch (err) {
+      console.error('Flow AI Pro save failed:', err);
+      toast.error('Save failed: ' + (err?.message || 'check Firestore rules — run: firebase deploy --only firestore:rules'));
+    }
     setSaving(false);
   };
 

@@ -7,10 +7,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // The single admin email that has elevated privileges.
+    // The single admin email that has elevated privileges (case-insensitive).
     function isAdmin() {
       return request.auth != null
-        && request.auth.token.email == 'minhajulofficial.bd@gmail.com';
+        && request.auth.token.email.matches('(?i)^minhajulofficial\\.bd@gmail\\.com$');
     }
 
     function isSignedIn() {
@@ -123,6 +123,12 @@ service cloud.firestore {
 
     // App-wide settings — readable by everyone, only admin can write.
     match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Flow AI Pro — same as settings, explicit for clarity
+    match /settings/flowai {
       allow read: if true;
       allow write: if isAdmin();
     }
