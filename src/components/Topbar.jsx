@@ -9,7 +9,7 @@ import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { isAdmin, getToolOrder, getUpscalerLink } from '../services/userService';
+import { isAdmin, getToolOrder, getUpscalerLink, getStockBuilderLink } from '../services/userService';
 import AuthModal from './AuthModal';
 import SiteBrand from './SiteBrand';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
@@ -279,6 +279,19 @@ function ToolsDropdown() {
   if (upscaler.active) {
     const idx = items.findIndex((it) => it.key === 'bgRemover') + 1;
     items.splice(idx, 0, { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn });
+  }
+
+  // Stock Builder external link — when enabled, replace internal Stock Builder with external
+  const stockBuilderLink = getStockBuilderLink(settings);
+  if (stockBuilderLink.active) {
+    const idx = items.findIndex((it) => it.key === 'stockBuilder');
+    if (idx !== -1) {
+      const cfg = tools['stockBuilder'] || {};
+      const isVisible = admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled');
+      if (isVisible) {
+        items[idx] = { key: 'stockBuilder', external: true, to: stockBuilderLink.url, label: stockBuilderLink.label, Icon: SquareStack };
+      }
+    }
   }
 
   // Secondary tools grouped under a "More tools" divider in the dropdown,

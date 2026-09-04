@@ -893,6 +893,17 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             <Field label="Label"><Text value={header.upscaler?.label || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), label: v } })} placeholder="Image Upscaler" /></Field>
           </div>
         </div>
+        <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Stock Image Builder (external link)</p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+            When enabled, Stock Builder entries link out to the separate Stock Builder site. Same DB — admin free/pro controls apply to the external site. Leave disabled to keep it as internal tool.
+          </p>
+          <div className="grid md:grid-cols-2 gap-4">
+            <Toggle value={header.stockBuilder?.enabled === true} onChange={(v) => patch('header', { stockBuilder: { ...(header.stockBuilder || {}), enabled: v } })} label="Enable Stock Builder external link" />
+            <Field label="Stock Builder URL"><Text value={header.stockBuilder?.url || ''} onChange={(v) => patch('header', { stockBuilder: { ...(header.stockBuilder || {}), url: v } })} placeholder="https://stock.csvtree.pro.bd" /></Field>
+            <Field label="Label"><Text value={header.stockBuilder?.label || ''} onChange={(v) => patch('header', { stockBuilder: { ...(header.stockBuilder || {}), label: v } })} placeholder="Stock Image Builder" /></Field>
+          </div>
+        </div>
       </Section>
 
       <Section id="pages" title="Pages (tutorials / events / offers)" icon={FileText} open={open} setOpen={setOpen} hidden={!isSectionVisible('pages')}>

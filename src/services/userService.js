@@ -133,6 +133,15 @@ export function getUpscalerLink(settings) {
   return { enabled, url, label, active };
 }
 
+export function getStockBuilderLink(settings) {
+  const s = settings?.header?.stockBuilder || {};
+  const enabled = s.enabled === true;
+  const url = String(s.url || '').trim();
+  const label = String(s.label || '').trim() || 'Stock Image Builder';
+  const active = enabled && /^https?:\/\//.test(url);
+  return { enabled, url, label, active };
+}
+
 // Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.
 // Free vs premium amounts let the admin give paid users a bigger refill.
 export const DEFAULT_CREDIT_RESET = {
