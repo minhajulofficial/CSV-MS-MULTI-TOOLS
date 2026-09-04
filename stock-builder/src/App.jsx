@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth, db } from './firebase/config';
 import StockBuilder from './pages/StockBuilder.jsx';
+import AuthModal from './components/AuthModal.jsx';
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [userDoc, setUserDoc] = useState(null);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showAuth, setShowAuth] = useState(false);
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, setUser);
@@ -17,6 +20,14 @@ export default function App() {
     }, () => setLoading(false));
     return () => { unsubAuth(); unsubSettings(); };
   }, []);
+
+  useEffect(() => {
+    if (!user?.uid) { setUserDoc(null); return; }
+    const unsubDoc = onSnapshot(doc(db, 'users', user.uid), (snap) => {
+      if (snap.exists()) setUserDoc(snap.data());
+    });
+    return () => unsubDoc();
+  }, [user?.uid]);
 
   if (loading) {
     return (
@@ -28,7 +39,8 @@ export default function App() {
 
   const toolCfg = settings?.tools?.stockBuilder || { enabled: true, accessLevel: 'free', requireLogin: false };
   const isAdmin = user?.email === 'minhajulofficial.bd@gmail.com';
-  const isPremium = user && settings && user.plan && user.plan !== 'free';
+  const plan = userDoc?.plan || 'free';
+  const isPremium = plan !== 'free';
 
   // Gate check — same logic as main site
   let gated = false;
@@ -45,7 +57,14 @@ export default function App() {
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
         <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-gray-200 bg-white px-4 dark:border-gray-800 dark:bg-gray-900">
           <a href="https://csvtree.pro.bd" className="flex items-center gap-2 font-bold text-green-600 dark:text-green-400">← CSV Tree</a>
-          <span className="text-sm text-gray-500">Stock Image Builder</span>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-gray-500 hidden sm:inline">Stock Image Builder</span>
+            {user ? (
+              <button onClick={() => signOut(auth)} className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">Sign Out</button>
+            ) : (
+              <button onClick={() => setShowAuth(true)} className="text-xs px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold">Sign In</button>
+            )}
+          </div>
         </header>
         <main className="flex-1 flex items-center justify-center p-8">
           <div className="max-w-md w-full rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-8 text-center">
@@ -53,16 +72,29 @@ export default function App() {
               {gateReason === 'disabled' ? 'Tool Disabled' : gateReason === 'sign-in-required' ? 'Sign In Required' : gateReason === 'premium-required' ? 'Premium Required' : 'Access Restricted'}
             </h2>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-              {gateReason === 'disabled' ? 'This tool is currently disabled by admin.' : gateReason === 'sign-in-required' ? 'Please sign in on the main site to use this tool.' : gateReason === 'premium-required' ? 'This tool requires a Pro plan. Upgrade on the main site.' : 'You do not have access to this tool.'}
+              {gateReason === 'disabled' ? 'This tool is currently disabled by admin.' : gateReason === 'sign-in-required' ? 'Please sign in to use this tool. Same account as CSV Tree.' : gateReason === 'premium-required' ? 'This tool requires a Pro plan. Upgrade on the main site (csvtree.pro.bd/pricing).' : 'You do not have access to this tool.'}
             </p>
-            <a href="https://csvtree.pro.bd" className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold">
-              Go to CSV Tree
-            </a>
+            {gateReason === 'sign-in-required' ? (
+              <button onClick={() => setShowAuth(true)} className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold">
+                Sign In / Sign Up
+              </button>
+            ) : (
+              <a href="https://csvtree.pro.bd" className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold">
+                Go to CSV Tree
+              </a>
+            )}
+            <p className="text-xs text-gray-400 mt-3">Same email/password or Google account as main site</p>
           </div>
         </main>
+        {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
       </div>
     );
   }
 
-  return <StockBuilder user={user} settings={settings} />;
+  return (
+    <>
+      <StockBuilder user={user} settings={settings} />
+      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
+    </>
+  );
 }
