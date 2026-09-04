@@ -7,8 +7,7 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToolGate } from '../hooks/useToolGate';
-import ToolGateBanner from '../components/ToolGateBanner';
-import CreditCostBadge from '../components/CreditCostBadge';
+import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import { getFlowAiConfig, subscribeFlowAiConfig } from '../services/flowAiProService';
 
 export default function ToolFlowAiPro() {
