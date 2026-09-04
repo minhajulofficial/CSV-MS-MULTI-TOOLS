@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Mail, Lock, User } from 'lucide-react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
-import { auth } from '../firebase/config';
+import { auth, db } from '../firebase/config';
+import { doc, getDoc } from 'firebase/firestore';
 
 export default function AuthModal({ onClose }) {
   const [mode, setMode] = useState('login');
@@ -10,6 +11,18 @@ export default function AuthModal({ onClose }) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [passwordEnabled, setPasswordEnabled] = useState(true);
+
+  useEffect(() => {
+    getDoc(doc(db, 'settings', 'app')).then((snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.auth && typeof data.auth.passwordEnabled === 'boolean') {
+          setPasswordEnabled(data.auth.passwordEnabled);
+        }
+      }
+    }).catch(() => {});
+  }, []);
 
   const handleEmail = async (e) => {
     e.preventDefault();
@@ -54,39 +67,45 @@ export default function AuthModal({ onClose }) {
           Continue with Google
         </button>
 
-        <div className="flex items-center gap-2 my-4">
-          <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
-          <span className="text-xs text-gray-400">or</span>
-          <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
-        </div>
-
-        <form onSubmit={handleEmail} className="space-y-3">
-          {mode === 'signup' && (
-            <div className="relative">
-              <User size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name (optional)" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:border-green-500" />
+        {passwordEnabled ? (
+          <>
+            <div className="flex items-center gap-2 my-4">
+              <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
+              <span className="text-xs text-gray-400">or</span>
+              <div className="flex-1 h-px bg-gray-200 dark:bg-gray-700" />
             </div>
-          )}
-          <div className="relative">
-            <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required className="w-full pl-9 pr-3 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:border-green-500" />
-          </div>
-          <div className="relative">
-            <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required className="w-full pl-9 pr-3 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:border-green-500" />
-          </div>
-          {error && <p className="text-xs text-red-500 bg-red-50 dark:bg-red-900/20 p-2 rounded-lg">{error}</p>}
-          <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold disabled:opacity-50">
-            {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
-          </button>
-        </form>
 
-        <p className="text-xs text-center text-gray-500 mt-4">
-          {mode === 'login' ? "Don't have an account? " : "Already have an account? "}
-          <button onClick={() => setMode(mode === 'login' ? 'signup' : 'login')} className="text-green-600 dark:text-green-400 font-bold hover:underline">
-            {mode === 'login' ? 'Sign up' : 'Sign in'}
-          </button>
-        </p>
+            <form onSubmit={handleEmail} className="space-y-3">
+              {mode === 'signup' && (
+                <div className="relative">
+                  <User size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name (optional)" className="w-full pl-9 pr-3 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:border-green-500" />
+                </div>
+              )}
+              <div className="relative">
+                <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required className="w-full pl-9 pr-3 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:border-green-500" />
+              </div>
+              <div className="relative">
+                <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required className="w-full pl-9 pr-3 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:outline-none focus:border-green-500" />
+              </div>
+              {error && <p className="text-xs text-red-500 bg-red-50 dark:bg-red-900/20 p-2 rounded-lg">{error}</p>}
+              <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold disabled:opacity-50">
+                {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+              </button>
+            </form>
+
+            <p className="text-xs text-center text-gray-500 mt-4">
+              {mode === 'login' ? "Don't have an account? " : "Already have an account? "}
+              <button onClick={() => setMode(mode === 'login' ? 'signup' : 'login')} className="text-green-600 dark:text-green-400 font-bold hover:underline">
+                {mode === 'login' ? 'Sign up' : 'Sign in'}
+              </button>
+            </p>
+          </>
+        ) : (
+          error && <p className="text-xs text-red-500 bg-red-50 dark:bg-red-900/20 p-2 rounded-lg mt-4">{error}</p>
+        )}
       </div>
     </div>
   );
