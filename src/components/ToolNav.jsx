@@ -12,7 +12,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink,
+  Wand2, Star, ChevronRight, ChevronDown, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -61,6 +61,7 @@ export default function ToolNav() {
   const [othersOpen, setOthersOpen] = useState(false);
   const [othersPos, setOthersPos] = useState(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [allToolsOpen, setAllToolsOpen] = useState(false);
   const othersBtnRef = useRef(null);
   const location = useLocation();
   const { currentUser } = useAuth();
@@ -133,7 +134,7 @@ export default function ToolNav() {
       )}
 
       <aside
-        className={`fixed top-0 left-0 h-screen w-[220px] lg:w-[var(--toolnav-w,220px)] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 z-40 flex flex-col transition-[width,transform] duration-300 ${
+        className={`fixed top-0 left-0 h-screen w-[320px] lg:w-[320px] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 z-40 flex flex-col transition-[width,transform] duration-300 ${
           open ? 'translate-x-0' : '-translate-x-full'
         } lg:translate-x-0`}
       >
@@ -171,6 +172,30 @@ export default function ToolNav() {
             <button onClick={close} className="lg:hidden p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors">
               <X size={16} />
             </button>
+          </div>
+        </div>
+
+        <div className={`px-3 py-3 border-b border-gray-100 dark:border-gray-800 ${collapsed ? 'lg:hidden' : ''}`}>
+          <div className="relative">
+            <button onClick={() => setAllToolsOpen((v) => !v)} className="w-full flex items-center justify-between px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-bold hover:border-green-500 transition-colors">
+              <span className="flex items-center gap-2"><Wrench size={14} className="text-green-500" /> All Tools</span>
+              <ChevronDown size={14} className={`transition-transform ${allToolsOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {allToolsOpen && (
+              <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl z-10 max-h-[50vh] overflow-y-auto">
+                <div className="p-2 space-y-1">
+                  {[...items, ...moreTools].map((it) => {
+                    const Icon = it.Icon;
+                    return (
+                      <Link key={it.key} to={it.to} onClick={() => { setAllToolsOpen(false); close(); }} className="flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 text-sm">
+                        <span className="w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0"><Icon size={12} className="text-gray-600 dark:text-gray-300" /></span>
+                        <span className="truncate font-medium">{it.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

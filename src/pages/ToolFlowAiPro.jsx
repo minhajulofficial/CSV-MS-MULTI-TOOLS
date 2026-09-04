@@ -34,7 +34,7 @@ export default function ToolFlowAiPro() {
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
         <ToolNav />
         <Topbar />
-        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)] flex items-center justify-center">
+        <main className="flex-1 pt-[56px] lg:pl-[320px] flex items-center justify-center">
           <div className="text-sm text-gray-500">Loading Flow AI Pro...</div>
         </main>
       </div>
@@ -50,7 +50,7 @@ export default function ToolFlowAiPro() {
       <SiteMeta {...getToolSeo('flowAiPro')} />
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav />
-      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+      <main className="flex-1 pt-[56px] lg:pl-[320px]">
         <div className="max-w-6xl mx-auto px-4 py-6">
           <Link to="/tools/generator" className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-green-600 dark:text-gray-400 dark:hover:text-green-400 mb-4">
             ← Back to Tools
