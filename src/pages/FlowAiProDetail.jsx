@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars */
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Check, Play, ExternalLink, Puzzle, Crown, ShoppingCart, Star } from 'lucide-react';

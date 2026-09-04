@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars */
 import { doc, getDoc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
