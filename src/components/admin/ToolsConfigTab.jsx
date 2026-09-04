@@ -35,10 +35,15 @@ const ACCESS_TONES = {
 export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave, saving }) {
   const tools = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
   const reset = { ...DEFAULT_CREDIT_RESET, ...(settingsDraft.creditReset || {}) };
+  const [previewAsUser, setPreviewAsUser] = React.useState(false);
   // Admin-controlled display order — the rail / dropdown / marketing pages
   // all read `sortedToolKeys`. Render the rows in this order and number
   // them so "move up / move down" is intuitive.
   const sortedKeys = sortedToolKeys(settingsDraft);
+  const visibleKeys = previewAsUser ? sortedKeys.filter((k) => {
+    const c = { ...DEFAULT_TOOLS[k], ...tools[k] };
+    return c.enabled !== false && c.accessLevel !== 'disabled';
+  }) : sortedKeys;
 
   function patchTool(key, patch) {
     setSettingsDraft({
@@ -86,8 +91,17 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
           hides it from the Tools dropdown for everyone except the admin (you).
         </p>
 
+        <div className="flex items-center gap-2 mb-4">
+          <button onClick={() => setPreviewAsUser(!previewAsUser)} className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider border transition-colors ${previewAsUser ? 'bg-purple-500 text-white border-purple-500' : 'bg-white dark:bg-gray-800 text-gray-500 border-gray-200 dark:border-gray-700 hover:border-purple-400'}`}>
+            {previewAsUser ? 'Preview: User view' : 'Preview: Admin view'}
+          </button>
+          <span className="text-[11px] text-gray-400">
+            {previewAsUser ? `${visibleKeys.length} tools visible to users (disabled hidden)` : `${sortedKeys.length} tools total (admin sees all)`}
+          </span>
+        </div>
+
         <div className="grid gap-3">
-          {sortedKeys.map((key) => {
+          {(previewAsUser ? visibleKeys : sortedKeys).map((key) => {
             const cfg = { ...DEFAULT_TOOLS[key], ...tools[key] };
             const Icon = ICONS[key] || Wrench;
             const meta = TOOL_META[key] || { label: key };
