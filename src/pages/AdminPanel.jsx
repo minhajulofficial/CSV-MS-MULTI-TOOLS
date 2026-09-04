@@ -215,7 +215,8 @@ function mergeSettings(s) {
     seo: { ...DEFAULT_SETTINGS.seo, ...(s?.seo || {}) },
     banners: s?.banners || DEFAULT_SETTINGS.banners,
     adSlots: s?.adSlots || DEFAULT_SETTINGS.adSlots,
-    notifications: s?.notifications || DEFAULT_SETTINGS.notifications,
+    notifications: Array.isArray(s?.notifications) ? s.notifications : DEFAULT_SETTINGS.notifications,
+    notificationSettings: s?.notificationSettings || (s?.notifications && typeof s.notifications === 'object' && !Array.isArray(s.notifications) ? s.notifications : { enabled: true, emailEnabled: false, pushEnabled: false }),
     // Plan IDs are authoritative on the saved doc (so admin deletions
     // stick), but per-plan fields fall back to defaults so old short-shape
     // entries still get description/features/icon copy.
@@ -1128,13 +1129,13 @@ export default function AdminPanel() {
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">{tab === 'notification-settings' ? 'Configure notification delivery, frequency, and channels.' : 'Operational notifications and admin activity. Separate from site configuration.'}</p>
             {tab === 'notification-settings' ? (
               <div className="space-y-3">
-                <BoolField label="Enable notifications" value={settingsDraft.notifications?.enabled !== false} onChange={(v) => setSettingsDraft({ ...settingsDraft, notifications: { ...(settingsDraft.notifications || {}), enabled: v } })} />
-                <BoolField label="Email notifications" value={!!settingsDraft.notifications?.emailEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notifications: { ...(settingsDraft.notifications || {}), emailEnabled: v } })} />
-                <BoolField label="Push notifications" value={!!settingsDraft.notifications?.pushEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notifications: { ...(settingsDraft.notifications || {}), pushEnabled: v } })} />
+                <BoolField label="Enable notifications" value={settingsDraft.notificationSettings?.enabled !== false} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), enabled: v } })} />
+                <BoolField label="Email notifications" value={!!settingsDraft.notificationSettings?.emailEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), emailEnabled: v } })} />
+                <BoolField label="Push notifications" value={!!settingsDraft.notificationSettings?.pushEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), pushEnabled: v } })} />
               </div>
             ) : (
               <div className="space-y-2">
-                {(settingsDraft.notifications || []).length === 0 ? <p className="text-sm text-gray-500 text-center py-8">No notifications yet.</p> : (settingsDraft.notifications || []).map((n, i) => (
+                {(Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).length === 0 ? <p className="text-sm text-gray-500 text-center py-8">No notifications yet.</p> : (Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).map((n, i) => (
                   <div key={i} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
                     <p className="text-sm font-medium">{n.title || n.message || `Notification ${i+1}`}</p>
                     <p className="text-xs text-gray-500">{n.body || n.text || ''}</p>

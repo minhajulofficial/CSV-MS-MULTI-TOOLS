@@ -25,7 +25,8 @@ function setReadIds(set) {
  */
 export function useUnreadNotifications() {
   const { settings } = useSiteSettings();
-  const items = useMemo(() => settings?.notifications || [], [settings?.notifications]);
+  const raw = settings?.notifications;
+  const items = useMemo(() => (Array.isArray(raw) ? raw : []), [raw]);
   const [readIds, setRead] = useState(getReadIds);
   useEffect(() => {
     function onStorage(e) {
@@ -40,7 +41,8 @@ export function useUnreadNotifications() {
 
 export default function NotificationPopup({ onClose, anchorRight = true }) {
   const { settings } = useSiteSettings();
-  const items = (settings?.notifications || []).slice().sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0));
+  const raw = settings?.notifications;
+  const items = (Array.isArray(raw) ? raw : []).slice().sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0));
 
   useEffect(() => {
     // Mark everything as read once the user opens the popover.
