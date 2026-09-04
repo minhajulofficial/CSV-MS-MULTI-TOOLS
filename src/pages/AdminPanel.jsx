@@ -82,6 +82,7 @@ import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import UsefulLinksTab from '../components/admin/UsefulLinksTab';
 import PhotoroomAdminTab from '../components/admin/PhotoroomAdminTab';
+import FlowAiProAdminTab from '../components/admin/FlowAiProAdminTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -160,6 +161,7 @@ const TAB_GROUPS = [
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
       { id: 'usefullinks', label: 'Useful Links', icon: Link2 },
       { id: 'photoroom', label: 'Photoroom', icon: Sparkles },
+      { id: 'flow-ai-pro', label: 'Flow AI Pro', icon: Crown },
     ],
   },
   {
@@ -1287,6 +1289,10 @@ export default function AdminPanel() {
 
       {tab === 'photoroom' && (
         <PhotoroomAdminTab />
+      )}
+
+      {tab === 'flow-ai-pro' && (
+        <FlowAiProAdminTab />
       )}
 
       {tab === 'reports' && (

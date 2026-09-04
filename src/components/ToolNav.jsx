@@ -22,6 +22,7 @@ import ToolGuidePopup from './popups/ToolGuidePopup';
 import { isAdmin, DEFAULT_TOOLS, getToolOrder, getUpscalerLink } from '../services/userService';
 
 const NAV_ITEMS = [
+  { key: 'flowAiPro', to: '/tools/flow-ai-pro', label: 'Flow AI Pro',  Icon: Crown },
   { key: 'generator',  to: '/tools/generator', label: 'Generator',      Icon: Sparkles    },
   { key: 'vectorizer', to: '/tools/vectorizer',  label: 'Vectorizer',         Icon: Scissors    },
   { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },

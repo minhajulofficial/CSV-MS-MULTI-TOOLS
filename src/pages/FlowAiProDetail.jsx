@@ -1,0 +1,131 @@
+import React, { useEffect, useState } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import { ArrowLeft, Check, Play, ExternalLink, Puzzle, Crown, ShoppingCart, Star } from 'lucide-react';
+import Topbar from '../components/Topbar';
+import ToolNav from '../components/ToolNav';
+import Footer from '../components/Footer';
+import { getFlowAiConfig } from '../services/flowAiProService';
+
+export default function FlowAiProDetail() {
+  const { type, id } = useParams();
+  const [item, setItem] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    getFlowAiConfig().then((cfg) => {
+      let found = null;
+      if (type === 'subscription') found = (cfg.subscriptions || []).find((s) => s.id === id);
+      else if (type === 'extension') found = (cfg.extensions || []).find((e) => e.id === id);
+      else if (type === 'tool') found = (cfg.externalTools || []).find((t) => t.id === id);
+      setItem(found || null);
+      setLoading(false);
+    });
+  }, [type, id]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
+        <ToolNav />
+        <Topbar />
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)] flex items-center justify-center">
+          <div className="text-sm text-gray-500">Loading...</div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!item) {
+    return (
+      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
+        <ToolNav />
+        <Topbar hideSidebarToggle withToolNav />
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+          <div className="max-w-4xl mx-auto px-4 py-8 text-center">
+            <p className="text-gray-500">Item not found.</p>
+            <Link to="/tools/flow-ai-pro" className="inline-flex items-center gap-1.5 mt-4 text-sm text-green-600 hover:text-green-500">← Back to Flow AI Pro</Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const isSub = type === 'subscription';
+  const isExt = type === 'extension';
+  const title = item.title || item.name;
+  const price = item.price ? `৳${item.price} / ${item.months} months` : '';
+
+  return (
+    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
+      <ToolNav />
+      <Topbar hideSidebarToggle withToolNav />
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <div className="max-w-4xl mx-auto px-4 py-6">
+          <Link to="/tools/flow-ai-pro" className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-green-600 dark:text-gray-400 dark:hover:text-green-400 mb-4">
+            <ArrowLeft size={12} /> Back to Flow AI Pro
+          </Link>
+
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-6 md:p-8">
+            <div className="flex items-start justify-between gap-4 flex-wrap">
+              <div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold uppercase tracking-wider mb-3">
+                  {isSub ? <Crown size={12} /> : isExt ? <Puzzle size={12} /> : <ExternalLink size={12} />} {type}
+                </div>
+                <h1 className="text-2xl md:text-3xl font-extrabold">{title}</h1>
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-2xl">{item.description}</p>
+                {price && <p className="text-2xl font-extrabold mt-3">{price} <span className="text-sm font-normal text-gray-500">(${item.priceUsd})</span></p>}
+              </div>
+              <Link to={`/tools/flow-ai-pro/checkout/${type}/${item.id}`} className="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold inline-flex items-center gap-2">
+                <ShoppingCart size={16} /> Buy Now
+              </Link>
+            </div>
+
+            {item.videoUrl && (
+              <div className="mt-6 aspect-video rounded-2xl overflow-hidden bg-black">
+                <iframe src={item.videoUrl} title={title} className="w-full h-full" allowFullScreen allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" />
+              </div>
+            )}
+
+            <div className="mt-8 grid md:grid-cols-2 gap-6">
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Features</h3>
+                <ul className="space-y-2">
+                  {(item.features || []).map((f, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+                      <Check size={14} className="text-green-500 mt-0.5 shrink-0" />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                  {(!item.features || item.features.length === 0) && <p className="text-sm text-gray-500">No features listed.</p>}
+                </ul>
+              </div>
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">How to Use</h3>
+                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">{item.howToUse || item.description || 'Follow the instructions after purchase. Admin will verify and deliver access via email/WhatsApp.'}</p>
+                {item.url && (
+                  <a href={item.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
+                    Open External Tool <ExternalLink size={12} />
+                  </a>
+                )}
+                {item.downloadUrl && (
+                  <a href={item.downloadUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold">
+                    Download <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-8 flex gap-3">
+              <Link to={`/tools/flow-ai-pro/checkout/${type}/${item.id}`} className="flex-1 md:flex-none px-6 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-sm font-bold text-center inline-flex items-center justify-center gap-2">
+                <ShoppingCart size={16} /> Checkout — {isSub ? `৳${item.price}` : 'Get Now'}
+              </Link>
+              <Link to="/tools/flow-ai-pro" className="px-6 py-3 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-bold text-center hover:bg-gray-50 dark:hover:bg-gray-800">
+                Back
+              </Link>
+            </div>
+          </div>
+        </div>
+      </main>
+      <Footer />
+    </div>
+  );
+}

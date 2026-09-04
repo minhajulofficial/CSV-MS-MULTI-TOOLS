@@ -46,6 +46,9 @@ const ToolUsefulLinks = React.lazy(() => import('./pages/ToolUsefulLinks'));
 const ToolAiLabelRemover = React.lazy(() => import('./pages/ToolAiLabelRemover'));
 const ToolDitherStudio = React.lazy(() => import('./pages/ToolDitherStudio'));
 const ToolHalftoneStudio = React.lazy(() => import('./pages/ToolHalftoneStudio'));
+const ToolFlowAiPro = React.lazy(() => import('./pages/ToolFlowAiPro'));
+const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
+const FlowAiProCheckout = React.lazy(() => import('./pages/FlowAiProCheckout'));
 
 function ToolFallback() {
   return (
@@ -188,6 +191,32 @@ function App() {
                         <ToolHalftoneStudio />
                       </Suspense>
                     </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/flow-ai-pro"
+                  element={
+                    <ToolGateGuard toolKey="flowAiPro">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolFlowAiPro />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/flow-ai-pro/:type/:id"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <FlowAiProDetail />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/tools/flow-ai-pro/checkout/:type/:id"
+                  element={
+                    <Suspense fallback={<ToolFallback />}>
+                      <FlowAiProCheckout />
+                    </Suspense>
                   }
                 />
                 <Route path="/pricing" element={<Pricing />} />

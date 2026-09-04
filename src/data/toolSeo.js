@@ -299,6 +299,25 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/halftone-studio', 'Halftone Studio'),
     ],
   },
+  flowAiPro: {
+    title: 'Flow AI Pro — Google AI Pro, Extensions & External Tools',
+    description:
+      'Flow AI Pro hub — Google AI Pro 12 & 18 month subscriptions, premium extensions and curated external AI tools. Video guides, feature breakdowns and secure checkout with bKash/Nagad. Managed centrally from the admin panel.',
+    keywords: [
+      'flow ai pro',
+      'google ai pro subscription',
+      'google ai pro 12 months',
+      'google ai pro 18 months',
+      'ai extensions',
+      'external ai tools',
+      'flow ai',
+      'csvtree flow ai pro',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Flow AI Pro', slug: '/tools/flow-ai-pro', description: 'Google AI Pro subscriptions, premium extensions and external AI tools in one flow.' }),
+      breadcrumbLd('/tools/flow-ai-pro', 'Flow AI Pro'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {

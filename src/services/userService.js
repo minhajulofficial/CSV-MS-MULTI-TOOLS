@@ -25,7 +25,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio', 'flowAiPro'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -40,6 +40,7 @@ export const TOOL_META = {
   aiLabelRemover: { label: 'AI Label Remover', route: '/tools/ai-label-remover', tagline: 'Strip C2PA, XMP, EXIF and PNG metadata losslessly, right in your browser.' },
   ditherStudio: { label: 'Dither Studio', route: '/tools/dither-studio', tagline: 'Premium image dithering — thresholds, Bayer, error diffusion, scanlines and dot halftone.' },
   halftoneStudio: { label: 'Halftone Studio', route: '/tools/halftone-studio', tagline: 'Professional halftone & stippling — amplitude-modulated dot grids and threshold matrices.' },
+  flowAiPro:    { label: 'Flow AI Pro', route: '/tools/flow-ai-pro', tagline: 'Google AI Pro subscriptions, premium extensions & external tools — all in one flow.' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -68,6 +69,7 @@ export const DEFAULT_TOOLS = {
   aiLabelRemover: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 75, featured: false },
   ditherStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 120, featured: false },
   halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false },
+  flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)

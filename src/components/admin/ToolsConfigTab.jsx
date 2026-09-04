@@ -18,6 +18,7 @@ const ICONS = {
   aiLabelRemover: BadgeCheck,
   ditherStudio: Grid3x3,
   halftoneStudio: Dices,
+  flowAiPro: Crown,
 };
 
 const ACCESS_TONES = {
