@@ -118,17 +118,8 @@ export default function ToolStockBuilder({ user, settings }) {
           </div>
 
           <div className="flex-1 overflow-y-auto p-4">
-            <div className="flex items-center gap-2 mb-4 text-[10px] font-bold uppercase tracking-[0.15em] text-green-500">
-              <ActiveTool.Icon size={11} />
-              <span>{ActiveTool.label} Options</span>
-            </div>
-            <div className="space-y-4">
-              {/* Render active tool's controls here - ToolPanel will be split */}
-              <div id="stock-tool-controls">
-                {/* This will be populated by the active tool's ToolPanel children via portal or direct render */}
-                {/* For now, render the tool but hide its preview, only show controls */}
-                <div className="text-xs text-gray-500">Controls for {ActiveTool.label} will appear here. Use the preview on the right.</div>
-              </div>
+            <div id="stock-tool-controls" className="space-y-4">
+              {/* Active tool's controls will be portalled here from ToolPanel */}
             </div>
           </div>
 

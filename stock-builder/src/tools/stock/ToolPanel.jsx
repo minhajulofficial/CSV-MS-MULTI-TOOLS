@@ -157,7 +157,50 @@ export default function ToolPanel({
   accent = 'from-green-400 to-emerald-600',
   children,
   maxWidth = 'max-w-[1400px]',
+  hidePreview = false,
+  hideControls = false,
 }) {
+  if (hidePreview && hideControls) return null;
+  if (hidePreview) {
+    return (
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
+        <div className="flex items-center gap-2 mb-4">
+          <span className={`inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br ${accent} text-white shadow-md`}>
+            <Icon size={16} />
+          </span>
+          <div>
+            <h3 className="text-sm font-bold">{title}</h3>
+            {subtitle && <p className="text-[11px] text-gray-500 dark:text-gray-400">{subtitle}</p>}
+          </div>
+        </div>
+        <div>{children}</div>
+      </div>
+    );
+  }
+  if (hideControls) {
+    return (
+      <div className={`${maxWidth} mx-auto`}>
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <span className={`inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${accent} text-white shadow-md`}>
+            <Icon size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-bold text-gray-800 dark:text-white leading-tight">{title}</h2>
+            {subtitle && <p className="text-[11px] text-gray-500 dark:text-gray-400">{subtitle}</p>}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 md:p-5">
+          <div className="mb-4"><ActionBar engine={engine} accent={accent} /></div>
+          <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40">
+            <canvas ref={engine.canvasRef} style={{ width: '100%', height: 'auto', display: 'block', borderRadius: '0.75rem' }} />
+          </div>
+          <p className="mt-2 text-[10px] text-gray-400 dark:text-gray-500">
+            Preview · {engine.format.toUpperCase()}
+          </p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`${maxWidth} mx-auto`}>
       {/* Header */}
