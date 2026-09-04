@@ -12,7 +12,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, ChevronDown, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink,
+  Wand2, Star, ChevronRight, ChevronDown, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
