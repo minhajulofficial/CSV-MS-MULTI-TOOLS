@@ -76,6 +76,7 @@ export default function ToolStockBuilder({ user, settings }) {
   const [search, setSearch] = useState('');
 
   const filteredTools = TOOLS.filter((t) => !search || t.label.toLowerCase().includes(search.toLowerCase()));
+  const ActiveTool = TOOLS.find((t) => t.id === active) || TOOLS[0];
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -87,12 +88,12 @@ export default function ToolStockBuilder({ user, settings }) {
           {sidebarOpen ? <X size={16} /> : <Menu size={16} />}
         </button>
 
-        {/* Left sidebar - full height */}
-        <aside className={`fixed top-14 left-0 h-[calc(100vh-56px)] w-[300px] bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 z-30 flex flex-col transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
+        {/* Left sidebar - full height, tool options */}
+        <aside className={`fixed top-14 left-0 h-[calc(100vh-56px)] w-[340px] bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 z-30 flex flex-col transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
           <div className="p-3 border-b border-gray-100 dark:border-gray-800">
             <div className="relative">
               <button onClick={() => setAllToolsOpen((v) => !v)} className="w-full flex items-center justify-between px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-bold hover:border-green-500 transition-colors">
-                <span className="flex items-center gap-2"><Layers size={14} className="text-green-500" /> All Tools ({TOOLS.length})</span>
+                <span className="flex items-center gap-2"><Layers size={14} className="text-green-500" /> {ActiveTool.label}</span>
                 <ChevronDown size={14} className={`transition-transform ${allToolsOpen ? 'rotate-180' : ''}`} />
               </button>
               {allToolsOpen && (
@@ -100,7 +101,7 @@ export default function ToolStockBuilder({ user, settings }) {
                   <div className="p-2 border-b border-gray-100 dark:border-gray-700">
                     <div className="relative">
                       <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                      <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search tools..." className="w-full pl-7 pr-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500" />
+                      <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search 16 tools..." className="w-full pl-7 pr-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500" />
                     </div>
                   </div>
                   <div className="overflow-y-auto p-2 space-y-1">
@@ -116,19 +117,19 @@ export default function ToolStockBuilder({ user, settings }) {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-1">
-            {TOOLS.map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                onClick={() => setActive(id)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-colors text-left ${active === id ? 'bg-green-500 text-white shadow-sm' : 'hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 border border-transparent hover:border-gray-200 dark:hover:border-gray-700'}`}
-              >
-                <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${active === id ? 'bg-white/20 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
-                  <Icon size={14} />
-                </span>
-                <span className="truncate">{label}</span>
-              </button>
-            ))}
+          <div className="flex-1 overflow-y-auto p-4">
+            <div className="flex items-center gap-2 mb-4 text-[10px] font-bold uppercase tracking-[0.15em] text-green-500">
+              <ActiveTool.Icon size={11} />
+              <span>{ActiveTool.label} Options</span>
+            </div>
+            <div className="space-y-4">
+              {/* Render active tool's controls here - ToolPanel will be split */}
+              <div id="stock-tool-controls">
+                {/* This will be populated by the active tool's ToolPanel children via portal or direct render */}
+                {/* For now, render the tool but hide its preview, only show controls */}
+                <div className="text-xs text-gray-500">Controls for {ActiveTool.label} will appear here. Use the preview on the right.</div>
+              </div>
+            </div>
           </div>
 
           <div className="p-3 border-t border-gray-100 dark:border-gray-800">
@@ -140,20 +141,8 @@ export default function ToolStockBuilder({ user, settings }) {
 
         {sidebarOpen && <div className="lg:hidden fixed inset-0 bg-black/40 z-20 top-14" onClick={() => setSidebarOpen(false)} />}
 
-        <main className="flex-1 lg:ml-[300px]">
-          <div className="max-w-[1200px] mx-auto px-3 md:px-5 py-6">
-            <header className="flex items-start gap-4 mb-5">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center shadow-lg shrink-0">
-                <Wand2 size={22} />
-              </div>
-              <div>
-                <h1 className="text-2xl md:text-3xl font-bold">Stock Image Builder</h1>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                  Sixteen procedural image generators — canvases, gradients, posters, stickers, flares and patterns. Everything runs locally in your browser. Controlled from main site admin.
-                </p>
-              </div>
-            </header>
-
+        <main className="flex-1 lg:ml-[340px] min-w-0">
+          <div className="max-w-[1400px] mx-auto px-3 md:px-5 py-6">
             <div key={active} className="animate-[fadeIn_0.15s_ease]">
               {renderTool(active)}
             </div>
