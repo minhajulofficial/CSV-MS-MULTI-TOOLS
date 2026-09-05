@@ -4,7 +4,7 @@
 // admin edits (ordering, highlight, cost, login requirement) so the page
 // always mirrors the live configuration.
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, Scissors, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, ExternalLink, Crown,

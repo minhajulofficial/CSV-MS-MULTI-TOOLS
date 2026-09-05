@@ -10,7 +10,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin, getToolOrder, getUpscalerLink, getStockBuilderLink } from '../services/userService';
-import AuthModal from './AuthModal';
 import SiteBrand from './SiteBrand';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
 import DeveloperBioPopup from './popups/DeveloperBioPopup';
@@ -27,7 +26,6 @@ export default function Topbar({
   const { currentUser, userDoc, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { settings } = useSiteSettings();
-  const [showAuth, setShowAuth] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
