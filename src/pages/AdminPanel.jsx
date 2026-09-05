@@ -72,7 +72,6 @@ import {
   TOOL_META,
   DEFAULT_TOOLS,
   sortedToolKeys,
-  getToolOrder,
 } from '../services/userService';
 import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
