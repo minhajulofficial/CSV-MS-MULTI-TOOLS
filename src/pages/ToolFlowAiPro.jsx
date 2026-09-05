@@ -59,15 +59,15 @@ export default function ToolFlowAiPro() {
             ← Back to Tools
           </Link>
 
-          <div className="rounded-2xl bg-gradient-to-br from-violet-600 via-purple-600 to-indigo-600 p-[1px] mb-8">
+          <div className="rounded-2xl bg-gradient-to-br from-violet-600 via-purple-600 to-indigo-600 p-[1px] mb-8 shadow-lg">
             <div className="rounded-2xl bg-white dark:bg-gray-900 p-6 md:p-8">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold uppercase tracking-wider mb-3">
                     <Crown size={12} /> Flow AI Pro
                   </div>
-                  <h1 className="text-3xl md:text-4xl font-extrabold">Flow AI Pro</h1>
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-2xl">Google AI Pro subscriptions, premium extensions & curated external tools — all in one flow. Manage, purchase and learn with video guides.</p>
+                  <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 dark:text-white">Flow AI Pro</h1>
+                  <p className="text-sm text-gray-600 dark:text-gray-400 mt-2 max-w-2xl">Google AI Pro subscriptions, premium extensions & curated external tools — all in one flow. Manage, purchase and learn with video guides.</p>
                 </div>
                 <CreditCostBadge cost={gate.cost} />
               </div>
@@ -151,9 +151,9 @@ export default function ToolFlowAiPro() {
                       </div>
                     )}
                     <div className="mt-4 flex gap-2">
-                      <Link to={`/tools/flow-ai-pro/extension/${ext.id}`} className="flex-1 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-center text-xs font-bold hover:bg-gray-50 dark:hover:bg-gray-800">Details</Link>
-                      <Link to={`/tools/flow-ai-pro/checkout/extension/${ext.id}`} className="flex-1 px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-center text-xs font-bold">{ext.free ? 'Get Free' : 'Get'}</Link>
-                    </div>
+                    <Link to={`/tools/flow-ai-pro/extension/${ext.id}`} className="flex-1 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-center text-xs font-bold hover:bg-gray-50 dark:hover:bg-gray-800">Details</Link>
+                    {ext.externalLink ? <a href={ext.externalLink} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-center text-xs font-bold inline-flex items-center justify-center gap-1">{ext.buttonText || 'Get Access'} <ExternalLink size={12} /></a> : ext.downloadUrl ? <a href={ext.downloadUrl} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-center text-xs font-bold">Download</a> : null}
+                  </div>
                   </div>
                 ))}
                 {exts.length === 0 && <p className="text-sm text-gray-500 col-span-3 text-center py-8">No extensions yet.</p>}
