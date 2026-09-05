@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Pencil, Trash2, Save, X, Loader2, Star, Eye, EyeOff, Crown, Puzzle, ExternalLink, ShoppingCart, Users, CreditCard, Settings } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
-import { getFlowAiConfig, saveFlowAiConfig } from '../../services/flowAiProService';
+import { getFlowAiConfig, saveFlowAiConfig, uploadFlowAiImage } from '../../services/flowAiProService';
 import { collection, getDocs, query, orderBy, limit, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../../firebase/config';
 
@@ -15,7 +15,7 @@ const TABS = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-const EMPTY_SUB = { id: '', title: '', months: 12, price: 1990, originalPrice: '', discountPrice: '', currency: 'BDT', priceUsd: 18, featuresText: '', benefits: '', requirements: '', terms: '', faqText: '', description: '', videoUrl: '', enabled: true, featured: false, free: false, order: 1 };
+const EMPTY_SUB = { id: '', title: '', months: 12, price: 1990, originalPrice: '', discountPrice: '', currency: 'BDT', priceUsd: 18, featuresText: '', benefits: '', requirements: '', terms: '', faqText: '', description: '', videoUrl: '', logoUrl: '', enabled: true, featured: false, free: false, order: 1 };
 const EMPTY_EXT = { id: '', name: '', description: '', fullDescription: '', featuresText: '', benefits: '', howToUse: '', requirements: '', price: '', originalPrice: '', free: true, enabled: true, externalLink: '', buttonText: 'Get Access', videoUrl: '', logoUrl: '', screenshotsText: '', faqText: '', order: 1 };
 const EMPTY_TOOL = { id: '', name: '', url: '', description: '', fullDescription: '', featuresText: '', howToUse: '', requirements: '', price: '', free: true, enabled: true, externalLink: '', buttonText: 'Visit Tool', videoUrl: '', logoUrl: '', screenshotsText: '', faqText: '', order: 1 };
 
@@ -67,6 +67,8 @@ export default function FlowAiProAdminTab() {
 
   useEffect(() => { if (active === 'orders' || active === 'customers') loadOrders(); }, [active]);
 
+  const [uploading, setUploading] = useState(null);
+
   const save = async (patch) => {
     setSaving(true);
     try {
@@ -80,6 +82,19 @@ export default function FlowAiProAdminTab() {
       toast.error('Save failed: ' + (err?.message || 'check Firestore rules — run: firebase deploy --only firestore:rules'));
     }
     setSaving(false);
+  };
+
+  const handleLogoUpload = async (file, onUrl) => {
+    if (!file || !file.type.startsWith('image/')) { toast.error('Please select an image file'); return; }
+    setUploading(file.name);
+    try {
+      const url = await uploadFlowAiImage(file, 'flowai');
+      onUrl(url);
+      toast.success('Image uploaded');
+    } catch (err) {
+      toast.error(err.message || 'Upload failed — check Supabase bucket and RLS');
+    }
+    setUploading(null);
   };
 
   // Subscriptions
@@ -102,6 +117,7 @@ export default function FlowAiProAdminTab() {
       faq: parseList(subForm.faqText).map((q) => ({ q })),
       description: subForm.description.trim(),
       videoUrl: subForm.videoUrl.trim(),
+      logoUrl: subForm.logoUrl?.trim() || '',
       enabled: !!subForm.enabled,
       featured: !!subForm.featured,
       free: !!subForm.free,
@@ -233,6 +249,16 @@ export default function FlowAiProAdminTab() {
 
       {active === 'subscriptions' && (
         <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
+            <div>
+              <h3 className="font-bold">Subscriptions Section</h3>
+              <p className="text-xs text-gray-500">Show/hide the entire subscriptions block on the site</p>
+            </div>
+            <button onClick={() => save({ sections: { ...config.sections, subscriptions: !config.sections?.subscriptions } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.subscriptions !== false ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
+              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${config.sections?.subscriptions !== false ? 'translate-x-6' : 'translate-x-1'}`} />
+            </button>
+          </div>
+
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="font-bold mb-3">{editingSub ? 'Edit Subscription' : 'Add Subscription'}</h3>
             <div className="grid md:grid-cols-2 gap-3">
@@ -244,6 +270,17 @@ export default function FlowAiProAdminTab() {
               <input type="number" placeholder="Discount Price" value={subForm.discountPrice} onChange={(e) => setSubForm({ ...subForm, discountPrice: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <input type="number" placeholder="Price USD" value={subForm.priceUsd} onChange={(e) => setSubForm({ ...subForm, priceUsd: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <input type="number" placeholder="Order" value={subForm.order} onChange={(e) => setSubForm({ ...subForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <div className="md:col-span-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Logo</label>
+                <div className="flex gap-2">
+                  <input type="text" placeholder="Logo URL or upload" value={subForm.logoUrl || ''} onChange={(e) => setSubForm({ ...subForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                  <label className="px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-bold cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700">
+                    {uploading ? 'Uploading...' : 'Upload'}
+                    <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleLogoUpload(f, (url) => setSubForm({ ...subForm, logoUrl: url })); }} />
+                  </label>
+                </div>
+                {subForm.logoUrl && <img src={subForm.logoUrl} alt="Logo" className="mt-2 h-12 w-auto rounded border border-gray-200 dark:border-gray-700" />}
+              </div>
               <input type="text" placeholder="Video URL (YouTube embed)" value={subForm.videoUrl} onChange={(e) => setSubForm({ ...subForm, videoUrl: e.target.value })} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="Description" value={subForm.description} onChange={(e) => setSubForm({ ...subForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="Features (one per line)" value={subForm.featuresText} onChange={(e) => setSubForm({ ...subForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
@@ -276,7 +313,7 @@ export default function FlowAiProAdminTab() {
                       <td className="px-4 py-3">৳{s.price} {s.free && <span className="text-xs bg-green-100 dark:bg-green-900/30 text-green-600 px-1.5 py-0.5 rounded font-bold">FREE</span>}</td>
                       <td className="px-4 py-3"><span className={`text-[10px] px-2 py-1 rounded-full font-bold uppercase ${s.enabled !== false ? 'bg-green-100 dark:bg-green-900/30 text-green-600' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>{s.enabled !== false ? 'Enabled' : 'Disabled'}</span> {s.featured && <Star size={12} className="inline text-amber-500" />}</td>
                       <td className="px-4 py-3 flex gap-1">
-                        <button onClick={() => { setEditingSub(s.id); setSubForm({ id: s.id, title: s.title, months: s.months, price: s.price, originalPrice: s.originalPrice || '', discountPrice: s.discountPrice || '', priceUsd: s.priceUsd || '', featuresText: stringifyList(s.features), benefits: s.benefits || '', requirements: s.requirements || '', terms: s.terms || '', faqText: stringifyList((s.faq || []).map((f) => f.q || f)), description: s.description || '', videoUrl: s.videoUrl || '', enabled: s.enabled !== false, featured: !!s.featured, free: !!s.free, order: s.order || 1 }); }} className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20"><Pencil size={14} /></button>
+                        <button onClick={() => { setEditingSub(s.id); setSubForm({ id: s.id, title: s.title, months: s.months, price: s.price, originalPrice: s.originalPrice || '', discountPrice: s.discountPrice || '', priceUsd: s.priceUsd || '', featuresText: stringifyList(s.features), benefits: s.benefits || '', requirements: s.requirements || '', terms: s.terms || '', faqText: stringifyList((s.faq || []).map((f) => f.q || f)), description: s.description || '', videoUrl: s.videoUrl || '', logoUrl: s.logoUrl || '', enabled: s.enabled !== false, featured: !!s.featured, free: !!s.free, order: s.order || 1 }); }} className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20"><Pencil size={14} /></button>
                         <button onClick={() => deleteSub(s.id)} className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"><Trash2 size={14} /></button>
                       </td>
                     </tr>
@@ -290,6 +327,16 @@ export default function FlowAiProAdminTab() {
 
       {active === 'extensions' && (
         <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
+            <div>
+              <h3 className="font-bold">Extensions Section</h3>
+              <p className="text-xs text-gray-500">Show/hide the entire extensions block</p>
+            </div>
+            <button onClick={() => save({ sections: { ...config.sections, extensions: !config.sections?.extensions } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.extensions !== false ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
+              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${config.sections?.extensions !== false ? 'translate-x-6' : 'translate-x-1'}`} />
+            </button>
+          </div>
+
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="font-bold mb-3">{editingExt ? 'Edit Extension' : 'Add Extension'}</h3>
             <div className="grid md:grid-cols-2 gap-3">
@@ -299,7 +346,14 @@ export default function FlowAiProAdminTab() {
               <input type="text" placeholder="Original Price" value={extForm.originalPrice} onChange={(e) => setExtForm({ ...extForm, originalPrice: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <input type="text" placeholder="External Link" value={extForm.externalLink} onChange={(e) => setExtForm({ ...extForm, externalLink: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <input type="text" placeholder="Button Text" value={extForm.buttonText} onChange={(e) => setExtForm({ ...extForm, buttonText: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Logo URL" value={extForm.logoUrl} onChange={(e) => setExtForm({ ...extForm, logoUrl: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <div className="flex gap-2">
+                <input type="text" placeholder="Logo URL" value={extForm.logoUrl} onChange={(e) => setExtForm({ ...extForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                <label className="px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-bold cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700">
+                  {uploading ? '...' : 'Upload'}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleLogoUpload(f, (url) => setExtForm({ ...extForm, logoUrl: url })); }} />
+                </label>
+              </div>
+              {extForm.logoUrl && <img src={extForm.logoUrl} alt="Logo" className="h-10 w-auto rounded border border-gray-200 dark:border-gray-700" />}
               <input type="text" placeholder="Video URL" value={extForm.videoUrl} onChange={(e) => setExtForm({ ...extForm, videoUrl: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <input type="number" placeholder="Order" value={extForm.order} onChange={(e) => setExtForm({ ...extForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="Short Description" value={extForm.description} onChange={(e) => setExtForm({ ...extForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
@@ -345,6 +399,16 @@ export default function FlowAiProAdminTab() {
 
       {active === 'external' && (
         <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
+            <div>
+              <h3 className="font-bold">External Tools Section</h3>
+              <p className="text-xs text-gray-500">Show/hide the entire external tools block</p>
+            </div>
+            <button onClick={() => save({ sections: { ...config.sections, externalTools: !config.sections?.externalTools } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.externalTools !== false ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
+              <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${config.sections?.externalTools !== false ? 'translate-x-6' : 'translate-x-1'}`} />
+            </button>
+          </div>
+
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="font-bold mb-3">{editingTool ? 'Edit External Tool' : 'Add External Tool'}</h3>
             <div className="grid md:grid-cols-2 gap-3">
@@ -353,7 +417,14 @@ export default function FlowAiProAdminTab() {
               <input type="text" placeholder="External URL *" value={toolForm.url} onChange={(e) => setToolForm({ ...toolForm, url: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <input type="text" placeholder="Button Text" value={toolForm.buttonText} onChange={(e) => setToolForm({ ...toolForm, buttonText: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <input type="text" placeholder="Price (0 for free)" value={toolForm.price} onChange={(e) => setToolForm({ ...toolForm, price: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Logo URL" value={toolForm.logoUrl} onChange={(e) => setToolForm({ ...toolForm, logoUrl: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <div className="flex gap-2">
+                <input type="text" placeholder="Logo URL" value={toolForm.logoUrl} onChange={(e) => setToolForm({ ...toolForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                <label className="px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-bold cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700">
+                  {uploading ? '...' : 'Upload'}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleLogoUpload(f, (url) => setToolForm({ ...toolForm, logoUrl: url })); }} />
+                </label>
+              </div>
+              {toolForm.logoUrl && <img src={toolForm.logoUrl} alt="Logo" className="h-10 w-auto rounded border border-gray-200 dark:border-gray-700" />}
               <input type="text" placeholder="Video URL" value={toolForm.videoUrl} onChange={(e) => setToolForm({ ...toolForm, videoUrl: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <input type="number" placeholder="Order" value={toolForm.order} onChange={(e) => setToolForm({ ...toolForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="Short Description" value={toolForm.description} onChange={(e) => setToolForm({ ...toolForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
