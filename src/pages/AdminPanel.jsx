@@ -41,7 +41,6 @@ import {
   Bell,
   CreditCard,
   Layers,
-  Globe,
   ExternalLink,
   Settings,
   Monitor,
@@ -414,7 +413,7 @@ export default function AdminPanel() {
     let matchPlan = true;
     if (tab === 'users-free') matchPlan = (u.plan || 'free') === 'free';
     else if (tab === 'users-pro') matchPlan = u.plan === 'pro';
-    else if (tab === 'users-plus') matchPlan = ['business', 'plus', 'lifetime', 'premium'].includes(u.plan || '');
+    else if (tab === 'users-plus') matchPlan = (u.plan || 'free') !== 'free' && u.plan !== 'pro';
     else matchPlan = planFilter === 'all' || u.plan === planFilter;
     return matchSearch && matchPlan;
   });
@@ -848,8 +847,15 @@ export default function AdminPanel() {
         <div>
           <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto mb-3">
             {[['users', 'All'], ['users-free', 'Free'], ['users-pro', 'Pro'], ['users-plus', 'Plus / Lifetime']].map(([id, label]) => (
-              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label} ({id === 'users' ? users.length : id === 'users-free' ? users.filter((u) => (u.plan || 'free') === 'free').length : id === 'users-pro' ? users.filter((u) => u.plan === 'pro').length : users.filter((u) => ['business', 'plus', 'lifetime', 'premium'].includes(u.plan || '')).length})</button>
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label} ({id === 'users' ? users.length : id === 'users-free' ? users.filter((u) => (u.plan || 'free') === 'free').length : id === 'users-pro' ? users.filter((u) => u.plan === 'pro').length : users.filter((u) => (u.plan || 'free') !== 'free' && u.plan !== 'pro').length})</button>
             ))}
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
+            <div className="rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total</p><p className="text-lg font-extrabold">{users.length}</p></div>
+            <div className="rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Free</p><p className="text-lg font-extrabold">{users.filter((u) => (u.plan || 'free') === 'free').length}</p></div>
+            <div className="rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Pro</p><p className="text-lg font-extrabold">{users.filter((u) => u.plan === 'pro').length}</p></div>
+            <div className="rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Plus</p><p className="text-lg font-extrabold">{users.filter((u) => (u.plan || 'free') !== 'free' && u.plan !== 'pro').length}</p></div>
+            <div className="rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Blocked</p><p className="text-lg font-extrabold">{users.filter((u) => u.blocked).length}</p></div>
           </div>
           <div className="flex items-center gap-2 mb-4 flex-wrap">
             <div className="relative flex-1 min-w-[200px]">
@@ -862,7 +868,8 @@ export default function AdminPanel() {
                 className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 transition-all"
               />
             </div>
-            <select value={tab === 'users-free' ? 'free' : tab === 'users-pro' ? 'pro' : tab === 'users-plus' ? 'plus' : planFilter} onChange={(e) => { if (tab.startsWith('users-')) setTab(e.target.value === 'free' ? 'users-free' : e.target.value === 'pro' ? 'users-pro' : e.target.value === 'plus' ? 'users-plus' : 'users'); else setPlanFilter(e.target.value); }}
+            {tab === 'users' && (
+            <select value={planFilter} onChange={(e) => setPlanFilter(e.target.value)}
               className="px-3 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 focus:outline-none focus:border-green-500">
               <option value="all">All plans</option>
               <option value="free">Free</option>
@@ -870,6 +877,8 @@ export default function AdminPanel() {
                 <option key={id} value={id}>{plan.name}</option>
               ))}
             </select>
+            )}
+            <button onClick={() => { refreshUsers(); }} className="px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold uppercase tracking-wider hover:border-green-500 hover:text-green-500 inline-flex items-center gap-1"><RefreshCw size={12} /> Reload</button>
           </div>
 
           {usersLoading ? (
