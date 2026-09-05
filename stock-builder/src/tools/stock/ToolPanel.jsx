@@ -161,10 +161,14 @@ export default function ToolPanel({
   hidePreview = false,
   hideControls = false,
 }) {
-  // Stock-builder split mode: if #stock-tool-controls exists, portal controls there and only show preview here
-  const controlsPortal = typeof document !== 'undefined' ? document.getElementById('stock-tool-controls') : null;
-  if (controlsPortal) {
-    // In stock-builder, portal controls to left sidebar and show only preview in main
+  // Stock-builder split: left sidebar (#stock-tool-controls) holds controls, main shows preview.
+  // Use layout effect to avoid flash of old grid on first paint.
+  const [isStockBuilder, setIsStockBuilder] = React.useState(() => typeof document !== 'undefined' && !!document.getElementById('stock-tool-controls'));
+  React.useLayoutEffect(() => {
+    setIsStockBuilder(!!document.getElementById('stock-tool-controls'));
+  }, []);
+  if (isStockBuilder) {
+    const portalEl = typeof document !== 'undefined' ? document.getElementById('stock-tool-controls') : null;
     return (
       <div className={`${maxWidth} mx-auto`}>
         <div className="flex flex-wrap items-center gap-3 mb-4">
@@ -176,7 +180,7 @@ export default function ToolPanel({
             {subtitle && <p className="text-[11px] text-gray-500 dark:text-gray-400">{subtitle}</p>}
           </div>
         </div>
-        {createPortal(<div>{children}</div>, controlsPortal)}
+        {portalEl && createPortal(<div>{children}</div>, portalEl)}
         <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 md:p-5">
           <div className="mb-4"><ActionBar engine={engine} accent={accent} /></div>
           <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40">
