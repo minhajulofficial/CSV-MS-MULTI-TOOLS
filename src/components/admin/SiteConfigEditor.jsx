@@ -649,7 +649,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="notifications" title="Notifications" icon={Megaphone} open={open} setOpen={setOpen} hidden={!isSectionVisible('notifications')}>
+      <Section id="notifications" title="Notifications (moved to Overview → Notifications)" icon={Megaphone} open={open} setOpen={setOpen} hidden={true}>
         <ListEditor
           items={notifications}
           onChange={(list) => setList('notifications', list)}
@@ -828,7 +828,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="payments" title="Payments (bKash / Nagad)" icon={Wallet} open={open} setOpen={setOpen} hidden={!isSectionVisible('payments')}>
+      <Section id="payments" title="Payments (moved to Users & Money → Payments)" icon={Wallet} open={open} setOpen={setOpen} hidden={true}>
         <div className="grid md:grid-cols-2 gap-3 mb-4">
           <Field label="Currency"><Text value={payments.currency} onChange={(v) => patch('payments', { currency: v })} placeholder="BDT" /></Field>
           <Field label="USD → BDT rate"><Text type="number" value={payments.fxRate} onChange={(v) => patch('payments', { fxRate: v })} placeholder="120" /></Field>

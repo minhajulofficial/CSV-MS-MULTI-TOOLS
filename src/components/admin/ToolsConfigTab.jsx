@@ -32,7 +32,7 @@ const ACCESS_TONES = {
  * reset policy. All values are kept in `settingsDraft` so the page's
  * existing "Save settings" button persists them in one shot.
  */
-export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave, saving }) {
+export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave, saving, filter = 'all' }) {
   const tools = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
   const reset = { ...DEFAULT_CREDIT_RESET, ...(settingsDraft.creditReset || {}) };
   const [previewAsUser, setPreviewAsUser] = React.useState(false);
@@ -40,10 +40,16 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
   // all read `sortedToolKeys`. Render the rows in this order and number
   // them so "move up / move down" is intuitive.
   const sortedKeys = sortedToolKeys(settingsDraft);
-  const visibleKeys = previewAsUser ? sortedKeys.filter((k) => {
+  const byFilter = sortedKeys.filter((k) => {
+    const c = { ...DEFAULT_TOOLS[k], ...tools[k] };
+    if (filter === 'active') return c.enabled !== false && c.accessLevel !== 'disabled';
+    if (filter === 'inactive') return c.enabled === false || c.accessLevel === 'disabled';
+    return true;
+  });
+  const visibleKeys = previewAsUser ? byFilter.filter((k) => {
     const c = { ...DEFAULT_TOOLS[k], ...tools[k] };
     return c.enabled !== false && c.accessLevel !== 'disabled';
-  }) : sortedKeys;
+  }) : byFilter;
 
   function patchTool(key, patch) {
     setSettingsDraft({

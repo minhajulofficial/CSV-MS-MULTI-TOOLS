@@ -137,16 +137,16 @@ const TAB_GROUPS = [
           { id: 'tools-all', label: 'All Tools', icon: Layers },
           { id: 'tools-active', label: 'Active Tools', icon: Check },
           { id: 'tools-inactive', label: 'Inactive Tools', icon: X },
+          { id: 'tools-external', label: 'External Tools', icon: ExternalLink },
           { id: 'tools-add', label: 'Add New Tool', icon: Plus },
         ],
       },
       {
-        id: 'credits-alignment', label: 'Credits & Alignment', icon: Coins,
+        id: 'credits-alignment', label: 'Credits & Costs', icon: Coins,
         children: [
           { id: 'credit-rules', label: 'Credit Rules', icon: FileText },
           { id: 'tool-credit-cost', label: 'Tool Credit Cost', icon: Coins },
           { id: 'tool-order', label: 'Tool Order', icon: Layers },
-          { id: 'alignment-priority', label: 'Alignment / Priority', icon: Layers },
         ],
       },
       {
@@ -168,28 +168,8 @@ const TAB_GROUPS = [
     label: 'System',
     icon: Settings,
     items: [
-      {
-        id: 'settings', label: 'Settings', icon: Sliders,
-        children: [
-          { id: 'site-config', label: 'Site Config', icon: Palette,
-            children: [
-              { id: 'site-config-general', label: 'General', icon: Settings },
-              { id: 'site-config-branding', label: 'Branding', icon: Palette },
-              { id: 'site-config-logo', label: 'Logo & Favicon', icon: Layers },
-              { id: 'site-config-seo', label: 'SEO', icon: Globe },
-              { id: 'site-config-social', label: 'Social Links', icon: Link2 },
-              { id: 'site-config-contact', label: 'Contact Information', icon: Mail },
-              { id: 'site-config-email', label: 'Email Settings', icon: Mail },
-              { id: 'site-config-auth', label: 'Authentication', icon: KeyRound },
-              { id: 'site-config-maintenance', label: 'Maintenance Mode', icon: Wrench },
-              { id: 'site-config-registration', label: 'Registration', icon: UsersIcon },
-              { id: 'site-config-security', label: 'Security', icon: Shield },
-              { id: 'site-config-other', label: 'Other Site Config', icon: Sliders },
-            ],
-          },
-          { id: 'system-preferences', label: 'System Preferences', icon: Sliders },
-        ],
-      },
+      { id: 'settings', label: 'Settings', icon: Sliders },
+      { id: 'site-config', label: 'Site Config', icon: Palette },
       { id: 'system-status', label: 'System Status', icon: Monitor },
     ],
   },
@@ -342,6 +322,8 @@ export default function AdminPanel() {
   const [usersLoading, setUsersLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
+  const [notifInner, setNotifInner] = useState('list');
+  const [newNotif, setNewNotif] = useState({ title: '', body: '', href: '' });
   const [settingsDraft, setSettingsDraft] = useState(null);
   // Plan IDs the last loaded snapshot had — used at save-time so removed
   // plans are explicitly wiped from Firestore (setDoc merge: true keeps
@@ -445,8 +427,10 @@ export default function AdminPanel() {
     const totalCredits = users.reduce((sum, u) => sum + (Number(u.credits) || 0), 0);
     const totalUsed = users.reduce((sum, u) => sum + (Number(u.creditsUsed) || 0), 0);
     const totalGen = users.reduce((sum, u) => sum + (Number(u.generations) || 0), 0);
-    return { total, pro, business, starter, blocked, totalCredits, totalUsed, totalGen };
-  }, [users]);
+    const totalEarnBDT = paymentReqs.filter((p) => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const totalEarnUSD = paymentReqs.filter((p) => p.status === 'approved').reduce((sum, p) => sum + (Number(p.amountUsd) || 0), 0);
+    return { total, pro, business, starter, blocked, totalCredits, totalUsed, totalGen, totalEarnBDT, totalEarnUSD };
+  }, [users, paymentReqs]);
 
   if (!admin) return <Navigate to="/" replace />;
 
@@ -623,16 +607,16 @@ export default function AdminPanel() {
   }
 
   return (
-    <PageLayout maxWidth="max-w-6xl" hideToolNav={globalNavHidden}>
+    <PageLayout maxWidth="max-w-none" hideToolNav={true}>
       <SiteMeta title="Admin panel" noindex />
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3 px-4 lg:px-6">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">
             <Shield size={20} className="text-green-600 dark:text-green-400" />
           </div>
           <div>
             <h1 className="text-2xl font-bold">Admin Panel</h1>
-            <p className="text-gray-500 dark:text-gray-400 text-sm">Manage users, credits, and platform settings</p>
+            <p className="text-gray-500 dark:text-gray-400 text-sm">Manage users, credits, and platform settings — WordPress style, full width</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -676,13 +660,13 @@ export default function AdminPanel() {
         </div>
       )}
 
-      <div className="flex gap-4 lg:gap-6 items-start">
+      <div className="flex gap-0 items-start min-h-[calc(100vh-140px)]">
         <aside
-          className={`shrink-0 transition-[width] duration-200 ease-out ${
-            sidebarCollapsed ? 'w-14' : 'w-52'
-          } sticky top-[72px] max-h-[calc(100vh-96px)] overflow-y-auto`}
+          className={`shrink-0 transition-[width] duration-200 ease-out border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col ${
+            sidebarCollapsed ? 'w-14' : 'w-64'
+          } sticky top-[56px] h-[calc(100vh-56px)] overflow-y-auto`}
         >
-          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-800/50 p-1.5 space-y-0.5">
+          <div className="flex-1 p-2 space-y-0.5 overflow-y-auto">
             <button
               type="button"
               onClick={() => setSidebarCollapsed((c) => !c)}
@@ -815,7 +799,7 @@ export default function AdminPanel() {
           </div>
         </aside>
 
-        <div className="flex-1 min-w-0 page-enter">
+        <div className="flex-1 min-w-0 page-enter bg-gray-50 dark:bg-[#0a1a0f] p-4 lg:p-6 min-h-[calc(100vh-56px)]">
           <ErrorBoundary>
           {tab === 'overview' && (
         <div>
@@ -825,9 +809,10 @@ export default function AdminPanel() {
             <StatCard label="Blocked" value={stats.blocked} icon={<Ban size={16}/>} color="red" />
             <StatCard label="Generations" value={stats.totalGen} icon={<Sparkles size={16}/>} color="blue" />
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-8 stagger-children">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-8 stagger-children">
             <StatCard label="Credits in Circulation" value={stats.totalCredits} icon={<Coins size={16}/>} color="green" />
             <StatCard label="Credits Used (lifetime)" value={stats.totalUsed} icon={<Coins size={16}/>} color="purple" />
+            <StatCard label="Total Earn" value={`৳${stats.totalEarnBDT.toLocaleString()} / $${stats.totalEarnUSD.toLocaleString()}`} icon={<Wallet size={16}/>} color="yellow" sub={`${paymentReqs.filter((p) => p.status === 'approved').length} approved`} />
           </div>
 
           <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Recent signups</h2>
@@ -860,10 +845,10 @@ export default function AdminPanel() {
 
       {(tab === 'users' || tab === 'users-free' || tab === 'users-pro' || tab === 'users-plus') && (
         <div>
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Users & Money → Users</span>
-            <span className="text-gray-300 dark:text-gray-600">›</span>
-            <span className="text-xs font-bold text-green-600 dark:text-green-400">{tab === 'users-free' ? 'Free' : tab === 'users-pro' ? 'Pro' : tab === 'users-plus' ? 'Plus / Lifetime' : 'All Users'}</span>
+          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto mb-3">
+            {[['users', 'All'], ['users-free', 'Free'], ['users-pro', 'Pro'], ['users-plus', 'Plus / Lifetime']].map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label} ({id === 'users' ? users.length : id === 'users-free' ? users.filter((u) => (u.plan || 'free') === 'free').length : id === 'users-pro' ? users.filter((u) => u.plan === 'pro').length : users.filter((u) => ['business', 'plus', 'lifetime', 'premium'].includes(u.plan || '')).length})</button>
+            ))}
           </div>
           <div className="flex items-center gap-2 mb-4 flex-wrap">
             <div className="relative flex-1 min-w-[200px]">
@@ -987,8 +972,15 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {tab === 'payments' && (
+      {(tab === 'payments' || tab === 'payment-methods') && (
         <div>
+          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto mb-4">
+            {[['payments', 'Requests'], ['payment-methods', 'Methods & Numbers']].map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+            ))}
+          </div>
+          {tab === 'payment-methods' ? null : (
+          <>
           {paymentsLoading ? (
             <div className="flex items-center justify-center py-16"><Loader2 size={24} className="text-green-500 animate-spin" /></div>
           ) : paymentReqs.length === 0 ? (
@@ -1081,19 +1073,34 @@ export default function AdminPanel() {
               })}
             </div>
           )}
+          </>
+          )}
         </div>
       )}
 
       {(tab === 'payment-methods') && settingsDraft && (
         <div className="space-y-4">
+          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
+            {[['payments', 'Requests'], ['payment-methods', 'Methods & Numbers']].map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+            ))}
+          </div>
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Wallet size={16} className="text-green-500" /> Payment Methods</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Configure which payment methods are enabled site-wide. Users will see only enabled methods at checkout.</p>
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Wallet size={16} className="text-green-500" /> Payment Methods & Numbers</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">bKash/Nagad numbers ekhanei — site config theke sorano hoyeche. Users will see only enabled methods at checkout.</p>
+            <div className="grid md:grid-cols-2 gap-3 mb-4">
+              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Currency</label><input type="text" value={settingsDraft.payments?.currency || 'BDT'} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), currency: e.target.value } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">USD → BDT rate</label><input type="number" value={settingsDraft.payments?.fxRate || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), fxRate: Number(e.target.value) || 0 } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+              <div className="md:col-span-2"><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Instructions</label><textarea value={settingsDraft.payments?.instructions || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), instructions: e.target.value } })} rows={3} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+            </div>
             <div className="grid sm:grid-cols-2 gap-3">
               {Object.entries(settingsDraft.payments?.methods || {}).map(([key, cfg]) => (
-                <div key={key} className="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
-                  <span className="text-sm font-bold capitalize">{key}</span>
-                  <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...settingsDraft.payments, methods: { ...settingsDraft.payments.methods, [key]: { ...(cfg || {}), enabled: !cfg.enabled } } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${cfg.enabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+                <div key={key} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold capitalize">{key}</span>
+                    <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...settingsDraft.payments, methods: { ...settingsDraft.payments.methods, [key]: { ...(cfg || {}), enabled: !cfg.enabled } } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${cfg.enabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+                  </div>
+                  <div><label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Receiver number</label><input type="text" value={cfg.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...settingsDraft.payments, methods: { ...settingsDraft.payments.methods, [key]: { ...(cfg || {}), number: e.target.value } } } })} placeholder="01XXXXXXXXX" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
                 </div>
               ))}
             </div>
@@ -1124,23 +1131,46 @@ export default function AdminPanel() {
 
       {(tab === 'notifications' || tab === 'notification-settings') && settingsDraft && (
         <div className="space-y-4">
+          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
+            {[['list', 'List'], ['add', 'Add New'], ['email', 'Email'], ['push', 'Push'], ['api', 'API']].map(([id, label]) => (
+              <button key={id} onClick={() => { setNotifInner(id); if (tab === 'notification-settings' && (id === 'list' || id === 'add')) setTab('notifications'); }} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${notifInner === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+            ))}
+          </div>
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Bell size={16} className="text-green-500" /> {tab === 'notification-settings' ? 'Notification Settings' : 'Notifications'}</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">{tab === 'notification-settings' ? 'Configure notification delivery, frequency, and channels.' : 'Operational notifications and admin activity. Separate from site configuration.'}</p>
-            {tab === 'notification-settings' ? (
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Bell size={16} className="text-green-500" /> Notifications — {notifInner === 'list' ? 'All' : notifInner === 'add' ? 'Add New' : notifInner === 'email' ? 'Email' : notifInner === 'push' ? 'Push' : 'API'}</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Sob notification option ekhanei — site config e na. Email/Push/API + add/list.</p>
+            {notifInner === 'list' ? (
+              <div className="space-y-2">
+                {(Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).length === 0 ? <p className="text-sm text-gray-500 text-center py-8">No notifications yet — Add New theke add koro.</p> : (Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).map((n, i) => (
+                  <div key={i} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-start justify-between gap-2">
+                    <div><p className="text-sm font-medium">{n.title || n.message || `Notification ${i+1}`}</p><p className="text-xs text-gray-500">{n.body || n.text || ''}</p></div>
+                    <button onClick={() => { const list = (Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).filter((_, j) => j !== i); setSettingsDraft({ ...settingsDraft, notifications: list }); }} className="p-1.5 text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
+                  </div>
+                ))}
+              </div>
+            ) : notifInner === 'add' ? (
+              <div className="space-y-3">
+                <input type="text" value={newNotif.title} onChange={(e) => setNewNotif({ ...newNotif, title: e.target.value })} placeholder="Title" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                <textarea value={newNotif.body} onChange={(e) => setNewNotif({ ...newNotif, body: e.target.value })} placeholder="Body" rows={3} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                <input type="text" value={newNotif.href} onChange={(e) => setNewNotif({ ...newNotif, href: e.target.value })} placeholder="Link (optional)" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                <button onClick={() => { if (!newNotif.title.trim()) { toast.error('Title dao'); return; } const list = [...(Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []), { id: `n-${Date.now()}`, title: newNotif.title.trim(), body: newNotif.body.trim(), href: newNotif.href.trim(), createdAt: Date.now() }]; setSettingsDraft({ ...settingsDraft, notifications: list }); setNewNotif({ title: '', body: '', href: '' }); setNotifInner('list'); toast.success('Added — Save chaple live hobe'); }} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider">Add to list</button>
+              </div>
+            ) : notifInner === 'email' ? (
               <div className="space-y-3">
                 <BoolField label="Enable notifications" value={settingsDraft.notificationSettings?.enabled !== false} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), enabled: v } })} />
                 <BoolField label="Email notifications" value={!!settingsDraft.notificationSettings?.emailEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), emailEnabled: v } })} />
+                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Email API key / SMTP (optional)</label><input type="text" value={settingsDraft.notificationSettings?.emailApiKey || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), emailApiKey: e.target.value } })} placeholder="SMTP key / Resend / SendGrid key" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">From email</label><input type="text" value={settingsDraft.notificationSettings?.fromEmail || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), fromEmail: e.target.value } })} placeholder="noreply@csvtree.pro.bd" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+              </div>
+            ) : notifInner === 'push' ? (
+              <div className="space-y-3">
                 <BoolField label="Push notifications" value={!!settingsDraft.notificationSettings?.pushEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), pushEnabled: v } })} />
+                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Push API key (FCM / OneSignal)</label><input type="text" value={settingsDraft.notificationSettings?.pushApiKey || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), pushApiKey: e.target.value } })} placeholder="FCM server key" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
               </div>
             ) : (
-              <div className="space-y-2">
-                {(Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).length === 0 ? <p className="text-sm text-gray-500 text-center py-8">No notifications yet.</p> : (Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).map((n, i) => (
-                  <div key={i} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
-                    <p className="text-sm font-medium">{n.title || n.message || `Notification ${i+1}`}</p>
-                    <p className="text-xs text-gray-500">{n.body || n.text || ''}</p>
-                  </div>
-                ))}
+              <div className="space-y-3">
+                <p className="text-xs text-gray-500">API — notification delivery endpoint / webhook.</p>
+                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Webhook URL</label><input type="text" value={settingsDraft.notificationSettings?.webhookUrl || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), webhookUrl: e.target.value } })} placeholder="https://..." className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
               </div>
             )}
           </div>
@@ -1150,9 +1180,35 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {(tab === 'tools' || tab === 'tools-all' || tab === 'tools-active' || tab === 'tools-inactive' || tab === 'tools-add') && settingsDraft && (
+      {(tab === 'tools' || tab === 'tools-all' || tab === 'tools-active' || tab === 'tools-inactive' || tab === 'tools-add' || tab === 'tools-external') && settingsDraft && (
         <div className="space-y-4">
-          {tab === 'tools-add' ? (
+          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
+            {[['tools', 'All'], ['tools-active', 'Active'], ['tools-inactive', 'Inactive'], ['tools-external', 'External'], ['tools-add', 'Add New']].map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id || (tab === 'tools-all' && id === 'tools') ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+            ))}
+          </div>
+          {tab === 'tools-external' ? (
+            <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+              <h2 className="text-base font-bold flex items-center gap-2"><ExternalLink size={14} className="text-green-500" /> External Tools (site config theke ekhane)</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400">PixelBoost (upscaler) + Stock Builder external links + position. Save korle Topbar/ToolNav e live hobe.</p>
+              <div className="grid md:grid-cols-2 gap-3">
+                <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                  <p className="text-sm font-bold">Image Upscaler (PixelBoost)</p>
+                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={settingsDraft.header?.upscaler?.enabled === true} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), enabled: e.target.checked } } })} className="accent-green-500" /> Enabled</label>
+                  <input type="text" value={settingsDraft.header?.upscaler?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), url: e.target.value } } })} placeholder="https://..." className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                  <input type="text" value={settingsDraft.header?.upscaler?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), label: e.target.value } } })} placeholder="Label" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                </div>
+                <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                  <p className="text-sm font-bold">Stock Image Builder (separate directory)</p>
+                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={settingsDraft.header?.stockBuilder?.enabled === true} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), enabled: e.target.checked } } })} className="accent-green-500" /> Enabled (external link)</label>
+                  <input type="text" value={settingsDraft.header?.stockBuilder?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), url: e.target.value } } })} placeholder="https://stock.csvtree.pro.bd" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                  <input type="text" value={settingsDraft.header?.stockBuilder?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), label: e.target.value } } })} placeholder="Label" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                  <p className="text-[11px] text-gray-500">Main site e sudhu link thakbe — full control (free/pro/disabled) Tools gating thekei hobe.</p>
+                </div>
+              </div>
+              <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40">{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save external links</button>
+            </div>
+          ) : tab === 'tools-add' ? (
             <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-8 text-center">
               <Plus size={32} className="mx-auto mb-3 text-green-500" />
               <h2 className="text-lg font-bold mb-2">Add New Tool</h2>
@@ -1171,24 +1227,68 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {(tab === 'credits-alignment' || tab === 'credit-rules' || tab === 'tool-credit-cost' || tab === 'tool-order' || tab === 'alignment-priority') && settingsDraft && (
+      {(tab === 'credits-alignment' || tab === 'credit-rules' || tab === 'tool-credit-cost' || tab === 'tool-order') && settingsDraft && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Coins size={16} className="text-green-500" /> Credits & Alignment — {tab === 'credit-rules' ? 'Credit Rules' : tab === 'tool-credit-cost' ? 'Tool Credit Cost' : tab === 'tool-order' ? 'Tool Order' : tab === 'alignment-priority' ? 'Alignment / Priority' : 'Overview'}</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Manage credit rules, per-tool costs, tool order and alignment priority from one place.</p>
+          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
+            {[['credits-alignment', 'Overview'], ['credit-rules', 'Credit Rules'], ['tool-credit-cost', 'Tool Credit Cost'], ['tool-order', 'Tool Order']].map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+            ))}
           </div>
-          <ToolsConfigTab
-            settingsDraft={settingsDraft}
-            setSettingsDraft={setSettingsDraft}
-            onSave={handleSaveSettings}
-            saving={savingSettings}
-            filter="all"
-          />
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Coins size={16} className="text-green-500" /> Credits & Costs — {tab === 'credit-rules' ? 'Credit Rules' : tab === 'tool-credit-cost' ? 'Tool Credit Cost' : tab === 'tool-order' ? 'Tool Order & Position' : 'Overview'}</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Kon tool koto credit katbe + position/order ekhan theke. Save korle live.</p>
+            {(tab === 'credits-alignment' || tab === 'credit-rules') && (
+              <div className="grid md:grid-cols-3 gap-3">
+                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Default credits (new user)</label><input type="number" value={settingsDraft.defaultCredits ?? 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, defaultCredits: Number(e.target.value) || 0 })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Credits per generation</label><input type="number" value={settingsDraft.generationCost ?? 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, generationCost: Number(e.target.value) || 0 })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Reset mode</label><select value={settingsDraft.creditReset?.mode || 'off'} onChange={(e) => setSettingsDraft({ ...settingsDraft, creditReset: { ...(settingsDraft.creditReset || {}), mode: e.target.value } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm"><option value="off">Off</option><option value="daily">Daily</option><option value="monthly">Monthly</option></select></div>
+              </div>
+            )}
+            {(tab === 'credits-alignment' || tab === 'tool-credit-cost') && (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-[10px] font-bold uppercase tracking-wider text-gray-500"><tr><th className="px-2 py-2">Tool</th><th className="px-2 py-2">Access</th><th className="px-2 py-2">Cost</th></tr></thead>
+                  <tbody>
+                    {Object.keys(settingsDraft.tools || {}).sort((a, b) => ((settingsDraft.tools?.[a]?.order ?? 999) - (settingsDraft.tools?.[b]?.order ?? 999))).map((k) => (
+                      <tr key={k} className="border-t border-gray-100 dark:border-gray-800">
+                        <td className="px-2 py-2 font-medium">{k}</td>
+                        <td className="px-2 py-2"><select value={settingsDraft.tools?.[k]?.accessLevel || 'free'} onChange={(e) => setSettingsDraft({ ...settingsDraft, tools: { ...(settingsDraft.tools || {}), [k]: { ...(settingsDraft.tools?.[k] || {}), accessLevel: e.target.value } } })} className="px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs"><option value="free">Free</option><option value="premium">Premium</option><option value="disabled">Disabled</option></select></td>
+                        <td className="px-2 py-2"><input type="number" min={0} value={Number(settingsDraft.tools?.[k]?.cost) || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, tools: { ...(settingsDraft.tools || {}), [k]: { ...(settingsDraft.tools?.[k] || {}), cost: Math.max(0, Number(e.target.value) || 0) } } })} className="w-20 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {(tab === 'credits-alignment' || tab === 'tool-order') && (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-[10px] font-bold uppercase tracking-wider text-gray-500"><tr><th className="px-2 py-2">#</th><th className="px-2 py-2">Tool</th><th className="px-2 py-2">Order</th></tr></thead>
+                  <tbody>
+                    {Object.keys(settingsDraft.tools || {}).sort((a, b) => ((settingsDraft.tools?.[a]?.order ?? 999) - (settingsDraft.tools?.[b]?.order ?? 999))).map((k, i) => (
+                      <tr key={k} className="border-t border-gray-100 dark:border-gray-800">
+                        <td className="px-2 py-2">{i + 1}</td>
+                        <td className="px-2 py-2 font-medium">{k}</td>
+                        <td className="px-2 py-2"><input type="number" value={Number(settingsDraft.tools?.[k]?.order) || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, tools: { ...(settingsDraft.tools || {}), [k]: { ...(settingsDraft.tools?.[k] || {}), order: Number(e.target.value) || 0 } } })} className="w-20 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-[11px] text-gray-500 mt-2">Lower order = higher up. Sidebar/Tools page same order follow kore.</p>
+              </div>
+            )}
+          </div>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40">{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save credits</button>
         </div>
       )}
 
       {(tab === 'ai-providers' || tab === 'ai-providers-list' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-default-provider') && settingsDraft && (
         <div className="space-y-4">
+          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
+            {[['ai-providers', 'Providers'], ['ai-api-config', 'API Configuration'], ['ai-models', 'Models'], ['ai-default-provider', 'Default Provider']].map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${(tab === id || (tab === 'ai-providers-list' && id === 'ai-providers')) ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+            ))}
+          </div>
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Cpu size={16} className="text-green-500" /> AI Providers — {tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : 'Providers'}</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">AI Providers are separate from System Settings so tool configuration stays logically clean.</p>
@@ -1271,15 +1371,6 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {tab === 'tools' && settingsDraft && (
-        <ToolsConfigTab
-          settingsDraft={settingsDraft}
-          setSettingsDraft={setSettingsDraft}
-          onSave={handleSaveSettings}
-          saving={savingSettings}
-        />
-      )}
-
       {tab === 'extensions' && (
         <ExtensionsTab />
       )}
@@ -1297,7 +1388,32 @@ export default function AdminPanel() {
       )}
 
       {tab === 'reports' && (
-        <ReportsTab />
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Activity size={14} className="text-green-500" /> Per-user credit spend</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Kon user koto credit spend korse — top spenders first. Live users list theke.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  <tr><th className="px-2 py-2">User</th><th className="px-2 py-2">Plan</th><th className="px-2 py-2 text-right">Used</th><th className="px-2 py-2 text-right">Balance</th><th className="px-2 py-2 text-right">Gens</th></tr>
+                </thead>
+                <tbody>
+                  {[...users].sort((a, b) => (Number(b.creditsUsed) || 0) - (Number(a.creditsUsed) || 0)).slice(0, 15).map((u) => (
+                    <tr key={u.id} className="border-t border-gray-100 dark:border-gray-800">
+                      <td className="px-2 py-2 truncate max-w-[200px]">{u.displayName || u.email}</td>
+                      <td className="px-2 py-2"><span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 font-bold uppercase">{u.plan || 'free'}</span></td>
+                      <td className="px-2 py-2 text-right font-bold">{Number(u.creditsUsed) || 0}</td>
+                      <td className="px-2 py-2 text-right">{Number(u.credits) || 0}</td>
+                      <td className="px-2 py-2 text-right">{Number(u.generations) || 0}</td>
+                    </tr>
+                  ))}
+                  {users.length === 0 && <tr><td colSpan={5} className="px-2 py-6 text-center text-sm text-gray-500">No users yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <ReportsTab />
+        </div>
       )}
 
       {tab === 'announcements' && settingsDraft && (
@@ -1373,7 +1489,12 @@ export default function AdminPanel() {
           </div>
 
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Cpu size={14} className="text-green-500" /> AI Providers</h2>
+            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Cpu size={14} className="text-green-500" /> AI Providers — moved</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+              AI Providers ekhon <strong>Content & Tools → AI Providers</strong> e — ekhane ar nei. Oikhanei On/Off + Free/Pro + Models + Default sob manage koro.
+            </p>
+            <button onClick={() => setTab('ai-providers')} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider">Go to AI Providers</button>
+            <div className="hidden">
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
               Each provider has two independent toggles: <strong>On / Off</strong> hides or shows the provider site-wide,
               and <strong>Free / Pro</strong> controls who can use it — Free providers are visible to every signed-in user,
@@ -1478,7 +1599,11 @@ export default function AdminPanel() {
               })}
             </div>
 
-            <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-700/50">
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <div className="mt-0 pt-0">
               <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider mb-1.5">
                 API Keys modal notice
               </label>
@@ -1499,12 +1624,11 @@ export default function AdminPanel() {
             </div>
           </div>
 
-          <PricingTiersEditor
-            freePlan={settingsDraft.freePlan}
-            prices={settingsDraft.prices}
-            onChangeFreePlan={(next) => setSettingsDraft({ ...settingsDraft, freePlan: next })}
-            onChangePrices={(next) => setSettingsDraft({ ...settingsDraft, prices: next })}
-          />
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Coins size={14} className="text-green-500" /> Pricing Tiers — moved</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Pricing ekhon <strong>Users & Money → Pricing Tiers</strong> e — ekhane ar nei.</p>
+            <button onClick={() => setTab('pricing-tiers')} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider">Go to Pricing Tiers</button>
+          </div>
 
           <button onClick={handleSaveSettings} disabled={savingSettings}
             className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
