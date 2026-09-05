@@ -42,6 +42,7 @@ import {
   CreditCard,
   Layers,
   Globe,
+  ExternalLink,
   Settings,
   Monitor,
   FileText,
