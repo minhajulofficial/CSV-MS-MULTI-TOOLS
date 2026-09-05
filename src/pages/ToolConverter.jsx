@@ -27,7 +27,6 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { getToolUploadLimit } from '../services/userService';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
-import AuthModal from '../components/AuthModal';
 
 const MODES = [
   {
@@ -286,8 +285,7 @@ export default function ToolConverter() {
   const modeDef = useMemo(() => MODES.find((m) => m.id === mode) || MODES[0], [mode]);
 
   const [items, setItems] = useState([]);
-  const [showAuth, setShowAuth] = useState(false);
-  const [processing, setProcessing] = useState(false);
+    const [processing, setProcessing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
   // img2img settings
@@ -426,7 +424,7 @@ export default function ToolConverter() {
     }
     const pre = gate.preflight();
     if (!pre.allowed) {
-      if (pre.reason === 'sign-in-required') setShowAuth(true);
+      if (pre.reason === 'sign-in-required') window.location.href = '/login';
       else toast.error('You can\'t run the converter right now. See the banner above for details.');
       return;
     }
@@ -568,7 +566,7 @@ export default function ToolConverter() {
             </div>
           </header>
 
-          <ToolGateBanner gate={gate} toolLabel="File Converter" onSignIn={() => setShowAuth(true)} />
+          <ToolGateBanner gate={gate} toolLabel="File Converter" onSignIn={() => window.location.href = '/login'} />
 
           {/* Mode picker */}
           <div className="grid sm:grid-cols-3 gap-2 mb-5">
@@ -952,8 +950,7 @@ export default function ToolConverter() {
         </div>
       </main>
 
-      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
-      <Footer />
+            <Footer />
     </div>
   );
 }

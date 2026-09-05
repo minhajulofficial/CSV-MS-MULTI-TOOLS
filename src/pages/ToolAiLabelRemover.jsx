@@ -19,7 +19,6 @@ import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
-import AuthModal from '../components/AuthModal';
 import { processImage, foundToLabels } from '../services/metadataStrip';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -34,8 +33,7 @@ function formatBytes(bytes) {
 export default function ToolAiLabelRemover() {
   const gate = useToolGate('aiLabelRemover');
   const fileInputRef = useRef(null);
-  const [showAuth, setShowAuth] = useState(false);
-  const [processing, setProcessing] = useState(false);
+    const [processing, setProcessing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [file, setFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -77,7 +75,7 @@ export default function ToolAiLabelRemover() {
     if (!file || processing) return;
     const pre = gate.preflight();
     if (!pre.allowed) {
-      if (pre.reason === 'sign-in-required') setShowAuth(true);
+      if (pre.reason === 'sign-in-required') window.location.href = '/login';
       else window.alert("You can't run this tool right now. See the banner above for details.");
       return;
     }
@@ -144,7 +142,7 @@ export default function ToolAiLabelRemover() {
             </div>
           </header>
 
-          <ToolGateBanner gate={gate} toolLabel="AI Label Remover" onSignIn={() => setShowAuth(true)} />
+          <ToolGateBanner gate={gate} toolLabel="AI Label Remover" onSignIn={() => window.location.href = '/login'} />
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
             {/* Left: drop zone + preview */}
@@ -288,7 +286,6 @@ export default function ToolAiLabelRemover() {
         <Footer />
       </main>
 
-      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
-    </div>
+          </div>
   );
 }

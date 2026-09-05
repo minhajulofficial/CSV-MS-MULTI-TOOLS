@@ -28,7 +28,6 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { getToolUploadLimit } from '../services/userService';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
-import AuthModal from '../components/AuthModal';
 
 const MODEL_OPTIONS = [
   {
@@ -223,8 +222,7 @@ export default function ToolBgRemover() {
   const fileInputRef = useRef();
   const abortRef = useRef(null);
 
-  const [showAuth, setShowAuth] = useState(false);
-  const [items, setItems] = useState([]);
+    const [items, setItems] = useState([]);
   const [model, setModel] = useState(() => {
     try {
       const saved = localStorage.getItem(MODEL_STORAGE);
@@ -353,7 +351,7 @@ export default function ToolBgRemover() {
     }
     const pre = gate.preflight();
     if (!pre.allowed) {
-      if (pre.reason === 'sign-in-required') setShowAuth(true);
+      if (pre.reason === 'sign-in-required') window.location.href = '/login';
       else toast.error('You can\'t run BG Remover right now. See the banner above for details.');
       return;
     }
@@ -489,7 +487,7 @@ export default function ToolBgRemover() {
             </div>
           </header>
 
-          <ToolGateBanner gate={gate} toolLabel="Background Remover" onSignIn={() => setShowAuth(true)} />
+          <ToolGateBanner gate={gate} toolLabel="Background Remover" onSignIn={() => window.location.href = '/login'} />
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
@@ -815,7 +813,6 @@ export default function ToolBgRemover() {
         <Footer />
       </main>
 
-      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
-    </div>
+          </div>
   );
 }

@@ -12,7 +12,6 @@ import {
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
-import AuthModal from '../components/AuthModal';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { DEFAULT_TOOLS, TOOL_META, sortedToolKeys, getUpscalerLink } from '../services/userService';
 
@@ -34,17 +33,10 @@ const ICONS = {
 
 export default function Tools() {
   const { settings } = useSiteSettings();
-  const [showAuth, setShowAuth] = useState(false);
-  const [authMode, setAuthMode] = useState('signup');
 
   const tools = { ...DEFAULT_TOOLS, ...(settings?.tools || {}) };
   const keys = sortedToolKeys(settings);
   const upscaler = getUpscalerLink(settings);
-
-  function openAuth(mode) {
-    setAuthMode(mode || 'signup');
-    setShowAuth(true);
-  }
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -69,12 +61,12 @@ export default function Tools() {
               composition and AI prompt generation, all in one workspace.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 mt-6">
-              <button
-                onClick={() => openAuth('signup')}
+              <Link
+                to="/signup"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20"
               >
                 <Sparkles size={12} /> Get started free
-              </button>
+              </Link>
               <Link
                 to="/pricing"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-green-400 text-xs font-bold uppercase tracking-wider transition-all"
@@ -184,18 +176,16 @@ export default function Tools() {
             <p className="text-xs text-green-100 max-w-lg mx-auto mb-5">
               Join thousands of contributors using CSV Tree to prepare and publish microstock content.
             </p>
-            <button
-              onClick={() => openAuth('signup')}
+            <Link
+              to="/signup"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white text-green-700 text-xs font-bold uppercase tracking-wider transition-all hover:scale-[1.02] shadow-lg"
             >
               <Sparkles size={12} /> Create free account
-            </button>
+            </Link>
           </div>
         </div>
         <Footer />
       </main>
-
-      {showAuth && <AuthModal onClose={() => setShowAuth(false)} initialMode={authMode} />}
     </div>
   );
 }
