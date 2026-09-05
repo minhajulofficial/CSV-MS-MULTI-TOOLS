@@ -39,13 +39,9 @@ import {
   Activity,
   Link2,
   Bell,
-  CreditCard,
-  Layers,
   ExternalLink,
   Settings,
   Monitor,
-  FileText,
-  Server,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -98,32 +94,15 @@ const TAB_GROUPS = [
       { id: 'reports', label: 'Reports', icon: Activity },
       { id: 'messages', label: 'Messages', icon: Mail },
       { id: 'announcements', label: 'Announcements', icon: Megaphone },
-      {
-        id: 'notifications', label: 'Notifications', icon: Bell,
-        children: [
-          { id: 'notification-settings', label: 'Notification Settings', icon: Settings },
-        ],
-      },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
     ],
   },
   {
     label: 'Users & Money',
     icon: UsersIcon,
     items: [
-      {
-        id: 'users', label: 'Users', icon: UsersIcon,
-        children: [
-          { id: 'users-free', label: 'Free', icon: UsersIcon },
-          { id: 'users-pro', label: 'Pro', icon: Crown },
-          { id: 'users-plus', label: 'Plus / Lifetime', icon: Crown },
-        ],
-      },
-      {
-        id: 'payments', label: 'Payments', icon: Wallet,
-        children: [
-          { id: 'payment-methods', label: 'Payment Methods', icon: CreditCard },
-        ],
-      },
+      { id: 'users', label: 'Users', icon: UsersIcon },
+      { id: 'payments', label: 'Payments', icon: Wallet },
       { id: 'pricing-tiers', label: 'Pricing Tiers', icon: Coins },
     ],
   },
@@ -131,33 +110,9 @@ const TAB_GROUPS = [
     label: 'Content & Tools',
     icon: Wrench,
     items: [
-      {
-        id: 'tools', label: 'Tools', icon: Wrench,
-        children: [
-          { id: 'tools-all', label: 'All Tools', icon: Layers },
-          { id: 'tools-active', label: 'Active Tools', icon: Check },
-          { id: 'tools-inactive', label: 'Inactive Tools', icon: X },
-          { id: 'tools-external', label: 'External Tools', icon: ExternalLink },
-          { id: 'tools-add', label: 'Add New Tool', icon: Plus },
-        ],
-      },
-      {
-        id: 'credits-alignment', label: 'Credits & Costs', icon: Coins,
-        children: [
-          { id: 'credit-rules', label: 'Credit Rules', icon: FileText },
-          { id: 'tool-credit-cost', label: 'Tool Credit Cost', icon: Coins },
-          { id: 'tool-order', label: 'Tool Order', icon: Layers },
-        ],
-      },
-      {
-        id: 'ai-providers', label: 'AI Providers', icon: Cpu,
-        children: [
-          { id: 'ai-providers-list', label: 'Providers', icon: Cpu },
-          { id: 'ai-api-config', label: 'API Configuration', icon: KeyRound },
-          { id: 'ai-models', label: 'Models', icon: Server },
-          { id: 'ai-default-provider', label: 'Default Provider', icon: Settings },
-        ],
-      },
+      { id: 'tools', label: 'Tools', icon: Wrench },
+      { id: 'credits-alignment', label: 'Credits & Costs', icon: Coins },
+      { id: 'ai-providers', label: 'AI Providers', icon: Cpu },
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
       { id: 'usefullinks', label: 'Useful Links', icon: Link2 },
       { id: 'photoroom', label: 'Photoroom', icon: Sparkles },
@@ -292,6 +247,14 @@ export default function AdminPanel() {
         if (c.children && c.children.some((g) => tab === g.id)) return true;
       }
     }
+    // Sidebar children removed — sub-tabs live inside content.
+    // Keep parent highlighted when an inner tab is active.
+    if (item.id === 'users' && tab.startsWith('users-')) return true;
+    if (item.id === 'payments' && tab === 'payment-methods') return true;
+    if (item.id === 'tools' && tab.startsWith('tools-')) return true;
+    if (item.id === 'credits-alignment' && ['credit-rules', 'tool-credit-cost', 'tool-order'].includes(tab)) return true;
+    if (item.id === 'ai-providers' && (tab.startsWith('ai-') || tab === 'ai-providers-list')) return true;
+    if (item.id === 'notifications' && tab === 'notification-settings') return true;
     return false;
   };
 
