@@ -54,7 +54,10 @@ export default function ToolFlowAiPro() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav />
       <main className="flex-1 pt-[56px] lg:pl-[320px]">
-        <div className="max-w-6xl mx-auto px-4 py-6">
+        <div className="max-w-6xl mx-auto px-4 py-6 text-center">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold uppercase tracking-wider mb-4">
+            <Crown size={12} /> Flow AI Pro — Central Hub
+          </div>
           <Link to="/tools/generator" className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-green-600 dark:text-gray-400 dark:hover:text-green-400 mb-4">
             ← Back to Tools
           </Link>
@@ -112,8 +115,8 @@ export default function ToolFlowAiPro() {
                       </div>
                     )}
                     <div className="mt-6 flex gap-2">
-                      <Link to={`/tools/flow-ai-pro/subscription/${sub.id}`} className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-center text-sm font-bold hover:bg-gray-50 dark:hover:bg-gray-800">View Details</Link>
-                      <Link to={`/tools/flow-ai-pro/checkout/subscription/${sub.id}`} className="flex-1 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-center text-sm font-bold inline-flex items-center justify-center gap-1">{sub.free ? 'Get Free' : 'Buy Now'} <ArrowRight size={14} /></Link>
+                      <Link to={`/tools/flow-ai-pro/subscription/${sub.id}`} className="flex-1 px-4 py-2.5 rounded-xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-center text-sm font-bold hover:bg-gray-50 dark:hover:bg-gray-700 shadow-sm">View Details</Link>
+                      <Link to={`/tools/flow-ai-pro/checkout/subscription/${sub.id}`} className="flex-1 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-center text-sm font-bold inline-flex items-center justify-center gap-1 shadow-md">{sub.free ? 'Get Free' : 'Buy Now'} <ArrowRight size={14} /></Link>
                     </div>
                   </div>
                 ))}
@@ -151,8 +154,8 @@ export default function ToolFlowAiPro() {
                       </div>
                     )}
                     <div className="mt-4 flex gap-2">
-                    <Link to={`/tools/flow-ai-pro/extension/${ext.id}`} className="flex-1 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-center text-xs font-bold hover:bg-gray-50 dark:hover:bg-gray-800">Details</Link>
-                    {ext.externalLink ? <a href={ext.externalLink} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-center text-xs font-bold inline-flex items-center justify-center gap-1">{ext.buttonText || 'Get Access'} <ExternalLink size={12} /></a> : ext.downloadUrl ? <a href={ext.downloadUrl} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-center text-xs font-bold">Download</a> : null}
+                    <Link to={`/tools/flow-ai-pro/extension/${ext.id}`} className="flex-1 px-3 py-2 rounded-lg border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-center text-xs font-bold hover:bg-gray-50 dark:hover:bg-gray-700 shadow-sm">Details</Link>
+                    {ext.externalLink ? <a href={ext.externalLink} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-center text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm">{ext.buttonText || 'Get Access'} <ExternalLink size={12} /></a> : ext.downloadUrl ? <a href={ext.downloadUrl} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-center text-xs font-bold shadow-sm">Download</a> : null}
                   </div>
                   </div>
                 ))}
@@ -190,8 +193,8 @@ export default function ToolFlowAiPro() {
                       </div>
                     )}
                     <div className="mt-4 flex gap-2">
-                      <Link to={`/tools/flow-ai-pro/tool/${tool.id}`} className="flex-1 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-center text-xs font-bold hover:bg-gray-50 dark:hover:bg-gray-800">Details</Link>
-                      <a href={tool.externalLink || tool.url} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-center text-xs font-bold inline-flex items-center justify-center gap-1">{tool.buttonText || 'Open'} <ExternalLink size={12} /></a>
+                      <Link to={`/tools/flow-ai-pro/tool/${tool.id}`} className="flex-1 px-3 py-2 rounded-lg border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-center text-xs font-bold hover:bg-gray-50 dark:hover:bg-gray-700 shadow-sm">Details</Link>
+                      <a href={tool.externalLink || tool.url} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-center text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm">{tool.buttonText || 'Open'} <ExternalLink size={12} /></a>
                     </div>
                   </div>
                 ))}
