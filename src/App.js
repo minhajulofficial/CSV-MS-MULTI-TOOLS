@@ -31,6 +31,8 @@ import ExtensionDetail from './pages/ExtensionDetail';
 import UserReports from './pages/UserReports';
 import CustomPage from './pages/CustomPage';
 import NotFound from './pages/NotFound';
+import Login from './pages/Login';
+import Signup from './pages/Signup';
 
 // Tools each bundle heavy AI / canvas dependencies (~3-40 MB). Lazy-load
 // them so users who never visit a tool route never download it.
@@ -225,8 +227,8 @@ function App() {
                 <Route path="/terms" element={<Terms />} />
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/p/:slug" element={<CustomPage />} />
-                <Route path="/login" element={<Navigate to="/" replace />} />
-                <Route path="/signup" element={<Navigate to="/" replace />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/signup" element={<Signup />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
               </ErrorBoundary>

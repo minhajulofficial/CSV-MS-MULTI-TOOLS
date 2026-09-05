@@ -239,15 +239,14 @@ export default function Topbar({
               )}
             </div>
           ) : (
-            <button onClick={() => setShowAuth(true)}
+            <Link to="/login"
               className="ml-2 px-4 py-2 rounded-full text-sm font-bold text-white bg-green-500 hover:bg-green-600 uppercase tracking-wider transition-all">
               Sign In
-            </button>
+            </Link>
           )}
         </div>
       </header>
 
-      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
       {tutOpen && <TutorialModal onClose={() => setTutOpen(false)} />}
     </>
   );
