@@ -71,13 +71,19 @@ export default function FlowAiProDetail() {
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold uppercase tracking-wider mb-3">
                   {isSub ? <Crown size={12} /> : isExt ? <Puzzle size={12} /> : <ExternalLink size={12} />} {type}
                 </div>
-                <h1 className="text-2xl md:text-3xl font-extrabold">{title}</h1>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-2xl">{item.description}</p>
-                {price && <p className="text-2xl font-extrabold mt-3">{price} <span className="text-sm font-normal text-gray-500">(${item.priceUsd})</span></p>}
+                <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 dark:text-white">{title}</h1>
+                <p className="text-sm text-gray-600 dark:text-gray-400 mt-2 max-w-2xl">{item.description}</p>
+                {price && <p className="text-2xl font-extrabold mt-3 text-gray-900 dark:text-white">{price} <span className="text-sm font-normal text-gray-500">(${item.priceUsd})</span></p>}
               </div>
-              <Link to={`/tools/flow-ai-pro/checkout/${type}/${item.id}`} className="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold inline-flex items-center gap-2">
-                <ShoppingCart size={16} /> Buy Now
-              </Link>
+              {isSub ? (
+                <Link to={`/tools/flow-ai-pro/checkout/${type}/${item.id}`} className="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold inline-flex items-center gap-2">
+                  <ShoppingCart size={16} /> {item.free ? 'Get Free' : 'Buy Now'}
+                </Link>
+              ) : isExt ? (
+                item.externalLink ? <a href={item.externalLink} target="_blank" rel="noopener noreferrer" className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold inline-flex items-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Get Access'}</a> : item.downloadUrl ? <a href={item.downloadUrl} target="_blank" rel="noopener noreferrer" className="px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold inline-flex items-center gap-2"><ExternalLink size={16} /> Download</a> : null
+              ) : (
+                <a href={item.externalLink || item.url} target="_blank" rel="noopener noreferrer" className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Visit Tool'}</a>
+              )}
             </div>
 
             {item.videoUrl && (
@@ -116,9 +122,15 @@ export default function FlowAiProDetail() {
             </div>
 
             <div className="mt-8 flex gap-3">
-              <Link to={`/tools/flow-ai-pro/checkout/${type}/${item.id}`} className="flex-1 md:flex-none px-6 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-sm font-bold text-center inline-flex items-center justify-center gap-2">
-                <ShoppingCart size={16} /> Checkout — {isSub ? `৳${item.price}` : 'Get Now'}
-              </Link>
+              {isSub ? (
+                <Link to={`/tools/flow-ai-pro/checkout/${type}/${item.id}`} className="flex-1 md:flex-none px-6 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-sm font-bold text-center inline-flex items-center justify-center gap-2">
+                  <ShoppingCart size={16} /> Checkout — ৳{item.price}
+                </Link>
+              ) : isExt ? (
+                item.externalLink ? <a href={item.externalLink} target="_blank" rel="noopener noreferrer" className="flex-1 md:flex-none px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold text-center inline-flex items-center justify-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Get Access'}</a> : null
+              ) : (
+                <a href={item.externalLink || item.url} target="_blank" rel="noopener noreferrer" className="flex-1 md:flex-none px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold text-center inline-flex items-center justify-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Visit Tool'}</a>
+              )}
               <Link to="/tools/flow-ai-pro" className="px-6 py-3 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-bold text-center hover:bg-gray-50 dark:hover:bg-gray-800">
                 Back
               </Link>
