@@ -428,8 +428,8 @@ export default function NeonBackground() {
   const latestPaletteHueRef = useRef(-999);
   const lastPatternsRef = useRef([]);
 
-  const [width, setWidth] = useState(1920);
-  const [height, setHeight] = useState(1080);
+  const [width, setWidth] = useState(1280);
+  const [height, setHeight] = useState(720);
   const [useCustom, setUseCustom] = useState(false);
   const [colorBg, setColorBg] = useState('#000000');
   const [color1, setColor1] = useState('#ff00cc');
