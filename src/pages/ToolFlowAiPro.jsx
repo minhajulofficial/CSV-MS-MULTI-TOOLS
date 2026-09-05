@@ -33,9 +33,25 @@ export default function ToolFlowAiPro() {
     return (
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
         <ToolNav />
-        <Topbar />
-        <main className="flex-1 pt-[56px] lg:pl-[320px] flex items-center justify-center">
-          <div className="text-sm text-gray-500">Loading Flow AI Pro...</div>
+        <Topbar hideSidebarToggle withToolNav />
+        <main className="flex-1 pt-[56px] lg:pl-[320px]">
+          <div className="max-w-6xl mx-auto px-4 py-6 animate-pulse">
+            <div className="h-8 w-48 rounded-lg bg-gray-200 dark:bg-gray-800 mb-4" />
+            <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-6 md:p-8 mb-8">
+              <div className="h-6 w-32 rounded-full bg-gray-200 dark:bg-gray-800 mb-3" />
+              <div className="h-9 w-64 rounded-lg bg-gray-200 dark:bg-gray-800 mb-2" />
+              <div className="h-4 w-full max-w-2xl rounded bg-gray-200 dark:bg-gray-800" />
+            </div>
+            <div className="grid md:grid-cols-2 gap-6">
+              {[0, 1].map((i) => (
+                <div key={i} className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-6">
+                  <div className="h-6 w-40 rounded bg-gray-200 dark:bg-gray-800 mb-3" />
+                  <div className="h-9 w-32 rounded bg-gray-200 dark:bg-gray-800 mb-3" />
+                  <div className="space-y-2">{[0, 1, 2].map((j) => <div key={j} className="h-4 w-full rounded bg-gray-200 dark:bg-gray-800" />)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
         </main>
       </div>
     );
@@ -91,7 +107,7 @@ export default function ToolFlowAiPro() {
                   <div key={sub.id} className={`rounded-2xl border p-6 shadow-sm hover:shadow-lg transition-all ${sub.featured ? 'border-amber-300 dark:border-amber-700 bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/10' : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50'} relative`}>
                     {sub.featured && <span className="absolute -top-3 left-6 px-3 py-1 rounded-full bg-amber-500 text-white text-[10px] font-bold uppercase tracking-wider">Most Popular</span>}
                     <div className="flex items-start gap-3">
-                      {sub.logoUrl ? <img src={sub.logoUrl} alt="" className="w-12 h-12 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center text-white"><Crown size={20} /></div>}
+                      {sub.logoUrl ? <img src={sub.logoUrl} alt="" loading="lazy" className="w-12 h-12 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center text-white"><Crown size={20} /></div>}
                       <div className="flex-1 min-w-0">
                         <h3 className="text-lg font-bold text-gray-900 dark:text-white">{sub.title}</h3>
                         <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">{sub.description}</p>
@@ -111,7 +127,7 @@ export default function ToolFlowAiPro() {
                     </ul>
                     {sub.videoUrl && (
                       <div className="mt-4 aspect-video rounded-xl overflow-hidden bg-black">
-                        <iframe src={sub.videoUrl} title={sub.title} className="w-full h-full" allowFullScreen />
+                        <iframe src={sub.videoUrl} title={sub.title} className="w-full h-full" loading="lazy" allowFullScreen />
                       </div>
                     )}
                     <div className="mt-6 flex gap-2">
@@ -136,7 +152,7 @@ export default function ToolFlowAiPro() {
                 {exts.map((ext) => (
                   <div key={ext.id} className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-5 shadow-sm hover:shadow-lg transition-all">
                     <div className="flex items-start gap-3">
-                      {ext.logoUrl ? <img src={ext.logoUrl} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center text-white"><Puzzle size={16} /></div>}
+                      {ext.logoUrl ? <img src={ext.logoUrl} alt="" loading="lazy" className="w-10 h-10 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center text-white"><Puzzle size={16} /></div>}
                       <div className="flex-1 min-w-0">
                         <h3 className="font-bold truncate">{ext.name}</h3>
                         {ext.free ? <span className="text-[10px] bg-green-100 dark:bg-green-900/30 text-green-600 px-1.5 py-0.5 rounded-full font-bold">FREE</span> : ext.price ? <span className="text-xs font-bold">৳{ext.price}</span> : null}
@@ -150,7 +166,7 @@ export default function ToolFlowAiPro() {
                     </ul>
                     {ext.videoUrl && (
                       <div className="mt-3 aspect-video rounded-lg overflow-hidden bg-black">
-                        <iframe src={ext.videoUrl} title={ext.name} className="w-full h-full" allowFullScreen />
+                        <iframe src={ext.videoUrl} title={ext.name} className="w-full h-full" loading="lazy" allowFullScreen />
                       </div>
                     )}
                     <div className="mt-4 flex gap-2">
@@ -169,19 +185,22 @@ export default function ToolFlowAiPro() {
             <section className="mb-10">
               <div className="flex items-center gap-2 mb-4">
                 <ExternalLink size={18} className="text-blue-500" />
-                <h2 className="text-lg font-bold">External Tools</h2>
+                <h2 className="text-lg font-bold text-gray-900 dark:text-white">External Tools</h2>
               </div>
               <div className="grid md:grid-cols-3 gap-6">
-                {tools.map((tool) => (
+                {tools.map((tool) => {
+                  const rawLink = (tool.externalLink || tool.url || '').trim();
+                  const toolLink = /^https?:\/\//i.test(rawLink) && !/^https?:\/\/(www\.)?example\.com\/?$/i.test(rawLink) ? rawLink : '';
+                  return (
                   <div key={tool.id} className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-5 shadow-sm hover:shadow-lg transition-all">
                     <div className="flex items-start gap-3">
-                      {tool.logoUrl ? <img src={tool.logoUrl} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : tool.iconUrl ? <img src={tool.iconUrl} alt="" className="w-10 h-10 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-600 flex items-center justify-center text-white"><ExternalLink size={16} /></div>}
+                      {tool.logoUrl ? <img src={tool.logoUrl} alt="" loading="lazy" className="w-10 h-10 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : tool.iconUrl ? <img src={tool.iconUrl} alt="" loading="lazy" className="w-10 h-10 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-600 flex items-center justify-center text-white"><ExternalLink size={16} /></div>}
                       <div className="flex-1 min-w-0">
-                        <h3 className="font-bold flex items-center gap-2 truncate">{tool.name}</h3>
-                        {tool.free ? <span className="text-[10px] bg-green-100 dark:bg-green-900/30 text-green-600 px-1.5 py-0.5 rounded-full font-bold">FREE</span> : tool.price ? <span className="text-xs font-bold">৳{tool.price}</span> : null}
+                        <h3 className="font-bold text-gray-900 dark:text-white truncate">{tool.name}</h3>
+                        {tool.free ? <span className="text-[10px] bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 px-1.5 py-0.5 rounded-full font-bold">FREE</span> : tool.price ? <span className="text-xs font-bold text-gray-900 dark:text-white">৳{tool.price}</span> : null}
                       </div>
                     </div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 line-clamp-2">{tool.description}</p>
+                    <p className="text-xs text-gray-600 dark:text-gray-400 mt-2 line-clamp-2">{tool.description}</p>
                     <div className="mt-3 flex flex-wrap gap-1">
                       {(tool.features || []).slice(0, 3).map((f, i) => (
                         <span key={i} className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-bold uppercase">{f}</span>
@@ -189,15 +208,20 @@ export default function ToolFlowAiPro() {
                     </div>
                     {tool.videoUrl && (
                       <div className="mt-3 aspect-video rounded-lg overflow-hidden bg-black">
-                        <iframe src={tool.videoUrl} title={tool.name} className="w-full h-full" allowFullScreen />
+                        <iframe src={tool.videoUrl} title={tool.name} className="w-full h-full" loading="lazy" allowFullScreen />
                       </div>
                     )}
                     <div className="mt-4 flex gap-2">
                       <Link to={`/tools/flow-ai-pro/tool/${tool.id}`} className="flex-1 px-3 py-2 rounded-lg border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-center text-xs font-bold hover:bg-gray-50 dark:hover:bg-gray-700 shadow-sm">Details</Link>
-                      <a href={tool.externalLink || tool.url} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-center text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm">{tool.buttonText || 'Open'} <ExternalLink size={12} /></a>
+                      {toolLink ? (
+                        <a href={toolLink} target="_blank" rel="noopener noreferrer" className="flex-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-center text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm">{tool.buttonText || 'Open'} <ExternalLink size={12} /></a>
+                      ) : (
+                        <span className="flex-1 px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-400 text-center text-xs font-bold">Link soon</span>
+                      )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
                 {tools.length === 0 && <p className="text-sm text-gray-500 col-span-3 text-center py-8">No external tools yet.</p>}
               </div>
             </section>

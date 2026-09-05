@@ -63,7 +63,7 @@ export const DEFAULT_FLOWAI = {
     {
       id: 'flow-tool-1',
       name: 'Flow External Tool',
-      url: 'https://example.com',
+      url: '',
       description: 'External AI tool linked for Flow users.',
       features: ['External API', 'Fast processing'],
       howToUse: 'Click the link to open the external tool.',

@@ -54,6 +54,8 @@ export default function FlowAiProDetail() {
   const isExt = type === 'extension';
   const title = item.title || item.name;
   const price = item.price ? `৳${item.price} / ${item.months} months` : '';
+  const rawLink = ((item.externalLink || item.url) || '').trim();
+  const toolLink = /^https?:\/\//i.test(rawLink) && !/^https?:\/\/(www\.)?example\.com\/?$/i.test(rawLink) ? rawLink : '';
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
@@ -81,9 +83,9 @@ export default function FlowAiProDetail() {
                 </Link>
               ) : isExt ? (
                 item.externalLink ? <a href={item.externalLink} target="_blank" rel="noopener noreferrer" className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold inline-flex items-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Get Access'}</a> : item.downloadUrl ? <a href={item.downloadUrl} target="_blank" rel="noopener noreferrer" className="px-6 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold inline-flex items-center gap-2"><ExternalLink size={16} /> Download</a> : null
-              ) : (
-                <a href={item.externalLink || item.url} target="_blank" rel="noopener noreferrer" className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Visit Tool'}</a>
-              )}
+              ) : toolLink ? (
+                <a href={toolLink} target="_blank" rel="noopener noreferrer" className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Visit Tool'}</a>
+              ) : null}
             </div>
 
             {item.videoUrl && (
@@ -108,11 +110,6 @@ export default function FlowAiProDetail() {
               <div>
                 <h3 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">How to Use</h3>
                 <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">{item.howToUse || item.description || 'Follow the instructions after purchase. Admin will verify and deliver access via email/WhatsApp.'}</p>
-                {item.url && (
-                  <a href={item.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
-                    Open External Tool <ExternalLink size={12} />
-                  </a>
-                )}
                 {item.downloadUrl && (
                   <a href={item.downloadUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold">
                     Download <ExternalLink size={12} />
@@ -128,11 +125,9 @@ export default function FlowAiProDetail() {
                 </Link>
               ) : isExt ? (
                 item.externalLink ? <a href={item.externalLink} target="_blank" rel="noopener noreferrer" className="flex-1 md:flex-none px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold text-center inline-flex items-center justify-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Get Access'}</a> : null
-              ) : (
-                <a href={item.externalLink || item.url} target="_blank" rel="noopener noreferrer" className="flex-1 md:flex-none px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold text-center inline-flex items-center justify-center gap-2"><ExternalLink size={16} /> {item.buttonText || 'Visit Tool'}</a>
-              )}
-              <Link to="/tools/flow-ai-pro" className="px-6 py-3 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-bold text-center hover:bg-gray-50 dark:hover:bg-gray-800">
-                Back
+              ) : null}
+              <Link to="/tools/flow-ai-pro" className="px-6 py-3 rounded-xl border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-sm font-bold text-center hover:bg-gray-50 dark:hover:bg-gray-700 shadow-sm inline-flex items-center gap-1.5">
+                <ArrowLeft size={14} /> Back
               </Link>
             </div>
           </div>
