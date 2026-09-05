@@ -15,6 +15,7 @@
 // </ToolPanel>
 
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Wand2, Play, Square, Download, Loader2 } from 'lucide-react';
 
 export function Section({ icon: Icon, title, children, className }) {
@@ -175,7 +176,7 @@ export default function ToolPanel({
             {subtitle && <p className="text-[11px] text-gray-500 dark:text-gray-400">{subtitle}</p>}
           </div>
         </div>
-        {require('react-dom').createPortal(<div>{children}</div>, controlsPortal)}
+        {createPortal(<div>{children}</div>, controlsPortal)}
         <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 md:p-5">
           <div className="mb-4"><ActionBar engine={engine} accent={accent} /></div>
           <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40">
