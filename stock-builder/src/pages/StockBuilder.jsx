@@ -78,6 +78,11 @@ export default function ToolStockBuilder({ user, settings }) {
   const filteredTools = TOOLS.filter((t) => !search || t.label.toLowerCase().includes(search.toLowerCase()));
   const ActiveTool = TOOLS.find((t) => t.id === active) || TOOLS[0];
 
+  React.useEffect(() => {
+    const el = document.getElementById('stock-tool-controls');
+    if (el) el.innerHTML = '';
+  }, [active]);
+
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <Topbar user={user} />
