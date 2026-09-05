@@ -90,20 +90,20 @@ export default function ToolFlowAiPro() {
                     <div className="flex items-start gap-3">
                       {sub.logoUrl ? <img src={sub.logoUrl} alt="" className="w-12 h-12 rounded-xl object-cover border border-gray-200 dark:border-gray-700" /> : <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center text-white"><Crown size={20} /></div>}
                       <div className="flex-1 min-w-0">
-                        <h3 className="text-lg font-bold">{sub.title}</h3>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 line-clamp-2">{sub.description}</p>
+                        <h3 className="text-lg font-bold text-gray-900 dark:text-white">{sub.title}</h3>
+                        <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">{sub.description}</p>
                       </div>
                     </div>
                     <div className="mt-4 flex items-baseline gap-2">
-                      <span className="text-3xl font-extrabold">৳{sub.price}</span>
-                      <span className="text-sm text-gray-500">/ {sub.months} months</span>
-                      {sub.originalPrice && <span className="text-xs line-through text-gray-400">৳{sub.originalPrice}</span>}
-                      <span className="text-xs text-gray-400">(${sub.priceUsd})</span>
-                      {sub.free && <span className="ml-auto text-xs bg-green-100 dark:bg-green-900/30 text-green-600 px-2 py-0.5 rounded-full font-bold">FREE</span>}
+                      <span className="text-3xl font-extrabold text-gray-900 dark:text-white">৳{sub.price}</span>
+                      <span className="text-sm text-gray-600 dark:text-gray-400">/ {sub.months} months</span>
+                      {sub.originalPrice && <span className="text-xs line-through text-gray-500 dark:text-gray-400">৳{sub.originalPrice}</span>}
+                      <span className="text-xs text-gray-500 dark:text-gray-400">(${sub.priceUsd})</span>
+                      {sub.free && <span className="ml-auto text-xs bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 px-2 py-0.5 rounded-full font-bold">FREE</span>}
                     </div>
                     <ul className="mt-4 space-y-2">
                       {(sub.features || []).map((f, i) => (
-                        <li key={i} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"><Check size={14} className="text-green-500 shrink-0" />{f}</li>
+                        <li key={i} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200"><Check size={14} className="text-green-500 shrink-0" />{f}</li>
                       ))}
                     </ul>
                     {sub.videoUrl && (
