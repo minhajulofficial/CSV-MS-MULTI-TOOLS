@@ -19,7 +19,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import PopoverBackdrop from './popups/PopoverBackdrop';
 import ToolGuidePopup from './popups/ToolGuidePopup';
-import { isAdmin, DEFAULT_TOOLS, getToolOrder, getUpscalerLink } from '../services/userService';
+import { isAdmin, DEFAULT_TOOLS, getToolOrder, getUpscalerLink, getStockBuilderLink } from '../services/userService';
 
 const NAV_ITEMS = [
   { key: 'flowAiPro', to: '/tools/flow-ai-pro', label: 'Flow AI Pro',  Icon: Crown },
@@ -83,12 +83,25 @@ export default function ToolNav() {
 
   const items = withCfg(NAV_ITEMS);
   const moreTools = withCfg(MORE_TOOLS);
+  // Stock Builder external: main site sudhu link — replace internal position (order preserved via Tools gating order)
+  const stockBuilderLink = getStockBuilderLink(settings);
+  if (stockBuilderLink.active) {
+    const idx = items.findIndex((it) => it.key === 'stockBuilder');
+    if (idx !== -1) {
+      const cfg = tools['stockBuilder'] || {};
+      if (admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled')) {
+        items[idx] = { key: 'stockBuilder', external: true, to: stockBuilderLink.url, label: stockBuilderLink.label, Icon: SquareStack, cfg, order: getToolOrder(settings, 'stockBuilder') };
+      }
+    }
+  }
   const upscaler = getUpscalerLink(settings);
   if (upscaler.active) {
-    // Insert the external upscaler link after "BG Remover", preserving the
-    // tool's previous position in the rail. Opens in a new tab.
-    const idx = items.findIndex((it) => it.key === 'bgRemover') + 1;
-    items.splice(idx, 0, { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn });
+    // Position by admin order (header.upscaler.order) — sorted among items instead of fixed after BG Remover
+    const upOrder = Number(settings?.header?.upscaler?.order);
+    const entry = { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn, order: Number.isFinite(upOrder) ? upOrder : 35 };
+    let idx = items.findIndex((it) => (it.order ?? 999) > entry.order);
+    if (idx === -1) idx = items.length;
+    items.splice(idx, 0, entry);
   }
 
   function close() { setOpen(false); closeOthers(); }

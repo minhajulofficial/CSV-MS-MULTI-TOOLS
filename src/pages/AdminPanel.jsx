@@ -40,6 +40,7 @@ import {
   Link2,
   Bell,
   ExternalLink,
+  Layers,
   Settings,
   Monitor,
 } from 'lucide-react';
@@ -68,6 +69,10 @@ import {
   updatePaymentRequest,
   deletePaymentRequest,
   DEFAULT_SETTINGS,
+  TOOL_META,
+  DEFAULT_TOOLS,
+  sortedToolKeys,
+  getToolOrder,
 } from '../services/userService';
 import { PROVIDERS } from '../services/aiApi';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
@@ -111,6 +116,7 @@ const TAB_GROUPS = [
     icon: Wrench,
     items: [
       { id: 'tools', label: 'Tools', icon: Wrench },
+      { id: 'sidebar-order', label: 'Sidebar Order', icon: Layers },
       { id: 'credits-alignment', label: 'Credits & Costs', icon: Coins },
       { id: 'ai-providers', label: 'AI Providers', icon: Cpu },
       { id: 'extensions', label: 'Extensions', icon: Puzzle },
@@ -1170,6 +1176,7 @@ export default function AdminPanel() {
                   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={settingsDraft.header?.upscaler?.enabled === true} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), enabled: e.target.checked } } })} className="accent-green-500" /> Enabled</label>
                   <input type="text" value={settingsDraft.header?.upscaler?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), url: e.target.value } } })} placeholder="https://..." className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
                   <input type="text" value={settingsDraft.header?.upscaler?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), label: e.target.value } } })} placeholder="Label" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                  <div><label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Position (order)</label><input type="number" value={Number(settingsDraft.header?.upscaler?.order) || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), order: Number(e.target.value) || 0 } } })} className="w-24 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" /></div>
                 </div>
                 <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
                   <p className="text-sm font-bold">Stock Image Builder (separate directory)</p>
@@ -1197,6 +1204,57 @@ export default function AdminPanel() {
               filter={tab === 'tools-active' ? 'active' : tab === 'tools-inactive' ? 'inactive' : 'all'}
             />
           )}
+        </div>
+      )}
+
+      {tab === 'sidebar-order' && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Layers size={16} className="text-green-500" /> Sidebar Order — main site sidebar position</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Main site sidebar + Tools dropdown + marketing page — sob ekhan theke position. Lower order = upore. External (upscaler/stock-builder) o ekhanei order diye position thik koro. Save korle live.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-[10px] font-bold uppercase tracking-wider text-gray-500"><tr><th className="px-2 py-2">#</th><th className="px-2 py-2">Tool</th><th className="px-2 py-2">Type</th><th className="px-2 py-2">Order</th><th className="px-2 py-2">Show</th></tr></thead>
+                <tbody>
+                  {sortedToolKeys(settingsDraft).map((k, i) => {
+                    const cfg = { ...(DEFAULT_TOOLS[k] || {}), ...((settingsDraft.tools || {})[k] || {}) };
+                    const meta = TOOL_META[k] || { label: k };
+                    const visible = cfg.enabled !== false && cfg.accessLevel !== 'disabled';
+                    return (
+                      <tr key={k} className="border-t border-gray-100 dark:border-gray-800">
+                        <td className="px-2 py-2">{i + 1}</td>
+                        <td className="px-2 py-2 font-medium">{meta.label || k}</td>
+                        <td className="px-2 py-2 text-xs text-gray-500">Internal</td>
+                        <td className="px-2 py-2"><input type="number" value={Number(cfg.order) || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, tools: { ...(settingsDraft.tools || {}), [k]: { ...(settingsDraft.tools?.[k] || {}), order: Number(e.target.value) || 0 } } })} className="w-20 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" /></td>
+                        <td className="px-2 py-2"><button onClick={() => setSettingsDraft({ ...settingsDraft, tools: { ...(settingsDraft.tools || {}), [k]: { ...(settingsDraft.tools?.[k] || {}), enabled: !(cfg.enabled !== false), accessLevel: !(cfg.enabled !== false) ? (cfg.accessLevel || 'free') : cfg.accessLevel } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${visible ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button></td>
+                      </tr>
+                    );
+                  })}
+                  {(() => {
+                    const extRows = [
+                      { key: 'upscaler', label: (settingsDraft.header?.upscaler?.label || 'Image Upscaler'), cfg: settingsDraft.header?.upscaler || {}, path: ['header', 'upscaler'] },
+                      { key: 'stockBuilder-ext', label: (settingsDraft.header?.stockBuilder?.label || 'Stock Image Builder'), cfg: settingsDraft.header?.stockBuilder || {}, path: ['header', 'stockBuilder'] },
+                    ];
+                    return extRows.map((row) => {
+                      const order = Number(row.cfg.order) || 0;
+                      const visible = row.cfg.enabled === true && !!String(row.cfg.url || '').trim();
+                      return (
+                        <tr key={row.key} className="border-t border-gray-100 dark:border-gray-800 bg-blue-50/50 dark:bg-blue-900/10">
+                          <td className="px-2 py-2">↗</td>
+                          <td className="px-2 py-2 font-medium">{row.label} <span className="text-[9px] px-1 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 font-bold uppercase ml-1">External</span></td>
+                          <td className="px-2 py-2 text-xs text-gray-500">External link</td>
+                          <td className="px-2 py-2"><input type="number" value={order} onChange={(e) => { const v = Number(e.target.value) || 0; const [s1, s2] = row.path; setSettingsDraft({ ...settingsDraft, [s1]: { ...(settingsDraft[s1] || {}), [s2]: { ...(settingsDraft[s1]?.[s2] || {}), order: v } } }); }} className="w-20 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" /></td>
+                          <td className="px-2 py-2 text-xs text-gray-500">{visible ? 'Shown' : 'Hidden'}</td>
+                        </tr>
+                      );
+                    });
+                  })()}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-[11px] text-gray-500 mt-2">Internal tools: order + show toggle. External: order + URL/label/enabled — Tools → External Tools tab e URL edit koro. Position sob surface (sidebar, dropdown, /tools) e apply hobe.</p>
+          </div>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40">{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save order</button>
         </div>
       )}
 
@@ -1291,16 +1349,24 @@ export default function AdminPanel() {
               <div className="grid sm:grid-cols-2 gap-2">
                 {PROVIDERS.map((p) => {
                   const enabled = settingsDraft.aiProviders?.[p.id] !== false;
+                  const tier = settingsDraft.providerAccess?.[p.id] === 'pro' ? 'pro' : 'free';
                   return (
                     <div key={p.id} className={`p-3 rounded-lg border ${enabled ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700' : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 opacity-60'}`}>
-                      <p className="text-sm font-bold">{p.name}</p>
-                      <p className="text-xs text-gray-500">{p.model}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <div><p className="text-sm font-bold">{p.name}</p><p className="text-xs text-gray-500">{p.model}</p></div>
+                        <button onClick={() => setSettingsDraft({ ...settingsDraft, aiProviders: { ...(settingsDraft.aiProviders || {}), [p.id]: !enabled } })} className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded ${enabled ? 'bg-green-500 text-white' : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}`}>{enabled ? 'On' : 'Off'}</button>
+                      </div>
+                      <div className="flex items-center gap-1 mt-2">
+                        <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'free' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'free' ? 'bg-green-500 text-white' : 'bg-white dark:bg-gray-800 text-gray-500 border border-gray-200 dark:border-gray-700'}`}>Free</button>
+                        <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'pro' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'pro' ? 'bg-purple-500 text-white' : 'bg-white dark:bg-gray-800 text-gray-500 border border-gray-200 dark:border-gray-700'}`}>Pro</button>
+                      </div>
                     </div>
                   );
                 })}
               </div>
             )}
           </div>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40">{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save providers</button>
         </div>
       )}
 

@@ -274,8 +274,11 @@ function ToolsDropdown() {
   // enabled + configured a URL. Clicking opens PixelBoost in a new tab.
   const upscaler = getUpscalerLink(settings);
   if (upscaler.active) {
-    const idx = items.findIndex((it) => it.key === 'bgRemover') + 1;
-    items.splice(idx, 0, { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn });
+    const upOrder = Number(settings?.header?.upscaler?.order);
+    const entry = { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn, order: Number.isFinite(upOrder) ? upOrder : 35 };
+    let idx = items.findIndex((it) => ((it.order ?? getToolOrder(settings, it.key)) ?? 999) > entry.order);
+    if (idx === -1) idx = items.length;
+    items.splice(idx, 0, entry);
   }
 
   // Stock Builder external link — when enabled, replace internal Stock Builder with external
