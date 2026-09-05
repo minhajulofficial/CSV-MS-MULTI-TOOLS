@@ -12,7 +12,6 @@ import Footer from '../components/Footer';
 import BannerSlider from '../components/BannerSlider';
 import AdSlot from '../components/AdSlot';
 import AnnouncementBanner from '../components/AnnouncementBanner';
-import AuthModal from '../components/AuthModal';
 import SiteMeta from '../components/SiteMeta';
 import TutorialModal from '../components/popups/TutorialModal';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -22,18 +21,11 @@ import { DEFAULT_TOOLS, getUpscalerLink } from '../services/userService';
 export default function Landing() {
   const { settings } = useSiteSettings();
   const { currentUser } = useAuth();
-  const [showAuth, setShowAuth] = useState(false);
-  const [authMode, setAuthMode] = useState('signup');
   const [showTutorial, setShowTutorial] = useState(false);
   const loggedIn = !!currentUser;
   const brand = settings?.brand || {};
   const prices = settings?.prices || {};
   const freePlan = normalizeFreePlan(settings?.freePlan);
-
-  function openAuth(mode = 'signup') {
-    setAuthMode(mode);
-    setShowAuth(true);
-  }
 
   // Page-level keywords + JSON-LD structured data. Crawlers index this
   // landing page heavily, so we surface every tool name in the SEO
@@ -150,12 +142,12 @@ export default function Landing() {
                   Open your workspace <ArrowRight size={12} />
                 </Link>
               ) : (
-                <button
-                  onClick={() => openAuth('signup')}
+                <Link
+                  to="/signup"
                   className="px-5 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/20 inline-flex items-center gap-1.5 glow-pulse"
                 >
                   Get {freePlan.credits} free credits <ArrowRight size={12} />
-                </button>
+                </Link>
               )}
               <button
                 onClick={() => setShowTutorial(true)}
@@ -185,18 +177,17 @@ export default function Landing() {
 
           <HowItWorks onLearnMore={() => setShowTutorial(true)} />
 
-          <PricingTeaser prices={prices} freePlan={freePlan} loggedIn={loggedIn} onSignIn={() => openAuth('signup')} />
+          <PricingTeaser prices={prices} freePlan={freePlan} loggedIn={loggedIn} />
 
           <AdSlot slotId="dashboard-bottom" />
 
           <FAQ />
 
-          <FinalCTA freeCredits={freePlan.credits} loggedIn={loggedIn} onSignIn={() => openAuth('signup')} />
+          <FinalCTA freeCredits={freePlan.credits} loggedIn={loggedIn} />
         </div>
         <Footer />
       </main>
 
-      {showAuth && <AuthModal onClose={() => setShowAuth(false)} initialMode={authMode} />}
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
     </div>
   );
@@ -606,7 +597,7 @@ function HowItWorks({ onLearnMore }) {
   );
 }
 
-function PricingTeaser({ prices, freePlan, loggedIn, onSignIn }) {
+function PricingTeaser({ prices, freePlan, loggedIn }) {
   // Landing teaser caps the bullet list at 4 items to keep cards compact.
   const trimFeatures = (list) => (Array.isArray(list) ? list.slice(0, 4) : []);
   const paidTiers = sortedPriceEntries(prices).map(([id, plan]) => ({
@@ -679,9 +670,9 @@ function PricingTeaser({ prices, freePlan, loggedIn, onSignIn }) {
                     Open workspace <ArrowRight size={11} />
                   </Link>
                 ) : (
-                  <button onClick={onSignIn} className="w-full py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 transition-all">
+                  <Link to="/signup" className="w-full py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 transition-all flex items-center justify-center gap-1.5">
                     Start free
-                  </button>
+                  </Link>
                 )
               ) : (
                 <Link to="/pricing" className="w-full py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-wider bg-green-500 hover:bg-green-600 text-white transition-all flex items-center justify-center gap-1.5">
@@ -764,7 +755,7 @@ function FAQ() {
   );
 }
 
-function FinalCTA({ onSignIn, loggedIn, freeCredits = 50 }) {
+function FinalCTA({ loggedIn, freeCredits = 50 }) {
   return (
     <section className="my-12">
       <div className="rounded-3xl border border-green-200 dark:border-green-900 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-900/30 p-8 md:p-12 text-center floating-dots animate-scale-in">
@@ -785,12 +776,12 @@ function FinalCTA({ onSignIn, loggedIn, freeCredits = 50 }) {
             Open your workspace <ArrowRight size={12} />
           </Link>
         ) : (
-          <button
-            onClick={onSignIn}
+          <Link
+            to="/signup"
             className="mt-5 inline-flex items-center gap-1.5 px-6 py-3 rounded-full bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all"
           >
             Create your account <ArrowRight size={12} />
-          </button>
+          </Link>
         )}
       </div>
     </section>
