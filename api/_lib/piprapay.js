@@ -30,10 +30,18 @@ async function pipraPost(path, body, baseOverride) {
     },
     body: JSON.stringify(body),
   });
+  const text = await res.text();
   let data = null;
   try {
-    data = await res.json();
+    data = JSON.parse(text);
   } catch {
+    if (/<html|aes\.js|toNumbers/i.test(text)) {
+      throw new Error(
+        'PipraPay panel blocked the API call (hosting anti-bot challenge). ' +
+        'Free hosting (freedev.app) serves a JS challenge to all server requests, so automatic checkout cannot work from there. ' +
+        'Move the PipraPay panel to hosting without JS-challenge (paid shared hosting / VPS) or use PipraPay cloud.'
+      );
+    }
     throw new Error(`PipraPay returned non-JSON (HTTP ${res.status})`);
   }
   return data;
