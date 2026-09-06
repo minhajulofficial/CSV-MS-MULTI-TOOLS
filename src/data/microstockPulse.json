@@ -1,5 +1,5 @@
 {
-  "updated": "2026-09-05T08:08:46.612Z",
+  "updated": "2026-09-06T08:26:03.093Z",
   "probes": [
     {
       "label": "Adobe Creative Trends",
@@ -7,7 +7,7 @@
       "ok": false,
       "status": 0,
       "title": "This operation was aborted",
-      "fetchedAt": "2026-09-05T08:08:32.610Z"
+      "fetchedAt": "2026-09-06T08:25:49.090Z"
     },
     {
       "label": "Adobe Stock royalty rates",
@@ -15,7 +15,7 @@
       "ok": true,
       "status": 200,
       "title": "Adobe Stock royalty rates for contributors | Stock Contributor",
-      "fetchedAt": "2026-09-05T08:08:32.672Z"
+      "fetchedAt": "2026-09-06T08:25:49.151Z"
     },
     {
       "label": "Shutterstock contributor",
@@ -23,7 +23,7 @@
       "ok": false,
       "status": 403,
       "title": "shutterstock.com",
-      "fetchedAt": "2026-09-05T08:08:32.673Z"
+      "fetchedAt": "2026-09-06T08:25:49.152Z"
     },
     {
       "label": "Getty VisualGPS (Cultural Trends)",
@@ -31,7 +31,7 @@
       "ok": true,
       "status": 200,
       "title": "2026: Human Craft or AI Potential? | Getty Images",
-      "fetchedAt": "2026-09-05T08:08:32.675Z"
+      "fetchedAt": "2026-09-06T08:25:49.153Z"
     },
     {
       "label": "Depositphotos / Magnific",
@@ -39,7 +39,7 @@
       "ok": true,
       "status": 200,
       "title": "Sell Stock Photos, Illustrations &amp; Vector Art | DepositPhotos",
-      "fetchedAt": "2026-09-05T08:08:32.677Z"
+      "fetchedAt": "2026-09-06T08:25:49.155Z"
     },
     {
       "label": "Freepik contributor guide",
@@ -47,7 +47,7 @@
       "ok": false,
       "status": 403,
       "title": "That request didn't go through. Our security filter flagged something. You don't have permission to access this page.",
-      "fetchedAt": "2026-09-05T08:08:32.678Z"
+      "fetchedAt": "2026-09-06T08:25:49.156Z"
     },
     {
       "label": "Dreamstime contributor",
@@ -55,7 +55,7 @@
       "ok": true,
       "status": 200,
       "title": "Sell Stock Photos, Images and Video with Dreamstime",
-      "fetchedAt": "2026-09-05T08:08:32.679Z"
+      "fetchedAt": "2026-09-06T08:25:49.157Z"
     },
     {
       "label": "123RF contributors",
@@ -63,7 +63,7 @@
       "ok": true,
       "status": 200,
       "title": "Stock Photos, Vectors and Royalty Free Images from 123RF",
-      "fetchedAt": "2026-09-05T08:08:32.680Z"
+      "fetchedAt": "2026-09-06T08:25:49.158Z"
     },
     {
       "label": "Vecteezy contribute",
@@ -71,7 +71,7 @@
       "ok": true,
       "status": 200,
       "title": "Become a Vecteezy Contributor Today!",
-      "fetchedAt": "2026-09-05T08:08:32.682Z"
+      "fetchedAt": "2026-09-06T08:25:49.159Z"
     },
     {
       "label": "Pond5 contributor",
@@ -79,7 +79,7 @@
       "ok": false,
       "status": 403,
       "title": "pond5.com",
-      "fetchedAt": "2026-09-05T08:08:32.683Z"
+      "fetchedAt": "2026-09-06T08:25:49.160Z"
     },
     {
       "label": "Alamy contributor",
@@ -87,7 +87,7 @@
       "ok": true,
       "status": 200,
       "title": "Capture, upload, earn: Submit your creatives, maximize your income",
-      "fetchedAt": "2026-09-05T08:08:32.684Z"
+      "fetchedAt": "2026-09-06T08:25:49.161Z"
     },
     {
       "label": "Envato contributor",
@@ -95,7 +95,7 @@
       "ok": false,
       "status": 0,
       "title": "fetch failed",
-      "fetchedAt": "2026-09-05T08:08:32.685Z"
+      "fetchedAt": "2026-09-06T08:25:49.161Z"
     },
     {
       "label": "Zedge contributor",
@@ -103,7 +103,7 @@
       "ok": false,
       "status": 0,
       "title": "fetch failed",
-      "fetchedAt": "2026-09-05T08:08:32.686Z"
+      "fetchedAt": "2026-09-06T08:25:49.162Z"
     }
   ]
 }
