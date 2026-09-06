@@ -104,7 +104,7 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok || !data.pp_url) {
-        toast.error(data.message || 'Could not start online checkout.');
+        toast.error([data.message, data.detail].filter(Boolean).join(' ') || 'Could not start online checkout.');
         setSubmitting(false);
         return;
       }

@@ -109,6 +109,7 @@ module.exports = async function handler(req, res) {
     await orderRef.update({ pp_id: String(charge.pp_id || '') });
     sendJson(res, 200, { ok: true, pp_url: charge.pp_url, pp_id: String(charge.pp_id || ''), orderId: orderRef.id });
   } catch (err) {
-    sendJson(res, 500, { ok: false, message: 'Checkout failed. Please try again.' });
+    console.error('piprapay-create failed:', err);
+    sendJson(res, 500, { ok: false, message: 'Checkout failed. Please try again.', detail: String(err?.message || err) });
   }
 };

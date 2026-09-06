@@ -54,6 +54,7 @@ module.exports = async function handler(req, res) {
 
     sendJson(res, 200, { ok: true, status: String(data.status || 'pending') });
   } catch (err) {
-    sendJson(res, 500, { ok: false, message: 'Verification failed. Please try again.' });
+    console.error('piprapay-verify failed:', err);
+    sendJson(res, 500, { ok: false, message: 'Verification failed. Please try again.', detail: String(err?.message || err) });
   }
 };
