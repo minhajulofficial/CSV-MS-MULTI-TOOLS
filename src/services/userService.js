@@ -707,6 +707,8 @@ export const DEFAULT_SETTINGS = {
     currency: 'BDT',
     fxRate: 110, // 1 USD = 110 BDT (admin-editable)
     instructions: "Send money to the number below using bKash 'Send Money' or Nagad 'Send Money'. Then submit the TRX ID below — the admin will activate your plan within a few hours.",
+    gateways: { manual: true, piprapay: false },
+    piprapay: { baseUrl: 'https://paybyplickify.freedev.app' },
     methods: {
       bkash: {
         enabled: true,

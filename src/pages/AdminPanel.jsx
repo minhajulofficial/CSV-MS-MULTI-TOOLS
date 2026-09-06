@@ -151,7 +151,7 @@ function mergeSettings(s) {
     tutorial: { ...DEFAULT_SETTINGS.tutorial, ...(s?.tutorial || {}) },
     successModal: { ...DEFAULT_SETTINGS.successModal, ...(s?.successModal || {}) },
     developer: { ...DEFAULT_SETTINGS.developer, ...(s?.developer || {}), links: { ...(DEFAULT_SETTINGS.developer?.links || {}), ...(s?.developer?.links || {}) } },
-    payments: { ...DEFAULT_SETTINGS.payments, ...(s?.payments || {}), methods: { ...(DEFAULT_SETTINGS.payments?.methods || {}), ...(s?.payments?.methods || {}) } },
+    payments: { ...DEFAULT_SETTINGS.payments, ...(s?.payments || {}), methods: { ...(DEFAULT_SETTINGS.payments?.methods || {}), ...(s?.payments?.methods || {}) }, gateways: { ...((DEFAULT_SETTINGS.payments || {}).gateways || {}), ...((s?.payments || {}).gateways || {}) }, piprapay: { ...((DEFAULT_SETTINGS.payments || {}).piprapay || {}), ...((s?.payments || {}).piprapay || {}) } },
     seo: { ...DEFAULT_SETTINGS.seo, ...(s?.seo || {}) },
     banners: s?.banners || DEFAULT_SETTINGS.banners,
     adSlots: s?.adSlots || DEFAULT_SETTINGS.adSlots,
@@ -1064,8 +1064,30 @@ export default function AdminPanel() {
             ))}
           </div>
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Wallet size={16} className="text-green-500" /> Payment Methods & Numbers</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">bKash/Nagad numbers ekhanei — site config theke sorano hoyeche. Users will see only enabled methods at checkout.</p>
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Wallet size={16} className="text-green-500" /> Payment Gateways</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Manual (bKash/Nagad) + PipraPay online — on/off toggle. Users will see only enabled gateways at checkout.</p>
+            <div className="grid sm:grid-cols-2 gap-3 mb-4">
+              <div className="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+                <div>
+                  <p className="text-sm font-bold">Manual (bKash / Nagad)</p>
+                  <p className="text-[11px] text-gray-500">Send Money + TRX submit</p>
+                </div>
+                <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), gateways: { ...((settingsDraft.payments || {}).gateways || {}), manual: ((settingsDraft.payments || {}).gateways || {}).manual === false } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${((settingsDraft.payments || {}).gateways || {}).manual !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+              </div>
+              <div className="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+                <div>
+                  <p className="text-sm font-bold">PipraPay Online ⚡</p>
+                  <p className="text-[11px] text-gray-500">Auto checkout + auto activate</p>
+                </div>
+                <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), gateways: { ...((settingsDraft.payments || {}).gateways || {}), piprapay: !((settingsDraft.payments || {}).gateways || {}).piprapay } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${((settingsDraft.payments || {}).gateways || {}).piprapay === true ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+              </div>
+            </div>
+            <div className="mb-4 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+              <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">PipraPay Base URL (self-hosted panel)</label>
+              <input type="text" value={((settingsDraft.payments || {}).piprapay || {}).baseUrl || 'https://paybyplickify.freedev.app'} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), piprapay: { ...((settingsDraft.payments || {}).piprapay || {}), baseUrl: e.target.value } } })} placeholder="https://paybyplickify.freedev.app" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+              <p className="text-[11px] text-gray-500 mt-1">API key Vercel env (<span className="font-mono">PIPRAPAY_API_KEY</span>) e thakbe — ekhane kokhono key bosabe na (public document).</p>
+            </div>
+            <h3 className="text-sm font-bold mb-2">Manual Methods & Numbers</h3>
             <div className="grid md:grid-cols-2 gap-3 mb-4">
               <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Currency</label><input type="text" value={settingsDraft.payments?.currency || 'BDT'} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), currency: e.target.value } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
               <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">USD → BDT rate</label><input type="number" value={settingsDraft.payments?.fxRate || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), fxRate: Number(e.target.value) || 0 } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>

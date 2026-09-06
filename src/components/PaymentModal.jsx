@@ -42,6 +42,15 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
   const [done, setDone] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // PipraPay online gateway (admin-toggleable via settings.payments.gateways).
+  const gateways = payments.gateways || { manual: true, piprapay: false };
+  const piprapayOn = gateways.piprapay === true;
+  const manualOn = gateways.manual !== false;
+  const [gateway, setGateway] = useState(piprapayOn && !manualOn ? 'piprapay' : 'manual');
+  const [ppName, setPpName] = useState(currentUser?.displayName || '');
+  const [ppEmail, setPpEmail] = useState(currentUser?.email || '');
+  const [ppPhone, setPpPhone] = useState('');
+
   useEffect(() => {
     if (!method && availableMethods[0]) setMethod(availableMethods[0].id);
   }, [availableMethods, method]);
@@ -63,6 +72,47 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
     navigator.clipboard.writeText(selectedMethod.number).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
+  }
+
+  async function handlePipraPay() {
+    if (!currentUser) {
+      toast.error('Please sign in to pay online.');
+      return;
+    }
+    if (!planId) {
+      toast.error('Please choose a plan.');
+      return;
+    }
+    if (!ppName.trim() || !ppEmail.trim() || !ppPhone.trim()) {
+      toast.error('Please fill name, email and WhatsApp number.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch('/api/piprapay-create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken,
+          planId,
+          name: ppName.trim(),
+          email: ppEmail.trim(),
+          whatsapp: ppPhone.trim(),
+          origin: window.location.origin,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.pp_url) {
+        toast.error(data.message || 'Could not start online checkout.');
+        setSubmitting(false);
+        return;
+      }
+      window.location.href = data.pp_url;
+    } catch {
+      toast.error('Could not start online checkout. Please try again.');
+      setSubmitting(false);
+    }
   }
 
   async function handleSubmit(e) {
@@ -159,6 +209,67 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
           </p>
         </div>
 
+        {piprapayOn && manualOn && (
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
+            <button
+              type="button"
+              onClick={() => setGateway('manual')}
+              className={`py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all ${gateway === 'manual' ? 'bg-white dark:bg-gray-900 shadow text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'}`}
+            >
+              Manual
+            </button>
+            <button
+              type="button"
+              onClick={() => setGateway('piprapay')}
+              className={`py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all ${gateway === 'piprapay' ? 'bg-green-500 text-white shadow' : 'text-gray-500 dark:text-gray-400'}`}
+            >
+              Online ⚡
+            </button>
+          </div>
+        )}
+
+        {gateway === 'piprapay' ? (
+          <div className="space-y-4">
+            <Field label="Plan">
+              <select value={planId} onChange={(e) => setPlanId(e.target.value)} className="input">
+                {sortedPriceEntries(prices).map(([id, p]) => (
+                  <option key={id} value={id}>
+                    {p.name || id} — ${p.price} ({Number(p.credits || 0).toLocaleString()} credits)
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="rounded-xl border border-green-200 dark:border-green-900 bg-green-50/70 dark:bg-green-900/20 p-4 text-center">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-green-700 dark:text-green-400">Pay securely online</p>
+              <p className="text-2xl font-extrabold text-gray-900 dark:text-white mt-1">
+                {selectedPlan && fxRate > 0 ? `${Math.round(Number(selectedPlan.price) * fxRate).toLocaleString()} ${currency}` : ''}
+              </p>
+              <p className="text-[11px] text-green-700 dark:text-green-400 mt-1">bKash · Nagad · Rocket · Cards via PipraPay</p>
+            </div>
+            <Field label="Full name">
+              <input type="text" value={ppName} onChange={(e) => setPpName(e.target.value)} placeholder="Your name" className="input" />
+            </Field>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Email">
+                <input type="email" value={ppEmail} onChange={(e) => setPpEmail(e.target.value)} placeholder="you@example.com" className="input" />
+              </Field>
+              <Field label="WhatsApp number">
+                <input type="tel" value={ppPhone} onChange={(e) => setPpPhone(e.target.value)} placeholder="01XXXXXXXXX" className="input" />
+              </Field>
+            </div>
+            <button
+              type="button"
+              onClick={handlePipraPay}
+              disabled={submitting}
+              className="w-full py-3 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+            >
+              {submitting ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
+              {submitting ? 'Redirecting…' : 'Pay Now'}
+            </button>
+            <p className="text-[10px] text-gray-400 dark:text-gray-500 text-center">You'll be redirected to PipraPay to complete payment. Plan activates automatically.</p>
+          </div>
+        ) : (
+        <>
         <Field label="Plan">
           <select
             value={planId}
@@ -277,6 +388,8 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
           {submitting ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
           {submitting ? 'Submitting…' : 'Submit Payment'}
         </button>
+        </>
+        )}
       </form>
 
       <style>{`
