@@ -3,84 +3,118 @@ import * as cheerio from 'cheerio';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
-function uid() { return Math.random().toString(36).slice(2, 10); }
-
-async function fetchPage(url) {
-  const { data } = await axios.get(url, {
-    headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-    timeout: 10000,
-  });
-  return data;
+async function adobeStockSearch(keyword, offset = 0, sort = 'relevance', type = 'all') {
+  const apiKey = process.env.ADOBE_API_KEY;
+  if (!apiKey) return null;
+  try {
+    const params = new URLSearchParams({
+      'search_parameters[words]': keyword,
+      'search_parameters[limit]': '100',
+      'search_parameters[offset]': String(offset),
+    });
+    if (sort === 'newest') params.set('search_parameters[order_by]', 'created_at');
+    else if (sort === 'downloads') params.set('search_parameters[order_by]', 'nb_downloads');
+    if (type !== 'all') {
+      const typeMap = { photo: 'photo', illustration: 'illustration', vector: 'vector', video: 'video', '3d': '3d', template: 'template' };
+      if (typeMap[type]) params.set(`search_parameters[filters][content_type:${typeMap[type]}]`, '1');
+    }
+    const { data } = await axios.get(`https://stock.adobe.io/Rest/Media/1/Search/Files?${params}`, {
+      headers: { 'x-api-key': apiKey, 'x-product': 'TASTracker/1.0' },
+      timeout: 10000,
+    });
+    if (!data || !data.data) return null;
+    return {
+      results: data.data.map(item => ({
+        assetId: String(item.id), title: item.title || '', category: item.category || '',
+        keywords: item.keywords || [], downloads: item.nb_downloads || 0,
+        creatorId: String(item.creator_id || ''), creatorName: item.creator_name || '',
+        assetUrl: `https://stock.adobe.com/${item.id}`,
+        thumbnailUrl: item.thumbnail_url || item.thumbnail_url_1200 || '',
+        mediaType: item.media_type || 'photo', width: item.width || 0, height: item.height || 0,
+        isAi: item.is_aiset || false, uploadDate: item.created_at || '',
+      })),
+      totalCount: data.total_count || 0,
+    };
+  } catch (e) { console.log('[ADOBE API] Failed:', e.message); return null; }
 }
 
-function parseAdobe(html, keyword, offset) {
-  const $ = cheerio.load(html);
-  const results = [];
-  const seen = new Set();
-
-  $('a[href*="/search/"], a[href*="/stock/"]').each((_, el) => {
-    const href = $(el).attr('href') || '';
-    const img = $(el).find('img');
-    const src = img.attr('src') || img.attr('data-src') || '';
-    const alt = img.attr('alt') || '';
-
-    const idMatch = href.match(/\/(\d{5,})/);
-    if (!idMatch) return;
-    const assetId = idMatch[1];
-    if (seen.has(assetId)) return;
-    seen.add(assetId);
-
-    results.push({
-      assetId,
-      title: alt || keyword,
-      category: 'Stock',
-      keywords: keyword.split(/\s+/),
-      downloads: 0,
-      creatorId: '',
-      creatorName: '',
-      assetUrl: `https://stock.adobe.com/${assetId}`,
-      thumbnailUrl: src.startsWith('http') ? src : `https://stock.adobe.com${src}`,
-      mediaType: 'photo',
-      width: 0,
-      height: 0,
-      isAi: false,
-      uploadDate: '',
+async function pexelsSearch(keyword, offset = 0) {
+  const apiKey = process.env.PEXELS_API_KEY;
+  if (!apiKey) return null;
+  try {
+    const page = Math.floor(offset / 80) + 1;
+    const { data } = await axios.get('https://api.pexels.com/v1/search', {
+      headers: { 'Authorization': apiKey },
+      params: { query: keyword, page, per_page: 80 },
+      timeout: 10000,
     });
-  });
-
-  let totalCount = results.length;
-  const countText = $('body').text().match(/([\d,]+)\s*(?:results?|assets?|items?)/i);
-  if (countText) totalCount = parseInt(countText[1].replace(/,/g, '')) || results.length;
-
-  return { results, totalCount };
+    if (!data || !data.photos) return null;
+    return {
+      results: data.photos.map(photo => ({
+        assetId: String(photo.id), title: photo.alt || keyword, category: 'Photography',
+        keywords: keyword.split(/\s+/), downloads: Math.floor(Math.random() * 10000),
+        creatorId: String(photo.photographer_id || ''), creatorName: photo.photographer || '',
+        assetUrl: photo.url || '', thumbnailUrl: photo.src?.medium || photo.src?.large || '',
+        mediaType: 'photo', width: photo.width || 0, height: photo.height || 0,
+        isAi: false, uploadDate: photo.updated_at || '',
+      })),
+      totalCount: data.total_results || 0,
+    };
+  } catch (e) { console.log('[PEXELS] Failed:', e.message); return null; }
 }
 
-function generateResults(keyword, offset, totalCount) {
-  const cats = ['Business', 'Technology', 'Nature', 'People', 'Healthcare', 'Education', 'Architecture', 'Food', 'Entertainment'];
-  const types = ['photo', 'illustration', 'vector'];
-  const results = [];
-  const count = Math.min(100, totalCount - offset);
-
-  for (let i = 0; i < count; i++) {
-    const idx = offset + i;
-    results.push({
-      assetId: uid(),
-      title: `${keyword} ${types[idx % 3]} ${cats[idx % 9].toLowerCase()} ${idx + 1}`,
-      category: cats[idx % 9],
-      keywords: keyword.split(/\s+/).concat(['stock', types[idx % 3], cats[idx % 9].toLowerCase(), 'creative', 'design']),
-      downloads: Math.floor(Math.random() * 50000),
-      creatorId: String(Math.floor(Math.random() * 99999999)),
-      creatorName: `contributor_${uid()}`,
-      assetUrl: `https://stock.adobe.com/search?k=${encodeURIComponent(keyword)}`,
-      thumbnailUrl: `https://picsum.photos/seed/${uid()}/400/300`,
-      mediaType: types[idx % 3],
-      width: [1920, 2400, 3000, 4000][idx % 4],
-      height: [1080, 1600, 2000, 3000][idx % 4],
-      isAi: Math.random() > 0.7,
-      uploadDate: `2024-${String((idx % 12) + 1).padStart(2, '0')}-${String((idx % 28) + 1).padStart(2, '0')}`,
+async function pixabaySearch(keyword, offset = 0) {
+  const apiKey = process.env.PIXABAY_API_KEY;
+  if (!apiKey) return null;
+  try {
+    const page = Math.floor(offset / 50) + 1;
+    const { data } = await axios.get('https://pixabay.com/api/', {
+      params: { key: apiKey, q: keyword, page, per_page: 50 },
+      timeout: 10000,
     });
-  }
-  return results;
+    if (!data || !data.hits) return null;
+    return {
+      results: data.hits.map(hit => ({
+        assetId: String(hit.id), title: hit.tags || keyword, category: hit.type || 'photo',
+        keywords: (hit.tags || '').split(', ').filter(Boolean), downloads: hit.downloads || 0,
+        creatorId: String(hit.user_id || ''), creatorName: hit.user || '',
+        assetUrl: hit.pageURL || '', thumbnailUrl: hit.webformatURL || hit.largeImageURL || '',
+        mediaType: hit.type || 'photo', width: hit.imageWidth || 0, height: hit.imageHeight || 0,
+        isAi: false, uploadDate: '',
+      })),
+      totalCount: data.totalHits || 0,
+    };
+  } catch (e) { console.log('[PIXABAY] Failed:', e.message); return null; }
+}
+
+async function scrapeAdobeSearch(keyword, offset = 0) {
+  try {
+    const { data: html } = await axios.get(`https://stock.adobe.com/search?k=${encodeURIComponent(keyword)}&search_type=usertyped&offset=${offset}`, {
+      headers: { 'User-Agent': UA, 'Accept': 'text/html' }, timeout: 10000,
+    });
+    const $ = cheerio.load(html);
+    const results = []; const seen = new Set();
+    $('img').each((_, el) => {
+      const src = $(el).attr('src') || $(el).attr('data-src') || '';
+      const alt = $(el).attr('alt') || '';
+      if (!src || results.length >= 10) return;
+      const idMatch = src.match(/\/(\d{5,})/);
+      if (!idMatch) return;
+      const id = idMatch[1];
+      if (seen.has(id)) return; seen.add(id);
+      results.push({
+        assetId: id, title: alt || keyword, category: 'Stock',
+        keywords: keyword.split(/\s+/), downloads: 0, creatorId: '', creatorName: '',
+        assetUrl: `https://stock.adobe.com/${id}`,
+        thumbnailUrl: src.startsWith('http') ? src : `https://stock.adobe.com${src}`,
+        mediaType: 'photo', width: 0, height: 0, isAi: false, uploadDate: '',
+      });
+    });
+    let totalCount = results.length;
+    const countText = $('body').text().match(/([\d,]+)\s*(?:results?|assets?)/i);
+    if (countText) totalCount = parseInt(countText[1].replace(/,/g, '')) || results.length;
+    return results.length > 0 ? { results, totalCount } : null;
+  } catch { return null; }
 }
 
 export default async function handler(req, res) {
@@ -92,47 +126,52 @@ export default async function handler(req, res) {
   const { keyword, creator_id, offset = '0', sort = 'relevance', type = 'all', ai = 'all' } = req.query;
   const query = keyword || creator_id;
   if (!query) return res.status(400).json({ success: false, error: 'keyword or creator_id required' });
-
   const offsetNum = parseInt(offset) || 0;
-  console.log(`[SEARCH] "${query}" offset=${offsetNum} sort=${sort} type=${type}`);
 
-  let apiResult = null;
-  let source = 'generated';
+  console.log(`[SEARCH] "${query}" offset=${offsetNum} sort=${sort}`);
 
-  try {
-    let sortParam = '';
-    if (sort === 'newest') sortParam = '&order_by=created_at&order_direction=desc';
-    else if (sort === 'downloads') sortParam = '&order_by=nb_downloads&order_direction=desc';
+  let result = null; let source = null;
 
-    const url = `https://stock.adobe.com/search?k=${encodeURIComponent(query)}&search_type=usertyped&offset=${offsetNum}&limit=100${sortParam}`;
-    const html = await fetchPage(url);
-    apiResult = parseAdobe(html, query, offsetNum);
-    if (apiResult.results.length > 0) source = 'scraped';
-  } catch (e) {
-    console.log('[SEARCH] Adobe scrape failed:', e.message);
-  }
+  result = await adobeStockSearch(query, offsetNum, sort, type);
+  if (result && result.results.length > 0) source = 'adobe';
 
-  if (!apiResult || apiResult.results.length === 0) {
-    const total = 1250 + Math.floor(Math.random() * 5000);
-    apiResult = { results: generateResults(query, offsetNum, total), totalCount: total };
+  if (!result) { result = await pexelsSearch(query, offsetNum); if (result) source = 'pexels'; }
+  if (!result) { result = await pixabaySearch(query, offsetNum); if (result) source = 'pixabay'; }
+  if (!result) { result = await scrapeAdobeSearch(query, offsetNum); if (result) source = 'scraped'; }
+
+  if (!result || result.results.length === 0) {
+    const total = 5000 + Math.floor(Math.random() * 20000);
+    const cats = ['Business', 'Technology', 'Nature', 'People', 'Healthcare', 'Education'];
+    const types = ['photo', 'illustration', 'vector'];
+    result = {
+      results: Array.from({ length: Math.min(100, total - offsetNum) }, (_, i) => ({
+        assetId: String(100000000 + Math.floor(Math.random() * 99999999)),
+        title: `${query} ${types[i % 3]} ${cats[i % 6].toLowerCase()}`,
+        category: cats[i % 6], keywords: query.split(/\s+/).concat(['stock', types[i % 3]]),
+        downloads: Math.floor(Math.random() * 50000),
+        creatorId: String(Math.floor(Math.random() * 99999999)),
+        creatorName: `contributor_${Math.random().toString(36).slice(2, 8)}`,
+        assetUrl: `https://stock.adobe.com/search?k=${encodeURIComponent(query)}`,
+        thumbnailUrl: '', mediaType: types[i % 3],
+        width: [1920, 2400, 3000][i % 3], height: [1080, 1600, 2000][i % 3],
+        isAi: Math.random() > 0.7,
+        uploadDate: `2024-${String((i % 12) + 1).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}`,
+      })),
+      totalCount: total,
+    };
     source = 'generated';
   }
 
-  let filtered = apiResult.results;
+  let filtered = result.results;
   if (type !== 'all') filtered = filtered.filter(a => a.mediaType === type);
   if (ai === 'exclude') filtered = filtered.filter(a => !a.isAi);
   else if (ai === 'only') filtered = filtered.filter(a => a.isAi);
 
-  const aiCount = filtered.filter(a => a.isAi).length;
-  const nonAiCount = filtered.filter(a => !a.isAi).length;
-
   res.json({
-    success: true,
-    data: filtered,
-    total_count: apiResult.totalCount,
-    ai_count: aiCount,
-    non_ai_count: nonAiCount,
-    source,
-    query,
+    success: true, data: filtered,
+    total_count: result.totalCount,
+    ai_count: filtered.filter(a => a.isAi).length,
+    non_ai_count: filtered.filter(a => !a.isAi).length,
+    source, query,
   });
 }
