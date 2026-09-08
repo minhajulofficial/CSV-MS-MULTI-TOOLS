@@ -453,41 +453,80 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       </Section>
 
       <Section id="header" title="Header / Top bar" icon={PanelTop} open={open} setOpen={setOpen} hidden={!isSectionVisible('header')}>
-        <div className="grid md:grid-cols-2 gap-4">
-          <Field label="Status label" hint="Tooltip on the green status dot"><Text value={header.statusLabel} onChange={(v) => patch('header', { statusLabel: v })} /></Field>
-          <Field label="Source link label"><Text value={header.sourceLabel} onChange={(v) => patch('header', { sourceLabel: v })} /></Field>
-          <div className="md:col-span-2">
-            <Field label="Source link URL"><Text value={header.sourceUrl} onChange={(v) => patch('header', { sourceUrl: v })} placeholder="https://github.com/..." /></Field>
-          </div>
-          <Toggle value={header.showPricingLink !== false} onChange={(v) => patch('header', { showPricingLink: v })} label="Show Pricing link" />
-          <Toggle value={header.showSubscriptionLink !== false} onChange={(v) => patch('header', { showSubscriptionLink: v })} label="Show Subscription link" />
-          <Toggle value={header.showAboutLink !== false} onChange={(v) => patch('header', { showAboutLink: v })} label="Show About link" />
-          <Toggle value={header.showContactLink !== false} onChange={(v) => patch('header', { showContactLink: v })} label="Show Contact link" />
-          <Toggle value={header.showStatusIcon !== false} onChange={(v) => patch('header', { showStatusIcon: v })} label="Show status indicator" />
-          <Toggle value={header.showSourceIcon !== false} onChange={(v) => patch('header', { showSourceIcon: v })} label="Show source code link" />
-          <Toggle value={header.showRefresh !== false} onChange={(v) => patch('header', { showRefresh: v })} label="Show refresh button" />
-        </div>
-        <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-800">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Topbar nav links</p>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
-            Custom links shown in the topbar after the built-in ones. Use a site path (e.g. /tools) for internal pages or
-            a full https:// URL for external links (opens in a new tab).
-          </p>
-          <ListEditor
-            items={navLinks}
-            onChange={(list) => patch('header', { navLinks: list })}
-            newItem={{ label: 'New link', href: '/', enabled: true }}
-            addLabel="Add nav link"
-            renderItem={(l, idx, update) => (
-              <div className="grid md:grid-cols-2 gap-3">
-                <Field label="Label"><Text value={l.label} onChange={(v) => update({ label: v })} placeholder="About" /></Field>
-                <Field label="URL / path"><Text value={l.href} onChange={(v) => update({ href: v })} placeholder="/about or https://..." /></Field>
-                <div className="flex items-end">
-                  <Toggle value={l.enabled !== false} onChange={(v) => update({ enabled: v })} label="Show in topbar" />
-                </div>
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Navigation Links</p>
+            <div className="grid md:grid-cols-2 gap-4">
+              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Generator</p>
+                <Toggle value={header.showGeneratorLink !== false} onChange={(v) => patch('header', { showGeneratorLink: v })} label="Show in nav" />
+                <Field label="URL path" hint="Internal path or external URL"><Text value={header.generatorUrl || '/tools/generator'} onChange={(v) => patch('header', { generatorUrl: v })} placeholder="/tools/generator" /></Field>
               </div>
-            )}
-          />
+              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Events</p>
+                <Toggle value={header.showEventsLink !== false} onChange={(v) => patch('header', { showEventsLink: v })} label="Show in nav" />
+                <Field label="URL path" hint="Internal path or external URL"><Text value={header.eventsUrl || '/events'} onChange={(v) => patch('header', { eventsUrl: v })} placeholder="/events" /></Field>
+              </div>
+              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Discord</p>
+                <Toggle value={header.showDiscordLink !== false} onChange={(v) => patch('header', { showDiscordLink: v })} label="Show in nav" />
+                <Field label="Discord URL"><Text value={header.discordUrl || ''} onChange={(v) => patch('header', { discordUrl: v })} placeholder="https://discord.gg/..." /></Field>
+              </div>
+              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Pricing</p>
+                <Toggle value={header.showPricingLink !== false} onChange={(v) => patch('header', { showPricingLink: v })} label="Show in nav" />
+                <Field label="URL path"><Text value={header.pricingUrl || '/pricing'} onChange={(v) => patch('header', { pricingUrl: v })} placeholder="/pricing" /></Field>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-gray-100 dark:border-gray-800">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Custom Nav Links</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+              Additional links shown in the topbar after built-in ones. Use a site path (e.g. /about) for internal pages or
+              a full https:// URL for external links (opens in a new tab).
+            </p>
+            <ListEditor
+              items={navLinks}
+              onChange={(list) => patch('header', { navLinks: list })}
+              newItem={{ label: 'New link', href: '/', enabled: true }}
+              addLabel="Add nav link"
+              renderItem={(l, idx, update) => (
+                <div className="grid md:grid-cols-2 gap-3">
+                  <Field label="Label"><Text value={l.label} onChange={(v) => update({ label: v })} placeholder="About" /></Field>
+                  <Field label="URL / path"><Text value={l.href} onChange={(v) => update({ href: v })} placeholder="/about or https://..." /></Field>
+                  <div className="flex items-end">
+                    <Toggle value={l.enabled !== false} onChange={(v) => update({ enabled: v })} label="Show in topbar" />
+                  </div>
+                </div>
+              )}
+            />
+          </div>
+
+          <div className="pt-4 border-t border-gray-100 dark:border-gray-800">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Right-Side Buttons</p>
+            <div className="grid md:grid-cols-2 gap-3">
+              <Toggle value={header.showCreditsBadge !== false} onChange={(v) => patch('header', { showCreditsBadge: v })} label="Show credits badge" />
+              <Toggle value={header.showNotifications !== false} onChange={(v) => patch('header', { showNotifications: v })} label="Show notifications bell" />
+              <Toggle value={header.showDeveloperBio !== false} onChange={(v) => patch('header', { showDeveloperBio: v })} label="Show developer bio button" />
+              <Toggle value={header.showTutorial !== false} onChange={(v) => patch('header', { showTutorial: v })} label="Show tutorial button" />
+              <Toggle value={header.showSourceIcon !== false} onChange={(v) => patch('header', { showSourceIcon: v })} label="Show source code link" />
+              <Toggle value={header.showStatusIcon !== false} onChange={(v) => patch('header', { showStatusIcon: v })} label="Show status indicator" />
+              <Toggle value={header.showThemeToggle !== false} onChange={(v) => patch('header', { showThemeToggle: v })} label="Show dark/light toggle" />
+              <Toggle value={header.showRefresh !== false} onChange={(v) => patch('header', { showRefresh: v })} label="Show refresh button" />
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-gray-100 dark:border-gray-800">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Status & Source</p>
+            <div className="grid md:grid-cols-2 gap-4">
+              <Field label="Status label" hint="Tooltip on the green status dot"><Text value={header.statusLabel} onChange={(v) => patch('header', { statusLabel: v })} /></Field>
+              <Field label="Source link label"><Text value={header.sourceLabel} onChange={(v) => patch('header', { sourceLabel: v })} /></Field>
+              <div className="md:col-span-2">
+                <Field label="Source link URL"><Text value={header.sourceUrl} onChange={(v) => patch('header', { sourceUrl: v })} placeholder="https://github.com/..." /></Field>
+              </div>
+            </div>
+          </div>
         </div>
       </Section>
 

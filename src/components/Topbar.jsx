@@ -70,24 +70,44 @@ export default function Topbar({
         </div>
 
         <nav className="hidden md:flex items-center gap-4 ml-6">
-          <Link to="/tools/generator" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
-            <Sparkles size={11} /> Generator
-          </Link>
-          <ToolsDropdown />
-          <Link to="/events" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1">
-            <Calendar size={11} /> Events
-          </Link>
-          {header.showPricingLink !== false && (
-            <Link to="/pricing" className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors">Pricing</Link>
+          {header.showGeneratorLink !== false && (
+            (() => {
+              const genUrl = header.generatorUrl || '/tools/generator';
+              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1';
+              return genUrl.startsWith('/')
+                ? <Link key="generator" to={genUrl} className={linkCls}><Sparkles size={11} /> Generator</Link>
+                : <a key="generator" href={genUrl} target="_blank" rel="noopener noreferrer" className={linkCls}><Sparkles size={11} /> Generator</a>;
+            })()
           )}
-          <a
-            href={header.discordUrl || 'https://discord.com/'}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-indigo-500 uppercase tracking-wider transition-colors flex items-center gap-1"
-          >
-            <DiscordIcon size={12} /> Discord
-          </a>
+          <ToolsDropdown />
+          {header.showEventsLink !== false && (
+            (() => {
+              const evUrl = header.eventsUrl || '/events';
+              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1';
+              return evUrl.startsWith('/')
+                ? <Link key="events" to={evUrl} className={linkCls}><Calendar size={11} /> Events</Link>
+                : <a key="events" href={evUrl} target="_blank" rel="noopener noreferrer" className={linkCls}><Calendar size={11} /> Events</a>;
+            })()
+          )}
+          {header.showPricingLink !== false && (
+            (() => {
+              const prUrl = header.pricingUrl || '/pricing';
+              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors';
+              return prUrl.startsWith('/')
+                ? <Link key="pricing" to={prUrl} className={linkCls}>Pricing</Link>
+                : <a key="pricing" href={prUrl} target="_blank" rel="noopener noreferrer" className={linkCls}>Pricing</a>;
+            })()
+          )}
+          {header.showDiscordLink !== false && header.discordUrl && (
+            <a
+              href={header.discordUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-indigo-500 uppercase tracking-wider transition-colors flex items-center gap-1"
+            >
+              <DiscordIcon size={12} /> Discord
+            </a>
+          )}
           {Array.isArray(header.navLinks) && header.navLinks
             .filter((l) => l && l.enabled !== false && String(l.label || '').trim() && String(l.href || '').trim())
             .map((l) => {
@@ -102,31 +122,35 @@ export default function Topbar({
         <div className="flex items-center gap-1.5">
           {currentUser && (
             <>
-              <Link to="/credits" title={`${credits} credits`}
-                className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors">
-                <Coins size={13} />
-                <span className="text-xs font-bold">{credits}</span>
-              </Link>
+              {header.showCreditsBadge !== false && (
+                <Link to="/credits" title={`${credits} credits`}
+                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors">
+                  <Coins size={13} />
+                  <span className="text-xs font-bold">{credits}</span>
+                </Link>
+              )}
 
               {/* Notifications */}
-              <div className="relative">
-                <button
-                  onClick={() => { setNotifOpen((v) => !v); setDevOpen(false); }}
-                  className={`relative p-2 rounded-lg transition-colors ${notifOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
-                  title="Notifications"
-                >
-                  <Bell size={16} />
-                  {unread > 0 && (
-                    <span className="absolute top-1 right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
-                      {unread > 9 ? '9+' : unread}
-                    </span>
-                  )}
-                </button>
-                {notifOpen && <NotificationPopup onClose={() => setNotifOpen(false)} />}
-              </div>
+              {header.showNotifications !== false && (
+                <div className="relative">
+                  <button
+                    onClick={() => { setNotifOpen((v) => !v); setDevOpen(false); }}
+                    className={`relative p-2 rounded-lg transition-colors ${notifOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+                    title="Notifications"
+                  >
+                    <Bell size={16} />
+                    {unread > 0 && (
+                      <span className="absolute top-1 right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
+                        {unread > 9 ? '9+' : unread}
+                      </span>
+                    )}
+                  </button>
+                  {notifOpen && <NotificationPopup onClose={() => setNotifOpen(false)} />}
+                </div>
+              )}
 
               {/* Developer bio */}
-              {dev?.enabled !== false && (
+              {header.showDeveloperBio !== false && dev?.enabled !== false && (
                 <div className="relative">
                   <button
                     onClick={() => { setDevOpen((v) => !v); setNotifOpen(false); }}
@@ -140,7 +164,7 @@ export default function Topbar({
               )}
 
               {/* Tutorial */}
-              {tut?.enabled !== false && (
+              {header.showTutorial !== false && tut?.enabled !== false && (
                 <button
                   onClick={() => setTutOpen(true)}
                   className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
@@ -175,9 +199,11 @@ export default function Topbar({
 
             </>
           )}
-          <button onClick={toggleTheme} className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle theme">
-            {isDark ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          {header.showThemeToggle !== false && (
+            <button onClick={toggleTheme} className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle theme">
+              {isDark ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+          )}
 
           {currentUser ? (
             <div className="relative ml-1">
