@@ -46,7 +46,6 @@ export async function savePhotoroomLicense(id, data) {
   const { id: _id, updatedAt: _u, ...rest } = data || {};
   await setDoc(doc(db, LICENSES, id), {
     ...rest,
-    key: id,
     updatedAt: serverTimestamp(),
   }, { merge: true });
   return id;
