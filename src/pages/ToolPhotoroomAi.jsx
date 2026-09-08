@@ -28,6 +28,8 @@ export default function ToolPhotoroomAi() {
   const videoUrl = prSettings.videoUrl || '';
   const description = prSettings.description || 'Professional background removal and batch upscaling — right inside your browser. Optimized for microstock contributors who need fast, clean edits before uploading to Shutterstock, Adobe Stock, iStock and more.';
 
+  const defaultCredits = Number(settings?.photoroom?.defaultCredits) || 500;
+
   useEffect(() => {
     if (!currentUser) { setLoadingLicense(false); return; }
     (async () => {
@@ -45,7 +47,6 @@ export default function ToolPhotoroomAi() {
             const now = new Date();
             const expires = new Date(now);
             expires.setMonth(expires.getMonth() + 1);
-            const defaultCredits = Number(settings?.photoroom?.defaultCredits) || 500;
             const licenseData = {
               key,
               status: 'active',
@@ -68,7 +69,7 @@ export default function ToolPhotoroomAi() {
       }
       setLoadingLicense(false);
     })();
-  }, [currentUser, toast]);
+  }, [currentUser, toast, defaultCredits]);
 
   function copyKey() {
     if (!license?.key) return;
