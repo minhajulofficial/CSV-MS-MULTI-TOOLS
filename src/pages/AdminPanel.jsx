@@ -437,6 +437,8 @@ export default function AdminPanel() {
         toast.success(`PhotoRoom license already exists for ${user.email}: ${found.key || found.id}`);
         return;
       }
+      const appSettings = await getAppSettings();
+      const defaultCredits = Number(appSettings?.photoroom?.defaultCredits) || 500;
       const key = makeLicenseKey();
       const now = new Date();
       const expires = new Date(now);
@@ -447,8 +449,8 @@ export default function AdminPanel() {
         plan: user.plan || 'pro',
         issuedTo: user.email,
         expiresOn: expires.toISOString().slice(0, 10),
-        creditsTotal: 500,
-        creditsRemaining: 500,
+        creditsTotal: defaultCredits,
+        creditsRemaining: defaultCredits,
         creditPerImage: 1,
         usedCredits: 0,
         createdAt: new Date().toISOString(),

@@ -67,6 +67,7 @@ export async function getPhotoroomConfig() {
       buy_credit_url: 'https://csvtree.pro.bd/pricing',
       expiry_warning_days: 7,
       hide_ai_tools_promo: false,
+      default_credits: 500,
     },
     update: {
       updateAvailable: false,

@@ -113,6 +113,7 @@ export default function PhotoroomAdminTab() {
         videoUrl: pr.videoUrl || '',
         howto: Array.isArray(pr.howto) ? pr.howto : [],
         customHtml: pr.customHtml || '',
+        defaultCredits: Number(pr.defaultCredits) || 500,
       });
     } catch { /* ignore */ }
   }, []);
@@ -245,6 +246,8 @@ export default function PhotoroomAdminTab() {
         setBusy(false);
         return;
       }
+      const appSettings = await getAppSettings().catch(() => ({}));
+      const defaultCredits = Number(appSettings?.photoroom?.defaultCredits) || 500;
       let created = 0;
       for (const user of proUsers) {
         const key = makeLicenseKey();
@@ -257,8 +260,8 @@ export default function PhotoroomAdminTab() {
           plan: user.plan || 'pro',
           issuedTo: user.email,
           expiresOn: expires.toISOString().slice(0, 10),
-          creditsTotal: 500,
-          creditsRemaining: 500,
+          creditsTotal: defaultCredits,
+          creditsRemaining: defaultCredits,
           creditPerImage: 1,
           usedCredits: 0,
           createdAt: new Date().toISOString(),
@@ -619,6 +622,15 @@ export default function PhotoroomAdminTab() {
                       className={inputCls}
                     />
                   </Field>
+                  <Field label="Default credits for new pro licenses">
+                    <input
+                      type="number"
+                      min="0"
+                      value={cfgDraft.settings.default_credits ?? 500}
+                      onChange={(e) => { setCfgDraft({ ...cfgDraft, settings: { ...cfgDraft.settings, default_credits: Math.max(0, Number(e.target.value) || 0) } }); setCfgDirty(true); }}
+                      className={inputCls}
+                    />
+                  </Field>
                   <label className="flex items-center gap-2 pt-5">
                     <input
                       type="checkbox"
@@ -699,6 +711,15 @@ export default function PhotoroomAdminTab() {
                     onChange={(e) => { setContentDraft({ ...contentDraft, description: e.target.value }); setContentDirty(true); }}
                     className={`${inputCls} resize-y`}
                     rows={3}
+                  />
+                </Field>
+                <Field label="Default credits for new pro licenses" hint="Credits given when auto-generating a license">
+                  <input
+                    type="number"
+                    min="0"
+                    value={contentDraft.defaultCredits ?? 500}
+                    onChange={(e) => { setContentDraft({ ...contentDraft, defaultCredits: Math.max(0, Number(e.target.value) || 0) }); setContentDirty(true); }}
+                    className={inputCls}
                   />
                 </Field>
                 <Field label="Download URL" hint="Chrome Web Store or custom link">

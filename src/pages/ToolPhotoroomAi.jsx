@@ -45,14 +45,15 @@ export default function ToolPhotoroomAi() {
             const now = new Date();
             const expires = new Date(now);
             expires.setMonth(expires.getMonth() + 1);
+            const defaultCredits = Number(settings?.photoroom?.defaultCredits) || 500;
             const licenseData = {
               key,
               status: 'active',
               plan: 'pro',
               issuedTo: currentUser.email,
               expiresOn: expires.toISOString().slice(0, 10),
-              creditsTotal: 500,
-              creditsRemaining: 500,
+              creditsTotal: defaultCredits,
+              creditsRemaining: defaultCredits,
               creditPerImage: 1,
               usedCredits: 0,
               createdAt: serverTimestamp(),
