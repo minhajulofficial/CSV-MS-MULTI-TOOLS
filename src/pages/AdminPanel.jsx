@@ -458,7 +458,6 @@ export default function AdminPanel() {
       toast.error(`Failed: ${e?.message || String(e)}`);
     }
   }
-  }
 
   async function handleDeleteUser(user) {
     if (!window.confirm(`Delete ${user.email}? This removes their Firestore record but does NOT remove their Firebase Auth account.`)) return;
