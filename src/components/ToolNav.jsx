@@ -28,6 +28,7 @@ const NAV_ITEMS = [
   { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },
   { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Builder', Icon: SquareStack },
   { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'Prompt Generator', Icon: Wand2 },
+  { key: 'photoroomAi', to: '/tools/photoroom-ai', label: 'PhotoRoom AI', Icon: Eraser },
 ];
 
 // Tools listed under the "More tools" section instead of the main Menu rail.
@@ -48,7 +49,6 @@ const OTHERS_TOOLS = [
   { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
   { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
   { key: 'microstockAnalyzer', to: '/tools/analyzer', label: 'TAS Tracker', Icon: BarChart3 },
-  { key: 'photoroomAi', to: '/tools/photoroom-ai', label: 'PhotoRoom AI', Icon: Eraser },
 ];
 
 // Secondary section entries that bypass the tool-gating config — they

@@ -73,7 +73,7 @@ export const DEFAULT_TOOLS = {
   halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false },
   flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true },
   microstockAnalyzer: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 130, featured: false },
-  photoroomAi: { enabled: true, accessLevel: 'premium', cost: 0, requireLogin: true, order: 140, featured: true },
+  photoroomAi: { enabled: true, accessLevel: 'premium', cost: 0, requireLogin: true, order: 35, featured: true },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)
