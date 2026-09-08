@@ -6,7 +6,8 @@ import {
   BarChart3, TrendingUp, Search, Download, Eye, DollarSign, Users,
   LogOut, Shield, Sun, Moon, Menu, X, Home, Target, Hash, Image, Briefcase,
 } from 'lucide-react';
-import { OverviewPage, SearchPage, CompetitorsPage, NichesPage, KeywordsPage, DownloadsPage, PortfolioPage } from './dashboard/DashboardPages';
+import { OverviewPage, CompetitorsPage, NichesPage, KeywordsPage, DownloadsPage, PortfolioPage } from './dashboard/DashboardPages';
+import SearchPageFull from './dashboard/SearchPageFull';
 
 const NAV = [
   { key: 'overview', label: 'Overview', icon: Home },
@@ -20,7 +21,7 @@ const NAV = [
 
 const PAGES = {
   overview: OverviewPage,
-  search: SearchPage,
+  search: SearchPageFull,
   competitors: CompetitorsPage,
   niches: NichesPage,
   keywords: KeywordsPage,
