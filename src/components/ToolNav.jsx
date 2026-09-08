@@ -12,14 +12,14 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, BarChart3,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import PopoverBackdrop from './popups/PopoverBackdrop';
 import ToolGuidePopup from './popups/ToolGuidePopup';
-import { isAdmin, DEFAULT_TOOLS, getToolOrder, getUpscalerLink, getStockBuilderLink } from '../services/userService';
+import { isAdmin, DEFAULT_TOOLS, getToolOrder, getUpscalerLink, getStockBuilderLink, getAnalyzerLink } from '../services/userService';
 
 const NAV_ITEMS = [
   { key: 'flowAiPro', to: '/tools/flow-ai-pro', label: 'Flow AI Pro',  Icon: Crown },
@@ -47,6 +47,7 @@ const OTHERS_TOOLS = [
   { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
   { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
   { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
+  { key: 'microstockAnalyzer', to: '/tools/analyzer', label: 'TAS Tracker', Icon: BarChart3 },
 ];
 
 // Secondary section entries that bypass the tool-gating config — they
@@ -91,6 +92,17 @@ export default function ToolNav() {
       const cfg = tools['stockBuilder'] || {};
       if (admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled')) {
         items[idx] = { key: 'stockBuilder', external: true, to: stockBuilderLink.url, label: stockBuilderLink.label, Icon: SquareStack, cfg, order: getToolOrder(settings, 'stockBuilder') };
+      }
+    }
+  }
+  // TAS Tracker external
+  const analyzerLink = getAnalyzerLink(settings);
+  if (analyzerLink.active) {
+    const idx = items.findIndex((it) => it.key === 'microstockAnalyzer');
+    if (idx !== -1) {
+      const cfg = tools['microstockAnalyzer'] || {};
+      if (admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled')) {
+        items[idx] = { key: 'microstockAnalyzer', external: true, to: analyzerLink.url, label: analyzerLink.label, Icon: BarChart3, cfg, order: getToolOrder(settings, 'microstockAnalyzer') };
       }
     }
   }
