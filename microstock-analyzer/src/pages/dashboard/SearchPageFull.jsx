@@ -1,111 +1,98 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  Search, Filter, Download, Eye, DollarSign, TrendingUp, TrendingDown, ArrowUpRight, ArrowDownRight,
-  Copy, Check, ExternalLink, Star, BarChart3, Hash, Image, Loader2, X, ChevronDown, ChevronUp,
-  Grid3x3, List, SortAsc, SortDesc, RefreshCw, Bookmark, BookmarkCheck, Info,
+  Search, Filter, Download, Eye, DollarSign, TrendingUp, TrendingDown,
+  Copy, Check, ExternalLink, Star, BarChart3, Image, Loader2, X, ChevronDown, ChevronUp,
+  Grid3x3, List, Bookmark, BookmarkCheck, Info,
 } from 'lucide-react';
 
-// ── Mock Data ──
+const API_BASE = import.meta.env.VITE_API_URL || '';
 
-const MOCK_IMAGES = [
-  { id: 1, title: 'AI Robot Working on Laptop in Modern Office', platform: 'Adobe Stock', category: 'Technology', downloads: 1247, revenue: 432.15, trend: 'up', change: 23, price: '$0.33', keywords: ['ai', 'robot', 'laptop', 'office', 'technology', 'future', 'work', 'automation'], contributor: 'TechVisuals', date: '2026-08-15', status: 'approved' },
-  { id: 2, title: 'Remote Team Video Call Diversity', platform: 'Shutterstock', category: 'Business', downloads: 983, revenue: 312.45, trend: 'up', change: 18, price: '$0.25', keywords: ['remote', 'team', 'video', 'call', 'diversity', 'business', 'meeting', 'work'], contributor: 'BusinessPro', date: '2026-08-10', status: 'approved' },
-  { id: 3, title: 'Sustainable Energy Sunset Landscape', platform: 'iStock', category: 'Nature', downloads: 876, revenue: 287.90, trend: 'down', change: 5, price: '$0.45', keywords: ['sustainable', 'energy', 'sunset', 'landscape', 'solar', 'green', 'nature', 'environment'], contributor: 'NatureVision', date: '2026-07-22', status: 'approved' },
-  { id: 4, title: 'Diverse Team Meeting Modern Workspace', platform: 'Freepik', category: 'Business', downloads: 754, revenue: 245.30, trend: 'up', change: 12, price: '$0.15', keywords: ['diverse', 'team', 'meeting', 'workspace', 'business', 'corporate', 'office', 'people'], contributor: 'CreativeStudio', date: '2026-08-01', status: 'approved' },
-  { id: 5, title: 'Cloud Computing Abstract Technology', platform: 'Adobe Stock', category: 'Technology', downloads: 698, revenue: 223.60, trend: 'up', change: 31, price: '$0.33', keywords: ['cloud', 'computing', 'abstract', 'technology', 'data', 'server', 'digital', 'network'], contributor: 'TechVisuals', date: '2026-08-12', status: 'approved' },
-  { id: 6, title: 'Mindfulness Meditation Wellness', platform: 'Dreamstime', category: 'Health', downloads: 612, revenue: 198.45, trend: 'steady', change: 2, price: '$0.20', keywords: ['mindfulness', 'meditation', 'wellness', 'health', 'calm', 'peace', 'yoga', 'relaxation'], contributor: 'HealthVisuals', date: '2026-06-18', status: 'approved' },
-  { id: 7, title: 'Smart City Technology Concept', platform: 'Shutterstock', category: 'Technology', downloads: 567, revenue: 182.30, trend: 'up', change: 15, price: '$0.25', keywords: ['smart', 'city', 'technology', 'concept', 'urban', 'future', 'digital', 'iot'], contributor: 'TechVisuals', date: '2026-08-05', status: 'approved' },
-  { id: 8, title: 'Organic Food Market Fresh Produce', platform: 'iStock', category: 'Food', downloads: 489, revenue: 156.70, trend: 'down', change: 8, price: '$0.45', keywords: ['organic', 'food', 'market', 'fresh', 'produce', 'vegetables', 'healthy', 'nutrition'], contributor: 'FoodPhotos', date: '2026-07-10', status: 'approved' },
-  { id: 9, title: 'Digital Marketing Strategy Analytics', platform: 'Adobe Stock', category: 'Business', downloads: 445, revenue: 142.85, trend: 'up', change: 19, price: '$0.33', keywords: ['digital', 'marketing', 'strategy', 'analytics', 'data', 'business', 'growth', 'seo'], contributor: 'BusinessPro', date: '2026-08-08', status: 'approved' },
-  { id: 10, title: 'Cybersecurity Data Protection Concept', platform: 'Freepik', category: 'Technology', downloads: 398, revenue: 127.60, trend: 'up', change: 27, price: '$0.15', keywords: ['cybersecurity', 'data', 'protection', 'concept', 'security', 'privacy', 'lock', 'digital'], contributor: 'TechVisuals', date: '2026-08-14', status: 'approved' },
-  { id: 11, title: 'E-commerce Online Shopping Concept', platform: 'Shutterstock', category: 'Business', downloads: 367, revenue: 112.45, trend: 'steady', change: 3, price: '$0.25', keywords: ['e-commerce', 'online', 'shopping', 'concept', 'business', 'retail', 'digital', 'store'], contributor: 'BusinessPro', date: '2026-07-28', status: 'approved' },
-  { id: 12, title: 'Artificial Intelligence Neural Network', platform: 'Adobe Stock', category: 'Technology', downloads: 334, revenue: 108.20, trend: 'up', change: 35, price: '$0.33', keywords: ['artificial', 'intelligence', 'neural', 'network', 'ai', 'machine', 'learning', 'deep'], contributor: 'TechVisuals', date: '2026-08-16', status: 'approved' },
-];
-
-const PLATFORMS = ['All Platforms', 'Adobe Stock', 'Shutterstock', 'iStock', 'Freepik', 'Dreamstime', '123RF', 'Pond5', 'Alamy'];
-const CATEGORIES = ['All Categories', 'Technology', 'Business', 'Nature', 'Health', 'Food', 'People', 'Abstract', 'Education'];
+const PLATFORMS = ['All Platforms', 'Adobe Stock', 'Shutterstock', 'iStock', 'Freepik', 'Dreamstime'];
+const CATEGORIES = ['All Categories', 'Technology', 'Business', 'Nature', 'People', 'Healthcare', 'Education', 'Food & Drink', 'Architecture', 'Entertainment'];
 const SORT_OPTIONS = [
+  { value: 'relevance', label: 'Relevance' },
   { value: 'downloads', label: 'Most Downloads' },
-  { value: 'revenue', label: 'Highest Revenue' },
-  { value: 'trend', label: 'Trending Up' },
-  { value: 'recent', label: 'Most Recent' },
-  { value: 'change', label: 'Biggest Growth' },
+  { value: 'newest', label: 'Newest' },
 ];
-
-// ── Components ──
 
 function ImageCard({ image, onSelect, selected, bookmarked, onBookmark }) {
   const [copied, setCopied] = useState(null);
 
-  function copyKeywords() {
-    navigator.clipboard.writeText(image.keywords.join(', '));
+  function copyKw() {
+    navigator.clipboard.writeText(image.keywords?.join(', ') || '');
     setCopied('kw');
     setTimeout(() => setCopied(null), 1200);
   }
-
   function copyTitle() {
-    navigator.clipboard.writeText(image.title);
+    navigator.clipboard.writeText(image.title || '');
     setCopied('title');
     setTimeout(() => setCopied(null), 1200);
   }
 
+  const trendColor = image.trend === 'up' ? 'text-green-600' : image.trend === 'down' ? 'text-red-600' : 'text-gray-500';
+
   return (
     <div className={`p-3 rounded-xl border-2 transition-all cursor-pointer hover:shadow-md ${selected ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-300 dark:hover:border-gray-700'}`} onClick={() => onSelect(image)}>
       <div className="flex gap-3">
-        {/* Thumbnail placeholder */}
-        <div className="w-20 h-20 rounded-lg bg-gradient-to-br from-gray-200 to-gray-300 dark:from-gray-700 dark:to-gray-800 flex-shrink-0 flex items-center justify-center">
-          <Image className="w-8 h-8 text-gray-400" />
+        <div className="w-20 h-20 rounded-lg overflow-hidden bg-gray-200 dark:bg-gray-700 flex-shrink-0">
+          {image.thumb ? (
+            <img src={image.thumb} alt={image.title} className="w-full h-full object-cover" loading="lazy" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
+          ) : null}
+          <div className={`w-full h-full items-center justify-center ${image.thumb ? 'hidden' : 'flex'}`}>
+            <Image className="w-8 h-8 text-gray-400" />
+          </div>
         </div>
 
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2 mb-1">
-            <h4 className="text-sm font-bold truncate">{image.title}</h4>
+            <h4 className="text-sm font-bold truncate leading-tight">{image.title || 'Untitled'}</h4>
             <button onClick={(e) => { e.stopPropagation(); onBookmark(image.id); }} className="flex-shrink-0 p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800">
               {bookmarked ? <BookmarkCheck className="w-4 h-4 text-brand-500" /> : <Bookmark className="w-4 h-4 text-gray-400" />}
             </button>
           </div>
 
-          <div className="flex items-center gap-2 mb-2">
+          <div className="flex items-center gap-2 mb-2 flex-wrap">
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">{image.platform}</span>
-            <span className="text-[10px] text-gray-500">{image.category}</span>
-            <span className="text-[10px] text-gray-400">·</span>
-            <span className="text-[10px] text-gray-500">{image.contributor}</span>
+            {image.category && <span className="text-[10px] text-gray-500">{image.category}</span>}
+            {image.media_type && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 capitalize">{image.media_type}</span>}
           </div>
 
-          <div className="flex items-center gap-4 text-xs">
+          <div className="flex items-center gap-3 text-xs flex-wrap">
             <span className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
-              <Download className="w-3 h-3" /> {image.downloads.toLocaleString()}
+              <Download className="w-3 h-3" /> {(image.downloads || 0).toLocaleString()}
             </span>
-            <span className="flex items-center gap-1 text-green-600 dark:text-green-400 font-bold">
-              <DollarSign className="w-3 h-3" /> {image.revenue.toFixed(2)}
+            <span className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
+              <Eye className="w-3 h-3" /> {(image.views || 0).toLocaleString()}
             </span>
-            <span className={`flex items-center gap-1 font-bold ${image.trend === 'up' ? 'text-green-600' : image.trend === 'down' ? 'text-red-600' : 'text-gray-500'}`}>
-              {image.trend === 'up' ? <TrendingUp className="w-3 h-3" /> : image.trend === 'down' ? <TrendingDown className="w-3 h-3" /> : <span className="w-3 h-3">→</span>}
-              {image.change > 0 ? `+${image.change}%` : `${image.change}%`}
+            <span className={`flex items-center gap-1 font-bold ${trendColor}`}>
+              {image.trend === 'up' ? <TrendingUp className="w-3 h-3" /> : image.trend === 'down' ? <TrendingDown className="w-3 h-3" /> : null}
+              {image.change != null ? (image.change > 0 ? `+${image.change}%` : `${image.change}%`) : ''}
             </span>
-            <span className="text-gray-500">{image.price}/dl</span>
           </div>
 
-          <div className="flex items-center gap-1 mt-2">
-            {image.keywords.slice(0, 4).map((k) => (
-              <span key={k} className="text-[9px] px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400">{k}</span>
-            ))}
-            {image.keywords.length > 4 && <span className="text-[9px] text-gray-400">+{image.keywords.length - 4}</span>}
-          </div>
+          {image.keywords?.length > 0 && (
+            <div className="flex items-center gap-1 mt-2 flex-wrap">
+              {image.keywords.slice(0, 5).map((k) => (
+                <span key={k} className="text-[9px] px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400">{k}</span>
+              ))}
+              {image.keywords.length > 5 && <span className="text-[9px] text-gray-400">+{image.keywords.length - 5}</span>}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Action buttons */}
       <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
         <button onClick={(e) => { e.stopPropagation(); copyTitle(); }} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">
           {copied === 'title' ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />} Title
         </button>
-        <button onClick={(e) => { e.stopPropagation(); copyKeywords(); }} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">
+        <button onClick={(e) => { e.stopPropagation(); copyKw(); }} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">
           {copied === 'kw' ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />} Keywords
         </button>
-        <a href={`https://stock.adobe.com/search?k=${encodeURIComponent(image.keywords[0])}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-brand-100 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 hover:bg-brand-200 dark:hover:bg-brand-900/40">
-          <ExternalLink className="w-3 h-3" /> View on Platform
-        </a>
+        {image.url && (
+          <a href={image.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-brand-100 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 hover:bg-brand-200 dark:hover:bg-brand-900/40">
+            <ExternalLink className="w-3 h-3" /> View
+          </a>
+        )}
       </div>
     </div>
   );
@@ -113,14 +100,13 @@ function ImageCard({ image, onSelect, selected, bookmarked, onBookmark }) {
 
 function ImageDetails({ image, onClose }) {
   const [copied, setCopied] = useState(null);
+  if (!image) return null;
 
   function copy(text, key) {
     navigator.clipboard.writeText(text);
     setCopied(key);
     setTimeout(() => setCopied(null), 1200);
   }
-
-  if (!image) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
@@ -130,68 +116,70 @@ function ImageDetails({ image, onClose }) {
           <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-4 space-y-4">
-          {/* Image preview */}
-          <div className="w-full h-48 rounded-xl bg-gradient-to-br from-gray-200 to-gray-300 dark:from-gray-700 dark:to-gray-800 flex items-center justify-center">
-            <Image className="w-16 h-16 text-gray-400" />
-          </div>
+          {image.preview ? (
+            <img src={image.preview} alt={image.title} className="w-full h-48 object-cover rounded-xl" onError={(e) => { e.target.style.display = 'none'; }} />
+          ) : (
+            <div className="w-full h-48 rounded-xl bg-gradient-to-br from-gray-200 to-gray-300 dark:from-gray-700 dark:to-gray-800 flex items-center justify-center">
+              <Image className="w-16 h-16 text-gray-400" />
+            </div>
+          )}
 
           <div>
             <h4 className="font-bold mb-1">{image.title}</h4>
-            <div className="flex items-center gap-2 text-xs text-gray-500">
+            <div className="flex items-center gap-2 text-xs text-gray-500 flex-wrap">
               <span>{image.platform}</span>·<span>{image.category}</span>·<span>{image.contributor}</span>·<span>{image.date}</span>
             </div>
           </div>
 
           <div className="grid grid-cols-4 gap-3">
             <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-              <p className="text-lg font-extrabold">{image.downloads.toLocaleString()}</p>
+              <p className="text-lg font-extrabold">{(image.downloads || 0).toLocaleString()}</p>
               <p className="text-[9px] text-gray-500 uppercase">Downloads</p>
             </div>
             <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-              <p className="text-lg font-extrabold text-green-600">${image.revenue.toFixed(2)}</p>
-              <p className="text-[9px] text-gray-500 uppercase">Revenue</p>
+              <p className="text-lg font-extrabold">{(image.views || 0).toLocaleString()}</p>
+              <p className="text-[9px] text-gray-500 uppercase">Views</p>
             </div>
             <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-              <p className="text-lg font-extrabold">{image.price}</p>
-              <p className="text-[9px] text-gray-500 uppercase">Per Download</p>
+              <p className="text-sm font-extrabold">{image.width}×{image.height}</p>
+              <p className="text-[9px] text-gray-500 uppercase">Resolution</p>
             </div>
             <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-              <p className={`text-lg font-extrabold ${image.trend === 'up' ? 'text-green-600' : 'text-red-600'}`}>{image.change > 0 ? '+' : ''}{image.change}%</p>
-              <p className="text-[9px] text-gray-500 uppercase">Growth</p>
+              <p className={`text-lg font-extrabold ${image.trend === 'up' ? 'text-green-600' : image.trend === 'down' ? 'text-red-600' : ''}`}>{image.change != null ? `${image.change > 0 ? '+' : ''}${image.change}%` : '—'}</p>
+              <p className="text-[9px] text-gray-500 uppercase">Trend</p>
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <h5 className="text-xs font-bold uppercase text-gray-400">Keywords</h5>
-              <button onClick={() => copy(image.keywords.join(', '), 'allkw')} className="text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center gap-1">
-                {copied === 'allkw' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} Copy all
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {image.keywords.map((k, i) => (
-                <button key={k} onClick={() => copy(k, `kw-${i}`)} className="text-xs px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center gap-1">
-                  {copied === `kw-${i}` ? <Check className="w-3 h-3 text-green-500" /> : null} {k}
+          {image.keywords?.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h5 className="text-xs font-bold uppercase text-gray-400">Keywords ({image.keywords.length})</h5>
+                <button onClick={() => copy(image.keywords.join(', '), 'allkw')} className="text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center gap-1">
+                  {copied === 'allkw' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} Copy all
                 </button>
-              ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {image.keywords.map((k, i) => (
+                  <button key={`${k}-${i}`} onClick={() => copy(k, `kw-${i}`)} className="text-xs px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center gap-1">
+                    {copied === `kw-${i}` ? <Check className="w-3 h-3 text-green-500" /> : null} {k}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-
-          <div>
-            <h5 className="text-xs font-bold uppercase text-gray-400 mb-2">Description</h5>
-            <p className="text-sm text-gray-600 dark:text-gray-400">High-quality {image.category.toLowerCase()} content featuring {image.keywords.slice(0, 3).join(', ')}. Perfect for commercial use, editorial projects, and creative campaigns. Royalty-free licensing available on {image.platform}.</p>
-          </div>
+          )}
 
           <div className="flex gap-2">
             <button onClick={() => copy(image.title, 'dt')} className="flex-1 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold">
               {copied === 'dt' ? '✓ Copied!' : 'Copy Title'}
             </button>
-            <button onClick={() => copy(image.keywords.join(', '), 'dk')} className="flex-1 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm font-bold">
+            <button onClick={() => copy(image.keywords?.join(', ') || '', 'dk')} className="flex-1 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm font-bold">
               {copied === 'dk' ? '✓ Copied!' : 'Copy Keywords'}
             </button>
-            <a href={`https://stock.adobe.com/search?k=${encodeURIComponent(image.keywords[0])}`} target="_blank" rel="noopener noreferrer" className="flex-1 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold text-center">
-              View on Platform ↗
-            </a>
+            {image.url && (
+              <a href={image.url} target="_blank" rel="noopener noreferrer" className="flex-1 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold text-center">
+                View on Platform ↗
+              </a>
+            )}
           </div>
         </div>
       </div>
@@ -203,41 +191,74 @@ export default function SearchPageFull() {
   const [query, setQuery] = useState('');
   const [platform, setPlatform] = useState('All Platforms');
   const [category, setCategory] = useState('All Categories');
-  const [sortBy, setSortBy] = useState('downloads');
-  const [results, setResults] = useState(MOCK_IMAGES);
+  const [sortBy, setSortBy] = useState('relevance');
+  const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState(null);
-  const [bookmarks, setBookmarks] = useState(new Set());
+  const [bookmarks, setBookmarks] = useState(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('tas_bm') || '[]')); } catch { return new Set(); }
+  });
   const [viewMode, setViewMode] = useState('grid');
   const [showFilters, setShowFilters] = useState(false);
+  const [dataSource, setDataSource] = useState('');
+  const [total, setTotal] = useState(0);
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const searchRef = useRef(null);
 
-  const handleSearch = useCallback((e) => {
-    e.preventDefault();
+  useEffect(() => {
+    localStorage.setItem('tas_bm', JSON.stringify([...bookmarks]));
+  }, [bookmarks]);
+
+  // Close suggestions on outside click
+  useEffect(() => {
+    function handleClick(e) {
+      if (searchRef.current && !searchRef.current.contains(e.target)) setShowSuggestions(false);
+    }
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, []);
+
+  // Fetch suggestions
+  useEffect(() => {
+    if (!query.trim() || query.length < 2) { setSuggestions([]); return; }
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/suggestions?q=${encodeURIComponent(query)}`);
+        const data = await res.json();
+        setSuggestions(data);
+      } catch { setSuggestions([]); }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const doSearch = useCallback(async (searchQuery, searchCategory, searchSort) => {
+    const q = (searchQuery || query).trim();
+    if (!q) return;
     setSearching(true);
-    setTimeout(() => {
-      let filtered = [...MOCK_IMAGES];
-      if (query.trim()) {
-        const q = query.toLowerCase();
-        filtered = filtered.filter((img) =>
-          img.title.toLowerCase().includes(q) ||
-          img.keywords.some((k) => k.includes(q)) ||
-          img.category.toLowerCase().includes(q) ||
-          img.contributor.toLowerCase().includes(q)
-        );
-      }
-      if (platform !== 'All Platforms') filtered = filtered.filter((img) => img.platform === platform);
-      if (category !== 'All Categories') filtered = filtered.filter((img) => img.category === category);
-      filtered.sort((a, b) => {
-        if (sortBy === 'downloads') return b.downloads - a.downloads;
-        if (sortBy === 'revenue') return b.revenue - a.revenue;
-        if (sortBy === 'trend') return (b.trend === 'up' ? 1 : 0) - (a.trend === 'up' ? 1 : 0);
-        if (sortBy === 'change') return b.change - a.change;
-        return new Date(b.date) - new Date(a.date);
-      });
-      setResults(filtered);
+    setShowSuggestions(false);
+    try {
+      const params = new URLSearchParams({ q, limit: '24', sort: sortBy });
+      if (category !== 'All Categories') params.set('category', category);
+
+      const res = await fetch(`${API_BASE}/api/search?${params}`);
+      const data = await res.json();
+      setResults(data.results || []);
+      setDataSource(data.source || '');
+      setTotal(data.total || data.results?.length || 0);
+    } catch (err) {
+      console.error('Search error:', err);
+      setResults([]);
+      setDataSource('error');
+    } finally {
       setSearching(false);
-    }, 600);
-  }, [query, platform, category, sortBy]);
+    }
+  }, [query, category, sortBy]);
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    doSearch();
+  }
 
   function toggleBookmark(id) {
     setBookmarks((prev) => {
@@ -251,17 +272,33 @@ export default function SearchPageFull() {
     <div className="space-y-4">
       {/* Search Header */}
       <div className="p-4 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
-        <form onSubmit={handleSearch} className="space-y-3">
+        <form onSubmit={handleSubmit} className="space-y-3">
           <div className="flex gap-2">
-            <div className="relative flex-1">
+            <div className="relative flex-1" ref={searchRef}>
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by keyword, title, category, contributor, or asset ID..." className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent" />
+              <input
+                value={query}
+                onChange={(e) => { setQuery(e.target.value); setShowSuggestions(true); }}
+                onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
+                placeholder="Search Adobe Stock — keywords, titles, categories, contributors..."
+                className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+              />
+              {showSuggestions && suggestions.length > 0 && (
+                <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
+                  {suggestions.map((s, i) => (
+                    <button key={i} type="button" onClick={() => { setQuery(s); setShowSuggestions(false); doSearch(s); }}
+                      className="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
+                      <Search className="w-3 h-3 text-gray-400" /> {s}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <button type="submit" disabled={searching} className="px-5 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-2">
               {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Search
             </button>
             <button type="button" onClick={() => setShowFilters(!showFilters)} className="px-3 py-2.5 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 flex items-center gap-1 text-sm">
-              <Filter className="w-4 h-4" /> Filters {showFilters ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              <Filter className="w-4 h-4" /> {showFilters ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </button>
           </div>
 
@@ -270,7 +307,7 @@ export default function SearchPageFull() {
               <select value={platform} onChange={(e) => setPlatform(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
                 {PLATFORMS.map((p) => <option key={p}>{p}</option>)}
               </select>
-              <select value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
+              <select value={category} onChange={(e) => { setCategory(e.target.value); }} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
                 {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
               </select>
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
@@ -287,20 +324,31 @@ export default function SearchPageFull() {
 
       {/* Stats bar */}
       <div className="flex items-center justify-between text-xs text-gray-500">
-        <span>{results.length} results found</span>
-        <span>Sorted by: {SORT_OPTIONS.find((o) => o.value === sortBy)?.label}</span>
+        <span>
+          {searching ? 'Searching...' : `${total} results found`}
+          {dataSource && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800">
+            {dataSource === 'adobe' ? '🟢 Adobe Stock API' : dataSource === 'mock' ? '🟡 Demo Data' : '🔴 Error'}
+          </span>}
+        </span>
+        <span>Sort: {SORT_OPTIONS.find((o) => o.value === sortBy)?.label}</span>
       </div>
 
       {/* Results */}
       {searching ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-8 h-8 animate-spin text-brand-500" />
+        <div className="flex flex-col items-center justify-center py-20 gap-3">
+          <Loader2 className="w-10 h-10 animate-spin text-brand-500" />
+          <p className="text-sm text-gray-500">Searching Adobe Stock...</p>
         </div>
       ) : results.length === 0 ? (
         <div className="text-center py-20">
-          <Search className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-          <h3 className="font-bold text-gray-400">No results found</h3>
-          <p className="text-sm text-gray-500 mt-1">Try different keywords or adjust filters</p>
+          <Search className="w-16 h-16 text-gray-200 dark:text-gray-700 mx-auto mb-4" />
+          <h3 className="font-bold text-gray-400 text-lg">Search Adobe Stock</h3>
+          <p className="text-sm text-gray-500 mt-2 max-w-md mx-auto">Enter keywords to search millions of stock photos, vectors, illustrations, and videos from Adobe Stock marketplace.</p>
+          <div className="flex flex-wrap justify-center gap-2 mt-4">
+            {['business meeting', 'technology', 'nature landscape', 'ai generated', 'remote work', 'sustainability'].map((s) => (
+              <button key={s} onClick={() => { setQuery(s); doSearch(s); }} className="text-xs px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">{s}</button>
+            ))}
+          </div>
         </div>
       ) : (
         <div className={viewMode === 'grid' ? 'grid sm:grid-cols-2 gap-3' : 'space-y-2'}>
@@ -310,7 +358,6 @@ export default function SearchPageFull() {
         </div>
       )}
 
-      {/* Details modal */}
       {selected && <ImageDetails image={selected} onClose={() => setSelected(null)} />}
     </div>
   );
