@@ -31,7 +31,6 @@ import {
   ExternalLink,
   Coins,
   ShieldOff,
-  Users,
   Zap,
 } from 'lucide-react';
 import {
