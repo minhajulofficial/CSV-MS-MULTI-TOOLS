@@ -1,8 +1,8 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  Search, Filter, Download, Eye, DollarSign, TrendingUp, TrendingDown,
-  Copy, Check, ExternalLink, Star, BarChart3, Image, Loader2, X, ChevronDown, ChevronUp,
-  Grid3x3, List, Bookmark, BookmarkCheck, Info,
+  Search, Filter, Download, Eye, TrendingUp, TrendingDown,
+  Copy, Check, ExternalLink, Image, Loader2, X, ChevronDown, ChevronUp,
+  Grid3x3, List, Bookmark, BookmarkCheck, Sparkles, ShieldCheck,
 } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
@@ -10,56 +10,14 @@ const API_BASE = import.meta.env.VITE_API_URL || '';
 function uid() { return Math.random().toString(36).slice(2, 10); }
 
 function buildKeywords(q) {
-  const base = q.toLowerCase().split(/\s+/);
-  const pool = ['stock photo','illustration','vector','background','concept','modern','creative','digital','design','abstract','colorful','business','nature','technology','people','minimal','flat','3d','realistic','pattern','commercial','editorial','portrait','landscape','urban','finance','medical','startup'];
-  const extra = pool.sort(() => Math.random() - 0.5).slice(0, 6);
-  return [...base, ...extra];
+  return q.toLowerCase().split(/\s+/);
 }
-
-function generateLocalResults(q, count = 24) {
-  const cats = ['Technology','Business','Nature','People','Healthcare','Education','Food & Drink','Architecture','Entertainment'];
-  const types = ['photo','illustration','vector'];
-  const pfs = ['Adobe Stock','Shutterstock','Freepik'];
-  return Array.from({ length: count }, (_, i) => {
-    const cat = cats[i % cats.length];
-    const type = types[i % types.length];
-    const pf = pfs[i % pfs.length];
-    const dl = Math.floor(Math.random() * 50000);
-    return {
-      id: uid(),
-      title: `${q} ${type} ${cat.toLowerCase()} ${i + 1}`,
-      platform: pf,
-      category: cat,
-      contributor: `contributor_${uid()}`,
-      date: `2024-${String((i % 12) + 1).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}`,
-      downloads: dl,
-      views: Math.floor(dl * (1.5 + Math.random() * 3)),
-      trend: Math.random() > 0.6 ? 'up' : Math.random() > 0.5 ? 'down' : 'stable',
-      change: Math.floor(Math.random() * 60) - 20,
-      thumb: `https://picsum.photos/seed/${uid()}/400/300`,
-      preview: `https://picsum.photos/seed/${uid()}/800/600`,
-      keywords: buildKeywords(q),
-      media_type: type,
-      width: [1920, 2400, 3000, 4000][i % 4],
-      height: [1080, 1600, 2000, 3000][i % 4],
-      url: pf === 'Adobe Stock' ? `https://stock.adobe.com/search?k=${encodeURIComponent(q)}` : pf === 'Shutterstock' ? `https://www.shutterstock.com/search/${encodeURIComponent(q)}` : `https://www.freepik.com/search?format=search&query=${encodeURIComponent(q)}`,
-    };
-  });
-}
-
-const PLATFORMS = ['All Platforms', 'Adobe Stock', 'Shutterstock', 'iStock', 'Freepik', 'Dreamstime'];
-const CATEGORIES = ['All Categories', 'Technology', 'Business', 'Nature', 'People', 'Healthcare', 'Education', 'Food & Drink', 'Architecture', 'Entertainment'];
-const SORT_OPTIONS = [
-  { value: 'relevance', label: 'Relevance' },
-  { value: 'downloads', label: 'Most Downloads' },
-  { value: 'newest', label: 'Newest' },
-];
 
 function ImageCard({ image, onSelect, selected, bookmarked, onBookmark }) {
   const [copied, setCopied] = useState(null);
 
   function copyKw() {
-    navigator.clipboard.writeText(image.keywords?.join(', ') || '');
+    navigator.clipboard.writeText((image.keywords || []).join(', '));
     setCopied('kw');
     setTimeout(() => setCopied(null), 1200);
   }
@@ -69,16 +27,14 @@ function ImageCard({ image, onSelect, selected, bookmarked, onBookmark }) {
     setTimeout(() => setCopied(null), 1200);
   }
 
-  const trendColor = image.trend === 'up' ? 'text-green-600' : image.trend === 'down' ? 'text-red-600' : 'text-gray-500';
-
   return (
     <div className={`p-3 rounded-xl border-2 transition-all cursor-pointer hover:shadow-md ${selected ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:border-gray-300 dark:hover:border-gray-700'}`} onClick={() => onSelect(image)}>
       <div className="flex gap-3">
         <div className="w-20 h-20 rounded-lg overflow-hidden bg-gray-200 dark:bg-gray-700 flex-shrink-0">
-          {image.thumb ? (
-            <img src={image.thumb} alt={image.title} className="w-full h-full object-cover" loading="lazy" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
+          {image.thumbnailUrl ? (
+            <img src={image.thumbnailUrl} alt={image.title} className="w-full h-full object-cover" loading="lazy" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
           ) : null}
-          <div className={`w-full h-full items-center justify-center ${image.thumb ? 'hidden' : 'flex'}`}>
+          <div className={`w-full h-full items-center justify-center ${image.thumbnailUrl ? 'hidden' : 'flex'}`}>
             <Image className="w-8 h-8 text-gray-400" />
           </div>
         </div>
@@ -86,34 +42,28 @@ function ImageCard({ image, onSelect, selected, bookmarked, onBookmark }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2 mb-1">
             <h4 className="text-sm font-bold truncate leading-tight">{image.title || 'Untitled'}</h4>
-            <button onClick={(e) => { e.stopPropagation(); onBookmark(image.id); }} className="flex-shrink-0 p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800">
+            <button onClick={(e) => { e.stopPropagation(); onBookmark(image.assetId); }} className="flex-shrink-0 p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800">
               {bookmarked ? <BookmarkCheck className="w-4 h-4 text-brand-500" /> : <Bookmark className="w-4 h-4 text-gray-400" />}
             </button>
           </div>
 
           <div className="flex items-center gap-2 mb-2 flex-wrap">
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">{image.platform}</span>
+            {image.mediaType && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 capitalize">{image.mediaType}</span>}
             {image.category && <span className="text-[10px] text-gray-500">{image.category}</span>}
-            {image.media_type && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 capitalize">{image.media_type}</span>}
+            {image.isAi && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 flex items-center gap-1"><Sparkles className="w-2.5 h-2.5" /> AI</span>}
           </div>
 
           <div className="flex items-center gap-3 text-xs flex-wrap">
             <span className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
               <Download className="w-3 h-3" /> {(image.downloads || 0).toLocaleString()}
             </span>
-            <span className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
-              <Eye className="w-3 h-3" /> {(image.views || 0).toLocaleString()}
-            </span>
-            <span className={`flex items-center gap-1 font-bold ${trendColor}`}>
-              {image.trend === 'up' ? <TrendingUp className="w-3 h-3" /> : image.trend === 'down' ? <TrendingDown className="w-3 h-3" /> : null}
-              {image.change != null ? (image.change > 0 ? `+${image.change}%` : `${image.change}%`) : ''}
-            </span>
+            {image.width > 0 && <span className="text-gray-500 text-[10px]">{image.width}x{image.height}</span>}
           </div>
 
           {image.keywords?.length > 0 && (
             <div className="flex items-center gap-1 mt-2 flex-wrap">
-              {image.keywords.slice(0, 5).map((k) => (
-                <span key={k} className="text-[9px] px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400">{k}</span>
+              {image.keywords.slice(0, 5).map((k, i) => (
+                <span key={`${k}-${i}`} className="text-[9px] px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400">{k}</span>
               ))}
               {image.keywords.length > 5 && <span className="text-[9px] text-gray-400">+{image.keywords.length - 5}</span>}
             </div>
@@ -128,8 +78,8 @@ function ImageCard({ image, onSelect, selected, bookmarked, onBookmark }) {
         <button onClick={(e) => { e.stopPropagation(); copyKw(); }} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">
           {copied === 'kw' ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />} Keywords
         </button>
-        {image.url && (
-          <a href={image.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-brand-100 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 hover:bg-brand-200 dark:hover:bg-brand-900/40">
+        {image.assetUrl && (
+          <a href={image.assetUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium bg-brand-100 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 hover:bg-brand-200 dark:hover:bg-brand-900/40">
             <ExternalLink className="w-3 h-3" /> View
           </a>
         )}
@@ -156,8 +106,8 @@ function ImageDetails({ image, onClose }) {
           <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-4 space-y-4">
-          {image.preview ? (
-            <img src={image.preview} alt={image.title} className="w-full h-48 object-cover rounded-xl" onError={(e) => { e.target.style.display = 'none'; }} />
+          {image.thumbnailUrl ? (
+            <img src={image.thumbnailUrl} alt={image.title} className="w-full h-48 object-cover rounded-xl" onError={(e) => { e.target.style.display = 'none'; }} />
           ) : (
             <div className="w-full h-48 rounded-xl bg-gradient-to-br from-gray-200 to-gray-300 dark:from-gray-700 dark:to-gray-800 flex items-center justify-center">
               <Image className="w-16 h-16 text-gray-400" />
@@ -167,26 +117,23 @@ function ImageDetails({ image, onClose }) {
           <div>
             <h4 className="font-bold mb-1">{image.title}</h4>
             <div className="flex items-center gap-2 text-xs text-gray-500 flex-wrap">
-              <span>{image.platform}</span>·<span>{image.category}</span>·<span>{image.contributor}</span>·<span>{image.date}</span>
+              <span>{image.mediaType}</span>·<span>{image.category}</span>·<span>{image.creatorName}</span>
+              {image.uploadDate && <>·<span>{image.uploadDate}</span></>}
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
               <p className="text-lg font-extrabold">{(image.downloads || 0).toLocaleString()}</p>
               <p className="text-[9px] text-gray-500 uppercase">Downloads</p>
             </div>
             <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-              <p className="text-lg font-extrabold">{(image.views || 0).toLocaleString()}</p>
-              <p className="text-[9px] text-gray-500 uppercase">Views</p>
-            </div>
-            <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-              <p className="text-sm font-extrabold">{image.width}×{image.height}</p>
+              <p className="text-sm font-extrabold">{image.width > 0 ? `${image.width}x${image.height}` : '—'}</p>
               <p className="text-[9px] text-gray-500 uppercase">Resolution</p>
             </div>
             <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800 text-center">
-              <p className={`text-lg font-extrabold ${image.trend === 'up' ? 'text-green-600' : image.trend === 'down' ? 'text-red-600' : ''}`}>{image.change != null ? `${image.change > 0 ? '+' : ''}${image.change}%` : '—'}</p>
-              <p className="text-[9px] text-gray-500 uppercase">Trend</p>
+              <p className={`text-lg font-extrabold ${image.isAi ? 'text-purple-600' : 'text-green-600'}`}>{image.isAi ? 'AI' : 'Real'}</p>
+              <p className="text-[9px] text-gray-500 uppercase">Content</p>
             </div>
           </div>
 
@@ -212,12 +159,12 @@ function ImageDetails({ image, onClose }) {
             <button onClick={() => copy(image.title, 'dt')} className="flex-1 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold">
               {copied === 'dt' ? '✓ Copied!' : 'Copy Title'}
             </button>
-            <button onClick={() => copy(image.keywords?.join(', ') || '', 'dk')} className="flex-1 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm font-bold">
+            <button onClick={() => copy((image.keywords || []).join(', '), 'dk')} className="flex-1 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm font-bold">
               {copied === 'dk' ? '✓ Copied!' : 'Copy Keywords'}
             </button>
-            {image.url && (
-              <a href={image.url} target="_blank" rel="noopener noreferrer" className="flex-1 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold text-center">
-                View on Platform ↗
+            {image.assetUrl && (
+              <a href={image.assetUrl} target="_blank" rel="noopener noreferrer" className="flex-1 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold text-center">
+                View on Adobe Stock ↗
               </a>
             )}
           </div>
@@ -229,9 +176,9 @@ function ImageDetails({ image, onClose }) {
 
 export default function SearchPageFull() {
   const [query, setQuery] = useState('');
-  const [platform, setPlatform] = useState('All Platforms');
-  const [category, setCategory] = useState('All Categories');
-  const [sortBy, setSortBy] = useState('relevance');
+  const [sort, setSort] = useState('relevance');
+  const [type, setType] = useState('all');
+  const [ai, setAi] = useState('all');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -242,6 +189,10 @@ export default function SearchPageFull() {
   const [showFilters, setShowFilters] = useState(false);
   const [dataSource, setDataSource] = useState('');
   const [total, setTotal] = useState(0);
+  const [aiCount, setAiCount] = useState(0);
+  const [nonAiCount, setNonAiCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [hasNext, setHasNext] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchRef = useRef(null);
@@ -250,7 +201,6 @@ export default function SearchPageFull() {
     localStorage.setItem('tas_bm', JSON.stringify([...bookmarks]));
   }, [bookmarks]);
 
-  // Close suggestions on outside click
   useEffect(() => {
     function handleClick(e) {
       if (searchRef.current && !searchRef.current.contains(e.target)) setShowSuggestions(false);
@@ -259,70 +209,62 @@ export default function SearchPageFull() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
-  // Fetch suggestions
   useEffect(() => {
     if (!query.trim() || query.length < 2) { setSuggestions([]); return; }
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/suggestions?q=${encodeURIComponent(query)}`);
-        const text = await res.text();
-        try {
-          const data = JSON.parse(text);
-          setSuggestions(data);
-        } catch {
-          const words = ['vector','illustration','photo','background','pattern','icon','logo','banner','template','texture','3d','abstract'];
-          setSuggestions(words.filter(w => w.includes(query.toLowerCase())).slice(0, 6));
-        }
-      } catch {
-        const words = ['vector','illustration','photo','background','pattern','icon','logo','banner','template','texture','3d','abstract'];
+        const words = ['vector','illustration','photo','background','pattern','icon','logo','banner','template','texture','3d','abstract','minimal','modern','colorful','business','technology','nature','people','finance','medical','startup','creative','digital'];
         setSuggestions(words.filter(w => w.includes(query.toLowerCase())).slice(0, 6));
-      }
-    }, 300);
+      } catch { setSuggestions([]); }
+    }, 200);
     return () => clearTimeout(t);
   }, [query]);
 
-  const doSearch = useCallback(async (searchQuery, searchCategory, searchSort) => {
-    const q = (searchQuery || query).trim();
-    if (!q) return;
+  const doSearch = useCallback(async (q, pageNum = 1) => {
+    const trimmed = (q || query).trim();
+    if (!trimmed) return;
     setSearching(true);
     setShowSuggestions(false);
     try {
-      const params = new URLSearchParams({ q, limit: '24', sort: sortBy });
-      if (category !== 'All Categories') params.set('category', category);
+      const offset = (pageNum - 1) * 100;
+      const params = new URLSearchParams({
+        keyword: trimmed,
+        offset: String(offset),
+        sort,
+        type,
+        ai,
+      });
 
-      const res = await fetch(`${API_BASE}/api/search?${params}`);
+      const res = await fetch(`${API_BASE}/api/adobe-search?${params}`);
       const text = await res.text();
       let data;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = null;
-      }
+      try { data = JSON.parse(text); } catch { data = null; }
 
-      if (data && data.results && data.results.length > 0) {
-        setResults(data.results);
-        setDataSource(data.source || 'api');
-        setTotal(data.total || data.results.length);
+      if (data && data.success && data.data) {
+        setResults(data.data);
+        setDataSource(data.source || 'unknown');
+        setTotal(data.total_count || data.data.length);
+        setAiCount(data.ai_count || 0);
+        setNonAiCount(data.non_ai_count || 0);
+        setPage(pageNum);
+        setHasNext(data.data.length >= 100);
       } else {
-        const local = generateLocalResults(q, 24);
-        setResults(local);
-        setDataSource('local');
-        setTotal(local.length);
+        setResults([]);
+        setDataSource('error');
+        setTotal(0);
       }
     } catch (err) {
-      console.error('Search API failed, using local:', err);
-      const local = generateLocalResults(q, 24);
-      setResults(local);
-      setDataSource('local');
-      setTotal(local.length);
+      console.error('Search failed:', err);
+      setResults([]);
+      setDataSource('error');
     } finally {
       setSearching(false);
     }
-  }, [query, category, sortBy]);
+  }, [query, sort, type, ai]);
 
   function handleSubmit(e) {
     e.preventDefault();
-    doSearch();
+    doSearch(query, 1);
   }
 
   function toggleBookmark(id) {
@@ -345,13 +287,13 @@ export default function SearchPageFull() {
                 value={query}
                 onChange={(e) => { setQuery(e.target.value); setShowSuggestions(true); }}
                 onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
-                placeholder="Search Adobe Stock — keywords, titles, categories, contributors..."
+                placeholder="Search Adobe Stock — vectors, photos, illustrations..."
                 className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
               />
               {showSuggestions && suggestions.length > 0 && (
                 <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
                   {suggestions.map((s, i) => (
-                    <button key={i} type="button" onClick={() => { setQuery(s); setShowSuggestions(false); doSearch(s); }}
+                    <button key={i} type="button" onClick={() => { setQuery(s); setShowSuggestions(false); doSearch(s, 1); }}
                       className="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
                       <Search className="w-3 h-3 text-gray-400" /> {s}
                     </button>
@@ -369,14 +311,22 @@ export default function SearchPageFull() {
 
           {showFilters && (
             <div className="flex flex-wrap gap-3 pt-2 border-t border-gray-200 dark:border-gray-800">
-              <select value={platform} onChange={(e) => setPlatform(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
-                {PLATFORMS.map((p) => <option key={p}>{p}</option>)}
+              <select value={sort} onChange={(e) => setSort(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
+                <option value="relevance">Relevance</option>
+                <option value="downloads">Most Downloads</option>
+                <option value="newest">Newest</option>
+                <option value="featured">Featured</option>
               </select>
-              <select value={category} onChange={(e) => { setCategory(e.target.value); }} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
-                {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+              <select value={type} onChange={(e) => setType(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
+                <option value="all">All Types</option>
+                <option value="photo">Photos</option>
+                <option value="illustration">Illustrations</option>
+                <option value="vector">Vectors</option>
               </select>
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
-                {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              <select value={ai} onChange={(e) => setAi(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
+                <option value="all">All Content</option>
+                <option value="exclude">Exclude AI</option>
+                <option value="only">Only AI</option>
               </select>
               <div className="flex items-center gap-1 ml-auto">
                 <button type="button" onClick={() => setViewMode('grid')} className={`p-1.5 rounded-lg ${viewMode === 'grid' ? 'bg-brand-100 dark:bg-brand-900/20 text-brand-700' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}><Grid3x3 className="w-4 h-4" /></button>
@@ -388,14 +338,17 @@ export default function SearchPageFull() {
       </div>
 
       {/* Stats bar */}
-      <div className="flex items-center justify-between text-xs text-gray-500">
-        <span>
-          {searching ? 'Searching...' : `${total} results found`}
-          {dataSource && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800">
-            {dataSource.includes('adobe') ? '🟢 Adobe Stock' : dataSource.includes('shutterstock') ? '🟢 Shutterstock' : dataSource.includes('freepik') ? '🟢 Freepik' : dataSource === 'local' ? '🟡 Local Data' : dataSource === 'mock' ? '🟡 Demo Data' : '🔴 Error'}
+      <div className="flex items-center justify-between text-xs text-gray-500 flex-wrap gap-2">
+        <span className="flex items-center gap-2">
+          {searching ? 'Searching...' : <>{total.toLocaleString()} assets</>}
+          {dataSource && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800">
+            {dataSource === 'adobe' ? '🟢 Adobe Stock API' : dataSource === 'scrape' ? '🟢 Scraped' : dataSource === 'generated' ? '🟡 Generated' : dataSource === 'error' ? '🔴 Error' : dataSource}
           </span>}
         </span>
-        <span>Sort: {SORT_OPTIONS.find((o) => o.value === sortBy)?.label}</span>
+        <span className="flex items-center gap-2">
+          {aiCount > 0 && <span className="flex items-center gap-1 text-purple-600"><Sparkles className="w-3 h-3" /> {aiCount} AI</span>}
+          {nonAiCount > 0 && <span className="flex items-center gap-1 text-green-600"><ShieldCheck className="w-3 h-3" /> {nonAiCount} non-AI</span>}
+        </span>
       </div>
 
       {/* Results */}
@@ -408,19 +361,34 @@ export default function SearchPageFull() {
         <div className="text-center py-20">
           <Search className="w-16 h-16 text-gray-200 dark:text-gray-700 mx-auto mb-4" />
           <h3 className="font-bold text-gray-400 text-lg">Search Adobe Stock</h3>
-          <p className="text-sm text-gray-500 mt-2 max-w-md mx-auto">Enter keywords to search millions of stock photos, vectors, illustrations, and videos from Adobe Stock marketplace.</p>
+          <p className="text-sm text-gray-500 mt-2 max-w-md mx-auto">Enter keywords to search millions of stock photos, vectors, illustrations from Adobe Stock.</p>
           <div className="flex flex-wrap justify-center gap-2 mt-4">
-            {['business meeting', 'technology', 'nature landscape', 'ai generated', 'remote work', 'sustainability'].map((s) => (
-              <button key={s} onClick={() => { setQuery(s); doSearch(s); }} className="text-xs px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">{s}</button>
+            {['business meeting', 'technology', 'nature landscape', 'ai generated', 'remote work', 'sustainability', '3d abstract', 'minimal design'].map((s) => (
+              <button key={s} onClick={() => { setQuery(s); doSearch(s, 1); }} className="text-xs px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700">{s}</button>
             ))}
           </div>
         </div>
       ) : (
-        <div className={viewMode === 'grid' ? 'grid sm:grid-cols-2 gap-3' : 'space-y-2'}>
-          {results.map((img) => (
-            <ImageCard key={img.id} image={img} onSelect={setSelected} selected={selected?.id === img.id} bookmarked={bookmarks.has(img.id)} onBookmark={toggleBookmark} />
-          ))}
-        </div>
+        <>
+          <div className={viewMode === 'grid' ? 'grid sm:grid-cols-2 gap-3' : 'space-y-2'}>
+            {results.map((img) => (
+              <ImageCard key={img.assetId} image={img} onSelect={setSelected} selected={selected?.assetId === img.assetId} bookmarked={bookmarks.has(img.assetId)} onBookmark={toggleBookmark} />
+            ))}
+          </div>
+
+          {/* Pagination */}
+          <div className="flex items-center justify-between gap-2">
+            <button onClick={() => doSearch(query, page - 1)} disabled={page <= 1 || searching}
+              className="px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:border-brand-400 disabled:opacity-40">
+              ← Prev
+            </button>
+            <span className="text-[11px] text-gray-500 font-bold">Page {page}</span>
+            <button onClick={() => doSearch(query, page + 1)} disabled={!hasNext || searching}
+              className="px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:border-brand-400 disabled:opacity-40">
+              Next →
+            </button>
+          </div>
+        </>
       )}
 
       {selected && <ImageDetails image={selected} onClose={() => setSelected(null)} />}
