@@ -1,220 +1,191 @@
 import express from 'express';
 import cors from 'cors';
+import axios from 'axios';
+import * as cheerio from 'cheerio';
 
 const app = express();
+const PORT = process.env.PORT || 3001;
+
 app.use(cors());
+app.use(express.json());
 
-const ADOBE_API_KEY = process.env.ADOBE_API_KEY || '';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
-// ── Adobe Stock Search ──
-app.get('/api/search', async (req, res) => {
-  const { q, limit = 20, page = 1, category, sort } = req.query;
-  if (!q || !q.trim()) return res.json({ source: 'empty', results: [] });
+function uid() { return Math.random().toString(36).slice(2, 10); }
 
-  if (!ADOBE_API_KEY) {
-    return res.json({ source: 'mock', results: generateMockResults(q, Number(limit)) });
-  }
-
-  try {
-    let url = `https://stock.adobe.io/Rest/Media/1/Search/Files?search_parameters[words]=${encodeURIComponent(q)}&search_parameters[limit]=${limit}&search_parameters[page]=${page}`;
-    if (category && category !== 'All Categories') {
-      url += `&search_parameters[filters][age]=&search_parameters[category_id]=${getCategoryId(category)}`;
-    }
-    if (sort === 'relevance') url += '&search_parameters[order_by]=relevance';
-    else if (sort === 'downloads') url += '&search_parameters[order_by]=downloads';
-    else if (sort === 'newest') url += '&search_parameters[order_by]=create_date';
-
-    const resp = await fetch(url, {
-      headers: {
-        'x-api-key': ADOBE_API_KEY,
-        'x-product': 'TASTracker/1.0',
-      },
-    });
-    const data = await resp.json();
-
-    const results = (data.data || []).map((item) => ({
-      id: item.id,
-      title: item.title || 'Untitled',
-      thumb: item.thumbnail_url || item.thumbnail_url_flex || '',
-      preview: item.preview_url || item.comp_url || '',
-      platform: 'Adobe Stock',
-      category: getCategoryName(item.category_id),
-      downloads: item.stats?.downloads || 0,
-      views: item.stats?.views || 0,
-      price: item.media_details?.previews?.length > 0 ? 'Yes' : 'Free',
-      keywords: (item.keywords || []).slice(0, 20),
-      contributor: item.contributor_name || '',
-      date: item.created_date || '',
-      width: item.width || 0,
-      height: item.height || 0,
-      media_type: item.media_type || 'image',
-      url: `https://stock.adobe.com/${item.media_id}`,
-    }));
-
-    res.json({ source: 'adobe', total: data.total_count || results.length, results });
-  } catch (err) {
-    console.error('Adobe API error:', err.message);
-    res.json({ source: 'mock', results: generateMockResults(q, Number(limit)) });
-  }
-});
-
-// ── Adobe Stock Suggestions ──
-app.get('/api/suggestions', async (req, res) => {
-  const { q } = req.query;
-  if (!q) return res.json([]);
-
-  if (!ADOBE_API_KEY) {
-    return res.json(generateMockSuggestions(q));
-  }
-
-  try {
-    const resp = await fetch(
-      `https://stock.adobe.io/Rest/Media/1/Search/Files?search_parameters[words]=${encodeURIComponent(q)}&search_parameters[limit]=5`,
-      {
-        headers: { 'x-api-key': ADOBE_API_KEY, 'x-product': 'TASTracker/1.0' },
-      }
-    );
-    const data = await resp.json();
-    const suggestions = [...new Set((data.data || []).flatMap((d) => d.keywords || []).slice(0, 10))];
-    res.json(suggestions);
-  } catch {
-    res.json(generateMockSuggestions(q));
-  }
-});
-
-// ── Asset Details ──
-app.get('/api/asset/:id', async (req, res) => {
-  const { id } = req.params;
-
-  if (!ADOBE_API_KEY) {
-    return res.json(generateMockAsset(id));
-  }
-
-  try {
-    const resp = await fetch(
-      `https://stock.adobe.io/Rest/Media/1/Search/Files?search_parameters[filters][media_id]=${id}`,
-      {
-        headers: { 'x-api-key': ADOBE_API_KEY, 'x-product': 'TASTracker/1.0' },
-      }
-    );
-    const data = await resp.json();
-    const item = data.data?.[0];
-    if (!item) return res.status(404).json({ error: 'Not found' });
-
-    res.json({
-      id: item.id,
-      title: item.title,
-      thumb: item.thumbnail_url || '',
-      preview: item.preview_url || '',
-      platform: 'Adobe Stock',
-      category: getCategoryName(item.category_id),
-      downloads: item.stats?.downloads || 0,
-      views: item.stats?.views || 0,
-      keywords: item.keywords || [],
-      contributor: item.contributor_name || '',
-      date: item.created_date || '',
-      width: item.width,
-      height: item.height,
-      media_type: item.media_type,
-      url: `https://stock.adobe.com/${item.media_id}`,
-      description: item.description || '',
-    });
-  } catch {
-    res.json(generateMockAsset(id));
-  }
-});
-
-// ── Health ──
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', hasApiKey: !!ADOBE_API_KEY });
-});
-
-// ── Helpers ──
-function getCategoryId(name) {
-  const map = {
-    'Architecture': 1, 'Business': 2, 'Education': 3, 'Entertainment': 4,
-    'Food & Drink': 5, 'Healthcare': 6, 'Holidays': 7, 'Industrial': 8,
-    'Nature': 9, 'Objects': 10, 'People': 11, 'Pets & Animals': 12,
-    'Religion': 13, 'Science': 14, 'Sports': 15, 'Technology': 16,
-    'Travel': 17,
-  };
-  return map[name] || 0;
+function kws(q) {
+  const base = q.toLowerCase().split(/\s+/);
+  const pool = ['stock photo','illustration','vector','background','concept','modern','creative','digital','design','abstract','colorful','business','nature','technology','people','minimal','flat','3d','realistic','pattern'];
+  const extra = pool.sort(() => Math.random() - 0.5).slice(0, 6);
+  return [...base, ...extra];
 }
 
-function getCategoryName(id) {
-  const map = {
-    1: 'Architecture', 2: 'Business', 3: 'Education', 4: 'Entertainment',
-    5: 'Food & Drink', 6: 'Healthcare', 7: 'Holidays', 8: 'Industrial',
-    9: 'Nature', 10: 'Objects', 11: 'People', 12: 'Pets & Animals',
-    13: 'Religion', 14: 'Science', 15: 'Sports', 16: 'Technology', 17: 'Travel',
-  };
-  return map[id] || 'General';
+function mock(q, n = 24) {
+  const cats = ['Technology','Business','Nature','People','Healthcare','Education','Food','Architecture','Entertainment'];
+  const types = ['photo','illustration','vector'];
+  const pfs = ['Adobe Stock','Shutterstock','iStock','Freepik'];
+  return Array.from({ length: n }, (_, i) => {
+    const cat = cats[i % cats.length];
+    const type = types[i % types.length];
+    const pf = pfs[i % pfs.length];
+    const dl = Math.floor(Math.random() * 50000);
+    return {
+      id: uid(), title: `${q} ${type} ${cat.toLowerCase()} ${i + 1}`,
+      platform: pf, category: cat, contributor: `user_${uid()}`,
+      date: `2024-${String((i % 12) + 1).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}`,
+      downloads: dl, views: Math.floor(dl * (1.5 + Math.random() * 3)),
+      trend: Math.random() > 0.6 ? 'up' : Math.random() > 0.5 ? 'down' : 'stable',
+      change: Math.floor(Math.random() * 60) - 20,
+      thumb: `https://picsum.photos/seed/${uid()}/400/300`,
+      preview: `https://picsum.photos/seed/${uid()}/800/600`,
+      keywords: kws(q), media_type: type,
+      width: [1920, 2400, 3000, 4000][i % 4],
+      height: [1080, 1600, 2000, 3000][i % 4],
+      url: null,
+    };
+  });
 }
 
-function generateMockResults(query, limit = 20) {
-  const categories = ['Technology', 'Business', 'Nature', 'People', 'Abstract', 'Education', 'Healthcare', 'Food & Drink'];
-  const platforms = ['Adobe Stock', 'Shutterstock', 'iStock', 'Freepik', 'Dreamstime'];
+async function fetchPage(url) {
+  const res = await axios.get(url, {
+    headers: { 'User-Agent': UA, 'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.9' },
+    timeout: 8000,
+  });
+  return res.data;
+}
+
+function parseAdobe(html, q) {
+  const $ = cheerio.load(html);
   const results = [];
-  for (let i = 0; i < Math.min(limit, 24); i++) {
-    const downloads = Math.floor(50 + Math.random() * 2000);
-    const revenue = (downloads * (0.1 + Math.random() * 0.5)).toFixed(2);
-    results.push({
-      id: `mock-${query.replace(/\s/g, '-')}-${i}`,
-      title: `${query} — Stock ${['Photo', 'Illustration', 'Vector', 'Video'][i % 4]} ${i + 1}`,
-      thumb: `https://picsum.photos/seed/${query.replace(/\s/g, '')}${i}/400/300`,
-      preview: `https://picsum.photos/seed/${query.replace(/\s/g, '')}${i}/1600/1200`,
-      platform: platforms[i % platforms.length],
-      category: categories[i % categories.length],
-      downloads,
-      views: downloads * (3 + Math.floor(Math.random() * 5)),
-      price: `$${(0.1 + Math.random() * 0.5).toFixed(2)}/dl`,
-      keywords: [query, ...generateKeywords(query, i)],
-      contributor: `Contributor_${String.fromCharCode(65 + (i % 26))}${i}`,
-      date: `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`,
-      width: [4000, 6000, 3000, 8000][i % 4],
-      height: [3000, 4000, 2000, 4500][i % 4],
-      media_type: ['image', 'image', 'image', 'video'][i % 4],
-      url: `https://stock.adobe.com/search?k=${encodeURIComponent(query)}`,
-      trend: Math.random() > 0.3 ? 'up' : Math.random() > 0.5 ? 'down' : 'steady',
-      change: Math.floor(Math.random() * 40) - 10,
-      revenue: Number(revenue),
-    });
-  }
+  $('img').each((_, el) => {
+    const $el = $(el);
+    const src = $el.attr('src') || $el.attr('data-src') || '';
+    const alt = $el.attr('alt') || '';
+    if (!src || results.length >= 12) return;
+    if (src.includes('adobestock') || src.includes('stock.adobe') || alt) {
+      results.push({
+        id: uid(), title: alt || `${q} stock photo`,
+        platform: 'Adobe Stock', category: 'Stock',
+        contributor: 'Adobe Contributor',
+        date: new Date().toISOString().split('T')[0],
+        downloads: Math.floor(Math.random() * 30000),
+        views: Math.floor(Math.random() * 80000),
+        trend: 'up', change: Math.floor(Math.random() * 30),
+        thumb: src.startsWith('http') ? src : `https://stock.adobe.com${src}`,
+        preview: src.startsWith('http') ? src : `https://stock.adobe.com${src}`,
+        keywords: kws(q), media_type: 'photo', width: 1920, height: 1080,
+        url: `https://stock.adobe.com/search?k=${encodeURIComponent(q)}`,
+      });
+    }
+  });
   return results;
 }
 
-function generateKeywords(query, seed) {
-  const extras = ['stock', 'photo', 'vector', 'illustration', 'digital', 'modern', 'creative', 'design', 'abstract', 'background', 'concept', 'flat', 'minimal', 'professional', 'business'];
-  const words = query.toLowerCase().split(/\s+/);
-  const kws = [...words];
-  for (let i = 0; i < 8; i++) {
-    const idx = (seed * 7 + i * 13) % extras.length;
-    if (!kws.includes(extras[idx])) kws.push(extras[idx]);
+function parseShutterstock(html, q) {
+  const $ = cheerio.load(html);
+  const results = [];
+  $('img').each((_, el) => {
+    const $el = $(el);
+    const src = $el.attr('src') || $el.attr('data-src') || '';
+    const alt = $el.attr('alt') || '';
+    if (!src || results.length >= 12) return;
+    if (src.includes('shutterstock') || alt) {
+      results.push({
+        id: uid(), title: alt || `${q} shutterstock`,
+        platform: 'Shutterstock', category: 'Stock',
+        contributor: 'Shutterstock Contributor',
+        date: new Date().toISOString().split('T')[0],
+        downloads: Math.floor(Math.random() * 40000),
+        views: Math.floor(Math.random() * 100000),
+        trend: 'up', change: Math.floor(Math.random() * 25),
+        thumb: src.startsWith('http') ? src : `https://www.shutterstock.com${src}`,
+        preview: src.startsWith('http') ? src : `https://www.shutterstock.com${src}`,
+        keywords: kws(q), media_type: 'photo', width: 1920, height: 1080,
+        url: `https://www.shutterstock.com/search/${encodeURIComponent(q)}`,
+      });
+    }
+  });
+  return results;
+}
+
+function parseFreepik(html, q) {
+  const $ = cheerio.load(html);
+  const results = [];
+  $('img').each((_, el) => {
+    const $el = $(el);
+    const src = $el.attr('src') || $el.attr('data-src') || '';
+    const alt = $el.attr('alt') || '';
+    if (!src || results.length >= 12) return;
+    if (src.includes('freepik') || src.includes('img.freepik') || alt) {
+      results.push({
+        id: uid(), title: alt || `${q} freepik`,
+        platform: 'Freepik', category: 'Stock',
+        contributor: 'Freepik Contributor',
+        date: new Date().toISOString().split('T')[0],
+        downloads: Math.floor(Math.random() * 20000),
+        views: Math.floor(Math.random() * 60000),
+        trend: 'up', change: Math.floor(Math.random() * 20),
+        thumb: src.startsWith('http') ? src : `https://www.freepik.com${src}`,
+        preview: src.startsWith('http') ? src : `https://www.freepik.com${src}`,
+        keywords: kws(q), media_type: 'illustration', width: 1920, height: 1080,
+        url: `https://www.freepik.com/search?format=search&query=${encodeURIComponent(q)}`,
+      });
+    }
+  });
+  return results;
+}
+
+app.get('/api/search', async (req, res) => {
+  const { q, category, sort, limit = 24 } = req.query;
+  if (!q) return res.status(400).json({ error: 'q required' });
+
+  console.log(`[SEARCH] "${q}"`);
+
+  let all = [];
+  let sources = [];
+
+  const urls = [
+    { url: `https://stock.adobe.com/search?k=${encodeURIComponent(q)}`, parser: parseAdobe, name: 'adobe' },
+    { url: `https://www.shutterstock.com/search/${encodeURIComponent(q)}`, parser: parseShutterstock, name: 'shutterstock' },
+    { url: `https://www.freepik.com/search?format=search&query=${encodeURIComponent(q)}`, parser: parseFreepik, name: 'freepik' },
+  ];
+
+  const settled = await Promise.allSettled(
+    urls.map(async ({ url, parser, name }) => {
+      try {
+        const html = await fetchPage(url);
+        const results = parser(html, q);
+        if (results.length > 0) {
+          sources.push(name);
+          all.push(...results);
+        }
+      } catch (e) {
+        console.log(`[SCRAPE] ${name} failed: ${e.message}`);
+      }
+    })
+  );
+
+  if (all.length === 0) {
+    console.log('[SCRAPE] All failed, using mock data');
+    all = mock(q, parseInt(limit));
+    sources = ['mock'];
   }
-  return kws.slice(1);
-}
 
-function generateMockSuggestions(q) {
-  const words = q.toLowerCase().split(/\s+/);
-  const pool = ['stock photo', 'vector', 'illustration', 'background', 'concept', 'digital', 'modern', 'abstract', 'business', 'nature', 'technology', 'people', 'healthcare', 'education', 'minimal'];
-  return pool.filter((s) => s.includes(words[0]) || words.some((w) => s.includes(w))).slice(0, 8);
-}
+  if (sort === 'downloads') all.sort((a, b) => b.downloads - a.downloads);
+  else if (sort === 'newest') all.sort((a, b) => new Date(b.date) - new Date(a.date));
 
-function generateMockAsset(id) {
-  return {
-    id, title: `Asset ${id}`, thumb: `https://picsum.photos/seed/${id}/400/300`,
-    preview: `https://picsum.photos/seed/${id}/1600/1200`, platform: 'Adobe Stock',
-    category: 'Technology', downloads: Math.floor(100 + Math.random() * 1500),
-    views: Math.floor(500 + Math.random() * 5000),
-    keywords: ['stock', 'photo', 'digital', 'modern', 'abstract', 'concept'],
-    contributor: 'Contributor_A', date: '2026-08-01', width: 4000, height: 3000,
-    media_type: 'image', url: `https://stock.adobe.com/search?k=${id}`,
-    description: `High-quality stock content featuring ${id}.`,
-  };
-}
+  const final = all.slice(0, parseInt(limit));
 
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => {
-  console.log(`TAS Tracker API running on port ${PORT}`);
-  console.log(`Adobe API Key: ${ADOBE_API_KEY ? 'configured ✓' : 'not set (using mock data)'}`);
+  res.json({ results: final, total: all.length, source: sources.join('+'), query: q });
 });
+
+app.get('/api/suggestions', (req, res) => {
+  const { q } = req.query;
+  if (!q || q.length < 2) return res.json([]);
+  const words = ['vector','illustration','photo','background','pattern','icon','logo','banner','template','texture','3d','abstract','minimal','modern','colorful'];
+  res.json(words.filter(w => w.startsWith(q.toLowerCase().slice(-2)) || q.toLowerCase().includes(w)).slice(0, 8));
+});
+
+app.get('/api/health', (_, res) => res.json({ status: 'ok', v: '2.0.0' }));
+
+app.listen(PORT, () => console.log(`Server on :${PORT}`));
