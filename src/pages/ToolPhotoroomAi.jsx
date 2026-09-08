@@ -45,32 +45,35 @@ export default function ToolPhotoroomAi() {
         if (snap.exists()) {
           setLicense({ id: snap.id, ...snap.data() });
         } else {
-          const userSnap = await getDoc(doc(db, 'users', currentUser.email));
+          const userSnap = await getDoc(doc(db, 'users', currentUser.uid));
           const uDoc = userSnap.exists() ? userSnap.data() : {};
           if (isPremium(currentUser) || isPremium(uDoc)) {
-          // Auto-create license for pro users
-          const key = `PRD-${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join('')}-${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join('')}-${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join('')}`;
-          const now = new Date();
-          const expires = new Date(now);
-          expires.setMonth(expires.getMonth() + 1);
-          const licenseData = {
-            key,
-            status: 'active',
-            plan: 'pro',
-            issuedTo: currentUser.email,
-            expiresOn: expires.toISOString().slice(0, 10),
-            creditsTotal: 500,
-            creditsRemaining: 500,
-            creditPerImage: 1,
-            usedCredits: 0,
-            createdAt: serverTimestamp(),
-          };
-          await setDoc(doc(db, 'photoroom_licenses', currentUser.email), licenseData);
-          setLicense({ id: currentUser.email, ...licenseData });
-          toast.success('License key auto-created!');
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            const seg = () => Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+            const key = `PRD-${seg()}-${seg()}-${seg()}`;
+            const now = new Date();
+            const expires = new Date(now);
+            expires.setMonth(expires.getMonth() + 1);
+            const licenseData = {
+              key,
+              status: 'active',
+              plan: 'pro',
+              issuedTo: currentUser.email,
+              expiresOn: expires.toISOString().slice(0, 10),
+              creditsTotal: 500,
+              creditsRemaining: 500,
+              creditPerImage: 1,
+              usedCredits: 0,
+              createdAt: serverTimestamp(),
+            };
+            await setDoc(doc(db, 'photoroom_licenses', currentUser.email), licenseData);
+            setLicense({ id: currentUser.email, ...licenseData });
+            toast.success('License key auto-created!');
           }
         }
-      } catch { /* no license found */ }
+      } catch (e) {
+        console.error('PhotoRoom license error:', e);
+      }
       setLoadingLicense(false);
     })();
   }, [currentUser, toast]);
