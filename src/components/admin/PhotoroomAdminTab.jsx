@@ -17,7 +17,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   Copy,
   KeyRound,
   Loader2,
@@ -39,9 +38,6 @@ import {
   deletePhotoroomLicense,
   getPhotoroomConfig,
   savePhotoroomConfig,
-  listPhotoroomProducts,
-  savePhotoroomProduct,
-  deletePhotoroomProduct,
   makeLicenseKey,
 } from '../../services/photoroomAdminService';
 import { getAppSettings, updateAppSettings } from '../../services/userService';
@@ -89,22 +85,16 @@ export default function PhotoroomAdminTab() {
 
   const [cfgDraft, setCfgDraft] = useState(null);
   const [cfgDirty, setCfgDirty] = useState(false);
-  const [products, setProducts] = useState(null);
-  const [prodDraft, setProdDraft] = useState(null);
-  const [prodDirty, setProdDirty] = useState(false);
-  const [prodIsNew, setProdIsNew] = useState(false);
 
   const [contentDraft, setContentDraft] = useState(null);
   const [contentDirty, setContentDirty] = useState(false);
 
   const refreshAll = useCallback(async () => {
-    const [l, c, p] = await Promise.all([
+    const [l, c] = await Promise.all([
       listPhotoroomLicenses().catch((e) => { setErr(e.message); return []; }),
       getPhotoroomConfig().catch(() => null),
-      listPhotoroomProducts().catch((e) => { setErr(e.message); return []; }),
     ]);
     setLicenses(l);
-    setProducts(p);
     setCfgDraft((prev) => {
       if (!c) return prev;
       return {
@@ -230,63 +220,6 @@ export default function PhotoroomAdminTab() {
       setContentDirty(false);
     } catch (e) {
       setErr(`Save failed: ${e?.message || String(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function handleNewProduct() {
-    setProdIsNew(true);
-    setProdDraft({
-      id: '',
-      name: '',
-      price: 5,
-      currency: 'USD',
-      credits: 25,
-      description: '',
-      active: true,
-      order: (products || []).length + 1,
-    });
-    setProdDirty(true);
-    setErr(null);
-  }
-
-  async function saveProduct() {
-    if (!prodDraft || !prodDraft.id) {
-      setErr('Product id is required (lowercase, e.g. credits-25).');
-      return;
-    }
-    setBusy(true); setErr(null);
-    try {
-      await savePhotoroomProduct(prodDraft.id, {
-        ...prodDraft,
-        price: Number(prodDraft.price) || 0,
-        credits: Number(prodDraft.credits) || 0,
-        order: Number(prodDraft.order) || 0,
-        active: !!prodDraft.active,
-      });
-      toast?.show?.('Product saved', { variant: 'success', duration: 1500 });
-      setProdDirty(false);
-      setProdIsNew(false);
-      await refreshAll();
-    } catch (e) {
-      setErr(`Save failed: ${e?.message || String(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteProduct() {
-    if (!prodDraft?.id) return;
-    if (!window.confirm(`Delete product "${prodDraft.id}"?`)) return;
-    setBusy(true); setErr(null);
-    try {
-      await deletePhotoroomProduct(prodDraft.id);
-      toast?.success?.('Product deleted');
-      setProdDraft(null);
-      await refreshAll();
-    } catch (e) {
-      setErr(`Delete failed: ${e?.message || String(e)}`);
     } finally {
       setBusy(false);
     }

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Download, Key, CheckCircle, Play, Shield, Zap, Sparkles,
-  Copy, ExternalLink, Loader2, ChevronRight, ImageMinus, Layers,
+  Copy, Loader2, ImageMinus, Layers,
   ArrowRight, Clock, AlertTriangle,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
@@ -23,7 +23,7 @@ const DEFAULT_HOWTO = [
 ];
 
 export default function ToolPhotoroomAi() {
-  const { currentUser, userDoc } = useAuth();
+  const { currentUser } = useAuth();
   const { settings } = useSiteSettings();
   const toast = useToast();
   const [license, setLicense] = useState(null);
