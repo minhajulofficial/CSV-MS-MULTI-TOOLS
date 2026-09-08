@@ -44,7 +44,10 @@ export default function ToolPhotoroomAi() {
         const snap = await getDoc(doc(db, 'photoroom_licenses', currentUser.email));
         if (snap.exists()) {
           setLicense({ id: snap.id, ...snap.data() });
-        } else if (isPremium(currentUser) || (userDoc && isPremium(userDoc))) {
+        } else {
+          const userSnap = await getDoc(doc(db, 'users', currentUser.email));
+          const uDoc = userSnap.exists() ? userSnap.data() : {};
+          if (isPremium(currentUser) || isPremium(uDoc)) {
           // Auto-create license for pro users
           const key = `PRD-${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join('')}-${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join('')}-${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 30)]).join('')}`;
           const now = new Date();
@@ -65,11 +68,12 @@ export default function ToolPhotoroomAi() {
           await setDoc(doc(db, 'photoroom_licenses', currentUser.email), licenseData);
           setLicense({ id: currentUser.email, ...licenseData });
           toast.success('License key auto-created!');
+          }
         }
       } catch { /* no license found */ }
       setLoadingLicense(false);
     })();
-  }, [currentUser, userDoc]);
+  }, [currentUser]);
 
   function copyKey() {
     if (!license?.key) return;
