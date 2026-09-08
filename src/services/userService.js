@@ -25,7 +25,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio', 'flowAiPro', 'microstockAnalyzer'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio', 'flowAiPro', 'microstockAnalyzer', 'photoroomAi'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -42,6 +42,7 @@ export const TOOL_META = {
   halftoneStudio: { label: 'Halftone Studio', route: '/tools/halftone-studio', tagline: 'Professional halftone & stippling — amplitude-modulated dot grids and threshold matrices.' },
   flowAiPro:    { label: 'Flow AI Pro', route: '/tools/flow-ai-pro', tagline: 'Google AI Pro subscriptions, premium extensions & external tools — all in one flow.' },
   microstockAnalyzer: { label: 'TAS Tracker', route: '/tools/analyzer', tagline: 'Adobe Stock analytics — real download counts, competitor portfolios, trending niches.' },
+  photoroomAi: { label: 'PhotoRoom AI', route: '/tools/photoroom-ai', tagline: 'Professional background removal & batch upscaling — Chrome extension for microstock contributors.' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -72,6 +73,7 @@ export const DEFAULT_TOOLS = {
   halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false },
   flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true },
   microstockAnalyzer: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 130, featured: false },
+  photoroomAi: { enabled: true, accessLevel: 'premium', cost: 0, requireLogin: true, order: 140, featured: true },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)

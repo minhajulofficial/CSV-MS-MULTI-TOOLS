@@ -44,6 +44,7 @@ import {
   deletePhotoroomProduct,
   makeLicenseKey,
 } from '../../services/photoroomAdminService';
+import { getAppSettings, updateAppSettings } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
 import ReportBanner from '../reports/ReportBanner';
 
@@ -93,6 +94,9 @@ export default function PhotoroomAdminTab() {
   const [prodDirty, setProdDirty] = useState(false);
   const [prodIsNew, setProdIsNew] = useState(false);
 
+  const [contentDraft, setContentDraft] = useState(null);
+  const [contentDirty, setContentDirty] = useState(false);
+
   const refreshAll = useCallback(async () => {
     const [l, c, p] = await Promise.all([
       listPhotoroomLicenses().catch((e) => { setErr(e.message); return []; }),
@@ -108,6 +112,17 @@ export default function PhotoroomAdminTab() {
         update: { ...c.update },
       };
     });
+    try {
+      const appSettings = await getAppSettings();
+      const pr = appSettings?.photoroom || {};
+      setContentDraft({
+        description: pr.description || '',
+        downloadUrl: pr.downloadUrl || '',
+        videoUrl: pr.videoUrl || '',
+        howto: Array.isArray(pr.howto) ? pr.howto : [],
+        customHtml: pr.customHtml || '',
+      });
+    } catch { /* ignore */ }
   }, []);
 
   useEffect(() => { refreshAll(); }, [refreshAll]);
@@ -207,6 +222,19 @@ export default function PhotoroomAdminTab() {
     }
   }
 
+  async function saveContent() {
+    setBusy(true); setErr(null);
+    try {
+      await updateAppSettings({ photoroom: contentDraft });
+      toast?.show?.('Tool page content saved', { variant: 'success', duration: 1500 });
+      setContentDirty(false);
+    } catch (e) {
+      setErr(`Save failed: ${e?.message || String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function handleNewProduct() {
     setProdIsNew(true);
     setProdDraft({
@@ -295,16 +323,11 @@ export default function PhotoroomAdminTab() {
     );
   }, [licenses]);
 
-  const activeProducts = useMemo(
-    () => (products || []).filter((p) => p.active).length,
-    [products],
-  );
-
   const overviewCards = [
     { label: 'Licenses issued', value: licStats.total, icon: <KeyRound size={14} />, tone: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400', sub: `${licStats.active} active · ${licStats.revoked} revoked` },
     { label: 'Credits remaining', value: licStats.credits.toLocaleString(), icon: <Coins size={14} />, tone: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400', sub: 'across all license keys' },
-    { label: 'Active products', value: activeProducts, icon: <Sparkles size={14} />, tone: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400', sub: `${(products || []).length} total in catalog` },
     { label: 'Extension', value: cfgDraft?.update?.enabled === false ? 'KILLED' : (cfgDraft?.update?.version || '1.0.6'), icon: cfgDraft?.update?.enabled === false ? <ShieldOff size={14} /> : <ShieldCheck size={14} />, tone: cfgDraft?.update?.enabled === false ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' : 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400', sub: cfgDraft?.update?.enabled === false ? 'kill switch is ON' : 'running normally' },
+    { label: 'Tool page', value: contentDraft?.downloadUrl ? 'Set' : 'Default', icon: <Sparkles size={14} />, tone: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400', sub: '/tools/photoroom-ai content' },
   ];
 
   return (
@@ -322,7 +345,7 @@ export default function PhotoroomAdminTab() {
           {navBtn('overview', 'Overview')}
           {navBtn('licenses', 'Licenses')}
           {navBtn('settings', 'Settings')}
-          {navBtn('products', 'Products')}
+          {navBtn('content', 'Tool Page Content')}
           <button onClick={() => { setErr(null); refreshAll(); }} className={`ml-auto ${btnGhost}`}>
             <RefreshCw size={11} /> Refresh
           </button>
@@ -410,8 +433,8 @@ export default function PhotoroomAdminTab() {
                 <button onClick={() => setTab('licenses')} className={`${btnGhost} justify-center !py-2`}>
                   <KeyRound size={11} /> Manage licenses
                 </button>
-                <button onClick={() => setTab('products')} className={`${btnGhost} justify-center !py-2`}>
-                  <Sparkles size={11} /> Product catalog
+                <button onClick={() => setTab('content')} className={`${btnGhost} justify-center !py-2`}>
+                  <Sparkles size={11} /> Tool page content
                 </button>
                 <button onClick={() => setTab('settings')} className={`${btnGhost} justify-center !py-2`}>
                   <Save size={11} /> Buy URLs &amp; kill switch
@@ -671,133 +694,94 @@ export default function PhotoroomAdminTab() {
         </div>
       )}
 
-      {tab === 'products' && (
-        <div className="grid lg:grid-cols-[280px_1fr] gap-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold">Products</h3>
-              <button onClick={handleNewProduct} className={`${btnGreen} !px-2.5 !py-1`}>
-                <Plus size={11} /> New
+      {tab === 'content' && (
+        <div className="max-w-3xl space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold">Tool Page Content</h3>
+              <button onClick={saveContent} disabled={busy || !contentDirty} className={btnGreen}>
+                {busy ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />} Save
               </button>
             </div>
-            <div className="max-h-[60vh] overflow-y-auto space-y-1 pr-1">
-              {products === null ? (
-                <div className="flex justify-center py-8 text-gray-400"><Loader2 size={16} className="animate-spin" /></div>
-              ) : products.length === 0 ? (
-                <p className="text-xs text-gray-400 py-6 text-center">No products yet.</p>
-              ) : (
-                products.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => { setProdIsNew(false); setProdDraft({ ...p }); setProdDirty(false); setErr(null); }}
-                    className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors ${
-                      prodDraft?.id === p.id
-                        ? 'border-green-500 bg-green-50 dark:bg-green-900/20'
-                        : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-700'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[11px]">{p.name || p.id}</span>
-                      <span className="text-[10px] text-gray-500 dark:text-gray-400">{p.price} {p.currency || ''}</span>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+              These settings control the <code className="font-mono">/tools/photoroom-ai</code> page content. Changes apply live.
+            </p>
+            {contentDraft ? (
+              <div className="space-y-4">
+                <Field label="Description" hint="Shown in the hero section">
+                  <textarea
+                    value={contentDraft.description || ''}
+                    onChange={(e) => { setContentDraft({ ...contentDraft, description: e.target.value }); setContentDirty(true); }}
+                    className={`${inputCls} resize-y`}
+                    rows={3}
+                  />
+                </Field>
+                <Field label="Download URL" hint="Chrome Web Store or custom link">
+                  <input
+                    value={contentDraft.downloadUrl || ''}
+                    onChange={(e) => { setContentDraft({ ...contentDraft, downloadUrl: e.target.value }); setContentDirty(true); }}
+                    className={inputCls}
+                    placeholder="https://chromewebstore.google.com/..."
+                  />
+                </Field>
+                <Field label="Video Embed URL" hint="YouTube or Vimeo embed URL (optional)">
+                  <input
+                    value={contentDraft.videoUrl || ''}
+                    onChange={(e) => { setContentDraft({ ...contentDraft, videoUrl: e.target.value }); setContentDirty(true); }}
+                    className={inputCls}
+                    placeholder="https://www.youtube.com/embed/..."
+                  />
+                </Field>
+                <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">How to Use Steps</p>
+                  {(contentDraft.howto || []).map((step, i) => (
+                    <div key={i} className="grid grid-cols-[40px_1fr_1fr] gap-2 mb-2 items-start">
+                      <span className="text-xs font-bold text-gray-400 pt-2">#{step.step || i + 1}</span>
+                      <input
+                        value={step.title || ''}
+                        onChange={(e) => {
+                          const next = [...(contentDraft.howto || [])];
+                          next[i] = { ...next[i], title: e.target.value };
+                          setContentDraft({ ...contentDraft, howto: next });
+                          setContentDirty(true);
+                        }}
+                        className={inputCls}
+                        placeholder="Step title"
+                      />
+                      <input
+                        value={step.desc || ''}
+                        onChange={(e) => {
+                          const next = [...(contentDraft.howto || [])];
+                          next[i] = { ...next[i], desc: e.target.value };
+                          setContentDraft({ ...contentDraft, howto: next });
+                          setContentDirty(true);
+                        }}
+                        className={inputCls}
+                        placeholder="Step description"
+                      />
                     </div>
-                    <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
-                      {p.id} · {p.credits} credits · {p.active ? 'active' : 'hidden'}
-                    </div>
+                  ))}
+                  <button onClick={() => {
+                    const next = [...(contentDraft.howto || []), { step: (contentDraft.howto?.length || 0) + 1, title: '', desc: '' }];
+                    setContentDraft({ ...contentDraft, howto: next });
+                    setContentDirty(true);
+                  }} className={`${btnGhost} mt-1`}>
+                    <Plus size={11} /> Add step
                   </button>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
-            {prodDraft ? (
-              <>
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h3 className="text-sm font-bold">{prodIsNew ? 'New product' : prodDraft.name || prodDraft.id}</h3>
-                  <div className="flex items-center gap-2">
-                    {!prodIsNew && (
-                      <button onClick={deleteProduct} disabled={busy} className={btnRed}>
-                        <Trash2 size={11} /> Delete
-                      </button>
-                    )}
-                    <button onClick={saveProduct} disabled={busy || !prodDirty} className={btnGreen}>
-                      {busy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Save
-                    </button>
-                  </div>
                 </div>
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <Field label="ID (lowercase, e.g. credits-25)">
-                    <input
-                      value={prodDraft.id}
-                      readOnly={!prodIsNew}
-                      onChange={(e) => { setProdDraft({ ...prodDraft, id: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }); setProdDirty(true); }}
-                      className={`${inputCls} ${!prodIsNew ? 'opacity-60' : ''}`}
-                    />
-                  </Field>
-                  <Field label="Name">
-                    <input
-                      value={prodDraft.name || ''}
-                      onChange={(e) => { setProdDraft({ ...prodDraft, name: e.target.value }); setProdDirty(true); }}
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Price">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={prodDraft.price}
-                      onChange={(e) => { setProdDraft({ ...prodDraft, price: e.target.value }); setProdDirty(true); }}
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Currency">
-                    <input
-                      value={prodDraft.currency || 'USD'}
-                      onChange={(e) => { setProdDraft({ ...prodDraft, currency: e.target.value }); setProdDirty(true); }}
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Credits granted">
-                    <input
-                      type="number"
-                      min="0"
-                      value={prodDraft.credits}
-                      onChange={(e) => { setProdDraft({ ...prodDraft, credits: e.target.value }); setProdDirty(true); }}
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Sort order">
-                    <input
-                      type="number"
-                      value={prodDraft.order}
-                      onChange={(e) => { setProdDraft({ ...prodDraft, order: e.target.value }); setProdDirty(true); }}
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Description">
+                <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
+                  <Field label="Custom HTML" hint="Additional content shown at the bottom of the tool page (optional)">
                     <textarea
-                      value={prodDraft.description || ''}
-                      onChange={(e) => { setProdDraft({ ...prodDraft, description: e.target.value }); setProdDirty(true); }}
-                      className={`${inputCls} resize-y`}
-                      rows={2}
+                      value={contentDraft.customHtml || ''}
+                      onChange={(e) => { setContentDraft({ ...contentDraft, customHtml: e.target.value }); setContentDirty(true); }}
+                      className={`${inputCls} resize-y font-mono text-[11px]`}
+                      rows={4}
                     />
                   </Field>
-                  <label className="flex items-center gap-2 pt-5">
-                    <input
-                      type="checkbox"
-                      checked={!!prodDraft.active}
-                      onChange={(e) => { setProdDraft({ ...prodDraft, active: e.target.checked }); setProdDirty(true); }}
-                      className="h-4 w-4 rounded border-gray-300 text-green-500 focus:ring-green-500"
-                    />
-                    <span className="text-xs text-gray-600 dark:text-gray-300">Active (shown in the extension)</span>
-                  </label>
                 </div>
-              </>
-            ) : (
-              <div className="flex items-center justify-center py-16 text-gray-400 text-xs">
-                Select a product on the left, or click &quot;New&quot; to add one.
               </div>
+            ) : (
+              <div className="flex items-center justify-center py-16 text-gray-400 text-xs">Loading…</div>
             )}
           </div>
         </div>

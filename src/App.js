@@ -50,6 +50,7 @@ const ToolAiLabelRemover = React.lazy(() => import('./pages/ToolAiLabelRemover')
 const ToolDitherStudio = React.lazy(() => import('./pages/ToolDitherStudio'));
 const ToolHalftoneStudio = React.lazy(() => import('./pages/ToolHalftoneStudio'));
 const ToolFlowAiPro = React.lazy(() => import('./pages/ToolFlowAiPro'));
+const ToolPhotoroomAi = React.lazy(() => import('./pages/ToolPhotoroomAi'));
 const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
 const FlowAiProCheckout = React.lazy(() => import('./pages/FlowAiProCheckout'));
 
@@ -220,6 +221,16 @@ function App() {
                     <Suspense fallback={<ToolFallback />}>
                       <FlowAiProCheckout />
                     </Suspense>
+                  }
+                />
+                <Route
+                  path="/tools/photoroom-ai"
+                  element={
+                    <ToolGateGuard toolKey="photoroomAi">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolPhotoroomAi />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route path="/pricing" element={<Pricing />} />
