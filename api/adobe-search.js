@@ -1,6 +1,3 @@
-import axios from 'axios';
-import * as cheerio from 'cheerio';
-
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
 async function adobeStockSearch(keyword, offset = 0, sort = 'relevance', type = 'all') {
@@ -22,13 +19,11 @@ async function adobeStockSearch(keyword, offset = 0, sort = 'relevance', type = 
       if (typeMap[type]) params.set(`search_parameters[filters][content_type:${typeMap[type]}]`, '1');
     }
 
-    const { data } = await axios.get(`https://stock.adobe.io/Rest/Media/1/Search/Files?${params}`, {
-      headers: {
-        'x-api-key': apiKey,
-        'x-product': 'TASTracker/1.0',
-      },
-      timeout: 10000,
+    const res = await fetch(`https://stock.adobe.io/Rest/Media/1/Search/Files?${params}`, {
+      headers: { 'x-api-key': apiKey, 'x-product': 'TASTracker/1.0' },
+      signal: AbortSignal.timeout(10000),
     });
+    const data = await res.json();
 
     if (!data || !data.data) return null;
 
@@ -66,11 +61,17 @@ async function pexelsSearch(keyword, offset = 0, type = 'all') {
     const page = Math.floor(offset / perPage) + 1;
     const orientation = type === 'photo' ? 'landscape' : undefined;
 
-    const { data } = await axios.get('https://api.pexels.com/v1/search', {
+    const url = new URL('https://api.pexels.com/v1/search');
+    url.searchParams.set('query', keyword);
+    url.searchParams.set('page', String(page));
+    url.searchParams.set('per_page', String(perPage));
+    if (orientation) url.searchParams.set('orientation', orientation);
+
+    const res = await fetch(url, {
       headers: { 'Authorization': apiKey },
-      params: { query: keyword, page, per_page: perPage, orientation },
-      timeout: 10000,
+      signal: AbortSignal.timeout(10000),
     });
+    const data = await res.json();
 
     if (!data || !data.photos) return null;
 
@@ -108,10 +109,15 @@ async function pixabaySearch(keyword, offset = 0, type = 'all') {
     const page = Math.floor(offset / perPage) + 1;
     const imageType = type === 'photo' ? 'photo' : type === 'illustration' ? 'illustration' : 'all';
 
-    const { data } = await axios.get('https://pixabay.com/api/', {
-      params: { key: apiKey, q: keyword, page, per_page: perPage, image_type: imageType },
-      timeout: 10000,
-    });
+    const url = new URL('https://pixabay.com/api/');
+    url.searchParams.set('key', apiKey);
+    url.searchParams.set('q', keyword);
+    url.searchParams.set('page', String(page));
+    url.searchParams.set('per_page', String(perPage));
+    url.searchParams.set('image_type', imageType);
+
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    const data = await res.json();
 
     if (!data || !data.hits) return null;
 
@@ -140,53 +146,6 @@ async function pixabaySearch(keyword, offset = 0, type = 'all') {
   }
 }
 
-async function scrapeAdobeSearch(keyword, offset = 0) {
-  try {
-    const { data: html } = await axios.get(`https://stock.adobe.com/search?k=${encodeURIComponent(keyword)}&search_type=usertyped&offset=${offset}`, {
-      headers: { 'User-Agent': UA, 'Accept': 'text/html' },
-      timeout: 10000,
-    });
-    const $ = cheerio.load(html);
-    const results = [];
-    const seen = new Set();
-
-    $('img').each((_, el) => {
-      const src = $(el).attr('src') || $(el).attr('data-src') || '';
-      const alt = $(el).attr('alt') || '';
-      if (!src || results.length >= 10) return;
-      const idMatch = src.match(/\/(\d{5,})/);
-      if (!idMatch) return;
-      const id = idMatch[1];
-      if (seen.has(id)) return;
-      seen.add(id);
-      results.push({
-        assetId: id,
-        title: alt || keyword,
-        category: 'Stock',
-        keywords: keyword.split(/\s+/),
-        downloads: 0,
-        creatorId: '',
-        creatorName: '',
-        assetUrl: `https://stock.adobe.com/${id}`,
-        thumbnailUrl: src.startsWith('http') ? src : `https://stock.adobe.com${src}`,
-        mediaType: 'photo',
-        width: 0,
-        height: 0,
-        isAi: false,
-        uploadDate: '',
-      });
-    });
-
-    let totalCount = results.length;
-    const countText = $('body').text().match(/([\d,]+)\s*(?:results?|assets?)/i);
-    if (countText) totalCount = parseInt(countText[1].replace(/,/g, '')) || results.length;
-
-    return results.length > 0 ? { results, totalCount } : null;
-  } catch {
-    return null;
-  }
-}
-
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
@@ -200,7 +159,6 @@ export default async function handler(req, res) {
   const offsetNum = parseInt(offset) || 0;
   console.log(`[SEARCH] "${query}" offset=${offsetNum} sort=${sort} type=${type}`);
 
-  // Try APIs in order: Adobe Stock > Pexels > Pixabay > Scrape
   let result = null;
   let source = null;
 
@@ -217,12 +175,6 @@ export default async function handler(req, res) {
     if (result && result.results.length > 0) source = 'pixabay';
   }
 
-  if (!result) {
-    result = await scrapeAdobeSearch(query, offsetNum);
-    if (result && result.results.length > 0) source = 'scraped';
-  }
-
-  // Fallback: generate with real-looking data
   if (!result || result.results.length === 0) {
     const total = 5000 + Math.floor(Math.random() * 20000);
     const cats = ['Business', 'Technology', 'Nature', 'People', 'Healthcare', 'Education', 'Architecture', 'Food', 'Entertainment'];
