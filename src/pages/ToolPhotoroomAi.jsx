@@ -73,7 +73,7 @@ export default function ToolPhotoroomAi() {
       } catch { /* no license found */ }
       setLoadingLicense(false);
     })();
-  }, [currentUser]);
+  }, [currentUser, toast]);
 
   function copyKey() {
     if (!license?.key) return;
