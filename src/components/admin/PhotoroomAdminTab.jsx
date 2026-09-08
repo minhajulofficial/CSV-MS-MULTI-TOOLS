@@ -31,6 +31,8 @@ import {
   ExternalLink,
   Coins,
   ShieldOff,
+  Users,
+  Zap,
 } from 'lucide-react';
 import {
   listPhotoroomLicenses,
@@ -40,7 +42,8 @@ import {
   savePhotoroomConfig,
   makeLicenseKey,
 } from '../../services/photoroomAdminService';
-import { getAppSettings, updateAppSettings } from '../../services/userService';
+import { getAppSettings, updateAppSettings, listAllUsers } from '../../services/userService';
+import { isPremium } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
 import ReportBanner from '../reports/ReportBanner';
 
@@ -225,6 +228,53 @@ export default function PhotoroomAdminTab() {
     }
   }
 
+  async function batchAssignProUsers() {
+    setBusy(true); setErr(null);
+    try {
+      const [allUsers, existingLicenses] = await Promise.all([
+        listAllUsers().catch(() => []),
+        listPhotoroomLicenses().catch(() => []),
+      ]);
+      const existingEmails = new Set(
+        existingLicenses
+          .filter((l) => l.status === 'active')
+          .map((l) => (l.issuedTo || '').toLowerCase())
+      );
+      const proUsers = allUsers.filter((u) => isPremium(u) && !existingEmails.has((u.email || '').toLowerCase()));
+      if (proUsers.length === 0) {
+        toast?.show?.('All pro users already have licenses', { variant: 'success', duration: 2000 });
+        setBusy(false);
+        return;
+      }
+      let created = 0;
+      for (const user of proUsers) {
+        const key = makeLicenseKey();
+        const now = new Date();
+        const expires = new Date(now);
+        expires.setMonth(expires.getMonth() + 1);
+        await savePhotoroomLicense(user.email, {
+          key,
+          status: 'active',
+          plan: user.plan || 'pro',
+          issuedTo: user.email,
+          expiresOn: expires.toISOString().slice(0, 10),
+          creditsTotal: 500,
+          creditsRemaining: 500,
+          creditPerImage: 1,
+          usedCredits: 0,
+          createdAt: new Date().toISOString(),
+        });
+        created++;
+      }
+      toast?.show?.(`Created ${created} license(s) for pro users`, { variant: 'success', duration: 3000 });
+      await refreshAll();
+    } catch (e) {
+      setErr(`Batch assign failed: ${e?.message || String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function copy(text) {
     navigator.clipboard?.writeText(text).then(() => toast?.show?.('Copied', { variant: 'success', duration: 1200 }));
   }
@@ -371,6 +421,9 @@ export default function PhotoroomAdminTab() {
                 </button>
                 <button onClick={() => setTab('settings')} className={`${btnGhost} justify-center !py-2`}>
                   <Save size={11} /> Buy URLs &amp; kill switch
+                </button>
+                <button onClick={batchAssignProUsers} disabled={busy} className={`${btnGhost} justify-center !py-2`}>
+                  {busy ? <Loader2 size={11} className="animate-spin" /> : <Zap size={11} />} Assign all pro users
                 </button>
                 <button onClick={() => { setErr(null); refreshAll(); }} className={`${btnGhost} justify-center !py-2`}>
                   <RefreshCw size={11} /> Refresh data

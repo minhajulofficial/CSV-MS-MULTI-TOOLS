@@ -27,6 +27,7 @@ import {
   Wrench,
   AlertTriangle,
   KeyRound,
+  Key,
   StickyNote,
   Tag as TagIcon,
   ChevronDown,
@@ -82,6 +83,7 @@ import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import UsefulLinksTab from '../components/admin/UsefulLinksTab';
 import PhotoroomAdminTab from '../components/admin/PhotoroomAdminTab';
+import { savePhotoroomLicense, makeLicenseKey, listPhotoroomLicenses } from '../services/photoroomAdminService';
 import FlowAiProAdminTab from '../components/admin/FlowAiProAdminTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -419,11 +421,43 @@ export default function AdminPanel() {
   async function toggleBlock(user) {
     try {
       await setUserBlocked(user.id, !user.blocked);
-      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, blocked: !u.blocked } : u)));
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, blocked: !user.blocked } : u)));
       toast.success(user.blocked ? 'User unblocked.' : 'User blocked.');
     } catch {
       toast.error('Failed to update block status.');
     }
+  }
+
+  async function handleActivatePhotoroom(user) {
+    if (!user?.email) return;
+    try {
+      const existing = await listPhotoroomLicenses();
+      const found = existing.find((l) => l.issuedTo === user.email && l.status === 'active');
+      if (found) {
+        toast.success(`PhotoRoom license already exists for ${user.email}: ${found.key || found.id}`);
+        return;
+      }
+      const key = makeLicenseKey();
+      const now = new Date();
+      const expires = new Date(now);
+      expires.setMonth(expires.getMonth() + 1);
+      await savePhotoroomLicense(user.email, {
+        key,
+        status: 'active',
+        plan: user.plan || 'pro',
+        issuedTo: user.email,
+        expiresOn: expires.toISOString().slice(0, 10),
+        creditsTotal: 500,
+        creditsRemaining: 500,
+        creditPerImage: 1,
+        usedCredits: 0,
+        createdAt: new Date().toISOString(),
+      });
+      toast.success(`PhotoRoom license created for ${user.email}: ${key}`);
+    } catch (e) {
+      toast.error(`Failed: ${e?.message || String(e)}`);
+    }
+  }
   }
 
   async function handleDeleteUser(user) {
@@ -910,6 +944,12 @@ export default function AdminPanel() {
                           className="p-1.5 rounded-lg text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20" title="Cycle plan">
                           <Crown size={14} />
                         </button>
+                        {user.plan && user.plan !== 'free' && (
+                          <button onClick={() => handleActivatePhotoroom(user)}
+                            className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Activate PhotoRoom AI license">
+                            <Key size={14} />
+                          </button>
+                        )}
                         <button onClick={() => toggleBlock(user)}
                           className={`p-1.5 rounded-lg transition-colors ${user.blocked ? 'text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
                           title={user.blocked ? 'Unblock' : 'Block'}>

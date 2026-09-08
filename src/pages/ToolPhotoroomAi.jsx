@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Download, Key, CheckCircle, Play, Shield, Zap, Sparkles,
-  Copy, Loader2, ImageMinus, Layers,
-  ArrowRight, Clock, AlertTriangle,
+  Download, Play, CheckCircle, Copy, Clock, AlertTriangle, ArrowRight,
+  Key, Loader2, ImageMinus, Zap, Layers, Shield, Sparkles,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -16,13 +15,6 @@ import { isPremium } from '../services/userService';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
-const DEFAULT_HOWTO = [
-  { step: 1, title: 'Install the Extension', desc: 'Click the download button above and add "CSV Tree - Photoroom" to your Chrome browser from the Chrome Web Store.' },
-  { step: 2, title: 'Open Your Activation Code', desc: 'Your unique license key is shown below on this page. Copy it — you will need it during activation.' },
-  { step: 3, title: 'Activate the Extension', desc: 'Click the extension icon in your Chrome toolbar, paste your activation code, and hit Activate. Your device will be bound automatically.' },
-  { step: 4, title: 'Start Editing', desc: 'Navigate to any microstock upload page (Shutterstock, Adobe Stock, iStock, etc.) and the extension will appear on image upload forms. Select your images and let AI do the work.' },
-];
-
 export default function ToolPhotoroomAi() {
   const { currentUser } = useAuth();
   const { settings } = useSiteSettings();
@@ -34,7 +26,6 @@ export default function ToolPhotoroomAi() {
   const prSettings = settings?.photoroom || {};
   const downloadUrl = prSettings.downloadUrl || 'https://chromewebstore.google.com/detail/csv-tree-photoroom';
   const videoUrl = prSettings.videoUrl || '';
-  const howtoSteps = Array.isArray(prSettings.howto) && prSettings.howto.length > 0 ? prSettings.howto : DEFAULT_HOWTO;
   const description = prSettings.description || 'Professional background removal and batch upscaling — right inside your browser. Optimized for microstock contributors who need fast, clean edits before uploading to Shutterstock, Adobe Stock, iStock and more.';
 
   useEffect(() => {
@@ -96,31 +87,31 @@ export default function ToolPhotoroomAi() {
       <main className="pl-0 lg:pl-[var(--toolnav-w,220px)] pt-[56px]">
         <div className="max-w-4xl mx-auto space-y-8 p-5 pb-12">
 
-        {/* Hero */}
+        {/* Hero — compact for all users */}
         <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 overflow-hidden">
-          <div className="bg-gradient-to-r from-green-600 via-emerald-600 to-teal-600 p-8 md:p-10 text-white">
+          <div className="bg-gradient-to-r from-green-600 via-emerald-600 to-teal-600 p-6 md:p-8 text-white">
             <div className="flex items-center gap-2 mb-3">
-              <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur flex items-center justify-center">
-                <ImageMinus size={20} />
+              <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur flex items-center justify-center">
+                <ImageMinus size={18} />
               </div>
               <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-green-100">Chrome Extension</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight mb-2">PhotoRoom AI</h1>
-            <p className="text-green-100/80 text-sm md:text-base max-w-xl leading-relaxed">{description}</p>
-            <div className="flex flex-wrap gap-3 mt-5">
+            <h1 className="text-xl md:text-2xl font-extrabold tracking-tight mb-2">PhotoRoom AI</h1>
+            <p className="text-green-100/80 text-sm max-w-lg leading-relaxed">{description}</p>
+            <div className="flex flex-wrap gap-3 mt-4">
               <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-green-700 text-sm font-bold hover:bg-green-50 transition-colors">
-                <Download size={14} /> Install Extension
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-green-700 text-xs font-bold hover:bg-green-50 transition-colors">
+                <Download size={13} /> Install Extension
               </a>
               {videoUrl && (
                 <a href={videoUrl} target="_blank" rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/15 backdrop-blur text-white text-sm font-bold hover:bg-white/25 transition-colors">
-                  <Play size={14} /> Watch Demo
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/15 backdrop-blur text-white text-xs font-bold hover:bg-white/25 transition-colors">
+                  <Play size={13} /> Watch Demo
                 </a>
               )}
             </div>
           </div>
-          <div className="p-6 md:p-8 grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="p-4 md:p-6 grid grid-cols-2 md:grid-cols-4 gap-3">
             {[
               { icon: Zap, label: 'Instant BG Removal', sub: 'One-click processing' },
               { icon: Layers, label: 'Batch Upscaling', sub: 'Multiple images at once' },
@@ -128,17 +119,17 @@ export default function ToolPhotoroomAi() {
               { icon: Sparkles, label: 'AI Powered', sub: 'Clean, professional results' },
             ].map(({ icon: I, label, sub }) => (
               <div key={label} className="text-center">
-                <div className="w-9 h-9 rounded-lg bg-green-50 dark:bg-green-900/20 flex items-center justify-center mx-auto mb-2">
-                  <I size={16} className="text-green-500" />
+                <div className="w-8 h-8 rounded-lg bg-green-50 dark:bg-green-900/20 flex items-center justify-center mx-auto mb-1.5">
+                  <I size={14} className="text-green-500" />
                 </div>
-                <p className="text-xs font-bold text-gray-900 dark:text-white">{label}</p>
+                <p className="text-[11px] font-bold text-gray-900 dark:text-white">{label}</p>
                 <p className="text-[10px] text-gray-500 dark:text-gray-400">{sub}</p>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Activation Code */}
+        {/* Activation Code Section */}
         <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-6 md:p-8">
           <h2 className="text-lg font-extrabold flex items-center gap-2 mb-4">
             <Key size={18} className="text-green-500" /> Your Activation Code
@@ -166,11 +157,6 @@ export default function ToolPhotoroomAi() {
                 <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full ${isActive ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' : 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400'}`}>
                   {isActive ? 'Active' : 'Inactive'}
                 </span>
-                {license.plan && (
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400">
-                    {license.plan}
-                  </span>
-                )}
                 {license.creditsRemaining != null && (
                   <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
                     {license.creditsRemaining} credits left
@@ -182,6 +168,9 @@ export default function ToolPhotoroomAi() {
                   </span>
                 )}
               </div>
+              <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                Paste this code in the PhotoRoom AI Chrome extension to activate.
+              </p>
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
@@ -191,8 +180,9 @@ export default function ToolPhotoroomAi() {
                   <p className="text-sm font-semibold text-gray-900 dark:text-white">No license key found</p>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                     You don't have a PhotoRoom AI license yet. This tool is available for Pro subscribers.
-                    {' '}<Link to="/pricing" className="text-green-500 font-bold hover:underline">Upgrade to Pro</Link>
-                    {' '}or contact admin to get your license.
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                    Contact admin to get your activation code.
                   </p>
                 </div>
               </div>
@@ -204,7 +194,7 @@ export default function ToolPhotoroomAi() {
         {videoUrl && (
           <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-6 md:p-8">
             <h2 className="text-lg font-extrabold flex items-center gap-2 mb-4">
-              <Play size={18} className="text-green-500" /> How It Works — Video Guide
+              <Play size={18} className="text-green-500" /> How It Works
             </h2>
             <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800">
               <iframe
@@ -217,50 +207,6 @@ export default function ToolPhotoroomAi() {
             </div>
           </div>
         )}
-
-        {/* How to Use */}
-        <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-6 md:p-8">
-          <h2 className="text-lg font-extrabold flex items-center gap-2 mb-6">
-            <CheckCircle size={18} className="text-green-500" /> How to Use
-          </h2>
-          <div className="space-y-4">
-            {howtoSteps.map((s, i) => (
-              <div key={i} className="flex gap-4 items-start">
-                <div className="w-8 h-8 rounded-full bg-green-50 dark:bg-green-900/20 flex items-center justify-center shrink-0">
-                  <span className="text-sm font-bold text-green-600 dark:text-green-400">{s.step || i + 1}</span>
-                </div>
-                <div className="flex-1">
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-1">{s.title}</h3>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{s.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Features */}
-        <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-6 md:p-8">
-          <h2 className="text-lg font-extrabold flex items-center gap-2 mb-4">
-            <Sparkles size={18} className="text-green-500" /> Features
-          </h2>
-          <div className="grid md:grid-cols-2 gap-3">
-            {[
-              'Remove backgrounds from product photos in one click',
-              'Batch upscale multiple images simultaneously',
-              'Optimized output for Shutterstock, Adobe Stock, iStock',
-              'Clean AI-generated results — no watermarks',
-              'Secure device-bound license — one key per machine',
-              'Works on any microstock upload page',
-              'Supports JPG, PNG, WebP input formats',
-              'Custom resolution and quality settings',
-            ].map((f) => (
-              <div key={f} className="flex items-start gap-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50">
-                <CheckCircle size={13} className="text-green-500 mt-0.5 shrink-0" />
-                <span className="text-xs text-gray-600 dark:text-gray-300">{f}</span>
-              </div>
-            ))}
-          </div>
-        </div>
 
         {/* Admin-editable: custom sections */}
         {prSettings.customHtml && (
