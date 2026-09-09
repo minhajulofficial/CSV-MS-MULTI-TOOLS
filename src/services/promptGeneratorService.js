@@ -279,11 +279,9 @@ export function compileMicrostockPrompt(s = {}) {
   const subject = concept || keywords.join(', ') || (s.referenceNote || '').trim();
   if (!subject) return null;
 
-  const model = TARGET_MODELS.find((m) => m.id === s.model) || TARGET_MODELS[0];
-  const platform = STOCK_PLATFORMS.find((p) => p.id === s.platform) || STOCK_PLATFORMS[0];
-  const lengthKey = (s.length && LENGTH_OPTIONS.some((l) => l.id === s.length)) ? s.length : 'medium';
-  const detailPhrase = (DETAIL_TIERS[lengthKey] || DETAIL_TIERS.medium).join(', ');
   const isVector = s.imageType === 'vector';
+  const minChars = Number(s.minChars) || 1500;
+  const maxChars = Number(s.maxChars) || 2200;
 
   let positive;
   let negative;
@@ -317,41 +315,38 @@ export function compileMicrostockPrompt(s = {}) {
 
     positive =
       `Vector stock graphic: ${subjectPhrase}. ${colorPhrase}. ${trace}. Flat ${vType.id === 'icon' ? (s.iconMode === 'multi' ? 'icon set' : 'icon') : vType.phrase}. ` +
-      `Uniform style across all elements, simple silhouette, minimal detail, consistent spacing, white or transparent background, microstock-compatible. ${detailPhrase}.`;
+      `Uniform style across all elements, simple silhouette, minimal detail, consistent spacing, white or transparent background, microstock-compatible. ` +
+      `Clean composition, sharp detail, professional lighting, balanced color, commercially usable, wide tonal range, tasteful negative space, consistent rendering, accurate scale and proportion, high-resolution output.`;
 
-    negative = (CAPTION_BANK.find((b) => b.id === 'vector') || CAPTION_BANK[0]).negative;
+    negative = 'gradient, gradient mesh, shading, soft shadows, drop shadows, raster effects, halftone, blur, noise, texture, photorealism, depth of field, perspective distortion, blurry, low quality, low resolution, watermark, text, logo, signature, cropped, out of frame, deformed hands, extra fingers, bad anatomy, ugly, duplicate, jpeg artifacts';
   } else {
     const rType = RASTER_TYPES.find((r) => r.id === s.rasterType) || RASTER_TYPES[0];
-    const opener = VARIATION_OPENERS[Math.floor(Math.random() * VARIATION_OPENERS.length)];
     positive =
-      `${opener} ${rType.phrase}: ${subject}. High-resolution photograph, crisp focus, true colors, ` +
-      `honest materials, no retouching artifacts. Optimized for ${platform.name} licensing. ${detailPhrase}.`;
-    negative = (CAPTION_BANK.find((b) => b.id === s.captionBankId) || CAPTION_BANK[0]).negative;
+      `A professional stock image of ${rType.phrase}: ${subject}. ` +
+      `High-resolution photograph, crisp focus, true colors, honest materials, no retouching artifacts. ` +
+      `Clean composition, sharp detail, professional lighting, balanced color, commercially usable, ` +
+      `wide tonal range, tasteful negative space, consistent rendering, accurate scale and proportion, high-resolution output. ` +
+      `Versatile stock-ready image suitable for commercial licensing.`;
+
+    negative = 'blurry, low quality, low resolution, watermark, text, logo, signature, cropped, out of frame, deformed hands, extra fingers, bad anatomy, ugly, duplicate, jpeg artifacts, noise, oversharpened, plastic skin, HDR halos, uncanny valley, cartoon character';
   }
 
   const negParts = [negative];
-  if (s.autoAugment) negParts.push(AUTO_SAFETY_NEGATIVES);
-  if (s.ipCheck) negParts.push('trademarks, brand logos, copyrighted characters, celebrity likenesses, real faces');
+  if (s.ipCheck) negParts.push('trademarked logos, brand names, copyrighted characters, celebrity likenesses, real people faces, watermarks, signatures, recognizable buildings');
   if (s.negativeWords) negParts.push(String(s.negativeWords).trim());
   negative = [...new Set(negParts.filter(Boolean).join(', ').split(','))]
     .map((x) => x.trim())
     .filter(Boolean)
     .join(', ');
 
-  // Constrain to the requested character length when possible.
-  positive = fitLength(positive, s.minChars, s.maxChars);
+  positive = fitLength(positive, minChars, maxChars);
 
-  if (model.arSuffix && s.ratio) positive += ` --ar ${s.ratio}`;
+  if (s.ratio) positive += ` --ar ${s.ratio}`;
 
   return {
     prompt: positive,
     negativePrompt: negative,
     ratio: s.ratio || '1:1',
-    model: model.id,
-    modelName: model.name,
-    platform: platform.id,
-    platformName: platform.name,
-    length: lengthKey,
     imageType: isVector ? 'vector' : 'raster',
     vectorType: isVector ? (s.vectorType || 'icon') : '',
     rasterType: !isVector ? (s.rasterType || 'background') : '',
@@ -362,22 +357,12 @@ export function compileMicrostockPrompt(s = {}) {
 
 /** Build `count` deterministic variants off one compilation (local path). */
 export function buildVariants(s, count = 3) {
-  const base = compileMicrostockPrompt({ ...s, minChars: 0, maxChars: 0 });
+  const base = compileMicrostockPrompt(s);
   if (!base) return [];
   const out = [];
   for (let i = 0; i < count; i++) {
-    const opener = VARIATION_OPENERS[i % VARIATION_OPENERS.length];
-    const strength = VARIATION_STRENGTHS[i % VARIATION_STRENGTHS.length];
-    const isVector = s.imageType === 'vector';
-    let prompt = base.prompt;
-    if (!isVector && !base.ratio) {
-      // swap the generic opener so each variant reads differently
-      const reIntro = /^A professional stock image of|^High-quality commercial photo of|^Clean, saleable stock photo of|^Versatile stock-ready image of/;
-      prompt = base.prompt.replace(reIntro, opener) + `, ${strength}`;
-    }
     out.push({
       ...base,
-      prompt: fitLength(prompt, s.minChars, s.maxChars),
       variant: i + 1,
       pro: false,
       ts: Date.now() + i,
@@ -388,10 +373,9 @@ export function buildVariants(s, count = 3) {
 
 function fitLength(text, minChars, maxChars) {
   let t = String(text || '').trim();
-  const min = Number(minChars) || 0;
-  const max = Number(maxChars) || 0;
+  const min = Number(minChars) || 1500;
+  const max = Number(maxChars) || 2200;
   if (max > 0 && t.length > max) {
-    // Trim from the back, keep the ratio/tail if any.
     const tailIdx = t.lastIndexOf(' --ar ');
     const tail = tailIdx > 0 ? t.slice(tailIdx) : '';
     let core = tailIdx > 0 ? t.slice(0, tailIdx) : t;
@@ -604,9 +588,9 @@ Return STRICT JSON only:
  * Returns { prompts: [{prompt, negativePrompt}], provider, fallback }.
  */
 export async function polishNWithAi(s, compiled, count = 3, callbacks = {}) {
-  const minChars = Number(s.minChars) || 0;
-  const maxChars = Number(s.maxChars) || 0;
-  const lenReq = `${minChars > 0 ? `at least ${minChars}` : ''}${minChars > 0 && maxChars > 0 ? ' and ' : ''}${maxChars > 0 ? `at most ${maxChars}` : ''} characters`.trim() || 'well-balanced';
+  const minChars = Number(s.minChars) || 1500;
+  const maxChars = Number(s.maxChars) || 2200;
+  const lenReq = `${minChars > 0 ? `at least ${minChars}` : ''}${minChars > 0 && maxChars > 0 ? ' and ' : ''}${maxChars > 0 ? `at most ${maxChars}` : ''} characters`.trim() || '1500–2200';
   const fieldsSpec = {
     keywords: tokenize(s.keywords),
     description: s.description,
@@ -624,25 +608,35 @@ export async function polishNWithAi(s, compiled, count = 3, callbacks = {}) {
       traceFriendly: s.traceFriendly !== false,
     } : undefined,
     size: sizeLabel(s),
-    model: compiled.modelName,
-    platform: compiled.platformName,
-    ratio: compiled.ratio,
+    ratio: s.ratio,
   };
-  const instruction = `You are a senior AI prompt engineer writing image-generation prompts for a microstock contributor toolkit.
+  const isVector = s.imageType === 'vector';
+  const instruction = `You are an expert microstock prompt engineer. Write image-generation prompts that sell on Adobe Stock, Shutterstock, Getty Images and other microstock platforms.
 
-Produce exactly ${count} DIFFERENT, unique, non-redundant production-grade prompts from this brief. Each must be stock-legal (no brands, no celebrities, no copyrighted characters), microstock-acceptable, and each between ${lenReq} characters.
+CRITICAL RULES:
+1. Each prompt MUST be exactly ${lenReq} characters long
+2. NO brands, NO celebrities, NO copyrighted characters, NO logos, NO trademarks, NO real people names
+3. NO prefixes like "Prompt:" or "Subject:" — just the raw prompt text
+4. Each prompt must be a complete, standalone description that an AI image generator can use directly
+5. Every prompt must match the image type (${isVector ? 'VECTOR — flat, no gradient, trace-ready, scalable' : 'RASTER — photorealistic, high-resolution photograph'})
+${isVector ? `6. Vector prompts MUST specify: flat colors, no gradient, no shading, no texture, clean edges, trace-friendly paths` : `6. Raster prompts MUST specify: high-resolution photograph, crisp focus, true colors, professional lighting`}
+7. Include the aspect ratio ${s.ratio} naturally in the description
+8. Use rich, sales-optimized language that microstock buyers search for
+9. Each variant must be distinctly different — different composition, different lighting, different angle, different mood
 
 BRIEF:
 ${JSON.stringify(fieldsSpec, null, 2)}
 
 BASE TEMPLATE:
-${compiled.prompt}
+${compiled ? compiled.prompt : 'No template — generate from the brief above.'}
+
+Write ${count} COMPLETELY DIFFERENT, unique, production-grade prompts. Each must be a full, detailed description (${lenReq} chars) that an AI image generator can render directly.
 
 Return STRICT JSON only:
 {
   "prompts": [
-    { "prompt": "variant 1", "negativePrompt": "comma-separated negatives" },
-    { "prompt": "variant 2", "negativePrompt": "..." }
+    { "prompt": "the full prompt text here...", "negativePrompt": "comma-separated things to avoid" },
+    { "prompt": "second completely different prompt...", "negativePrompt": "..." }
   ]
 }`;
   const { text, provider, fallback } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', callbacks);
@@ -717,44 +711,20 @@ export function conceptsFromCsv(text) {
 }
 
 export function buildPromptCsv(items) {
-  const headers = [
-    'Subject', 'Image Type', 'Type', 'Size', 'Ratio', 'Model',
-    'Platform', 'Prompt', 'Negative Prompt', 'Variant',
-  ];
+  const headers = ['Prompt', 'Negative Prompt'];
   const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   const rows = (items || []).map((it) => [
-    esc(it.subject),
-    esc(it.imageType),
-    esc(it.vectorType || it.rasterType || ''),
-    esc(it.size),
-    esc(it.ratio),
-    esc(it.modelName),
-    esc(it.platformName),
     esc(it.prompt),
     esc(it.negativePrompt),
-    esc(it.variant || ''),
   ]);
   return [headers.map((h) => `"${h}"`).join(','), ...rows.map((r) => r.join(','))].join('\n');
 }
 
 export function buildPromptTxt(items) {
   return (items || [])
-    .map((it, i) => {
-      const head = [];
-      if (it.subject) head.push(`Subject: ${it.subject}`);
-      if (it.imageType) head.push(`Image Type: ${it.imageType}${it.vectorType || it.rasterType ? ` (${it.vectorType || it.rasterType})` : ''}`);
-      if (it.size) head.push(`Size: ${it.size}`);
-      if (it.ratio) head.push(`Ratio: ${it.ratio}`);
-      if (it.modelName) head.push(`Model: ${it.modelName}`);
-      return `Prompt ${i + 1}${it.variant ? ` (variant ${it.variant})` : ''}
-${head.join('  |  ')}
-
-${it.prompt}
-
-Negative: ${it.negativePrompt}
-`;
-    })
-    .join('\n' + '-'.repeat(60) + '\n\n');
+    .map((it) => it.prompt)
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 export function downloadText(content, filename, type = 'text/csv;charset=utf-8;') {
