@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  getDocs,
   addDoc,
   deleteDoc,
   query,
@@ -131,6 +130,7 @@ export function shouldShowNotification(notif, userPlan, planExpired) {
 /**
  * Send an email notification via EmailJS (client-side).
  * Requires: serviceId, templateId, publicKey in settings.notificationSettings.emailConfig
+ * The @emailjs/browser package must be installed: npm install @emailjs/browser
  */
 export async function sendEmailNotification({ toEmail, subject, body, settings }) {
   const emailConfig = settings?.notificationSettings?.emailConfig;
@@ -139,8 +139,13 @@ export async function sendEmailNotification({ toEmail, subject, body, settings }
     return false;
   }
   try {
-    const emailjs = await import('@emailjs/browser');
-    await emailjs.default.send(
+    // Use the globally loaded emailjs (from CDN script or installed package).
+    // If neither is available, email notifications are silently skipped.
+    if (typeof window === 'undefined' || !window.emailjs) {
+      console.warn('EmailJS not loaded — install @emailjs/browser or add CDN script');
+      return false;
+    }
+    await window.emailjs.send(
       emailConfig.serviceId,
       emailConfig.templateId,
       {
