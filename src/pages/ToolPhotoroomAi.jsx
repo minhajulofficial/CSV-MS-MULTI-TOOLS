@@ -59,8 +59,8 @@ export default function ToolPhotoroomAi() {
               usedCredits: 0,
               createdAt: serverTimestamp(),
             };
-            await setDoc(doc(db, 'photoroom_licenses', currentUser.email), licenseData);
-            setLicense({ id: currentUser.email, ...licenseData });
+            await setDoc(doc(db, 'photoroom_licenses', key), licenseData);
+            setLicense({ id: key, ...licenseData });
             toast.success('License key auto-created!');
           }
         }

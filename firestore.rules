@@ -173,8 +173,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     match /photoroom_licenses/{licenseKey} {
-      allow read: if isAdmin() || (isSignedIn() && licenseKey == request.auth.token.email);
-      allow create: if isAdmin() || (isSignedIn() && licenseKey == request.auth.token.email);
+      allow read: if isAdmin() || (
+        isSignedIn()
+        && get(/databases/$(database)/documents/photoroom_licenses/$(licenseKey)).data.issuedTo == request.auth.token.email
+      );
+      allow create: if isSignedIn();
       allow update, delete: if isAdmin();
     }
 

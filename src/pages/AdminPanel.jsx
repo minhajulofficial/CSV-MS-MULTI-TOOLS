@@ -443,7 +443,7 @@ export default function AdminPanel() {
       const now = new Date();
       const expires = new Date(now);
       expires.setMonth(expires.getMonth() + 1);
-      await savePhotoroomLicense(user.email, {
+      await savePhotoroomLicense(key, {
         key,
         status: 'active',
         plan: user.plan || 'pro',
