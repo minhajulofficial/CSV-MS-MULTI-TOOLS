@@ -32,6 +32,54 @@ function gateError(toast, gate, pre) {
     : (REASON_TEXT[pre.reason] || 'Cannot run this tool right now.'));
 }
 
+// --- Fallback parsers (when AI ignores the JSON format) ---------------------
+
+function stripCodeBlocks(text) {
+  return String(text || '').replace(/```[\s\S]*?```/g, '').trim();
+}
+
+function cleanText(s) {
+  return String(s || '').replace(/\*\*/g, '').replace(/^\s*#{1,4}\s*/gm, '').trim();
+}
+
+// Numbered / bulleted list items → button options (e.g. "01. **Cute Ghost**").
+function extractListOptions(text) {
+  const out = [];
+  const lines = String(text || '').split('\n');
+  for (const line of lines) {
+    const m = line.match(/^\s*(?:\d{1,3}[.)\-:]|[-*•])\s*\*{0,2}\s*(.+?)\s*\*{0,2}\s*$/);
+    if (m) {
+      const label = cleanText(m[1]).replace(/\s*-\s*.*$/, '').trim();
+      if (label && label.length <= 60 && !/^(reply|type|note|example)/i.test(label)) out.push(label);
+    }
+    if (out.length >= 50) break;
+  }
+  return [...new Set(out)];
+}
+
+// Markdown prompt sections ("### Prompt 01 ... **NegativePrompt:** ...") → cards.
+function extractMarkdownPrompts(text) {
+  const src = String(text || '');
+  const parts = src.split(/(?=^#{0,3}\s*\**\s*Prompt\s*\d+)/gim).filter((p) => p.trim());
+  if (parts.length < 1) return [];
+  const prompts = [];
+  for (const part of parts) {
+    if (!/^\s*#{0,3}\s*\**\s*Prompt\s*\d+/im.test(part)) continue;
+    const negIdx = part.search(/Negative\s*Prompt/i);
+    let prompt = part;
+    let negativePrompt = '';
+    if (negIdx > 0) {
+      prompt = part.slice(0, negIdx);
+      negativePrompt = part.slice(negIdx).replace(/^.*?:\s*/, '');
+    }
+    prompt = cleanText(prompt.replace(/^\s*#{0,3}\s*\**\s*Prompt\s*\d+\**\s*:?\s*/im, ''));
+    negativePrompt = cleanText(negativePrompt);
+    if (prompt.length > 20) prompts.push({ prompt, negativePrompt, pro: true });
+    if (prompts.length >= 30) break;
+  }
+  return prompts;
+}
+
 export default function ToolAutoEngine() {
   const { currentUser } = useAuth();
   const toast = useToast();
@@ -72,36 +120,51 @@ export default function ToolAutoEngine() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, thinking]);
 
-  async function askAi(history) {
+  async function askAi(history, deliveredCount) {
     const systemPrompt = selected.systemPrompt;
     const convo = history.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`).join('\n');
     const instruction = `${systemPrompt}
 
 CONVERSATION SO FAR:
 ${convo || '(just started — begin with your opening step)'}
+PROMPTS DELIVERED SO FAR: ${deliveredCount}
 
-RESPONSE FORMAT — return STRICT JSON only, no other text:
-{"message":"what to show the user (markdown allowed)","options":["short button label 1","short button label 2"],"prompts":[{"prompt":"full prompt text","negativePrompt":"things to avoid"}],"done":false}
-- "options": the user's valid next replies as short button labels (max 12). For a topic list, put every topic name as an option.
-- "prompts": include ONLY when the master prompt says to generate prompts at this step, else [].
-- "done": true only when the final prompts are delivered.`;
+RESPONSE FORMAT — return STRICT JSON only, no markdown fences, no other text:
+{"message":"short text for the user (never put full prompts here)","options":["button 1","button 2"],"prompts":[{"prompt":"full prompt text","negativePrompt":"things to avoid"}],"done":false}
+RULES:
+- "options": the user's valid next replies as short button labels (max 12). When you list topics, put EVERY topic name as an option.
+- "prompts": ONLY when the master prompt says to generate prompts. MAX 5 prompts per response — never more.
+- Each prompt must follow the master prompt's length, format and quality rules EXACTLY. Never shorten or summarize.
+- If the master prompt asks for N prompts total and ${deliveredCount} are done: deliver the next batch now. If more will remain after this batch, add an option like "Generate 5 More".
+- "done": true ONLY when every requested prompt has been delivered.`;
     const { text } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', {});
     try {
       const parsed = parseJsonStrict(text);
+      const prompts = Array.isArray(parsed.prompts)
+        ? parsed.prompts.map((p) => ({
+            prompt: cleanText(p.prompt),
+            negativePrompt: cleanText(p.negativePrompt),
+            pro: true,
+          })).filter((p) => p.prompt.length > 20)
+        : [];
+      const options = Array.isArray(parsed.options) ? parsed.options.map((o) => cleanText(o)).filter(Boolean).slice(0, 50) : [];
       return {
-        content: String(parsed.message || text),
-        options: Array.isArray(parsed.options) ? parsed.options.map(String).slice(0, 50) : [],
-        prompts: Array.isArray(parsed.prompts)
-          ? parsed.prompts.map((p) => ({
-              prompt: String(p.prompt || ''),
-              negativePrompt: String(p.negativePrompt || ''),
-              pro: true,
-            })).filter((p) => p.prompt)
-          : [],
+        content: cleanText(parsed.message) || 'Continue with the next step.',
+        options,
+        prompts,
         done: parsed.done === true,
       };
     } catch {
-      return { content: text, options: ['Retry'], prompts: [], done: false };
+      // AI ignored JSON — salvage what we can from markdown.
+      const prompts = extractMarkdownPrompts(text);
+      const options = extractListOptions(stripCodeBlocks(text)).slice(0, 50);
+      const content = cleanText(stripCodeBlocks(text)).slice(0, 1500) || 'Continue with the next step.';
+      return {
+        content: prompts.length ? `Generated ${prompts.length} prompt(s).` : content,
+        options: options.length ? options : ['Continue'],
+        prompts,
+        done: false,
+      };
     }
   }
 
@@ -116,7 +179,7 @@ RESPONSE FORMAT — return STRICT JSON only, no other text:
     setThinking(true);
     try {
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
-      const reply = await askAi([]);
+      const reply = await askAi([], 0);
       setMessages([{ role: 'assistant', ...reply }]);
       if (reply.done) setDone(true);
       if (reply.prompts.length) toast.success(`${reply.prompts.length} prompt(s) generated!`);
@@ -137,7 +200,8 @@ RESPONSE FORMAT — return STRICT JSON only, no other text:
     setThinking(true);
     try {
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
-      const reply = await askAi(history);
+      const delivered = history.reduce((n, m) => n + (Array.isArray(m.prompts) ? m.prompts.length : 0), 0);
+      const reply = await askAi(history, delivered);
       setMessages([...history, { role: 'assistant', ...reply }]);
       if (reply.done) setDone(true);
       if (reply.prompts.length) toast.success(`${reply.prompts.length} prompt(s) generated!`);
@@ -180,8 +244,11 @@ RESPONSE FORMAT — return STRICT JSON only, no other text:
   }
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
-  const showOptions = started && !thinking && lastAssistant && !done && Array.isArray(lastAssistant.options) && lastAssistant.options.length > 0
-    && lastAssistant === messages[messages.length - 1];
+  const lastIsLatest = lastAssistant && messages.length > 0 && messages[messages.length - 1] === lastAssistant;
+  const effectiveOptions = lastAssistant && (!Array.isArray(lastAssistant.options) || !lastAssistant.options.length)
+    ? ['Continue']
+    : (lastAssistant?.options || []);
+  const showOptions = started && !thinking && !done && lastIsLatest && effectiveOptions.length > 0;
 
   return (
     <>
@@ -292,21 +359,34 @@ RESPONSE FORMAT — return STRICT JSON only, no other text:
                   </div>
                 </div>
               ) : (
-                <div key={i} className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
-                  <div className="text-[12px] leading-relaxed text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{m.content}</div>
+                <React.Fragment key={i}>
+                  <div className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+                    <div className="text-[12px] leading-relaxed text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{m.content}</div>
+                  </div>
                   {Array.isArray(m.prompts) && m.prompts.length > 0 && (
-                    <div className="mt-3 space-y-2">
+                    <div className="grid gap-3 md:grid-cols-2">
                       {m.prompts.map((p, pi) => (
-                        <div key={pi} className="p-2.5 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700">
+                        <div key={pi} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-3">
+                          <div className="flex items-center justify-between mb-1.5 gap-2">
+                            <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400">
+                              Prompt {pi + 1}
+                            </span>
+                            <button type="button" onClick={() => handleCopy(p.prompt, `auto-${i}-${pi}`)} className="inline-flex items-center gap-1 text-[10px] font-bold text-green-600 hover:underline shrink-0">
+                              {copiedId === `auto-${i}-${pi}` ? <Check size={11} /> : <Copy size={11} />} Copy
+                            </button>
+                          </div>
                           <p className="text-[11px] leading-relaxed text-gray-700 dark:text-gray-300">{p.prompt}</p>
-                          <button type="button" onClick={() => handleCopy(p.prompt, `auto-${i}-${pi}`)} className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-green-600 hover:underline">
-                            {copiedId === `auto-${i}-${pi}` ? <Check size={10} /> : <Copy size={10} />} Copy
-                          </button>
+                          {p.negativePrompt && (
+                            <p className="text-[10px] leading-relaxed text-gray-400 mt-1.5">Negative: {p.negativePrompt}</p>
+                          )}
+                          <div className="mt-2">
+                            <span className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-[9px] font-bold">AI polished</span>
+                          </div>
                         </div>
                       ))}
                     </div>
                   )}
-                </div>
+                </React.Fragment>
               ))}
               {thinking && (
                 <div className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 flex items-center gap-2">
@@ -323,7 +403,7 @@ RESPONSE FORMAT — return STRICT JSON only, no other text:
             <section className="mb-5">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-2">Choose one</p>
               <div className="flex flex-wrap gap-2 max-h-64 overflow-y-auto p-1">
-                {lastAssistant.options.map((opt, i) => (
+                {effectiveOptions.map((opt, i) => (
                   <button
                     key={i}
                     type="button"
@@ -338,10 +418,10 @@ RESPONSE FORMAT — return STRICT JSON only, no other text:
           )}
 
           {/* Export */}
-          {done && allPrompts.length > 0 && (
+          {allPrompts.length > 0 && (
             <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 mb-5">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-2">
-                Done — {allPrompts.length} prompt(s)
+                {done ? `Done — ${allPrompts.length} prompt(s)` : `${allPrompts.length} prompt(s) so far`}
               </p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={handleCopyAll} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[11px] font-bold text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 border border-green-200 dark:border-green-800 transition-colors">
