@@ -127,10 +127,29 @@ export function shouldShowNotification(notif, userPlan, planExpired) {
 
 // ─── Email via EmailJS ──────────────────────────────────────────────
 
+const EMAILJS_CDN = 'https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js';
+
+function loadEmailJsScript() {
+  return new Promise((resolve, reject) => {
+    if (window.emailjs) { resolve(window.emailjs); return; }
+    const existing = document.querySelector(`script[src="${EMAILJS_CDN}"]`);
+    if (existing) {
+      existing.addEventListener('load', () => resolve(window.emailjs));
+      existing.addEventListener('error', () => reject(new Error('EmailJS CDN load failed')));
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = EMAILJS_CDN;
+    s.async = true;
+    s.onload = () => resolve(window.emailjs);
+    s.onerror = () => reject(new Error('EmailJS CDN load failed'));
+    document.head.appendChild(s);
+  });
+}
+
 /**
  * Send an email notification via EmailJS (client-side).
- * Requires: serviceId, templateId, publicKey in settings.notificationSettings.emailConfig
- * The @emailjs/browser package must be installed: npm install @emailjs/browser
+ * Dynamically loads the EmailJS CDN script and initializes with the public key.
  */
 export async function sendEmailNotification({ toEmail, subject, body, settings }) {
   const emailConfig = settings?.notificationSettings?.emailConfig;
@@ -139,13 +158,10 @@ export async function sendEmailNotification({ toEmail, subject, body, settings }
     return false;
   }
   try {
-    // Use the globally loaded emailjs (from CDN script or installed package).
-    // If neither is available, email notifications are silently skipped.
-    if (typeof window === 'undefined' || !window.emailjs) {
-      console.warn('EmailJS not loaded — install @emailjs/browser or add CDN script');
-      return false;
-    }
-    await window.emailjs.send(
+    const emailjs = await loadEmailJsScript();
+    if (!emailjs) { console.warn('EmailJS failed to load'); return false; }
+    emailjs.init(emailConfig.publicKey);
+    await emailjs.send(
       emailConfig.serviceId,
       emailConfig.templateId,
       {
