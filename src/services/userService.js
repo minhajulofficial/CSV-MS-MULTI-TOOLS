@@ -18,6 +18,12 @@ import {
 import { db } from '../firebase/config';
 import { MARKET_INTEL_CONFIG_DEFAULTS } from './intelProviders';
 import { ASSET_TRACKER_CONFIG_DEFAULTS } from './assetTracker';
+import {
+  notifyPlanExpired,
+  notifyLowCredits,
+  notifyCreditReset,
+  notifyPlanActivated,
+} from './notificationService';
 
 export const ADMIN_EMAIL = 'minhajulofficial.bd@gmail.com';
 export const DEFAULT_NEW_USER_CREDITS = 50;
@@ -231,6 +237,8 @@ export async function ensureUserDoc(user) {
         patch.plan = 'free';
         patch.planExpiresAt = null;
         patch.planRenewalReminderSent = false;
+        // Auto notification: plan expired
+        notifyPlanExpired(user.uid, user.email, userPlan, settings).catch(() => {});
       }
     }
   }
@@ -242,7 +250,25 @@ export async function ensureUserDoc(user) {
     creditResetAmount: planDef.creditResetAmount,
     creditResetStrategy: planDef.creditResetStrategy,
   });
+  if (resetPatch.lastCreditResetAt) {
+    // Auto notification: credit reset
+    const resetAmount = Number(planDef.creditResetAmount) || 0;
+    if (resetAmount > 0) {
+      notifyCreditReset(user.uid, user.email, resetAmount, settings).catch(() => {});
+    }
+  }
   Object.assign(patch, resetPatch);
+
+  // Low credits notification (check after patch is computed)
+  const finalCredits = patch.credits !== undefined ? patch.credits : (Number(data.credits) || 0);
+  if (finalCredits > 0 && finalCredits <= 10) {
+    // Only notify once per session to avoid spam
+    const lowCreditKey = `csvtree_low_credit_notified_${user.uid}`;
+    if (!sessionStorage.getItem(lowCreditKey)) {
+      sessionStorage.setItem(lowCreditKey, '1');
+      notifyLowCredits(user.uid, user.email, finalCredits, settings).catch(() => {});
+    }
+  }
 
   if (Object.keys(patch).length) {
     patch.updatedAt = serverTimestamp();
@@ -357,13 +383,15 @@ export async function setUserCredits(uid, credits) {
 
 export async function setUserPlan(uid, plan) {
   const patch = { plan, updatedAt: serverTimestamp() };
+  let credits = 0;
   if (plan && plan !== 'free') {
     patch.planStartedAt = serverTimestamp();
-    // Look up expiryDays from settings
+    // Look up expiryDays and credits from settings
     try {
       const settings = await getAppSettings();
       const planDef = settings?.prices?.[plan] || {};
       const expiryDays = Number(planDef.expiryDays) || 0;
+      credits = Number(planDef.credits) || 0;
       if (expiryDays > 0) {
         const expires = new Date();
         expires.setDate(expires.getDate() + expiryDays);
@@ -371,6 +399,10 @@ export async function setUserPlan(uid, plan) {
       } else {
         patch.planExpiresAt = null;
       }
+      // Auto notification: plan activated
+      const userSnap = await getDoc(doc(db, 'users', uid));
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      notifyPlanActivated(uid, userData.email || '', plan, credits, settings).catch(() => {});
     } catch {
       patch.planExpiresAt = null;
     }

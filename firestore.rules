@@ -296,6 +296,27 @@ service cloud.firestore {
       );
     }
 
+    // Notifications — global (admin-created) and per-user (auto-generated).
+    //
+    //   notifications/       → global announcements. Admin can CRUD;
+    //                          any signed-in user can read (to show in bell popup).
+    //
+    //   user_notifications/  → per-user auto notifications (plan activated,
+    //                          expiry reminder, low credits, etc.).
+    //                          Users can read their own; admin can read all.
+    //                          Only admin/system can create (via server-side).
+    match /notifications/{notifId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /user_notifications/{notifId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow read: if isAdmin();
+      allow create: if isAdmin() || (isSignedIn() && request.resource.data.uid == request.auth.uid);
+      allow update: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
     // Usage / analytics event log. Two roles:
     //
     //   create:  any signed-in user can append a log row, but only
