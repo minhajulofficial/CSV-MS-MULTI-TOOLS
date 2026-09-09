@@ -247,6 +247,9 @@ export function AuthProvider({ children }) {
               creditsUsed: Number(userDoc.creditsUsed) || 0,
               generations: Number(userDoc.generations) || 0,
               blocked: !!userDoc.blocked,
+              planStartedAt: userDoc.planStartedAt || null,
+              planExpiresAt: userDoc.planExpiresAt || null,
+              planRenewalReminderSent: !!userDoc.planRenewalReminderSent,
             }
             : null,
           extConfig: {

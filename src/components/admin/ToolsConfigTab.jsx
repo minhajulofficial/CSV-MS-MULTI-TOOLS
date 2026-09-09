@@ -2,7 +2,7 @@ import React from 'react';
 import {
   Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, Lock, Scissors, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, Eraser, BarChart3,
 } from 'lucide-react';
-import { TOOL_META, DEFAULT_TOOLS, DEFAULT_CREDIT_RESET, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys } from '../../services/userService';
+import { TOOL_META, DEFAULT_TOOLS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys } from '../../services/userService';
 import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
 
 const ICONS = {
@@ -36,7 +36,6 @@ const ACCESS_TONES = {
  */
 export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave, saving, filter = 'all' }) {
   const tools = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
-  const reset = { ...DEFAULT_CREDIT_RESET, ...(settingsDraft.creditReset || {}) };
   const [previewAsUser, setPreviewAsUser] = React.useState(false);
   // Admin-controlled display order — the rail / dropdown / marketing pages
   // all read `sortedToolKeys`. Render the rows in this order and number
@@ -74,13 +73,6 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         [a]: { ...cur[a], order: ob },
         [b]: { ...cur[b], order: oa },
       },
-    });
-  }
-
-  function patchReset(patch) {
-    setSettingsDraft({
-      ...settingsDraft,
-      creditReset: { ...reset, ...patch },
     });
   }
 
@@ -316,80 +308,15 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
           <RefreshCw size={14} className="text-green-500" /> Credit auto-reset
         </h2>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-          Top up every user's balance on a schedule. <em>Daily</em> resets once per UTC day; <em>monthly</em> resets
-          on the 1st of every month. Set the reset to <em>off</em> if you only want manual top-ups. Premium plans
-          (<code className="px-1 rounded bg-gray-100 dark:bg-gray-800">starter</code>, <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">pro</code>,{' '}
-          <code className="px-1 rounded bg-gray-100 dark:bg-gray-800">business</code>) get the larger amount.
+          Credit reset is now configured <strong>per plan</strong> in the Pricing tiers editor above.
+          Each plan has its own reset amount, strategy, and expiry settings. Edit any plan card to configure:
         </p>
-
-        <div className="grid sm:grid-cols-3 gap-3 mb-4">
-          {['off', 'daily', 'monthly'].map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => patchReset({ mode })}
-              className={`px-3 py-2.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-all ${
-                reset.mode === mode
-                  ? 'bg-green-500 text-white border-green-500 shadow'
-                  : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-green-400'
-              }`}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid sm:grid-cols-2 gap-3 mb-4">
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
-              Free plan amount
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={reset.freeAmount ?? 0}
-              onChange={(e) => patchReset({ freeAmount: Math.max(0, Number(e.target.value) || 0) })}
-              disabled={reset.mode === 'off'}
-              className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 disabled:opacity-50"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5 flex items-center gap-1">
-              <Crown size={10} /> Premium amount
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={reset.premiumAmount ?? 0}
-              onChange={(e) => patchReset({ premiumAmount: Math.max(0, Number(e.target.value) || 0) })}
-              disabled={reset.mode === 'off'}
-              className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 disabled:opacity-50"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Strategy</span>
-          {['set', 'add'].map((strat) => (
-            <button
-              key={strat}
-              type="button"
-              disabled={reset.mode === 'off'}
-              onClick={() => patchReset({ strategy: strat })}
-              className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all border disabled:opacity-50 ${
-                reset.strategy === strat
-                  ? 'bg-green-500 text-white border-green-500'
-                  : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-green-400'
-              }`}
-            >
-              {strat === 'set' ? 'Set to amount (allowance)' : 'Add to balance'}
-            </button>
-          ))}
-        </div>
-        <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-2 leading-relaxed">
-          <em>Set</em>: balance becomes max(current, amount) at reset — typical "monthly allowance".{' '}
-          <em>Add</em>: amount is added to whatever the user has — generous, can accumulate.
-        </p>
+        <ul className="text-xs text-gray-500 dark:text-gray-400 mb-3 space-y-1 ml-4 list-disc">
+          <li><strong>Credit reset amount</strong> — how many credits to reset monthly</li>
+          <li><strong>Reset strategy</strong> — set to amount or add to balance</li>
+          <li><strong>Expiry days</strong> — 0 = never expires, 30 = expires after 30 days</li>
+          <li><strong>Renewal required</strong> — show renew button after expiry</li>
+        </ul>
       </div>
 
       {/* Remote credit policy for the Chrome extension. Lives at

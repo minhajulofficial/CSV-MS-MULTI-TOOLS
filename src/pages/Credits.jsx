@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock, RefreshCw } from 'lucide-react';
+import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock, RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
 import { sortedPriceEntries } from '../utils/pricing';
 import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
 import PaymentModal from '../components/PaymentModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { getAppSettings, listMyPaymentRequests } from '../services/userService';
+import { getAppSettings, listMyPaymentRequests, renewUserPlan } from '../services/userService';
 
 export default function Credits() {
   const { currentUser, userDoc, loading } = useAuth();
@@ -15,9 +15,14 @@ export default function Credits() {
   const [packs, setPacks] = useState(null);
   const [paymentPlan, setPaymentPlan] = useState(null);
   const [history, setHistory] = useState([]);
+  const [renewing, setRenewing] = useState(false);
+  const [plans, setPlans] = useState(null);
 
   useEffect(() => {
-    getAppSettings().then((s) => setPacks(s.prices)).catch(() => {});
+    getAppSettings().then((s) => {
+      setPacks(s.prices);
+      setPlans({ free: s.freePlan, ...s.prices });
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -54,6 +59,24 @@ export default function Credits() {
   const used = userDoc?.creditsUsed ?? 0;
   const lifetime = userDoc?.creditsLifetime ?? 0;
   const plan = userDoc?.plan || 'free';
+  const planExpiresAt = userDoc?.planExpiresAt || null;
+  const planDef = plans?.[plan] || null;
+  const isExpiringSoon = planDef?.expiryDays > 0 && planExpiresAt;
+  const daysLeft = isExpiringSoon ? Math.max(0, Math.ceil((new Date(planExpiresAt) - new Date()) / (1000 * 60 * 60 * 24))) : null;
+  const isExpired = isExpiringSoon && daysLeft <= 0;
+
+  async function handleRenew() {
+    if (!currentUser || renewing) return;
+    setRenewing(true);
+    try {
+      await renewUserPlan(currentUser.uid, plan);
+      window.location.reload();
+    } catch (e) {
+      console.error('Renewal failed:', e);
+    } finally {
+      setRenewing(false);
+    }
+  }
 
   return (
     <PageLayout>
@@ -81,11 +104,45 @@ export default function Credits() {
             </span>
           </div>
         </div>
+        {isExpiringSoon && !isExpired && daysLeft != null && (
+          <div className="mt-3 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-300">
+              <AlertTriangle size={12} />
+              <span>Plan expires in <strong>{daysLeft} day{daysLeft !== 1 ? 's' : ''}</strong> ({new Date(planExpiresAt).toLocaleDateString()})</span>
+            </div>
+            {planDef?.renewalRequired && (
+              <button
+                onClick={handleRenew}
+                disabled={renewing}
+                className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1"
+              >
+                {renewing ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />} Renew
+              </button>
+            )}
+          </div>
+        )}
+        {isExpired && (
+          <div className="mt-3 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-[11px] text-red-700 dark:text-red-300">
+              <AlertTriangle size={12} />
+              <span>Your <strong>{plan}</strong> plan has expired. You&apos;re now on the Free plan.</span>
+            </div>
+            {planDef?.renewalRequired && (
+              <button
+                onClick={handleRenew}
+                disabled={renewing}
+                className="px-3 py-1 rounded-lg bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1"
+              >
+                {renewing ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />} Renew now
+              </button>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-green-200 dark:border-green-900">
           <Stat label="Generations used" value={used.toLocaleString()} />
           <Stat label="Lifetime credits" value={lifetime.toLocaleString()} />
         </div>
-        <ResetHint policy={settings?.creditReset} plan={plan} />
+        <ResetHint planDef={planDef} plan={plan} />
       </div>
 
       <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Sparkles size={14} className="text-green-500" /> Top up</h2>
@@ -156,18 +213,18 @@ function Stat({ label, value }) {
   );
 }
 
-function ResetHint({ policy, plan }) {
-  if (!policy || policy.mode === 'off') return null;
-  const isPremium = plan && plan !== 'free';
-  const amount = Number(isPremium ? policy.premiumAmount : policy.freeAmount) || 0;
-  if (amount <= 0) return null;
-  const cadence = policy.mode === 'daily' ? 'daily' : 'monthly';
-  const verb = policy.strategy === 'add' ? 'add' : 'top up to';
+function ResetHint({ planDef, plan }) {
+  const isFree = plan === 'free';
+  const creditResetEnabled = isFree ? (planDef?.creditResetEnabled !== false) : (planDef?.creditResetEnabled === true);
+  const creditResetAmount = Number(planDef?.creditResetAmount) || 0;
+  const creditResetStrategy = planDef?.creditResetStrategy || 'set';
+  if (!creditResetEnabled || creditResetAmount <= 0) return null;
+  const verb = creditResetStrategy === 'add' ? 'add' : 'top up to';
   return (
     <div className="mt-4 pt-4 border-t border-green-200 dark:border-green-900 flex items-start gap-2 text-[11px] text-gray-600 dark:text-gray-300">
       <RefreshCw size={12} className="text-green-500 shrink-0 mt-0.5" />
       <p className="leading-relaxed">
-        Auto-reset is <strong>{cadence}</strong> — we&apos;ll {verb} <strong>{amount}</strong> credits the next time you sign in {policy.mode === 'monthly' ? 'in a new month' : 'on a new day'}.
+        Auto-reset is <strong>monthly</strong> — we&apos;ll {verb} <strong>{creditResetAmount}</strong> credits the next time you sign in in a new month.
       </p>
     </div>
   );

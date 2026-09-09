@@ -54,6 +54,7 @@ import {
   isAdmin,
   listAllUsers,
   setUserPlan,
+  renewUserPlan,
   setUserBlocked,
   deleteUserDoc,
   grantCredits,
@@ -415,6 +416,16 @@ export default function AdminPanel() {
       toast.success(`${user.email}: ${next}`);
     } catch {
       toast.error('Failed to update plan.');
+    }
+  }
+
+  async function handleRenewPlan(user) {
+    try {
+      await renewUserPlan(user.id, user.plan);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, planRenewalReminderSent: false } : u)));
+      toast.success(`${user.email}: plan renewed!`);
+    } catch {
+      toast.error('Failed to renew plan.');
     }
   }
 
@@ -945,6 +956,12 @@ export default function AdminPanel() {
                           className="p-1.5 rounded-lg text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20" title="Cycle plan">
                           <Crown size={14} />
                         </button>
+                        {user.plan && user.plan !== 'free' && settingsDraft?.prices?.[user.plan]?.expiryDays > 0 && (
+                          <button onClick={() => handleRenewPlan(user)}
+                            className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Renew plan">
+                            <RefreshCw size={14} />
+                          </button>
+                        )}
                         {user.plan && user.plan !== 'free' && (
                           <button onClick={() => handleActivatePhotoroom(user)}
                             className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Activate PhotoRoom AI license">

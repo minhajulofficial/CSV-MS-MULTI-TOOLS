@@ -199,6 +199,9 @@ export async function ensureUserDoc(user) {
       generations: 0,
       blocked: false,
       lastCreditResetAt: serverTimestamp(),
+      planStartedAt: serverTimestamp(),
+      planExpiresAt: null,
+      planRenewalReminderSent: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -213,20 +216,37 @@ export async function ensureUserDoc(user) {
   if (data.generations === undefined) patch.generations = 0;
   if (data.plan === undefined) patch.plan = 'free';
   if (data.blocked === undefined) patch.blocked = false;
+  if (data.planStartedAt === undefined) patch.planStartedAt = serverTimestamp();
+  if (data.planExpiresAt === undefined) patch.planExpiresAt = null;
+  if (data.planRenewalReminderSent === undefined) patch.planRenewalReminderSent = false;
 
-  // Apply the configured daily/monthly credit reset if it's due. This is
-  // *client-driven* because the project doesn't run Cloud Functions —
-  // every signed-in user's browser will check on session start. It's
-  // idempotent (records lastCreditResetAt) so two tabs racing won't
-  // double-credit.
-  const resetPatch = computeCreditResetPatch(data, settings?.creditReset);
+  // Check if plan has expired — downgrade to free
+  const userPlan = data.plan || 'free';
+  if (userPlan !== 'free') {
+    const planDef = settings?.prices?.[userPlan] || {};
+    const expiryDays = Number(planDef.expiryDays) || 0;
+    if (expiryDays > 0 && data.planExpiresAt) {
+      const expiresAt = toDateOrNull(data.planExpiresAt);
+      if (expiresAt && new Date() >= expiresAt) {
+        patch.plan = 'free';
+        patch.planExpiresAt = null;
+        patch.planRenewalReminderSent = false;
+      }
+    }
+  }
+
+  // Per-plan credit reset
+  const planDef = userPlan !== 'free' ? (settings?.prices?.[userPlan] || {}) : (settings?.freePlan || {});
+  const resetPatch = computeCreditResetPatch(data, {
+    creditResetEnabled: planDef.creditResetEnabled,
+    creditResetAmount: planDef.creditResetAmount,
+    creditResetStrategy: planDef.creditResetStrategy,
+  });
   Object.assign(patch, resetPatch);
 
   if (Object.keys(patch).length) {
     patch.updatedAt = serverTimestamp();
     await updateDoc(ref, patch);
-    // Strip serverTimestamp() sentinels from the in-memory copy we
-    // return to callers — they aren't real values until Firestore writes.
     const echo = { ...data, ...patch };
     if (resetPatch.lastCreditResetAt) echo.lastCreditResetAt = new Date();
     return echo;
@@ -236,33 +256,26 @@ export async function ensureUserDoc(user) {
 
 /**
  * Decide whether the user's credit balance should be topped up based on the
- * configured reset policy and the time of their last reset. Returns a
+ * plan's credit reset config and the time of their last reset. Returns a
  * patch object suitable for `updateDoc` (possibly empty).
+ * @param {object} user - user doc
+ * @param {object} planConfig - per-plan config: { creditResetEnabled, creditResetAmount, creditResetStrategy }
  */
-export function computeCreditResetPatch(user, policy) {
-  if (!user || !policy || policy.mode === 'off') return {};
+export function computeCreditResetPatch(user, planConfig) {
+  if (!user || !planConfig || planConfig.creditResetEnabled === false) return {};
+  const amount = Number(planConfig.creditResetAmount) || 0;
+  if (amount <= 0) return {};
+  const strategy = planConfig.creditResetStrategy || 'set';
   const now = new Date();
   const last = toDateOrNull(user.lastCreditResetAt) || toDateOrNull(user.createdAt) || now;
   const isDue = (() => {
-    if (policy.mode === 'daily') {
-      // Different UTC date or simply >= 24 h since last reset, whichever
-      // is more generous.
-      const oneDayMs = 24 * 60 * 60 * 1000;
-      return now - last >= oneDayMs || now.toISOString().slice(0, 10) !== last.toISOString().slice(0, 10);
-    }
-    if (policy.mode === 'monthly') {
-      // First of a new calendar month or >=30 days since last reset.
-      return now.getUTCFullYear() !== last.getUTCFullYear()
-          || now.getUTCMonth() !== last.getUTCMonth();
-    }
-    return false;
+    // Monthly reset: first of a new calendar month or >=30 days since last reset.
+    return now.getUTCFullYear() !== last.getUTCFullYear()
+        || now.getUTCMonth() !== last.getUTCMonth();
   })();
   if (!isDue) return {};
-  const isPremium = user.plan && user.plan !== 'free';
-  const amount = Number(isPremium ? policy.premiumAmount : policy.freeAmount) || 0;
-  if (amount <= 0) return { lastCreditResetAt: serverTimestamp() };
   const currentBalance = Number(user.credits) || 0;
-  if (policy.strategy === 'add') {
+  if (strategy === 'add') {
     return {
       credits: currentBalance + amount,
       lastCreditResetAt: serverTimestamp(),
@@ -343,9 +356,60 @@ export async function setUserCredits(uid, credits) {
 }
 
 export async function setUserPlan(uid, plan) {
-  await updateDoc(doc(db, 'users', uid), { plan, updatedAt: serverTimestamp() });
+  const patch = { plan, updatedAt: serverTimestamp() };
+  if (plan && plan !== 'free') {
+    patch.planStartedAt = serverTimestamp();
+    // Look up expiryDays from settings
+    try {
+      const settings = await getAppSettings();
+      const planDef = settings?.prices?.[plan] || {};
+      const expiryDays = Number(planDef.expiryDays) || 0;
+      if (expiryDays > 0) {
+        const expires = new Date();
+        expires.setDate(expires.getDate() + expiryDays);
+        patch.planExpiresAt = expires.toISOString();
+      } else {
+        patch.planExpiresAt = null;
+      }
+    } catch {
+      patch.planExpiresAt = null;
+    }
+    patch.planRenewalReminderSent = false;
+  } else {
+    patch.planExpiresAt = null;
+    patch.planRenewalReminderSent = false;
+  }
+  await updateDoc(doc(db, 'users', uid), patch);
 }
 
+/**
+ * Renew a user's plan — extend expiry from now by the plan's expiryDays,
+ * re-grant credits, and clear the renewal reminder flag.
+ */
+export async function renewUserPlan(uid, planId) {
+  const settings = await getAppSettings();
+  const planDef = settings?.prices?.[planId] || settings?.freePlan || {};
+  const expiryDays = Number(planDef.expiryDays) || 0;
+  const creditResetAmount = Number(planDef.creditResetAmount) || Number(planDef.credits) || 0;
+  const patch = {
+    plan: planId,
+    updatedAt: serverTimestamp(),
+    planRenewalReminderSent: false,
+  };
+  if (expiryDays > 0) {
+    const expires = new Date();
+    expires.setDate(expires.getDate() + expiryDays);
+    patch.planExpiresAt = expires.toISOString();
+  } else {
+    patch.planExpiresAt = null;
+  }
+  // Re-grant credits
+  if (creditResetAmount > 0) {
+    patch.credits = creditResetAmount;
+  }
+  patch.planStartedAt = serverTimestamp();
+  await updateDoc(doc(db, 'users', uid), patch);
+}
 export async function setUserBlocked(uid, blocked) {
   await updateDoc(doc(db, 'users', uid), { blocked: !!blocked, updatedAt: serverTimestamp() });
 }
@@ -526,6 +590,13 @@ export const DEFAULT_SETTINGS = {
     description: 'Try every feature, no card required.',
     icon: 'sparkles',
     order: 0,
+    // Per-plan credit reset
+    creditResetEnabled: true,
+    creditResetAmount: 50,
+    creditResetStrategy: 'set',
+    // Per-plan expiry (0 = never expires)
+    expiryDays: 0,
+    renewalRequired: false,
     features: [
       '50 free credits to start',
       'All 5 AI providers (Groq, Gemini, OpenAI, Mistral, OpenRouter)',
@@ -550,6 +621,13 @@ export const DEFAULT_SETTINGS = {
       highlight: false,
       icon: 'zap',
       order: 1,
+      // Per-plan credit reset
+      creditResetEnabled: true,
+      creditResetAmount: 500,
+      creditResetStrategy: 'set',
+      // Per-plan expiry (0 = never expires)
+      expiryDays: 0,
+      renewalRequired: false,
       features: [
         '500 credits per month',
         'Priority generation queue',
@@ -568,6 +646,13 @@ export const DEFAULT_SETTINGS = {
       highlight: true,
       icon: 'crown',
       order: 2,
+      // Per-plan credit reset
+      creditResetEnabled: true,
+      creditResetAmount: 2500,
+      creditResetStrategy: 'set',
+      // Per-plan expiry (0 = never expires)
+      expiryDays: 30,
+      renewalRequired: true,
       features: [
         '2,500 credits per month',
         'Highest priority queue',

@@ -44,6 +44,13 @@ export function normalizePricePlan(planId, plan, defaults) {
       : (Array.isArray(def.features) ? def.features : []),
     cta: plan?.cta ?? def.cta ?? '',
     currency: plan?.currency ?? def.currency ?? 'USD',
+    // Per-plan credit reset
+    creditResetEnabled: plan?.creditResetEnabled ?? def.creditResetEnabled ?? false,
+    creditResetAmount: Number(plan?.creditResetAmount ?? def.creditResetAmount ?? 0),
+    creditResetStrategy: plan?.creditResetStrategy ?? def.creditResetStrategy ?? 'set',
+    // Per-plan expiry
+    expiryDays: Number(plan?.expiryDays ?? def.expiryDays ?? 0),
+    renewalRequired: plan?.renewalRequired ?? def.renewalRequired ?? false,
   };
 }
 
@@ -58,6 +65,13 @@ export function normalizeFreePlan(plan, defaults) {
     features: Array.isArray(plan?.features) && plan.features.length > 0
       ? plan.features.filter((f) => typeof f === 'string' && f.trim().length > 0)
       : (Array.isArray(def.features) ? def.features : []),
+    // Per-plan credit reset
+    creditResetEnabled: plan?.creditResetEnabled ?? def.creditResetEnabled ?? true,
+    creditResetAmount: Number(plan?.creditResetAmount ?? def.creditResetAmount ?? 50),
+    creditResetStrategy: plan?.creditResetStrategy ?? def.creditResetStrategy ?? 'set',
+    // Per-plan expiry (free never expires)
+    expiryDays: 0,
+    renewalRequired: false,
   };
 }
 

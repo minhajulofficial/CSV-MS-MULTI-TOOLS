@@ -225,6 +225,38 @@ function FreePlanCard({ plan, onChange }) {
         features={safe.features || []}
         onChange={(features) => onChange({ features })}
       />
+      <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Credit reset</p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <Field label="Monthly credit reset">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+              <input type="checkbox" checked={safe.creditResetEnabled !== false} onChange={(e) => onChange({ creditResetEnabled: e.target.checked })} className="rounded" />
+              <span className="text-xs">Enable monthly reset</span>
+            </label>
+          </Field>
+          <Field label="Reset amount">
+            <input
+              type="number"
+              min={0}
+              value={Number.isFinite(safe.creditResetAmount) ? safe.creditResetAmount : 0}
+              onChange={(e) => onChange({ creditResetAmount: Number(e.target.value) || 0 })}
+              disabled={safe.creditResetEnabled === false}
+              className="input"
+            />
+          </Field>
+          <Field label="Reset strategy">
+            <select
+              value={safe.creditResetStrategy || 'set'}
+              onChange={(e) => onChange({ creditResetStrategy: e.target.value })}
+              disabled={safe.creditResetEnabled === false}
+              className="input"
+            >
+              <option value="set">Set to amount</option>
+              <option value="add">Add to balance</option>
+            </select>
+          </Field>
+        </div>
+      </div>
     </PlanShell>
   );
 }
@@ -354,6 +386,57 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
         features={safe.features || []}
         onChange={(features) => onChange({ features })}
       />
+      <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Credit reset &amp; expiry</p>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <Field label="Monthly credit reset">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+              <input type="checkbox" checked={safe.creditResetEnabled !== false} onChange={(e) => onChange({ creditResetEnabled: e.target.checked })} className="rounded" />
+              <span className="text-xs">Enable monthly reset</span>
+            </label>
+          </Field>
+          <Field label="Reset amount">
+            <input
+              type="number"
+              min={0}
+              value={Number.isFinite(safe.creditResetAmount) ? safe.creditResetAmount : 0}
+              onChange={(e) => onChange({ creditResetAmount: Number(e.target.value) || 0 })}
+              disabled={safe.creditResetEnabled === false}
+              className="input"
+            />
+          </Field>
+          <Field label="Reset strategy">
+            <select
+              value={safe.creditResetStrategy || 'set'}
+              onChange={(e) => onChange({ creditResetStrategy: e.target.value })}
+              disabled={safe.creditResetEnabled === false}
+              className="input"
+            >
+              <option value="set">Set to amount</option>
+              <option value="add">Add to balance</option>
+            </select>
+          </Field>
+          <Field label="Expiry (days)" hint="0 = never expires">
+            <input
+              type="number"
+              min={0}
+              value={Number.isFinite(safe.expiryDays) ? safe.expiryDays : 0}
+              onChange={(e) => onChange({ expiryDays: Number(e.target.value) || 0 })}
+              className="input"
+            />
+          </Field>
+        </div>
+        {safe.expiryDays > 0 && (
+          <div className="mt-2">
+            <Field label="Renewal">
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+                <input type="checkbox" checked={!!safe.renewalRequired} onChange={(e) => onChange({ renewalRequired: e.target.checked })} className="rounded" />
+                <span className="text-xs">Show renew button after expiry</span>
+              </label>
+            </Field>
+          </div>
+        )}
+      </div>
     </PlanShell>
   );
 }
