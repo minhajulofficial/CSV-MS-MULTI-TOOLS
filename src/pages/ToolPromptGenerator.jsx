@@ -359,10 +359,6 @@ export default function ToolPromptGenerator() {
         items = localItems.map((v) => ({ ...v, subject: subjectText, pro: false, ts: Date.now() + Math.random() }));
         toast.warn('AI unavailable — using local compilation.');
       }
-        provider: res.provider,
-        fallback: res.fallback,
-        ts: Date.now() + i,
-      }));
       items = items.filter((it, idx, arr) => !arr.slice(0, idx).some((x) => x.prompt === it.prompt));
       if (!items.length) {
         toast.warn('Nothing generated — try adjusting keywords or length bounds.');
