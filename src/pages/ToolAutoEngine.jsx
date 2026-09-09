@@ -61,7 +61,7 @@ export default function ToolAutoEngine() {
   useEffect(() => {
     const unsub = subscribeActiveMasterPrompts((list) => {
       setMasterPrompts(list);
-      if (!selectedId && list.length) setSelectedId(list[0].id);
+      setSelectedId((prev) => (prev || (list.length ? list[0].id : '')));
     });
     return unsub;
   }, []);
