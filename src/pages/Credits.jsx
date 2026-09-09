@@ -83,8 +83,19 @@ export default function Credits() {
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">credits</p>
           </div>
           <div className="text-right">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white dark:bg-gray-900 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400">
+            <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+              plan === 'free' ? 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'
+              : 'bg-white dark:bg-gray-900 border-green-200 dark:border-green-800 text-green-600 dark:text-green-400'
+            }`}>
               <Crown size={11} /> {plan} plan
+              {planDef?.expiryDays > 0 && (
+                <span className="ml-1 normal-case font-normal">
+                  · {isExpired ? 'expired' : daysLeft != null ? `${daysLeft}d left` : ''}
+                </span>
+              )}
+              {(!planDef || planDef.expiryDays === 0) && plan !== 'free' && (
+                <span className="ml-1 normal-case font-normal">· no expiry</span>
+              )}
             </span>
           </div>
         </div>

@@ -306,6 +306,8 @@ export default function AdminPanel() {
   const [paymentReqs, setPaymentReqs] = useState([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [expandedUid, setExpandedUid] = useState(null);
+  const [openPlanDropdown, setOpenPlanDropdown] = useState(null);
+  const planDropdownRefs = React.useRef({});
 
   const admin = isAdmin(currentUser);
 
@@ -378,6 +380,16 @@ export default function AdminPanel() {
     } catch { /* ignore */ }
   }, [globalNavHidden]);
 
+  useEffect(() => {
+    if (!openPlanDropdown) return;
+    function handleClick(e) {
+      const ref = planDropdownRefs.current?.[openPlanDropdown];
+      if (ref && !ref.contains(e.target)) setOpenPlanDropdown(null);
+    }
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [openPlanDropdown]);
+
   const filteredUsers = users.filter((u) => {
     const q = search.toLowerCase();
     const matchSearch = !q || (u.email || '').toLowerCase().includes(q) || (u.displayName || '').toLowerCase().includes(q);
@@ -426,6 +438,22 @@ export default function AdminPanel() {
       toast.success(`${user.email}: plan renewed!`);
     } catch {
       toast.error('Failed to renew plan.');
+    }
+  }
+
+  const allPlanIds = React.useMemo(() => ['free', ...sortedPriceEntries(settingsDraft?.prices || {}).map(([id]) => id)], [settingsDraft]);
+
+  function togglePlanDropdown(uid) {
+    setOpenPlanDropdown((prev) => prev === uid ? null : uid);
+  }
+
+  async function assignPlan(user, planId) {
+    try {
+      await setUserPlan(user.id, planId);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, plan: planId } : u)));
+      toast.success(`${user.email}: ${planId}`);
+    } catch {
+      toast.error('Failed to update plan.');
     }
   }
 
@@ -904,58 +932,115 @@ export default function AdminPanel() {
               {filteredUsers.map((user) => {
                 const isExpanded = expandedUid === user.id;
                 const adminKeyCount = Object.values(user.adminApiKeys || {}).filter(Boolean).length;
+                const planExpiresAt = user.planExpiresAt || null;
+                const daysLeft = planExpiresAt ? Math.max(0, Math.ceil((new Date(planExpiresAt) - new Date()) / (1000 * 60 * 60 * 24))) : null;
+                const isExpiringSoon = daysLeft != null && daysLeft <= 7 && daysLeft > 0;
+                const isExpired = daysLeft != null && daysLeft <= 0;
+                const planStartedAt = user.planStartedAt?.toDate?.() || (user.planStartedAt ? new Date(user.planStartedAt) : null);
                 return (
-                  <div key={user.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <div className="flex items-center gap-3 flex-1 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-green-500 flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">
-                          {(user.displayName || user.email || 'U').charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-sm font-medium truncate">{user.displayName || user.email || 'Unknown user'}</p>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 font-bold uppercase">{user.plan || 'free'}</span>
-                            {user.category && (
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-300 font-bold uppercase inline-flex items-center gap-0.5">
-                                <TagIcon size={9} />{user.category}
-                              </span>
-                            )}
-                            {adminKeyCount > 0 && (
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 font-bold uppercase inline-flex items-center gap-0.5">
-                                <KeyRound size={9} />{adminKeyCount} admin {adminKeyCount === 1 ? 'key' : 'keys'}
-                              </span>
-                            )}
-                            {user.blocked && <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-500 font-bold uppercase">Blocked</span>}
+                  <div key={user.id} className={`rounded-xl border p-4 transition-all ${
+                    isExpanded
+                      ? 'bg-green-50 dark:bg-green-900/10 border-green-200 dark:border-green-800 shadow-md'
+                      : 'bg-white dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 hover:border-green-300 dark:hover:border-green-700'
+                  }`}>
+                    <div className="flex items-center gap-3 flex-wrap">
+                      {/* Avatar */}
+                      <div className="relative flex-shrink-0">
+                        {user.photoURL ? (
+                          <img src={user.photoURL} alt="" className="w-10 h-10 rounded-full object-cover ring-2 ring-green-200 dark:ring-green-800" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center text-sm font-bold text-white shadow-inner">
+                            {(user.displayName || user.email || 'U').charAt(0).toUpperCase()}
                           </div>
-                          {user.displayName && <p className="text-xs text-gray-500 truncate">{user.email}</p>}
-                          <p className="text-[10px] text-gray-400 mt-0.5">
-                            <Coins size={9} className="inline-block mr-0.5 -mt-0.5 text-yellow-500" />
-                            {user.credits ?? 0} credits · {user.creditsUsed ?? 0} used · {user.generations ?? 0} gens
-                          </p>
-                          {user.adminNote && (
-                            <p className="text-[10px] text-gray-500 dark:text-gray-400 italic mt-0.5 truncate flex items-center gap-1">
-                              <StickyNote size={9} />{user.adminNote}
-                            </p>
+                        )}
+                        {user.blocked && (
+                          <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 flex items-center justify-center">
+                            <UserX size={8} className="text-white" />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Info */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-semibold truncate">{user.displayName || 'Unknown user'}</p>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
+                            user.plan === 'free' ? 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
+                            : isExpired ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400'
+                            : isExpiringSoon ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400'
+                            : 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+                          }`}>
+                            {user.plan || 'free'}
+                          </span>
+                          {user.category && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-300 font-bold uppercase inline-flex items-center gap-0.5">
+                              <TagIcon size={9} />{user.category}
+                            </span>
+                          )}
+                          {adminKeyCount > 0 && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 font-bold uppercase inline-flex items-center gap-0.5">
+                              <KeyRound size={9} />{adminKeyCount}
+                            </span>
                           )}
                         </div>
+                        <p className="text-xs text-gray-500 truncate mt-0.5">{user.email}</p>
+                        <div className="flex items-center gap-3 mt-1 flex-wrap">
+                          <span className="text-[10px] text-gray-400 inline-flex items-center gap-1">
+                            <Coins size={9} className="text-yellow-500" />
+                            {user.credits ?? 0} credits
+                          </span>
+                          <span className="text-[10px] text-gray-400">{user.creditsUsed ?? 0} used</span>
+                          <span className="text-[10px] text-gray-400">{user.generations ?? 0} gens</span>
+                          {planStartedAt && (
+                            <span className="text-[10px] text-gray-400 inline-flex items-center gap-1">
+                              <Clock size={9} className="text-blue-400" />
+                              Since {planStartedAt.toLocaleDateString()}
+                            </span>
+                          )}
+                          {planExpiresAt && !isExpired && (
+                            <span className={`text-[10px] inline-flex items-center gap-1 ${isExpiringSoon ? 'text-amber-500 font-semibold' : 'text-gray-400'}`}>
+                              <Clock size={9} />
+                              Expires {new Date(planExpiresAt).toLocaleDateString()} ({daysLeft}d)
+                            </span>
+                          )}
+                          {isExpired && (
+                            <span className="text-[10px] text-red-500 font-semibold inline-flex items-center gap-1">
+                              <AlertTriangle size={9} /> Expired
+                            </span>
+                          )}
+                        </div>
+                        {user.adminNote && (
+                          <p className="text-[10px] text-gray-500 dark:text-gray-400 italic mt-1 truncate flex items-center gap-1">
+                            <StickyNote size={9} />{user.adminNote}
+                          </p>
+                        )}
                       </div>
+
+                      {/* Actions */}
                       <div className="flex items-center gap-1 flex-wrap">
-                        <button onClick={() => handleGrant(user, 50)}
-                          className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Grant 50 credits">
-                          <Plus size={14} />
-                        </button>
-                        <button onClick={() => handleGrant(user, -50)}
-                          className="p-1.5 rounded-lg text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20" title="Remove 50 credits">
-                          <Minus size={14} />
-                        </button>
                         <button onClick={() => handleSetCredits(user)}
                           className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700" title="Set credits">
                           <Coins size={14} />
                         </button>
-                        <button onClick={() => togglePlan(user)}
-                          className="p-1.5 rounded-lg text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20" title="Cycle plan">
-                          <Crown size={14} />
-                        </button>
+                        {/* Crown dropdown */}
+                        <div className="relative" ref={(el) => { if (!planDropdownRefs.current) planDropdownRefs.current = {}; planDropdownRefs.current[user.id] = el; }}>
+                          <button onClick={() => togglePlanDropdown(user.id)}
+                            className={`p-1.5 rounded-lg transition-colors ${openPlanDropdown === user.id ? 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600' : 'text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20'}`} title="Change plan">
+                            <Crown size={14} />
+                          </button>
+                          {openPlanDropdown === user.id && (
+                            <div className="absolute right-0 top-full mt-1 z-50 w-44 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl py-1">
+                              {allPlanIds.map((pid) => (
+                                <button key={pid} onClick={() => { assignPlan(user, pid); setOpenPlanDropdown(null); }}
+                                  className={`w-full text-left px-3 py-1.5 text-xs flex items-center gap-2 hover:bg-green-50 dark:hover:bg-green-900/20 ${user.plan === pid ? 'font-bold text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/10' : 'text-gray-700 dark:text-gray-300'}`}>
+                                  {pid === 'free' ? <span className="w-2 h-2 rounded-full bg-gray-400" /> : <Crown size={10} className="text-yellow-500" />}
+                                  {settingsDraft?.prices?.[pid]?.name || settingsDraft?.freePlan?.name || pid}
+                                  {user.plan === pid && <span className="ml-auto text-[9px] text-green-500">current</span>}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                         {user.plan && user.plan !== 'free' && settingsDraft?.prices?.[user.plan]?.expiryDays > 0 && (
                           <button onClick={() => handleRenewPlan(user)}
                             className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Renew plan">

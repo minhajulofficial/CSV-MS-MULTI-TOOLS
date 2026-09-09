@@ -226,7 +226,20 @@ export default function Topbar({
                       <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>
                       <div className="flex items-center gap-1.5 mt-1.5">
                         {admin && <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 font-bold uppercase">Admin</span>}
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 font-bold uppercase">{userDoc?.plan || 'free'}</span>
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
+                          (userDoc?.plan || 'free') === 'free' ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+                          : 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+                        }`}>
+                          {userDoc?.plan || 'free'}
+                          {userDoc?.plan && userDoc.plan !== 'free' && userDoc.planExpiresAt && (
+                            <span className="ml-1 normal-case font-normal">
+                              · expires {new Date(userDoc.planExpiresAt).toLocaleDateString()}
+                            </span>
+                          )}
+                          {userDoc?.plan && userDoc.plan !== 'free' && !userDoc.planExpiresAt && (
+                            <span className="ml-1 normal-case font-normal">· no expiry</span>
+                          )}
+                        </span>
                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400 font-bold uppercase flex items-center gap-1"><Coins size={9}/> {credits}</span>
                       </div>
                     </div>
