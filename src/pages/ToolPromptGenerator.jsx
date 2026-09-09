@@ -465,7 +465,7 @@ export default function ToolPromptGenerator() {
               <Wand2 size={22} />
             </div>
             <div className="flex-1 min-w-0">
-              <h1 className="text-2xl md:text-3xl font-bold">AI Microstock Prompt Generator</h1>
+              <h1 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">AI Microstock Prompt Generator</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
                 Turn keywords + reference images into best, unique, 100% microstock-acceptable prompts.
                 Pick raster or vector, tune filters, then export clean prompts to TXT or CSV.
