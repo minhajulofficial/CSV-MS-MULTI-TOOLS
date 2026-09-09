@@ -112,7 +112,6 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
       setSaving(false);
     }
   }
-  }
 
   async function handleTestEmail() {
     const to = window.prompt('Test email address:');
