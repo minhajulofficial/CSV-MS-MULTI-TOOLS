@@ -24,6 +24,7 @@ import {
   Check,
   X,
   Wrench,
+  Wand2,
   AlertTriangle,
   KeyRound,
   Key,
