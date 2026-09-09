@@ -22,6 +22,7 @@ import {
   subscribeToNotifications,
   sendEmailNotification,
 } from '../../services/notificationService';
+import { updateAppSettings } from '../../services/userService';
 
 const TIER_OPTIONS = [
   { id: 'all', label: 'All users', icon: Globe, color: 'text-blue-500' },
@@ -95,19 +96,22 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
   async function handleSaveEmailConfig() {
     setSaving(true);
     try {
-      setSettingsDraft((prev) => ({
-        ...prev,
+      const patch = {
         notificationSettings: {
-          ...(prev.notificationSettings || {}),
+          ...(settingsDraft?.notificationSettings || {}),
           emailEnabled: !!(emailConfig.serviceId && emailConfig.templateId && emailConfig.publicKey),
           emailConfig,
         },
-      }));
-      // Trigger save
-      await new Promise((r) => setTimeout(r, 100));
+      };
+      await updateAppSettings(patch);
+      setSettingsDraft((prev) => ({ ...prev, ...patch }));
+    } catch (err) {
+      console.error(err);
+      window.alert('Failed to save email config');
     } finally {
       setSaving(false);
     }
+  }
   }
 
   async function handleTestEmail() {
