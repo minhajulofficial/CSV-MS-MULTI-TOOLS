@@ -33,6 +33,7 @@ import {
   ChevronDown,
   ChevronUp,
   ChevronRight,
+  Clock,
   Cpu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -415,11 +416,12 @@ export default function AdminPanel() {
     return { total, pro, business, starter, blocked, totalCredits, totalUsed, totalGen, totalEarnBDT, totalEarnUSD };
   }, [users, paymentReqs]);
 
+  const allPlanIds = useMemo(() => ['free', ...sortedPriceEntries(settingsDraft?.prices || {}).map(([id]) => id)], [settingsDraft]);
+
   if (!admin) return <Navigate to="/" replace />;
 
   async function togglePlan(user) {
-    const { sortedPriceEntries } = await import('../utils/pricing');
-    const ids = ['free', ...sortedPriceEntries(settingsDraft?.prices || {}).map(([id]) => id)];
+    const ids = allPlanIds;
     const cur = ids.indexOf(user.plan || 'free');
     const next = ids[(cur + 1) % ids.length] || 'free';
     try {
@@ -440,8 +442,6 @@ export default function AdminPanel() {
       toast.error('Failed to renew plan.');
     }
   }
-
-  const allPlanIds = React.useMemo(() => ['free', ...sortedPriceEntries(settingsDraft?.prices || {}).map(([id]) => id)], [settingsDraft]);
 
   function togglePlanDropdown(uid) {
     setOpenPlanDropdown((prev) => prev === uid ? null : uid);
