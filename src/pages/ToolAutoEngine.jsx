@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Wand2, Play, RotateCcw, Loader2, Copy, Check,
-  FileDown, Sparkles, BookOpen,
+  FileDown, Sparkles, BookOpen, ChevronDown,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -15,6 +15,7 @@ import { subscribeActiveMasterPrompts } from '../services/masterPromptService';
 import { runVisionAi } from '../services/aiApi';
 import {
   parseJsonStrict, buildPromptCsv, buildPromptTxt, downloadText,
+  PLACEHOLDER_PNG_B64,
 } from '../services/promptGeneratorService';
 
 const REASON_TEXT = {
@@ -42,6 +43,7 @@ export default function ToolAutoEngine() {
   const [messages, setMessages] = useState([]);
   const [thinking, setThinking] = useState(false);
   const [done, setDone] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
   const bottomRef = useRef(null);
 
@@ -83,7 +85,7 @@ RESPONSE FORMAT — return STRICT JSON only, no other text:
 - "options": the user's valid next replies as short button labels (max 12). For a topic list, put every topic name as an option.
 - "prompts": include ONLY when the master prompt says to generate prompts at this step, else [].
 - "done": true only when the final prompts are delivered.`;
-    const { text } = await runVisionAi(instruction, null, 'image/png', {});
+    const { text } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', {});
     try {
       const parsed = parseJsonStrict(text);
       return {
@@ -217,17 +219,44 @@ RESPONSE FORMAT — return STRICT JSON only, no other text:
           <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 mb-5">
             <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-2">Master Prompt</p>
             <div className="flex flex-col sm:flex-row gap-2">
-              <select
-                value={selectedId}
-                onChange={(e) => { setSelectedId(e.target.value); handleReset(); }}
-                disabled={thinking || (started && !done)}
-                className="flex-1 px-3 py-2.5 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-green-500/50 disabled:opacity-50"
-              >
-                {!masterPrompts.length && <option value="">No master prompts yet</option>}
-                {masterPrompts.map((mp) => (
-                  <option key={mp.id} value={mp.id}>{mp.title}</option>
-                ))}
-              </select>
+              <div className="relative flex-1">
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen((v) => !v)}
+                  disabled={thinking || (started && !done) || !masterPrompts.length}
+                  className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/50 disabled:opacity-50 text-left"
+                >
+                  <Sparkles size={12} className="text-green-500 shrink-0" />
+                  <span className="flex-1 truncate">{selected ? selected.title : 'No master prompts yet'}</span>
+                  <ChevronDown size={13} className={`shrink-0 text-gray-400 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {pickerOpen && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setPickerOpen(false)} />
+                    <div className="absolute z-20 mt-1 w-full max-h-64 overflow-y-auto rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl py-1">
+                      {masterPrompts.map((mp) => (
+                        <button
+                          key={mp.id}
+                          type="button"
+                          onClick={() => { setSelectedId(mp.id); handleReset(); setPickerOpen(false); }}
+                          className={`w-full text-left px-3 py-2.5 transition-colors ${
+                            mp.id === selectedId
+                              ? 'bg-green-50 dark:bg-green-900/20'
+                              : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'
+                          }`}
+                        >
+                          <span className={`block text-[12px] font-bold ${mp.id === selectedId ? 'text-green-700 dark:text-green-300' : 'text-gray-800 dark:text-gray-100'}`}>
+                            {mp.title}
+                          </span>
+                          {mp.description && (
+                            <span className="block text-[10px] text-gray-500 dark:text-gray-400 truncate mt-0.5">{mp.description}</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
               {!started ? (
                 <button
                   type="button"
