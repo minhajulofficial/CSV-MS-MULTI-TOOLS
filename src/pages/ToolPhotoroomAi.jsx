@@ -12,7 +12,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToast } from '../contexts/ToastContext';
 import { isPremium } from '../services/userService';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, serverTimestamp, query, collection, where, getDocs } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
 export default function ToolPhotoroomAi() {
@@ -34,9 +34,11 @@ export default function ToolPhotoroomAi() {
     if (!currentUser) { setLoadingLicense(false); return; }
     (async () => {
       try {
-        const snap = await getDoc(doc(db, 'photoroom_licenses', currentUser.email));
-        if (snap.exists()) {
-          setLicense({ id: snap.id, ...snap.data() });
+        const q = query(collection(db, 'photoroom_licenses'), where('issuedTo', '==', currentUser.email));
+        const qSnap = await getDocs(q);
+        if (!qSnap.empty) {
+          const docSnap = qSnap.docs[0];
+          setLicense({ id: docSnap.id, ...docSnap.data() });
         } else {
           const userSnap = await getDoc(doc(db, 'users', currentUser.uid));
           const uDoc = userSnap.exists() ? userSnap.data() : {};
