@@ -84,6 +84,7 @@ import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import UsefulLinksTab from '../components/admin/UsefulLinksTab';
 import PhotoroomAdminTab from '../components/admin/PhotoroomAdminTab';
+import NotificationsTab from '../components/admin/NotificationsTab';
 import { savePhotoroomLicense, makeLicenseKey, listPhotoroomLicenses } from '../services/photoroomAdminService';
 import FlowAiProAdminTab from '../components/admin/FlowAiProAdminTab';
 import SiteMeta from '../components/SiteMeta';
@@ -293,8 +294,7 @@ export default function AdminPanel() {
   const [usersLoading, setUsersLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
-  const [notifInner, setNotifInner] = useState('list');
-  const [newNotif, setNewNotif] = useState({ title: '', body: '', href: '' });
+
   const [settingsDraft, setSettingsDraft] = useState(null);
   // Plan IDs the last loaded snapshot had — used at save-time so removed
   // plans are explicitly wiped from Firestore (setDoc merge: true keeps
@@ -1247,54 +1247,7 @@ export default function AdminPanel() {
       )}
 
       {(tab === 'notifications' || tab === 'notification-settings') && settingsDraft && (
-        <div className="space-y-4">
-          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
-            {[['list', 'List'], ['add', 'Add New'], ['email', 'Email'], ['push', 'Push'], ['api', 'API']].map(([id, label]) => (
-              <button key={id} onClick={() => { setNotifInner(id); if (tab === 'notification-settings' && (id === 'list' || id === 'add')) setTab('notifications'); }} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${notifInner === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
-            ))}
-          </div>
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Bell size={16} className="text-green-500" /> Notifications — {notifInner === 'list' ? 'All' : notifInner === 'add' ? 'Add New' : notifInner === 'email' ? 'Email' : notifInner === 'push' ? 'Push' : 'API'}</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Sob notification option ekhanei — site config e na. Email/Push/API + add/list.</p>
-            {notifInner === 'list' ? (
-              <div className="space-y-2">
-                {(Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).length === 0 ? <p className="text-sm text-gray-500 text-center py-8">No notifications yet — Add New theke add koro.</p> : (Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).map((n, i) => (
-                  <div key={i} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-start justify-between gap-2">
-                    <div><p className="text-sm font-medium">{n.title || n.message || `Notification ${i+1}`}</p><p className="text-xs text-gray-500">{n.body || n.text || ''}</p></div>
-                    <button onClick={() => { const list = (Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []).filter((_, j) => j !== i); setSettingsDraft({ ...settingsDraft, notifications: list }); }} className="p-1.5 text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
-                  </div>
-                ))}
-              </div>
-            ) : notifInner === 'add' ? (
-              <div className="space-y-3">
-                <input type="text" value={newNotif.title} onChange={(e) => setNewNotif({ ...newNotif, title: e.target.value })} placeholder="Title" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
-                <textarea value={newNotif.body} onChange={(e) => setNewNotif({ ...newNotif, body: e.target.value })} placeholder="Body" rows={3} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
-                <input type="text" value={newNotif.href} onChange={(e) => setNewNotif({ ...newNotif, href: e.target.value })} placeholder="Link (optional)" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
-                <button onClick={() => { if (!newNotif.title.trim()) { toast.error('Title dao'); return; } const list = [...(Array.isArray(settingsDraft.notifications) ? settingsDraft.notifications : []), { id: `n-${Date.now()}`, title: newNotif.title.trim(), body: newNotif.body.trim(), href: newNotif.href.trim(), createdAt: Date.now() }]; setSettingsDraft({ ...settingsDraft, notifications: list }); setNewNotif({ title: '', body: '', href: '' }); setNotifInner('list'); toast.success('Added — Save chaple live hobe'); }} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider">Add to list</button>
-              </div>
-            ) : notifInner === 'email' ? (
-              <div className="space-y-3">
-                <BoolField label="Enable notifications" value={settingsDraft.notificationSettings?.enabled !== false} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), enabled: v } })} />
-                <BoolField label="Email notifications" value={!!settingsDraft.notificationSettings?.emailEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), emailEnabled: v } })} />
-                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Email API key / SMTP (optional)</label><input type="text" value={settingsDraft.notificationSettings?.emailApiKey || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), emailApiKey: e.target.value } })} placeholder="SMTP key / Resend / SendGrid key" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
-                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">From email</label><input type="text" value={settingsDraft.notificationSettings?.fromEmail || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), fromEmail: e.target.value } })} placeholder="noreply@csvtree.pro.bd" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
-              </div>
-            ) : notifInner === 'push' ? (
-              <div className="space-y-3">
-                <BoolField label="Push notifications" value={!!settingsDraft.notificationSettings?.pushEnabled} onChange={(v) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), pushEnabled: v } })} />
-                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Push API key (FCM / OneSignal)</label><input type="text" value={settingsDraft.notificationSettings?.pushApiKey || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), pushApiKey: e.target.value } })} placeholder="FCM server key" className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-xs text-gray-500">API — notification delivery endpoint / webhook.</p>
-                <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Webhook URL</label><input type="text" value={settingsDraft.notificationSettings?.webhookUrl || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, notificationSettings: { ...(settingsDraft.notificationSettings || {}), webhookUrl: e.target.value } })} placeholder="https://..." className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
-              </div>
-            )}
-          </div>
-          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
-            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
-          </button>
-        </div>
+        <NotificationsTab settingsDraft={settingsDraft} setSettingsDraft={setSettingsDraft} />
       )}
 
       {(tab === 'tools' || tab === 'tools-all' || tab === 'tools-active' || tab === 'tools-inactive' || tab === 'tools-add' || tab === 'tools-external') && settingsDraft && (
