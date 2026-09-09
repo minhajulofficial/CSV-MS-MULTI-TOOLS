@@ -221,19 +221,6 @@ export const LENGTH_OPTIONS = [
   { id: 'long',   label: 'Long',   hint: '~800+ chars' },
 ];
 
-// Variation seeds for deterministic multi-prompt output (local path).
-const VARIATION_OPENERS = [
-  'A professional stock image of',
-  'High-quality commercial photo of',
-  'Clean, saleable stock photo of',
-  'Versatile stock-ready image of',
-];
-const VARIATION_STRENGTHS = [
-  'sharp focus, good lighting, natural color',
-  'balanced composition, soft depth of field',
-  'studio-consistent light, generous negative space',
-];
-
 // ---------------------------------------------------------------------------
 // Convenience helpers
 // ---------------------------------------------------------------------------

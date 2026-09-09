@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Wand2, Sparkles, Copy, Check, Trash2,
   Upload, X, Info, Loader2, RefreshCw, BookOpen, FileDown, Coins,
-  ShieldCheck, ImagePlus, Search, Grid3x3,
+  ShieldCheck, ImagePlus, Search,
   Ruler, FileText, Layers, Image as ImageIcon, Plus,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
@@ -19,7 +19,7 @@ import {
   ASPECT_RATIOS, IMAGE_TYPES,
   RASTER_TYPES, VECTOR_COLOR_FORMATS, VECTOR_TYPES, ICON_MODES,
   ICON_LAYOUTS, VECTOR_COLOR_COUNTS, SIZE_PRESETS,
-  compileMicrostockPrompt, buildVariants,
+  compileMicrostockPrompt,
   findIpRisks, researchKeywordsWithAi, describeReferenceImage,
   ipAuditWithAi, polishNWithAi,
   conceptsFromCsv, buildPromptCsv, buildPromptTxt, downloadText,
@@ -176,7 +176,6 @@ export default function ToolPromptGenerator() {
 
   const refInput = useRef(null);
   const csvInput = useRef(null);
-  const uid = currentUser?.uid;
 
   const upd = (k, v) => setS((prev) => ({ ...prev, [k]: v }));
   const setStr = (k) => (e) => upd(k, e.target.value);
