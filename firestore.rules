@@ -40,6 +40,9 @@ service cloud.firestore {
         isOwner(uid) &&
         !('plan' in request.resource.data.diff(resource.data).affectedKeys()) &&
         !('blocked' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('planExpiresAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('planStartedAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('planRenewalReminderSent' in request.resource.data.diff(resource.data).affectedKeys()) &&
         (
           !('credits' in request.resource.data.diff(resource.data).affectedKeys()) ||
           request.resource.data.credits <= resource.data.get('credits', request.resource.data.credits)

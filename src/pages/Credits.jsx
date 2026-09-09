@@ -6,14 +6,13 @@ import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
 import PaymentModal from '../components/PaymentModal';
 import { useAuth } from '../contexts/AuthContext';
-import { getAppSettings, listMyPaymentRequests, renewUserPlan } from '../services/userService';
+import { getAppSettings, listMyPaymentRequests } from '../services/userService';
 
 export default function Credits() {
   const { currentUser, userDoc, loading } = useAuth();
   const [packs, setPacks] = useState(null);
   const [paymentPlan, setPaymentPlan] = useState(null);
   const [history, setHistory] = useState([]);
-  const [renewing, setRenewing] = useState(false);
   const [plans, setPlans] = useState(null);
 
   useEffect(() => {
@@ -63,19 +62,6 @@ export default function Credits() {
   const daysLeft = isExpiringSoon ? Math.max(0, Math.ceil((new Date(planExpiresAt) - new Date()) / (1000 * 60 * 60 * 24))) : null;
   const isExpired = isExpiringSoon && daysLeft <= 0;
 
-  async function handleRenew() {
-    if (!currentUser || renewing) return;
-    setRenewing(true);
-    try {
-      await renewUserPlan(currentUser.uid, plan);
-      window.location.reload();
-    } catch (e) {
-      console.error('Renewal failed:', e);
-    } finally {
-      setRenewing(false);
-    }
-  }
-
   return (
     <PageLayout>
       <SiteMeta title="Credits & Plans" noindex />
@@ -103,37 +89,19 @@ export default function Credits() {
           </div>
         </div>
         {isExpiringSoon && !isExpired && daysLeft != null && (
-          <div className="mt-3 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-300">
-              <AlertTriangle size={12} />
-              <span>Plan expires in <strong>{daysLeft} day{daysLeft !== 1 ? 's' : ''}</strong> ({new Date(planExpiresAt).toLocaleDateString()})</span>
-            </div>
-            {planDef?.renewalRequired && (
-              <button
-                onClick={handleRenew}
-                disabled={renewing}
-                className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1"
-              >
-                {renewing ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />} Renew
-              </button>
-            )}
+          <div className="mt-3 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 flex items-center gap-2 flex-wrap">
+            <AlertTriangle size={12} className="text-amber-700 dark:text-amber-300 shrink-0" />
+            <span className="text-[11px] text-amber-700 dark:text-amber-300">
+              Plan expires in <strong>{daysLeft} day{daysLeft !== 1 ? 's' : ''}</strong> ({new Date(planExpiresAt).toLocaleDateString()}). Contact admin to renew.
+            </span>
           </div>
         )}
         {isExpired && (
-          <div className="mt-3 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 text-[11px] text-red-700 dark:text-red-300">
-              <AlertTriangle size={12} />
-              <span>Your <strong>{plan}</strong> plan has expired. You&apos;re now on the Free plan.</span>
-            </div>
-            {planDef?.renewalRequired && (
-              <button
-                onClick={handleRenew}
-                disabled={renewing}
-                className="px-3 py-1 rounded-lg bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1"
-              >
-                {renewing ? <Loader2 size={10} className="animate-spin" /> : <RefreshCw size={10} />} Renew now
-              </button>
-            )}
+          <div className="mt-3 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center gap-2 flex-wrap">
+            <AlertTriangle size={12} className="text-red-700 dark:text-red-300 shrink-0" />
+            <span className="text-[11px] text-red-700 dark:text-red-300">
+              Your <strong>{plan}</strong> plan has expired. You&apos;re now on the Free plan. Contact admin to renew.
+            </span>
           </div>
         )}
         <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-green-200 dark:border-green-900">
