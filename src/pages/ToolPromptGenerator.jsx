@@ -481,6 +481,15 @@ export default function ToolPromptGenerator() {
             </div>
           </header>
 
+          <div className="flex items-center gap-2 mb-5">
+            <Link to="/tools/prompt-generator" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[11px] font-bold bg-green-500 text-white shadow-sm">
+              <Wand2 size={12} /> Manual Engine
+            </Link>
+            <Link to="/tools/prompt-generator/auto" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[11px] font-bold border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-green-400 hover:text-green-600 transition-colors">
+              <Sparkles size={12} /> Auto Engine
+            </Link>
+          </div>
+
           {gate.cost > 0 && (
             <div className="flex items-start gap-2 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-900/10 px-3 py-2.5 mb-5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
               <Info size={13} className="shrink-0 mt-0.5" />

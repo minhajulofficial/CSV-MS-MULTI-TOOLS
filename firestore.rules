@@ -100,6 +100,17 @@ service cloud.firestore {
         allow read, update, delete: if isOwner(uid) || isAdmin();
       }
 
+      // Auto Engine chat sessions + messages. Owner-only + admin.
+      match /auto_engine_sessions/{sessionId} {
+        allow create: if isOwner(uid);
+        allow read, update, delete: if isOwner(uid) || isAdmin();
+        match /messages/{messageId} {
+          allow create: if isOwner(uid);
+          allow read: if isOwner(uid) || isAdmin();
+          allow update, delete: if isOwner(uid) || isAdmin();
+        }
+      }
+
       // Asset Tracker user-owned data (microstock portfolio tracking).
       // Same owner scoping as the other sub-collections above: the owner
       // creates/reads/updates/deletes their own docs, the admin can all of
@@ -315,6 +326,13 @@ service cloud.firestore {
       allow create: if isAdmin() || (isSignedIn() && request.resource.data.uid == request.auth.uid);
       allow update: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow delete: if isAdmin();
+    }
+
+    // Master prompts for Auto Engine. Admin CRUD; any signed-in user
+    // can read active ones (client filters isActive).
+    match /master_prompts/{promptId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
     }
 
     // Usage / analytics event log. Two roles:
