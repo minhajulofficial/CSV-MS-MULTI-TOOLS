@@ -11,7 +11,6 @@ import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
-import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useToolGate } from '../hooks/useToolGate';
 import { compressImage } from '../services/aiApi';
@@ -155,7 +154,6 @@ function Toggle({ checked, onChange, label, note }) {
 
 export default function ToolPromptGenerator() {
   const meta = getToolSeo('promptGenerator') || {};
-  const { currentUser } = useAuth();
   const toast = useToast();
   const gate = useToolGate('promptGenerator');
 
