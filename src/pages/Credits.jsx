@@ -1,17 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock, RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
+import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock, RefreshCw, AlertTriangle } from 'lucide-react';
 import { sortedPriceEntries } from '../utils/pricing';
 import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
 import PaymentModal from '../components/PaymentModal';
 import { useAuth } from '../contexts/AuthContext';
-import { useSiteSettings } from '../contexts/SettingsContext';
 import { getAppSettings, listMyPaymentRequests, renewUserPlan } from '../services/userService';
 
 export default function Credits() {
   const { currentUser, userDoc, loading } = useAuth();
-  const { settings } = useSiteSettings();
   const [packs, setPacks] = useState(null);
   const [paymentPlan, setPaymentPlan] = useState(null);
   const [history, setHistory] = useState([]);
