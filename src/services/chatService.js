@@ -2,7 +2,7 @@ import {
   collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc,
   query, orderBy, serverTimestamp, onSnapshot,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { db } from '../firebase/config';
 
 function chatSessionsColl(uid) {
   return collection(db, 'users', uid, 'auto_engine_sessions');

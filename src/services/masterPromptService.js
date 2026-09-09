@@ -2,7 +2,7 @@ import {
   collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc,
   query, orderBy, serverTimestamp, onSnapshot,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { db } from '../firebase/config';
 
 const MASTER_PROMPTS_COLLECTION = 'master_prompts';
 
