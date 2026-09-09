@@ -11,7 +11,6 @@ import {
   UserCheck,
   UserX,
   Plus,
-  Minus,
   BarChart3,
   Megaphone,
   Sliders,
@@ -420,19 +419,6 @@ export default function AdminPanel() {
 
   if (!admin) return <Navigate to="/" replace />;
 
-  async function togglePlan(user) {
-    const ids = allPlanIds;
-    const cur = ids.indexOf(user.plan || 'free');
-    const next = ids[(cur + 1) % ids.length] || 'free';
-    try {
-      await setUserPlan(user.id, next);
-      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, plan: next } : u)));
-      toast.success(`${user.email}: ${next}`);
-    } catch {
-      toast.error('Failed to update plan.');
-    }
-  }
-
   async function handleRenewPlan(user) {
     try {
       await renewUserPlan(user.id, user.plan);
@@ -508,18 +494,6 @@ export default function AdminPanel() {
       toast.success('User record deleted.');
     } catch {
       toast.error('Failed to delete user.');
-    }
-  }
-
-  async function handleGrant(user, amount) {
-    try {
-      await grantCredits(user.id, amount);
-      setUsers((prev) =>
-        prev.map((u) => (u.id === user.id ? { ...u, credits: (u.credits || 0) + amount } : u))
-      );
-      toast.success(`${amount > 0 ? 'Granted' : 'Removed'} ${Math.abs(amount)} credits.`);
-    } catch {
-      toast.error('Failed to update credits.');
     }
   }
 
