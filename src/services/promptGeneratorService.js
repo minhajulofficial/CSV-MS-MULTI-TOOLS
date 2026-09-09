@@ -577,55 +577,25 @@ Return STRICT JSON only:
 export async function polishNWithAi(s, compiled, count = 3, callbacks = {}) {
   const minChars = Number(s.minChars) || 1500;
   const maxChars = Number(s.maxChars) || 2200;
-  const lenReq = `${minChars > 0 ? `at least ${minChars}` : ''}${minChars > 0 && maxChars > 0 ? ' and ' : ''}${maxChars > 0 ? `at most ${maxChars}` : ''} characters`.trim() || '1500–2200';
-  const fieldsSpec = {
-    keywords: tokenize(s.keywords),
-    description: s.description,
-    negativeWords: s.negativeWords,
-    imageType: s.imageType,
-    rasterType: s.rasterType,
-    vector: s.imageType === 'vector' ? {
-      colorFormat: s.vectorColorFormat,
-      type: s.vectorType,
-      iconMode: s.iconMode,
-      iconLayout: s.iconLayout,
-      iconCount: s.iconCount,
-      iconColCount: s.iconColCount,
-      colorCount: s.vectorColorCount,
-      traceFriendly: s.traceFriendly !== false,
-    } : undefined,
-    size: sizeLabel(s),
-    ratio: s.ratio,
-  };
   const isVector = s.imageType === 'vector';
-  const instruction = `You are an expert microstock prompt engineer. Write image-generation prompts that sell on Adobe Stock, Shutterstock, Getty Images and other microstock platforms.
+  const instruction = `Generate ${count} unique microstock image prompts.
 
-CRITICAL RULES:
-1. Each prompt MUST be exactly ${lenReq} characters long
-2. NO brands, NO celebrities, NO copyrighted characters, NO logos, NO trademarks, NO real people names
-3. NO prefixes like "Prompt:" or "Subject:" — just the raw prompt text
-4. Each prompt must be a complete, standalone description that an AI image generator can use directly
-5. Every prompt must match the image type (${isVector ? 'VECTOR — flat, no gradient, trace-ready, scalable' : 'RASTER — photorealistic, high-resolution photograph'})
-${isVector ? `6. Vector prompts MUST specify: flat colors, no gradient, no shading, no texture, clean edges, trace-friendly paths` : `6. Raster prompts MUST specify: high-resolution photograph, crisp focus, true colors, professional lighting`}
-7. Include the aspect ratio ${s.ratio} naturally in the description
-8. Use rich, sales-optimized language that microstock buyers search for
-9. Each variant must be distinctly different — different composition, different lighting, different angle, different mood
+Image type: ${isVector ? 'VECTOR (flat, no gradient, trace-ready)' : 'RASTER (photorealistic photo)'}
+Aspect ratio: ${s.ratio}
+Size: ${sizeLabel(s)}
+Keywords: ${tokenize(s.keywords).join(', ')}
+${s.description ? `Description: ${s.description}` : ''}
+${isVector ? `Vector type: ${s.vectorType}, color: ${s.vectorColorFormat}, trace-friendly: ${s.traceFriendly !== false}` : `Raster type: ${s.rasterType}`}
 
-BRIEF:
-${JSON.stringify(fieldsSpec, null, 2)}
+Rules:
+- Each prompt 1500-2200 characters
+- No brands, celebrities, or copyrighted content
+- No "Prompt:" prefix — just the description text
+- Each prompt must be completely different from the others
+- Include rich detail: lighting, composition, mood, texture, style
 
-BASE TEMPLATE:
-${compiled ? compiled.prompt : 'No template — generate from the brief above.'}
-
-Write ${count} COMPLETELY DIFFERENT, unique, production-grade prompts. Each must be a full, detailed description (${lenReq} chars) that an AI image generator can render directly.
-
-Return STRICT JSON only:
-{
-  "prompts": [
-    { "prompt": "the full prompt text here...", "negativePrompt": "comma-separated things to avoid" },
-    { "prompt": "second completely different prompt...", "negativePrompt": "..." }
-  ]
-}`;
+Respond with ONLY this JSON (no other text):
+{"prompts":[{"prompt":"full prompt text","negativePrompt":"things to avoid"}]}`;
   const { text, provider, fallback } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', callbacks);
   const parsed = parseJsonStrict(text);
   const list = Array.isArray(parsed.prompts)

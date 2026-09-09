@@ -18,7 +18,7 @@ import {
   ASPECT_RATIOS, IMAGE_TYPES,
   RASTER_TYPES, VECTOR_COLOR_FORMATS, VECTOR_TYPES, ICON_MODES,
   ICON_LAYOUTS, VECTOR_COLOR_COUNTS, SIZE_PRESETS,
-  compileMicrostockPrompt,
+  compileMicrostockPrompt, buildVariants,
   findIpRisks, researchKeywordsWithAi, describeReferenceImage,
   ipAuditWithAi, polishNWithAi,
   conceptsFromCsv, buildPromptCsv, buildPromptTxt, downloadText,
@@ -330,23 +330,35 @@ export default function ToolPromptGenerator() {
     setAiBusy('generate');
     try {
       await gate.charge({ mode: 'pro', model: 'ai', platform: 'stock', ratio: s.ratio });
-      const res = await polishNWithAi(s, null, n, { onFallback: fb });
-      let items = res.prompts.map((p, i) => ({
-        prompt: p.prompt,
-        negativePrompt: p.negativePrompt,
-        variant: i + 1,
-        subject: subjectText,
-        imageType: s.imageType,
-        rasterType: s.rasterType || '',
-        vectorType: s.vectorType || '',
-        size: (() => {
-          if (s.sizeId === 'custom' && (Number(s.customW) > 0 || Number(s.customH) > 0))
-            return `${Number(s.customW) || '?'} × ${Number(s.customH) || '?'} px`;
-          const p = SIZE_PRESETS.find((x) => x.id === s.sizeId);
-          return p ? p.label : '—';
-        })(),
-        ratio: s.ratio || '1:1',
-        pro: true,
+      let items = [];
+      try {
+        const res = await polishNWithAi(s, null, n, { onFallback: fb });
+        items = res.prompts.map((p, i) => ({
+          prompt: p.prompt,
+          negativePrompt: p.negativePrompt,
+          variant: i + 1,
+          subject: subjectText,
+          imageType: s.imageType,
+          rasterType: s.rasterType || '',
+          vectorType: s.vectorType || '',
+          size: (() => {
+            if (s.sizeId === 'custom' && (Number(s.customW) > 0 || Number(s.customH) > 0))
+              return `${Number(s.customW) || '?'} × ${Number(s.customH) || '?'} px`;
+            const p = SIZE_PRESETS.find((x) => x.id === s.sizeId);
+            return p ? p.label : '—';
+          })(),
+          ratio: s.ratio || '1:1',
+          pro: true,
+          provider: res.provider,
+          fallback: res.fallback,
+          ts: Date.now() + i,
+        }));
+      } catch (aiErr) {
+        console.warn('AI polish failed, falling back to local compilation:', aiErr);
+        const localItems = buildVariants(s, n);
+        items = localItems.map((v) => ({ ...v, subject: subjectText, pro: false, ts: Date.now() + Math.random() }));
+        toast.warn('AI unavailable — using local compilation.');
+      }
         provider: res.provider,
         fallback: res.fallback,
         ts: Date.now() + i,
