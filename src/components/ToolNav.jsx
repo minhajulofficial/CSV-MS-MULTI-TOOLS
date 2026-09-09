@@ -12,7 +12,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, ChevronDown, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, BarChart3, Eraser,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, BarChart3, Eraser,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -27,10 +27,7 @@ const NAV_ITEMS = [
   { key: 'vectorizer', to: '/tools/vectorizer',  label: 'Vectorizer',         Icon: Scissors    },
   { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },
   { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Builder', Icon: SquareStack },
-  { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'Prompt Generator', Icon: Wand2, children: [
-    { key: 'promptGeneratorManual', to: '/tools/prompt-generator', label: 'Manual Engine', Icon: Wand2 },
-    { key: 'promptGeneratorAuto', to: '/tools/prompt-generator/auto', label: 'Auto Engine', Icon: Sparkles },
-  ] },
+  { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'Prompt Generator', Icon: Wand2 },
   { key: 'photoroomAi', to: '/tools/photoroom-ai', label: 'PhotoRoom AI', Icon: Eraser },
 ];
 
@@ -397,72 +394,13 @@ export default function ToolNav() {
 // secondary "More" section. Keeps badge / lock / cost rendering
 // identical no matter where the tool lives.
 function ToolLink({ item, location, admin, currentUser, onNavigate, collapsed }) {
-  const { key, to, label, Icon, cfg, external, children } = item;
-  const [expanded, setExpanded] = useState(false);
+  const { key, to, label, Icon, cfg, external } = item;
   const access = cfg?.accessLevel || 'free';
   const cost = Number(cfg?.cost) || 0;
   const requireLogin = cfg?.requireLogin !== false;
   const locked = !external && !admin && requireLogin && !currentUser;
   const isActive = !external && (location.pathname === to
     || (to !== '/' && location.pathname.startsWith(to)));
-  const hasChildren = children && children.length > 0;
-  const isParentActive = hasChildren && children.some((c) => location.pathname === c.to || location.pathname.startsWith(c.to));
-
-  if (hasChildren) {
-    return (
-      <li key={key}>
-        <div className="flex items-center">
-          <button
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            className={`flex-1 group flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-              collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-            } ${
-              isParentActive
-                ? 'bg-green-500 text-white shadow-sm'
-                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-            }`}
-          >
-            <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-              isParentActive
-                ? 'bg-white/20 text-white'
-                : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white'
-            }`}>
-              <Icon size={13} />
-            </span>
-            <span className={`flex-1 truncate text-left ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
-            {!collapsed && (
-              <ChevronDown size={11} className={`transition-transform ${expanded ? 'rotate-180' : ''}`} />
-            )}
-          </button>
-        </div>
-        {expanded && !collapsed && (
-          <ul className="ml-6 mt-0.5 space-y-0.5">
-            {children.map((child) => {
-              const childActive = location.pathname === child.to || location.pathname.startsWith(child.to);
-              return (
-                <li key={child.key}>
-                  <Link
-                    to={child.to}
-                    onClick={onNavigate}
-                    className={`flex items-center gap-2 py-1.5 px-3 rounded-lg text-[11px] font-semibold transition-colors ${
-                      childActive
-                        ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
-                        : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/50 hover:text-gray-700 dark:hover:text-gray-200'
-                    }`}
-                  >
-                    <child.Icon size={11} />
-                    <span>{child.label}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </li>
-    );
-  }
-
   const linkCls = `group flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
     collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
   } ${
