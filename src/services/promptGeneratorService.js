@@ -571,6 +571,41 @@ Return STRICT JSON only:
 }
 
 /**
+ * Generate a single polished prompt variant.
+ * Returns { prompt, negativePrompt, provider, fallback }.
+ */
+export async function polishOneWithAi(s, compiled, callbacks = {}) {
+  const minChars = Number(s.minChars) || 1500;
+  const maxChars = Number(s.maxChars) || 2200;
+  const isVector = s.imageType === 'vector';
+  const instruction = `Generate 1 unique microstock image prompt.
+
+Image type: ${isVector ? 'VECTOR (flat, no gradient, trace-ready)' : 'RASTER (photorealistic photo)'}
+Aspect ratio: ${s.ratio}
+Size: ${sizeLabel(s)}
+Keywords: ${tokenize(s.keywords).join(', ')}
+${s.description ? `Description: ${s.description}` : ''}
+${isVector ? `Vector type: ${s.vectorType}, color: ${s.vectorColorFormat}, trace-friendly: ${s.traceFriendly !== false}` : `Raster type: ${s.rasterType}`}
+
+Rules:
+- Prompt must be 1500-2200 characters
+- No brands, celebrities, or copyrighted content
+- No "Prompt:" prefix — just the description text
+- Include rich detail: lighting, composition, mood, texture, style
+
+Respond with ONLY this JSON (no other text):
+{"prompt":"full prompt text","negativePrompt":"things to avoid"}`;
+  const { text, provider, fallback } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', callbacks);
+  const parsed = parseJsonStrict(text);
+  return {
+    prompt: fitLength(String(parsed.prompt || '').trim(), minChars, maxChars),
+    negativePrompt: String(parsed.negativePrompt || compiled?.negativePrompt || ''),
+    provider,
+    fallback,
+  };
+}
+
+/**
  * Generate a set of `count` polished prompt variants honoring min/max length.
  * Returns { prompts: [{prompt, negativePrompt}], provider, fallback }.
  */

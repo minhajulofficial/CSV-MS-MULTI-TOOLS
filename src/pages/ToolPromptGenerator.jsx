@@ -20,7 +20,7 @@ import {
   ICON_LAYOUTS, VECTOR_COLOR_COUNTS, SIZE_PRESETS,
   compileMicrostockPrompt, buildVariants,
   findIpRisks, researchKeywordsWithAi, describeReferenceImage,
-  ipAuditWithAi, polishNWithAi,
+  ipAuditWithAi, polishOneWithAi,
   conceptsFromCsv, buildPromptCsv, buildPromptTxt, downloadText,
 } from '../services/promptGeneratorService';
 
@@ -330,42 +330,54 @@ export default function ToolPromptGenerator() {
     setAiBusy('generate');
     try {
       await gate.charge({ mode: 'pro', model: 'ai', platform: 'stock', ratio: s.ratio });
-      let items = [];
-      try {
-        const res = await polishNWithAi(s, null, n, { onFallback: fb });
-        items = res.prompts.map((p, i) => ({
-          prompt: p.prompt,
-          negativePrompt: p.negativePrompt,
-          variant: i + 1,
-          subject: subjectText,
-          imageType: s.imageType,
-          rasterType: s.rasterType || '',
-          vectorType: s.vectorType || '',
-          size: (() => {
-            if (s.sizeId === 'custom' && (Number(s.customW) > 0 || Number(s.customH) > 0))
-              return `${Number(s.customW) || '?'} × ${Number(s.customH) || '?'} px`;
-            const p = SIZE_PRESETS.find((x) => x.id === s.sizeId);
-            return p ? p.label : '—';
-          })(),
-          ratio: s.ratio || '1:1',
-          pro: true,
-          provider: res.provider,
-          fallback: res.fallback,
-          ts: Date.now() + i,
-        }));
-      } catch (aiErr) {
-        console.warn('AI polish failed, falling back to local compilation:', aiErr);
-        const localItems = buildVariants(s, n);
-        items = localItems.map((v) => ({ ...v, subject: subjectText, pro: false, ts: Date.now() + Math.random() }));
-        toast.warn('AI unavailable — using local compilation.');
+      const sizeText = (() => {
+        if (s.sizeId === 'custom' && (Number(s.customW) > 0 || Number(s.customH) > 0))
+          return `${Number(s.customW) || '?'} × ${Number(s.customH) || '?'} px`;
+        const p = SIZE_PRESETS.find((x) => x.id === s.sizeId);
+        return p ? p.label : '—';
+      })();
+      const placeholders = Array.from({ length: n }, (_, i) => ({
+        prompt: '',
+        negativePrompt: '',
+        variant: i + 1,
+        subject: subjectText,
+        imageType: s.imageType,
+        rasterType: s.rasterType || '',
+        vectorType: s.vectorType || '',
+        size: sizeText,
+        ratio: s.ratio || '1:1',
+        pro: false,
+        processing: true,
+        ts: Date.now() + i,
+      }));
+      setOutputs((prev) => [...placeholders, ...prev].slice(0, 200));
+      let successCount = 0;
+      for (let i = 0; i < n; i++) {
+        try {
+          const res = await polishOneWithAi(s, null, { onFallback: fb });
+          setOutputs((prev) => prev.map((o) => o.ts === placeholders[i].ts ? {
+            ...o,
+            prompt: res.prompt,
+            negativePrompt: res.negativePrompt,
+            pro: true,
+            processing: false,
+            provider: res.provider,
+            fallback: res.fallback,
+          } : o));
+          successCount++;
+        } catch {
+          const local = buildVariants(s, 1)[0];
+          setOutputs((prev) => prev.map((o) => o.ts === placeholders[i].ts ? {
+            ...o,
+            prompt: local.prompt,
+            negativePrompt: local.negativePrompt,
+            pro: false,
+            processing: false,
+          } : o));
+        }
       }
-      items = items.filter((it, idx, arr) => !arr.slice(0, idx).some((x) => x.prompt === it.prompt));
-      if (!items.length) {
-        toast.warn('Nothing generated — try adjusting keywords or length bounds.');
-      } else {
-        setOutputs((prev) => [...items, ...prev].slice(0, 200));
-        toast.success(`${items.length} prompt(s) generated with AI polish.`);
-      }
+      if (successCount > 0) toast.success(`${successCount} prompt(s) generated with AI polish.`);
+      else toast.warn('AI unavailable — using local compilation.');
     } catch (err) { toast.error(err.message || 'Generation failed.'); }
     finally { setAiBusy(null); }
   }
@@ -787,21 +799,30 @@ export default function ToolPromptGenerator() {
               <div className="grid gap-3 md:grid-cols-2">
                 {outputs.map((o, i) => (
                   <div key={`${o.ts}-${i}`} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-3">
-                    <div className="flex items-center justify-between mb-1.5 gap-2">
-                      <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 truncate">
-                        {i + 1}. {o.subject || 'Prompt'}
-                      </span>
-                      <button type="button" onClick={() => copy(o.prompt, `${o.ts}-${i}`)} className="inline-flex items-center gap-1 text-[10px] font-bold text-green-600 hover:underline shrink-0">
-                        {copiedId === `${o.ts}-${i}` ? <Check size={11} /> : <Copy size={11} />} Copy
-                      </button>
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-gray-700 dark:text-gray-300">{o.prompt}</p>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                      <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500 capitalize">{o.imageType}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500">{o.size}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500">{o.ratio}</span>
-                      {o.pro && <span className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-[9px] font-bold">AI polished</span>}
-                    </div>
+                    {o.processing ? (
+                      <div className="flex flex-col items-center justify-center py-4 gap-2">
+                        <div className="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-[10px] font-bold text-green-600 dark:text-green-400">Generating prompt {o.variant}...</span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between mb-1.5 gap-2">
+                          <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 truncate">
+                            {o.variant}. {o.subject || 'Prompt'}
+                          </span>
+                          <button type="button" onClick={() => copy(o.prompt, `${o.ts}-${i}`)} className="inline-flex items-center gap-1 text-[10px] font-bold text-green-600 hover:underline shrink-0">
+                            {copiedId === `${o.ts}-${i}` ? <Check size={11} /> : <Copy size={11} />} Copy
+                          </button>
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-gray-700 dark:text-gray-300">{o.prompt}</p>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500 capitalize">{o.imageType}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500">{o.size}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500">{o.ratio}</span>
+                          {o.pro && <span className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-[9px] font-bold">AI polished</span>}
+                        </div>
+                      </>
+                    )}
                   </div>
                 ))}
               </div>
