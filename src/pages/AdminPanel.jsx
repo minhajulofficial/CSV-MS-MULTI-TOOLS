@@ -25,6 +25,7 @@ import {
   X,
   Wrench,
   Wand2,
+  BookOpen,
   AlertTriangle,
   KeyRound,
   Key,
