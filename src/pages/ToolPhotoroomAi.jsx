@@ -84,11 +84,11 @@ export default function ToolPhotoroomAi() {
   const isActive = license && license.status === 'active' && (!license.expiresOn || new Date(license.expiresOn) > new Date());
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#0a1a0f]">
+    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100">
       <SiteMeta title="PhotoRoom AI — Background Remover Extension" description={description} />
-      <Topbar />
       <ToolNav />
-      <main className="pl-0 lg:pl-[var(--toolnav-w,220px)] pt-[56px]">
+      <Topbar hideSidebarToggle withToolNav />
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-4xl mx-auto space-y-8 p-5 pb-12">
 
         {/* Hero — compact for all users */}
