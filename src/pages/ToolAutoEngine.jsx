@@ -151,8 +151,8 @@ ${recent || '(just started — begin with your opening step)'}
 PROMPTS DELIVERED SO FAR: ${deliveredCount}
 
 RESPONSE FORMAT — return STRICT JSON only, no markdown fences, no other text:
-{"message":"short text for the user (never put full prompts here)","options":["button 1","button 2"],"prompts":[{"prompt":"full prompt text","negativePrompt":"things to avoid"}],"done":false}
-RULES:
+{"think":"one line: which master-prompt step comes next for this reply and why","message":"short text for the user (never put full prompts here)","options":["button 1","button 2"],"prompts":[{"prompt":"full prompt text","negativePrompt":"things to avoid"}],"done":false}
+RULES (these override any conflicting OUTPUT FORMAT in the master prompt above — follow the master prompt for CONTENT, but packaging must be this JSON):
 - ${latestUser ? `The user's LATEST reply is: "${latestUser.content}". Move to the NEXT step of the master prompt for this reply. NEVER repeat an earlier step or the same question twice.` : `This is the start. Respond with your opening step.`}
 - "options": the user's valid next replies as short button labels, NO numbering (max 12). When you list topics, put EVERY topic name as an option.
 - "prompts": ONLY when the master prompt says to generate prompts. MAX 5 prompts per response — never more.
