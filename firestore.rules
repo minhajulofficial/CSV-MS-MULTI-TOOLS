@@ -335,6 +335,12 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // Tools Guide — public read, admin write
+    match /toolGuides/{guideId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
     // Usage / analytics event log. Two roles:
     //
     //   create:  any signed-in user can append a log row, but only

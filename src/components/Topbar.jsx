@@ -15,7 +15,6 @@ import NotificationPopup, { useUnreadNotifications } from './popups/Notification
 import DeveloperBioPopup from './popups/DeveloperBioPopup';
 import TutorialModal from './popups/TutorialModal';
 import PopoverBackdrop from './popups/PopoverBackdrop';
-import ToolGuidePopup from './popups/ToolGuidePopup';
 
 export default function Topbar({
   sidebarCollapsed,
@@ -291,7 +290,6 @@ export default function Topbar({
 
 function ToolsDropdown() {
   const [open, setOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
   const { settings } = useSiteSettings();
   const { currentUser } = useAuth();
   const admin = isAdmin(currentUser);
@@ -376,9 +374,9 @@ function ToolsDropdown() {
                   <span className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
                 </div>
                 {moreItems.map(renderRow)}
-                <button
-                  type="button"
-                  onClick={() => { setOpen(false); setGuideOpen(true); }}
+                <Link
+                  to="/guide"
+                  onClick={() => setOpen(false)}
                   className="flex items-center gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors w-full text-left"
                 >
                   <BookOpen size={12} />
@@ -386,7 +384,7 @@ function ToolsDropdown() {
                   <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider ml-auto">
                     Free
                   </span>
-                </button>
+                </Link>
               </>
             )}
             {othersItems.length > 0 && (
@@ -409,9 +407,6 @@ function ToolsDropdown() {
         </div>
       )}
 
-      {guideOpen && (
-        <ToolGuidePopup onClose={() => setGuideOpen(false)} />
-      )}
     </div>
   );
 

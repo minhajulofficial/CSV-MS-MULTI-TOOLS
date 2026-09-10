@@ -89,6 +89,7 @@ import NotificationsTab from '../components/admin/NotificationsTab';
 import { savePhotoroomLicense, makeLicenseKey, listPhotoroomLicenses } from '../services/photoroomAdminService';
 import FlowAiProAdminTab from '../components/admin/FlowAiProAdminTab';
 import MasterPromptsTab from '../components/admin/MasterPromptsTab';
+import ToolGuidesAdminTab from '../components/admin/ToolGuidesAdminTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -129,6 +130,7 @@ const TAB_GROUPS = [
       { id: 'photoroom', label: 'Photoroom', icon: Sparkles },
       { id: 'flow-ai-pro', label: 'Flow AI Pro', icon: Crown },
       { id: 'master-prompts', label: 'Master Prompts', icon: Wand2 },
+      { id: 'tool-guides', label: 'Tools Guide', icon: BookOpen },
     ],
   },
   {
@@ -1522,6 +1524,10 @@ export default function AdminPanel() {
 
       {tab === 'master-prompts' && currentUser && (
         <MasterPromptsTab currentUser={currentUser} />
+      )}
+
+      {tab === 'tool-guides' && (
+        <ToolGuidesAdminTab />
       )}
 
       {tab === 'reports' && (
