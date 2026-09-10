@@ -1,0 +1,257 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Inter', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Use Noto Sans Bengali for any Bangla codepoint while keeping Inter for
+   Latin. The :lang(bn) selector takes care of explicitly tagged content;
+   the unicode-range fallback in body handles inline Bangla without tags. */
+:lang(bn),
+.font-bengali {
+  font-family: 'Noto Sans Bengali', 'Inter', system-ui, sans-serif;
+}
+
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+.dark ::-webkit-scrollbar-thumb { background: #1e3a2a; }
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: #e2e8f0;
+}
+.dark input[type='range']::-webkit-slider-runnable-track {
+  background: #1e3a2a;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #22c55e;
+  cursor: pointer;
+  margin-top: -5px;
+}
+input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #22c55e;
+  cursor: pointer;
+  border: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+
+.modal-overlay {
+  animation: fadeIn 0.2s ease;
+}
+.modal-content {
+  animation: slideUp 0.3s ease;
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes slideUp {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* ── Page / section entrance animations ── */
+.animate-fade-in {
+  animation: fadeIn 0.5s ease-out both;
+}
+.animate-slide-up {
+  animation: slideUp 0.5s ease-out both;
+}
+.animate-slide-in-left {
+  animation: slideInLeft 0.5s ease-out both;
+}
+.animate-slide-in-right {
+  animation: slideInRight 0.5s ease-out both;
+}
+.animate-scale-in {
+  animation: scaleIn 0.4s ease-out both;
+}
+@keyframes slideInLeft {
+  from { transform: translateX(-24px); opacity: 0; }
+  to   { transform: translateX(0);     opacity: 1; }
+}
+@keyframes slideInRight {
+  from { transform: translateX(24px); opacity: 0; }
+  to   { transform: translateX(0);    opacity: 1; }
+}
+@keyframes scaleIn {
+  from { transform: scale(0.92); opacity: 0; }
+  to   { transform: scale(1);    opacity: 1; }
+}
+
+/* Stagger children: apply .stagger-children on the parent.
+   Uses `backwards` fill mode (not `both`/`forwards`) so the final
+   `translateY(0)` keyframe is NOT persisted as a permanent transform.
+   A lingering identity transform on an ancestor creates a containing
+   block, which makes every `position: fixed` element inside the page
+   (Topbar, modals) lay out relative to that ancestor instead of the
+   viewport — and on Windows Chrome/Edge this also triggers the
+   intermittent full-black compositor bug when such layers re-composite. */
+.stagger-children > * { animation: slideUp 0.45s ease-out backwards; }
+.stagger-children > *:nth-child(1) { animation-delay: 0.04s; }
+.stagger-children > *:nth-child(2) { animation-delay: 0.08s; }
+.stagger-children > *:nth-child(3) { animation-delay: 0.12s; }
+.stagger-children > *:nth-child(4) { animation-delay: 0.16s; }
+.stagger-children > *:nth-child(5) { animation-delay: 0.20s; }
+.stagger-children > *:nth-child(6) { animation-delay: 0.24s; }
+.stagger-children > *:nth-child(7) { animation-delay: 0.28s; }
+.stagger-children > *:nth-child(8) { animation-delay: 0.32s; }
+.stagger-children > *:nth-child(9) { animation-delay: 0.36s; }
+
+/* Card hover lift */
+.hover-lift {
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.hover-lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 25px rgba(0,0,0,0.08);
+}
+.dark .hover-lift:hover {
+  box-shadow: 0 8px 25px rgba(0,0,0,0.3);
+}
+
+/* Glow pulse for CTA buttons */
+.glow-pulse {
+  animation: glowPulse 2.5s ease-in-out infinite;
+}
+@keyframes glowPulse {
+  0%, 100% { box-shadow: 0 0 6px rgba(34,197,94,0.3); }
+  50%      { box-shadow: 0 0 20px rgba(34,197,94,0.5); }
+}
+
+/* Gradient shimmer for hero text */
+.shimmer-text {
+  background: linear-gradient(90deg, #22c55e 0%, #4ade80 40%, #a3e635 60%, #22c55e 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 3s linear infinite;
+}
+@keyframes shimmer {
+  to { background-position: 200% center; }
+}
+
+/* Before-after comparison slider */
+.compare-slider {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+}
+.compare-slider__overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.compare-slider__handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: #fff;
+  cursor: col-resize;
+  z-index: 10;
+  box-shadow: 0 0 8px rgba(0,0,0,0.3);
+}
+.compare-slider__handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+
+/* Floating particle bg for hero */
+.floating-dots {
+  background-image: radial-gradient(circle, rgba(34,197,94,0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.dark .floating-dots {
+  background-image: radial-gradient(circle, rgba(34,197,94,0.08) 1px, transparent 1px);
+}
+
+/* Smooth page transitions.
+   IMPORTANT: uses `animation-fill-mode: backwards`. The keyframe ends on
+   `transform: translateY(0)`, and with `both`/`forwards` that final transform
+   stays applied to the page container forever. A `transform` (even identity)
+   on an ancestor creates a containing block, so every `position: fixed` modal
+   rendered *inside* the page (Auth, API Keys, Payment, etc.) is then laid out
+   relative to that container instead of the viewport — making popups appear
+   below the fold and only become visible after you scroll the long page.
+   `backwards` fills only during the animation and reverts to no-transform
+   afterwards, so fixed modals always sit on top of the viewport. */
+.page-enter {
+  animation: pageEnter 0.35s ease-out backwards;
+}
+@keyframes pageEnter {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Markdown body for admin-managed /p/:slug pages. Minimal "prose"-like
+   styling — picks up our app font + dark mode colours and keeps spacing
+   consistent with the rest of the site. */
+.custom-page-body { word-wrap: break-word; }
+.custom-page-body h1 { font-size: 1.5rem; font-weight: 800; margin-top: 1.75rem; margin-bottom: 0.75rem; line-height: 1.2; }
+.custom-page-body h2 { font-size: 1.25rem; font-weight: 700; margin-top: 1.5rem; margin-bottom: 0.6rem; line-height: 1.3; }
+.custom-page-body h3 { font-size: 1.05rem; font-weight: 700; margin-top: 1.25rem; margin-bottom: 0.5rem; line-height: 1.35; }
+.custom-page-body h4, .custom-page-body h5, .custom-page-body h6 { font-size: 0.95rem; font-weight: 700; margin-top: 1rem; margin-bottom: 0.4rem; }
+.custom-page-body p { margin-bottom: 0.85rem; }
+.custom-page-body a { color: #16a34a; text-decoration: underline; text-underline-offset: 2px; }
+.custom-page-body a:hover { color: #15803d; }
+.dark .custom-page-body a { color: #4ade80; }
+.dark .custom-page-body a:hover { color: #86efac; }
+.custom-page-body strong { font-weight: 700; }
+.custom-page-body em { font-style: italic; }
+.custom-page-body ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 0.85rem; }
+.custom-page-body ol { list-style: decimal; padding-left: 1.25rem; margin-bottom: 0.85rem; }
+.custom-page-body li { margin-bottom: 0.25rem; }
+.custom-page-body blockquote { border-left: 3px solid #16a34a; padding: 0.25rem 0 0.25rem 0.85rem; margin: 0.85rem 0; color: #4b5563; font-style: italic; }
+.dark .custom-page-body blockquote { color: #9ca3af; }
+.custom-page-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; padding: 0.1rem 0.3rem; border-radius: 0.25rem; background: #f3f4f6; }
+.dark .custom-page-body code { background: #1f2937; }
+.custom-page-body pre { background: #f3f4f6; padding: 0.85rem; border-radius: 0.5rem; margin: 0.85rem 0; overflow-x: auto; font-size: 0.85rem; }
+.dark .custom-page-body pre { background: #1f2937; }
+.custom-page-body pre code { background: transparent; padding: 0; }
+.custom-page-body img { max-width: 100%; height: auto; border-radius: 0.5rem; margin: 0.85rem 0; }
+.custom-page-body hr { border: 0; border-top: 1px solid #e5e7eb; margin: 1.5rem 0; }
+.dark .custom-page-body hr { border-top-color: #374151; }
+.custom-page-body table { width: 100%; border-collapse: collapse; margin: 0.85rem 0; font-size: 0.85rem; }
+.custom-page-body th, .custom-page-body td { border: 1px solid #e5e7eb; padding: 0.4rem 0.6rem; text-align: left; }
+.dark .custom-page-body th, .dark .custom-page-body td { border-color: #374151; }
+.custom-page-body th { background: #f9fafb; font-weight: 700; }
+.dark .custom-page-body th { background: #111827; }
