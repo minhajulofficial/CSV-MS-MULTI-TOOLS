@@ -592,24 +592,25 @@ ${priorPromptsText() || '(none yet)'}`;
             <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 mb-5">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-1">How many prompts do you need?</p>
               {summary && <p className="text-[11px] text-gray-500 mb-2 leading-relaxed">{summary}</p>}
-              <div className="flex flex-col sm:flex-row gap-2">
+              <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
                 <input
                   type="number"
                   min={1}
                   max={50}
+                  placeholder="10"
                   value={countNum}
                   onChange={(e) => setCountNum(e.target.value)}
                   disabled={generating}
-                  className="w-full sm:w-32 px-3 py-2.5 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-green-500/50 disabled:opacity-50"
+                  className="w-full sm:w-28 px-4 py-2.5 rounded-xl bg-white dark:bg-gray-900 border-2 border-gray-300 dark:border-gray-600 text-sm font-extrabold text-center text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20 disabled:opacity-50 shadow-sm"
                 />
                 <button
                   type="button"
                   onClick={handleGenerateCount}
                   disabled={generating || thinking}
-                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-xs font-bold transition-colors shadow-sm"
                 >
                   {generating ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
-                  Generate{Number(countNum) > 0 ? ` (${Math.max(1, Math.min(50, Number(countNum) || 5))} × ${gate.cost} credit)` : ''}
+                  Generate{Number(countNum) > 0 && gate.cost > 0 ? ` (${Math.max(1, Math.min(50, Number(countNum) || 5))} × ${gate.cost} credit${gate.cost > 1 ? 's' : ''})` : ''}
                 </button>
               </div>
             </section>
