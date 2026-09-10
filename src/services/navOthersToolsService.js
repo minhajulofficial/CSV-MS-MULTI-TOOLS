@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc,
+  collection, doc, getDocs, getDoc, setDoc, deleteDoc,
   query, orderBy, serverTimestamp, onSnapshot,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';

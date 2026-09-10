@@ -456,19 +456,4 @@ function ToolsDropdown() {
       : <Link key={to} to={to} onClick={() => setOpen(false)} className={cls}>{inner}</Link>;
   }
 
-  function renderGridRow({ to, label, Icon }) {
-    return (
-      <Link
-        key={to}
-        to={to}
-        onClick={() => setOpen(false)}
-        className="flex flex-col items-center gap-1.5 px-2 py-3 rounded-lg text-center transition-colors text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
-      >
-        <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-          <Icon size={14} />
-        </span>
-        <span className="text-[10px] font-bold leading-tight">{label}</span>
-      </Link>
-    );
-  }
 }
