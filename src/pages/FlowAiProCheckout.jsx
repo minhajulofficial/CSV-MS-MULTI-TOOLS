@@ -107,7 +107,7 @@ export default function FlowAiProCheckout() {
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
         <ToolNav />
         <Topbar hideSidebarToggle withToolNav />
-        <main className="flex-1 pt-[56px] lg:pl-[320px]">
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
           <div className="max-w-3xl mx-auto px-4 py-6 animate-pulse">
             <div className="h-4 w-32 rounded bg-gray-200 dark:bg-gray-800 mb-4" />
             <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-6">
@@ -128,7 +128,7 @@ export default function FlowAiProCheckout() {
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
         <ToolNav />
         <Topbar hideSidebarToggle withToolNav />
-        <main className="flex-1 pt-[56px] lg:pl-[320px]">
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
           <div className="max-w-2xl mx-auto px-4 py-8 text-center">
             <p className="text-gray-500 dark:text-gray-400">Item not found.</p>
             <Link to="/tools/flow-ai-pro" className="inline-flex items-center gap-1.5 mt-4 text-sm font-bold text-green-600 hover:text-green-500">← Back to Flow AI Pro</Link>
@@ -150,7 +150,7 @@ export default function FlowAiProCheckout() {
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav />
-      <main className="flex-1 pt-[56px] lg:pl-[320px]">
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-3xl mx-auto px-4 py-6">
           <Link to={`/tools/flow-ai-pro/${type}/${id}`} className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-green-600 dark:text-gray-400 dark:hover:text-green-400 mb-4">
             <ArrowLeft size={12} /> Back to Details

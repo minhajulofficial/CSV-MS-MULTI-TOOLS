@@ -90,7 +90,7 @@ export default function ToolStockBuilder() {
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
         <ToolNav />
         <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
-        <main className="flex-1 pt-[56px] lg:pl-[320px] flex items-center justify-center p-8">
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)] flex items-center justify-center p-8">
           <div className="max-w-md w-full rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-8 text-center">
             <h2 className="text-xl font-bold mb-2">Opening Stock Builder…</h2>
             <p className="text-sm text-gray-500 mb-4">Separate site e niye jawa hocche. Admin control main site thekei.</p>
@@ -107,7 +107,7 @@ export default function ToolStockBuilder() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px] lg:pl-[320px]">
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-[1200px] mx-auto px-3 md:px-5 py-6">
           <Link to="/tools/generator" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-4 transition-colors">
             <ArrowLeft size={14} /> Back to Generator

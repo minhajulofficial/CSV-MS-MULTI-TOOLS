@@ -757,7 +757,7 @@ export default function ToolDitherStudio() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px] lg:pl-[320px]">
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-[1200px] mx-auto px-3 md:px-5 py-6">
           <Link to="/tools/generator" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-4 transition-colors">
             <ArrowLeft size={14} /> Back to Generator

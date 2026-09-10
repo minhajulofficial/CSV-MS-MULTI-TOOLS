@@ -34,7 +34,7 @@ export default function ToolFlowAiPro() {
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
         <ToolNav />
         <Topbar hideSidebarToggle withToolNav />
-        <main className="flex-1 pt-[56px] lg:pl-[320px]">
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
           <div className="max-w-6xl mx-auto px-4 py-6 animate-pulse">
             <div className="h-8 w-48 rounded-lg bg-gray-200 dark:bg-gray-800 mb-4" />
             <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-6 md:p-8 mb-8">
@@ -69,7 +69,7 @@ export default function ToolFlowAiPro() {
       <SiteMeta {...getToolSeo('flowAiPro')} />
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav />
-      <main className="flex-1 pt-[56px] lg:pl-[320px]">
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-6xl mx-auto px-4 py-6 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold uppercase tracking-wider mb-4">
             <Crown size={12} /> Flow AI Pro — Central Hub

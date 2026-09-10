@@ -399,10 +399,11 @@ ${priorPromptsText() || '(none yet)'}`;
   return (
     <>
       <SiteMeta title="Auto Engine - AI Prompt Generator" url="/tools/prompt-generator/auto" />
-      <main className="min-h-screen bg-gray-50 dark:bg-gray-950 flex flex-col">
-        <Topbar />
+      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100">
         <ToolNav />
-        <div className="flex-1 w-full max-w-3xl mx-auto px-4 py-6">
+        <Topbar hideSidebarToggle withToolNav />
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+          <div className="w-full max-w-3xl mx-auto px-4 py-6">
           <Link to="/tools" className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-400 hover:text-green-600 mb-4">
             <ArrowLeft size={13} /> Back
           </Link>
@@ -688,8 +689,9 @@ ${priorPromptsText() || '(none yet)'}`;
             </section>
           )}
         </div>
-        <Footer />
-      </main>
+          <Footer />
+        </main>
+      </div>
     </>
   );
 }
