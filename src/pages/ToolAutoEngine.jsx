@@ -57,7 +57,23 @@ function extractListOptions(text) {
   return [...new Set(out)];
 }
 
-// Markdown prompt sections ("### Prompt 01 ... **NegativePrompt:** ...") → cards.
+// Truncated JSON salvage: pull complete {"prompt":"..."} objects out of a
+// cut-off response so partial batches still become cards instead of a loop.
+function extractPartialJsonPrompts(text) {
+  const out = [];
+  const re = /{[^{}]*"prompt"\s*:\s*"((?:[^"\\]|\\.)*)"[^{}]*}/g;
+  let m;
+  while ((m = re.exec(String(text || ''))) !== null) {
+    try {
+      const prompt = cleanText(JSON.parse(`"${m[1]}"`));
+      const neg = m[0].match(/"negativePrompt"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+      const negativePrompt = neg ? cleanText(JSON.parse(`"${neg[1]}"`)) : '';
+      if (prompt.length > 20) out.push({ prompt, negativePrompt, pro: true });
+    } catch { /* skip malformed chunk */ }
+    if (out.length >= 30) break;
+  }
+  return out;
+}
 function extractMarkdownPrompts(text) {
   const src = String(text || '');
   const parts = src.split(/(?=^#{0,3}\s*\**\s*Prompt\s*\d+)/gim).filter((p) => p.trim());
@@ -155,13 +171,18 @@ RULES:
         done: parsed.done === true,
       };
     } catch {
-      // AI ignored JSON — salvage what we can from markdown.
-      const prompts = extractMarkdownPrompts(text);
-      const options = extractListOptions(stripCodeBlocks(text)).slice(0, 50);
-      const content = cleanText(stripCodeBlocks(text)).slice(0, 1500) || 'Continue with the next step.';
+      // AI ignored JSON — salvage what we can instead of looping.
+      let prompts = extractMarkdownPrompts(text);
+      if (!prompts.length) prompts = extractPartialJsonPrompts(text);
+      const stripped = stripCodeBlocks(text);
+      const options = extractListOptions(stripped).slice(0, 50);
+      const cleaned = cleanText(stripped).slice(0, 1500);
+      if (!prompts.length && !cleaned && !options.length) {
+        throw new Error('AI returned an empty response. Tap the option again to retry this step.');
+      }
       return {
-        content: prompts.length ? `Generated ${prompts.length} prompt(s).` : content,
-        options: options.length ? options : ['Continue'],
+        content: prompts.length ? `Generated ${prompts.length} prompt(s).` : cleaned,
+        options: options.length ? options : (prompts.length ? ['Generate More'] : ['Continue']),
         prompts,
         done: false,
       };
@@ -202,6 +223,12 @@ RULES:
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
       const delivered = history.reduce((n, m) => n + (Array.isArray(m.prompts) ? m.prompts.length : 0), 0);
       const reply = await askAi(history, delivered);
+      // Stall guard: same empty reply twice = break the loop, don't burn credits.
+      const prevAi = [...history].reverse().find((m) => m.role === 'assistant');
+      if (!reply.prompts.length && prevAi && prevAi.content === reply.content
+        && (reply.options.length === 1 && reply.options[0] === 'Continue')) {
+        throw new Error('AI is repeating itself. Press Restart and try again.');
+      }
       setMessages([...history, { role: 'assistant', ...reply }]);
       if (reply.done) setDone(true);
       if (reply.prompts.length) toast.success(`${reply.prompts.length} prompt(s) generated!`);
