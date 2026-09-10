@@ -77,6 +77,7 @@ export default function Guide() {
   useEffect(() => {
     const p = searchParams.get('lang');
     if (p === 'bn' && lang !== 'bn') setLang('bn');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // once
 
   useEffect(() => {
