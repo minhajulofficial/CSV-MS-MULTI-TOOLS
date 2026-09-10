@@ -706,17 +706,29 @@ export function buildPromptCsv(items) {
   const headers = ['Prompt', 'Negative Prompt'];
   const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   const rows = (items || []).map((it) => [
-    esc(it.prompt),
-    esc(it.negativePrompt),
+    esc(cleanPromptText(it.prompt)),
+    esc(onePara(it.negativePrompt)),
   ]);
   return [headers.map((h) => `"${h}"`).join(','), ...rows.map((r) => r.join(','))].join('\n');
 }
 
 export function buildPromptTxt(items) {
   return (items || [])
-    .map((it) => it.prompt)
+    .map((it) => cleanPromptText(it.prompt))
     .filter(Boolean)
     .join('\n\n');
+}
+
+// One clean paragraph: strips leading labels like "Prompt:", "**Prompt 01:**"
+// and collapses all internal line breaks into single spaces.
+export function cleanPromptText(s) {
+  let t = String(s || '').replace(/\*\*/g, '').trim();
+  t = t.replace(/^\s*prompt\s*(#?\d+\s*[:\-–.)\]]?|\s*[:\-–]\s*)\s*/i, '');
+  return onePara(t);
+}
+
+export function onePara(s) {
+  return String(s || '').replace(/\s+/g, ' ').trim();
 }
 
 export function downloadText(content, filename, type = 'text/csv;charset=utf-8;') {

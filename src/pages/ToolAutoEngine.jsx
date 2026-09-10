@@ -15,7 +15,7 @@ import { subscribeActiveMasterPrompts } from '../services/masterPromptService';
 import { runVisionAi } from '../services/aiApi';
 import {
   buildPromptCsv, buildPromptTxt, downloadText,
-  PLACEHOLDER_PNG_B64,
+  PLACEHOLDER_PNG_B64, cleanPromptText, onePara,
 } from '../services/promptGeneratorService';
 
 const REASON_TEXT = {
@@ -86,8 +86,8 @@ function extractMarkdownPrompts(text) {
       prompt = part.slice(0, negIdx);
       negativePrompt = part.slice(negIdx).replace(/^.*?:\s*/, '');
     }
-    prompt = cleanText(prompt.replace(/^\s*#{0,3}\s*\**\s*Prompt\s*\d+\**\s*:?\s*/im, ''));
-    negativePrompt = cleanText(negativePrompt);
+    prompt = cleanPromptText(prompt.replace(/^\s*#{0,3}\s*\**\s*Prompt\s*\d+\**\s*:?\s*/im, ''));
+    negativePrompt = onePara(negativePrompt);
     if (prompt.length > 20) prompts.push({ prompt, negativePrompt, pro: true });
     if (prompts.length >= 30) break;
   }
@@ -96,16 +96,16 @@ function extractMarkdownPrompts(text) {
 
 // Single-prompt response (generation phase) → { prompt, negativePrompt }.
 function extractSinglePrompt(text) {
-  const src = cleanText(stripCodeBlocks(text));
-  if (src.length < 50) return null;
+  const src = stripCodeBlocks(text);
+  if (cleanText(src).length < 50) return null;
   const negIdx = src.search(/Negative\s*Prompt/i);
   if (negIdx > 0) {
     return {
-      prompt: src.slice(0, negIdx).trim(),
-      negativePrompt: src.slice(negIdx).replace(/^.*?:\s*/, '').trim(),
+      prompt: cleanPromptText(src.slice(0, negIdx)),
+      negativePrompt: onePara(src.slice(negIdx).replace(/^.*?:\s*/, '')),
     };
   }
-  return { prompt: src, negativePrompt: '' };
+  return { prompt: cleanPromptText(src), negativePrompt: '' };
 }
 
 const AI_OPTS = { maxTokens: 4000, textMode: true };
