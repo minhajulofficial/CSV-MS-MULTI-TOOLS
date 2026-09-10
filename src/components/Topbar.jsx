@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink, Puzzle, Eraser, Crown, BarChart3,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';

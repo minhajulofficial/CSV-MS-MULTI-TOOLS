@@ -26,6 +26,7 @@ import {
   Wrench,
   Wand2,
   BookOpen,
+  LayoutGrid,
   AlertTriangle,
   KeyRound,
   Key,
