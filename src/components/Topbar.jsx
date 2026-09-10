@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin, getToolOrder, getUpscalerLink, getStockBuilderLink } from '../services/userService';
+import { subscribeNavOthersTools } from '../services/navOthersToolsService';
 import SiteBrand from './SiteBrand';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
 import DeveloperBioPopup from './popups/DeveloperBioPopup';
@@ -290,6 +291,21 @@ export default function Topbar({
 
 function ToolsDropdown() {
   const [open, setOpen] = useState(false);
+  const [navOthers, setNavOthers] = useState(null);
+  React.useEffect(() => {
+    const unsub = subscribeNavOthersTools((list) => {
+      if (list && list.length) {
+        const ICON_MAP = { FileSymlink, Palette, Hash, LayoutGrid, Link2, BadgeCheck, Grid3x3, Dices, Sparkles, Scissors, ImageMinus, SquareStack, Wand2, Puzzle, Eraser, Crown, BarChart3 };
+        const mapped = list.filter((t) => t.enabled !== false).sort((a,b) => (a.order||0)-(b.order||0)).map((t) => ({
+          key: t.key || t.id, to: t.to, label: t.label, Icon: ICON_MAP[t.icon] || FileSymlink,
+        }));
+        setNavOthers(mapped);
+      } else {
+        setNavOthers(null);
+      }
+    });
+    return unsub;
+  }, []);
   const { settings } = useSiteSettings();
   const { currentUser } = useAuth();
   const admin = isAdmin(currentUser);
@@ -339,9 +355,8 @@ function ToolsDropdown() {
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
 
   // Tools that live only inside the "Others Tools" flyout — mirrors the
-  // sidebar popup (File Converter, Color Palette, ASCII Vision, Bento
-  // Builder, Useful Links). These never appear in the main lists.
-  const othersItems = [
+  // sidebar popup. Falls back to hardcoded when Firestore not yet seeded.
+  const OTHERS_FALLBACK = [
     { key: 'converter',  to: '/tools/converter',  label: 'File Converter',   Icon: FileSymlink },
     { key: 'palette',    to: '/tools/palette',    label: 'Color Palette',    Icon: Palette     },
     { key: 'ascii',      to: '/tools/ascii',      label: 'ASCII Vision',     Icon: Hash        },
@@ -350,7 +365,9 @@ function ToolsDropdown() {
     { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
     { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
     { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
-  ]
+  ];
+  const othersSource = navOthers || OTHERS_FALLBACK;
+  const othersItems = othersSource
     .map((it) => ({ ...it, cfg: { ...tools[it.key] || {} }, order: getToolOrder(settings, it.key) }))
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
 
@@ -393,8 +410,8 @@ function ToolsDropdown() {
                   <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">Others Tools</span>
                   <span className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
                 </div>
-                <div className="grid grid-cols-2 gap-1 p-1.5">
-                  {othersItems.map(renderGridRow)}
+                <div className="px-1 pb-1 space-y-0.5">
+                  {othersItems.map(renderRow)}
                 </div>
               </>
             )}

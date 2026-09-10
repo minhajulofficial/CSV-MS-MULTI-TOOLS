@@ -18,6 +18,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import PopoverBackdrop from './popups/PopoverBackdrop';
+import { subscribeNavOthersTools } from '../services/navOthersToolsService';
 import { isAdmin, DEFAULT_TOOLS, getToolOrder, getUpscalerLink, getStockBuilderLink, getAnalyzerLink } from '../services/userService';
 
 const NAV_ITEMS = [
@@ -38,7 +39,7 @@ const MORE_TOOLS = [];
 // Tools inside the "Others Tools" popup (opens from the Menu rail, below
 // Stock Builder — like csvnest's "All tools" flyout). These live ONLY in
 // the popup and nowhere else in the sidebar.
-const OTHERS_TOOLS = [
+const OTHERS_TOOLS_FALLBACK = [
   { key: 'converter', to: '/tools/converter', label: 'File Converter', Icon: FileSymlink },
   { key: 'palette',   to: '/tools/palette',   label: 'Color Palette',  Icon: Palette     },
   { key: 'ascii',     to: '/tools/ascii',     label: 'ASCII Vision',   Icon: Hash        },
@@ -47,8 +48,9 @@ const OTHERS_TOOLS = [
   { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
   { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
   { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
-  { key: 'microstockAnalyzer', to: '/tools/analyzer', label: 'TAS Tracker', Icon: BarChart3 },
 ];
+
+const ICON_MAP = { FileSymlink, Palette, Hash, LayoutGrid, Link2, BadgeCheck, Grid3x3, Dices, Sparkles, Scissors, ImageMinus, SquareStack, Wand2, Puzzle, Eraser, Crown, BarChart3 };
 
 // Secondary section entries that bypass the tool-gating config — they
 // always show up under "More" regardless of the admin tool toggles.
@@ -61,8 +63,23 @@ export default function ToolNav() {
   const [open, setOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [othersPos, setOthersPos] = useState(null);
+  const [navOthers, setNavOthers] = useState(null);
   const othersBtnRef = useRef(null);
   const location = useLocation();
+
+  React.useEffect(() => {
+    const unsub = subscribeNavOthersTools((list) => {
+      if (list && list.length) {
+        const mapped = list.filter((t) => t.enabled !== false).sort((a,b) => (a.order||0)-(b.order||0)).map((t) => ({
+          key: t.key || t.id, to: t.to, label: t.label, Icon: ICON_MAP[t.icon] || FileSymlink,
+        }));
+        setNavOthers(mapped);
+      } else {
+        setNavOthers(null);
+      }
+    });
+    return unsub;
+  }, []);
   const { currentUser } = useAuth();
   const { settings } = useSiteSettings();
   const { collapsed, toggle: toggleCollapsed } = useToolNav();
@@ -347,8 +364,8 @@ export default function ToolNav() {
             <div className="px-3 py-2 text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 border-b border-gray-100 dark:border-gray-800">
               Others Tools
             </div>
-            <div className="grid grid-cols-2 gap-1 p-2">
-              {OTHERS_TOOLS.map(({ key, to, label, Icon }) => {
+            <div className="p-1.5 space-y-0.5">
+              {(navOthers || OTHERS_TOOLS_FALLBACK).map(({ key, to, label, Icon }) => {
                 const isActive = location.pathname === to
                   || (to !== '/' && location.pathname.startsWith(to));
                 return (
@@ -357,20 +374,20 @@ export default function ToolNav() {
                     to={to}
                     onClick={closeOthers}
                     role="menuitem"
-                    className={`flex flex-col items-center gap-1.5 px-2 py-3 rounded-lg text-center transition-colors ${
+                    className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
                       isActive
                         ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
                         : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
                     }`}
                   >
-                    <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                       isActive
                         ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
                         : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
                     }`}>
-                      <Icon size={14} />
+                      <Icon size={13} />
                     </span>
-                    <span className="text-[10px] font-bold leading-tight">{label}</span>
+                    <span className="flex-1 text-left leading-tight">{label}</span>
                   </Link>
                 );
               })}
