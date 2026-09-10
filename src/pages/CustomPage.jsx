@@ -39,7 +39,7 @@ export default function CustomPage() {
   const html = marked.parse(page.body || '');
 
   return (
-    <PageLayout>
+    <PageLayout hideToolNav>
       <SiteMeta
         title={page.title || 'Page'}
         description={page.subtitle || ''}

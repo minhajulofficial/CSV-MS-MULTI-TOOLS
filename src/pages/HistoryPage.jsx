@@ -91,7 +91,7 @@ export default function HistoryPage() {
 
   if (!currentUser && !authLoading) {
     return (
-      <PageLayout>
+      <PageLayout hideToolNav>
         <div className="text-center py-20">
           <FileText size={40} className="mx-auto text-gray-300 dark:text-gray-700 mb-3" />
           <h1 className="text-xl font-bold mb-1">Sign in to view your history</h1>
@@ -105,7 +105,7 @@ export default function HistoryPage() {
   }
 
   return (
-    <PageLayout>
+    <PageLayout hideToolNav>
       <SiteMeta title="History" noindex />
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div className="flex items-center gap-3">

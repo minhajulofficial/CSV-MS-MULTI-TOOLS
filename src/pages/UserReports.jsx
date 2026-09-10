@@ -106,7 +106,7 @@ export default function UserReports() {
 
   if (authLoading) {
     return (
-      <PageLayout>
+      <PageLayout hideToolNav>
         <SiteMeta title="My reports" />
         <div className="flex items-center justify-center py-20">
           <Loader2 size={24} className="text-green-500 animate-spin" />
@@ -117,7 +117,7 @@ export default function UserReports() {
 
   if (!currentUser) {
     return (
-      <PageLayout>
+      <PageLayout hideToolNav>
         <SiteMeta title="My reports" />
         <div className="text-center py-20">
           <BarChart3 size={40} className="mx-auto text-gray-300 dark:text-gray-700 mb-3" />
@@ -134,7 +134,7 @@ export default function UserReports() {
   }
 
   return (
-    <PageLayout maxWidth="max-w-6xl" backTo="/" backLabel="Back to Dashboard">
+    <PageLayout hideToolNav maxWidth="max-w-6xl" backTo="/" backLabel="Back to Dashboard">
       <SiteMeta title="My reports" />
 
       <div className="flex items-center justify-between gap-2 flex-wrap mb-4">

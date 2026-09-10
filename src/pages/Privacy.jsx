@@ -11,7 +11,7 @@ export default function Privacy() {
   const lastUpdated = legal.lastUpdated || 'May 2026';
 
   return (
-    <PageLayout>
+    <PageLayout hideToolNav>
       <SiteMeta title="Privacy Protocol" description="How CSV Tree handles your data, images and account information." />
       <div className="flex items-center gap-3 mb-6">
         <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">

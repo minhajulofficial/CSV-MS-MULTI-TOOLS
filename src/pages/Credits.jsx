@@ -29,7 +29,7 @@ export default function Credits() {
 
   if (loading) {
     return (
-      <PageLayout>
+      <PageLayout hideToolNav>
         <div className="flex items-center justify-center py-20">
           <Loader2 size={24} className="text-green-500 animate-spin" />
         </div>
@@ -39,7 +39,7 @@ export default function Credits() {
 
   if (!currentUser) {
     return (
-      <PageLayout>
+      <PageLayout hideToolNav>
         <div className="text-center py-20">
           <Coins size={40} className="mx-auto text-gray-300 dark:text-gray-700 mb-3" />
           <h1 className="text-xl font-bold mb-1">Sign in to see your credits</h1>
@@ -63,7 +63,7 @@ export default function Credits() {
   const isExpired = isExpiringSoon && daysLeft <= 0;
 
   return (
-    <PageLayout>
+    <PageLayout hideToolNav>
       <SiteMeta title="Credits & Plans" noindex />
       <div className="flex items-center gap-3 mb-6">
         <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">

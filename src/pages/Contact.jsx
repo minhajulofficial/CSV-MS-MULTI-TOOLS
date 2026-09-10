@@ -46,7 +46,7 @@ export default function Contact() {
   }
 
   return (
-    <PageLayout maxWidth="max-w-2xl">
+    <PageLayout hideToolNav maxWidth="max-w-2xl">
       <SiteMeta title="Contact" description="Reach out to the CSV Tree team for support, partnerships or feedback." />
       <div className="flex items-center gap-3 mb-6">
         <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">

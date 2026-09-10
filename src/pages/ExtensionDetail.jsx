@@ -73,7 +73,7 @@ export default function ExtensionDetail() {
 
   if (loading) {
     return (
-      <PageLayout maxWidth="max-w-4xl" backTo="/extensions" backLabel="Back to Extensions">
+      <PageLayout hideToolNav maxWidth="max-w-4xl" backTo="/extensions" backLabel="Back to Extensions">
         <div className="py-20 flex items-center justify-center text-gray-400 dark:text-gray-500 text-sm">
           <Loader2 size={18} className="animate-spin mr-2" />
           Loading…
@@ -84,7 +84,7 @@ export default function ExtensionDetail() {
 
   if (err || !ext) {
     return (
-      <PageLayout maxWidth="max-w-4xl" backTo="/extensions" backLabel="Back to Extensions">
+      <PageLayout hideToolNav maxWidth="max-w-4xl" backTo="/extensions" backLabel="Back to Extensions">
         <div className="py-20 text-center text-gray-500 dark:text-gray-400">
           <AlertTriangle size={36} className="mx-auto mb-3 text-amber-500 opacity-60" />
           <p className="text-sm mb-4">{err || 'Extension not found.'}</p>
@@ -104,7 +104,7 @@ export default function ExtensionDetail() {
   const screenshots = Array.isArray(ext.screenshots) ? ext.screenshots : [];
 
   return (
-    <PageLayout maxWidth="max-w-4xl" backTo="/extensions" backLabel="Back to Extensions">
+    <PageLayout hideToolNav maxWidth="max-w-4xl" backTo="/extensions" backLabel="Back to Extensions">
       <SiteMeta
         title={`${ext.name} — CSV Tree Extensions`}
         description={ext.shortDescription || ext.description || ''}

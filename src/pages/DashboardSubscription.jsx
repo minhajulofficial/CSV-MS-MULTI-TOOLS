@@ -25,7 +25,7 @@ export default function DashboardSubscription() {
   const current = subs.find(s => ['active','expiring_soon','lifetime'].includes(getSubscriptionStatus(s)));
 
   return (
-    <PageLayout maxWidth="max-w-5xl">
+    <PageLayout hideToolNav maxWidth="max-w-5xl">
       <h1 className="text-2xl font-extrabold mb-1">Subscription</h1>
       <p className="text-sm text-gray-500 mb-6">Your plan, history and invoices.</p>
 

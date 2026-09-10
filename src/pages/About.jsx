@@ -5,7 +5,7 @@ import SiteMeta from '../components/SiteMeta';
 
 export default function About() {
   return (
-    <PageLayout>
+    <PageLayout hideToolNav>
       <SiteMeta title="About" description="CSV Tree is an AI-powered metadata workspace for microstock contributors. Learn what we're building and why." />
       <div className="mb-8">
         <div className="inline-flex items-center gap-1.5 text-green-500 text-xs font-bold uppercase tracking-[0.2em] mb-2">

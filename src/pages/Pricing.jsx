@@ -85,7 +85,7 @@ export default function Pricing() {
   ];
 
   return (
-    <PageLayout maxWidth="max-w-6xl">
+    <PageLayout hideToolNav maxWidth="max-w-6xl">
       <SiteMeta
         title="Pricing"
         description="Simple, transparent credits for AI metadata generation. Pick a plan that fits your microstock workflow — bKash and Nagad accepted from Bangladesh."
