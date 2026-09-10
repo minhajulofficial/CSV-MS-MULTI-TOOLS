@@ -43,13 +43,16 @@ function cleanText(s) {
 }
 
 // Numbered / bulleted list items → button options (e.g. "01. **Cute Ghost**").
+function stripNum(s) {
+  return String(s || '').replace(/^\d{1,3}[.)\-:\s]+/, '').trim();
+}
 function extractListOptions(text) {
   const out = [];
   const lines = String(text || '').split('\n');
   for (const line of lines) {
     const m = line.match(/^\s*(?:\d{1,3}[.)\-:]|[-*•])\s*\*{0,2}\s*(.+?)\s*\*{0,2}\s*$/);
     if (m) {
-      const label = cleanText(m[1]).replace(/\s*-\s*.*$/, '').trim();
+      const label = stripNum(cleanText(m[1]).replace(/\s*-\s*.*$/, '').trim());
       if (label && label.length <= 60 && !/^(reply|type|note|example)/i.test(label)) out.push(label);
     }
     if (out.length >= 50) break;
@@ -138,17 +141,20 @@ export default function ToolAutoEngine() {
 
   async function askAi(history, deliveredCount) {
     const systemPrompt = selected.systemPrompt;
-    const convo = history.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`).join('\n');
+    // Weak models lose track with huge histories — send only recent, capped context.
+    const recent = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content || '').slice(0, 1000)}`).join('\n');
+    const latestUser = [...history].reverse().find((m) => m.role === 'user');
     const instruction = `${systemPrompt}
 
-CONVERSATION SO FAR:
-${convo || '(just started — begin with your opening step)'}
+CONVERSATION SO FAR (recent only):
+${recent || '(just started — begin with your opening step)'}
 PROMPTS DELIVERED SO FAR: ${deliveredCount}
 
 RESPONSE FORMAT — return STRICT JSON only, no markdown fences, no other text:
 {"message":"short text for the user (never put full prompts here)","options":["button 1","button 2"],"prompts":[{"prompt":"full prompt text","negativePrompt":"things to avoid"}],"done":false}
 RULES:
-- "options": the user's valid next replies as short button labels (max 12). When you list topics, put EVERY topic name as an option.
+- ${latestUser ? `The user's LATEST reply is: "${latestUser.content}". Move to the NEXT step of the master prompt for this reply. NEVER repeat an earlier step or the same question twice.` : `This is the start. Respond with your opening step.`}
+- "options": the user's valid next replies as short button labels, NO numbering (max 12). When you list topics, put EVERY topic name as an option.
 - "prompts": ONLY when the master prompt says to generate prompts. MAX 5 prompts per response — never more.
 - Each prompt must follow the master prompt's length, format and quality rules EXACTLY. Never shorten or summarize.
 - If the master prompt asks for N prompts total and ${deliveredCount} are done: deliver the next batch now. If more will remain after this batch, add an option like "Generate 5 More".
@@ -163,12 +169,13 @@ RULES:
             pro: true,
           })).filter((p) => p.prompt.length > 20)
         : [];
-      const options = Array.isArray(parsed.options) ? parsed.options.map((o) => cleanText(o)).filter(Boolean).slice(0, 50) : [];
+      const options = Array.isArray(parsed.options) ? parsed.options.map((o) => stripNum(cleanText(o))).filter(Boolean).slice(0, 50) : [];
       return {
         content: cleanText(parsed.message) || 'Continue with the next step.',
         options,
         prompts,
         done: parsed.done === true,
+        raw: String(text || '').slice(0, 2000),
       };
     } catch {
       // AI ignored JSON — salvage what we can instead of looping.
@@ -185,6 +192,7 @@ RULES:
         options: options.length ? options : (prompts.length ? ['Generate More'] : ['Continue']),
         prompts,
         done: false,
+        raw: String(text || '').slice(0, 2000),
       };
     }
   }
@@ -223,10 +231,9 @@ RULES:
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
       const delivered = history.reduce((n, m) => n + (Array.isArray(m.prompts) ? m.prompts.length : 0), 0);
       const reply = await askAi(history, delivered);
-      // Stall guard: same empty reply twice = break the loop, don't burn credits.
-      const prevAi = [...history].reverse().find((m) => m.role === 'assistant');
-      if (!reply.prompts.length && prevAi && prevAi.content === reply.content
-        && (reply.options.length === 1 && reply.options[0] === 'Continue')) {
+      // Stall guard: repeated empty reply = break the loop, don't burn credits.
+      const repeated = history.some((m) => m.role === 'assistant' && m.content === reply.content);
+      if (!reply.prompts.length && repeated) {
         throw new Error('AI is repeating itself. Press Restart and try again.');
       }
       setMessages([...history, { role: 'assistant', ...reply }]);
@@ -389,6 +396,12 @@ RULES:
                 <React.Fragment key={i}>
                   <div className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
                     <div className="text-[12px] leading-relaxed text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{m.content}</div>
+                    {m.raw && (
+                      <details className="mt-2">
+                        <summary className="text-[9px] text-gray-400 cursor-pointer hover:text-gray-600">Debug: raw AI response</summary>
+                        <pre className="text-[9px] text-gray-500 whitespace-pre-wrap max-h-40 overflow-y-auto mt-1 p-2 rounded bg-gray-50 dark:bg-gray-900/50">{m.raw}</pre>
+                      </details>
+                    )}
                   </div>
                   {Array.isArray(m.prompts) && m.prompts.length > 0 && (
                     <div className="grid gap-3 md:grid-cols-2">
