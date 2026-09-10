@@ -1179,7 +1179,7 @@ async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBas
         },
       ],
       temperature: 0.3,
-      max_tokens: 1024,
+      max_tokens: (opts && Number(opts.maxTokens)) || 1024,
     }),
   });
 
@@ -1194,7 +1194,7 @@ async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBas
   return text;
 }
 
-async function callGroq(apiKey, prompt, imageBase64, mimeType) {
+async function callGroq(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.groq.com/openai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1202,10 +1202,11 @@ async function callGroq(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    opts,
   );
 }
 
-async function callMistral(apiKey, prompt, imageBase64, mimeType) {
+async function callMistral(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.mistral.ai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1213,10 +1214,11 @@ async function callMistral(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    opts,
   );
 }
 
-async function callOpenAI(apiKey, prompt, imageBase64, mimeType) {
+async function callOpenAI(apiKey, prompt, imageBase64, mimeType, opts) {
   try {
     return await callOpenAICompatible(
       'https://api.openai.com/v1/chat/completions',
@@ -1225,6 +1227,7 @@ async function callOpenAI(apiKey, prompt, imageBase64, mimeType) {
       prompt,
       imageBase64,
       mimeType,
+      opts,
     );
   } catch (err) {
     const msg = String(err.message || '');
@@ -1238,7 +1241,7 @@ async function callOpenAI(apiKey, prompt, imageBase64, mimeType) {
   }
 }
 
-async function callOpenRouter(apiKey, prompt, imageBase64, mimeType) {
+async function callOpenRouter(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://openrouter.ai/api/v1/chat/completions',
     {
@@ -1250,6 +1253,7 @@ async function callOpenRouter(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    opts,
   );
 }
 
@@ -1345,7 +1349,7 @@ async function callCloudflare(apiKey, prompt, imageBase64, mimeType) {
   return text;
 }
 
-async function callNvidia(apiKey, prompt, imageBase64, mimeType) {
+async function callNvidia(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://integrate.api.nvidia.com/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1353,11 +1357,11 @@ async function callNvidia(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
-    { proxy: true },
+    { ...(opts || {}), proxy: true },
   );
 }
 
-async function callGitHub(apiKey, prompt, imageBase64, mimeType) {
+async function callGitHub(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://models.github.ai/inference/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1365,10 +1369,11 @@ async function callGitHub(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    opts,
   );
 }
 
-async function callTogether(apiKey, prompt, imageBase64, mimeType) {
+async function callTogether(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.together.xyz/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1376,10 +1381,11 @@ async function callTogether(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    opts,
   );
 }
 
-async function callSambaNova(apiKey, prompt, imageBase64, mimeType) {
+async function callSambaNova(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.sambanova.ai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1387,10 +1393,11 @@ async function callSambaNova(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    opts,
   );
 }
 
-async function callDeepInfra(apiKey, prompt, imageBase64, mimeType) {
+async function callDeepInfra(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.deepinfra.com/v1/openai/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1398,6 +1405,7 @@ async function callDeepInfra(apiKey, prompt, imageBase64, mimeType) {
     prompt,
     imageBase64,
     mimeType,
+    opts,
   );
 }
 
@@ -1467,7 +1475,7 @@ async function callCohere(apiKey, prompt, imageBase64, mimeType) {
   throw new Error('Cohere returned empty response.');
 }
 
-async function callGemini(apiKey, prompt, imageBase64, mimeType) {
+async function callGemini(apiKey, prompt, imageBase64, mimeType, opts) {
   // Order is tuned for free-tier daily quotas: -lite variants have far
   // higher RPD allowances than the full models. We try them first so a
   // single key survives a long batch run, and only fall through to the
@@ -1484,6 +1492,9 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
     'gemini-1.5-flash',
   ];
   let lastErr = null;
+  const textMode = !!(opts && opts.textMode);
+  const outTokens = (opts && Number(opts.maxTokens)) || 2048;
+  const jsonMime = textMode ? {} : { responseMimeType: 'application/json' };
 
   for (const model of models) {
     const response = await timedFetch(
@@ -1503,9 +1514,9 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
           generationConfig: {
             temperature: 0.3,
             // Bumped 1024 → 2048 so long keyword lists never get cut off.
-            maxOutputTokens: 2048,
+            maxOutputTokens: outTokens,
             // Forces JSON-only output — dramatically reduces parse errors.
-            responseMimeType: 'application/json',
+            ...jsonMime,
           },
         }),
       }
@@ -1546,7 +1557,7 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
                     ],
                   },
                 ],
-                generationConfig: { temperature: 0.3, maxOutputTokens: 2048 },
+                generationConfig: { temperature: 0.3, maxOutputTokens: outTokens, ...jsonMime },
               }),
             }
           );
@@ -1578,21 +1589,21 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType) {
   throw lastErr || new Error('Gemini: all known models returned errors.');
 }
 
-async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType) {
+async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType, opts) {
   switch (providerId) {
-    case 'groq':       return callGroq(apiKey, prompt, imageBase64, mimeType);
-    case 'gemini':     return callGemini(apiKey, prompt, imageBase64, mimeType);
-    case 'mistral':    return callMistral(apiKey, prompt, imageBase64, mimeType);
-    case 'openai':     return callOpenAI(apiKey, prompt, imageBase64, mimeType);
-    case 'openrouter': return callOpenRouter(apiKey, prompt, imageBase64, mimeType);
-    case 'cloudflare': return callCloudflare(apiKey, prompt, imageBase64, mimeType);
-    case 'nvidia':     return callNvidia(apiKey, prompt, imageBase64, mimeType);
-    case 'github':     return callGitHub(apiKey, prompt, imageBase64, mimeType);
-    case 'cohere':     return callCohere(apiKey, prompt, imageBase64, mimeType);
-    case 'together':   return callTogether(apiKey, prompt, imageBase64, mimeType);
-    case 'sambanova':  return callSambaNova(apiKey, prompt, imageBase64, mimeType);
-    case 'deepinfra':  return callDeepInfra(apiKey, prompt, imageBase64, mimeType);
-    case 'cerebras':   return callCerebras(apiKey, prompt, imageBase64, mimeType);
+    case 'groq':       return callGroq(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'gemini':     return callGemini(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'mistral':    return callMistral(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'openai':     return callOpenAI(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'openrouter': return callOpenRouter(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'cloudflare': return callCloudflare(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'nvidia':     return callNvidia(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'github':     return callGitHub(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'cohere':     return callCohere(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'together':   return callTogether(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'sambanova':  return callSambaNova(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'deepinfra':  return callDeepInfra(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'cerebras':   return callCerebras(apiKey, prompt, imageBase64, mimeType, opts);
     default: throw new Error(`Unknown provider: ${providerId}`);
   }
 }
@@ -2128,13 +2139,16 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   if (!plan.length) {
     throw new Error(`No API key configured for ${getProvider(selected).name}. Click "API Keys" to add one.`);
   }
+  const maxTokens = Number(callbacks && callbacks.maxTokens) || undefined;
+  const textMode = !!(callbacks && callbacks.textMode);
+  const callOpts = (maxTokens || textMode) ? { ...(maxTokens ? { maxTokens } : {}), ...(textMode ? { textMode: true } : {}) } : undefined;
   const errors = [];
   let lastProvider = null;
   for (let i = 0; i < plan.length; i++) {
     const { providerId, keyValue } = plan[i];
     try {
       const text = await withRetry(providerId, () =>
-        callProvider(providerId, keyValue, instructionText, imageBase64, mimeType)
+        callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, callOpts)
       );
       lastProvider = providerId;
       markKeyUsed(providerId, keyValue);

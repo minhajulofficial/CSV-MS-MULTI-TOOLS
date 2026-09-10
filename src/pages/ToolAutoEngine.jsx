@@ -14,7 +14,7 @@ import { useToolGate } from '../hooks/useToolGate';
 import { subscribeActiveMasterPrompts } from '../services/masterPromptService';
 import { runVisionAi } from '../services/aiApi';
 import {
-  parseJsonStrict, buildPromptCsv, buildPromptTxt, downloadText,
+  buildPromptCsv, buildPromptTxt, downloadText,
   PLACEHOLDER_PNG_B64,
 } from '../services/promptGeneratorService';
 
@@ -32,8 +32,6 @@ function gateError(toast, gate, pre) {
     : (REASON_TEXT[pre.reason] || 'Cannot run this tool right now.'));
 }
 
-// --- Fallback parsers (when AI ignores the JSON format) ---------------------
-
 function stripCodeBlocks(text) {
   return String(text || '').replace(/```[\s\S]*?```/g, '').trim();
 }
@@ -42,10 +40,11 @@ function cleanText(s) {
   return String(s || '').replace(/\*\*/g, '').replace(/^\s*#{1,4}\s*/gm, '').trim();
 }
 
-// Numbered / bulleted list items â†’ button options (e.g. "01. **Cute Ghost**").
 function stripNum(s) {
   return String(s || '').replace(/^\d{1,3}[.)\-:\s]+/, '').trim();
 }
+
+// Numbered / bulleted list items â†’ button options (e.g. "01. **Cute Ghost**").
 function extractListOptions(text) {
   const out = [];
   const lines = String(text || '').split('\n');
@@ -60,27 +59,23 @@ function extractListOptions(text) {
   return [...new Set(out)];
 }
 
-// Truncated JSON salvage: pull complete {"prompt":"..."} objects out of a
-// cut-off response so partial batches still become cards instead of a loop.
-function extractPartialJsonPrompts(text) {
-  const out = [];
-  const re = /{[^{}]*"prompt"\s*:\s*"((?:[^"\\]|\\.)*)"[^{}]*}/g;
-  let m;
-  while ((m = re.exec(String(text || ''))) !== null) {
-    try {
-      const prompt = cleanText(JSON.parse(`"${m[1]}"`));
-      const neg = m[0].match(/"negativePrompt"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-      const negativePrompt = neg ? cleanText(JSON.parse(`"${neg[1]}"`)) : '';
-      if (prompt.length > 20) out.push({ prompt, negativePrompt, pro: true });
-    } catch { /* skip malformed chunk */ }
-    if (out.length >= 30) break;
-  }
-  return out;
+// Last "BUTTONS: a | b | c" (or BUTTONS: READY / DONE) line â†’ options + body.
+function extractButtonsLine(text) {
+  const src = String(text || '');
+  const m = src.match(/^BUTTONS:\s*(.*)\s*$/im);
+  if (!m) return null;
+  const body = src.slice(0, m.index).trim();
+  const raw = m[1].trim();
+  if (/^(done|ready)$/i.test(raw)) return { body, options: [], done: false, ready: true };
+  const options = raw.split('|').map((o) => stripNum(cleanText(o))).filter(Boolean).slice(0, 50);
+  return { body, options, done: false, ready: false };
 }
+
+// Markdown prompt sections ("### Prompt 01 ... NegativePrompt: ...") â†’ cards.
 function extractMarkdownPrompts(text) {
   const src = String(text || '');
   const parts = src.split(/(?=^#{0,3}\s*\**\s*Prompt\s*\d+)/gim).filter((p) => p.trim());
-  if (parts.length < 1) return [];
+  if (!parts.length) return [];
   const prompts = [];
   for (const part of parts) {
     if (!/^\s*#{0,3}\s*\**\s*Prompt\s*\d+/im.test(part)) continue;
@@ -99,6 +94,22 @@ function extractMarkdownPrompts(text) {
   return prompts;
 }
 
+// Single-prompt response (generation phase) â†’ { prompt, negativePrompt }.
+function extractSinglePrompt(text) {
+  const src = cleanText(stripCodeBlocks(text));
+  if (src.length < 50) return null;
+  const negIdx = src.search(/Negative\s*Prompt/i);
+  if (negIdx > 0) {
+    return {
+      prompt: src.slice(0, negIdx).trim(),
+      negativePrompt: src.slice(negIdx).replace(/^.*?:\s*/, '').trim(),
+    };
+  }
+  return { prompt: src, negativePrompt: '' };
+}
+
+const AI_OPTS = { maxTokens: 4000, textMode: true };
+
 export default function ToolAutoEngine() {
   const { currentUser } = useAuth();
   const toast = useToast();
@@ -107,11 +118,17 @@ export default function ToolAutoEngine() {
   const [masterPrompts, setMasterPrompts] = useState([]);
   const [selectedId, setSelectedId] = useState('');
   const [started, setStarted] = useState(false);
+  const [phase, setPhase] = useState('qa'); // qa | count
   const [messages, setMessages] = useState([]);
   const [thinking, setThinking] = useState(false);
   const [done, setDone] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
+  const [summary, setSummary] = useState('');
+  const [countNum, setCountNum] = useState(5);
+  const [genItems, setGenItems] = useState([]);
+  const [generating, setGenerating] = useState(false);
+  const failedHistoryRef = useRef(null);
   const bottomRef = useRef(null);
 
   const selected = useMemo(
@@ -119,13 +136,18 @@ export default function ToolAutoEngine() {
     [masterPrompts, selectedId]
   );
 
-  const allPrompts = useMemo(() => {
+  const qaPrompts = useMemo(() => {
     const out = [];
     messages.forEach((m) => {
       if (Array.isArray(m.prompts)) m.prompts.forEach((p) => out.push(p));
     });
     return out;
   }, [messages]);
+
+  const allPrompts = useMemo(() => [
+    ...qaPrompts,
+    ...genItems.filter((g) => !g.processing && g.prompt),
+  ], [qaPrompts, genItems]);
 
   useEffect(() => {
     const unsub = subscribeActiveMasterPrompts((list) => {
@@ -137,64 +159,50 @@ export default function ToolAutoEngine() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, thinking]);
+  }, [messages, thinking, genItems]);
 
-  async function askAi(history, deliveredCount) {
+  // --- Q&A step: questions only, buttons only, never Continue ----------------
+  async function askAi(history) {
     const systemPrompt = selected.systemPrompt;
-    // Weak models lose track with huge histories â€” send only recent, capped context.
     const recent = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content || '').slice(0, 1000)}`).join('\n');
     const latestUser = [...history].reverse().find((m) => m.role === 'user');
     const instruction = `${systemPrompt}
 
 CONVERSATION SO FAR (recent only):
 ${recent || '(just started â€” begin with your opening step)'}
-PROMPTS DELIVERED SO FAR: ${deliveredCount}
 
-RESPONSE FORMAT â€” return STRICT JSON only, no markdown fences, no other text:
-{"think":"one line: which master-prompt step comes next for this reply and why","message":"short text for the user (never put full prompts here)","options":["button 1","button 2"],"prompts":[{"prompt":"full prompt text","negativePrompt":"things to avoid"}],"done":false}
-RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â€” follow the master prompt for CONTENT, but packaging must be this JSON):
-- ${latestUser ? `The user's LATEST reply is: "${latestUser.content}". Move to the NEXT step of the master prompt for this reply. NEVER repeat an earlier step or the same question twice.` : `This is the start. Respond with your opening step.`}
-- "options": the user's valid next replies as short button labels, NO numbering (max 12). When you list topics, put EVERY topic name as an option.
-- "prompts": ONLY when the master prompt says to generate prompts. MAX 5 prompts per response â€” never more.
-- Each prompt must follow the master prompt's length, format and quality rules EXACTLY. Never shorten or summarize.
-- If the master prompt asks for N prompts total and ${deliveredCount} are done: deliver the next batch now. If more will remain after this batch, add an option like "Generate 5 More".
-- "done": true ONLY when every requested prompt has been delivered.`;
-    const { text } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', {});
-    try {
-      const parsed = parseJsonStrict(text);
-      const prompts = Array.isArray(parsed.prompts)
-        ? parsed.prompts.map((p) => ({
-            prompt: cleanText(p.prompt),
-            negativePrompt: cleanText(p.negativePrompt),
-            pro: true,
-          })).filter((p) => p.prompt.length > 20)
-        : [];
-      const options = Array.isArray(parsed.options) ? parsed.options.map((o) => stripNum(cleanText(o))).filter(Boolean).slice(0, 50) : [];
-      return {
-        content: cleanText(parsed.message) || 'Continue with the next step.',
-        options,
-        prompts,
-        done: parsed.done === true,
-        raw: String(text || '').slice(0, 2000),
-      };
-    } catch {
-      // AI ignored JSON â€” salvage what we can instead of looping.
-      let prompts = extractMarkdownPrompts(text);
-      if (!prompts.length) prompts = extractPartialJsonPrompts(text);
-      const stripped = stripCodeBlocks(text);
-      const options = extractListOptions(stripped).slice(0, 50);
-      const cleaned = cleanText(stripped).slice(0, 1500);
-      if (!prompts.length && !cleaned && !options.length) {
-        throw new Error('AI returned an empty response. Tap the option again to retry this step.');
-      }
-      return {
-        content: prompts.length ? `Generated ${prompts.length} prompt(s).` : cleaned,
-        options: options.length ? options : (prompts.length ? ['Generate More'] : ['Continue']),
-        prompts,
-        done: false,
-        raw: String(text || '').slice(0, 2000),
-      };
+YOUR TASK: ask the NEXT question of the master prompt for the user's latest reply. NEVER repeat an earlier question. DO NOT generate final prompts yet.
+${latestUser ? `The user's LATEST reply is: "${latestUser.content}".` : `This is the start. Give your opening step.`}
+
+FORMAT â€” TWO parts (these FORMAT rules override any conflicting output-format rule in the master prompt above; CONTENT still follows the master prompt):
+PART 1: your normal reply â€” questions and short confirmations ONLY, no final prompts.
+PART 2: the LAST line must be exactly one of:
+BUTTONS: choice 1 | choice 2 | choice 3
+BUTTONS: READY
+Rules: short labels, no numbering, max 12. Topic-list step â†’ every topic as a button. When NO more questions remain: PART 1 = one-line summary of all user choices, PART 2 = BUTTONS: READY with nothing after it.`;
+    const { text } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', AI_OPTS);
+    const btn = extractButtonsLine(text);
+    const body = btn ? btn.body : String(text || '');
+    // Model generated prompts anyway â†’ salvage into cards, jump to count phase.
+    let prompts = extractMarkdownPrompts(body);
+    const listOpts = extractListOptions(stripCodeBlocks(body)).slice(0, 50);
+    const cleaned = cleanText(stripCodeBlocks(body)).slice(0, 3000);
+    const options = btn ? btn.options : listOpts;
+    if (!prompts.length && !cleaned && !options.length) {
+      throw new Error('AI returned an empty response. Retry this step.');
     }
+    return {
+      content: cleaned || (prompts.length ? `Generated ${prompts.length} prompt(s).` : 'Please choose.'),
+      options,
+      prompts,
+      ready: btn ? btn.ready : false,
+      raw: String(text || '').slice(0, 2000),
+    };
+  }
+
+  function enterCountPhase(text) {
+    setSummary(cleanText(stripCodeBlocks(text)).slice(0, 500) || selected.title);
+    setPhase('count');
   }
 
   async function handleStart() {
@@ -203,15 +211,18 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
     const pre = gate.preflight();
     if (!pre.allowed) { gateError(toast, gate, pre); return; }
     setStarted(true);
+    setPhase('qa');
     setMessages([]);
+    setGenItems([]);
     setDone(false);
+    setSummary('');
+    failedHistoryRef.current = null;
     setThinking(true);
     try {
+      const reply = await askAi([]);
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
-      const reply = await askAi([], 0);
       setMessages([{ role: 'assistant', ...reply }]);
-      if (reply.done) setDone(true);
-      if (reply.prompts.length) toast.success(`${reply.prompts.length} prompt(s) generated!`);
+      if (reply.ready || reply.prompts.length) enterCountPhase(reply.content);
     } catch (err) {
       toast.error(err.message || 'Failed to start.');
       setStarted(false);
@@ -221,26 +232,47 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
   }
 
   async function handlePick(option) {
-    if (thinking || done) return;
+    if (thinking || generating || phase !== 'qa') return;
     const pre = gate.preflight();
     if (!pre.allowed) { gateError(toast, gate, pre); return; }
     const history = [...messages, { role: 'user', content: option }];
     setMessages(history);
     setThinking(true);
     try {
-      await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
-      const delivered = history.reduce((n, m) => n + (Array.isArray(m.prompts) ? m.prompts.length : 0), 0);
-      const reply = await askAi(history, delivered);
-      // Stall guard: repeated empty reply = break the loop, don't burn credits.
+      const reply = await askAi(history);
+      // Repeat guard: identical empty reply = stop, don't burn credits.
       const repeated = history.some((m) => m.role === 'assistant' && m.content === reply.content);
-      if (!reply.prompts.length && repeated) {
+      if (!reply.prompts.length && !reply.ready && repeated) {
         throw new Error('AI is repeating itself. Press Restart and try again.');
       }
+      await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
+      failedHistoryRef.current = null;
       setMessages([...history, { role: 'assistant', ...reply }]);
-      if (reply.done) setDone(true);
       if (reply.prompts.length) toast.success(`${reply.prompts.length} prompt(s) generated!`);
+      if (reply.ready || reply.prompts.length) enterCountPhase(reply.content);
     } catch (err) {
-      toast.error(err.message || 'Failed to get response.');
+      failedHistoryRef.current = history;
+      setMessages([...history, { role: 'assistant', content: '', isError: true, error: err.message || 'Step failed.' }]);
+    } finally {
+      setThinking(false);
+    }
+  }
+
+  async function handleRetryStep() {
+    const history = failedHistoryRef.current;
+    if (!history || thinking) return;
+    const pre = gate.preflight();
+    if (!pre.allowed) { gateError(toast, gate, pre); return; }
+    setThinking(true);
+    try {
+      const reply = await askAi(history.filter((m) => !m.isError));
+      await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
+      failedHistoryRef.current = null;
+      setMessages([...history.filter((m) => !m.isError), { role: 'assistant', ...reply }]);
+      if (reply.prompts.length) toast.success(`${reply.prompts.length} prompt(s) generated!`);
+      if (reply.ready || reply.prompts.length) enterCountPhase(reply.content);
+    } catch (err) {
+      setMessages([...history.filter((m) => !m.isError), { role: 'assistant', content: '', isError: true, error: err.message || 'Step failed.' }]);
     } finally {
       setThinking(false);
     }
@@ -248,8 +280,86 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
 
   function handleReset() {
     setStarted(false);
+    setPhase('qa');
     setMessages([]);
+    setGenItems([]);
     setDone(false);
+    setSummary('');
+    failedHistoryRef.current = null;
+  }
+
+  function handleSkipToCount() {
+    const last = [...messages].reverse().find((m) => m.role === 'assistant' && !m.isError);
+    enterCountPhase(last ? last.content : selected.title);
+  }
+
+  // --- Generation: one-by-one like manual engine -----------------------------
+  function priorPromptsText() {
+    const all = [...qaPrompts.map((p) => p.prompt), ...genItems.filter((g) => !g.processing && g.prompt).map((g) => g.prompt)];
+    return all.map((p, i) => `${i + 1}. ${String(p).slice(0, 250)}`).join('\n');
+  }
+
+  async function generateOne(idx, total) {
+    const instruction = `${selected.systemPrompt}
+
+CONTEXT (user's confirmed choices): ${summary}
+TASK: Write prompt #${idx} of ${total} for this request. Follow the master prompt's length, format and quality rules EXACTLY â€” never shorten or summarize.
+OUTPUT: ONLY the single prompt text${/negative/i.test(selected.systemPrompt) ? ' plus one "NegativePrompt:" line at the end' : ''}. No headings, no numbering, no commentary, no BUTTONS line.
+DO NOT repeat any of these already-generated prompts:
+${priorPromptsText() || '(none yet)'}`;
+    const { text } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', AI_OPTS);
+    const parsed = extractSinglePrompt(text);
+    if (!parsed || parsed.prompt.length < 50) throw new Error(`Prompt #${idx} came back too short.`);
+    return { ...parsed, pro: true };
+  }
+
+  async function handleGenerateCount() {
+    const n = Math.max(1, Math.min(50, Number(countNum) || 5));
+    if (!summary) { toast.error('No topic context yet.'); return; }
+    const pre = gate.preflight();
+    if (!pre.allowed) { gateError(toast, gate, pre); return; }
+    setGenerating(true);
+    const placeholders = Array.from({ length: n }, (_, i) => ({
+      prompt: '', negativePrompt: '', processing: true, failed: false,
+      ts: Date.now() + i, subject: summary,
+    }));
+    setGenItems((prev) => [...placeholders, ...prev].slice(0, 200));
+    let ok = 0;
+    for (let i = 0; i < n; i++) {
+      const ts = placeholders[i].ts;
+      try {
+        const res = await generateOne(i + 1, n);
+        await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
+        setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, ...res, processing: false } : g)));
+        ok++;
+      } catch {
+        setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: false, failed: true } : g)));
+      }
+    }
+    setGenerating(false);
+    if (ok > 0) {
+      setDone(true);
+      toast.success(`${ok} prompt(s) generated!`);
+    } else {
+      toast.error('Generation failed. Try again.');
+    }
+  }
+
+  async function handleRetryOne(ts) {
+    if (generating) return;
+    const pre = gate.preflight();
+    if (!pre.allowed) { gateError(toast, gate, pre); return; }
+    setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: true, failed: false } : g)));
+    try {
+      const total = genItems.filter((g) => !g.processing || g.ts === ts).length || 1;
+      const res = await generateOne(1, total);
+      await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
+      setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, ...res, processing: false } : g)));
+      setDone(true);
+    } catch {
+      setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: false, failed: true } : g)));
+      toast.error('Retry failed.');
+    }
   }
 
   function handleCopy(text, id) {
@@ -279,10 +389,12 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const lastIsLatest = lastAssistant && messages.length > 0 && messages[messages.length - 1] === lastAssistant;
-  const effectiveOptions = lastAssistant && (!Array.isArray(lastAssistant.options) || !lastAssistant.options.length)
-    ? ['Continue']
+  const effectiveOptions = lastAssistant && !lastAssistant.isError && (!Array.isArray(lastAssistant.options) || !lastAssistant.options.length)
+    ? ['__skip__']
     : (lastAssistant?.options || []);
-  const showOptions = started && !thinking && !done && lastIsLatest && effectiveOptions.length > 0;
+  const showOptions = started && phase === 'qa' && !thinking && !lastAssistant?.isError && lastIsLatest && effectiveOptions.length > 0;
+  const showRetry = started && phase === 'qa' && !thinking && lastAssistant?.isError && lastIsLatest;
+  const showSkip = started && phase === 'qa' && !thinking && !generating && messages.filter((m) => m.role === 'user').length >= 1 && !lastAssistant?.isError;
 
   return (
     <>
@@ -302,7 +414,7 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
             <div className="flex-1 min-w-0">
               <h1 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">AI Microstock Prompt Generator</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Guided mode â€” pick a master prompt, press Start, answer the AI step by step with buttons.
+                Guided mode â€” pick a master prompt, press Start, answer questions with buttons, enter count, get prompts one by one.
               </p>
             </div>
           </header>
@@ -324,7 +436,7 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
                 <button
                   type="button"
                   onClick={() => setPickerOpen((v) => !v)}
-                  disabled={thinking || (started && !done) || !masterPrompts.length}
+                  disabled={thinking || generating || (started && phase !== 'qa') || !masterPrompts.length}
                   className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/50 disabled:opacity-50 text-left"
                 >
                   <Sparkles size={12} className="text-green-500 shrink-0" />
@@ -371,7 +483,7 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
                 <button
                   type="button"
                   onClick={handleReset}
-                  disabled={thinking}
+                  disabled={thinking || generating}
                   className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-400 transition-colors disabled:opacity-50"
                 >
                   <RotateCcw size={13} /> Restart
@@ -392,6 +504,11 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
                     {m.content}
                   </div>
                 </div>
+              ) : m.isError ? (
+                <div key={i} className="rounded-2xl rounded-bl-md px-4 py-3 bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800">
+                  <p className="text-[12px] font-bold text-red-600 dark:text-red-400">Step failed: {m.error}</p>
+                  <p className="text-[10px] text-red-500/80 mt-0.5">No credit was charged for this step.</p>
+                </div>
               ) : (
                 <React.Fragment key={i}>
                   <div className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
@@ -408,9 +525,7 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
                       {m.prompts.map((p, pi) => (
                         <div key={pi} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-3">
                           <div className="flex items-center justify-between mb-1.5 gap-2">
-                            <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400">
-                              Prompt {pi + 1}
-                            </span>
+                            <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400">Prompt {pi + 1}</span>
                             <button type="button" onClick={() => handleCopy(p.prompt, `auto-${i}-${pi}`)} className="inline-flex items-center gap-1 text-[10px] font-bold text-green-600 hover:underline shrink-0">
                               {copiedId === `auto-${i}-${pi}` ? <Check size={11} /> : <Copy size={11} />} Copy
                             </button>
@@ -419,9 +534,6 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
                           {p.negativePrompt && (
                             <p className="text-[10px] leading-relaxed text-gray-400 mt-1.5">Negative: {p.negativePrompt}</p>
                           )}
-                          <div className="mt-2">
-                            <span className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-[9px] font-bold">AI polished</span>
-                          </div>
                         </div>
                       ))}
                     </div>
@@ -438,12 +550,12 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
             </section>
           )}
 
-          {/* Option buttons */}
+          {/* Option buttons â€” questions only, never Continue */}
           {showOptions && (
             <section className="mb-5">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-2">Choose one</p>
               <div className="flex flex-wrap gap-2 max-h-64 overflow-y-auto p-1">
-                {effectiveOptions.map((opt, i) => (
+                {effectiveOptions.filter((o) => o !== '__skip__').map((opt, i) => (
                   <button
                     key={i}
                     type="button"
@@ -452,6 +564,93 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
                   >
                     {opt}
                   </button>
+                ))}
+              </div>
+              {showSkip && (
+                <button type="button" onClick={handleSkipToCount} className="mt-2 text-[10px] font-bold text-gray-400 hover:text-green-600 hover:underline">
+                  Skip questions â€” enter prompt count â†’
+                </button>
+              )}
+            </section>
+          )}
+
+          {/* Retry failed step (no credit was charged) */}
+          {showRetry && (
+            <section className="mb-5">
+              <button
+                type="button"
+                onClick={handleRetryStep}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold transition-colors"
+              >
+                <RotateCcw size={12} /> Retry this step
+              </button>
+            </section>
+          )}
+
+          {/* Count box */}
+          {started && phase === 'count' && (
+            <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 mb-5">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-1">How many prompts do you need?</p>
+              {summary && <p className="text-[11px] text-gray-500 mb-2 leading-relaxed">{summary}</p>}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={countNum}
+                  onChange={(e) => setCountNum(e.target.value)}
+                  disabled={generating}
+                  className="w-full sm:w-32 px-3 py-2.5 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-green-500/50 disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={handleGenerateCount}
+                  disabled={generating || thinking}
+                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+                >
+                  {generating ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+                  Generate{Number(countNum) > 0 ? ` (${Math.max(1, Math.min(50, Number(countNum) || 5))} Ã— ${gate.cost} credit)` : ''}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Generated prompts one-by-one */}
+          {genItems.length > 0 && (
+            <section className="mb-5">
+              <div className="grid gap-3 md:grid-cols-2">
+                {genItems.map((g) => (
+                  <div key={g.ts} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-3">
+                    {g.processing ? (
+                      <div className="flex flex-col items-center justify-center py-4 gap-2">
+                        <div className="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-[10px] font-bold text-green-600 dark:text-green-400">Generating...</span>
+                      </div>
+                    ) : g.failed ? (
+                      <div className="flex flex-col items-center justify-center py-4 gap-2">
+                        <p className="text-[10px] font-bold text-red-500">Failed to generate.</p>
+                        <button type="button" onClick={() => handleRetryOne(g.ts)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold">
+                          <RotateCcw size={10} /> Retry
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between mb-1.5 gap-2">
+                          <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 truncate">Prompt</span>
+                          <button type="button" onClick={() => handleCopy(g.prompt, `gen-${g.ts}`)} className="inline-flex items-center gap-1 text-[10px] font-bold text-green-600 hover:underline shrink-0">
+                            {copiedId === `gen-${g.ts}` ? <Check size={11} /> : <Copy size={11} />} Copy
+                          </button>
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-gray-700 dark:text-gray-300">{g.prompt}</p>
+                        {g.negativePrompt && (
+                          <p className="text-[10px] leading-relaxed text-gray-400 mt-1.5">Negative: {g.negativePrompt}</p>
+                        )}
+                        <div className="mt-2">
+                          <span className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-[9px] font-bold">AI polished</span>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 ))}
               </div>
             </section>
@@ -482,8 +681,8 @@ RULES (these override any conflicting OUTPUT FORMAT in the master prompt above â
               <BookOpen size={24} className="mx-auto mb-2 text-gray-300 dark:text-gray-600" />
               <p className="text-[11px] text-gray-400 leading-relaxed max-w-md mx-auto">
                 Upor theke ekta master prompt select kore <b>Start</b> chap daw.
-                AI step by step question korbe â€” button e click kore answer daw.
-                Seshe final prompt pabe + export korte parbe.
+                AI question korbe â€” button e click kore answer daw.
+                Question sesh hole count box asbe â€” number diye Generate chaplei ekta ekta kore prompt asbe.
               </p>
             </section>
           )}
