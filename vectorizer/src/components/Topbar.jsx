@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bell, Code, BookOpen, Moon, Sun, LogOut, RefreshCw, CircleDot,
@@ -10,7 +10,6 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin, MAIN_SITE } from '../services/appCore';
 import SiteBrand from './SiteBrand';
-import AuthModal from './AuthModal';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
 import DeveloperBioPopup from './popups/DeveloperBioPopup';
 import TutorialModal from './popups/TutorialModal';
@@ -24,7 +23,6 @@ export default function Topbar({ withToolNav = false }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
   const [tutOpen, setTutOpen] = useState(false);
-  const [authOpen, setAuthOpen] = useState(false);
   const { unread } = useUnreadNotifications();
 
   const admin = isAdmin(currentUser);
@@ -32,12 +30,6 @@ export default function Topbar({ withToolNav = false }) {
   const header = settings?.header || {};
   const dev = settings?.developer || {};
   const tut = settings?.tutorial || {};
-
-  useEffect(() => {
-    function opener() { setAuthOpen(true); }
-    window.addEventListener('vectorizer:open-auth', opener);
-    return () => window.removeEventListener('vectorizer:open-auth', opener);
-  }, []);
 
   async function handleLogout() {
     setProfileOpen(false);
@@ -118,7 +110,7 @@ export default function Topbar({ withToolNav = false }) {
           </button>
 
           {currentUser ? (
-            <div className="relative ml-1">
+            <div className="relative ml-1" key="profile">
               <button onClick={() => setProfileOpen(!profileOpen)}
                 className="w-8 h-8 rounded-full bg-green-500 flex items-center justify-center cursor-pointer hover:bg-green-600 transition-all">
                 {currentUser.photoURL ? (
@@ -172,9 +164,9 @@ export default function Topbar({ withToolNav = false }) {
               )}
             </div>
           ) : (
-            <button type="button" onClick={() => setAuthOpen(true)} className="ml-1 px-3.5 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold transition-colors">
+            <Link to="/login" className="ml-1 px-3.5 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold transition-colors">
               Sign In
-            </button>
+            </Link>
           )}
 
           {currentUser && (
@@ -186,7 +178,6 @@ export default function Topbar({ withToolNav = false }) {
       </header>
 
       {tutOpen && <TutorialModal onClose={() => setTutOpen(false)} />}
-      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
     </>
   );
 }
