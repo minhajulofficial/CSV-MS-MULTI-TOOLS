@@ -69,7 +69,6 @@ export default function Tool() {
   const [pngScale, setPngScale] = useState(2);
   const [fsId, setFsId] = useState(null);
   const [fsOpts, setFsOpts] = useState(null);
-  const guideRef = useRef(null);
   const itemsRef = useRef([]);
   itemsRef.current = items;
 
@@ -85,10 +84,6 @@ export default function Tool() {
     setFsOpts(null);
     document.body.style.overflow = '';
   }
-  function scrollGuide() {
-    guideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
   function currentOpts() {
     return {
       mode: traceMode,
@@ -238,7 +233,19 @@ export default function Tool() {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100">
       <Topbar />
-      <VecSideNav mode={mode} setMode={setMode} bulkCount={mode === 'bulk' ? items.length : 0} onGuide={scrollGuide} />
+      <VecSideNav
+        mode={mode}
+        setMode={setMode}
+        bulkCount={mode === 'bulk' ? items.length : 0}
+        opts={{ mode: traceMode, imageType, detail, paletteMode, colors, denoise, removeBg, showSeg }}
+        onOpts={(o) => {
+          setTraceMode(o.mode); setImageType(o.imageType); setDetail(o.detail);
+          setPaletteMode(o.paletteMode); setColors(o.colors); setDenoise(o.denoise);
+          setRemoveBg(o.removeBg); setShowSeg(o.showSeg);
+        }}
+        customColors={customColors}
+        setCustomColors={setCustomColors}
+      />
       <main className="flex-1 flex flex-col pt-[56px] lg:pl-[220px]">
         <div className="flex-1 w-full max-w-5xl mx-auto px-4 py-6">
           {/* Hero */}
@@ -278,79 +285,6 @@ export default function Tool() {
             </label>
             <p className="mt-2 text-[11px] text-gray-400">or paste with <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-bold">Ctrl + V</kbd></p>
             <p className="mt-1 text-[11px] text-gray-400">PNG · JPG · GIF · WebP · BMP → SVG · PNG · PDF · EPS · DXF</p>
-          </div>
-
-          {/* Settings — Vector Magic style wizard */}
-          <div className="mt-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 space-y-4">
-            <div className="grid sm:grid-cols-3 gap-4">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Trace mode</p>
-                <div className="flex gap-1.5">
-                  {['color', 'bw'].map((m) => (
-                    <button key={m} type="button" onClick={() => setTraceMode(m)} className={`flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-colors ${traceMode === m ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
-                      {m === 'color' ? 'Full Color' : 'B&W'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Image type</p>
-                <div className="flex gap-1.5">
-                  {[['auto', 'Auto'], ['photo', 'Photo'], ['artwork', 'Art'], ['sharp', 'Sharp']].map(([v, l]) => (
-                    <button key={v} type="button" onClick={() => setImageType(v)} className={`flex-1 px-2 py-2 rounded-lg text-xs font-bold transition-colors ${imageType === v ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>{l}</button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Detail level</p>
-                <div className="flex gap-1.5">
-                  {[['low', 'Low'], ['medium', 'Med'], ['high', 'High']].map(([v, l]) => (
-                    <button key={v} type="button" onClick={() => setDetail(v)} className={`flex-1 px-2 py-2 rounded-lg text-xs font-bold transition-colors ${detail === v ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>{l}</button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="grid sm:grid-cols-3 gap-4">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Palette · {paletteMode === 'custom' ? 'Custom' : `${traceMode === 'bw' ? 2 : colors} auto`}</p>
-                <div className="flex gap-1.5 mb-2">
-                  {[['auto', 'Auto'], ['custom', 'Custom']].map(([v, l]) => (
-                    <button key={v} type="button" onClick={() => setPaletteMode(v)} disabled={traceMode === 'bw'} className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-40 ${paletteMode === v ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>{l}</button>
-                  ))}
-                </div>
-                {paletteMode === 'custom' && traceMode !== 'bw' && (
-                  <input type="range" min={2} max={32} value={colors} onChange={(e) => setColors(Number(e.target.value))} />
-                )}
-              </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Denoise · {['Off', 'Soft', 'Strong'][denoise]}</p>
-                <div className="flex gap-1.5">
-                  {[0, 1, 2].map((v) => (
-                    <button key={v} type="button" onClick={() => setDenoise(v)} className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${denoise === v ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>{['Off', 'Soft', 'Strong'][v]}</button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-end gap-2 pb-0.5">
-                <button type="button" onClick={() => setRemoveBg((v) => !v)} className={`flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-colors ${removeBg ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
-                  BG Remove {removeBg ? 'ON' : 'OFF'}
-                </button>
-                <button type="button" onClick={() => setShowSeg((v) => !v)} className={`flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-colors ${showSeg ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
-                  Segments {showSeg ? 'ON' : 'OFF'}
-                </button>
-              </div>
-            </div>
-            {paletteMode === 'custom' && customColors && (
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Edit palette — click a color, then Re-trace</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {customColors.map((hex, i) => (
-                    <label key={i} className="relative w-8 h-8 rounded-lg overflow-hidden border border-gray-300 dark:border-gray-600 cursor-pointer" style={{ background: hex }} title={hex}>
-                      <input type="color" value={hex} onChange={(e) => setCustomColors((prev) => prev.map((c, j) => (j === i ? e.target.value : c)))} className="absolute inset-0 opacity-0 cursor-pointer" />
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
           {error && <p className="mt-3 text-xs text-red-500 text-center font-bold">{error}</p>}
@@ -415,22 +349,6 @@ export default function Tool() {
             </button>
           )}
 
-          {/* How it works */}
-          {!items.length && (
-            <div ref={guideRef} className="mt-6 grid sm:grid-cols-3 gap-3 scroll-mt-20">
-              {[
-                { t: 'Pick', d: 'Drag & drop, browse, or paste (Ctrl+V) a PNG, JPG, GIF, WebP or BMP.' },
-                { t: 'Process', d: 'AI tracing converts pixels to clean geometric shapes in your browser.' },
-                { t: 'Download', d: 'Compare pixels vs vectors, then export SVG, PNG, or ZIP in bulk.' },
-              ].map((s, i) => (
-                <div key={s.t} className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
-                  <span className="w-7 h-7 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 text-xs font-bold flex items-center justify-center">{i + 1}</span>
-                  <p className="text-sm font-bold mt-2">{s.t}</p>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">{s.d}</p>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
         <Footer />
       </main>

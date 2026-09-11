@@ -1,22 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Scissors, Layers, BookOpen, Menu, X, Sparkles, ImageMinus, ZoomIn,
-  Wand2, Crown, Eraser, SquareStack, Puzzle,
-} from 'lucide-react';
-
-const MAIN = 'https://csvtree.pro.bd';
-
-const RELATED = [
-  { key: 'upscaler', label: 'Image Upscaler', Icon: ZoomIn, href: `${MAIN}/tools/upscaler` },
-  { key: 'bgRemover', label: 'BG Remover', Icon: ImageMinus, href: `${MAIN}/tools/bg-remover` },
-  { key: 'promptGenerator', label: 'Prompt Generator', Icon: Wand2, href: `${MAIN}/tools/prompt-generator` },
-  { key: 'generator', label: 'Generator', Icon: Sparkles, href: `${MAIN}/tools/generator` },
-  { key: 'flowAiPro', label: 'Flow AI Pro', Icon: Crown, href: `${MAIN}/tools/flow-ai-pro` },
-  { key: 'photoroomAi', label: 'PhotoRoom AI', Icon: Eraser, href: `${MAIN}/tools/photoroom-ai` },
-  { key: 'stockBuilder', label: 'Stock Builder', Icon: SquareStack, href: `${MAIN}/tools/stock-builder` },
-  { key: 'guide', label: 'Tools Guide', Icon: BookOpen, href: `${MAIN}/guide` },
-  { key: 'extensions', label: 'Extensions', Icon: Puzzle, href: `${MAIN}/extensions` },
-];
+import { Scissors, Layers, Menu, X, Sparkles } from 'lucide-react';
 
 function segBtn(label, active, onClick, small) {
   return (
@@ -34,7 +17,7 @@ function segBtn(label, active, onClick, small) {
 }
 
 export default function VecSideNav({
-  mode, setMode, bulkCount, onGuide,
+  mode, setMode, bulkCount,
   opts, onOpts, customColors, setCustomColors,
 }) {
   const [open, setOpen] = useState(false);
@@ -154,36 +137,6 @@ export default function VecSideNav({
             </div>
           </div>
 
-          {/* Related */}
-          <p className="px-4 mt-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">Related Tools</p>
-          <ul className="space-y-0.5 px-2">
-            {RELATED.map((it) => (
-              <li key={it.key}>
-                <a
-                  href={it.href}
-                  className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-colors"
-                >
-                  <span className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                    <it.Icon size={12} />
-                  </span>
-                  <span className="flex-1 truncate text-left">{it.label}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-
-          <div className="px-2 mt-3">
-            <button
-              type="button"
-              onClick={() => { setOpen(false); onGuide && onGuide(); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-colors"
-            >
-              <span className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                <BookOpen size={12} />
-              </span>
-              <span className="flex-1 truncate text-left">How it works</span>
-            </button>
-          </div>
         </nav>
 
         <div className="px-3 py-3 border-t border-gray-100 dark:border-gray-800 text-[10px] text-gray-400 text-center">
