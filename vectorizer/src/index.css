@@ -10,8 +10,6 @@
   --color-brand-dark: #16a34a;
 }
 
-* { margin: 0; padding: 0; box-sizing: border-box; }
-
 body {
   font-family: 'Inter', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
