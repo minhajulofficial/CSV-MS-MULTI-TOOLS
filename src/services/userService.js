@@ -31,7 +31,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'vectorizer', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio', 'flowAiPro', 'microstockAnalyzer', 'photoroomAi'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio', 'flowAiPro', 'microstockAnalyzer', 'photoroomAi'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -40,7 +40,6 @@ export const TOOL_META = {
   bento:      { label: 'Bento Builder', route: '/tools/bento', tagline: 'Design clean bento grids from your best images.' },
   palette:    { label: 'Color Palette', route: '/tools/palette', tagline: 'Extract professional palettes and JSON schemes from any image.' },
   ascii:      { label: 'ASCII Vision', route: '/tools/ascii', tagline: 'Turn images into shareable ASCII art instantly.' },
-  vectorizer: { label: 'Vectorizer', route: '/tools/vectorizer', tagline: 'Vectorize photos as clean B&W silhouettes or full-color vectors — two models in one tool.' },
   stockBuilder: { label: 'Stock Image Builder', route: '/tools/stock-builder', tagline: 'Compose sellable stock images with props, poses and layouts.' },
   promptGenerator: { label: 'AI Prompt Generator', route: '/tools/prompt-generator', tagline: 'Generate production-ready AI image prompts for microstock platforms.' },
   aiLabelRemover: { label: 'AI Label Remover', route: '/tools/ai-label-remover', tagline: 'Strip C2PA, XMP, EXIF and PNG metadata losslessly, right in your browser.' },
@@ -71,7 +70,6 @@ export const DEFAULT_TOOLS = {
   bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false },
   palette:     { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 70, featured: false },
   ascii:       { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 80, featured: false },
-  vectorizer:  { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 20, order: 20, featured: false },
   stockBuilder:{ enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 90, featured: false },
   promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 100, featured: true },
   aiLabelRemover: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 75, featured: false },
@@ -114,7 +112,7 @@ export function sortedToolKeys(settings) {
 // Tools that have a batch / multi-file upload queue. Admin can edit
 // `uploadLimit` for these from the Tools & Credits tab. Other tools
 // either accept a single file or don't take an upload at all.
-export const TOOLS_WITH_UPLOAD_LIMIT = ['generator', 'bgRemover', 'converter', 'vectorizer'];
+export const TOOLS_WITH_UPLOAD_LIMIT = ['generator', 'bgRemover', 'converter'];
 
 /**
  * Effective upload limit for a tool. Returns `Infinity` when admin has

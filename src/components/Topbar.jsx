@@ -313,7 +313,6 @@ function ToolsDropdown() {
 
   const items = [
     { key: 'bgRemover',  to: '/tools/bg-remover', label: 'BG Remover',       Icon: ImageMinus  },
-    { key: 'vectorizer', to: '/tools/vectorizer', label: 'Vectorizer',   Icon: Scissors    },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack },
     { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Wand2 },
   ]

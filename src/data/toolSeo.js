@@ -146,36 +146,6 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/ascii', 'ASCII Vision'),
     ],
   },
-  vectorizer: {
-    title: 'Vectorizer',
-    description:
-      'Free in-browser image vectorizer with two models: turn any photo into a clean black & white silhouette, or a full-color vector with automatic color quantization and background removal. No signup, no API key, no upload — your image never leaves your device.',
-    keywords: [
-      'free image vectorizer',
-      'B&W silhouette vectorizer',
-      'color vectorizer',
-      'image to SVG',
-      'silhouette maker online',
-      'raster to vector',
-      'black and white silhouette',
-      'photo to vector',
-      'multi color vector',
-      'vector magic alternative',
-      'microstock silhouette',
-      'browser based vectorizer',
-      'png to svg',
-      'jpg to svg',
-      'jpg to vector',
-    ],
-    jsonLd: [
-      softwareLd({
-        name: 'Vectorizer',
-        slug: '/tools/vectorizer',
-        description: 'Free in-browser image-to-SVG vectorizer with B&W silhouette and full-color tracing.',
-      }),
-      breadcrumbLd('/tools/vectorizer', 'Vectorizer'),
-    ],
-  },
   stockBuilder: {
     title: 'Stock Image Builder',
     description:

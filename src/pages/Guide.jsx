@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   BookOpen, Search, ArrowRight, Play, ExternalLink,
-  Sparkles, Scissors, ImageMinus, FileSymlink, LayoutGrid,
+  Sparkles, ImageMinus, FileSymlink, LayoutGrid,
   Palette, Hash, Wand2, BadgeCheck, Grid3x3, Dices,
   SquareStack, Link2, Puzzle, Crown, BarChart3, Eraser,
   Globe, Languages,
@@ -15,7 +15,7 @@ import { subscribeToolGuides, ytEmbedUrl } from '../services/toolGuideService';
 import TOOL_GUIDE_SEED from '../data/toolGuide';
 
 const ICONS = {
-  generator: Sparkles, vectorizer: Scissors, bgRemover: ImageMinus,
+  generator: Sparkles, bgRemover: ImageMinus,
   converter: FileSymlink, aiLabelRemover: BadgeCheck, stockBuilder: SquareStack,
   palette: Palette, ascii: Hash, bento: LayoutGrid, promptGenerator: Wand2,
   ditherStudio: Grid3x3, halftoneStudio: Dices, usefulLinks: Link2,

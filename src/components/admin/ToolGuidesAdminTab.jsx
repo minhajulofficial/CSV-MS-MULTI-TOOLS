@@ -133,10 +133,10 @@ export default function ToolGuidesAdminTab() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="text-[11px] font-bold text-gray-600 dark:text-gray-300">Key (id)
-              <input value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} disabled={editing !== '_new'} placeholder="vectorizer" className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-semibold disabled:opacity-60" />
+              <input value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} disabled={editing !== '_new'} placeholder="my-tool" className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-semibold disabled:opacity-60" />
             </label>
             <label className="text-[11px] font-bold text-gray-600 dark:text-gray-300">Route
-              <input value={form.route} onChange={(e) => setForm({ ...form, route: e.target.value })} placeholder="/tools/vectorizer" className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" />
+              <input value={form.route} onChange={(e) => setForm({ ...form, route: e.target.value })} placeholder="/tools/my-tool" className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" />
             </label>
             <label className="text-[11px] font-bold text-gray-600 dark:text-gray-300">Category
               <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">

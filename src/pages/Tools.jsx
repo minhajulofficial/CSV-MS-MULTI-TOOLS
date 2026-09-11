@@ -7,7 +7,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, Scissors, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, ExternalLink, Crown, BarChart3,
+  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, ExternalLink, Crown, BarChart3,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -22,7 +22,6 @@ const ICONS = {
   bento: LayoutGrid,
   palette: Palette,
   ascii: Hash,
-  vectorizer: Scissors,
   stockBuilder: SquareStack,
   promptGenerator: Wand2,
   aiLabelRemover: BadgeCheck,

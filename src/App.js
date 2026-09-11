@@ -43,8 +43,8 @@ const ToolPalette    = React.lazy(() => import('./pages/ToolPalette'));
 const ToolAscii      = React.lazy(() => import('./pages/ToolAscii'));
 const ToolBento      = React.lazy(() => import('./pages/ToolBento'));
 const ToolConverter  = React.lazy(() => import('./pages/ToolConverter'));
-const ToolVectorizer = React.lazy(() => import('./pages/ToolVectorizer'));
 const ToolStockBuilder = React.lazy(() => import('./pages/ToolStockBuilder'));
+
 const ToolPromptGenerator = React.lazy(() => import('./pages/ToolPromptGenerator'));
 const ToolAutoEngine = React.lazy(() => import('./pages/ToolAutoEngine'));
 const ToolUsefulLinks = React.lazy(() => import('./pages/ToolUsefulLinks'));
@@ -140,17 +140,8 @@ function App() {
                     </ToolGateGuard>
                   }
                 />
-                <Route
-                  path="/tools/vectorizer"
-                  element={
-                    <ToolGateGuard toolKey="vectorizer">
-                      <Suspense fallback={<ToolFallback />}>
-                        <ToolVectorizer />
-                      </Suspense>
-                    </ToolGateGuard>
-                  }
-                />
-                <Route path="/tools/color-vectorizer" element={<Navigate to="/tools/vectorizer" replace />} />
+                <Route path="/tools/vectorizer" element={<Navigate to="/tools" replace />} />
+                <Route path="/tools/color-vectorizer" element={<Navigate to="/tools" replace />} />
                 <Route
                   path="/tools/stock-builder"
                   element={
