@@ -42,12 +42,24 @@ function CompareSlider({ original, vector }) {
   );
 }
 
+function hexToRgb(hex) {
+  const m = String(hex || '').replace('#', '');
+  const v = m.length === 3 ? m.split('').map((c) => c + c).join('') : m;
+  return { r: parseInt(v.slice(0, 2), 16) || 0, g: parseInt(v.slice(2, 4), 16) || 0, b: parseInt(v.slice(4, 6), 16) || 0 };
+}
+
 export default function Tool() {
   const { currentUser } = useAuth();
   const [mode, setMode] = useState('single');
   const [traceMode, setTraceMode] = useState('color');
+  const [imageType, setImageType] = useState('auto');
+  const [detail, setDetail] = useState('medium');
+  const [paletteMode, setPaletteMode] = useState('auto');
   const [colors, setColors] = useState(16);
-  const [smoothing, setSmoothing] = useState(1);
+  const [denoise, setDenoise] = useState(0);
+  const [removeBg, setRemoveBg] = useState(false);
+  const [showSeg, setShowSeg] = useState(false);
+  const [customColors, setCustomColors] = useState(null);
   const [items, setItems] = useState([]);
   const [globalBusy, setGlobalBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,12 +68,26 @@ export default function Tool() {
   const itemsRef = useRef([]);
   itemsRef.current = items;
 
+  function currentOpts() {
+    return {
+      mode: traceMode,
+      imageType,
+      detail,
+      colorCount: colors,
+      paletteMode,
+      customPalette: paletteMode === 'custom' && customColors ? customColors.map(hexToRgb) : [],
+      denoise,
+      removeBackground: removeBg,
+    };
+  }
+
   async function traceFile(file, opts, id) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'tracing', error: '' } : it)));
     try {
       if (currentUser) await consumeCredits(currentUser.uid, COST_PER_IMAGE);
-      const { svg, width, height } = await vectorizeImage(file, opts);
-      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'done', svg, width, height } : it)));
+      const res = await vectorizeImage(file, opts);
+      if (mode === 'single' && res.palette) setCustomColors(res.palette.map((c) => c.hex));
+      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'done', ...res } : it)));
     } catch (e) {
       setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'error', error: e.message } : it)));
     }
@@ -88,13 +114,21 @@ export default function Tool() {
       setItems((prev) => [...mapped, ...prev].slice(0, 100));
     }
     setGlobalBusy(true);
-    const opts = { mode: traceMode, colorCount: colors, smoothing };
+    const opts = currentOpts();
     for (const m of mapped) {
       // eslint-disable-next-line no-await-in-loop
       await traceFile(m.file, opts, m.id);
     }
     setGlobalBusy(false);
-  }, [mode, traceMode, colors, smoothing, currentUser]);
+  }, [mode, traceMode, imageType, detail, paletteMode, colors, denoise, removeBg, customColors, currentUser]);
+
+  async function retrace(id) {
+    const it = itemsRef.current.find((x) => x.id === id);
+    if (!it || globalBusy) return;
+    setGlobalBusy(true);
+    await traceFile(it.file, currentOpts(), id);
+    setGlobalBusy(false);
+  }
 
   useEffect(() => {
     function onPaste(e) {
@@ -199,26 +233,77 @@ export default function Tool() {
             <p className="mt-1 text-[11px] text-gray-400">PNG · JPG · GIF · WebP · BMP → SVG · PNG · PDF · EPS · DXF</p>
           </div>
 
-          {/* Settings */}
-          <div className="mt-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 grid sm:grid-cols-3 gap-4">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Trace mode</p>
-              <div className="flex gap-1.5">
-                {['color', 'bw'].map((m) => (
-                  <button key={m} type="button" onClick={() => setTraceMode(m)} className={`flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-colors ${traceMode === m ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
-                    {m === 'color' ? 'Full Color' : 'B&W'}
-                  </button>
-                ))}
+          {/* Settings — Vector Magic style wizard */}
+          <div className="mt-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 space-y-4">
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Trace mode</p>
+                <div className="flex gap-1.5">
+                  {['color', 'bw'].map((m) => (
+                    <button key={m} type="button" onClick={() => setTraceMode(m)} className={`flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-colors ${traceMode === m ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
+                      {m === 'color' ? 'Full Color' : 'B&W'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Image type</p>
+                <div className="flex gap-1.5">
+                  {[['auto', 'Auto'], ['photo', 'Photo'], ['artwork', 'Art'], ['sharp', 'Sharp']].map(([v, l]) => (
+                    <button key={v} type="button" onClick={() => setImageType(v)} className={`flex-1 px-2 py-2 rounded-lg text-xs font-bold transition-colors ${imageType === v ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>{l}</button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Detail level</p>
+                <div className="flex gap-1.5">
+                  {[['low', 'Low'], ['medium', 'Med'], ['high', 'High']].map(([v, l]) => (
+                    <button key={v} type="button" onClick={() => setDetail(v)} className={`flex-1 px-2 py-2 rounded-lg text-xs font-bold transition-colors ${detail === v ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>{l}</button>
+                  ))}
+                </div>
               </div>
             </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Colors · {traceMode === 'bw' ? 2 : colors}</p>
-              <input type="range" min={2} max={64} value={traceMode === 'bw' ? 2 : colors} disabled={traceMode === 'bw'} onChange={(e) => setColors(Number(e.target.value))} />
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Palette · {paletteMode === 'custom' ? 'Custom' : `${traceMode === 'bw' ? 2 : colors} auto`}</p>
+                <div className="flex gap-1.5 mb-2">
+                  {[['auto', 'Auto'], ['custom', 'Custom']].map(([v, l]) => (
+                    <button key={v} type="button" onClick={() => setPaletteMode(v)} disabled={traceMode === 'bw'} className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-40 ${paletteMode === v ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>{l}</button>
+                  ))}
+                </div>
+                {paletteMode === 'custom' && traceMode !== 'bw' && (
+                  <input type="range" min={2} max={32} value={colors} onChange={(e) => setColors(Number(e.target.value))} />
+                )}
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Denoise · {['Off', 'Soft', 'Strong'][denoise]}</p>
+                <div className="flex gap-1.5">
+                  {[0, 1, 2].map((v) => (
+                    <button key={v} type="button" onClick={() => setDenoise(v)} className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${denoise === v ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>{['Off', 'Soft', 'Strong'][v]}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-end gap-2 pb-0.5">
+                <button type="button" onClick={() => setRemoveBg((v) => !v)} className={`flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-colors ${removeBg ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
+                  BG Remove {removeBg ? 'ON' : 'OFF'}
+                </button>
+                <button type="button" onClick={() => setShowSeg((v) => !v)} className={`flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-colors ${showSeg ? 'bg-green-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
+                  Segments {showSeg ? 'ON' : 'OFF'}
+                </button>
+              </div>
             </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Smoothing · {smoothing.toFixed(1)}</p>
-              <input type="range" min={0.5} max={5} step={0.5} value={smoothing} onChange={(e) => setSmoothing(Number(e.target.value))} />
-            </div>
+            {paletteMode === 'custom' && customColors && (
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400 mb-2">Edit palette — click a color, then Re-trace</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {customColors.map((hex, i) => (
+                    <label key={i} className="relative w-8 h-8 rounded-lg overflow-hidden border border-gray-300 dark:border-gray-600 cursor-pointer" style={{ background: hex }} title={hex}>
+                      <input type="color" value={hex} onChange={(e) => setCustomColors((prev) => prev.map((c, j) => (j === i ? e.target.value : c)))} className="absolute inset-0 opacity-0 cursor-pointer" />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {error && <p className="mt-3 text-xs text-red-500 text-center font-bold">{error}</p>}
@@ -235,8 +320,18 @@ export default function Tool() {
                 </div>
                 {it.status === 'done' && it.svg ? (
                   <>
-                    <CompareSlider original={it.url} vector={it.svg} />
-                    <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                    <CompareSlider original={showSeg && it.segPreview ? it.segPreview : it.url} vector={it.svg} />
+                    {(it.pathCount != null || it.palette) && (
+                      <p className="mt-1.5 text-[10px] font-bold text-gray-400">
+                        {it.pathCount != null && <span>{it.pathCount.toLocaleString()} paths</span>}
+                        {it.palette && <span> · {it.palette.length} colors</span>}
+                        {it.sizeKB != null && <span> · {it.sizeKB} KB</span>}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      <button type="button" onClick={() => retrace(it.id)} disabled={globalBusy} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-green-200 dark:border-green-800 text-green-700 dark:text-green-300 text-[11px] font-bold hover:bg-green-50 dark:hover:bg-green-900/20 disabled:opacity-40">Re-trace</button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                       <button type="button" onClick={() => downloadSvg(it)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold"><Download size={11} /> SVG</button>
                       <select value={pngScale} onChange={(e) => setPngScale(Number(e.target.value))} className="px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[11px] font-bold">
                         <option value={1}>1x</option><option value={2}>2x</option><option value={4}>4x</option>
