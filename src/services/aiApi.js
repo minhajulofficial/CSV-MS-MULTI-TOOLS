@@ -114,8 +114,8 @@ export const PROVIDERS = [
   {
     id: 'openrouter',
     name: 'OpenRouter',
-    model: 'Llama 3.2 Vision (free)',
-    modelId: 'meta-llama/llama-3.2-11b-vision-instruct:free',
+    model: 'Gemma 4 26B (free)',
+    modelId: 'google/gemma-4-26b-a4b-it:free',
     description: 'Single API key, access to 200+ models. Free tier limited but flexible.',
     freeLimit: '20 RPM · 50 req/day free · 1K/day with $10 credit',
     docsUrl: 'https://openrouter.ai/keys',
@@ -200,8 +200,8 @@ export const PROVIDERS = [
   {
     id: 'cerebras',
     name: 'Cerebras',
-    model: 'Llama 3.3 70B (text only)',
-    modelId: 'llama-3.3-70b',
+    model: 'GPT OSS 120B (text only)',
+    modelId: 'gpt-oss-120b',
     description: 'Fastest open inference. Text-only — used as last-resort backup when vision providers exhausted.',
     freeLimit: '30 RPM · 1M tokens/day · text only',
     docsUrl: 'https://cloud.cerebras.ai',
