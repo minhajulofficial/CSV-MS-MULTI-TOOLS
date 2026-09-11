@@ -242,15 +242,21 @@ export default function Tool() {
       <main className="flex-1 flex flex-col pt-[56px] lg:pl-[220px]">
         <div className="flex-1 w-full max-w-5xl mx-auto px-4 py-6">
           {/* Hero */}
-          <div className="text-center mb-5">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 text-[11px] font-bold uppercase tracking-wider">
-              <Zap size={11} /> AI Vectorizer
-            </span>
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight mt-2">Convert Images to Vectors Online</h1>
-            <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-1">Vectorize PNG, JPG, GIF, WebP to clean SVG vectors. {COST_PER_IMAGE} credit per image.</p>
-            <div className="inline-flex items-center gap-1 mt-3 p-1 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
-              <button type="button" onClick={() => setMode('single')} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-colors ${mode === 'single' ? 'bg-green-600 text-white shadow-sm' : 'text-gray-500'}`}>Single</button>
-              <button type="button" onClick={() => setMode('bulk')} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-colors ${mode === 'bulk' ? 'bg-green-600 text-white shadow-sm' : 'text-gray-500'}`}>Bulk · 100</button>
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-green-600 via-emerald-600 to-teal-700 text-white text-center px-4 py-8 md:py-10 mb-5 shadow-xl shadow-green-600/20">
+            <div className="absolute inset-0 opacity-20 pointer-events-none">
+              <div className="absolute -top-16 -left-16 w-56 h-56 rounded-full bg-white/20 blur-3xl" />
+              <div className="absolute -bottom-16 right-0 w-56 h-56 rounded-full bg-emerald-300/30 blur-3xl" />
+            </div>
+            <div className="relative">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur text-[11px] font-bold uppercase tracking-wider">
+                <Zap size={11} /> AI Vectorizer
+              </span>
+              <h1 className="text-2xl md:text-4xl font-extrabold tracking-tight mt-3">Convert Images to Vectors</h1>
+              <p className="text-green-50/90 text-xs md:text-sm mt-1.5">PNG · JPG · GIF · WebP · BMP → SVG vectors · {COST_PER_IMAGE} credit per image</p>
+              <div className="inline-flex items-center gap-1 mt-4 p-1 rounded-xl bg-black/20 backdrop-blur">
+                <button type="button" onClick={() => setMode('single')} className={`px-5 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${mode === 'single' ? 'bg-white text-green-700 shadow' : 'text-white/80 hover:text-white'}`}>Single</button>
+                <button type="button" onClick={() => setMode('bulk')} className={`px-5 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${mode === 'bulk' ? 'bg-white text-green-700 shadow' : 'text-white/80 hover:text-white'}`}>Bulk · 100</button>
+              </div>
             </div>
           </div>
 
