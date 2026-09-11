@@ -7,7 +7,7 @@ export async function consumeCredits(uid, amount = COST_PER_IMAGE) {
   if (!uid) throw new Error('Sign in first.');
   const ref = doc(db, 'users', uid);
   const snap = await getDoc(ref);
-  if (!snap.exists()) throw new Error('No account found. Sign in on the main site first.');
+  if (!snap.exists()) throw new Error('No account found. Please sign in again.');
   const credits = Number(snap.data()?.credits) || 0;
   if (credits < amount) throw new Error(`Not enough credits. Need ${amount}, have ${credits}.`);
   await updateDoc(ref, {

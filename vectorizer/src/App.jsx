@@ -10,7 +10,6 @@ import { vectorizeImage } from './services/vectorEngine';
 import { consumeCredits, COST_PER_IMAGE } from './services/credits';
 
 const ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/bmp';
-const MAIN = 'https://csvtree.pro.bd';
 
 function CompareSlider({ original, vector }) {
   const [pos, setPos] = useState(50);
@@ -182,7 +181,7 @@ export default function App() {
 
           {!currentUser && (
             <div className="mb-4 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300 text-center">
-              <a href={`${MAIN}/login`} className="font-bold underline">Sign in</a> to trace — uses your shared CSV Tree credits.
+              <button type="button" onClick={() => window.dispatchEvent(new Event('vectorizer:open-auth'))} className="font-bold underline">Sign in</button> to trace — uses your shared CSV Tree credits.
             </div>
           )}
 
