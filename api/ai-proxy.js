@@ -1,6 +1,6 @@
 // Vercel serverless function that proxies POST requests to AI providers
 // whose APIs don't allow browser-direct calls because of missing CORS
-// support (Cloudflare Workers AI, NVIDIA NIM as of May 2026).
+// support (Cloudflare Workers AI, NVIDIA NIM, SambaNova as of Sep 2026).
 //
 // The proxy is intentionally minimal:
 //   * Only POST is accepted.
@@ -20,6 +20,7 @@
 const ALLOWED_HOSTS = new Set([
   'api.cloudflare.com',
   'integrate.api.nvidia.com',
+  'api.sambanova.ai',
 ]);
 
 // In-memory rate limit: 30 requests per minute per source IP. Resets

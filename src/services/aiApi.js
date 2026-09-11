@@ -1405,6 +1405,7 @@ async function callTogether(apiKey, prompt, imageBase64, mimeType, opts) {
 }
 
 async function callSambaNova(apiKey, prompt, imageBase64, mimeType, opts) {
+  // SambaNova blocks browser CORS — must go through the app proxy.
   return callOpenAICompatible(
     'https://api.sambanova.ai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1412,7 +1413,7 @@ async function callSambaNova(apiKey, prompt, imageBase64, mimeType, opts) {
     prompt,
     imageBase64,
     mimeType,
-    opts,
+    { ...(opts || {}), proxy: true },
   );
 }
 
