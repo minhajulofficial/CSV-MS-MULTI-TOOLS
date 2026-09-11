@@ -806,10 +806,10 @@ function sleep(ms) {
 // Retry wrapper with exponential backoff
 // ---------------------------------------------------------------------------
 
-// One quick retry per (provider,key) attempt. Any further fallback is
-// handled by the cross-provider rotation in generateMetadata, so we keep
-// the inner backoff tight to fail fast and rotate.
-const RETRY_DELAYS = [800];
+// Retries per (provider,key) attempt for transient spikes (e.g. Gemini
+// "high demand"). Any further fallback is handled by the cross-provider
+// rotation, so we keep the inner backoff tight to fail fast and rotate.
+const RETRY_DELAYS = [800, 2500];
 const REQUEST_TIMEOUT = 45_000;
 
 async function withRetry(providerId, fn) {
@@ -1211,6 +1211,9 @@ async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBas
 }
 
 async function callGroq(apiKey, prompt, imageBase64, mimeType, opts) {
+  // Groq free/on-demand tiers enforce a small output-token cap (OTPM 1000
+  // observed) — clamp so requests aren't rejected before they start.
+  const capped = { ...(opts || {}), maxTokens: Math.min(Number((opts && opts.maxTokens) || 1024), 1000) };
   return callOpenAICompatible(
     'https://api.groq.com/openai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
@@ -1218,7 +1221,7 @@ async function callGroq(apiKey, prompt, imageBase64, mimeType, opts) {
     prompt,
     imageBase64,
     mimeType,
-    opts,
+    capped,
   );
 }
 
@@ -2160,16 +2163,35 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   const callOpts = (maxTokens || textMode) ? { ...(maxTokens ? { maxTokens } : {}), ...(textMode ? { textMode: true } : {}) } : undefined;
   const errors = [];
   let lastProvider = null;
+  const tokenRetryDone = new Set();
   for (let i = 0; i < plan.length; i++) {
     const { providerId, keyValue } = plan[i];
-    try {
+    async function attempt(opts) {
       const text = await withRetry(providerId, () =>
-        callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, callOpts)
+        callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, opts)
       );
       lastProvider = providerId;
       markKeyUsed(providerId, keyValue);
       return { text, provider: lastProvider, fallback: lastProvider !== selected };
+    }
+    try {
+      return await attempt(callOpts);
     } catch (err) {
+      // Provider says our max_tokens is too large for its tier (e.g. Groq
+      // free OTPM 1000) — retry SAME key once with a halved budget before
+      // rotating. Never park the key for this: the key is fine, only the
+      // requested size was wrong.
+      const tokenKey = `${providerId}|${keyValue}`;
+      if (!tokenRetryDone.has(tokenKey) && /reduce max_tokens|output tokens|expected output|maximum .*tokens|too large|completion_tokens/i.test(String(err && err.message || ''))) {
+        tokenRetryDone.add(tokenKey);
+        const cur = Number((callOpts && callOpts.maxTokens) || 1024);
+        const next = Math.max(256, Math.floor(cur / 2));
+        try {
+          return await attempt({ ...(callOpts || {}), maxTokens: next });
+        } catch (err2) {
+          err = err2;
+        }
+      }
       const isAuth = isKeyAuthError(err);
       const isRate = isRateLimitError(err);
       if (isAuth || isRate) markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
