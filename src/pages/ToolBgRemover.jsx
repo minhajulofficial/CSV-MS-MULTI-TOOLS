@@ -589,30 +589,47 @@ export default function ToolBgRemover() {
                     </div>
                   </div>
 
-                  <div className="space-y-2 stagger-children">
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3 stagger-children">
                     {items.map((item) => {
                       const badge = statusBadge(item.status);
+                      const previewSrc = item.resultUrl || item.originalUrl;
                       return (
                         <div
                           key={item.id}
-                          className={`flex items-stretch gap-3 p-2 rounded-xl border transition-colors ${
+                          className={`rounded-2xl border overflow-hidden transition-all bg-white dark:bg-gray-900 ${
                             expandedId === item.id
-                              ? 'border-pink-400 bg-pink-50/40 dark:bg-pink-900/10'
-                              : 'border-gray-100 dark:border-gray-800 hover:border-gray-200 dark:hover:border-gray-700'
+                              ? 'border-pink-400 shadow-lg shadow-pink-500/10'
+                              : 'border-gray-200 dark:border-gray-800 hover:border-pink-300 dark:hover:border-pink-700 hover:shadow-md'
                           }`}
                         >
-                          <div className="w-14 h-14 shrink-0 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
-                            {item.originalUrl
-                              ? <img src={item.originalUrl} alt={item.file.name} className="w-full h-full object-cover" />
-                              : <ImageIcon size={18} className="text-gray-400" />}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-xs font-medium truncate" title={item.file.name}>{item.file.name}</p>
-                              <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ${badge.cls}`}>
-                                {badge.text}
+                          <div
+                            className="relative aspect-square bg-gray-100 dark:bg-gray-800 flex items-center justify-center overflow-hidden cursor-pointer"
+                            style={
+                              item.resultUrl
+                                ? {
+                                    backgroundImage: 'linear-gradient(45deg, #2222 25%, transparent 25%), linear-gradient(-45deg, #2222 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2222 75%), linear-gradient(-45deg, transparent 75%, #2222 75%)',
+                                    backgroundSize: '16px 16px',
+                                    backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+                                  }
+                                : undefined
+                            }
+                            onClick={() => { if (item.resultUrl) setExpandedId(expandedId === item.id ? null : item.id); }}
+                            title={item.resultUrl ? 'Click to compare' : item.file.name}
+                          >
+                            {previewSrc
+                              ? <img src={previewSrc} alt={item.file.name} className="w-full h-full object-contain" />
+                              : <ImageIcon size={24} className="text-gray-400" />}
+                            <span className={`absolute top-2 left-2 text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${badge.cls}`}>
+                              {badge.text}
+                            </span>
+                            {item.status === 'processing' && (
+                              <span className="absolute inset-x-0 bottom-0 h-1 bg-gray-200 dark:bg-gray-700">
+                                <span className="block h-full bg-gradient-to-r from-pink-400 to-fuchsia-500 transition-all" style={{ width: `${item.progress}%` }} />
                               </span>
-                            </div>
+                            )}
+                          </div>
+                          <div className="p-2.5">
+                            <p className="text-[11px] font-bold truncate" title={item.file.name}>{item.file.name}</p>
                             <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
                               {formatBytes(item.file.size)}
                               {item.resultSize && (
@@ -622,58 +639,51 @@ export default function ToolBgRemover() {
                               )}
                             </p>
                             {item.status === 'processing' && (
-                              <div className="mt-1.5">
-                                <div className="flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400 mb-0.5">
-                                  <span className="flex items-center gap-1">
-                                    <Loader2 size={10} className="animate-spin" /> {item.stage}
-                                  </span>
-                                  <span>{item.progress}%</span>
-                                </div>
-                                <div className="h-1 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
-                                  <div className="h-full bg-gradient-to-r from-pink-400 to-fuchsia-500 transition-all" style={{ width: `${item.progress}%` }} />
-                                </div>
-                              </div>
+                              <p className="mt-1 text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                                <Loader2 size={10} className="animate-spin" />
+                                <span className="truncate">{item.stage} · {item.progress}%</span>
+                              </p>
                             )}
                             {item.error && (
                               <p className="mt-1 text-[10px] text-red-600 dark:text-red-400 line-clamp-2">{item.error}</p>
                             )}
-                          </div>
-                          <div className="flex flex-col items-end justify-center gap-1 shrink-0">
-                            {item.resultUrl && (
+                            <div className="flex items-center gap-1 mt-2">
+                              {item.resultUrl && (
+                                <button
+                                  onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}
+                                  className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                                  title="Preview cutout"
+                                >
+                                  <Eye size={11} /> View
+                                </button>
+                              )}
+                              {item.resultUrl && (
+                                <button
+                                  onClick={() => setRefineId(item.id)}
+                                  className="p-1.5 rounded-lg text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                                  title="Refine cutout with brush"
+                                >
+                                  <Brush size={11} />
+                                </button>
+                              )}
+                              {item.resultUrl && (
+                                <button
+                                  onClick={() => downloadItem(item)}
+                                  className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-white bg-gradient-to-r from-pink-500 to-fuchsia-500 hover:opacity-90 transition-opacity"
+                                  title={`Download as ${downloadFormat.toUpperCase()}`}
+                                >
+                                  <Download size={11} />
+                                </button>
+                              )}
                               <button
-                                onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}
-                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex items-center gap-1"
-                                title="Preview cutout"
+                                onClick={() => removeItem(item.id)}
+                                disabled={processing && item.status === 'processing'}
+                                className="p-1.5 rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                                title="Remove from queue"
                               >
-                                <Eye size={11} /> View
+                                <X size={11} />
                               </button>
-                            )}
-                            {item.resultUrl && (
-                              <button
-                                onClick={() => setRefineId(item.id)}
-                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex items-center gap-1"
-                                title="Refine cutout with brush"
-                              >
-                                <Brush size={11} />
-                              </button>
-                            )}
-                            {item.resultUrl && (
-                              <button
-                                onClick={() => downloadItem(item)}
-                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-pink-600 dark:text-pink-300 hover:bg-pink-50 dark:hover:bg-pink-900/20 transition-colors flex items-center gap-1"
-                                title={`Download as ${downloadFormat.toUpperCase()}`}
-                              >
-                                <Download size={11} />
-                              </button>
-                            )}
-                            <button
-                              onClick={() => removeItem(item.id)}
-                              disabled={processing && item.status === 'processing'}
-                              className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center gap-1"
-                              title="Remove from queue"
-                            >
-                              <X size={11} />
-                            </button>
+                            </div>
                           </div>
                         </div>
                       );
