@@ -16,8 +16,9 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Upload, ImageMinus, X, Download, Loader2,
   Image as ImageIcon, Sparkles, Sliders, FileImage,
-  Eye, Trash2, StopCircle, Plus, SplitSquareHorizontal,
+  Eye, Trash2, StopCircle, Plus, SplitSquareHorizontal, Brush,
 } from 'lucide-react';
+import RefineMaskEditor from '../components/RefineMaskEditor';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
@@ -33,17 +34,22 @@ const MODEL_OPTIONS = [
   {
     id: 'isnet_quint8',
     label: 'Fast',
-    blurb: 'Quantised — ~40 MB, fastest',
+    blurb: 'Quantised IS-Net — ~40 MB, fastest',
   },
   {
     id: 'isnet_fp16',
     label: 'Balanced',
-    blurb: 'Half-precision — sharper edges',
+    blurb: 'Half-precision IS-Net — sharper edges',
+  },
+  {
+    id: 'rmbg14',
+    label: 'Pro',
+    blurb: 'BiRefNet (RMBG-1.4) — PhotoRoom-class hair/fur edges, ~170 MB first load',
   },
   {
     id: 'isnet',
-    label: 'Best',
-    blurb: 'Full precision — sharpest matte',
+    label: 'Max',
+    blurb: 'Full-precision IS-Net — slowest, sharpest IS-Net matte',
   },
 ];
 
@@ -86,18 +92,28 @@ function loadImageElement(src) {
 }
 
 // Composite the cut-out onto a coloured background and re-encode.
-async function composeWithBackground(srcBlobUrl, bg, format, qualityPct) {
+// featherPx softens only the alpha channel (edge fringe cleanup).
+async function composeWithBackground(srcBlobUrl, bg, format, qualityPct, featherPx = 0) {
   const fmt = DOWNLOAD_FORMATS.find((f) => f.id === format) || DOWNLOAD_FORMATS[0];
   const img = await loadImageElement(srcBlobUrl);
   const canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
   const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  if (featherPx > 0) {
+    const { featherAlpha } = await import('../services/bgRemovalEngine');
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    featherAlpha(imgData, featherPx);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.putImageData(imgData, 0, 0);
+  }
   if (bg && bg.color) {
+    const fg = ctx.getImageData(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = bg.color;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.putImageData(fg, 0, 0);
   }
-  ctx.drawImage(img, 0, 0);
   const quality = Math.max(0.4, Math.min(1, qualityPct / 100));
   const blob = await new Promise((resolve, reject) => {
     canvas.toBlob(
@@ -110,6 +126,10 @@ async function composeWithBackground(srcBlobUrl, bg, format, qualityPct) {
 }
 
 async function runRemoveBackground({ file, model, onProgress, signal }) {
+  if (model === 'rmbg14') {
+    const { runRmbgRemoval } = await import('../services/bgRemovalEngine');
+    return runRmbgRemoval({ file, onProgress, signal });
+  }
   const { removeBackground } = await import('@imgly/background-removal');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
@@ -233,6 +253,8 @@ export default function ToolBgRemover() {
   const [bg, setBg] = useState('transparent');
   const [downloadFormat, setDownloadFormat] = useState('png');
   const [downloadQuality, setDownloadQuality] = useState(95);
+  const [feather, setFeather] = useState(0);
+  const [refineId, setRefineId] = useState(null);
   const [processing, setProcessing] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const [dragOver, setDragOver] = useState(false);
@@ -419,10 +441,22 @@ export default function ToolBgRemover() {
     )));
   }
 
+  function handleRefineSave(blob) {
+    if (!refineId) return;
+    const url = URL.createObjectURL(blob);
+    setItems((curr) => curr.map((it) => {
+      if (it.id !== refineId) return it;
+      if (it.resultUrl) URL.revokeObjectURL(it.resultUrl);
+      return { ...it, resultUrl: url, resultSize: blob.size };
+    }));
+    setRefineId(null);
+    toast.success('Cutout refined.');
+  }
+
   async function downloadItem(item) {
     if (!item.resultUrl) return;
     try {
-      const { blob, format } = await composeWithBackground(item.resultUrl, bgChoice, downloadFormat, downloadQuality);
+      const { blob, format } = await composeWithBackground(item.resultUrl, bgChoice, downloadFormat, downloadQuality, feather);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -482,7 +516,7 @@ export default function ToolBgRemover() {
                 <CreditCostBadge cost={gate.cost} />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Drop a batch of images and AI will cut the subject out and give you a clean transparent PNG. Runs entirely in your browser using IS-Net (ONNX) — private, fast, no upload to any server.
+                Drop a batch of images and AI will cut the subject out and give you a clean transparent PNG. Runs entirely in your browser — Balanced/Fast use IS-Net (ONNX), Pro uses BiRefNet (RMBG-1.4) for PhotoRoom-class hair and fur edges. Private, no upload to any server.
               </p>
             </div>
           </header>
@@ -616,6 +650,15 @@ export default function ToolBgRemover() {
                             )}
                             {item.resultUrl && (
                               <button
+                                onClick={() => setRefineId(item.id)}
+                                className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex items-center gap-1"
+                                title="Refine cutout with brush"
+                              >
+                                <Brush size={11} />
+                              </button>
+                            )}
+                            {item.resultUrl && (
+                              <button
                                 onClick={() => downloadItem(item)}
                                 className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-pink-600 dark:text-pink-300 hover:bg-pink-50 dark:hover:bg-pink-900/20 transition-colors flex items-center gap-1"
                                 title={`Download as ${downloadFormat.toUpperCase()}`}
@@ -676,7 +719,7 @@ export default function ToolBgRemover() {
               </div>
 
               <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Model</p>
-              <div className="grid grid-cols-3 gap-2 mb-1">
+              <div className="grid grid-cols-2 gap-2 mb-1">
                 {MODEL_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
@@ -695,6 +738,23 @@ export default function ToolBgRemover() {
               <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
                 {MODEL_OPTIONS.find((m) => m.id === model)?.blurb}
               </p>
+
+              <div className="mb-4">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Edge feather</span>
+                  <span className="text-[11px] font-bold text-gray-900 dark:text-white">{feather}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={5}
+                  step={1}
+                  value={feather}
+                  onChange={(e) => setFeather(Number(e.target.value))}
+                  className="w-full"
+                  title="Soften cutout edges on export"
+                />
+              </div>
 
               <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Background</p>
               <div className="grid grid-cols-2 gap-2 mb-4">
@@ -796,11 +856,11 @@ export default function ToolBgRemover() {
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
                 <p>
                   <strong className="text-gray-700 dark:text-gray-300">100% free &amp; private:</strong>{' '}
-                  Powered by IS-Net (ONNX) running in your browser. Images never leave your device.
+                  IS-Net (ONNX) or BiRefNet (RMBG-1.4) running in your browser. Images never leave your device.
                 </p>
                 <p>
                   <strong className="text-gray-700 dark:text-gray-300">First run:</strong>{' '}
-                  Downloads ~40&nbsp;MB of model weights from staticimgly.com (cached for next time).
+                  Downloads model weights once (~40 MB IS-Net, ~170 MB BiRefNet — cached for next time).
                 </p>
                 <p>
                   <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
@@ -813,6 +873,19 @@ export default function ToolBgRemover() {
         <Footer />
       </main>
 
+      {(() => {
+        const target = items.find((it) => it.id === refineId);
+        if (!target?.resultUrl) return null;
+        return (
+          <RefineMaskEditor
+            originalUrl={target.originalUrl}
+            resultUrl={target.resultUrl}
+            fileName={target.file?.name || 'image'}
+            onSave={handleRefineSave}
+            onClose={() => setRefineId(null)}
+          />
+        );
+      })()}
           </div>
   );
 }

@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
+    "@huggingface/transformers": "^3.5.0",
     "@imgly/background-removal": "^1.7.0",
     "@supabase/supabase-js": "^2.105.4",
     "firebase": "^12.12.1",
