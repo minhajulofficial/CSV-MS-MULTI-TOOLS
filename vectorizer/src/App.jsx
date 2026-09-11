@@ -4,7 +4,6 @@ import {
   Scissors, X, FileArchive, Zap,
 } from 'lucide-react';
 import Topbar from './components/Topbar';
-import ToolNav from './components/ToolNav';
 import Footer from './components/Footer';
 import { useAuth } from './contexts/AuthContext';
 import { vectorizeImage } from './services/vectorEngine';
@@ -165,9 +164,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100">
-      <ToolNav />
-      <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
-      <main className="flex-1 flex flex-col pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+      <Topbar />
+      <main className="flex-1 flex flex-col pt-[56px]">
         <div className="flex-1 w-full max-w-5xl mx-auto px-4 py-6">
           {/* Hero */}
           <div className="text-center mb-5">
