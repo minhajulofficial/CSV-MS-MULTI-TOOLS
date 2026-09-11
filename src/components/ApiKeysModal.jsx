@@ -6,6 +6,7 @@ import {
   getSelectedProvider, setSelectedProvider,
   getAutoFallback, setAutoFallback,
   isProviderEnabled, hasAdminKey, canUseProviderOnPlan, getProviderTier,
+  getProviderStatus,
 } from '../services/aiApi';
 import { useToast } from '../contexts/ToastContext';
 import useEscapeKey from '../hooks/useEscapeKey';
@@ -42,6 +43,27 @@ export default function ApiKeysModal({ open, onClose }) {
       return canUseProviderOnPlan(p.id, userPlan);
     });
   }, [settings?.aiProviders, settings?.providerAccess, isAdminUser, userPlan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const providerGroups = useMemo(() => {
+    const free = [], paid = [], legacy = [];
+    enabledProviders.forEach((p) => {
+      if (p.legacy) legacy.push(p);
+      else if (p.free === false) paid.push(p);
+      else free.push(p);
+    });
+    return [
+      { id: 'free', label: 'Free', items: free },
+      { id: 'paid', label: 'Paid', items: paid },
+      { id: 'legacy', label: 'Retired', items: legacy },
+    ].filter((g) => g.items.length);
+  }, [enabledProviders]);
+
+  function statusDot(p) {
+    const s = getProviderStatus(p.id);
+    const title = s === 'ready' ? 'Working key available' : s === 'cooldown' ? 'Keys in cooldown after failures' : 'No key saved';
+    const cls = s === 'ready' ? 'bg-green-500' : s === 'cooldown' ? 'bg-amber-500' : 'bg-gray-300 dark:bg-gray-600';
+    return <span title={title} className={`w-1.5 h-1.5 rounded-full ${cls}`} />;
+  }
 
   useEscapeKey(open ? onClose : undefined);
 
@@ -137,44 +159,49 @@ export default function ApiKeysModal({ open, onClose }) {
               </p>
             </div>
             <ul className="px-2 pb-3">
-              {enabledProviders.map((p) => {
-                const isActive = p.id === selectedProvider;
-                const hasKey = listKeysMasked(p.id).length > 0;
-                const tier = getProviderTier(p.id);
-                return (
-                  <li key={p.id} className="relative group">
-                    <div
-                      className={`w-full flex items-center justify-between gap-1 pl-3 pr-1 py-2 rounded-lg text-left transition-colors ${
-                        isActive ? 'bg-green-100/60 dark:bg-green-900/30 text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
-                      }`}
-                    >
-                      <button
-                        onClick={() => handleSelectProvider(p.id)}
-                        className="flex items-center gap-2 flex-1 min-w-0 text-left"
+              {providerGroups.map((g) => (
+                <li key={g.id}>
+                  <p className="px-3 pt-2 pb-1 text-[9px] font-bold uppercase tracking-[0.18em] text-gray-400">
+                    {g.label} ({g.items.length})
+                  </p>
+                  {g.items.map((p) => {
+                    const isActive = p.id === selectedProvider;
+                    const tier = getProviderTier(p.id);
+                    return (
+                      <div
+                        key={p.id}
+                        className={`w-full flex items-center justify-between gap-1 pl-3 pr-1 py-2 rounded-lg text-left transition-colors ${
+                          isActive ? 'bg-green-100/60 dark:bg-green-900/30 text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
+                        } ${p.legacy ? 'opacity-70' : ''}`}
                       >
-                        <ProviderIcon id={p.id} active={isActive} />
-                        <span className="text-sm font-semibold truncate">{p.name}</span>
-                        {p.featured && (
-                          <Sparkles size={10} className="text-amber-500 shrink-0" />
-                        )}
-                      </button>
-                      <span className="flex items-center gap-1 shrink-0">
-                        {tier === 'pro' && (
-                          <span className="text-[8px] px-1 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider">Pro</span>
-                        )}
-                        {hasKey && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
                         <button
-                          onClick={(e) => { e.stopPropagation(); setTutorialFor(p.id); }}
-                          title={`How to get a ${p.name} API key`}
-                          className="p-1 rounded text-gray-400 hover:text-green-600 dark:hover:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors"
+                          onClick={() => handleSelectProvider(p.id)}
+                          className="flex items-center gap-2 flex-1 min-w-0 text-left"
                         >
-                          <HelpCircle size={13} />
+                          <ProviderIcon id={p.id} active={isActive} />
+                          <span className="text-sm font-semibold truncate">{p.name}</span>
+                          {p.featured && (
+                            <Sparkles size={10} className="text-amber-500 shrink-0" />
+                          )}
                         </button>
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
+                        <span className="flex items-center gap-1 shrink-0">
+                          {tier === 'pro' && (
+                            <span className="text-[8px] px-1 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider">Pro</span>
+                          )}
+                          {statusDot(p)}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); setTutorialFor(p.id); }}
+                            title={`How to get a ${p.name} API key`}
+                            className="p-1 rounded text-gray-400 hover:text-green-600 dark:hover:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors"
+                          >
+                            <HelpCircle size={13} />
+                          </button>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </li>
+              ))}
               {enabledProviders.length === 0 && (
                 <li className="px-3 py-2 text-[11px] text-gray-400 italic">
                   No providers enabled. Contact admin.
@@ -217,7 +244,9 @@ export default function ApiKeysModal({ open, onClose }) {
                       <Sparkles size={9} /> Top AI
                     </span>
                   )}
-                  {provider.free && (
+                  {provider.legacy ? (
+                    <span className="text-[9px] px-2 py-0.5 rounded-full bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Retired</span>
+                  ) : provider.free && (
                     <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">Free</span>
                   )}
                   {getProviderTier(provider.id) === 'pro' && (

@@ -163,12 +163,13 @@ export const PROVIDERS = [
   {
     id: 'together',
     name: 'Together AI',
-    model: 'Llama 3.2 11B Vision (free)',
+    model: 'Llama 3.2 11B Vision (retired)',
     modelId: 'meta-llama/Llama-Vision-Free',
-    description: 'Open vision models on Together\'s infra. Limited free endpoint, paid scaling available.',
-    freeLimit: '6 RPM · low free quota',
+    description: 'Free tier discontinued — endpoint retired. Kept for reference; use Groq or Gemini instead.',
+    freeLimit: 'Retired',
     docsUrl: 'https://api.together.xyz/settings/api-keys',
     free: true,
+    legacy: true,
     rpm: 6,
     keyPrefix: '',
   },
@@ -384,6 +385,21 @@ function getActiveKeyValue(provider) {
   if (!list.length) return null;
   const active = list.find((k) => k.status === 'active') || list[0];
   return active.value;
+}
+
+// Live status from real usage data: 'ready' (healthy key or admin key),
+// 'cooldown' (all keys parked after failures), 'empty' (no key saved).
+export function getProviderStatus(providerId) {
+  if (getEffectiveAdminKey(providerId)) return 'ready';
+  const all = listKeys(providerId);
+  if (!all.length) return 'empty';
+  if (all.some((k) => isKeyEligible(k))) return 'ready';
+  return 'cooldown';
+}
+
+export function isLegacyProvider(providerId) {
+  const p = PROVIDERS.find((x) => x.id === providerId);
+  return !!(p && p.legacy);
 }
 
 function markKeyUnhealthy(provider, keyValue, cooldownMs = KEY_REHAB_MS) {
