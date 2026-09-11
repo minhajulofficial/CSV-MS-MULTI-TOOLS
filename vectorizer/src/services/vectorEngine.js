@@ -129,10 +129,76 @@ function nearest(palette, r, g, b) {
 }
 
 const DETAIL_PRESETS = {
-  low: { blurradius: 4, blurdelta: 48, mincolorratio: 0.05, ltres: 2, qtres: 2, pathomit: 16, autoColors: 8 },
-  medium: { blurradius: 2, blurdelta: 24, mincolorratio: 0.02, ltres: 1, qtres: 1, pathomit: 8, autoColors: 16 },
-  high: { blurradius: 0, blurdelta: 0, mincolorratio: 0, ltres: 1, qtres: 1, pathomit: 2, autoColors: 32 },
+  low: { blurradius: 5, blurdelta: 64, mincolorratio: 0.05, ltres: 2, qtres: 2, pathomit: 24, autoColors: 6, turdsize: 8, opttolerance: 0.8 },
+  medium: { blurradius: 2, blurdelta: 32, mincolorratio: 0.03, ltres: 1, qtres: 1, pathomit: 12, autoColors: 12, turdsize: 4, opttolerance: 0.4 },
+  high: { blurradius: 1, blurdelta: 16, mincolorratio: 0.01, ltres: 1, qtres: 1, pathomit: 6, autoColors: 24, turdsize: 2, opttolerance: 0.2 },
 };
+
+// Otsu threshold on luminance (ignores transparent pixels)
+function otsuThreshold(imgData) {
+  const d = imgData.data;
+  const hist = new Array(256).fill(0);
+  let total = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) continue;
+    hist[Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])]++;
+    total++;
+  }
+  if (!total) return 128;
+  let sum = 0;
+  for (let t = 0; t < 256; t++) sum += t * hist[t];
+  let sumB = 0, wB = 0, best = 0, thresh = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (!wB) continue;
+    const wF = total - wB;
+    if (!wF) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB, mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; thresh = t; }
+  }
+  return thresh;
+}
+
+// True Potrace (WASM) for B&W — Illustrator-class silhouettes
+let potraceReady = null;
+async function traceBW(canvas, imgData, w, h, preset) {
+  if (!potraceReady) {
+    const mod = await import('esm-potrace-wasm');
+    await mod.init();
+    potraceReady = mod;
+  }
+  // Otsu pre-threshold → pure B&W, then auto-invert when corners are dark
+  // (light-on-dark artwork) so the subject stays the traced foreground.
+  const t = otsuThreshold(imgData);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) continue;
+    const v = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) > t ? 255 : 0;
+    d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  const corners = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]];
+  let cornerLum = 0;
+  for (const [cx, cy] of corners) cornerLum += d[(cy * w + cx) * 4];
+  cornerLum /= 4;
+  if (cornerLum < 128) {
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128) continue;
+      const v = 255 - d[i];
+      d[i] = d[i + 1] = d[i + 2] = v;
+    }
+  }
+  const svg = await potraceReady.potrace(imgData, {
+    turdsize: preset.turdsize,
+    turnpolicy: 4,
+    alphamax: 1,
+    opticurve: 1,
+    opttolerance: preset.opttolerance,
+    pathonly: false,
+  });
+  return typeof svg === 'string' ? svg : String(svg);
+}
 
 export async function vectorizeImage(file, opts = {}) {
   const {
@@ -175,18 +241,20 @@ export async function vectorizeImage(file, opts = {}) {
     ctx.putImageData(imgData, 0, 0);
   }
 
-  // 4. Palette (median-cut on opaque pixels; B&W = 2-tone threshold)
-  let palette;
+  // 4. B&W → true Potrace path (crisp silhouettes, optimal nodes)
   if (mode === 'bw') {
-    palette = [{ r: 0, g: 0, b: 0, count: 1 }, { r: 255, g: 255, b: 255, count: 1 }];
-    const d = imgData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] === 0) continue;
-      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const v = lum > 128 ? 255 : 0;
-      d[i] = d[i + 1] = d[i + 2] = v;
-    }
-  } else if (paletteMode === 'custom' && Array.isArray(customPalette) && customPalette.length) {
+    const svg = await traceBW(canvas, imgData, w, h, preset);
+    const pathCount = (svg.match(/<path[\s>]/g) || []).length;
+    return {
+      svg, width: w, height: h, segPreview: canvas.toDataURL('image/png'),
+      palette: [{ r: 0, g: 0, b: 0, count: 1, hex: '#000000' }, { r: 255, g: 255, b: 255, count: 1, hex: '#ffffff' }],
+      pathCount, sizeKB: Math.round(new Blob([svg]).size / 102.4) / 10,
+    };
+  }
+
+  // Palette (median-cut on opaque pixels)
+  let palette;
+  if (paletteMode === 'custom' && Array.isArray(customPalette) && customPalette.length) {
     palette = customPalette.map((c) => ({ r: c.r | 0, g: c.g | 0, b: c.b | 0, count: 0 }));
   } else {
     const px = [];

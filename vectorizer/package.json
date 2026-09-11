@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "esm-potrace-wasm": "^0.1.0",
     "firebase": "^12.12.1",
     "imagetracerjs": "1.2.6",
     "jszip": "^3.10.1",
