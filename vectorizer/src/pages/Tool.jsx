@@ -1,9 +1,11 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Upload, Image as ImageIcon, Download, Copy, Check, Loader2,
-  Scissors, X, FileArchive, Zap,
+  Scissors, X, FileArchive, Zap, Maximize2,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import VecSideNav from '../components/VecSideNav';
+import FullscreenPreview from '../components/FullscreenPreview';
 import Footer from '../components/Footer';
 import { useAuth } from '../contexts/AuthContext';
 import { vectorizeImage } from '../services/vectorEngine';
@@ -65,8 +67,27 @@ export default function Tool() {
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [pngScale, setPngScale] = useState(2);
+  const [fsId, setFsId] = useState(null);
+  const [fsOpts, setFsOpts] = useState(null);
+  const guideRef = useRef(null);
   const itemsRef = useRef([]);
   itemsRef.current = items;
+
+  const fsItem = fsId ? itemsRef.current.find((x) => x.id === fsId) : null;
+
+  function openFullscreen(id) {
+    setFsOpts(currentOpts());
+    setFsId(id);
+    document.body.style.overflow = 'hidden';
+  }
+  function closeFullscreen() {
+    setFsId(null);
+    setFsOpts(null);
+    document.body.style.overflow = '';
+  }
+  function scrollGuide() {
+    guideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   function currentOpts() {
     return {
@@ -81,7 +102,7 @@ export default function Tool() {
     };
   }
 
-  async function traceFile(file, opts, id) {
+  async function traceFile(file, opts, id, quiet = false) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'tracing', error: '' } : it)));
     try {
       if (currentUser) await consumeCredits(currentUser.uid, COST_PER_IMAGE);
@@ -89,7 +110,26 @@ export default function Tool() {
       if (mode === 'single' && res.palette) setCustomColors(res.palette.map((c) => c.hex));
       setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'done', ...res } : it)));
     } catch (e) {
-      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'error', error: e.message } : it)));
+      if (!quiet) setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'error', error: e.message } : it)));
+      else setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status: 'done', error: e.message } : it)));
+    }
+  }
+
+  // Fullscreen live-optimize re-trace (no global lock, item spinner only).
+  // On failure the previous result is restored so the preview never blanks.
+  async function retraceQuiet(id, overrideOpts) {
+    const it = itemsRef.current.find((x) => x.id === id);
+    if (!it || it._busy) return;
+    it._busy = true;
+    setItems((prev) => prev.map((x) => (x.id === id ? { ...x, status: 'tracing', error: '' } : x)));
+    try {
+      if (currentUser) await consumeCredits(currentUser.uid, COST_PER_IMAGE);
+      const res = await vectorizeImage(it.file, overrideOpts || currentOpts());
+      setItems((prev) => prev.map((x) => (x.id === id ? { ...x, status: 'done', ...res } : x)));
+    } catch {
+      setItems((prev) => prev.map((x) => (x.id === id ? { ...x, status: x.svg ? 'done' : 'error', error: x.svg ? '' : 'Re-trace failed.' } : x)));
+    } finally {
+      it._busy = false;
     }
   }
 
@@ -198,7 +238,8 @@ export default function Tool() {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100">
       <Topbar />
-      <main className="flex-1 flex flex-col pt-[56px]">
+      <VecSideNav mode={mode} setMode={setMode} bulkCount={mode === 'bulk' ? items.length : 0} onGuide={scrollGuide} />
+      <main className="flex-1 flex flex-col pt-[56px] lg:pl-[220px]">
         <div className="flex-1 w-full max-w-5xl mx-auto px-4 py-6">
           {/* Hero */}
           <div className="text-center mb-5">
@@ -316,6 +357,11 @@ export default function Tool() {
                 <div className="flex items-center gap-2 mb-2">
                   <ImageIcon size={13} className="text-gray-400 shrink-0" />
                   <p className="text-xs font-bold truncate flex-1">{it.name}</p>
+                  {it.status === 'done' && it.svg && (
+                    <button type="button" onClick={() => openFullscreen(it.id)} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 text-[10px] font-bold hover:bg-green-100 dark:hover:bg-green-900/40" title="Fullscreen preview">
+                      <Maximize2 size={10} /> Fullscreen
+                    </button>
+                  )}
                   <button type="button" onClick={() => removeItem(it.id)} className="p-1 text-gray-400 hover:text-red-500" aria-label="Remove"><X size={13} /></button>
                 </div>
                 {it.status === 'done' && it.svg ? (
@@ -365,7 +411,7 @@ export default function Tool() {
 
           {/* How it works */}
           {!items.length && (
-            <div className="mt-6 grid sm:grid-cols-3 gap-3">
+            <div ref={guideRef} className="mt-6 grid sm:grid-cols-3 gap-3 scroll-mt-20">
               {[
                 { t: 'Pick', d: 'Drag & drop, browse, or paste (Ctrl+V) a PNG, JPG, GIF, WebP or BMP.' },
                 { t: 'Process', d: 'AI tracing converts pixels to clean geometric shapes in your browser.' },
@@ -382,6 +428,20 @@ export default function Tool() {
         </div>
         <Footer />
       </main>
+      {fsItem && fsOpts && (
+        <FullscreenPreview
+          item={fsItem}
+          opts={fsOpts}
+          onOptsChange={setFsOpts}
+          onRetrace={(o) => retraceQuiet(fsItem.id, o)}
+          busy={fsItem.status === 'tracing'}
+          onDownloadSvg={downloadSvg}
+          onDownloadPng={(it) => downloadPng(it, pngScale)}
+          onCopySvg={copySvg}
+          copied={copiedId === fsItem.id}
+          onClose={closeFullscreen}
+        />
+      )}
     </div>
   );
 }
