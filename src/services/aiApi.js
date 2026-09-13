@@ -176,9 +176,9 @@ export const PROVIDERS = [
   {
     id: 'sambanova',
     name: 'SambaNova Cloud',
-    model: 'Llama 3.2 90B Vision',
-    modelId: 'Llama-3.2-90B-Vision-Instruct',
-    description: 'Fast Llama 3.2 90B Vision on SambaNova\'s RDU hardware. Free tier with rate limit.',
+    model: 'Llama 4 Scout 17B',
+    modelId: 'Meta-Llama-3.3-70B-Instruct',
+    description: 'Fast Llama 3.3 70B on SambaNova RDU. Vision retired — text backup, falls back to Groq/Gemini.',
     freeLimit: '10 RPM · free tier daily cap',
     docsUrl: 'https://cloud.sambanova.ai/apis',
     free: true,
