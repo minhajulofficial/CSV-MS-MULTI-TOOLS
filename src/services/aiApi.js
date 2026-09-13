@@ -377,7 +377,7 @@ function isKeyEligible(k) {
 }
 
 export function getSelectedProvider() {
-  return localStorage.getItem(PROVIDER_KEY) || 'groq';
+  return localStorage.getItem(PROVIDER_KEY) || 'cloudflare';
 }
 
 export function setSelectedProvider(provider) {
@@ -735,8 +735,8 @@ function sleep(ms) {
 // Retries per (provider,key) attempt for transient spikes (e.g. Gemini
 // "high demand"). Any further fallback is handled by the cross-provider
 // rotation, so we keep the inner backoff tight to fail fast and rotate.
-const RETRY_DELAYS = [800, 2500];
-const REQUEST_TIMEOUT = 45_000;
+const RETRY_DELAYS = [300, 900];
+const REQUEST_TIMEOUT = 22_000;
 
 async function withRetry(providerId, fn) {
   let lastErr;
