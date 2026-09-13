@@ -1997,7 +1997,7 @@ function buildFriendlyFailureMessage(errors, summary) {
  * each time a slot finishes. Returns { results, aborted }.
  */
 export async function generateBulk(files, options, callbacks = {}) {
-  const concurrency = Math.max(1, Math.min(callbacks.concurrency || 5, 8));
+  const concurrency = 1; // one-by-one fast, no batch wait
   const results = new Array(files.length).fill(null);
   let nextIndex = 0;
   let done = 0;
