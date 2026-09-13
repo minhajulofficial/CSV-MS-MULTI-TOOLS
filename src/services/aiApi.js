@@ -2093,14 +2093,15 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   const tokenRetryDone = new Set();
   for (let i = 0; i < plan.length; i++) {
     const { providerId, keyValue } = plan[i];
-    async function attempt(opts) {
+    // eslint-disable-next-line no-loop-func
+    const attempt = async (opts) => {
       const text = await withRetry(providerId, () =>
         callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, opts)
       );
       lastProvider = providerId;
       markKeyUsed(providerId, keyValue);
       return { text, provider: lastProvider, fallback: lastProvider !== selected };
-    }
+    };
     try {
       return await attempt(callOpts);
     } catch (err) {
@@ -2109,23 +2110,24 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
       // rotating. Never park the key for this: the key is fine, only the
       // requested size was wrong.
       const tokenKey = `${providerId}|${keyValue}`;
-      if (!tokenRetryDone.has(tokenKey) && /reduce max_tokens|output tokens|expected output|maximum .*tokens|too large|completion_tokens/i.test(String(err && err.message || ''))) {
+      let curErr = err;
+      if (!tokenRetryDone.has(tokenKey) && /reduce max_tokens|output tokens|expected output|maximum .*tokens|too large|completion_tokens/i.test(String(curErr?.message || ''))) {
         tokenRetryDone.add(tokenKey);
         const cur = Number((callOpts && callOpts.maxTokens) || 1024);
         const next = Math.max(256, Math.floor(cur / 2));
         try {
           return await attempt({ ...(callOpts || {}), maxTokens: next });
         } catch (err2) {
-          err = err2;
+          curErr = err2;
         }
       }
-      const isAuth = isKeyAuthError(err);
-      const isRate = isRateLimitError(err);
-      if (isAuth || isRate) markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
-      errors.push({ providerId, message: err.message || String(err) });
+      const isAuth = isKeyAuthError(curErr);
+      const isRate = isRateLimitError(curErr);
+      if (isAuth || isRate) markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr));
+      errors.push({ providerId, message: curErr.message || String(curErr) });
       if (i + 1 < plan.length && callbacks.onFallback) {
         try {
-          callbacks.onFallback({ from: providerId, to: plan[i + 1].providerId, reason: err.message || String(err) });
+          callbacks.onFallback({ from: providerId, to: plan[i + 1].providerId, reason: curErr.message || String(curErr) });
         } catch {}
       }
     }
