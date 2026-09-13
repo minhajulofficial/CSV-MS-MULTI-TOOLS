@@ -1138,8 +1138,8 @@ async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBas
 
 async function callGroq(apiKey, prompt, imageBase64, mimeType, opts) {
   // Groq free/on-demand tiers enforce OTPM 1000 — keep under 1000 but
-  // high enough for JSON metadata (~500 tokens). Halve-retry handles spikes.
-  const capped = { ...(opts || {}), maxTokens: Math.min(Number((opts && opts.maxTokens) || 1024), 600) };
+  // high enough for JSON metadata (~600 tokens). Halve-retry handles spikes.
+  const capped = { ...(opts || {}), maxTokens: Math.min(Number((opts && opts.maxTokens) || 1024), 800) };
   return callOpenAICompatible(
     'https://api.groq.com/openai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
