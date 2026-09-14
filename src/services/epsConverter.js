@@ -1,7 +1,8 @@
 // EPS/AI -> JPG preview via MuPDF at 150 dpi.
 // 1) pdfjs for PDF-compatible EPS/AI (fast)
-// 2) MuPDF raster at 150 dpi
-// 3) Placeholder only if both fail (metadata then falls back to filename).
+// 2) MuPDF raster at 150-300 dpi (handles pure PostScript EPS)
+// 3) Server Ghostscript (Vercel) for true PS raster
+// 4) Placeholder only if all fail (metadata then falls back to filename).
 
 async function rasterViaGhostscript(file, dpi = 150) {
   for (const type of ['eps', 'ps', 'pdf']) {
@@ -57,6 +58,27 @@ export async function epsToJpgPreview(file, dpi = 150) {
       if (out.blob) return out;
     } catch {}
   }
+  // 3) Server Ghostscript for pure PS EPS with no preview
+  try {
+    const b64 = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1]);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+    const resp = await fetch('/api/raster-eps', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: b64, filename: file.name, dpi }),
+    });
+    const json = await resp.json().catch(() => ({}));
+    if (resp.ok && json.jpeg) {
+      const bin = atob(json.jpeg);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return { blob: new Blob([bytes], { type: 'image/jpeg' }), width: 1024, height: 1024, mimeType: 'image/jpeg' };
+    }
+  } catch {}
   // 3) Server Ghostscript (Vercel) for pure PostScript EPS with no preview
   try {
     const b64 = await new Promise((resolve, reject) => {
