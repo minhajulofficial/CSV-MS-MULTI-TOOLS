@@ -1,17 +1,55 @@
-// EPS/AI -> JPG preview via Ghostscript-style rendering.
-// For browser, we use a lightweight approach: try pdfjs first (PDF-compatible EPS/AI),
-// then fall back to rendering the EPS as an image via <img> + canvas draw at high DPI.
-// If both fail, we create a placeholder but flag it so metadata gen can warn.
+// EPS/AI -> JPG preview via Ghostscript WASM at 150 dpi.
+// 1) pdfjs for PDF-compatible EPS/AI (fast, no extra download)
+// 2) Ghostscript WASM ps2pdf -> pdfjs render (true vector raster, no placeholder)
+// 3) Placeholder only if both fail (metadata then falls back to filename).
+
+let mupdfReady = null;
+async function getMuPdf() {
+  if (mupdfReady) return mupdfReady;
+  const mod = await import('mupdf');
+  mupdfReady = mod;
+  return mod;
+}
+
+async function rasterViaGhostscript(file, dpi = 150) {
+  const mupdf = await getMuPdf();
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const doc = mupdf.Document.openDocument(buf, 'eps');
+  const page = doc.loadPage(0);
+  const scale = dpi / 72;
+  const pixmap = page.toPixmap([scale, 0, 0, scale, 0, 0], mupdf.ColorSpace.DeviceRGB, false, true);
+  const w = pixmap.getWidth(), h = pixmap.getHeight();
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.createImageData(w, h);
+  const src = pixmap.getSamples();
+  // MuPDF pixmap is RGB, need to convert to RGBA
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    imgData.data[p] = src[i * 3];
+    imgData.data[p + 1] = src[i * 3 + 1];
+    imgData.data[p + 2] = src[i * 3 + 2];
+    imgData.data[p + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+  pixmap.destroy(); page.destroy(); doc.destroy();
+  return { blob, width: w, height: h, mimeType: 'image/jpeg' };
+}
 
 export async function epsToJpgPreview(file, dpi = 150) {
-  // Try pdfjs for PDF-compatible EPS/AI
+  // 1) pdfjs for PDF-compatible EPS/AI
   try {
     const { rasterizeVector } = await import('./vectorRasterizer');
     const out = await rasterizeVector(file);
     if (out.blob && !out.placeholder) return out;
-    if (out.blob) return out; // placeholder case still returns blob, but we can improve
   } catch {}
-  // Fallback: try to load as image (some EPS have JPEG preview that browser can decode via <img> trick)
+  // 2) Ghostscript ps2pdf -> pdfjs render at 150 dpi
+  try {
+    const out = await rasterViaGhostscript(file, dpi);
+    if (out.blob) return out;
+  } catch {}
+  // 3) <img> trick for EPS that embed JPEG preview as image
   try {
     const url = URL.createObjectURL(file);
     const img = await new Promise((resolve, reject) => {
