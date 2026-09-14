@@ -22,7 +22,7 @@ module.exports = async function handler(req, res) {
   const dpi = Math.min(300, Math.max(72, Number(body?.dpi) || 150));
   if (!b64 || b64.length < 100) return res.status(400).json({ error: 'Missing base64 data' });
   const buf = Buffer.from(b64, 'base64');
-  if (buf.length > 25 * 1024 * 1024) return res.status(413).json({ error: 'File too large' });
+  if (buf.length > 50 * 1024 * 1024) return res.status(413).json({ error: 'File too large' });
   if (!hasGs()) return res.status(501).json({ error: 'Ghostscript not available' });
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eps-'));
   const inPath = path.join(tmpDir, 'in.eps');
