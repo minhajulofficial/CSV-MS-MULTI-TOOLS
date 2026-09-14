@@ -12,6 +12,79 @@ function toExifBytes(str) {
   }
 }
 
+// PNG tEXt injection helpers
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const crcTable = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c;
+  }
+  return t;
+})();
+function crc32(buf, start, len) {
+  let c = 0xffffffff;
+  for (let i = start; i < start + len; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function strToBytes(s) {
+  const a = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 0xff;
+  return a;
+}
+function makeTextChunk(keyword, text) {
+  const kw = strToBytes(String(keyword).slice(0, 79));
+  const tx = strToBytes(String(text || ''));
+  const data = new Uint8Array(kw.length + 1 + tx.length);
+  data.set(kw, 0);
+  data[kw.length] = 0;
+  data.set(tx, kw.length + 1);
+  const type = strToBytes('tEXt');
+  const len = data.length;
+  const chunk = new Uint8Array(12 + len);
+  chunk[0] = (len >>> 24) & 0xff; chunk[1] = (len >>> 16) & 0xff; chunk[2] = (len >>> 8) & 0xff; chunk[3] = len & 0xff;
+  chunk.set(type, 4);
+  chunk.set(data, 8);
+  const crc = crc32(chunk, 4, 4 + len);
+  chunk[8 + len] = (crc >>> 24) & 0xff; chunk[9 + len] = (crc >>> 16) & 0xff; chunk[10 + len] = (crc >>> 8) & 0xff; chunk[11 + len] = crc & 0xff;
+  return chunk;
+}
+function injectPngText(buffer, fields) {
+  const src = new Uint8Array(buffer);
+  for (let i = 0; i < 8; i++) if (src[i] !== PNG_SIG[i]) throw new Error('Not a PNG');
+  const chunks = [];
+  let pos = 8;
+  let iendPos = -1;
+  while (pos + 8 <= src.length) {
+    const len = (src[pos] << 24) | (src[pos + 1] << 16) | (src[pos + 2] << 8) | src[pos + 3];
+    const type = String.fromCharCode(src[pos + 4], src[pos + 5], src[pos + 6], src[pos + 7]);
+    const total = 12 + len;
+    if (type === 'IEND') { iendPos = pos; break; }
+    chunks.push(src.slice(pos, pos + total));
+    pos += total;
+  }
+  if (iendPos < 0) throw new Error('PNG IEND not found');
+  const add = [];
+  if (fields.Title) add.push(makeTextChunk('Title', fields.Title));
+  if (fields.Description) add.push(makeTextChunk('Description', fields.Description));
+  if (fields.Keywords) add.push(makeTextChunk('Keywords', fields.Keywords));
+  // also add standard 'Comment' as alias for Description for wider viewer support
+  if (fields.Description) add.push(makeTextChunk('Comment', fields.Description));
+  const iend = src.slice(iendPos);
+  let size = 8;
+  for (const c of chunks) size += c.length;
+  for (const c of add) size += c.length;
+  size += iend.length;
+  const out = new Uint8Array(size);
+  out.set(src.slice(0, 8), 0);
+  let off = 8;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  for (const c of add) { out.set(c, off); off += c.length; }
+  out.set(iend, off);
+  return out.buffer;
+}
+
 export async function embedMetadata(file, meta) {
   const { title = '', description = '', keywords = [] } = meta || {};
   const kwString = Array.isArray(keywords) ? keywords.join(', ') : String(keywords || '');
@@ -41,12 +114,10 @@ export async function embedMetadata(file, meta) {
 
   if (isPng) {
     try {
-      // Simple tEXt chunk injection for PNG: add iTXt for title/desc/keywords
-      // For now, just return original with sidecar approach - PNG tEXt is complex without full parser.
-      // We will add XMP in future; for MVP return original and let ZIP handle it.
-      // TODO: implement png-chunks tEXt injection
-      return file;
-    } catch {
+      const out = injectPngText(buffer, { Title: title.slice(0, 200), Description: description.slice(0, 1000), Keywords: kwString.slice(0, 500) });
+      return new Blob([out], { type: 'image/png' });
+    } catch (e) {
+      console.warn('PNG embed fallback:', e);
       return file;
     }
   }
