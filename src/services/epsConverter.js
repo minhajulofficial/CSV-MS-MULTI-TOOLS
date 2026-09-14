@@ -2,7 +2,8 @@
 // 1) pdfjs for PDF-compatible EPS/AI (fast)
 // 2) MuPDF raster at 150-300 dpi (handles pure PostScript EPS)
 // 3) Server Ghostscript (Vercel) for true PS raster
-// 4) Placeholder only if all fail (metadata then falls back to filename).
+// 4) Tiny TIFF preview scaled to fill card if small
+// 5) Placeholder only if all fail (metadata then falls back to filename).
 
 async function rasterViaGhostscript(file, dpi = 150) {
   for (const type of ['eps', 'ps', 'pdf']) {
