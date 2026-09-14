@@ -1,6 +1,6 @@
-// EPS/AI -> JPG preview via Ghostscript WASM at 150 dpi.
-// 1) pdfjs for PDF-compatible EPS/AI (fast, no extra download)
-// 2) Ghostscript WASM ps2pdf -> pdfjs render (true vector raster, no placeholder)
+// EPS/AI -> JPG preview via MuPDF at 150 dpi.
+// 1) pdfjs for PDF-compatible EPS/AI (fast)
+// 2) MuPDF raster at 150 dpi
 // 3) Placeholder only if both fail (metadata then falls back to filename).
 
 async function rasterViaGhostscript(file, dpi = 150) {
@@ -29,18 +29,6 @@ async function rasterViaGhostscript(file, dpi = 150) {
     pixmap.destroy(); page.destroy(); doc.destroy();
     return { blob, width: w, height: h, mimeType: 'image/jpeg' };
   } catch {}
-  // Fallback to Ghostscript WASM for pure PostScript EPS (no PDF header)
-  try {
-    const gs = await import('ghostscript-wasm');
-    const buf = new Uint8Array(await file.arrayBuffer());
-    // Ghostscript ps2pdf: convert PS -> PDF bytes, then raster via pdfjs/mupdf
-    const pdfBytes = await gs.ps2pdf(buf, { dpi });
-    const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-    const pdfFile = new File([pdfBlob], file.name.replace(/\.[^.]+$/, '.pdf'), { type: 'application/pdf' });
-    const { rasterizeVector } = await import('./vectorRasterizer');
-    const out = await rasterizeVector(pdfFile);
-    if (out.blob) return out;
-  } catch {}
   throw new Error('MuPDF raster failed');
 }
 
@@ -51,7 +39,7 @@ export async function epsToJpgPreview(file, dpi = 150) {
     const out = await rasterizeVector(file);
     if (out.blob && !out.placeholder) return out;
   } catch {}
-  // 2) Ghostscript ps2pdf -> pdfjs render at 150 dpi
+  // 2) MuPDF raster at 150 dpi
   try {
     const out = await rasterViaGhostscript(file, dpi);
     if (out.blob) return out;
