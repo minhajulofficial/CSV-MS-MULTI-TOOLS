@@ -497,13 +497,24 @@ export default function GeneratorWorkbench() {
   async function downloadEmbeddedZip() {
     const valid = files.filter((f) => f.result && f.file);
     if (!valid.length) { toast.error('Nothing to embed. Generate first.'); return; }
-    toast.info(`Embedding ${valid.length} file${valid.length === 1 ? '' : 's'}...`);
+    const includePreviews = valid.some((e) => /\.e?ps$|\.ai$/i.test(e.file.name));
+    toast.info(`Embedding ${valid.length} file${valid.length === 1 ? '' : 's'}${includePreviews ? ' + JPG previews' : ''}...`);
     try {
       const zip = new JSZip();
       for (const entry of valid) {
         const meta = { title: entry.result.title || '', description: entry.result.description || '', keywords: entry.result.keywords || [] };
         const embeddedBlob = await embedMetadata(entry.file, meta);
         zip.file(entry.file.name, embeddedBlob);
+        if (/\.e?ps$|\.ai$/i.test(entry.file.name)) {
+          try {
+            const { rasterizeVector } = await import('../services/vectorRasterizer');
+            const preview = await rasterizeVector(entry.file);
+            const jpgWithMeta = await embedMetadata(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
+            zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), jpgWithMeta);
+          } catch {
+            /* preview optional */
+          }
+        }
       }
       const content = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(content);
