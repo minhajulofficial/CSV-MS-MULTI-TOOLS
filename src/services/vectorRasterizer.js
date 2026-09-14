@@ -216,9 +216,11 @@ export async function rasterizeVector(file) {
     return { blob: await canvasToJpegBlob(canvas), width: 1024, height: 1024, mimeType: 'image/jpeg', placeholder: true };
   }
 
-  // EPS fallback → embedded TIFF preview, then Ghostscript-style raster via
-  // pdfjs with higher DPI, finally a placeholder so metadata can still be
-  // generated (CSVNest-style: EPS + JPG pair).
+  // EPS fallback → embedded TIFF preview, then pdfjs, then placeholder.
+  // For EPS without any renderable preview we still need a raster for the
+  // vision model, but we flag it as placeholder so the metadata prompt can
+  // fall back to filename-based generation instead of describing the
+  // placeholder image (which is why titles were hallucinating).
   if (kind === 'eps') {
     let blob = null;
     let width = 0;
@@ -230,16 +232,12 @@ export async function rasterizeVector(file) {
       /* fall through */
     }
     if (blob) return { blob, width, height, mimeType: 'image/jpeg' };
-    // Try pdfjs at higher scale as Ghostscript-like fallback
     try {
       const out = await pdfFileToJpeg(file, { whiteBg: true });
-      // pdfjs succeeded at higher scale — use it as preview
       return { ...out, mimeType: 'image/jpeg' };
     } catch {
       /* fall through to placeholder */
     }
-    // Placeholder so metadata generation is not blocked — user can still
-    // export EPS+JPG ZIP (JPG will be this preview, EPS is original).
     const canvas = document.createElement('canvas');
     canvas.width = 1024; canvas.height = 1024;
     const ctx = canvas.getContext('2d');
@@ -248,8 +246,8 @@ export async function rasterizeVector(file) {
     ctx.textAlign = 'center'; ctx.fillText('EPS Preview', 512, 480);
     ctx.fillStyle = '#6b7280'; ctx.font = '14px Inter, sans-serif';
     ctx.fillText(file.name, 512, 510);
-    ctx.fillText('No embedded preview — metadata from filename', 512, 530);
-    return { blob: await canvasToJpegBlob(canvas), width: 1024, height: 1024, mimeType: 'image/jpeg', placeholder: true };
+    ctx.fillText('Preview raster failed — metadata from filename', 512, 530);
+    return { blob: await canvasToJpegBlob(canvas), width: 1024, height: 1024, mimeType: 'image/jpeg', placeholder: true, filenameFallback: file.name };
   }
 
   throw new Error('Could not rasterize this vector file for previewing.');

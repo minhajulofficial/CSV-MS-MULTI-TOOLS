@@ -630,6 +630,16 @@ export async function compressImage(file, maxDim = MAX_DIMENSION, quality = JPEG
   if (isVectorFile(file)) {
     try {
       const out = await rasterizeVector(file);
+      if (out.placeholder) {
+        return {
+          blob: out.blob,
+          originalSize: file.size,
+          compressedSize: out.blob.size,
+          mimeType: out.mimeType || 'image/jpeg',
+          isPlaceholder: true,
+          filenameFallback: out.filenameFallback || file.name,
+        };
+      }
       return {
         blob: out.blob,
         originalSize: file.size,
@@ -1595,9 +1605,15 @@ export async function generateMetadata(file, options, callbacks = {}) {
   if (callbacks.onCompressed) {
     try { callbacks.onCompressed(compressed); } catch {}
   }
-  const imageBase64 = await blobToBase64(compressed.blob);
-  const mimeType = compressed.mimeType;
-  const prompt = buildPrompt(options);
+  let imageBase64 = await blobToBase64(compressed.blob);
+  let mimeType = compressed.mimeType;
+  let prompt = buildPrompt(options);
+  if (compressed.isPlaceholder) {
+    const baseName = (compressed.filenameFallback || file.name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    imageBase64 = null;
+    mimeType = 'image/jpeg';
+    prompt = `${prompt}\n\nNote: The file "${file.name}" is a vector EPS/AI with no embedded raster preview, so no image is available. Generate metadata based on the filename "${baseName}" — infer a plausible clean vector subject, style and keywords suitable for microstock. Keep it concise and stock-ready.`;
+  }
 
   const selected = getSelectedProvider();
   const plan = buildAttemptPlan(selected);
@@ -1997,7 +2013,7 @@ function buildFriendlyFailureMessage(errors, summary) {
  * each time a slot finishes. Returns { results, aborted }.
  */
 export async function generateBulk(files, options, callbacks = {}) {
-  const concurrency = 1; // one-by-one fast, no batch wait
+  const concurrency = Math.max(1, Math.min(callbacks.concurrency || 1, 8));
   const results = new Array(files.length).fill(null);
   let nextIndex = 0;
   let done = 0;
