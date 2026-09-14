@@ -88,6 +88,27 @@ function injectPngText(buffer, fields) {
 function escapeXml(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
+function injectEpsAiMetadata(text, fields) {
+  let out = String(text || '');
+  const kwArray = String(fields.keywords || '').split(',').map((k) => k.trim()).filter(Boolean).slice(0, 50);
+  const title = String(fields.title || '').slice(0, 200).replace(/\r?\n/g, ' ');
+  const desc = String(fields.description || '').slice(0, 1000).replace(/\r?\n/g, ' ');
+  const kwLine = kwArray.join(', ').slice(0, 500);
+  const dsc = `%%Title: ${title}\n%%Creator: CSV Tree\n%%Keywords: ${kwLine}\n%%Description: ${desc}\n`;
+  const xmp = `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description rdf:about=""><dc:title><rdf:Alt><rdf:li xml:lang="x-default">${escapeXml(title)}</rdf:li></rdf:Alt></dc:title><dc:description><rdf:Alt><rdf:li xml:lang="x-default">${escapeXml(desc)}</rdf:li></rdf:Alt></dc:description><dc:subject><rdf:Bag>${kwArray.map((k) => `<rdf:li>${escapeXml(k)}</rdf:li>`).join('')}</rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+  // Inject DSC after first line (usually %!PS-Adobe-...)
+  const lines = out.split('\n');
+  if (lines.length && /^%!PS/.test(lines[0])) {
+    lines.splice(1, 0, dsc.trim());
+    out = lines.join('\n');
+  } else {
+    out = dsc + out;
+  }
+  // Append XMP before %%EOF or at end
+  if (out.includes('%%EOF')) out = out.replace('%%EOF', xmp + '\n%%EOF');
+  else out += '\n' + xmp;
+  return out;
+}
 function injectSvgMetadata(svgText, fields) {
   let out = String(svgText || '');
   // Remove existing title/desc/metadata to avoid duplication
@@ -153,7 +174,20 @@ export async function embedMetadata(file, meta) {
     }
   }
 
-  // For other types (WebP, EPS, AI, etc), return original for now
+  const isEps = /\.eps$/i.test(file.name);
+  const isAi = /\.ai$/i.test(file.name);
+  if (isEps || isAi) {
+    try {
+      const text = new TextDecoder().decode(buffer);
+      const out = injectEpsAiMetadata(text, { title: title.slice(0, 200), description: description.slice(0, 1000), keywords: kwString.slice(0, 500) });
+      return new Blob([out], { type: file.type || 'application/postscript' });
+    } catch (e) {
+      console.warn('EPS/AI embed fallback:', e);
+      return file;
+    }
+  }
+
+  // For other types (WebP, etc), return original for now
   return file;
 }
 
