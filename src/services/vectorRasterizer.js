@@ -46,6 +46,16 @@ function canvasToJpegBlob(canvas, quality = 0.9) {
   });
 }
 
+function getImageDimensions(blob) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve({ width: img.naturalWidth || 1024, height: img.naturalHeight || 768 }); };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve({ width: 1024, height: 768 }); };
+    img.src = url;
+  });
+}
+
 async function svgToJpeg(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -95,6 +105,7 @@ async function pdfFileToJpeg(file, { whiteBg = true } = {}) {
  * Decode and read an embedded TIFF preview out of an EPS file.
  * EPS previews are usually uncompressed RGB or RGBA little- or big-endian
  * TIFFs. We parse the header + first IFD + one (packed) strip of image data.
+ * Also supports JPEG-compressed TIFF (comp=6) by extracting the JPEG stream.
  * Returns a JPEG blob on success, or null if the TIFF is not supported.
  */
 async function epsEmbeddedPreview(file) {
@@ -134,11 +145,32 @@ async function epsEmbeddedPreview(file) {
   const comp = tags[259] || 1;
   const spp = tags[277] || 1;
   let stripOff = tags[273] || 0;
-  if (comp !== 1 || bps !== 8 || !W || !H || !stripOff) {
+  if (!W || !H || !stripOff) {
     return { kind: 'unsupported', blob: null };
   }
   stripOff += tiffStart;
 
+  // JPEG-compressed TIFF (comp=6) — extract the JPEG stream directly
+  if (comp === 6) {
+    // Find JPEG SOI (FF D8) at strip offset, read until EOI (FF D9)
+    let jpegStart = -1;
+    for (let i = stripOff; i < Math.min(stripOff + 16, buf.length - 1); i++) {
+      if (buf[i] === 0xFF && buf[i + 1] === 0xD8) { jpegStart = i; break; }
+    }
+    if (jpegStart < 0) return { kind: 'unsupported', blob: null };
+    let jpegEnd = -1;
+    for (let i = jpegStart + 2; i < buf.length - 1; i++) {
+      if (buf[i] === 0xFF && buf[i + 1] === 0xD9) { jpegEnd = i + 2; break; }
+    }
+    if (jpegEnd < 0) jpegEnd = buf.length;
+    const jpegData = buf.slice(jpegStart, jpegEnd);
+    return { kind: 'ok', blob: new Blob([jpegData], { type: 'image/jpeg' }), width: W, height: H };
+  }
+
+  // Uncompressed (comp=1) RGB/RGBA/grayscale
+  if (comp !== 1 || bps !== 8) {
+    return { kind: 'unsupported', blob: null };
+  }
   const bytesPerRow = W * spp;
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -174,6 +206,23 @@ async function epsEmbeddedPreview(file) {
   }
   ctx.putImageData(img, 0, 0);
   return { kind: 'ok', blob: await canvasToJpegBlob(canvas), width: W, height: H };
+}
+
+/**
+ * Extract a raw JPEG embedded directly in an EPS file (not wrapped in TIFF).
+ * Scans for JPEG SOI (FF D8 FF) and reads until EOI (FF D9).
+ */
+function extractEmbeddedJpeg(buf) {
+  for (let i = 0; i < buf.length - 3; i++) {
+    if (buf[i] === 0xFF && buf[i + 1] === 0xD8 && buf[i + 2] === 0xFF) {
+      for (let j = i + 3; j < buf.length - 1; j++) {
+        if (buf[j] === 0xFF && buf[j + 1] === 0xD9) {
+          return buf.slice(i, j + 2);
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -216,7 +265,7 @@ export async function rasterizeVector(file) {
     return { blob: await canvasToJpegBlob(canvas), width: 1024, height: 1024, mimeType: 'image/jpeg', placeholder: true };
   }
 
-  // EPS fallback → embedded TIFF preview, then pdfjs, then placeholder.
+  // EPS fallback → embedded TIFF preview, embedded JPEG, pdfjs, then placeholder.
   // For EPS without any renderable preview we still need a raster for the
   // vision model, but we flag it as placeholder so the metadata prompt can
   // fall back to filename-based generation instead of describing the
@@ -232,6 +281,17 @@ export async function rasterizeVector(file) {
       /* fall through */
     }
     if (blob) return { blob, width, height, mimeType: 'image/jpeg' };
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const jpegData = extractEmbeddedJpeg(buf);
+      if (jpegData && jpegData.length > 500) {
+        const jpgBlob = new Blob([jpegData], { type: 'image/jpeg' });
+        const dim = await getImageDimensions(jpgBlob);
+        return { blob: jpgBlob, width: dim.width, height: dim.height, mimeType: 'image/jpeg' };
+      }
+    } catch {
+      /* fall through */
+    }
     try {
       const out = await pdfFileToJpeg(file, { whiteBg: true });
       return { ...out, mimeType: 'image/jpeg' };
