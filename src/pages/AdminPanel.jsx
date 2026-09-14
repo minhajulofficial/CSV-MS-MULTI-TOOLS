@@ -47,6 +47,7 @@ import {
   Layers,
   Settings,
   Monitor,
+  FileImage,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -135,6 +136,7 @@ const TAB_GROUPS = [
       { id: 'master-prompts', label: 'Master Prompts', icon: Wand2 },
       { id: 'tool-guides', label: 'Tools Guide', icon: BookOpen },
       { id: 'others-tools', label: 'Others Tools', icon: LayoutGrid },
+      { id: 'embed', label: 'Embed', icon: FileImage },
     ],
   },
   {
@@ -1536,6 +1538,27 @@ export default function AdminPanel() {
 
       {tab === 'others-tools' && (
         <NavOthersToolsTab />
+      )}
+
+      {tab === 'embed' && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h3 className="text-sm font-bold flex items-center gap-2"><FileImage size={14} className="text-green-500" /> Embed Metadata</h3>
+            <p className="text-[11px] text-gray-500 mt-1">Control who can use Embed + ZIP download. Toggle is always ON for allowed users, next to CSV export.</p>
+            <div className="mt-4 space-y-3">
+              <label className="text-xs font-bold text-gray-700 dark:text-gray-300">Allowed tiers
+                <select value={settingsDraft.embedTier || 'all'} onChange={(e) => setSettingsDraft({ ...settingsDraft, embedTier: e.target.value })} className="ml-2 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
+                  <option value="all">All users</option>
+                  <option value="free">Free and above</option>
+                  <option value="pro">Pro and above (pro/plus)</option>
+                  <option value="plus">Plus only</option>
+                  <option value="none">Disabled for all</option>
+                </select>
+              </label>
+              <p className="text-[11px] text-gray-500">CSV export is always available. Embed creates a ZIP where Title/Description/Keywords are written into JPG/PNG files (EXIF/XMP).</p>
+            </div>
+          </div>
+        </div>
       )}
 
       {tab === 'reports' && (

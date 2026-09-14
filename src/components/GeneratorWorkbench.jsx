@@ -14,6 +14,8 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit } from '../services/userService';
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
+import { embedMetadata, isEmbedAllowed } from '../services/embedService';
+import JSZip from 'jszip';
 import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
 import ApiKeysModal from './ApiKeysModal';
@@ -101,6 +103,8 @@ export default function GeneratorWorkbench() {
   const [exportExt, setExportExt] = useState(() => {
     try { return localStorage.getItem('csvtree_export_ext') || ''; } catch { return ''; }
   });
+  const [embedEnabled] = useState(true); // always ON as per spec, admin controls visibility
+  const canEmbed = isEmbedAllowed(userDoc?.plan || 'free', siteSettings?.embedTier || 'all') || isAdmin(currentUser);
   const fileInputRef = useRef();
   const abortRef = useRef({ aborted: false });
   const processingStartRef = useRef(0);
@@ -321,8 +325,10 @@ export default function GeneratorWorkbench() {
       const inputFiles = pending.map((p) => p.file);
       const passPending = pending; // captured for closures
 
+      const plan = (userDoc?.plan || 'free').toLowerCase();
+      const concurrency = admin ? 5 : plan === 'plus' ? 5 : plan === 'pro' ? 3 : 1;
       const { results } = await generateBulk(inputFiles, options, {
-        concurrency: 5,
+        concurrency,
         shouldAbort: () => abortRef.current.aborted,
         onCompressed: (idx, info) => {
           const targetId = passPending[idx].id;
@@ -486,6 +492,32 @@ export default function GeneratorWorkbench() {
     const csv = buildCSV(platform, valid, { exportExt });
     const suffix = exportExt ? `-${exportExt}` : '';
     downloadFile(csv, `${platform}-metadata${suffix}.csv`, 'text/csv;charset=utf-8');
+  }
+
+  async function downloadEmbeddedZip() {
+    const valid = files.filter((f) => f.result && f.file);
+    if (!valid.length) { toast.error('Nothing to embed. Generate first.'); return; }
+    toast.info(`Embedding ${valid.length} file${valid.length === 1 ? '' : 's'}...`);
+    try {
+      const zip = new JSZip();
+      for (const entry of valid) {
+        const meta = { title: entry.result.title || '', description: entry.result.description || '', keywords: entry.result.keywords || [] };
+        const embeddedBlob = await embedMetadata(entry.file, meta);
+        zip.file(entry.file.name, embeddedBlob);
+      }
+      const content = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(content);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${platform}-embedded-${Date.now()}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`Embedded ZIP ready (${valid.length} files).`);
+    } catch (e) {
+      toast.error(e.message || 'Embed failed.');
+    }
   }
 
   async function handleRetryFailed() {
@@ -724,6 +756,26 @@ export default function GeneratorWorkbench() {
               <Download size={13} />
               {mode === 'img2prompt' ? 'Export TXT' : 'Export CSV'}
             </button>
+            {mode === 'metadata' && embedEnabled && canEmbed && (
+              <>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-[11px] font-bold uppercase tracking-wider text-green-700 dark:text-green-300" title="Metadata will be embedded into the original files">
+                  <input type="checkbox" checked readOnly className="accent-green-500 w-3 h-3" />
+                  Embed
+                </label>
+                <button
+                  onClick={downloadEmbeddedZip}
+                  disabled={!successCount}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-green-600 text-white hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="Download ZIP with embedded metadata"
+                >
+                  <Download size={13} />
+                  ZIP
+                </button>
+              </>
+            )}
+            {mode === 'metadata' && embedEnabled && !canEmbed && (
+              <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold px-2 py-1 rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">Upgrade to embed</span>
+            )}
           </div>
         )}
 

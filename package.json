@@ -5,6 +5,7 @@
   "dependencies": {
     "@huggingface/transformers": "^3.5.0",
     "@imgly/background-removal": "^1.7.0",
+    "piexifjs": "^1.0.6",
     "@supabase/supabase-js": "^2.105.4",
     "firebase": "^12.12.1",
     "firebase-admin": "^13.0.2",
