@@ -80,10 +80,27 @@ async function svgToJpeg(file) {
   }
 }
 
+function findPdfHeader(buf) {
+  const marker = new Uint8Array([0x25, 0x50, 0x44, 0x46]); // %PDF
+  for (let i = 0; i < buf.length - 4; i++) {
+    if (buf[i] === marker[0] && buf[i + 1] === marker[1] && buf[i + 2] === marker[2] && buf[i + 3] === marker[3]) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 async function pdfFileToJpeg(file, { whiteBg = true } = {}) {
   const lib = await getPdfJs();
   const buf = await file.arrayBuffer();
-  const doc = await lib.getDocument({ data: buf, isEvalSupported: false }).promise;
+  let data = new Uint8Array(buf);
+  // Many EPS files (AI11EPS from Illustrator) embed a full PDF section
+  // starting with %PDF-. Extract it so pdfjs can render it with color.
+  const pdfHeader = findPdfHeader(data);
+  if (pdfHeader > 0) {
+    data = data.slice(pdfHeader);
+  }
+  const doc = await lib.getDocument({ data: data, isEvalSupported: false }).promise;
   if (!doc.numPages) throw new Error('PDF has no pages.');
   const page = await doc.getPage(1);
   const scale = 1.5;
@@ -271,6 +288,14 @@ export async function rasterizeVector(file) {
   // fall back to filename-based generation instead of describing the
   // placeholder image (which is why titles were hallucinating).
   if (kind === 'eps') {
+    // 1) Try embedded PDF extraction (AI11EPS files contain full PDF with color)
+    try {
+      const out = await pdfFileToJpeg(file, { whiteBg: true });
+      return { ...out, mimeType: 'image/jpeg' };
+    } catch {
+      /* not a PDF-compatible EPS */
+    }
+    // 2) Try embedded TIFF preview
     let blob = null;
     let width = 0;
     let height = 0;
@@ -281,6 +306,7 @@ export async function rasterizeVector(file) {
       /* fall through */
     }
     if (blob) return { blob, width, height, mimeType: 'image/jpeg' };
+    // 3) Try embedded JPEG
     try {
       const buf = new Uint8Array(await file.arrayBuffer());
       const jpegData = extractEmbeddedJpeg(buf);
@@ -292,9 +318,13 @@ export async function rasterizeVector(file) {
     } catch {
       /* fall through */
     }
+    // 4) pdfjs directly on raw file (some EPS are actually PDF)
     try {
       const out = await pdfFileToJpeg(file, { whiteBg: true });
       return { ...out, mimeType: 'image/jpeg' };
+    } catch {
+      /* fall through to placeholder */
+    }
     } catch {
       /* fall through to placeholder */
     }
