@@ -174,6 +174,25 @@ export async function embedMetadata(file, meta) {
     }
   }
 
+  const isPdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name);
+  if (isPdf) {
+    try {
+      const { PDFDocument } = await import('pdf-lib');
+      const pdfDoc = await PDFDocument.load(buffer);
+      pdfDoc.setTitle(title.slice(0, 200));
+      pdfDoc.setSubject(description.slice(0, 1000));
+      const kwArr = kwString.split(',').map((k) => k.trim()).filter(Boolean).slice(0, 50);
+      if (kwArr.length) pdfDoc.setKeywords(kwArr);
+      pdfDoc.setCreator('CSV Tree');
+      pdfDoc.setProducer('CSV Tree Embed');
+      const pdfBytes = await pdfDoc.save();
+      return new Blob([pdfBytes], { type: 'application/pdf' });
+    } catch (e) {
+      console.warn('PDF embed fallback:', e);
+      return file;
+    }
+  }
+
   const isEps = /\.eps$/i.test(file.name);
   const isAi = /\.ai$/i.test(file.name);
   if (isEps || isAi) {
