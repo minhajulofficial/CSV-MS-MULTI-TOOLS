@@ -29,7 +29,7 @@ module.exports = async function handler(req, res) {
   const outPath = path.join(tmpDir, 'out.jpg');
   try {
     fs.writeFileSync(inPath, buf);
-    await execFileAsync('gs', ['-dSAFER','-dBATCH','-dNOPAUSE','-dEPSCrop',`-r${dpi}`,'-sDEVICE=jpeg','-dJPEGQ=92',`-sOutputFile=${outPath}`,inPath], { timeout: 15000 });
+    await execFileAsync('gs', ['-dSAFER','-dBATCH','-dNOPAUSE','-dEPSCrop',`-r${dpi}`,'-sDEVICE=jpeg','-dJPEGQ=95','-dColorDevice=true','-dColorConversionStrategy=/RGB','-dProcessColorModel=/DeviceRGB',`-sOutputFile=${outPath}`,inPath], { timeout: 20000 });
     if (!fs.existsSync(outPath)) throw new Error('No output');
     const outBuf = fs.readFileSync(outPath);
     return res.status(200).json({ jpeg: outBuf.toString('base64') });

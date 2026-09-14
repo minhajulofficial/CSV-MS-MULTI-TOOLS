@@ -627,9 +627,17 @@ export async function compressImage(file, maxDim = MAX_DIMENSION, quality = JPEG
   // Vector formats (SVG / AI / EPS) can't go straight into the vision model —
   // hand them to the rasterizer first.
   const { isVectorFile, rasterizeVector } = await import('./vectorRasterizer');
+  const name = String(file?.name || '').toLowerCase();
+  const isEps = name.endsWith('.eps') || name.endsWith('.ai');
   if (isVectorFile(file)) {
     try {
-      const out = await rasterizeVector(file);
+      let out;
+      if (isEps) {
+        const { epsToJpgPreview } = await import('./epsConverter');
+        out = await epsToJpgPreview(file, 200);
+      } else {
+        out = await rasterizeVector(file);
+      }
       if (out.placeholder) {
         return {
           blob: out.blob,

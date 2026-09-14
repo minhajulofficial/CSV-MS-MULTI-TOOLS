@@ -156,8 +156,14 @@ export default function GeneratorWorkbench() {
     (async () => {
       for (const entry of pending) {
         try {
-          const { rasterizeVector } = await import('../services/vectorRasterizer');
-          const out = await rasterizeVector(entry.file);
+          let out;
+          if (/\.(eps|ai)$/i.test(entry.file.name)) {
+            const { epsToJpgPreview } = await import('../services/epsConverter');
+            out = await epsToJpgPreview(entry.file, 200);
+          } else {
+            const { rasterizeVector } = await import('../services/vectorRasterizer');
+            out = await rasterizeVector(entry.file);
+          }
           if (cancelled) return;
           const url = URL.createObjectURL(out.blob);
           setFiles((prev) => prev.map((x) => (x.id === entry.id ? { ...x, thumbnailUrl: url, thumbLoading: false } : x)));
@@ -529,8 +535,8 @@ export default function GeneratorWorkbench() {
         zip.file(entry.file.name, embeddedBlob);
         if (/\.e?ps$|\.ai$/i.test(entry.file.name)) {
           try {
-            const { rasterizeVector } = await import('../services/vectorRasterizer');
-            const preview = await rasterizeVector(entry.file);
+            const { epsToJpgPreview } = await import('../services/epsConverter');
+            const preview = await epsToJpgPreview(entry.file, 200);
             const jpgWithMeta = await embedMetadata(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
             zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), jpgWithMeta);
           } catch {
