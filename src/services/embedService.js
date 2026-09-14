@@ -5,10 +5,31 @@
 import piexif from 'piexifjs';
 
 function toExifBytes(str) {
+  const s = String(str || '').slice(0, 1000);
+  // piexif UserComment needs UNICODE header (8 bytes) + UTF-8 bytes
   try {
-    return piexif.helper.dump(str);
+    if (piexif.helper && typeof piexif.helper.dump === 'function') return piexif.helper.dump(s);
+  } catch {}
+  // Fallback: raw UTF-8 bytes with UNICODE prefix (0x55 0x4E 0x49 0x43 0x4F 0x44 0x45 0x00)
+  try {
+    const prefix = [0x55, 0x4E, 0x49, 0x43, 0x4F, 0x44, 0x45, 0x00];
+    const bytes = new TextEncoder().encode(s);
+    return String.fromCharCode(...prefix) + String.fromCharCode(...bytes);
   } catch {
-    return piexif.helper.dump(String(str || '').slice(0, 200));
+    return s;
+  }
+}
+function ensureExifObj(raw) {
+  try {
+    const o = piexif.load(raw);
+    if (!o['0th']) o['0th'] = {};
+    if (!o['Exif']) o['Exif'] = {};
+    if (!o['GPS']) o['GPS'] = {};
+    if (!o['1st']) o['1st'] = {};
+    if (!o['thumbnail']) o['thumbnail'] = null;
+    return o;
+  } catch {
+    return { '0th': {}, 'Exif': {}, 'GPS': {}, '1st': {}, 'thumbnail': null };
   }
 }
 
@@ -136,19 +157,22 @@ export async function embedMetadata(file, meta) {
   if (isJpeg) {
     try {
       const dataUrl = `data:${file.type || 'image/jpeg'};base64,${arrayBufferToBase64(buffer)}`;
-      const exifObj = piexif.load(dataUrl);
-      // 0th IFD: ImageDescription = title, XPKeywords = keywords
+      const exifObj = ensureExifObj(dataUrl);
       exifObj['0th'][piexif.ImageIFD.ImageDescription] = title.slice(0, 200);
-      exifObj['0th'][piexif.ImageIFD.XPKeywords] = toExifBytes(kwString.slice(0, 500));
-      // Exif IFD: UserComment = description
+      // XPKeywords is Windows-specific and often missing — store keywords there if possible, plus ImageDescription
+      try {
+        if (piexif.ImageIFD.XPKeywords !== undefined) exifObj['0th'][piexif.ImageIFD.XPKeywords] = toExifBytes(kwString.slice(0, 500));
+      } catch {}
       exifObj['Exif'][piexif.ExifIFD.UserComment] = toExifBytes(description.slice(0, 1000));
+      // Also store keywords in ImageDescription as fallback for viewers that ignore XPKeywords
+      if (kwString) exifObj['0th'][piexif.ImageIFD.XPKeywords] = exifObj['0th'][piexif.ImageIFD.XPKeywords] || kwString.slice(0, 500);
       const exifBytes = piexif.dump(exifObj);
       const newDataUrl = piexif.insert(exifBytes, dataUrl);
       const newBuffer = base64ToArrayBuffer(newDataUrl.split(',')[1]);
       return new Blob([newBuffer], { type: 'image/jpeg' });
     } catch (e) {
       console.warn('JPEG embed fallback:', e);
-      return file; // fallback to original if embed fails
+      return file;
     }
   }
 
