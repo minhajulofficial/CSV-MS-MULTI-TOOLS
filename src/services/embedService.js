@@ -85,6 +85,25 @@ function injectPngText(buffer, fields) {
   return out.buffer;
 }
 
+function escapeXml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+function injectSvgMetadata(svgText, fields) {
+  let out = String(svgText || '');
+  // Remove existing title/desc/metadata to avoid duplication
+  out = out.replace(/<title>[\s\S]*?<\/title>/gi, '').replace(/<desc>[\s\S]*?<\/desc>/gi, '').replace(/<metadata>[\s\S]*?<\/metadata>/gi, '');
+  const kwArray = String(fields.keywords || '').split(',').map((k) => k.trim()).filter(Boolean).slice(0, 50);
+  const kwRdf = kwArray.map((k) => `<rdf:li>${escapeXml(k)}</rdf:li>`).join('');
+  const metaBlock = `<metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description rdf:about=""><dc:title>${escapeXml(fields.title || '')}</dc:title><dc:description>${escapeXml(fields.description || '')}</dc:description><dc:subject><rdf:Bag>${kwRdf}</rdf:Bag></dc:subject></rdf:Description></rdf:RDF></metadata>`;
+  const titleTag = fields.title ? `<title>${escapeXml(fields.title)}</title>` : '';
+  const descTag = fields.description ? `<desc>${escapeXml(fields.description)}</desc>` : '';
+  // Inject after <svg ...> open tag
+  const m = out.match(/<svg[^>]*>/i);
+  if (!m) return out;
+  const idx = m.index + m[0].length;
+  return out.slice(0, idx) + titleTag + descTag + metaBlock + out.slice(idx);
+}
+
 export async function embedMetadata(file, meta) {
   const { title = '', description = '', keywords = [] } = meta || {};
   const kwString = Array.isArray(keywords) ? keywords.join(', ') : String(keywords || '');
@@ -122,7 +141,19 @@ export async function embedMetadata(file, meta) {
     }
   }
 
-  // For other types (WebP, etc), return original for now
+  const isSvg = /svg/i.test(file.type) || /\.svg$/i.test(file.name);
+  if (isSvg) {
+    try {
+      const text = new TextDecoder().decode(buffer);
+      const out = injectSvgMetadata(text, { title: title.slice(0, 200), description: description.slice(0, 1000), keywords: kwString.slice(0, 500) });
+      return new Blob([out], { type: 'image/svg+xml' });
+    } catch (e) {
+      console.warn('SVG embed fallback:', e);
+      return file;
+    }
+  }
+
+  // For other types (WebP, EPS, AI, etc), return original for now
   return file;
 }
 
