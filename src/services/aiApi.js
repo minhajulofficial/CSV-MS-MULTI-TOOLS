@@ -1112,6 +1112,13 @@ function normaliseContent(content) {
 }
 
 async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBase64, mimeType, opts) {
+  const hasImage = typeof imageBase64 === 'string' && imageBase64.length > 32 && imageBase64 !== 'null';
+  const content = hasImage
+    ? [
+        { type: 'text', text: prompt },
+        { type: 'image_url', image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${imageBase64}` } },
+      ]
+    : [{ type: 'text', text: prompt }];
   const { url, headers: finalHeaders } = withProxy(endpoint, headers, opts);
   const response = await timedFetch(url, {
     method: 'POST',
@@ -1121,15 +1128,7 @@ async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBas
     },
     body: JSON.stringify({
       model: modelId,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
-          ],
-        },
-      ],
+      messages: [{ role: 'user', content }],
       temperature: 0.3,
       max_tokens: (opts && Number(opts.maxTokens)) || 1024,
     }),
@@ -1242,19 +1241,18 @@ async function callCloudflare(apiKey, prompt, imageBase64, mimeType) {
     { Authorization: `Bearer ${token}` },
     { proxy: true },
   );
+  const hasImage = typeof imageBase64 === 'string' && imageBase64.length > 32 && imageBase64 !== 'null';
+  const content = hasImage
+    ? [
+        { type: 'text', text: prompt },
+        { type: 'image_url', image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${imageBase64}` } },
+      ]
+    : [{ type: 'text', text: prompt }];
   const response = await timedFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...finalHeaders },
     body: JSON.stringify({
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
-          ],
-        },
-      ],
+      messages: [{ role: 'user', content }],
       max_tokens: 1024,
       temperature: 0.3,
     }),
