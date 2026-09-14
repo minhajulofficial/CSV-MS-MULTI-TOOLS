@@ -144,8 +144,30 @@ export default function GeneratorWorkbench() {
       error: null,
       processing: false,
       thumbnailUrl: file.type?.startsWith('image/') || /\.svg$/i.test(file.name) ? URL.createObjectURL(file) : null,
+      thumbLoading: /\.(ai|eps)$/i.test(file.name),
     }));
   }
+
+  // Generate thumbnails for AI/EPS via rasterize (MuPDF 150dpi) so preview shows actual vector
+  useEffect(() => {
+    const pending = files.filter((f) => f.thumbLoading && !f.thumbnailUrl);
+    if (!pending.length) return;
+    let cancelled = false;
+    (async () => {
+      for (const entry of pending) {
+        try {
+          const { rasterizeVector } = await import('../services/vectorRasterizer');
+          const out = await rasterizeVector(entry.file);
+          if (cancelled) return;
+          const url = URL.createObjectURL(out.blob);
+          setFiles((prev) => prev.map((x) => (x.id === entry.id ? { ...x, thumbnailUrl: url, thumbLoading: false } : x)));
+        } catch {
+          if (!cancelled) setFiles((prev) => prev.map((x) => (x.id === entry.id ? { ...x, thumbLoading: false } : x)));
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [files]);
 
   function addFiles(arr) {
     const accepted = arr.filter((f) =>
@@ -851,7 +873,12 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, se
       <div className="flex flex-col md:flex-row gap-4">
         <div className="md:w-40 flex-shrink-0">
           <div className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-            {entry.thumbnailUrl ? (
+            {entry.thumbLoading ? (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-gray-400">
+                <Loader2 size={18} className="animate-spin text-green-500" />
+                <span className="text-[10px] font-bold">Rendering EPS…</span>
+              </div>
+            ) : entry.thumbnailUrl ? (
               <img src={entry.thumbnailUrl} alt="" className="w-full h-full object-cover" />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-gray-400">
