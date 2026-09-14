@@ -39,13 +39,24 @@ export async function epsToJpgPreview(file, dpi = 150) {
   try {
     const { rasterizeVector } = await import('./vectorRasterizer');
     const out = await rasterizeVector(file);
-    if (out.blob && !out.placeholder) return out;
+    if (out.blob && !out.placeholder) {
+      // Ensure preview fills card — re-render small TIFF previews at higher DPI
+      if (out.width < 300 || out.height < 300) {
+        try {
+          const hi = await rasterViaGhostscript(file, Math.max(dpi, 300));
+          if (hi.blob && hi.width > out.width) return hi;
+        } catch {}
+      }
+      return out;
+    }
   } catch {}
-  // 2) MuPDF raster at 150 dpi
-  try {
-    const out = await rasterViaGhostscript(file, dpi);
-    if (out.blob) return out;
-  } catch {}
+  // 2) MuPDF raster at 150-300 dpi (handles pure PostScript EPS)
+  for (const tryDpi of [dpi, 300, 150]) {
+    try {
+      const out = await rasterViaGhostscript(file, tryDpi);
+      if (out.blob) return out;
+    } catch {}
+  }
   // 3) <img> trick for EPS that embed JPEG preview as image
   try {
     const url = URL.createObjectURL(file);
