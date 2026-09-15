@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { LayoutGrid, Plus, Trash2, Edit3, X, Save, Loader2, Eye, EyeOff } from 'lucide-react';
 import { subscribeNavOthersTools, saveNavOthersTool, deleteNavOthersTool, seedDefaultOthersTools } from '../../services/navOthersToolsService';
 
-const ICON_OPTS = ['FileSymlink','Palette','Hash','LayoutGrid','Link2','BadgeCheck','Grid3x3','Dices','Sparkles','Scissors','ImageMinus','SquareStack','Wand2','Puzzle','Eraser','Crown','BarChart3'];
+const ICON_OPTS = ['FileSymlink','Palette','Hash','LayoutGrid','Link2','BadgeCheck','Grid3x3','Dices','Sparkles','Scissors','ImageMinus','SquareStack','Wand2','Puzzle','Eraser','Crown','BarChart3','FileImage'];
 
 export default function NavOthersToolsTab() {
   const [tools, setTools] = useState([]);
@@ -64,7 +64,7 @@ export default function NavOthersToolsTab() {
           <p className="text-[11px] text-gray-500">This is the dropdown/grid under header <b>TOOLS → Others Tools</b> and sidebar popup. Add/remove, on/off, reorder, icon change.</p>
         </div>
         <div className="flex items-center gap-2">
-          {tools.length === 0 && <button type="button" onClick={handleSeed} disabled={seeding} className="px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-50">{seeding ? <Loader2 size={11} className="animate-spin inline" /> : 'Seed defaults'}</button>}
+          <button type="button" onClick={handleSeed} disabled={seeding} className="px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-50">{seeding ? <Loader2 size={11} className="animate-spin inline" /> : tools.length === 0 ? 'Seed defaults' : 'Re-seed missing'}</button>
           <button type="button" onClick={handleNew} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"><Plus size={12} /> Add tool</button>
         </div>
       </div>
