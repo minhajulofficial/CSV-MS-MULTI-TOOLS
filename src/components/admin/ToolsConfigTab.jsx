@@ -254,6 +254,18 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                   >
                     <Star size={9} className={featured ? 'fill-current' : ''} /> Highlight
                   </button>
+                  <span className="mx-1 h-4 w-px bg-gray-200 dark:bg-gray-700" />
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                    Section
+                  </label>
+                  <select
+                    value={cfg.section || 'others'}
+                    onChange={(e) => patchTool(key, { section: e.target.value })}
+                    className="px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-[10px] font-bold uppercase tracking-wider focus:outline-none focus:border-green-500 transition-all"
+                  >
+                    <option value="main">Main Menu</option>
+                    <option value="others">Others Tools</option>
+                  </select>
                 </div>
 
                 {supportsUploadLimit && (

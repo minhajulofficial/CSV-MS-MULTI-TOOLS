@@ -64,22 +64,23 @@ export const TOOL_META = {
 // highlights the tool in those surfaces (star / ring). Both are editable
 // live from the admin panel (Tools & Credits tab).
 // Admin can override every value live from the admin panel.
+// section: 'main' = sidebar menu, 'others' = Others Tools popup
 export const DEFAULT_TOOLS = {
-  generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, order: 10, featured: true },
-  bgRemover:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 30, featured: false },
-  converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false },
-  bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false },
-  palette:     { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 70, featured: false },
-  ascii:       { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 80, featured: false },
-  stockBuilder:{ enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 90, featured: false },
-  promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 100, featured: true },
-  aiLabelRemover: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 75, featured: false },
-  ditherStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 120, featured: false },
-  halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false },
-  flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true },
-  microstockAnalyzer: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 130, featured: false },
-  photoroomAi:      { enabled: true,  accessLevel: 'premium',  cost: 0, requireLogin: true,  order: 35,  featured: true  },
-  epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false },
+  generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, order: 10, featured: true, section: 'main' },
+  bgRemover:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 30, featured: false, section: 'main' },
+  converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false, section: 'others' },
+  bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false, section: 'others' },
+  palette:     { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 70, featured: false, section: 'others' },
+  ascii:       { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 80, featured: false, section: 'others' },
+  stockBuilder:{ enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 90, featured: false, section: 'main' },
+  promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 100, featured: true, section: 'main' },
+  aiLabelRemover: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 75, featured: false, section: 'others' },
+  ditherStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 120, featured: false, section: 'others' },
+  halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false, section: 'others' },
+  flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true, section: 'main' },
+  microstockAnalyzer: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 130, featured: false, section: 'others' },
+  photoroomAi:      { enabled: true,  accessLevel: 'premium',  cost: 0, requireLogin: true,  order: 35,  featured: true, section: 'main' },
+  epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false, section: 'others' },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)
@@ -91,6 +92,14 @@ export function getToolOrder(settings, key) {
   const def = DEFAULT_TOOLS[key];
   if (def && Number.isFinite(Number(def.order))) return Number(def.order);
   return 999;
+}
+
+// Effective section for a tool ('main' | 'others'). Admin's value wins.
+export function getToolSection(settings, key) {
+  const raw = settings?.tools?.[key]?.section;
+  if (raw === 'main' || raw === 'others') return raw;
+  const def = DEFAULT_TOOLS[key];
+  return def?.section || 'others';
 }
 
 // True when the admin has highlighted this tool (featured flag). Falls

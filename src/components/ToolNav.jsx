@@ -18,37 +18,28 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import PopoverBackdrop from './popups/PopoverBackdrop';
-import { subscribeNavOthersTools } from '../services/navOthersToolsService';
-import { isAdmin, DEFAULT_TOOLS, getToolOrder, getUpscalerLink, getStockBuilderLink, getAnalyzerLink } from '../services/userService';
+import { isAdmin, DEFAULT_TOOLS, getToolOrder, getToolSection, getUpscalerLink, getStockBuilderLink, getAnalyzerLink } from '../services/userService';
 
-const NAV_ITEMS = [
-  { key: 'flowAiPro', to: '/tools/flow-ai-pro', label: 'Flow AI Pro',  Icon: Crown },
-  { key: 'generator',  to: '/tools/generator', label: 'Generator',      Icon: Sparkles    },
-  { key: 'bgRemover',  to: '/tools/bg-remover',  label: 'BG Remover',         Icon: ImageMinus  },
-  { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Builder', Icon: SquareStack },
-  { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'Prompt Generator', Icon: Wand2 },
-  { key: 'photoroomAi', to: '/tools/photoroom-ai', label: 'PhotoRoom AI', Icon: Eraser },
-];
-
-// Tools listed under the "More tools" section instead of the main Menu rail.
-// Kept as a list so it's trivial to move tools into / out of the secondary
-// section later.
-const MORE_TOOLS = [];
-
-// Tools inside the "Others Tools" popup (opens from the Menu rail, below
-// Stock Builder — like csvnest's "All tools" flyout). These live ONLY in
-// the popup and nowhere else in the sidebar.
-const OTHERS_TOOLS_FALLBACK = [
-  { key: 'converter', to: '/tools/converter', label: 'File Converter', Icon: FileSymlink },
-  { key: 'palette',   to: '/tools/palette',   label: 'Color Palette',  Icon: Palette     },
-  { key: 'ascii',     to: '/tools/ascii',     label: 'ASCII Vision',   Icon: Hash        },
-  { key: 'bento',     to: '/tools/bento',     label: 'Bento Builder',  Icon: LayoutGrid  },
-  { key: 'usefulLinks', to: '/tools/useful-links', label: 'Useful Links', Icon: Link2 },
-  { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
-  { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
-  { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
-  { key: 'epsToJpg', to: '/tools/eps-to-jpg', label: 'AI/EPS to JPG', Icon: FileImage },
-];
+// Master list of all tools with route + icon. Section is determined by
+// admin settings (getToolSection) at render time, not hardcoded here.
+const ALL_TOOLS_MAP = {
+  flowAiPro:       { to: '/tools/flow-ai-pro',      label: 'Flow AI Pro',       Icon: Crown },
+  generator:       { to: '/tools/generator',          label: 'Generator',         Icon: Sparkles },
+  bgRemover:       { to: '/tools/bg-remover',         label: 'BG Remover',        Icon: ImageMinus },
+  stockBuilder:    { to: '/tools/stock-builder',      label: 'Stock Builder',     Icon: SquareStack },
+  promptGenerator: { to: '/tools/prompt-generator',   label: 'Prompt Generator',  Icon: Wand2 },
+  photoroomAi:     { to: '/tools/photoroom-ai',       label: 'PhotoRoom AI',      Icon: Eraser },
+  converter:       { to: '/tools/converter',          label: 'File Converter',    Icon: FileSymlink },
+  palette:         { to: '/tools/palette',            label: 'Color Palette',     Icon: Palette },
+  ascii:           { to: '/tools/ascii',              label: 'ASCII Vision',      Icon: Hash },
+  bento:           { to: '/tools/bento',              label: 'Bento Builder',     Icon: LayoutGrid },
+  usefulLinks:     { to: '/tools/useful-links',       label: 'Useful Links',      Icon: Link2 },
+  aiLabelRemover:  { to: '/tools/ai-label-remover',   label: 'AI Label Remover',  Icon: BadgeCheck },
+  ditherStudio:    { to: '/tools/dither-studio',      label: 'Dither Studio',     Icon: Grid3x3 },
+  halftoneStudio:  { to: '/tools/halftone-studio',    label: 'Halftone Studio',   Icon: Dices },
+  microstockAnalyzer: { to: '/tools/analyzer',        label: 'TAS Tracker',       Icon: BarChart3 },
+  epsToJpg:        { to: '/tools/eps-to-jpg',         label: 'AI/EPS to JPG',     Icon: FileImage },
+};
 
 const ICON_MAP = { FileSymlink, Palette, Hash, LayoutGrid, Link2, BadgeCheck, Grid3x3, Dices, Sparkles, Scissors, ImageMinus, SquareStack, Wand2, Puzzle, Eraser, Crown, BarChart3, FileImage };
 
@@ -63,23 +54,9 @@ export default function ToolNav() {
   const [open, setOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [othersPos, setOthersPos] = useState(null);
-  const [navOthers, setNavOthers] = useState(null);
   const othersBtnRef = useRef(null);
   const location = useLocation();
 
-  React.useEffect(() => {
-    const unsub = subscribeNavOthersTools((list) => {
-      if (list && list.length) {
-        const mapped = list.filter((t) => t.enabled !== false).sort((a,b) => (a.order||0)-(b.order||0)).map((t) => ({
-          key: t.key || t.id, to: t.to, label: t.label, Icon: ICON_MAP[t.icon] || FileSymlink,
-        }));
-        setNavOthers(mapped);
-      } else {
-        setNavOthers(null);
-      }
-    });
-    return unsub;
-  }, []);
   const { currentUser } = useAuth();
   const { settings } = useSiteSettings();
   const { collapsed, toggle: toggleCollapsed } = useToolNav();
@@ -87,20 +64,19 @@ export default function ToolNav() {
   const admin = isAdmin(currentUser);
   const tools = settings?.tools || {};
 
-  function withCfg(list) {
-    return list.map((it) => {
-      const cfg = { ...DEFAULT_TOOLS[it.key], ...(tools[it.key] || {}) };
-      return { ...it, cfg, order: getToolOrder(settings, it.key) };
-    })
-      .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
-      // Hide disabled tools from non-admins; admin always sees everything
-      // so they can test gating in production.
-      .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
-  }
+  // Build master list from ALL_TOOLS_MAP with admin config
+  const allTools = Object.entries(ALL_TOOLS_MAP).map(([key, base]) => {
+    const cfg = { ...DEFAULT_TOOLS[key], ...(tools[key] || {}) };
+    return { key, ...base, cfg, order: getToolOrder(settings, key), section: getToolSection(settings, key) };
+  })
+    .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
+    .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
 
-  const items = withCfg(NAV_ITEMS);
-  const moreTools = withCfg(MORE_TOOLS);
-  // Stock Builder external: main site sudhu link — replace internal position (order preserved via Tools gating order)
+  // Split by admin's section setting
+  const items = allTools.filter((it) => it.section === 'main');
+  const othersItems = allTools.filter((it) => it.section === 'others');
+
+  // Stock Builder external: main site sudhu link — replace internal position
   const stockBuilderLink = getStockBuilderLink(settings);
   if (stockBuilderLink.active) {
     const idx = items.findIndex((it) => it.key === 'stockBuilder');
@@ -114,19 +90,26 @@ export default function ToolNav() {
   // TAS Tracker external
   const analyzerLink = getAnalyzerLink(settings);
   if (analyzerLink.active) {
-    const idx = items.findIndex((it) => it.key === 'microstockAnalyzer');
+    const idx = allTools.findIndex((it) => it.key === 'microstockAnalyzer');
     if (idx !== -1) {
       const cfg = tools['microstockAnalyzer'] || {};
       if (admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled')) {
-        items[idx] = { key: 'microstockAnalyzer', external: true, to: analyzerLink.url, label: analyzerLink.label, Icon: BarChart3, cfg, order: getToolOrder(settings, 'microstockAnalyzer') };
+        const ext = { key: 'microstockAnalyzer', external: true, to: analyzerLink.url, label: analyzerLink.label, Icon: BarChart3, cfg, order: getToolOrder(settings, 'microstockAnalyzer'), section: getToolSection(settings, 'microstockAnalyzer') };
+        // Replace in whichever section it's in
+        if (ext.section === 'main') {
+          const mainIdx = items.findIndex((it) => it.key === 'microstockAnalyzer');
+          if (mainIdx !== -1) items[mainIdx] = ext;
+        } else {
+          const otherIdx = othersItems.findIndex((it) => it.key === 'microstockAnalyzer');
+          if (otherIdx !== -1) othersItems[otherIdx] = ext;
+        }
       }
     }
   }
   const upscaler = getUpscalerLink(settings);
   if (upscaler.active) {
-    // Position by admin order (header.upscaler.order) — sorted among items instead of fixed after BG Remover
     const upOrder = Number(settings?.header?.upscaler?.order);
-    const entry = { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn, order: Number.isFinite(upOrder) ? upOrder : 35 };
+    const entry = { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn, order: Number.isFinite(upOrder) ? upOrder : 35, section: 'main' };
     let idx = items.findIndex((it) => (it.order ?? 999) > entry.order);
     if (idx === -1) idx = items.length;
     items.splice(idx, 0, entry);
@@ -366,14 +349,7 @@ export default function ToolNav() {
               <p className="text-[11px] text-gray-400 mt-0.5">Select a tool to start creating</p>
             </div>
             <div className="p-2 grid grid-cols-2 gap-1">
-              {(navOthers || OTHERS_TOOLS_FALLBACK)
-                .map((it) => {
-                  const cfg = { ...DEFAULT_TOOLS[it.key], ...(tools[it.key] || {}) };
-                  return { ...it, cfg, order: getToolOrder(settings, it.key) };
-                })
-                .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
-                .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'))
-                .map(({ key, to, label, Icon, cfg }) => {
+              {othersItems.map(({ key, to, label, Icon, cfg }) => {
                   const isActive = location.pathname === to || (to !== '/' && location.pathname.startsWith(to));
                   const access = cfg?.accessLevel || 'free';
                   return (
