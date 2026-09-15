@@ -231,7 +231,7 @@ export default function ToolPromptGenerator() {
     });
   }
 
-  const fb = (f) => toast.warn(`Falling back from ${f.from} to ${f.to} (${f.reason})`);
+  const fb = (f) => { if (f.from !== f.to) toast.warn(`Falling back from ${f.from} to ${f.to} (${f.reason})`); };
 
   async function doResearch() {
     const kw = String(s.keywords || '').trim();

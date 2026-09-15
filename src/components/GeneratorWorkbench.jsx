@@ -1285,4 +1285,3 @@ function loadSettings() {
 function saveSettings(s) {
   try { localStorage.setItem('csvtree_workbench_settings', JSON.stringify(s)); } catch {}
 }
-}

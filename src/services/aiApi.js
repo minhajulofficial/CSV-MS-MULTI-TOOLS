@@ -338,14 +338,25 @@ function markKeyUnhealthy(provider, keyValue, cooldownMs = KEY_REHAB_MS) {
   const cooldown = Math.min(MAX_REHAB_MS, Math.max(KEY_REHAB_MS, cooldownMs));
   list.forEach((k) => {
     if (deobfuscate(k.value) === keyValue) {
-      // Don't downgrade the user-selected 'active' marker — only flip the
-      // health state. We track health on a separate field so reading a
-      // restored ('healthy after cooldown') key still preserves the
-      // active selection.
       k.health = 'unhealthy';
       k.lastFailedAt = Date.now();
       k.cooldownMs = cooldown;
     }
+  });
+  store[provider] = list;
+  writeRawStore(store);
+}
+
+// When a provider hits daily quota, ALL its keys are useless — mark them
+// all unhealthy so the fallback chain skips the entire provider.
+function markAllProviderKeysUnhealthy(provider, cooldownMs = QUOTA_REHAB_MS) {
+  const store = readRawStore();
+  const list = store[provider] || [];
+  const cooldown = Math.min(MAX_REHAB_MS, Math.max(KEY_REHAB_MS, cooldownMs));
+  list.forEach((k) => {
+    k.health = 'unhealthy';
+    k.lastFailedAt = Date.now();
+    k.cooldownMs = cooldown;
   });
   store[provider] = list;
   writeRawStore(store);
@@ -1632,11 +1643,12 @@ export async function generateMetadata(file, options, callbacks = {}) {
     } catch (err) {
       const isAuth = isKeyAuthError(err);
       const isRate = isRateLimitError(err);
-      if (isAuth || isRate) {
-        // Both should kick the key out of rotation. Quota / daily-limit
-        // errors get a long cooldown so the rotation doesn't keep poking
-        // an exhausted key. Server-suggested "retry in Xs" hints win
-        // when present.
+      const isQuota = isDailyQuotaError(err);
+      if (isQuota) {
+        // Daily quota exhausted — ALL keys for this provider are useless,
+        // mark them all unhealthy so fallback skips the entire provider.
+        markAllProviderKeysUnhealthy(providerId);
+      } else if (isAuth || isRate) {
         markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
       }
       errors.push({ providerId, providerName, keyMasked, message: err.message || String(err) });
@@ -2144,7 +2156,12 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
       }
       const isAuth = isKeyAuthError(curErr);
       const isRate = isRateLimitError(curErr);
-      if (isAuth || isRate) markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr));
+      const isQuota = isDailyQuotaError(curErr);
+      if (isQuota) {
+        markAllProviderKeysUnhealthy(providerId);
+      } else if (isAuth || isRate) {
+        markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr));
+      }
       errors.push({ providerId, message: curErr.message || String(curErr) });
       if (i + 1 < plan.length && callbacks.onFallback) {
         try {
