@@ -133,61 +133,61 @@ export default function ToolEpsToJpg() {
   const totalSize = files.reduce((s, f) => s + f.size, 0);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0f1117] text-gray-100">
+    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta {...(getToolSeo('epsToJpg') || {})} />
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-[1200px] mx-auto px-4 py-6">
-          <Link to="/tools" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-300 text-xs mb-5 transition-colors">
+          <Link to="/tools" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-5 transition-colors">
             <ArrowLeft size={14} /> Back to Tools
           </Link>
 
           {/* Upload Section */}
-          <div className="bg-[#1a1d27] rounded-2xl border border-gray-800 p-5 mb-4">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 mb-4">
             <div className="flex items-center gap-2 mb-4">
               <Upload size={16} className="text-gray-400" />
-              <h2 className="text-sm font-semibold text-gray-200">Upload Files</h2>
+              <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Upload Files</h2>
             </div>
             <div
               onClick={() => fileInputRef.current?.click()}
-              onDragOver={e => { e.preventDefault(); e.currentTarget.classList.add('border-emerald-500/50'); }}
-              onDragLeave={e => { e.currentTarget.classList.remove('border-emerald-500/50'); }}
-              onDrop={e => { e.preventDefault(); e.currentTarget.classList.remove('border-emerald-500/50'); onPickFiles({ target: { files: e.dataTransfer.files } }); }}
-              className="border-2 border-dashed border-gray-700 rounded-xl p-10 text-center cursor-pointer hover:border-gray-600 transition-colors"
+              onDragOver={e => { e.preventDefault(); e.currentTarget.classList.add('border-emerald-400', 'bg-emerald-50', 'dark:bg-emerald-950/20'); }}
+              onDragLeave={e => { e.currentTarget.classList.remove('border-emerald-400', 'bg-emerald-50', 'dark:bg-emerald-950/20'); }}
+              onDrop={e => { e.preventDefault(); e.currentTarget.classList.remove('border-emerald-400', 'bg-emerald-50', 'dark:bg-emerald-950/20'); onPickFiles({ target: { files: e.dataTransfer.files } }); }}
+              className="border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl p-10 text-center cursor-pointer hover:border-emerald-400 transition-colors"
             >
-              <div className="w-14 h-14 rounded-2xl bg-gray-800 border border-gray-700 flex items-center justify-center mx-auto mb-4">
-                <FileImage size={24} className="text-gray-500" />
+              <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 flex items-center justify-center mx-auto mb-4">
+                <FileImage size={24} className="text-gray-400" />
               </div>
               <div className="flex items-center justify-center gap-2 mb-3">
                 {['AI', 'EPS'].map(ext => (
-                  <span key={ext} className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-800 text-gray-300 border border-gray-700">{ext}</span>
+                  <span key={ext} className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700">{ext}</span>
                 ))}
               </div>
-              <p className="text-sm text-gray-300">
-                Drag & drop files, or <span className="text-emerald-400 underline">browse</span>
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                Drag & drop files, or <span className="text-emerald-600 dark:text-emerald-400 underline">browse</span>
               </p>
-              <p className="text-[11px] text-gray-500 mt-1.5">Up to 100 files per session (150 PPI JPG Output)</p>
+              <p className="text-[11px] text-gray-400 mt-1.5">Up to 100 files per session (150 PPI JPG Output)</p>
             </div>
             <input ref={fileInputRef} type="file" multiple accept=".eps,.ai,.ps,.pdf" className="hidden" onChange={onPickFiles} />
           </div>
 
           {/* Status Bar */}
           {files.length > 0 && (
-            <div className="bg-[#1a1d27] rounded-2xl border border-gray-800 px-5 py-3 mb-5 flex items-center justify-between flex-wrap gap-3">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 px-5 py-3 mb-5 flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-3 text-xs">
-                <span className="flex items-center gap-1.5 text-gray-300">
+                <span className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
                   {files.length} file{files.length !== 1 ? 's' : ''} · {fmtSize(totalSize)}
                 </span>
                 {doneCount > 0 && (
-                  <span className="flex items-center gap-1 text-emerald-400">
+                  <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                     <CheckCircle2 size={12} /> {doneCount} processed
                   </span>
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <button onClick={clearAll} className="text-gray-500 hover:text-red-400 text-xs font-medium transition-colors px-2 py-1">
+                <button onClick={clearAll} className="text-gray-400 hover:text-red-500 text-xs font-medium transition-colors px-2 py-1">
                   Clear
                 </button>
                 <button
@@ -201,7 +201,7 @@ export default function ToolEpsToJpg() {
                 {doneCount > 0 && (
                   <button
                     onClick={downloadAll}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-800 text-gray-200 text-xs font-semibold hover:bg-gray-700 border border-gray-700 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-xs font-semibold hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 transition-colors"
                   >
                     <Download size={12} /> Download All (ZIP)
                   </button>
@@ -214,17 +214,16 @@ export default function ToolEpsToJpg() {
           {files.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
               {files.map(entry => (
-                <div key={entry.id} className="group bg-[#1a1d27] rounded-2xl border border-gray-800 overflow-hidden hover:border-gray-700 transition-colors">
+                <div key={entry.id} className="group bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden hover:border-gray-300 dark:hover:border-gray-700 transition-colors">
                   {/* Preview */}
-                  <div className="relative aspect-square bg-gray-800/50">
+                  <div className="relative aspect-square bg-gray-100 dark:bg-gray-800/50">
                     {entry.url ? (
                       <img src={entry.url} alt={entry.name} className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center">
-                        <FileImage size={28} className="text-gray-600" />
+                        <FileImage size={28} className="text-gray-300 dark:text-gray-600" />
                       </div>
                     )}
-                    {/* Status badge */}
                     {entry.status === 'done' && (
                       <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center shadow-lg">
                         <CheckCircle2 size={14} className="text-white" />
@@ -240,10 +239,9 @@ export default function ToolEpsToJpg() {
                         <XCircle size={14} className="text-white" />
                       </div>
                     )}
-                    {/* Remove button */}
                     <button
                       onClick={() => removeFile(entry.id)}
-                      className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/60 flex items-center justify-center text-gray-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
+                      className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/50 dark:bg-black/60 flex items-center justify-center text-white hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
                       title="Remove"
                     >
                       <Trash2 size={12} />
@@ -251,31 +249,31 @@ export default function ToolEpsToJpg() {
                   </div>
                   {/* Info */}
                   <div className="p-3">
-                    <p className="text-[11px] font-medium text-gray-300 truncate mb-0.5">{entry.name}</p>
+                    <p className="text-[11px] font-medium text-gray-700 dark:text-gray-300 truncate mb-0.5">{entry.name}</p>
                     <div className="flex items-center justify-between mb-2.5">
-                      <span className="text-[10px] text-gray-500">{fmtSize(entry.size)}</span>
-                      {entry.status === 'done' && <span className="text-[10px] text-emerald-400 font-medium">Done</span>}
-                      {entry.status === 'processing' && <span className="text-[10px] text-amber-400 font-medium">Converting...</span>}
-                      {entry.status === 'error' && <span className="text-[10px] text-red-400 font-medium truncate max-w-[80px]">{entry.error}</span>}
+                      <span className="text-[10px] text-gray-400">{fmtSize(entry.size)}</span>
+                      {entry.status === 'done' && <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">Done</span>}
+                      {entry.status === 'processing' && <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">Converting...</span>}
+                      {entry.status === 'error' && <span className="text-[10px] text-red-500 dark:text-red-400 font-medium truncate max-w-[80px]">{entry.error}</span>}
                     </div>
                     {entry.status === 'done' ? (
                       <button
                         onClick={() => downloadOne(entry)}
-                        className="w-full py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-[11px] font-semibold text-gray-300 border border-gray-700 transition-colors flex items-center justify-center gap-1.5"
+                        className="w-full py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-[11px] font-semibold text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 transition-colors flex items-center justify-center gap-1.5"
                       >
                         <Download size={11} /> Download JPG
                       </button>
                     ) : entry.status === 'processing' ? (
-                      <div className="w-full py-1.5 rounded-lg bg-gray-800/50 text-[11px] font-semibold text-gray-500 text-center">Processing...</div>
+                      <div className="w-full py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800/50 text-[11px] font-semibold text-gray-400 dark:text-gray-500 text-center">Processing...</div>
                     ) : entry.status === 'error' ? (
                       <button
                         onClick={convertAll}
-                        className="w-full py-1.5 rounded-lg bg-red-900/20 hover:bg-red-900/30 text-[11px] font-semibold text-red-400 border border-red-900/30 transition-colors"
+                        className="w-full py-1.5 rounded-lg bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 text-[11px] font-semibold text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/30 transition-colors"
                       >
                         Retry
                       </button>
                     ) : (
-                      <div className="w-full py-1.5 rounded-lg bg-gray-800/30 text-[11px] font-semibold text-gray-600 text-center">Pending</div>
+                      <div className="w-full py-1.5 rounded-lg bg-gray-50 dark:bg-gray-800/30 text-[11px] font-semibold text-gray-400 dark:text-gray-600 text-center">Pending</div>
                     )}
                   </div>
                 </div>
