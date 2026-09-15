@@ -458,6 +458,10 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Navigation Links</p>
             <div className="grid md:grid-cols-2 gap-4">
               <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Tools Dropdown</p>
+                <Toggle value={header.showToolsDropdown !== false} onChange={(v) => patch('header', { showToolsDropdown: v })} label="Show in nav" />
+              </div>
+              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
                 <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Generator</p>
                 <Toggle value={header.showGeneratorLink !== false} onChange={(v) => patch('header', { showGeneratorLink: v })} label="Show in nav" />
                 <Field label="URL path" hint="Internal path or external URL"><Text value={header.generatorUrl || '/tools/generator'} onChange={(v) => patch('header', { generatorUrl: v })} placeholder="/tools/generator" /></Field>
