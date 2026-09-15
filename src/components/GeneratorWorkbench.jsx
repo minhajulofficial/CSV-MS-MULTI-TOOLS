@@ -103,7 +103,8 @@ export default function GeneratorWorkbench() {
   const [exportExt, setExportExt] = useState(() => {
     try { return localStorage.getItem('csvtree_export_ext') || ''; } catch { return ''; }
   });
-  const [embedEnabled] = useState(true); // always ON as per spec, admin controls visibility
+  const [embedEnabled, setEmbedEnabled] = useState(true);
+  const [previewEnabled, setPreviewEnabled] = useState(false);
   const canEmbed = isEmbedAllowed(userDoc?.plan || 'free', siteSettings?.embedTier || 'all') || isAdmin(currentUser);
   const fileInputRef = useRef();
   const abortRef = useRef({ aborted: false });
@@ -525,20 +526,28 @@ export default function GeneratorWorkbench() {
   async function downloadEmbeddedZip() {
     const valid = files.filter((f) => f.result && f.file);
     if (!valid.length) { toast.error('Nothing to embed. Generate first.'); return; }
-    const includePreviews = valid.some((e) => /\.e?ps$|\.ai$/i.test(e.file.name));
+    const includePreviews = previewEnabled && valid.some((e) => /\.e?ps$|\.ai$/i.test(e.file.name));
     toast.info(`Embedding ${valid.length} file${valid.length === 1 ? '' : 's'}${includePreviews ? ' + JPG previews' : ''}...`);
     try {
       const zip = new JSZip();
       for (const entry of valid) {
         const meta = { title: entry.result.title || '', description: entry.result.description || '', keywords: entry.result.keywords || [] };
-        const embeddedBlob = await embedMetadata(entry.file, meta);
-        zip.file(entry.file.name, embeddedBlob);
-        if (/\.e?ps$|\.ai$/i.test(entry.file.name)) {
+        if (embedEnabled) {
+          const embeddedBlob = await embedMetadata(entry.file, meta);
+          zip.file(entry.file.name, embeddedBlob);
+        } else {
+          zip.file(entry.file.name, entry.file);
+        }
+        if (includePreviews && /\.e?ps$|\.ai$/i.test(entry.file.name)) {
           try {
             const { epsToJpgPreview } = await import('../services/epsConverter');
             const preview = await epsToJpgPreview(entry.file, 200);
-            const jpgWithMeta = await embedMetadata(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
-            zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), jpgWithMeta);
+            if (embedEnabled) {
+              const jpgWithMeta = await embedMetadata(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
+              zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), jpgWithMeta);
+            } else {
+              zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), preview.blob);
+            }
           } catch {
             /* preview optional */
           }
@@ -797,15 +806,44 @@ export default function GeneratorWorkbench() {
             </button>
             {mode === 'metadata' && embedEnabled && canEmbed && (
               <>
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-[11px] font-bold uppercase tracking-wider text-green-700 dark:text-green-300" title="Metadata will be embedded into the original files">
-                  <input type="checkbox" checked readOnly className="accent-green-500 w-3 h-3" />
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-[11px] font-bold uppercase tracking-wider text-green-700 dark:text-green-300 cursor-pointer select-none" title="Embed metadata into original files">
+                  <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
                   Embed
                 </label>
+                {files.some((f) => /\.e?ps$|\.ai$/i.test(f.file?.name)) && (
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 cursor-pointer select-none" title="Add JPG preview image to ZIP for AI/EPS files">
+                    <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} className="accent-blue-500 w-3 h-3" />
+                    Preview
+                  </label>
+                )}
                 <button
                   onClick={downloadEmbeddedZip}
                   disabled={!successCount}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-green-600 text-white hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   title="Download ZIP with embedded metadata"
+                >
+                  <Download size={13} />
+                  ZIP
+                </button>
+              </>
+            )}
+            {mode === 'metadata' && !embedEnabled && canEmbed && (
+              <>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Embed metadata into original files">
+                  <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
+                  Embed
+                </label>
+                {files.some((f) => /\.e?ps$|\.ai$/i.test(f.file?.name)) && (
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 cursor-pointer select-none" title="Add JPG preview image to ZIP for AI/EPS files">
+                    <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} className="accent-blue-500 w-3 h-3" />
+                    Preview
+                  </label>
+                )}
+                <button
+                  onClick={downloadEmbeddedZip}
+                  disabled={!successCount}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-green-600 text-white hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="Download ZIP (no embedding)"
                 >
                   <Download size={13} />
                   ZIP
