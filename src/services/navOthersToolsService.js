@@ -49,6 +49,7 @@ export async function seedDefaultOthersTools() {
     { key: 'aiLabelRemover', label: 'AI Label Remover', to: '/tools/ai-label-remover', icon: 'BadgeCheck', order: 5, enabled: true },
     { key: 'ditherStudio', label: 'Dither Studio', to: '/tools/dither-studio', icon: 'Grid3x3', order: 6, enabled: true },
     { key: 'halftoneStudio', label: 'Halftone Studio', to: '/tools/halftone-studio', icon: 'Dices', order: 7, enabled: true },
+    { key: 'epsToJpg', label: 'AI/EPS to JPG', to: '/tools/eps-to-jpg', icon: 'FileImage', order: 8, enabled: true },
   ];
   for (const t of defaults) {
     const snap = await getDoc(docRef(t.key));

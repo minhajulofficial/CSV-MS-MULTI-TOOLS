@@ -48,6 +48,7 @@ export const TOOL_META = {
   flowAiPro:    { label: 'Flow AI Pro', route: '/tools/flow-ai-pro', tagline: 'Google AI Pro subscriptions, premium extensions & external tools — all in one flow.' },
   microstockAnalyzer: { label: 'TAS Tracker', route: '/tools/analyzer', tagline: 'Adobe Stock analytics — real download counts, competitor portfolios, trending niches.' },
   photoroomAi: { label: 'PhotoRoom AI', route: '/tools/photoroom-ai', tagline: 'Professional background removal & batch upscaling — Chrome extension for microstock contributors.' },
+  epsToJpg: { label: 'AI/EPS to JPG', route: '/tools/eps-to-jpg', tagline: 'Batch convert AI, EPS, PS and PDF files to full-color JPG using Ghostscript WASM — 100% client-side.' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
