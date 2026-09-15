@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, Upload, Palette as PaletteIcon, Download,
+  Upload, Palette as PaletteIcon, Download,
   Sparkles, Sliders, Copy, Check, Trash2,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
@@ -368,10 +368,6 @@ export default function ToolPalette() {
 
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-[1100px] mx-auto px-3 md:px-5 py-6">
-          <Link to="/tools/generator" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-4 transition-colors">
-            <ArrowLeft size={14} /> Back to Generator
-          </Link>
-
           <header className="flex items-start gap-4 mb-6">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-400 to-purple-600 text-white flex items-center justify-center shadow-lg shrink-0">
               <PaletteIcon size={22} />

@@ -79,7 +79,7 @@ export default function Topbar({
                 : <a key="generator" href={genUrl} target="_blank" rel="noopener noreferrer" className={linkCls}><Sparkles size={11} /> Generator</a>;
             })()
           )}
-          <ToolsDropdown />
+          {header.showToolsDropdown !== false && <ToolsDropdown />}
           {header.showEventsLink !== false && (
             (() => {
               const evUrl = header.eventsUrl || '/events';

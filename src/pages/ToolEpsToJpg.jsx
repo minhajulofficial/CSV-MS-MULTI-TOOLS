@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Upload, Download, FileImage, Trash2, Loader2, CheckCircle2, XCircle, Image, ZoomIn, X } from 'lucide-react';
+import { Upload, Download, FileImage, Trash2, Loader2, CheckCircle2, XCircle, Image, ZoomIn, X } from 'lucide-react';
 import JSZip from 'jszip';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -140,10 +140,6 @@ export default function ToolEpsToJpg() {
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-[1200px] mx-auto px-4 py-6">
-          <Link to="/tools" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-5 transition-colors">
-            <ArrowLeft size={14} /> Back to Tools
-          </Link>
-
           {/* Upload Section */}
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 mb-4">
             <div className="flex items-center gap-2 mb-4">

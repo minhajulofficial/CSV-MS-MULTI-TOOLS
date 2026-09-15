@@ -74,10 +74,6 @@ export default function ToolFlowAiPro() {
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold uppercase tracking-wider mb-4">
             <Crown size={12} /> Flow AI Pro — Central Hub
           </div>
-          <Link to="/tools/generator" className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-green-600 dark:text-gray-400 dark:hover:text-green-400 mb-4">
-            ← Back to Tools
-          </Link>
-
           <div className="rounded-2xl bg-gradient-to-br from-violet-600 via-purple-600 to-indigo-600 p-[1px] mb-8 shadow-lg">
             <div className="rounded-2xl bg-white dark:bg-gray-900 p-6 md:p-8">
               <div className="flex flex-wrap items-start justify-between gap-4">

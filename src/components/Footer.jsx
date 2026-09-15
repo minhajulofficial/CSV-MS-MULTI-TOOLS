@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Mail, Globe } from 'lucide-react';
 import { Twitter, Instagram, Youtube, Facebook, Linkedin, Github } from './icons/SocialIcons';
 import SiteBrand from './SiteBrand';
@@ -33,7 +33,12 @@ function buildSocialHref(key, value) {
 }
 
 export default function Footer() {
+  const { pathname } = useLocation();
   const { settings } = useSiteSettings();
+
+  // Hide footer on all /tools/* pages
+  if (pathname.startsWith('/tools')) return null;
+
   const footer = settings?.footer || {};
   const brand = settings?.brand || {};
   const socials = footer.socials || {};
