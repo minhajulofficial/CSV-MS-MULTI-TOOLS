@@ -12,7 +12,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
   Palette, Hash, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, BarChart3, Eraser,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, BarChart3, Eraser, FileImage,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -47,9 +47,10 @@ const OTHERS_TOOLS_FALLBACK = [
   { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
   { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
   { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
+  { key: 'epsToJpg', to: '/tools/eps-to-jpg', label: 'AI/EPS to JPG', Icon: FileImage },
 ];
 
-const ICON_MAP = { FileSymlink, Palette, Hash, LayoutGrid, Link2, BadgeCheck, Grid3x3, Dices, Sparkles, Scissors, ImageMinus, SquareStack, Wand2, Puzzle, Eraser, Crown, BarChart3 };
+const ICON_MAP = { FileSymlink, Palette, Hash, LayoutGrid, Link2, BadgeCheck, Grid3x3, Dices, Sparkles, Scissors, ImageMinus, SquareStack, Wand2, Puzzle, Eraser, Crown, BarChart3, FileImage };
 
 // Secondary section entries that bypass the tool-gating config — they
 // always show up under "More" regardless of the admin tool toggles.

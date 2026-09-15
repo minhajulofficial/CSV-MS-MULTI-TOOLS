@@ -31,7 +31,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio', 'flowAiPro', 'microstockAnalyzer', 'photoroomAi'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio', 'flowAiPro', 'microstockAnalyzer', 'photoroomAi', 'epsToJpg'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -77,7 +77,8 @@ export const DEFAULT_TOOLS = {
   halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false },
   flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true },
   microstockAnalyzer: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 130, featured: false },
-  photoroomAi: { enabled: true, accessLevel: 'premium', cost: 0, requireLogin: true, order: 35, featured: true },
+  photoroomAi:      { enabled: true,  accessLevel: 'premium',  cost: 0, requireLogin: true,  order: 35,  featured: true  },
+  epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)

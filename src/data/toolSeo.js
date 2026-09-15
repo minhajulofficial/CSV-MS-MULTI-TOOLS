@@ -288,6 +288,27 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/flow-ai-pro', 'Flow AI Pro'),
     ],
   },
+  epsToJpg: {
+    title: 'AI / EPS to JPG Converter',
+    description:
+      'Free batch AI and EPS to JPG converter. Convert Adobe Illustrator (.ai), Encapsulated PostScript (.eps), PostScript (.ps) and PDF files to full-color JPEG images using Ghostscript WASM. 100% client-side — your files never leave your browser.',
+    keywords: [
+      'EPS to JPG converter',
+      'AI to JPG converter',
+      'Adobe Illustrator to JPEG',
+      'EPS to JPEG online free',
+      'batch EPS converter',
+      'PostScript to JPG',
+      'Ghostscript WASM browser',
+      'AI file converter',
+      'EPS preview generator',
+      'vector to raster converter',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'AI / EPS to JPG Converter', slug: '/tools/eps-to-jpg', description: 'Free batch AI and EPS to JPG converter using Ghostscript WASM. 100% client-side processing.' }),
+      breadcrumbLd('/tools/eps-to-jpg', 'AI / EPS to JPG Converter'),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {

@@ -53,6 +53,7 @@ const ToolDitherStudio = React.lazy(() => import('./pages/ToolDitherStudio'));
 const ToolHalftoneStudio = React.lazy(() => import('./pages/ToolHalftoneStudio'));
 const ToolFlowAiPro = React.lazy(() => import('./pages/ToolFlowAiPro'));
 const ToolPhotoroomAi = React.lazy(() => import('./pages/ToolPhotoroomAi'));
+const ToolEpsToJpg = React.lazy(() => import('./pages/ToolEpsToJpg'));
 const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
 const FlowAiProCheckout = React.lazy(() => import('./pages/FlowAiProCheckout'));
 
@@ -233,6 +234,16 @@ function App() {
                     <ToolGateGuard toolKey="photoroomAi">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolPhotoroomAi />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/eps-to-jpg"
+                  element={
+                    <ToolGateGuard toolKey="epsToJpg">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolEpsToJpg />
                       </Suspense>
                     </ToolGateGuard>
                   }
