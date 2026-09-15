@@ -41,8 +41,6 @@ const ALL_TOOLS_MAP = {
   epsToJpg:        { to: '/tools/eps-to-jpg',         label: 'AI/EPS to JPG',     Icon: FileImage },
 };
 
-const ICON_MAP = { FileSymlink, Palette, Hash, LayoutGrid, Link2, BadgeCheck, Grid3x3, Dices, Sparkles, Scissors, ImageMinus, SquareStack, Wand2, Puzzle, Eraser, Crown, BarChart3, FileImage };
-
 // Secondary section entries that bypass the tool-gating config — they
 // always show up under "More" regardless of the admin tool toggles.
 // Used for non-tool sections like the public Extensions catalog.
