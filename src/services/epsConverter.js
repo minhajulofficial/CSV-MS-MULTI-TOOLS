@@ -35,10 +35,6 @@ async function getGsInstance() {
   return _gsInstance;
 }
 
-function canvasToBlob(canvas, quality = 0.92) {
-  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', quality));
-}
-
 async function renderViaGhostscriptWasm(file, dpi = 200) {
   const mod = await getGsInstance();
   if (!mod || !mod.FS || !mod.callMain) return null;
