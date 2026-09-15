@@ -95,7 +95,7 @@ export default function GeneratorWorkbench() {
   const [settings, setSettings] = useState(() => loadSettings());
   const [files, setFiles] = useState([]); // [{ id, file, originalSize, compressedSize, result, error, processing, thumbnailUrl }]
   const [processing, setProcessing] = useState(false);
-  const [stats, setStats] = useState({ done: 0, total: 0, success: 0, failed: 0, etaSec: 0 });
+  const [stats, setStats] = useState({ done: 0, total: 0, success: 0, failed: 0, etaSec: 0, burstMode: false });
   const [dragOver, setDragOver] = useState(false);
   const [showApiKeys, setShowApiKeys] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
@@ -357,20 +357,21 @@ export default function GeneratorWorkbench() {
       const plan = (userDoc?.plan || 'free').toLowerCase();
       const concurrency = admin ? 5 : plan === 'plus' ? 5 : plan === 'pro' ? 3 : 1;
       const { results } = await generateBulk(inputFiles, options, {
+        burst: true,
         concurrency,
         shouldAbort: () => abortRef.current.aborted,
         onCompressed: (idx, info) => {
           const targetId = passPending[idx].id;
           setFiles((prev) => prev.map((f) => (f.id === targetId ? { ...f, compressedSize: info.compressedSize } : f)));
         },
-        onProgress: ({ done, success, index, result }) => {
+        onProgress: ({ done, success, index, result, burstMode }) => {
           const cumulativeSuccess = finalResults.size + success;
           const cumulativeDone = (totalCount - passPending.length) + done;
           const cumulativeFailed = cumulativeDone - cumulativeSuccess;
           const elapsed = (Date.now() - processingStartRef.current) / 1000;
           const remaining = totalCount - cumulativeDone;
           const etaSec = cumulativeDone === 0 ? estimateEta(totalCount) : Math.round((elapsed / cumulativeDone) * remaining);
-          setStats({ done: cumulativeDone, total: totalCount, success: cumulativeSuccess, failed: cumulativeFailed, etaSec });
+          setStats({ done: cumulativeDone, total: totalCount, success: cumulativeSuccess, failed: cumulativeFailed, etaSec, burstMode });
           const targetId = passPending[index].id;
           setFiles((prev) => prev.map((f) =>
             f.id === targetId
@@ -726,7 +727,11 @@ export default function GeneratorWorkbench() {
                   <span className="mx-1 text-gray-300">|</span>
                   <span className={stats.failed ? 'text-red-500 font-semibold' : 'text-gray-500'}>Failed: {stats.failed}</span>
                   <span className="mx-1 text-gray-300">|</span>
-                  <span>Concurrency: 5 files</span>
+                  {stats.burstMode ? (
+                    <span className="text-amber-600 dark:text-amber-400 font-bold">Burst: 5 parallel (Groq/Cloudflare)</span>
+                  ) : (
+                    <span>Normal mode</span>
+                  )}
                   <span className="mx-1 text-gray-300">|</span>
                   <span>ETA: ~{stats.etaSec}s</span>
                 </>
