@@ -325,9 +325,6 @@ export async function rasterizeVector(file) {
     } catch {
       /* fall through to placeholder */
     }
-    } catch {
-      /* fall through to placeholder */
-    }
     const canvas = document.createElement('canvas');
     canvas.width = 1024; canvas.height = 1024;
     const ctx = canvas.getContext('2d');
