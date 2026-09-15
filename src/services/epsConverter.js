@@ -1,40 +1,86 @@
-// EPS/AI -> JPG preview.
+// EPS/AI -> JPG preview via client-side Ghostscript WASM (from public/gs/).
 // Fallback chain:
-//   1) vectorRasterizer: pdfjs (with embedded PDF extraction from AI11EPS), TIFF, JPEG
-//   2) MuPDF WASM via CDN (if loaded, may handle some formats)
+//   1) Ghostscript WASM — full color PostScript rendering
+//   2) vectorRasterizer: pdfjs (embedded PDF extraction), TIFF, JPEG
+//   3) Placeholder
+
+let _gsFactory = null;
+let _gsInstance = null;
+
+async function loadGsFactory() {
+  if (_gsFactory) return _gsFactory;
+  await new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/gs/browser.js';
+    s.onload = resolve;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+  await new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/gs/gs.js';
+    s.onload = resolve;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+  _gsFactory = globalThis.exports && globalThis.exports.Module;
+  return _gsFactory;
+}
+
+async function getGsInstance() {
+  if (_gsInstance) return _gsInstance;
+  const Factory = await loadGsFactory();
+  if (!Factory) return null;
+  _gsInstance = await Factory({ noInitialRun: true });
+  return _gsInstance;
+}
+
+function canvasToBlob(canvas, quality = 0.92) {
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', quality));
+}
+
+async function renderViaGhostscriptWasm(file, dpi = 200) {
+  const mod = await getGsInstance();
+  if (!mod || !mod.FS || !mod.callMain) return null;
+  try {
+    const epsData = new Uint8Array(await file.arrayBuffer());
+    const inName = '/tmp_in.eps';
+    const outName = '/tmp_out.jpg';
+    try { mod.FS.unlink(inName); } catch {}
+    try { mod.FS.unlink(outName); } catch {}
+    mod.FS.writeFile(inName, epsData);
+    mod.callMain([
+      'gs',
+      '-dSAFER', '-dBATCH', '-dNOPAUSE',
+      '-dEPSCrop',
+      '-dFIXEDMEDIA',
+      '-sPAPERSIZE=a4',
+      `-r${dpi}`,
+      '-sDEVICE=jpeg',
+      '-dJPEGQ=95',
+      '-dColorDevice=true',
+      '-dColorConversionStrategy=/RGB',
+      '-dProcessColorModel=/DeviceRGB',
+      `-sOutputFile=${outName}`,
+      inName,
+    ]);
+    const output = mod.FS.readFile(outName);
+    mod.FS.unlink(inName);
+    mod.FS.unlink(outName);
+    if (!output || output.length < 100) return null;
+    return { blob: new Blob([output], { type: 'image/jpeg' }), mimeType: 'image/jpeg' };
+  } catch (e) {
+    console.warn('[epsConverter] GS WASM render failed:', e?.message);
+    return null;
+  }
+}
 
 export async function epsToJpgPreview(file, dpi = 200) {
-  // Primary: client-side rasterizer with embedded PDF extraction
+  // 1) Ghostscript WASM — full color PostScript/EPS/AI rendering
+  const gsResult = await renderViaGhostscriptWasm(file, dpi);
+  if (gsResult && gsResult.blob) return gsResult;
+
+  // 2) Client-side rasterizer (pdfjs + embedded PDF extraction, TIFF, JPEG)
   const { rasterizeVector } = await import('./vectorRasterizer');
-  const out = await rasterizeVector(file);
-  if (out.blob && !out.placeholder) return out;
-
-  // Fallback: try MuPDF WASM if available (loaded from CDN in index.html)
-  if (window.__mupdf && out.placeholder) {
-    try {
-      const mupdf = window.__mupdf;
-      const buf = new Uint8Array(await file.arrayBuffer());
-      const doc = mupdf.Document.openDocument(buf, 'application/postscript');
-      const page = doc.loadPage(0);
-      const scale = dpi / 72;
-      const pixmap = page.toPixmap([scale, 0, 0, scale, 0, 0], mupdf.ColorSpace.DeviceRGB, false, true);
-      const w = pixmap.getWidth();
-      const h = pixmap.getHeight();
-      if (w >= 10 && h >= 10) {
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        const imgData = ctx.createImageData(w, h);
-        imgData.data.set(pixmap.getPixels());
-        ctx.putImageData(imgData, 0, 0);
-        const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.92));
-        pixmap.destroy(); page.destroy(); doc.destroy();
-        return { blob, width: w, height: h, mimeType: 'image/jpeg' };
-      }
-      pixmap.destroy(); page.destroy(); doc.destroy();
-    } catch {}
-  }
-
-  return out;
+  return rasterizeVector(file);
 }
