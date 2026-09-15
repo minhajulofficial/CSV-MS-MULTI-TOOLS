@@ -40,12 +40,9 @@ const KEY_REHAB_MS = 5 * 60 * 1000;
 const QUOTA_REHAB_MS = 60 * 60 * 1000;          // 1 hour for daily/quota exhaustion
 const MAX_REHAB_MS = 6 * 60 * 60 * 1000;        // never park a key longer than 6h
 
-// Burst mode: first N files processed with fastest provider + max concurrency
-// to give users a snappy initial experience. After the burst window, falls
-// back to the normal provider selection + plan-based concurrency.
+// Burst mode: first N files processed with max concurrency for a snappy
+// initial experience. Provider selection stays normal (user's keys).
 const BURST_THRESHOLD = 10;
-const BURST_CONCURRENCY = 5;
-const BURST_PROVIDERS = ['groq', 'cloudflare'];
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -550,51 +547,36 @@ export function canUseProviderOnPlan(providerId, plan = currentUserPlan) {
 // Unhealthy keys still in cooldown are skipped at each level. If no key
 // is eligible we fall back to the cooldown'd ones as a last resort —
 // that handles the edge case where every key is sitting in cooldown.
-export function buildAttemptPlan(selectedProvider = getSelectedProvider(), options = {}) {
+export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
   const includeFallback = getAutoFallback();
-  const forceProvider = options.forceProvider || null;
-
-  // Helper: build provider order from a given list
-  const buildFromOrder = (order) => {
-    const attempts = [];
-    const fallbacks = [];
-    order.forEach((providerId) => {
-      if (providerId !== selectedProvider && !includeFallback) return;
-      if (!isProviderEnabled(providerId)) return;
-      if (!canUseProviderOnPlan(providerId)) return;
-
-      const effectiveAdminKey = getEffectiveAdminKey(providerId);
-      if (effectiveAdminKey) {
-        attempts.push({ providerId, keyValue: effectiveAdminKey, keyMasked: maskKey(effectiveAdminKey), adminProvided: true });
-      }
-
-      const all = listKeys(providerId);
-      if (!all.length) return;
-      const active = all.find((k) => k.status === 'active');
-      const others = all.filter((k) => k !== active).sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
-      const ordered = active ? [active, ...others] : others;
-      ordered.forEach((k) => {
-        const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value) };
-        if (isKeyEligible(k)) attempts.push(entry);
-        else fallbacks.push(entry);
-      });
-    });
-    return [...attempts, ...fallbacks];
-  };
-
-  // Burst mode: try forced providers first, fall back to normal if empty
-  if (forceProvider) {
-    const forcedList = Array.isArray(forceProvider) ? forceProvider : [forceProvider];
-    const forcedPlan = buildFromOrder(forcedList);
-    if (forcedPlan.length) return forcedPlan;
-  }
-
-  // Normal: selected provider first, then fallback chain
-  const normalOrder = [
+  const providerOrder = [
     selectedProvider,
     ...PROVIDERS.map((p) => p.id).filter((id) => id !== selectedProvider),
   ];
-  return buildFromOrder(normalOrder);
+  const attempts = [];
+  const fallbacks = [];
+  providerOrder.forEach((providerId) => {
+    if (providerId !== selectedProvider && !includeFallback) return;
+    if (!isProviderEnabled(providerId)) return;
+    if (!canUseProviderOnPlan(providerId)) return;
+
+    const effectiveAdminKey = getEffectiveAdminKey(providerId);
+    if (effectiveAdminKey) {
+      attempts.push({ providerId, keyValue: effectiveAdminKey, keyMasked: maskKey(effectiveAdminKey), adminProvided: true });
+    }
+
+    const all = listKeys(providerId);
+    if (!all.length) return;
+    const active = all.find((k) => k.status === 'active');
+    const others = all.filter((k) => k !== active).sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
+    const ordered = active ? [active, ...others] : others;
+    ordered.forEach((k) => {
+      const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value) };
+      if (isKeyEligible(k)) attempts.push(entry);
+      else fallbacks.push(entry);
+    });
+  });
+  return [...attempts, ...fallbacks];
 }
 
 // ---------------------------------------------------------------------------
@@ -1628,7 +1610,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
   }
 
   const selected = getSelectedProvider();
-  const plan = buildAttemptPlan(selected, { forceProvider: options.forceProvider || null });
+  const plan = buildAttemptPlan(selected);
   if (!plan.length) {
     throw new Error(`No API key configured for ${getProvider(selected).name}. Click "API Keys" to add one.`);
   }
@@ -2035,7 +2017,8 @@ export async function generateBulk(files, options, callbacks = {}) {
 
   const isAborted = () => aborted || (callbacks.shouldAbort && callbacks.shouldAbort());
 
-  // Burst mode: first BURST_THRESHOLD files use fastest providers + max concurrency
+  // Burst mode: first BURST_THRESHOLD files get max concurrency for speed.
+  // Provider selection stays normal (user's keys + fallback chain).
   const useBurst = options.burst !== false && files.length > 1;
   let processed = 0;
 
@@ -2043,30 +2026,14 @@ export async function generateBulk(files, options, callbacks = {}) {
     return useBurst && processed < BURST_THRESHOLD;
   }
 
-  function currentConcurrency() {
-    return isBurstMode() ? BURST_CONCURRENCY : normalConcurrency;
-  }
-
-  function currentForceProvider() {
-    if (!isBurstMode()) return null;
-    // Cycle through burst providers for load balancing
-    return BURST_PROVIDERS[processed % BURST_PROVIDERS.length];
-  }
-
   async function worker() {
     while (true) {
       if (isAborted()) return;
       const i = nextIndex++;
       if (i >= files.length) return;
-
       const burstMode = isBurstMode();
-      const forceProvider = currentForceProvider();
-
       try {
-        const result = await generateMetadata(files[i], {
-          ...options,
-          forceProvider,
-        }, {
+        const result = await generateMetadata(files[i], options, {
           onCompressed: (info) => callbacks.onCompressed?.(i, info),
         });
         results[i] = { filename: files[i].name, ...result, error: null };
@@ -2077,22 +2044,12 @@ export async function generateBulk(files, options, callbacks = {}) {
       } finally {
         done++;
         processed++;
-        callbacks.onProgress?.({
-          done,
-          total: files.length,
-          success,
-          failed,
-          index: i,
-          result: results[i],
-          burstMode,
-          processedCount: processed,
-        });
+        callbacks.onProgress?.({ done, total: files.length, success, failed, index: i, result: results[i], burstMode });
       }
     }
   }
 
-  // Start workers — during burst we use more workers, then scale down
-  const workers = Array.from({ length: currentConcurrency() }, () => worker());
+  const workers = Array.from({ length: normalConcurrency }, () => worker());
   await Promise.all(workers);
   aborted = isAborted();
   return { results, aborted };
@@ -2145,7 +2102,7 @@ export { ADMIN_EMAIL };
 // @param {object} [callbacks] - onFallback({ from, to, reason })
 export async function runVisionAi(instructionText, imageBase64 = null, mimeType = 'image/png', callbacks = {}) {
   const selected = getSelectedProvider();
-  const plan = buildAttemptPlan(selected, { forceProvider: callbacks.forceProvider || null });
+  const plan = buildAttemptPlan(selected);
   if (!plan.length) {
     throw new Error(`No API key configured for ${getProvider(selected).name}. Click "API Keys" to add one.`);
   }
