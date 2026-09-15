@@ -216,7 +216,7 @@ export default function ToolEpsToJpg() {
               {files.map(entry => (
                 <div key={entry.id} className="group bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden hover:border-gray-300 dark:hover:border-gray-700 transition-colors">
                   {/* Preview */}
-                  <div className="relative aspect-square bg-gray-100 dark:bg-gray-800/50">
+                  <div className="relative aspect-[4/5] bg-gray-100 dark:bg-gray-800/50">
                     {entry.url ? (
                       <img src={entry.url} alt={entry.name} className="w-full h-full object-cover" />
                     ) : (
