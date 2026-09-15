@@ -9,7 +9,7 @@ import React, { Fragment, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  Sparkles, ImageMinus, ZoomIn, Scissors, FileSymlink, LayoutGrid,
+  Sparkles, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
   Palette, Hash, Lock, Crown, Menu, X, Calendar,
   Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
   Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, BarChart3, Eraser, FileImage,
