@@ -23,29 +23,45 @@ const QUALITY_PRESETS = [
   { label: '100% (Max)', value: 100 },
 ];
 
-let _gsFactory = null;
 let _gsInstance = null;
 
 async function getGsInstance() {
   if (_gsInstance) return _gsInstance;
   try {
-    window.exports = window.exports || {};
-    if (!window.Module || typeof window.Module !== 'function') {
+    if (typeof window.Module !== 'function' && !(window.exports && typeof window.exports.Module === 'function')) {
       await new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = '/gs/gs.js';
-        s.onload = resolve;
-        s.onerror = () => reject(new Error('gs.js load failed'));
-        document.head.appendChild(s);
+        const s1 = document.createElement('script');
+        s1.src = '/gs/browser.js';
+        s1.onload = () => {
+          const s2 = document.createElement('script');
+          s2.src = '/gs/gs.js';
+          s2.onload = resolve;
+          s2.onerror = () => reject(new Error('gs.js load failed'));
+          document.head.appendChild(s2);
+        };
+        s1.onerror = () => reject(new Error('browser.js load failed'));
+        document.head.appendChild(s1);
       });
     }
-    _gsFactory = window.exports && window.exports.Module;
-    if (!_gsFactory || typeof _gsFactory !== 'function') return null;
-    _gsInstance = await _gsFactory({ noInitialRun: true });
-    if (!_gsInstance || !_gsInstance.FS || !_gsInstance.callMain) return null;
+    const factory = (window.exports && typeof window.exports.Module === 'function')
+      ? window.exports.Module
+      : typeof window.Module === 'function' ? window.Module : null;
+    if (!factory) {
+      console.warn('[epsToJpg] GS factory not found');
+      return null;
+    }
+    _gsInstance = await factory({
+      noInitialRun: true,
+      locateFile: (path) => `/gs/${path}`,
+    });
+    if (!_gsInstance || !_gsInstance.FS || !_gsInstance.callMain) {
+      console.warn('[epsToJpg] GS instance missing FS/callMain');
+      return null;
+    }
+    await _gsInstance.ready;
     return _gsInstance;
   } catch (e) {
-    console.warn('[EpsToJpg] GS init failed:', e);
+    console.warn('[epsToJpg] GS init failed:', e);
     return null;
   }
 }
