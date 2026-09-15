@@ -7,7 +7,6 @@
 // plus a threshold-matrix mode. Exports PNG / SVG / clipboard.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Upload, RefreshCw, Trash2, Download, Copy,
   Image as ImageIcon, Dices, Sliders, Sparkles, Move,

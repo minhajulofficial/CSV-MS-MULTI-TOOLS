@@ -3,7 +3,6 @@
 // runs locally on a <canvas>; no upload, no signup, no API keys.
 
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Layers, Flame, Heart, Zap, Star, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,

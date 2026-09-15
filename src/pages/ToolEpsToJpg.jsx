@@ -1,5 +1,4 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Upload, Download, FileImage, Trash2, Loader2, CheckCircle2, XCircle, Image, ZoomIn, X } from 'lucide-react';
 import JSZip from 'jszip';
 import Topbar from '../components/Topbar';

@@ -12,7 +12,6 @@
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Upload, ImageMinus, X, Download, Loader2,
   Image as ImageIcon, Sparkles, Sliders, FileImage,

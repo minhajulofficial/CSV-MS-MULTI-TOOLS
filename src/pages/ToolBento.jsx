@@ -8,7 +8,6 @@
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Upload, LayoutGrid, X, Download, Trash2,
   Image as ImageIcon, Sparkles, Sliders, RefreshCw,

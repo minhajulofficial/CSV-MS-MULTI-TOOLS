@@ -7,7 +7,6 @@
 // palette mapping and PNG / SVG / clipboard export.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Upload, RefreshCw, Trash2, Download, Copy,
   Image as ImageIcon, Grid3x3, Sliders, Sparkles, Move,

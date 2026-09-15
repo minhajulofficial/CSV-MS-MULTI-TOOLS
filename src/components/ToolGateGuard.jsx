@@ -7,7 +7,6 @@
 // "global login required" where the tool body shouldn't render at all.
 
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
 
 import Topbar from './Topbar';
 import ToolNav from './ToolNav';

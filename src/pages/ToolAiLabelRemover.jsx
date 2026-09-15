@@ -7,7 +7,6 @@
 // Supports JPG, PNG and WebP. Nothing is uploaded.
 
 import React, { useCallback, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Upload, Download, Loader2, ShieldCheck, CheckCircle2,
   Trash2, Sparkles, ScanSearch, BadgeCheck, Lock,
