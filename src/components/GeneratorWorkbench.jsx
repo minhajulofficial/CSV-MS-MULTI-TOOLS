@@ -95,7 +95,8 @@ export default function GeneratorWorkbench() {
   const [settings, setSettings] = useState(() => loadSettings());
   const [files, setFiles] = useState([]); // [{ id, file, originalSize, compressedSize, result, error, processing, thumbnailUrl }]
   const [processing, setProcessing] = useState(false);
-  const [stats, setStats] = useState({ done: 0, total: 0, success: 0, failed: 0, etaSec: 0, burstMode: false });
+  const [stats, setStats] = useState({ done: 0, total: 0, success: 0, failed: 0, elapsedMs: 0 });
+  const [showResultBar, setShowResultBar] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [showApiKeys, setShowApiKeys] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
@@ -128,8 +129,16 @@ export default function GeneratorWorkbench() {
     return () => {
       files.forEach((f) => { try { URL.revokeObjectURL(f.thumbnailUrl); } catch {} });
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auto-hide result bar 3s after processing finishes.
+  useEffect(() => {
+    if (!processing && showResultBar) {
+      const t = setTimeout(() => setShowResultBar(false), 3000);
+      return () => clearTimeout(t);
+    }
+  }, [processing, showResultBar]);
 
   function updateSetting(key, value) {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -226,7 +235,7 @@ export default function GeneratorWorkbench() {
   function clearAll() {
     files.forEach((f) => { try { URL.revokeObjectURL(f.thumbnailUrl); } catch {} });
     setFiles([]);
-    setStats({ done: 0, total: 0, success: 0, failed: 0, etaSec: 0 });
+    setStats({ done: 0, total: 0, success: 0, failed: 0, elapsedMs: 0 });
   }
 
   // When the export platform is Dreamstime, apply its contributor limits
@@ -320,12 +329,13 @@ export default function GeneratorWorkbench() {
     if (!ensureKeyConfigured()) return;
 
     setProcessing(true);
+    setShowResultBar(true);
     abortRef.current.aborted = false;
     processingStartRef.current = Date.now();
 
     // Mark all queued.
     setFiles((prev) => prev.map((f) => ({ ...f, processing: true, error: null })));
-    setStats({ done: 0, total: files.length, success: 0, failed: 0, etaSec: estimateEta(files.length) });
+    setStats({ done: 0, total: files.length, success: 0, failed: 0, elapsedMs: 0 });
 
     const options = buildOptions();
     const totalCount = files.length;
@@ -364,14 +374,12 @@ export default function GeneratorWorkbench() {
           const targetId = passPending[idx].id;
           setFiles((prev) => prev.map((f) => (f.id === targetId ? { ...f, compressedSize: info.compressedSize } : f)));
         },
-        onProgress: ({ done, success, index, result, burstMode }) => {
+        onProgress: ({ done, success, index, result }) => {
           const cumulativeSuccess = finalResults.size + success;
           const cumulativeDone = (totalCount - passPending.length) + done;
           const cumulativeFailed = cumulativeDone - cumulativeSuccess;
-          const elapsed = (Date.now() - processingStartRef.current) / 1000;
-          const remaining = totalCount - cumulativeDone;
-          const etaSec = cumulativeDone === 0 ? estimateEta(totalCount) : Math.round((elapsed / cumulativeDone) * remaining);
-          setStats({ done: cumulativeDone, total: totalCount, success: cumulativeSuccess, failed: cumulativeFailed, etaSec, burstMode });
+          const elapsedMs = Date.now() - processingStartRef.current;
+          setStats({ done: cumulativeDone, total: totalCount, success: cumulativeSuccess, failed: cumulativeFailed, elapsedMs });
           const targetId = passPending[index].id;
           setFiles((prev) => prev.map((f) =>
             f.id === targetId
@@ -581,12 +589,13 @@ export default function GeneratorWorkbench() {
     if (!ensureKeyConfigured()) return;
 
     setProcessing(true);
+    setShowResultBar(true);
     abortRef.current.aborted = false;
     processingStartRef.current = Date.now();
 
     const targetIds = failedEntries.map((e) => e.id);
     setFiles((prev) => prev.map((f) => (targetIds.includes(f.id) ? { ...f, processing: true, error: null } : f)));
-    setStats({ done: 0, total: failedEntries.length, success: 0, failed: 0, etaSec: estimateEta(failedEntries.length) });
+    setStats({ done: 0, total: failedEntries.length, success: 0, failed: 0, elapsedMs: 0 });
 
     const options = buildOptions();
     const fileObjects = failedEntries.map((e) => e.file);
@@ -599,10 +608,8 @@ export default function GeneratorWorkbench() {
         setFiles((prev) => prev.map((f) => (f.id === targetId ? { ...f, compressedSize: info.compressedSize } : f)));
       },
       onProgress: ({ done, total, success, failed, index, result }) => {
-        const elapsed = (Date.now() - processingStartRef.current) / 1000;
-        const remaining = total - done;
-        const etaSec = done === 0 ? estimateEta(total) : Math.round((elapsed / done) * remaining);
-        setStats({ done, total, success, failed, etaSec });
+        const elapsedMs = Date.now() - processingStartRef.current;
+        setStats({ done, total, success, failed, elapsedMs });
         const targetId = targetIds[index];
         setFiles((prev) => prev.map((f) =>
           f.id === targetId
@@ -711,7 +718,7 @@ export default function GeneratorWorkbench() {
               ))}
             </div>
             <p className="text-sm text-gray-700 dark:text-gray-200">Drag &amp; drop files here, or <span className="underline">browse</span></p>
-            <p className="text-[11px] text-gray-500 mt-1">Supports image, video, SVG, AI &amp; EPS · Max 100 files</p>
+            <p className="text-[11px] text-gray-500 mt-1">Supports image, video, SVG, AI &amp; EPS</p>
           </div>
         </div>
 
@@ -719,7 +726,7 @@ export default function GeneratorWorkbench() {
         {files.length > 0 && (
           <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 px-4 py-3 flex flex-wrap items-center gap-3">
             <div className="text-[11px] text-gray-600 dark:text-gray-300 leading-tight">
-              {processing ? (
+              {(processing || showResultBar) ? (
                 <>
                   <span className="text-gray-700 dark:text-gray-200 font-semibold">Processing: {stats.done}/{stats.total}</span>
                   <span className="mx-1 text-gray-300">|</span>
@@ -727,19 +734,21 @@ export default function GeneratorWorkbench() {
                   <span className="mx-1 text-gray-300">|</span>
                   <span className={stats.failed ? 'text-red-500 font-semibold' : 'text-gray-500'}>Failed: {stats.failed}</span>
                   <span className="mx-1 text-gray-300">|</span>
-                  {stats.burstMode ? (
-                    <span className="text-amber-600 dark:text-amber-400 font-bold">Burst: 5 parallel (Groq/Cloudflare)</span>
-                  ) : (
-                    <span>Normal mode</span>
+                  <span className="text-blue-600 dark:text-blue-400 font-semibold">
+                    {Math.floor(stats.elapsedMs / 60000)}m {Math.floor((stats.elapsedMs % 60000) / 1000)}s
+                  </span>
+                  {stats.done > 0 && (
+                    <>
+                      <span className="mx-1 text-gray-300">|</span>
+                      <span className="text-purple-600 dark:text-purple-400 font-semibold">
+                        ~{(stats.elapsedMs / stats.done / 1000).toFixed(1)}s/file
+                      </span>
+                    </>
                   )}
-                  <span className="mx-1 text-gray-300">|</span>
-                  <span>ETA: ~{stats.etaSec}s</span>
                 </>
               ) : (
                 <>
                   <span className="text-gray-700 dark:text-gray-200 font-semibold">{files.length} file{files.length === 1 ? '' : 's'} ready</span>
-                  <span className="mx-1 text-gray-300">|</span>
-                  <span>{mode === 'img2prompt' ? 'Single: 1 file per request' : 'Single: 1 file per request'}</span>
                   <span className="mx-1 text-gray-300">|</span>
                   <span>Total: {formatBytes(totalSize)}</span>
                 </>
@@ -1276,8 +1285,4 @@ function loadSettings() {
 function saveSettings(s) {
   try { localStorage.setItem('csvtree_workbench_settings', JSON.stringify(s)); } catch {}
 }
-
-function estimateEta(total) {
-  // Roughly 3 sec per call at concurrency 5.
-  return Math.max(3, Math.round((total / 5) * 3));
 }
