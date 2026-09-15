@@ -8,39 +8,31 @@ let _gsInstance = null;
 
 async function getGsInstance() {
   if (_gsInstance) return _gsInstance;
-
-  // Set up CommonJS globals that gs.js expects before loading it
-  window.exports = window.exports || {};
-  window.module = undefined; // Must NOT exist so gs.js picks the browser branch
-
-  // Load gs.js via a classic script tag (not module) so it runs in global scope
-  await new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = '/gs/gs.js';
-    s.onload = resolve;
-    s.onerror = () => reject(new Error('gs.js load failed'));
-    document.head.appendChild(s);
-  });
-
-  // gs.js sets exports["Module"] = Module factory
-  const Factory = window.exports && window.exports.Module;
-  if (!Factory || typeof Factory !== 'function') {
-    console.warn('[epsConverter] GS Module factory not found on window.exports.Module');
-    return null;
-  }
-
   try {
-    _gsInstance = await Factory({ noInitialRun: true });
-    if (!_gsInstance || !_gsInstance.FS || !_gsInstance.callMain) {
-      console.warn('[epsConverter] GS instance missing FS/callMain');
-      _gsInstance = null;
-      return null;
+    if (typeof window.Module !== 'function' && !(window.exports && typeof window.exports.Module === 'function')) {
+      await new Promise((resolve, reject) => {
+        const s1 = document.createElement('script');
+        s1.src = '/gs/browser.js';
+        s1.onload = () => {
+          const s2 = document.createElement('script');
+          s2.src = '/gs/gs.js';
+          s2.onload = resolve;
+          s2.onerror = () => reject(new Error('gs.js load failed'));
+          document.head.appendChild(s2);
+        };
+        s1.onerror = () => reject(new Error('browser.js load failed'));
+        document.head.appendChild(s1);
+      });
     }
+    const factory = (window.exports && typeof window.exports.Module === 'function')
+      ? window.exports.Module
+      : typeof window.Module === 'function' ? window.Module : null;
+    if (!factory) { console.warn('[epsConverter] GS factory not found'); return null; }
+    _gsInstance = await factory({ noInitialRun: true, locateFile: (p) => `/gs/${p}` });
+    if (!_gsInstance || !_gsInstance.FS || !_gsInstance.callMain) { console.warn('[epsConverter] GS missing FS/callMain'); return null; }
+    await _gsInstance.ready;
     return _gsInstance;
-  } catch (e) {
-    console.warn('[epsConverter] GS WASM init failed:', e);
-    return null;
-  }
+  } catch (e) { console.warn('[epsConverter] GS init failed:', e); return null; }
 }
 
 async function renderViaGhostscriptWasm(file, dpi = 200) {
@@ -54,11 +46,8 @@ async function renderViaGhostscriptWasm(file, dpi = 200) {
     try { mod.FS.unlink(outName); } catch {}
     mod.FS.writeFile(inName, epsData);
     mod.callMain([
-      'gs',
       '-dSAFER', '-dBATCH', '-dNOPAUSE',
       '-dEPSCrop',
-      '-dFIXEDMEDIA',
-      '-sPAPERSIZE=a4',
       '-r' + dpi,
       '-sDEVICE=jpeg',
       '-dJPEGQ=95',
