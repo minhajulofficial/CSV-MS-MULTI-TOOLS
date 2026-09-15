@@ -23,7 +23,7 @@ async function loadGsFactory() {
     s.onerror = reject;
     document.head.appendChild(s);
   });
-  _gsFactory = globalThis.exports && globalThis.exports.Module;
+  _gsFactory = window.exports && window.exports.Module;
   return _gsFactory;
 }
 
