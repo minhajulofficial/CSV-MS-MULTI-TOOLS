@@ -356,41 +356,50 @@ export default function ToolNav() {
         <>
           <PopoverBackdrop onClose={closeOthers} />
           <div
-            className="fixed z-50 w-[272px] rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl max-h-[calc(100vh-16px)] overflow-y-auto"
+            className="fixed z-50 w-[320px] rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl max-h-[calc(100vh-16px)] overflow-y-auto"
             style={{ top: othersPos.top, left: othersPos.left }}
             role="menu"
-            aria-label="Others Tools"
+            aria-label="All Tools Collection"
           >
-            <div className="px-3 py-2 text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 border-b border-gray-100 dark:border-gray-800">
-              Others Tools
+            <div className="px-4 pt-4 pb-2 border-b border-gray-100 dark:border-gray-800">
+              <p className="text-sm font-bold text-gray-900 dark:text-white">All Tools Collection</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">Select a tool to start creating</p>
             </div>
-            <div className="p-1.5 space-y-0.5">
-              {(navOthers || OTHERS_TOOLS_FALLBACK).map(({ key, to, label, Icon }) => {
-                const isActive = location.pathname === to
-                  || (to !== '/' && location.pathname.startsWith(to));
-                return (
-                  <Link
-                    key={key}
-                    to={to}
-                    onClick={closeOthers}
-                    role="menuitem"
-                    className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                      isActive
-                        ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
-                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                      isActive
-                        ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
-                        : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
-                    }`}>
-                      <Icon size={13} />
-                    </span>
-                    <span className="flex-1 text-left leading-tight">{label}</span>
-                  </Link>
-                );
-              })}
+            <div className="p-2 grid grid-cols-2 gap-1">
+              {(navOthers || OTHERS_TOOLS_FALLBACK)
+                .map((it) => {
+                  const cfg = { ...DEFAULT_TOOLS[it.key], ...(tools[it.key] || {}) };
+                  return { ...it, cfg, order: getToolOrder(settings, it.key) };
+                })
+                .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
+                .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'))
+                .map(({ key, to, label, Icon, cfg }) => {
+                  const isActive = location.pathname === to || (to !== '/' && location.pathname.startsWith(to));
+                  const access = cfg?.accessLevel || 'free';
+                  return (
+                    <Link
+                      key={key}
+                      to={to}
+                      onClick={closeOthers}
+                      role="menuitem"
+                      className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-[11px] font-semibold transition-colors ${
+                        isActive
+                          ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
+                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        isActive
+                          ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+                          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                      }`}>
+                        <Icon size={13} />
+                      </span>
+                      <span className="flex-1 text-left leading-tight truncate">{label}</span>
+                      {access === 'premium' && <Crown size={10} className="text-amber-500 shrink-0" />}
+                    </Link>
+                  );
+                })}
             </div>
           </div>
         </>,
