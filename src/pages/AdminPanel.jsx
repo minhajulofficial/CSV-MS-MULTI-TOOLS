@@ -1557,6 +1557,11 @@ export default function AdminPanel() {
               </label>
               <p className="text-[11px] text-gray-500">CSV export is always available. Embed creates a ZIP where Title/Description/Keywords are written into JPG/PNG files (EXIF/XMP).</p>
             </div>
+            <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
+              <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+                {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save embed settings
+              </button>
+            </div>
           </div>
         </div>
       )}
