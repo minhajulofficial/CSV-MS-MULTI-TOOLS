@@ -248,18 +248,6 @@ export default function ToolNav() {
           <p className={`mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>More tools</p>
           {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
           <ul className={`space-y-1 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
-            {moreTools.map((it) => (
-              <ToolLink
-                key={it.key}
-                item={it}
-                location={location}
-                admin={admin}
-                currentUser={currentUser}
-                onNavigate={close}
-                collapsed={collapsed}
-              />
-            ))}
-            {/* Tools Guide — page, not popup */}
             <li>
               <Link
                 to="/guide"
