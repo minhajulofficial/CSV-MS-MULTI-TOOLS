@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Upload, Download, FileImage, Trash2, Loader2, CheckCircle2, XCircle, Image } from 'lucide-react';
+import { ArrowLeft, Upload, Download, FileImage, Trash2, Loader2, CheckCircle2, XCircle, Image, ZoomIn, X } from 'lucide-react';
 import JSZip from 'jszip';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -50,7 +50,7 @@ async function convertEpsToJpg(file, dpi, quality) {
   mod.FS.writeFile(inN, data);
   mod.callMain([
     '-dSAFER', '-dBATCH', '-dNOPAUSE',
-    '-dEPSCrop', '-dFIXEDMEDIA', '-sPAPERSIZE=a4',
+    '-dEPSCrop',
     '-r' + dpi, '-sDEVICE=jpeg', '-dJPEGQ=' + quality,
     '-dColorDevice=true', '-dColorConversionStrategy=/RGB',
     '-dProcessColorModel=/DeviceRGB',
@@ -70,6 +70,7 @@ export default function ToolEpsToJpg() {
   const [dpi] = useState(150);
   const [quality] = useState(95);
   const [processing, setProcessing] = useState(false);
+  const [preview, setPreview] = useState(null);
 
   const onPickFiles = useCallback((e) => {
     const arr = Array.from(e.target.files || []);
@@ -216,13 +217,25 @@ export default function ToolEpsToJpg() {
               {files.map(entry => (
                 <div key={entry.id} className="group bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden hover:border-gray-300 dark:hover:border-gray-700 transition-colors">
                   {/* Preview */}
-                  <div className="relative aspect-[4/5] bg-gray-100 dark:bg-gray-800/50">
+                  <div className="relative bg-gray-100 dark:bg-gray-800/50 overflow-hidden">
                     {entry.url ? (
-                      <img src={entry.url} alt={entry.name} className="w-full h-full object-cover" />
+                      <img src={entry.url} alt={entry.name} className="w-full block" />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center">
+                      <div className="aspect-[4/5] flex items-center justify-center">
                         <FileImage size={28} className="text-gray-300 dark:text-gray-600" />
                       </div>
+                    )}
+                    {/* Zoom icon on hover */}
+                    {entry.url && (
+                      <button
+                        onClick={() => setPreview(entry)}
+                        className="absolute inset-0 flex items-center justify-center bg-black/0 hover:bg-black/30 transition-colors opacity-0 group-hover:opacity-100"
+                        title="Preview"
+                      >
+                        <span className="w-10 h-10 rounded-full bg-white/90 dark:bg-gray-900/90 flex items-center justify-center shadow-lg">
+                          <ZoomIn size={18} className="text-gray-700 dark:text-gray-200" />
+                        </span>
+                      </button>
                     )}
                     {entry.status === 'done' && (
                       <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center shadow-lg">
@@ -278,6 +291,22 @@ export default function ToolEpsToJpg() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* Preview Modal */}
+          {preview && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setPreview(null)}>
+              <div className="relative max-w-4xl max-h-[90vh]" onClick={e => e.stopPropagation()}>
+                <button
+                  onClick={() => setPreview(null)}
+                  className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center shadow-lg text-gray-600 dark:text-gray-300 hover:text-red-500 transition-colors z-10"
+                >
+                  <X size={16} />
+                </button>
+                <img src={preview.url} alt={preview.name} className="max-w-full max-h-[85vh] rounded-xl shadow-2xl object-contain" />
+                <div className="text-center mt-3 text-xs text-gray-300">{preview.name}</div>
+              </div>
             </div>
           )}
         </div>
