@@ -554,54 +554,47 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider(), optio
   const includeFallback = getAutoFallback();
   const forceProvider = options.forceProvider || null;
 
-  // Burst mode: only try the specified providers
-  const providerOrder = forceProvider
-    ? (Array.isArray(forceProvider) ? forceProvider : [forceProvider])
-    : [
-        selectedProvider,
-        ...PROVIDERS.map((p) => p.id).filter((id) => id !== selectedProvider),
-      ];
-  const attempts = [];
-  const fallbacks = [];
-  providerOrder.forEach((providerId) => {
-    // Burst-forced providers bypass the fallback gate
-    if (!forceProvider && providerId !== selectedProvider && !includeFallback) return;
-    if (!isProviderEnabled(providerId)) return;
-    // Tier gate: a free-plan user cannot consume a 'pro'-only provider
-    // unless an admin has provisioned a per-user key for it. This both
-    // hides the provider in the UI and (more importantly) keeps it out
-    // of the auto-fallback chain so paid quota isn't drained by free
-    // users when their own keys fail.
-    if (!canUseProviderOnPlan(providerId)) return;
+  // Helper: build provider order from a given list
+  const buildFromOrder = (order) => {
+    const attempts = [];
+    const fallbacks = [];
+    order.forEach((providerId) => {
+      if (providerId !== selectedProvider && !includeFallback) return;
+      if (!isProviderEnabled(providerId)) return;
+      if (!canUseProviderOnPlan(providerId)) return;
 
-    // Admin-provisioned key has the highest priority within this
-    // provider. We consult both per-user adminKeys and the tier-scoped
-    // map; per-user wins when both are set.
-    const effectiveAdminKey = getEffectiveAdminKey(providerId);
-    if (effectiveAdminKey) {
-      attempts.push({
-        providerId,
-        keyValue: effectiveAdminKey,
-        keyMasked: maskKey(effectiveAdminKey),
-        adminProvided: true,
+      const effectiveAdminKey = getEffectiveAdminKey(providerId);
+      if (effectiveAdminKey) {
+        attempts.push({ providerId, keyValue: effectiveAdminKey, keyMasked: maskKey(effectiveAdminKey), adminProvided: true });
+      }
+
+      const all = listKeys(providerId);
+      if (!all.length) return;
+      const active = all.find((k) => k.status === 'active');
+      const others = all.filter((k) => k !== active).sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
+      const ordered = active ? [active, ...others] : others;
+      ordered.forEach((k) => {
+        const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value) };
+        if (isKeyEligible(k)) attempts.push(entry);
+        else fallbacks.push(entry);
       });
-    }
-
-    const all = listKeys(providerId);
-    if (!all.length) return;
-    const active = all.find((k) => k.status === 'active');
-    const others = all
-      .filter((k) => k !== active)
-      .sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
-    const ordered = active ? [active, ...others] : others;
-    ordered.forEach((k) => {
-      const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value) };
-      if (isKeyEligible(k)) attempts.push(entry);
-      else fallbacks.push(entry);
     });
-  });
-  // Last-resort: try cooldown'd keys too if we have nothing else.
-  return [...attempts, ...fallbacks];
+    return [...attempts, ...fallbacks];
+  };
+
+  // Burst mode: try forced providers first, fall back to normal if empty
+  if (forceProvider) {
+    const forcedList = Array.isArray(forceProvider) ? forceProvider : [forceProvider];
+    const forcedPlan = buildFromOrder(forcedList);
+    if (forcedPlan.length) return forcedPlan;
+  }
+
+  // Normal: selected provider first, then fallback chain
+  const normalOrder = [
+    selectedProvider,
+    ...PROVIDERS.map((p) => p.id).filter((id) => id !== selectedProvider),
+  ];
+  return buildFromOrder(normalOrder);
 }
 
 // ---------------------------------------------------------------------------
