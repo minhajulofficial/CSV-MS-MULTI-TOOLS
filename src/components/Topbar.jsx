@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink, Puzzle, Eraser, Crown, BarChart3,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink, Puzzle, Eraser, Crown, BarChart3, Menu, X,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
+import { useToolNav } from '../contexts/ToolNavContext';
 import { isAdmin, getToolOrder, getUpscalerLink, getStockBuilderLink } from '../services/userService';
 import { subscribeNavOthersTools } from '../services/navOthersToolsService';
 import SiteBrand from './SiteBrand';
@@ -26,6 +27,9 @@ export default function Topbar({
   const { currentUser, userDoc, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { settings } = useSiteSettings();
+  // Tool-rail controls (only used when `withToolNav`). The header itself
+  // renders identically on every page — logo always present.
+  const { collapsed: navCollapsed, toggle: toggleNav, navOpen, setNavOpen } = useToolNav();
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
@@ -50,13 +54,32 @@ export default function Topbar({
           ? 'left-0 lg:left-[var(--toolnav-w,220px)]'
           : hideSidebarToggle || sidebarCollapsed ? 'left-0' : 'left-0 lg:left-[200px]'
       } h-[56px] z-30 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800`}>
-        <div className={`flex items-center gap-2 ${withToolNav ? 'pl-10 lg:pl-0' : 'pl-8 lg:pl-0'}`}>
-          {!withToolNav && <SiteBrand />}
+        <div className="flex items-center gap-2">
           {withToolNav && (
-            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 hidden lg:inline">
-              {/* placeholder to keep height parity */}
-            </span>
+            <>
+              <button
+                type="button"
+                onClick={() => setNavOpen(!navOpen)}
+                className="lg:hidden p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+                title={navOpen ? 'Close navigation' : 'Open navigation'}
+                aria-label={navOpen ? 'Close navigation' : 'Open navigation'}
+                aria-expanded={navOpen}
+              >
+                {navOpen ? <X size={18} /> : <Menu size={18} />}
+              </button>
+              <button
+                type="button"
+                onClick={toggleNav}
+                className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                title={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-label={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-expanded={!navCollapsed}
+              >
+                {navCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
+              </button>
+            </>
           )}
+          <SiteBrand />
           {currentUser && !hideSidebarToggle && (
             <button onClick={onToggleSidebar} className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle sidebar">
               {sidebarCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}

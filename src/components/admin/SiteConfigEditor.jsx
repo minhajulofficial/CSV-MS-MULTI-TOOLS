@@ -25,7 +25,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { detectSecret } from '../../utils/secretGuard';
-import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { uploadBrandImage } from '../../services/brandingUploads';
 
 const SECTIONS = [
   { id: 'brand', label: 'Branding & logo', icon: Palette, keywords: 'logo name tagline favicon' },
@@ -130,28 +130,26 @@ function TextArea({ value, onChange, placeholder, rows = 3 }) {
   );
 }
 
-function ImageUploadField({ value, onChange, placeholder = 'https://...' }) {
+function ImageUploadField({ value, onChange, placeholder = 'https://...', slot = 'logo' }) {
   const inputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
 
   async function handleFile(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Please choose an image file.');
+      if (inputRef.current) inputRef.current.value = '';
+      return;
+    }
     setUploading(true);
+    setUploadError('');
     try {
-      const storage = getStorage();
-      const path = `admin-uploads/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      const sRef = storageRef(storage, path);
-      const timeout = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Upload timed out')), 8000)
-      );
-      await Promise.race([uploadBytes(sRef, file), timeout]);
-      const url = await getDownloadURL(sRef);
+      const url = await uploadBrandImage(file, slot);
       onChange(url);
     } catch (err) {
-      const url = URL.createObjectURL(file);
-      onChange(url);
+      setUploadError(err?.message || 'Upload failed.');
     }
     setUploading(false);
     if (inputRef.current) inputRef.current.value = '';
@@ -184,6 +182,11 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...' }) {
           className="hidden"
         />
       </div>
+      {uploadError && (
+        <p className="text-[11px] leading-relaxed text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-lg px-2.5 py-1.5">
+          {uploadError}
+        </p>
+      )}
       {value && (
         <div className="relative inline-block group">
           <img
@@ -444,8 +447,8 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Field label="Tagline"><Text value={brand.tagline} onChange={(v) => patch('brand', { tagline: v })} /></Field>
           <Field label="Accent text" hint="Coloured prefix in logo (e.g. CSV)"><Text value={brand.nameAccent} onChange={(v) => patch('brand', { nameAccent: v })} /></Field>
           <Field label="Plain text" hint="Rest of logo (e.g. TREE)"><Text value={brand.nameRest} onChange={(v) => patch('brand', { nameRest: v })} /></Field>
-          <Field label="Logo image" hint="Upload or paste URL. Replaces text logo."><ImageUploadField value={brand.logoUrl} onChange={(v) => patch('brand', { logoUrl: v })} /></Field>
-          <Field label="Favicon" hint="Upload or paste URL."><ImageUploadField value={brand.favicon} onChange={(v) => patch('brand', { favicon: v })} /></Field>
+          <Field label="Logo image" hint="Upload or paste URL. Replaces text logo."><ImageUploadField slot="logo" value={brand.logoUrl} onChange={(v) => patch('brand', { logoUrl: v })} /></Field>
+          <Field label="Favicon" hint="Upload or paste URL."><ImageUploadField slot="favicon" value={brand.favicon} onChange={(v) => patch('brand', { favicon: v })} /></Field>
           <div className="md:col-span-2">
             <Field label="Site description"><TextArea value={brand.description} onChange={(v) => patch('brand', { description: v })} /></Field>
           </div>
@@ -918,7 +921,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           </div>
           <Field label="Keywords (comma separated)"><Text value={seo.keywords} onChange={(v) => patch('seo', { keywords: v })} /></Field>
           <Field label="Canonical site URL"><Text value={seo.siteUrl} onChange={(v) => patch('seo', { siteUrl: v })} placeholder="https://..." /></Field>
-          <Field label="OG image URL"><Text value={seo.ogImage} onChange={(v) => patch('seo', { ogImage: v })} placeholder="https://..." /></Field>
+          <Field label="OG image" hint="Upload or paste URL. Shown when links are shared."><ImageUploadField slot="og-image" value={seo.ogImage} onChange={(v) => patch('seo', { ogImage: v })} placeholder="https://..." /></Field>
           <Field label="Twitter handle"><Text value={seo.twitter} onChange={(v) => patch('seo', { twitter: v })} placeholder="@yourhandle" /></Field>
         </div>
       </Section>

@@ -37,12 +37,12 @@ export default function SiteMeta({
   const siteName = brand.name || 'CSV Tree';
   const finalTitle = title ? `${title} | ${siteName}` : `${siteName} | ${brand.tagline || 'AI Metadata Generator'}`;
   const finalDescription = description || brand.description || 'AI-powered metadata generator for microstock contributors.';
-  const ogImage = image || seo.ogImage || '';
   const finalKeywords = Array.isArray(keywords)
     ? keywords.join(', ')
     : (keywords || seo.keywords || '');
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const ogImage = image || seo.ogImage || (origin ? `${origin}/og-image.jpg` : '');
   const canonical = origin ? `${origin}${path || (typeof window !== 'undefined' ? window.location.pathname : '/')}` : null;
 
   const jsonLdEntries = jsonLd

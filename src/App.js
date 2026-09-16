@@ -9,6 +9,7 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import AdminRoute from './components/auth/AdminRoute';
 import ToolGateGuard from './components/ToolGateGuard';
 import GlobalScripts from './components/GlobalScripts';
+import SiteFavicon from './components/SiteFavicon';
 import ErrorBoundary from './components/ErrorBoundary';
 import PublicOnly from './components/PublicOnly';
 import FloatingWidgets from './components/FloatingWidgets';
@@ -75,6 +76,7 @@ function AppRoutes() {
   return (
     <>
       <GlobalScripts />
+      <SiteFavicon />
       {!isToolPage && <FloatingWidgets chatbotConfig={chatbotConfig} />}
       <ErrorBoundary fullPage>
       <Routes>

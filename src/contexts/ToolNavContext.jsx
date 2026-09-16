@@ -19,6 +19,9 @@ const COLLAPSED_WIDTH = '60px';
 const ToolNavContext = createContext({
   collapsed: false,
   toggle: () => {},
+  navOpen: false,
+  setNavOpen: () => {},
+  closeNav: () => {},
 });
 
 function readInitial() {
@@ -43,6 +46,10 @@ if (typeof document !== 'undefined') {
 
 export function ToolNavProvider({ children }) {
   const [collapsed, setCollapsed] = useState(readInitial);
+  // Mobile drawer for the tool rail. Lives here (instead of inside
+  // ToolNav) so the header hamburger on small screens can toggle it —
+  // the header stays identical on every page.
+  const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.style.setProperty(
@@ -55,9 +62,10 @@ export function ToolNavProvider({ children }) {
   }, [collapsed]);
 
   const toggle = useCallback(() => setCollapsed((c) => !c), []);
+  const closeNav = useCallback(() => setNavOpen(false), []);
 
   return (
-    <ToolNavContext.Provider value={{ collapsed, toggle }}>
+    <ToolNavContext.Provider value={{ collapsed, toggle, navOpen, setNavOpen, closeNav }}>
       {children}
     </ToolNavContext.Provider>
   );

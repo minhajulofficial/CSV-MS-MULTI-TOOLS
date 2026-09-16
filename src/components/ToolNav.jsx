@@ -10,8 +10,8 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
-  Palette, Hash, Lock, Crown, Menu, X, Calendar,
-  Puzzle, PanelLeftClose, PanelLeftOpen, SquareStack,
+  Palette, Hash, Lock, Crown, X, Calendar,
+  Puzzle, SquareStack,
   Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, BarChart3, Eraser, FileImage,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -49,7 +49,6 @@ const MORE_STATIC = [
 ];
 
 export default function ToolNav() {
-  const [open, setOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [othersPos, setOthersPos] = useState(null);
   const othersBtnRef = useRef(null);
@@ -57,7 +56,9 @@ export default function ToolNav() {
 
   const { currentUser } = useAuth();
   const { settings } = useSiteSettings();
-  const { collapsed, toggle: toggleCollapsed } = useToolNav();
+  // Mobile drawer state lives in context so the header hamburger can
+  // toggle it. The header itself stays identical on every page.
+  const { collapsed, navOpen, setNavOpen } = useToolNav();
 
   const admin = isAdmin(currentUser);
   const tools = settings?.tools || {};
@@ -113,7 +114,7 @@ export default function ToolNav() {
     items.splice(idx, 0, entry);
   }
 
-  function close() { setOpen(false); closeOthers(); }
+  function close() { setNavOpen(false); closeOthers(); }
 
   function toggleOthers() {
     const el = othersBtnRef.current;
@@ -139,61 +140,24 @@ export default function ToolNav() {
 
   return (
     <>
-      {/* Mobile hamburger */}
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="lg:hidden fixed top-[14px] left-3 z-50 p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 bg-white dark:bg-gray-900 shadow-sm border border-gray-100 dark:border-gray-800 transition-colors"
-        aria-label="Toggle navigation"
-      >
-        {open ? <X size={18} /> : <Menu size={18} />}
-      </button>
-
-      {/* Mobile overlay */}
-      {open && (
-        <div className="lg:hidden fixed inset-0 bg-black/40 z-40" onClick={close} />
+      {/* Mobile overlay — covers everything below the fixed header */}
+      {navOpen && (
+        <div className="lg:hidden fixed left-0 right-0 top-[56px] bottom-0 bg-black/40 z-40" onClick={close} />
       )}
 
       <aside
-        className={`fixed top-0 left-0 h-screen w-[220px] lg:w-[var(--toolnav-w,220px)] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 z-40 flex flex-col transition-[width,transform] duration-300 ${
-          open ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed top-[56px] left-0 h-[calc(100vh-56px)] w-[220px] lg:w-[var(--toolnav-w,220px)] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 z-40 flex flex-col transition-[width,transform] duration-300 ${
+          navOpen ? 'translate-x-0' : '-translate-x-full'
         } lg:translate-x-0`}
       >
-        {/* Brand + close (mobile) + collapse (desktop). Mobile always
-            shows the full brand because the drawer is full-width when
-            open. Desktop hides the wordmark when collapsed and centers
-            the sparkle icon. */}
-        <div className={`h-[56px] flex items-center border-b border-gray-100 dark:border-gray-800 shrink-0 ${
-          collapsed ? 'lg:justify-center lg:px-2 justify-between px-4' : 'justify-between px-4'
-        }`}>
-          <Link
-            to="/"
-            onClick={close}
-            className="flex items-center gap-2 group"
-            title={collapsed ? 'CSV Tree' : undefined}
-          >
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center shadow-md group-hover:shadow-lg transition-shadow">
-              <Sparkles size={16} />
-            </div>
-            <span className={`text-sm font-extrabold tracking-tight ${collapsed ? 'lg:hidden' : ''}`}>CSV Tree</span>
-          </Link>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              className={`hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors ${
-                collapsed ? 'lg:absolute lg:right-1.5' : ''
-              }`}
-              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              aria-expanded={!collapsed}
-            >
-              {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
-            </button>
-            <button onClick={close} className="lg:hidden p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors">
-              <X size={16} />
-            </button>
-          </div>
+        {/* Mobile-only drawer head (desktop collapse lives in the header).
+            The brand mark lives in the header on every page, so the rail
+            never renders a second, mismatched logo. */}
+        <div className="lg:hidden h-12 flex items-center justify-between px-4 border-b border-gray-100 dark:border-gray-800 shrink-0">
+          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">Menu</span>
+          <button onClick={close} className="p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" aria-label="Close navigation">
+            <X size={16} />
+          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto py-3">

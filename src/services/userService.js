@@ -737,8 +737,8 @@ export const DEFAULT_SETTINGS = {
     nameRest: 'TREE',
     tagline: 'AI Metadata Generator',
     description: 'AI-powered metadata generator for microstock contributors. Optimized titles, descriptions and keywords in seconds.',
-    logoUrl: '',
-    favicon: '',
+    logoUrl: '/logo.png',
+    favicon: '/favicon.png',
   },
 
   // Header / Topbar
