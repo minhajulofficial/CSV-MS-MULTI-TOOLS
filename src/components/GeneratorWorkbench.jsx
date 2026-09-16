@@ -14,7 +14,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit } from '../services/userService';
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
-import { embedMetadata, isEmbedAllowed } from '../services/embedService';
+import { embedMetadata, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
 import JSZip from 'jszip';
 import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
@@ -106,7 +106,10 @@ export default function GeneratorWorkbench() {
   });
   const [embedEnabled, setEmbedEnabled] = useState(true);
   const [previewEnabled, setPreviewEnabled] = useState(false);
-  const canEmbed = isEmbedAllowed(userDoc?.plan || 'free', siteSettings?.embedTier || 'all') || isAdmin(currentUser);
+  const embedConfig = siteSettings?.embedConfig || {};
+  const embedTier = embedConfig.tier || siteSettings?.embedTier || 'all';
+  const embedTypes = embedConfig.types || {};
+  const canEmbed = isEmbedAllowed(userDoc?.plan || 'free', embedTier) || isAdmin(currentUser);
   const fileInputRef = useRef();
   const abortRef = useRef({ aborted: false });
   const processingStartRef = useRef(0);
@@ -536,13 +539,15 @@ export default function GeneratorWorkbench() {
     const valid = files.filter((f) => f.result && f.file);
     if (!valid.length) { toast.error('Nothing to embed. Generate first.'); return; }
     const includePreviews = previewEnabled && valid.some((e) => /\.e?ps$|\.ai$/i.test(e.file.name));
-    toast.info(`Embedding ${valid.length} file${valid.length === 1 ? '' : 's'}${includePreviews ? ' + JPG previews' : ''}...`);
+    const embedCount = valid.filter((e) => isEmbedFileAllowed(e.file.name, embedTypes)).length;
+    toast.info(`Embedding ${embedCount} of ${valid.length} file${valid.length === 1 ? '' : 's'}${includePreviews ? ' + JPG previews' : ''}...`);
     try {
       const zip = new JSZip();
       const embedErrors = [];
       for (const entry of valid) {
         const meta = { title: entry.result.title || '', description: entry.result.description || '', keywords: entry.result.keywords || [] };
-        if (embedEnabled) {
+        const fileAllowed = isEmbedFileAllowed(entry.file.name, embedTypes);
+        if (embedEnabled && fileAllowed) {
           try {
             const embeddedBlob = await embedMetadata(entry.file, meta);
             zip.file(entry.file.name, embeddedBlob);

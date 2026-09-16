@@ -1544,18 +1544,49 @@ export default function AdminPanel() {
         <div className="space-y-4">
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="text-sm font-bold flex items-center gap-2"><FileImage size={14} className="text-green-500" /> Embed Metadata</h3>
-            <p className="text-[11px] text-gray-500 mt-1">Control who can use Embed + ZIP download. Toggle is always ON for allowed users, next to CSV export.</p>
-            <div className="mt-4 space-y-3">
-              <label className="text-xs font-bold text-gray-700 dark:text-gray-300">Allowed tiers
-                <select value={settingsDraft.embedTier || 'all'} onChange={(e) => setSettingsDraft({ ...settingsDraft, embedTier: e.target.value })} className="ml-2 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
-                  <option value="all">All users</option>
-                  <option value="free">Free and above</option>
-                  <option value="pro">Pro and above (pro/plus)</option>
-                  <option value="plus">Plus only</option>
-                  <option value="none">Disabled for all</option>
-                </select>
-              </label>
-              <p className="text-[11px] text-gray-500">CSV export is always available. Embed creates a ZIP where Title/Description/Keywords are written into JPG/PNG files (EXIF/XMP).</p>
+            <p className="text-[11px] text-gray-500 mt-1">Control who can use Embed + ZIP download and which file types support metadata embedding.</p>
+            <div className="mt-4 space-y-4">
+              <div>
+                <label className="text-xs font-bold text-gray-700 dark:text-gray-300">Allowed tiers
+                  <select value={settingsDraft.embedConfig?.tier || settingsDraft.embedTier || 'all'} onChange={(e) => setSettingsDraft({ ...settingsDraft, embedConfig: { ...(settingsDraft.embedConfig || {}), tier: e.target.value }, embedTier: e.target.value })} className="ml-2 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs">
+                    <option value="all">All users</option>
+                    <option value="free">Free and above</option>
+                    <option value="pro">Pro and above (pro/plus)</option>
+                    <option value="plus">Plus only</option>
+                    <option value="none">Disabled for all</option>
+                  </select>
+                </label>
+              </div>
+              <div>
+                <p className="text-xs font-bold text-gray-700 dark:text-gray-300 mb-2">File types</p>
+                <p className="text-[11px] text-gray-500 mb-2">Toggle which file types get metadata embedded (Title, Description, Keywords). Disabled types are included in ZIP but without metadata.</p>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {[
+                    { key: 'jpg', label: 'JPG', ext: '.jpg/.jpeg' },
+                    { key: 'png', label: 'PNG', ext: '.png' },
+                    { key: 'svg', label: 'SVG', ext: '.svg' },
+                    { key: 'pdf', label: 'PDF', ext: '.pdf' },
+                    { key: 'eps', label: 'EPS', ext: '.eps' },
+                    { key: 'ai', label: 'AI', ext: '.ai' },
+                  ].map(({ key, label, ext }) => {
+                    const types = settingsDraft.embedConfig?.types || { jpg: true, png: true, svg: true, pdf: true, eps: true, ai: true };
+                    const checked = types[key] !== false;
+                    return (
+                      <button key={key} type="button" onClick={() => {
+                        const newTypes = { ...(types), [key]: !checked };
+                        setSettingsDraft({ ...settingsDraft, embedConfig: { ...(settingsDraft.embedConfig || {}), types: newTypes } });
+                      }} className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-lg border text-xs font-bold transition-all ${checked ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700 text-green-700 dark:text-green-300' : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500'}`}>
+                        <span>{label}</span>
+                        <span className="text-[9px] font-normal opacity-60">{ext}</span>
+                        <span className={`mt-0.5 w-6 h-3.5 rounded-full relative transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
+                          <span className={`absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white shadow transition-transform ${checked ? 'left-3' : 'left-0.5'}`} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <p className="text-[11px] text-gray-500">CSV export is always available. Embed writes Title/Description/Keywords into file metadata (EXIF for JPG, tEXt for PNG, XMP for SVG/EPS/AI, pdf-lib for PDF).</p>
             </div>
             <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
               <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">

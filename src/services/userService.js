@@ -616,6 +616,12 @@ export const DEFAULT_SETTINGS = {
     openai: 'free',
     openrouter: 'free',
   },
+  // Embed Metadata configuration. Controls which file types support
+  // metadata embedding and which user tiers can use the feature.
+  embedConfig: {
+    tier: 'all',
+    types: { jpg: true, png: true, svg: true, pdf: true, eps: true, ai: true },
+  },
   // Site-wide notice rendered at the top of the API Keys modal for every
   // user. Admin-editable plain text (multi-line). Empty string hides the
   // banner. Use it to communicate quota status, provider outages, terms

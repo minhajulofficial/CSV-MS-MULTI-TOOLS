@@ -240,3 +240,10 @@ export function isEmbedAllowed(plan, embedTier) {
   if (Array.isArray(embedTier)) return embedTier.includes(plan);
   return embedTier === plan || (embedTier === 'free' && plan === 'free') || (embedTier === 'pro' && ['pro', 'plus'].includes(plan));
 }
+
+export function isEmbedFileAllowed(fileName, types) {
+  if (!types) return true;
+  const ext = (fileName || '').split('.').pop().toLowerCase();
+  if (types[ext] !== undefined) return types[ext];
+  return true;
+}
