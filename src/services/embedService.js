@@ -158,21 +158,26 @@ export async function embedMetadata(file, meta) {
     try {
       const dataUrl = `data:${file.type || 'image/jpeg'};base64,${arrayBufferToBase64(buffer)}`;
       const exifObj = ensureExifObj(dataUrl);
-      exifObj['0th'][piexif.ImageIFD.ImageDescription] = title.slice(0, 200);
-      // XPKeywords is Windows-specific and often missing — store keywords there if possible, plus ImageDescription
+      if (!exifObj['0th']) exifObj['0th'] = {};
+      if (!exifObj['Exif']) exifObj['Exif'] = {};
+      exifObj['0th'][piexif.ImageIFD.ImageDescription] = String(title || '').slice(0, 200);
+      exifObj['0th'][piexif.ImageIFD.Software] = 'CSV Tree';
       try {
-        if (piexif.ImageIFD.XPKeywords !== undefined) exifObj['0th'][piexif.ImageIFD.XPKeywords] = toExifBytes(kwString.slice(0, 500));
+        exifObj['0th'][piexif.ImageIFD.XPKeywords] = toExifBytes(kwString.slice(0, 500));
       } catch {}
-      exifObj['Exif'][piexif.ExifIFD.UserComment] = toExifBytes(description.slice(0, 1000));
-      // Also store keywords in ImageDescription as fallback for viewers that ignore XPKeywords
-      if (kwString) exifObj['0th'][piexif.ImageIFD.XPKeywords] = exifObj['0th'][piexif.ImageIFD.XPKeywords] || kwString.slice(0, 500);
+      try {
+        exifObj['Exif'][piexif.ExifIFD.UserComment] = toExifBytes(description.slice(0, 1000));
+      } catch {}
+      try {
+        exifObj['0th'][piexif.ImageIFD.Artist] = 'CSV Tree';
+      } catch {}
       const exifBytes = piexif.dump(exifObj);
       const newDataUrl = piexif.insert(exifBytes, dataUrl);
       const newBuffer = base64ToArrayBuffer(newDataUrl.split(',')[1]);
       return new Blob([newBuffer], { type: 'image/jpeg' });
     } catch (e) {
-      console.warn('JPEG embed fallback:', e);
-      return file;
+      console.error('JPEG embed failed:', file.name, e);
+      throw new Error(`JPEG embed failed for ${file.name}: ${e.message}`);
     }
   }
 
@@ -181,8 +186,8 @@ export async function embedMetadata(file, meta) {
       const out = injectPngText(buffer, { Title: title.slice(0, 200), Description: description.slice(0, 1000), Keywords: kwString.slice(0, 500) });
       return new Blob([out], { type: 'image/png' });
     } catch (e) {
-      console.warn('PNG embed fallback:', e);
-      return file;
+      console.error('PNG embed failed:', file.name, e);
+      throw new Error(`PNG embed failed for ${file.name}: ${e.message}`);
     }
   }
 
@@ -193,8 +198,8 @@ export async function embedMetadata(file, meta) {
       const out = injectSvgMetadata(text, { title: title.slice(0, 200), description: description.slice(0, 1000), keywords: kwString.slice(0, 500) });
       return new Blob([out], { type: 'image/svg+xml' });
     } catch (e) {
-      console.warn('SVG embed fallback:', e);
-      return file;
+      console.error('SVG embed failed:', file.name, e);
+      throw new Error(`SVG embed failed for ${file.name}: ${e.message}`);
     }
   }
 
@@ -212,8 +217,8 @@ export async function embedMetadata(file, meta) {
       const pdfBytes = await pdfDoc.save();
       return new Blob([pdfBytes], { type: 'application/pdf' });
     } catch (e) {
-      console.warn('PDF embed fallback:', e);
-      return file;
+      console.error('PDF embed failed:', file.name, e);
+      throw new Error(`PDF embed failed for ${file.name}: ${e.message}`);
     }
   }
 
@@ -225,12 +230,12 @@ export async function embedMetadata(file, meta) {
       const out = injectEpsAiMetadata(text, { title: title.slice(0, 200), description: description.slice(0, 1000), keywords: kwString.slice(0, 500) });
       return new Blob([out], { type: file.type || 'application/postscript' });
     } catch (e) {
-      console.warn('EPS/AI embed fallback:', e);
-      return file;
+      console.error('EPS/AI embed failed:', file.name, e);
+      throw new Error(`EPS/AI embed failed for ${file.name}: ${e.message}`);
     }
   }
 
-  // For other types (WebP, etc), return original for now
+  console.warn('Unsupported file type for embed:', file.name, file.type);
   return file;
 }
 

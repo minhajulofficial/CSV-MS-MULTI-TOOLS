@@ -539,11 +539,18 @@ export default function GeneratorWorkbench() {
     toast.info(`Embedding ${valid.length} file${valid.length === 1 ? '' : 's'}${includePreviews ? ' + JPG previews' : ''}...`);
     try {
       const zip = new JSZip();
+      const embedErrors = [];
       for (const entry of valid) {
         const meta = { title: entry.result.title || '', description: entry.result.description || '', keywords: entry.result.keywords || [] };
         if (embedEnabled) {
-          const embeddedBlob = await embedMetadata(entry.file, meta);
-          zip.file(entry.file.name, embeddedBlob);
+          try {
+            const embeddedBlob = await embedMetadata(entry.file, meta);
+            zip.file(entry.file.name, embeddedBlob);
+          } catch (embedErr) {
+            console.warn('Embed failed for', entry.file.name, embedErr);
+            embedErrors.push(entry.file.name);
+            zip.file(entry.file.name, entry.file);
+          }
         } else {
           zip.file(entry.file.name, entry.file);
         }
@@ -552,8 +559,12 @@ export default function GeneratorWorkbench() {
             const { epsToJpgPreview } = await import('../services/epsConverter');
             const preview = await epsToJpgPreview(entry.file, 200);
             if (embedEnabled) {
-              const jpgWithMeta = await embedMetadata(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
-              zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), jpgWithMeta);
+              try {
+                const jpgWithMeta = await embedMetadata(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
+                zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), jpgWithMeta);
+              } catch {
+                zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), preview.blob);
+              }
             } else {
               zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), preview.blob);
             }
@@ -571,7 +582,11 @@ export default function GeneratorWorkbench() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success(`Embedded ZIP ready (${valid.length} files).`);
+      if (embedErrors.length) {
+        toast.warning(`ZIP ready but embed failed for ${embedErrors.length} file(s): ${embedErrors.slice(0, 3).join(', ')}${embedErrors.length > 3 ? '...' : ''}`);
+      } else {
+        toast.success(`Embedded ZIP ready (${valid.length} files).`);
+      }
     } catch (e) {
       toast.error(e.message || 'Embed failed.');
     }
