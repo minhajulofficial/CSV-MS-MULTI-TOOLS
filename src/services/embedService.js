@@ -94,27 +94,6 @@ function injectPngText(buffer, fields) {
 function escapeXml(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
-function injectEpsAiMetadata(text, fields) {
-  let out = String(text || '');
-  const kwArray = String(fields.keywords || '').split(',').map((k) => k.trim()).filter(Boolean).slice(0, 50);
-  const title = String(fields.title || '').slice(0, 200).replace(/\r?\n/g, ' ');
-  const desc = String(fields.description || '').slice(0, 1000).replace(/\r?\n/g, ' ');
-  const kwLine = kwArray.join(', ').slice(0, 500);
-  const dsc = `%%Title: ${title}\n%%Creator: CSV Tree\n%%Keywords: ${kwLine}\n%%Description: ${desc}\n`;
-  const xmp = `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description rdf:about=""><dc:title><rdf:Alt><rdf:li xml:lang="x-default">${escapeXml(title)}</rdf:li></rdf:Alt></dc:title><dc:description><rdf:Alt><rdf:li xml:lang="x-default">${escapeXml(desc)}</rdf:li></rdf:Alt></dc:description><dc:subject><rdf:Bag>${kwArray.map((k) => `<rdf:li>${escapeXml(k)}</rdf:li>`).join('')}</rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
-  // Inject DSC after first line (usually %!PS-Adobe-...)
-  const lines = out.split('\n');
-  if (lines.length && /^%!PS/.test(lines[0])) {
-    lines.splice(1, 0, dsc.trim());
-    out = lines.join('\n');
-  } else {
-    out = dsc + out;
-  }
-  // Append XMP before %%EOF or at end
-  if (out.includes('%%EOF')) out = out.replace('%%EOF', xmp + '\n%%EOF');
-  else out += '\n' + xmp;
-  return out;
-}
 function injectSvgMetadata(svgText, fields) {
   let out = String(svgText || '');
   // Remove existing title/desc/metadata to avoid duplication
@@ -145,13 +124,11 @@ export async function embedMetadata(file, meta) {
       const exifObj = ensureExifObj(dataUrl);
       if (!exifObj['0th']) exifObj['0th'] = {};
       if (!exifObj['Exif']) exifObj['Exif'] = {};
-      const desc = String(title || '').slice(0, 200);
-      const kw = kwString.slice(0, 500);
-      const comment = String(description || '').slice(0, 800);
-      const parts = [desc, comment && `Description: ${comment}`, kw && `Keywords: ${kw}`].filter(Boolean);
-      const fullDesc = parts.join('\n').slice(0, 2000);
-      if (fullDesc) exifObj['0th'][piexif.ImageIFD.ImageDescription] = fullDesc;
+      if (title) exifObj['0th'][piexif.ImageIFD.ImageDescription] = String(title).slice(0, 200);
       exifObj['0th'][piexif.ImageIFD.Software] = 'CSV Tree';
+      if (kwString) exifObj['0th'][piexif.ImageIFD.XPKeywords] = kwString.slice(0, 500);
+      const userComment = [description && `Description: ${description}`, kwString && `Keywords: ${kwString}`].filter(Boolean).join('\n').slice(0, 1000);
+      if (userComment) exifObj['Exif'][piexif.ExifIFD.UserComment] = userComment;
       const exifBytes = piexif.dump(exifObj);
       const newDataUrl = piexif.insert(exifBytes, dataUrl);
       const newBuffer = base64ToArrayBuffer(newDataUrl.split(',')[1]);
@@ -207,11 +184,49 @@ export async function embedMetadata(file, meta) {
   const isAi = /\.ai$/i.test(file.name);
   if (isEps || isAi) {
     try {
-      const text = new TextDecoder().decode(buffer);
-      const out = injectEpsAiMetadata(text, { title: title.slice(0, 200), description: description.slice(0, 1000), keywords: kwString.slice(0, 500) });
-      return new Blob([out], { type: file.type || 'application/postscript' });
+      const firstBytes = new Uint8Array(buffer.slice(0, 16));
+      const isPdfBased = firstBytes[0] === 0x25 && firstBytes[1] === 0x50 && firstBytes[2] === 0x44 && firstBytes[3] === 0x46;
+      if (isPdfBased) {
+        const { PDFDocument } = await import('pdf-lib');
+        const pdfDoc = await PDFDocument.load(buffer);
+        if (title) pdfDoc.setTitle(String(title).slice(0, 200));
+        if (description) pdfDoc.setSubject(String(description).slice(0, 1000));
+        const kwArr = kwString.split(',').map((k) => k.trim()).filter(Boolean).slice(0, 50);
+        if (kwArr.length) pdfDoc.setKeywords(kwArr);
+        pdfDoc.setCreator('CSV Tree');
+        const pdfBytes = await pdfDoc.save();
+        return new Blob([pdfBytes], { type: file.type || 'application/pdf' });
+      }
+      const headerEnd = Math.min(buffer.byteLength, 4096);
+      const headerText = new TextDecoder('latin1').decode(buffer.slice(0, headerEnd));
+      const kwArray = kwString.split(',').map((k) => k.trim()).filter(Boolean).slice(0, 50);
+      const dscLines = [
+        title && `%%Title: ${title.slice(0, 200)}`,
+        '%%Creator: CSV Tree',
+        kwArray.length && `%%Keywords: ${kwArray.join(', ').slice(0, 500)}`,
+        description && `%%Description: ${description.slice(0, 1000)}`,
+      ].filter(Boolean).join('\n');
+      const insertAfter = (() => {
+        const bbIdx = headerText.indexOf('%%HiResBoundingBox');
+        if (bbIdx >= 0) { const eol = headerText.indexOf('\n', bbIdx); return eol >= 0 ? eol + 1 : headerEnd; }
+        const bb2 = headerText.indexOf('%%BoundingBox');
+        if (bb2 >= 0) { const eol = headerText.indexOf('\n', bb2); return eol >= 0 ? eol + 1 : headerEnd; }
+        const ln = headerText.indexOf('\n');
+        return ln >= 0 ? ln + 1 : headerEnd;
+      })();
+      const before = buffer.slice(0, insertAfter);
+      const after = buffer.slice(insertAfter);
+      const dscBuf = new TextEncoder().encode(dscLines + '\n');
+      const merged = new Uint8Array(before.byteLength + dscBuf.byteLength + after.byteLength);
+      merged.set(new Uint8Array(before), 0);
+      merged.set(dscBuf, before.byteLength);
+      merged.set(new Uint8Array(after), before.byteLength + dscBuf.byteLength);
+      return new Blob([merged], { type: file.type || 'application/postscript' });
     } catch (e) {
       console.error('EPS/AI embed failed:', file.name, e);
+      throw new Error(`EPS/AI embed failed for ${file.name}: ${e.message}`);
+    }
+  }
       throw new Error(`EPS/AI embed failed for ${file.name}: ${e.message}`);
     }
   }
