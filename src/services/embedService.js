@@ -123,12 +123,9 @@ export async function embedMetadata(file, meta) {
       const dataUrl = `data:${file.type || 'image/jpeg'};base64,${arrayBufferToBase64(buffer)}`;
       const exifObj = ensureExifObj(dataUrl);
       if (!exifObj['0th']) exifObj['0th'] = {};
-      if (!exifObj['Exif']) exifObj['Exif'] = {};
-      if (title) exifObj['0th'][piexif.ImageIFD.ImageDescription] = String(title).slice(0, 200);
+      const fullDesc = [title, description, kwString && `Keywords: ${kwString}`].filter(Boolean).join('\n').slice(0, 2000);
+      if (fullDesc) exifObj['0th'][piexif.ImageIFD.ImageDescription] = fullDesc;
       exifObj['0th'][piexif.ImageIFD.Software] = 'CSV Tree';
-      if (kwString) exifObj['0th'][piexif.ImageIFD.XPKeywords] = kwString.slice(0, 500);
-      const userComment = [description && `Description: ${description}`, kwString && `Keywords: ${kwString}`].filter(Boolean).join('\n').slice(0, 1000);
-      if (userComment) exifObj['Exif'][piexif.ExifIFD.UserComment] = userComment;
       const exifBytes = piexif.dump(exifObj);
       const newDataUrl = piexif.insert(exifBytes, dataUrl);
       const newBuffer = base64ToArrayBuffer(newDataUrl.split(',')[1]);
