@@ -15,6 +15,7 @@ import React, {
 import {
   Upload, FileSymlink, X, Download, Loader2,
   Image as ImageIcon, Trash2, FileText, ImageDown, Layers, Plus,
+  Minimize2, Zap,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -262,6 +263,249 @@ async function pdfToImages(file, opts) {
 }
 
 // -----------------------------------------------------------------------
+// Compressor
+// -----------------------------------------------------------------------
+
+function formatPct(saved) {
+  if (saved <= 0) return '0%';
+  return `-${Math.round(saved)}%`;
+}
+
+function compressImage(file, qualityPct) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const q = Math.max(0.01, Math.min(1, qualityPct / 100));
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(url);
+          if (blob) resolve(blob);
+          else reject(new Error('Compression failed'));
+        }, mime, q);
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        reject(err);
+      }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Failed to load image')); };
+    img.src = url;
+  });
+}
+
+function CompressorCard({ item, onQualityChange, onRemove }) {
+  const saved = item.originalSize > 0 ? ((1 - (item.compressedSize || 0) / item.originalSize) * 100) : 0;
+  const isSmaller = item.compressedSize && item.compressedSize < item.originalSize;
+  return (
+    <div className="flex items-center gap-4 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+      <div className="w-16 h-16 rounded-lg overflow-hidden bg-gray-200 dark:bg-gray-700 shrink-0">
+        {item.previewUrl ? (
+          <img src={item.previewUrl} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-gray-400"><ImageIcon size={20} /></div>
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-xs font-bold truncate">{item.file?.name}</p>
+        <div className="flex items-center gap-2 mt-0.5">
+          <span className="text-[10px] text-gray-500">{formatBytes(item.originalSize)}</span>
+          {item.status === 'done' && (
+            <>
+              <span className="text-[10px] text-gray-400">→</span>
+              <span className={`text-[10px] font-bold ${isSmaller ? 'text-green-600 dark:text-green-400' : 'text-gray-500'}`}>{formatBytes(item.compressedSize)}</span>
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isSmaller ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
+                {formatPct(saved)}
+              </span>
+            </>
+          )}
+          {item.status === 'processing' && <Loader2 size={12} className="animate-spin text-indigo-500" />}
+          {item.status === 'failed' && <span className="text-[10px] text-red-500">Failed</span>}
+        </div>
+        {item.status === 'done' && (
+          <div className="flex items-center gap-2 mt-1.5">
+            <span className="text-[9px] text-gray-400 w-8">Q:</span>
+            <input type="range" min={5} max={100} step={1} value={item.quality}
+              onChange={(e) => onQualityChange(item.id, Number(e.target.value))}
+              className="flex-1 h-1" />
+            <span className="text-[10px] font-bold text-gray-500 w-8 text-right">{item.quality}%</span>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-1">
+        {item.status === 'done' && item.resultBlob && (
+          <button onClick={() => {
+            const a = document.createElement('a'); a.href = URL.createObjectURL(item.resultBlob);
+            a.download = `compressed-${item.file?.name || 'image'}`; document.body.appendChild(a); a.click(); a.remove();
+          }} className="p-1.5 rounded-lg bg-green-500 text-white hover:bg-green-600 transition-colors" title="Download">
+            <Download size={12} />
+          </button>
+        )}
+        <button onClick={() => onRemove(item.id)} className="p-1.5 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-500 hover:bg-red-100 hover:text-red-500 transition-colors" title="Remove">
+          <X size={12} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CompressorTool({ gate }) {
+  const toast = useToast();
+  const [items, setItems] = useState([]);
+  const [processing, setProcessing] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [defaultQuality, setDefaultQuality] = useState(80);
+  const fileInputRef = useRef(null);
+
+  useEffect(() => () => {
+    items.forEach((it) => { if (it.previewUrl) URL.revokeObjectURL(it.previewUrl); });
+  }, []);
+
+  function addFiles(fileList) {
+    const accepted = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml'];
+    const arr = Array.from(fileList || []).filter((f) => accepted.includes(f.type) || /\.(jpe?g|png|webp|gif|svg)$/i.test(f.name));
+    if (!arr.length) { toast.error('Only JPG, PNG, WebP, GIF, SVG allowed.'); return; }
+    const newItems = arr.map((f) => ({
+      id: uid(), file: f, previewUrl: URL.createObjectURL(f), originalSize: f.size,
+      compressedSize: 0, quality: defaultQuality, status: 'queued', resultBlob: null,
+    }));
+    setItems((prev) => [...prev, ...newItems]);
+  }
+
+  function removeItem(id) {
+    setItems((prev) => {
+      const it = prev.find((x) => x.id === id);
+      if (it?.previewUrl) URL.revokeObjectURL(it.previewUrl);
+      return prev.filter((x) => x.id !== id);
+    });
+  }
+
+  function clearAll() {
+    items.forEach((it) => { if (it.previewUrl) URL.revokeObjectURL(it.previewUrl); });
+    setItems([]);
+  }
+
+  function updateQuality(id, q) {
+    setItems((prev) => prev.map((it) => it.id === id ? { ...it, quality: q } : it));
+  }
+
+  async function compressAll() {
+    if (!items.length) return;
+    if (!gate.allowed) { toast.error('Access denied.'); return; }
+    setProcessing(true);
+    let done = 0;
+    for (const it of items) {
+      setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, status: 'processing' } : x));
+      try {
+        const blob = await compressImage(it.file, it.quality);
+        done++;
+        setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, status: 'done', compressedSize: blob.size, resultBlob: blob } : x));
+      } catch {
+        setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, status: 'failed' } : x));
+      }
+    }
+    setProcessing(false);
+    const totalOrig = items.reduce((s, x) => s + x.originalSize, 0);
+    toast.success(`Compressed ${done} of ${items.length} images.`);
+  }
+
+  async function recompressItem(id) {
+    const it = items.find((x) => x.id === id);
+    if (!it) return;
+    setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'processing' } : x));
+    try {
+      const blob = await compressImage(it.file, it.quality);
+      setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'done', compressedSize: blob.size, resultBlob: blob } : x));
+    } catch {
+      setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'failed' } : x));
+    }
+  }
+
+  function downloadAll() {
+    const ready = items.filter((it) => it.status === 'done' && it.resultBlob);
+    for (const it of ready) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(it.resultBlob);
+      a.download = `compressed-${it.file?.name || 'image'}`; document.body.appendChild(a); a.click(); a.remove();
+    }
+  }
+
+  const totalOrig = items.reduce((s, x) => s + x.originalSize, 0);
+  const totalComp = items.reduce((s, x) => s + (x.compressedSize || 0), 0);
+  const totalSaved = totalOrig > 0 ? ((1 - totalComp / totalOrig) * 100) : 0;
+  const doneCount = items.filter((x) => x.status === 'done').length;
+
+  return (
+    <>
+      {/* Drop zone */}
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files); }}
+        onClick={() => fileInputRef.current?.click()}
+        className={`relative border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all ${dragOver ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/10' : 'border-gray-300 dark:border-gray-700 hover:border-indigo-400'}`}
+      >
+        <input ref={fileInputRef} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml" className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+        <Upload size={28} className={`mx-auto mb-2 ${dragOver ? 'text-indigo-500' : 'text-gray-400'}`} />
+        <p className="text-sm font-bold">Drop images here or click to browse</p>
+        <p className="text-[11px] text-gray-400 mt-1">JPG, PNG, WebP, GIF, SVG — up to 50 MB each</p>
+      </div>
+
+      {items.length > 0 && (
+        <div className="mt-4 space-y-3">
+          {/* Summary bar */}
+          {doneCount > 0 && (
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-green-50 dark:bg-green-900/10 border border-green-200 dark:border-green-800">
+              <div className="w-10 h-10 rounded-full border-[3px] border-green-500 flex items-center justify-center shrink-0">
+                <span className="text-[10px] font-extrabold text-green-600 dark:text-green-400">{Math.round(totalSaved)}%</span>
+              </div>
+              <div className="flex-1">
+                <p className="text-xs font-bold text-green-700 dark:text-green-300">Your images are now {Math.round(totalSaved)}% smaller!</p>
+                <p className="text-[10px] text-green-600 dark:text-green-400">{formatBytes(totalOrig)} → {formatBytes(totalComp)}</p>
+              </div>
+            </div>
+          )}
+
+          {/* File cards */}
+          {items.map((it) => (
+            <CompressorCard key={it.id} item={it} onQualityChange={recompressItem} onRemove={removeItem} />
+          ))}
+
+          {/* Controls */}
+          <div className="flex items-center gap-3 pt-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-gray-500">Default Q:</span>
+              <input type="range" min={5} max={100} step={1} value={defaultQuality}
+                onChange={(e) => setDefaultQuality(Number(e.target.value))}
+                className="w-20 h-1" />
+              <span className="text-[10px] font-bold text-gray-500 w-8">{defaultQuality}%</span>
+            </div>
+            <button onClick={clearAll} className="px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors">
+              Clear
+            </button>
+            <div className="flex-1" />
+            <button onClick={compressAll} disabled={processing || !items.length || !gate.allowed}
+              className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-all">
+              {processing ? <><Loader2 size={12} className="animate-spin" /> Compressing…</> : <><Minimize2 size={12} /> Compress {items.length}</>}
+            </button>
+            {doneCount > 0 && (
+              <button onClick={downloadAll} className="px-4 py-2 rounded-xl border border-green-300 dark:border-green-700 text-green-600 dark:text-green-300 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 hover:bg-green-50 dark:hover:bg-green-900/10 transition-colors">
+                <Download size={12} /> Save All ({doneCount})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// -----------------------------------------------------------------------
 
 function statusBadge(status) {
   switch (status) {
@@ -279,6 +523,8 @@ export default function ToolConverter() {
   const maxBatchFiles = getToolUploadLimit(siteSettings, 'converter');
   const hasBatchCap = Number.isFinite(maxBatchFiles);
   const gate = useToolGate('converter');
+
+  const [toolTab, setToolTab] = useState('converter');
 
   const [mode, setMode] = useState('img2img');
   const modeDef = useMemo(() => MODES.find((m) => m.id === mode) || MODES[0], [mode]);
@@ -563,6 +809,22 @@ export default function ToolConverter() {
 
           <ToolGateBanner gate={gate} toolLabel="File Converter" onSignIn={() => window.location.href = '/login'} />
 
+          {/* Tool tabs */}
+          <div className="flex gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800 mb-5 w-fit">
+            {[
+              { id: 'converter', label: 'Converter', Icon: FileSymlink },
+              { id: 'compressor', label: 'Compressor', Icon: Minimize2 },
+            ].map(({ id, label, Icon }) => (
+              <button key={id} type="button" onClick={() => setToolTab(id)}
+                className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1.5 ${toolTab === id ? 'bg-white dark:bg-gray-900 shadow text-indigo-600 dark:text-indigo-400' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'}`}>
+                <Icon size={13} /> {label}
+              </button>
+            ))}
+          </div>
+
+          {toolTab === 'compressor' ? (
+            <CompressorTool gate={gate} />
+          ) : (<>
           {/* Mode picker */}
           <div className="grid sm:grid-cols-3 gap-2 mb-5">
             {MODES.map((m) => {
@@ -942,6 +1204,7 @@ export default function ToolConverter() {
               ) : null}
             </aside>
           </div>
+          </>)}
         </div>
       </main>
 
