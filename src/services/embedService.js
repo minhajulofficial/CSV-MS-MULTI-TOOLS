@@ -227,9 +227,6 @@ export async function embedMetadata(file, meta) {
       throw new Error(`EPS/AI embed failed for ${file.name}: ${e.message}`);
     }
   }
-      throw new Error(`EPS/AI embed failed for ${file.name}: ${e.message}`);
-    }
-  }
 
   console.warn('Unsupported file type for embed:', file.name, file.type);
   return file;
