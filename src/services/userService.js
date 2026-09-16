@@ -632,7 +632,6 @@ export const DEFAULT_SETTINGS = {
     systemInstruction: 'You are a helpful assistant for CSV Tree, a microstock toolkit. Answer questions about the tools, features, pricing, and how to use the platform. Be concise and friendly.',
     provider: 'openai',
     apiKey: '',
-    model: 'gpt-4o-mini',
     suggestedQuestions: [
       'How do I generate metadata?',
       'What file formats are supported?',

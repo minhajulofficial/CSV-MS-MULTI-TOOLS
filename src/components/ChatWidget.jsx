@@ -10,7 +10,7 @@ function renderMarkdown(text) {
     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.*?)\*/g, '<em>$1</em>')
     .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-[11px]">$1</code>')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" class="text-indigo-500 underline">$1</a>')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" class="text-green-600 dark:text-green-400 underline">$1</a>')
     .replace(/\n/g, '<br/>');
 }
 
@@ -64,14 +64,14 @@ export default function ChatWidget({ config, onClose }) {
   return (
     <div className="fixed bottom-20 right-4 sm:right-6 z-50 w-[360px] max-w-[calc(100vw-2rem)] h-[500px] max-h-[calc(100vh-120px)] bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 fade-in duration-200">
       {/* Header */}
-      <div className="bg-gradient-to-r from-indigo-500 to-purple-600 px-4 py-3 flex items-center gap-3 shrink-0">
+      <div className="bg-gradient-to-r from-green-500 to-emerald-600 px-4 py-3 flex items-center gap-3 shrink-0">
         <div className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center">
           <Bot size={18} className="text-white" />
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-white truncate">{config?.name || 'AI Assistant'}</p>
           <p className="text-[10px] text-white/70 flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-400 inline-block" /> Online
+            <span className="w-1.5 h-1.5 rounded-full bg-green-300 inline-block" /> Online
           </p>
         </div>
         <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/20 text-white transition-colors">
@@ -84,13 +84,13 @@ export default function ChatWidget({ config, onClose }) {
         {messages.map((msg) => (
           <div key={msg.id} className={`flex gap-2 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             {msg.role === 'assistant' && (
-              <div className="w-6 h-6 rounded-full bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center shrink-0 mt-0.5">
-                <Bot size={12} className="text-indigo-500" />
+              <div className="w-6 h-6 rounded-full bg-green-100 dark:bg-green-900/40 flex items-center justify-center shrink-0 mt-0.5">
+                <Bot size={12} className="text-green-600 dark:text-green-400" />
               </div>
             )}
             <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-[12px] leading-relaxed ${
               msg.role === 'user'
-                ? 'bg-indigo-500 text-white rounded-br-md'
+                ? 'bg-green-500 text-white rounded-br-md'
                 : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 rounded-bl-md'
             }`}>
               {msg.role === 'assistant' ? (
@@ -100,7 +100,7 @@ export default function ChatWidget({ config, onClose }) {
               )}
             </div>
             {msg.role === 'user' && (
-              <div className="w-6 h-6 rounded-full bg-indigo-500 flex items-center justify-center shrink-0 mt-0.5">
+              <div className="w-6 h-6 rounded-full bg-green-500 flex items-center justify-center shrink-0 mt-0.5">
                 <User size={12} className="text-white" />
               </div>
             )}
@@ -108,8 +108,8 @@ export default function ChatWidget({ config, onClose }) {
         ))}
         {loading && (
           <div className="flex gap-2">
-            <div className="w-6 h-6 rounded-full bg-indigo-100 dark:bg-indigo-900/40 flex items-center justify-center shrink-0">
-              <Bot size={12} className="text-indigo-500" />
+            <div className="w-6 h-6 rounded-full bg-green-100 dark:bg-green-900/40 flex items-center justify-center shrink-0">
+              <Bot size={12} className="text-green-600 dark:text-green-400" />
             </div>
             <div className="bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-2xl rounded-bl-md">
               <div className="flex gap-1">
@@ -131,7 +131,7 @@ export default function ChatWidget({ config, onClose }) {
         <div className="px-4 pb-2 flex flex-wrap gap-1.5">
           {config.suggestedQuestions.slice(0, 4).map((q, i) => (
             <button key={i} onClick={() => handleSend(q)}
-              className="px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-900/20 text-[10px] font-medium text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors border border-indigo-200 dark:border-indigo-800">
+              className="px-2.5 py-1 rounded-full bg-green-50 dark:bg-green-900/20 text-[10px] font-medium text-green-700 dark:text-green-300 hover:bg-green-100 dark:hover:bg-green-900/40 transition-colors border border-green-200 dark:border-green-800">
               {q}
             </button>
           ))}
@@ -146,7 +146,7 @@ export default function ChatWidget({ config, onClose }) {
             disabled={loading}
             className="flex-1 bg-transparent text-[12px] outline-none placeholder:text-gray-400 dark:placeholder:text-gray-500 disabled:opacity-50" />
           <button onClick={() => handleSend()} disabled={loading || !input.trim()}
-            className="p-1.5 rounded-lg bg-indigo-500 text-white hover:bg-indigo-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+            className="p-1.5 rounded-lg bg-green-500 text-white hover:bg-green-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
             {loading ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
           </button>
         </div>

@@ -10,6 +10,18 @@ const PROVIDER_ENDPOINTS = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
 };
 
+export const PROVIDER_MODELS = {
+  openai: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'o3-mini'],
+  groq: ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile', 'mixtral-8x7b-32768', 'gemma2-9b-it'],
+  mistral: ['mistral-small-latest', 'mistral-medium-latest', 'open-mistral-nemo', 'codestral-latest'],
+  openrouter: ['google/gemma-4-26b-a4b-it:free', 'meta-llama/llama-4-scout:free', 'mistralai/mistral-small-3.1-24b-instruct:free'],
+  gemini: ['gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-2.5-pro'],
+};
+
+export function getDefaultModel(provider) {
+  return PROVIDER_MODELS[provider]?.[0] || 'gpt-4o-mini';
+}
+
 export function getProviderEndpoint(provider, customUrl) {
   if (customUrl) return customUrl;
   return PROVIDER_ENDPOINTS[provider] || PROVIDER_ENDPOINTS.openai;
@@ -21,9 +33,10 @@ export async function sendChatMessage({ messages, config }) {
 
   const endpoint = getProviderEndpoint(provider, config.apiEndpoint);
   const trimmed = messages.slice(-(maxMessages + 1));
+  const resolvedModel = model || getDefaultModel(provider);
 
   const body = {
-    model: model || 'gpt-4o-mini',
+    model: resolvedModel,
     messages: [
       { role: 'system', content: systemInstruction || 'You are a helpful assistant.' },
       ...trimmed,
@@ -32,12 +45,7 @@ export async function sendChatMessage({ messages, config }) {
     max_tokens: 1024,
   };
 
-  const headers = { 'Content-Type': 'application/json' };
-  if (provider === 'gemini') {
-    headers['Authorization'] = `Bearer ${apiKey}`;
-  } else {
-    headers['Authorization'] = `Bearer ${apiKey}`;
-  }
+  const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` };
 
   const res = await fetch(endpoint, {
     method: 'POST',

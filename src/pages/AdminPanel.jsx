@@ -1630,10 +1630,14 @@ export default function AdminPanel() {
                 <textarea value={settingsDraft.chatbot?.systemInstruction || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), systemInstruction: e.target.value } })}
                   rows={3} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs resize-none" placeholder="You are a helpful assistant for CSV Tree..." />
               </div>
-              <div className="grid md:grid-cols-3 gap-4">
+              <div className="grid md:grid-cols-2 gap-4">
                 <div>
                   <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">Provider</label>
-                  <select value={settingsDraft.chatbot?.provider || 'openai'} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), provider: e.target.value } })}
+                  <select value={settingsDraft.chatbot?.provider || 'openai'} onChange={(e) => {
+                    const prov = e.target.value;
+                    const defaultModels = { openai: 'gpt-4o-mini', groq: 'llama-3.1-8b-instant', mistral: 'mistral-small-latest', openrouter: 'google/gemma-4-26b-a4b-it:free', gemini: 'gemini-2.0-flash' };
+                    setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), provider: prov, model: defaultModels[prov] || 'gpt-4o-mini' } });
+                  }}
                     className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs">
                     <option value="openai">OpenAI</option>
                     <option value="groq">Groq</option>
@@ -1641,11 +1645,7 @@ export default function AdminPanel() {
                     <option value="openrouter">OpenRouter</option>
                     <option value="gemini">Gemini (OpenAI compat)</option>
                   </select>
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">Model</label>
-                  <input type="text" value={settingsDraft.chatbot?.model || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), model: e.target.value } })}
-                    className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs" placeholder="gpt-4o-mini" />
+                  <p className="text-[9px] text-gray-400 mt-1">Model auto-selected: {settingsDraft.chatbot?.model || 'gpt-4o-mini'}</p>
                 </div>
                 <div>
                   <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">API Key</label>
