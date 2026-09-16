@@ -15,7 +15,7 @@ import React, {
 import {
   Upload, FileSymlink, X, Download, Loader2,
   Image as ImageIcon, Trash2, FileText, ImageDown, Layers, Plus,
-  Minimize2, Zap,
+  Minimize2,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -362,9 +362,11 @@ function CompressorTool({ gate }) {
   const [dragOver, setDragOver] = useState(false);
   const [defaultQuality, setDefaultQuality] = useState(80);
   const fileInputRef = useRef(null);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   useEffect(() => () => {
-    items.forEach((it) => { if (it.previewUrl) URL.revokeObjectURL(it.previewUrl); });
+    itemsRef.current.forEach((it) => { if (it.previewUrl) URL.revokeObjectURL(it.previewUrl); });
   }, []);
 
   function addFiles(fileList) {
@@ -391,10 +393,6 @@ function CompressorTool({ gate }) {
     setItems([]);
   }
 
-  function updateQuality(id, q) {
-    setItems((prev) => prev.map((it) => it.id === id ? { ...it, quality: q } : it));
-  }
-
   async function compressAll() {
     if (!items.length) return;
     if (!gate.allowed) { toast.error('Access denied.'); return; }
@@ -411,7 +409,6 @@ function CompressorTool({ gate }) {
       }
     }
     setProcessing(false);
-    const totalOrig = items.reduce((s, x) => s + x.originalSize, 0);
     toast.success(`Compressed ${done} of ${items.length} images.`);
   }
 
