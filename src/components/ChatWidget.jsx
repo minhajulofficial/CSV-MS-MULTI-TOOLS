@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { MessageCircle, X, Send, Bot, User, Loader2, ThumbsUp, ThumbsDown, Sparkles } from 'lucide-react';
+import { X, Send, Bot, User, Loader2, Sparkles } from 'lucide-react';
 import { sendChatMessage } from '../services/chatService';
 
 function uid() { return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }

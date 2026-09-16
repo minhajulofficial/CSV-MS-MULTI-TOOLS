@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MessageCircle, X, ArrowUp } from 'lucide-react';
+import { MessageCircle, ArrowUp } from 'lucide-react';
 import ChatWidget from './ChatWidget';
 
 export default function FloatingWidgets({ chatbotConfig }) {
