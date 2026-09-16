@@ -5,7 +5,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 const DEFAULT_LOGO = '/logo.png';
 const DEFAULT_LOGO_DARK = '/logo-white.png';
 
-const HEIGHTS = { sm: 'h-5', md: 'h-7', lg: 'h-9' };
+const HEIGHTS = { sm: 'h-6', md: 'h-9', lg: 'h-10' };
 
 // `blob:` object URLs die on reload (the legacy uploader stored them in
 // Firestore) — treat them as unset so the bundled logo shows instead.
