@@ -109,7 +109,8 @@ export default function GeneratorWorkbench() {
   const embedConfig = siteSettings?.embedConfig || {};
   const embedTier = embedConfig.tier || siteSettings?.embedTier || 'all';
   const embedTypes = embedConfig.types || {};
-  const canEmbed = isEmbedAllowed(userDoc?.plan || 'free', embedTier) || isAdmin(currentUser);
+  const embedFeatureEnabled = embedTier !== 'none';
+  const canEmbed = embedFeatureEnabled && (isEmbedAllowed(userDoc?.plan || 'free', embedTier) || isAdmin(currentUser));
   const fileInputRef = useRef();
   const abortRef = useRef({ aborted: false });
   const processingStartRef = useRef(0);
@@ -838,7 +839,7 @@ export default function GeneratorWorkbench() {
               <Download size={13} />
               {mode === 'img2prompt' ? 'Export TXT' : 'Export CSV'}
             </button>
-            {mode === 'metadata' && embedEnabled && canEmbed && (
+            {mode === 'metadata' && embedFeatureEnabled && embedEnabled && canEmbed && (
               <>
                 <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-[11px] font-bold uppercase tracking-wider text-green-700 dark:text-green-300 cursor-pointer select-none" title="Embed metadata into original files">
                   <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
@@ -861,7 +862,7 @@ export default function GeneratorWorkbench() {
                 </button>
               </>
             )}
-            {mode === 'metadata' && !embedEnabled && canEmbed && (
+            {mode === 'metadata' && embedFeatureEnabled && !embedEnabled && canEmbed && (
               <>
                 <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Embed metadata into original files">
                   <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
@@ -884,7 +885,7 @@ export default function GeneratorWorkbench() {
                 </button>
               </>
             )}
-            {mode === 'metadata' && embedEnabled && !canEmbed && (
+            {mode === 'metadata' && embedFeatureEnabled && embedEnabled && !canEmbed && (
               <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold px-2 py-1 rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">Upgrade to embed</span>
             )}
           </div>
