@@ -4,21 +4,6 @@
 
 import piexif from 'piexifjs';
 
-function toExifBytes(str) {
-  const s = String(str || '').slice(0, 1000);
-  // piexif UserComment needs UNICODE header (8 bytes) + UTF-8 bytes
-  try {
-    if (piexif.helper && typeof piexif.helper.dump === 'function') return piexif.helper.dump(s);
-  } catch {}
-  // Fallback: raw UTF-8 bytes with UNICODE prefix (0x55 0x4E 0x49 0x43 0x4F 0x44 0x45 0x00)
-  try {
-    const prefix = [0x55, 0x4E, 0x49, 0x43, 0x4F, 0x44, 0x45, 0x00];
-    const bytes = new TextEncoder().encode(s);
-    return String.fromCharCode(...prefix) + String.fromCharCode(...bytes);
-  } catch {
-    return s;
-  }
-}
 function ensureExifObj(raw) {
   try {
     const o = piexif.load(raw);
@@ -160,17 +145,13 @@ export async function embedMetadata(file, meta) {
       const exifObj = ensureExifObj(dataUrl);
       if (!exifObj['0th']) exifObj['0th'] = {};
       if (!exifObj['Exif']) exifObj['Exif'] = {};
-      exifObj['0th'][piexif.ImageIFD.ImageDescription] = String(title || '').slice(0, 200);
+      const desc = String(title || '').slice(0, 200);
+      const kw = kwString.slice(0, 500);
+      const comment = String(description || '').slice(0, 800);
+      const parts = [desc, comment && `Description: ${comment}`, kw && `Keywords: ${kw}`].filter(Boolean);
+      const fullDesc = parts.join('\n').slice(0, 2000);
+      if (fullDesc) exifObj['0th'][piexif.ImageIFD.ImageDescription] = fullDesc;
       exifObj['0th'][piexif.ImageIFD.Software] = 'CSV Tree';
-      try {
-        exifObj['0th'][piexif.ImageIFD.XPKeywords] = toExifBytes(kwString.slice(0, 500));
-      } catch {}
-      try {
-        exifObj['Exif'][piexif.ExifIFD.UserComment] = toExifBytes(description.slice(0, 1000));
-      } catch {}
-      try {
-        exifObj['0th'][piexif.ImageIFD.Artist] = 'CSV Tree';
-      } catch {}
       const exifBytes = piexif.dump(exifObj);
       const newDataUrl = piexif.insert(exifBytes, dataUrl);
       const newBuffer = base64ToArrayBuffer(newDataUrl.split(',')[1]);
