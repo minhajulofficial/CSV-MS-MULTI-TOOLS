@@ -622,6 +622,25 @@ export const DEFAULT_SETTINGS = {
     tier: 'all',
     types: { jpg: true, png: true, svg: true, pdf: true, eps: true, ai: true },
   },
+  // AI Chatbot configuration. Admin sets the API key, bot name,
+  // system instruction, suggested questions and more from the
+  // admin panel → Settings → Chatbot tab.
+  chatbot: {
+    enabled: false,
+    name: 'CSV Tree Assistant',
+    welcomeMessage: 'Hi! I\'m the CSV Tree assistant. How can I help you today?',
+    systemInstruction: 'You are a helpful assistant for CSV Tree, a microstock toolkit. Answer questions about the tools, features, pricing, and how to use the platform. Be concise and friendly.',
+    provider: 'openai',
+    apiKey: '',
+    model: 'gpt-4o-mini',
+    suggestedQuestions: [
+      'How do I generate metadata?',
+      'What file formats are supported?',
+      'How does the background remover work?',
+      'What are the pricing plans?',
+    ],
+    maxMessages: 20,
+  },
   // Site-wide notice rendered at the top of the API Keys modal for every
   // user. Admin-editable plain text (multi-line). Empty string hides the
   // banner. Use it to communicate quota status, provider outages, terms

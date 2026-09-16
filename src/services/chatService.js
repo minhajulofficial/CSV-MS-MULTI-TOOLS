@@ -1,86 +1,58 @@
-import {
-  collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc,
-  query, orderBy, serverTimestamp, onSnapshot,
-} from 'firebase/firestore';
-import { db } from '../firebase/config';
+// Client-side AI chat service. Calls OpenAI-compatible chat completions
+// API directly from the browser using the admin-configured API key.
+// Provider-agnostic: works with OpenAI, Groq, Mistral, etc.
 
-function chatSessionsColl(uid) {
-  return collection(db, 'users', uid, 'auto_engine_sessions');
+const PROVIDER_ENDPOINTS = {
+  openai: 'https://api.openai.com/v1/chat/completions',
+  groq: 'https://api.groq.com/openai/v1/chat/completions',
+  mistral: 'https://api.mistral.ai/v1/chat/completions',
+  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+};
+
+export function getProviderEndpoint(provider, customUrl) {
+  if (customUrl) return customUrl;
+  return PROVIDER_ENDPOINTS[provider] || PROVIDER_ENDPOINTS.openai;
 }
 
-function chatSessionDoc(uid, sessionId) {
-  return doc(db, 'users', uid, 'auto_engine_sessions', sessionId);
-}
+export async function sendChatMessage({ messages, config }) {
+  const { apiKey, provider, model, systemInstruction, maxMessages = 20 } = config;
+  if (!apiKey) throw new Error('API key not configured. Ask admin to add one in Settings → Chatbot.');
 
-function chatMessagesColl(uid, sessionId) {
-  return collection(db, 'users', uid, 'auto_engine_sessions', sessionId, 'messages');
-}
+  const endpoint = getProviderEndpoint(provider, config.apiEndpoint);
+  const trimmed = messages.slice(-(maxMessages + 1));
 
-export async function createChatSession(uid, masterPromptId, masterPromptTitle) {
-  const ref = doc(chatSessionsColl(uid));
-  const payload = {
-    masterPromptId,
-    masterPromptTitle,
-    title: masterPromptTitle,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    messageCount: 0,
+  const body = {
+    model: model || 'gpt-4o-mini',
+    messages: [
+      { role: 'system', content: systemInstruction || 'You are a helpful assistant.' },
+      ...trimmed,
+    ],
+    temperature: 0.7,
+    max_tokens: 1024,
   };
-  await setDoc(ref, payload);
-  return ref.id;
-}
 
-export async function updateChatSessionTitle(uid, sessionId, title) {
-  await updateDoc(chatSessionDoc(uid, sessionId), {
-    title: String(title || '').trim(),
-    updatedAt: serverTimestamp(),
+  const headers = { 'Content-Type': 'application/json' };
+  if (provider === 'gemini') {
+    headers['Authorization'] = `Bearer ${apiKey}`;
+  } else {
+    headers['Authorization'] = `Bearer ${apiKey}`;
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
   });
-}
 
-export async function deleteChatSession(uid, sessionId) {
-  await deleteDoc(chatSessionDoc(uid, sessionId));
-}
+  if (!res.ok) {
+    const err = await res.text().catch(() => '');
+    throw new Error(`AI request failed (${res.status}): ${err.slice(0, 200)}`);
+  }
 
-export async function getChatSession(uid, sessionId) {
-  const snap = await getDoc(chatSessionDoc(uid, sessionId));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-}
-
-export function subscribeChatSessions(uid, cb) {
-  if (!uid) { cb([]); return () => {}; }
-  const q = query(chatSessionsColl(uid), orderBy('updatedAt', 'desc'));
-  return onSnapshot(q, (snap) => {
-    cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  }, () => cb([]));
-}
-
-export async function addChatMessage(uid, sessionId, message) {
-  const messagesRef = chatMessagesColl(uid, sessionId);
-  const ref = doc(messagesRef);
-  const payload = {
-    role: message.role,
-    content: message.content,
-    createdAt: serverTimestamp(),
-  };
-  if (message.prompts) payload.prompts = message.prompts;
-  await setDoc(ref, payload);
-  await updateDoc(chatSessionDoc(uid, sessionId), {
-    updatedAt: serverTimestamp(),
-    messageCount: (await getDocs(messagesRef)).size,
-  });
-  return ref.id;
-}
-
-export function subscribeChatMessages(uid, sessionId, cb) {
-  if (!uid || !sessionId) { cb([]); return () => {}; }
-  const q = query(chatMessagesColl(uid, sessionId), orderBy('createdAt', 'asc'));
-  return onSnapshot(q, (snap) => {
-    cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  }, () => cb([]));
-}
-
-export async function getChatMessages(uid, sessionId) {
-  const q = query(chatMessagesColl(uid, sessionId), orderBy('createdAt', 'asc'));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const data = await res.json();
+  const reply = data.choices?.[0]?.message?.content;
+  if (!reply) throw new Error('Empty response from AI.');
+  return reply;
 }

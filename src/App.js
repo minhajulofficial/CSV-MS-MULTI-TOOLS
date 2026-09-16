@@ -1,9 +1,9 @@
 import React, { Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
-import { SettingsProvider } from './contexts/SettingsContext';
+import { SettingsProvider, useSiteSettings } from './contexts/SettingsContext';
 import { ToolNavProvider } from './contexts/ToolNavContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import AdminRoute from './components/auth/AdminRoute';
@@ -11,6 +11,7 @@ import ToolGateGuard from './components/ToolGateGuard';
 import GlobalScripts from './components/GlobalScripts';
 import ErrorBoundary from './components/ErrorBoundary';
 import PublicOnly from './components/PublicOnly';
+import FloatingWidgets from './components/FloatingWidgets';
 import Dashboard from './pages/Dashboard';
 import Landing from './pages/Landing';
 import Tools from './pages/Tools';
@@ -65,17 +66,18 @@ function ToolFallback() {
   );
 }
 
-function App() {
+function AppRoutes() {
+  const location = useLocation();
+  const { settings } = useSiteSettings();
+  const isToolPage = location.pathname.startsWith('/tools');
+  const chatbotConfig = settings?.chatbot || {};
+
   return (
-    <Router>
-      <ThemeProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <SettingsProvider>
-              <ToolNavProvider>
-              <GlobalScripts />
-              <ErrorBoundary fullPage>
-              <Routes>
+    <>
+      <GlobalScripts />
+      {!isToolPage && <FloatingWidgets chatbotConfig={chatbotConfig} />}
+      <ErrorBoundary fullPage>
+      <Routes>
                 <Route path="/" element={<Landing />} />
                 <Route path="/tools/generator" element={<Dashboard />} />
                 <Route path="/tools" element={<PublicOnly><Tools /></PublicOnly>} />
@@ -260,6 +262,19 @@ function App() {
                 <Route path="*" element={<NotFound />} />
               </Routes>
               </ErrorBoundary>
+    </>
+  );
+}
+
+function App() {
+  return (
+    <Router>
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <SettingsProvider>
+              <ToolNavProvider>
+              <AppRoutes />
               </ToolNavProvider>
             </SettingsProvider>
           </AuthProvider>

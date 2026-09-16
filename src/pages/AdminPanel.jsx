@@ -37,6 +37,7 @@ import {
   ChevronRight,
   Clock,
   Cpu,
+  MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
@@ -137,6 +138,7 @@ const TAB_GROUPS = [
       { id: 'tool-guides', label: 'Tools Guide', icon: BookOpen },
       { id: 'others-tools', label: 'Others Tools', icon: LayoutGrid },
       { id: 'embed', label: 'Embed', icon: FileImage },
+      { id: 'chatbot', label: 'Chatbot', icon: MessageCircle },
     ],
   },
   {
@@ -186,6 +188,7 @@ function mergeSettings(s) {
     })(),
     freePlan: { ...(DEFAULT_SETTINGS.freePlan || {}), ...(s?.freePlan || {}) },
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
+    chatbot: { ...DEFAULT_SETTINGS.chatbot, ...(s?.chatbot || {}) },
     marketIntel: {
       ...DEFAULT_SETTINGS.marketIntel,
       ...(s?.marketIntel || {}),
@@ -1591,6 +1594,79 @@ export default function AdminPanel() {
             <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
               <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
                 {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save embed settings
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'chatbot' && settingsDraft && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <h3 className="text-sm font-bold flex items-center gap-2"><MessageCircle size={14} className="text-indigo-500" /> AI Chatbot</h3>
+            <p className="text-[11px] text-gray-500 mt-1">Floating AI assistant widget on marketing pages. Uses OpenAI-compatible API (OpenAI, Groq, Mistral, etc.).</p>
+            <div className="mt-4 space-y-4">
+              <div className="flex items-center gap-3">
+                <label className="text-xs font-bold text-gray-700 dark:text-gray-300">Enabled</label>
+                <button type="button" onClick={() => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), enabled: !(settingsDraft.chatbot?.enabled) } })}
+                  className={`relative w-10 h-5 rounded-full transition-colors ${settingsDraft.chatbot?.enabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
+                  <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${settingsDraft.chatbot?.enabled ? 'left-5.5' : 'left-0.5'}`} />
+                </button>
+              </div>
+              <div className="grid md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">Bot Name</label>
+                  <input type="text" value={settingsDraft.chatbot?.name || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), name: e.target.value } })}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs" placeholder="CSV Tree Assistant" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">Welcome Message</label>
+                  <input type="text" value={settingsDraft.chatbot?.welcomeMessage || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), welcomeMessage: e.target.value } })}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs" placeholder="Hi! How can I help?" />
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">System Instruction</label>
+                <textarea value={settingsDraft.chatbot?.systemInstruction || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), systemInstruction: e.target.value } })}
+                  rows={3} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs resize-none" placeholder="You are a helpful assistant for CSV Tree..." />
+              </div>
+              <div className="grid md:grid-cols-3 gap-4">
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">Provider</label>
+                  <select value={settingsDraft.chatbot?.provider || 'openai'} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), provider: e.target.value } })}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs">
+                    <option value="openai">OpenAI</option>
+                    <option value="groq">Groq</option>
+                    <option value="mistral">Mistral</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="gemini">Gemini (OpenAI compat)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">Model</label>
+                  <input type="text" value={settingsDraft.chatbot?.model || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), model: e.target.value } })}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs" placeholder="gpt-4o-mini" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">API Key</label>
+                  <input type="password" value={settingsDraft.chatbot?.apiKey || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), apiKey: e.target.value } })}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs" placeholder="sk-..." />
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">Suggested Questions (one per line)</label>
+                <textarea value={(settingsDraft.chatbot?.suggestedQuestions || []).join('\n')} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), suggestedQuestions: e.target.value.split('\n').filter(Boolean) } })}
+                  rows={4} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs resize-none" placeholder={"How do I generate metadata?\nWhat file formats are supported?"} />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">Max conversation messages</label>
+                <input type="number" min={5} max={50} value={settingsDraft.chatbot?.maxMessages || 20} onChange={(e) => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), maxMessages: Number(e.target.value) } })}
+                  className="w-24 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs" />
+              </div>
+            </div>
+            <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
+              <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+                {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save chatbot settings
               </button>
             </div>
           </div>
