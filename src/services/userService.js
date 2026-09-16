@@ -738,6 +738,8 @@ export const DEFAULT_SETTINGS = {
     tagline: 'AI Metadata Generator',
     description: 'AI-powered metadata generator for microstock contributors. Optimized titles, descriptions and keywords in seconds.',
     logoUrl: '/logo.png',
+    logoUrlDark: '',
+    footerLogoUrl: '',
     favicon: '/favicon.png',
   },
 

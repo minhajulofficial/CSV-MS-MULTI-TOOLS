@@ -49,11 +49,7 @@ export default function Topbar({
 
   return (
     <>
-      <header className={`fixed top-0 right-0 ${
-        withToolNav
-          ? 'left-0 lg:left-[var(--toolnav-w,220px)]'
-          : hideSidebarToggle || sidebarCollapsed ? 'left-0' : 'left-0 lg:left-[200px]'
-      } h-[56px] z-30 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800`}>
+      <header className="fixed top-0 left-0 right-0 h-[56px] z-30 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800">
         <div className="flex items-center gap-2">
           {withToolNav && (
             <>

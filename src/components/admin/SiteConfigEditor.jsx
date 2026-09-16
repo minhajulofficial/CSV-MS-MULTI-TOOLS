@@ -447,7 +447,9 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Field label="Tagline"><Text value={brand.tagline} onChange={(v) => patch('brand', { tagline: v })} /></Field>
           <Field label="Accent text" hint="Coloured prefix in logo (e.g. CSV)"><Text value={brand.nameAccent} onChange={(v) => patch('brand', { nameAccent: v })} /></Field>
           <Field label="Plain text" hint="Rest of logo (e.g. TREE)"><Text value={brand.nameRest} onChange={(v) => patch('brand', { nameRest: v })} /></Field>
-          <Field label="Logo image" hint="Upload or paste URL. Replaces text logo."><ImageUploadField slot="logo" value={brand.logoUrl} onChange={(v) => patch('brand', { logoUrl: v })} /></Field>
+          <Field label="Logo — light mode" hint="Header logo on light theme. Upload or paste URL."><ImageUploadField slot="logo" value={brand.logoUrl} onChange={(v) => patch('brand', { logoUrl: v })} /></Field>
+          <Field label="Logo — dark mode" hint="Header logo on dark theme. Empty = auto white version."><ImageUploadField slot="logo-dark" value={brand.logoUrlDark} onChange={(v) => patch('brand', { logoUrlDark: v })} /></Field>
+          <Field label="Footer logo" hint="Separate logo for the dark footer. Empty = dark-mode logo."><ImageUploadField slot="footer-logo" value={brand.footerLogoUrl} onChange={(v) => patch('brand', { footerLogoUrl: v })} /></Field>
           <Field label="Favicon" hint="Upload or paste URL."><ImageUploadField slot="favicon" value={brand.favicon} onChange={(v) => patch('brand', { favicon: v })} /></Field>
           <div className="md:col-span-2">
             <Field label="Site description"><TextArea value={brand.description} onChange={(v) => patch('brand', { description: v })} /></Field>

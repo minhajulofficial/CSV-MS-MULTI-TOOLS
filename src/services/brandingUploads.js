@@ -39,8 +39,9 @@ function extFor(file) {
 }
 
 /**
- * Upload a branding image. `slot` is one of 'logo' | 'favicon' | 'og-image'
- * (used for the storage path only). Resolves with the public URL.
+ * Upload a branding image. `slot` is one of 'logo' | 'logo-dark' |
+ * 'footer-logo' | 'favicon' | 'og-image' (used for the storage path
+ * only). Resolves with the public URL.
  */
 export async function uploadBrandImage(file, slot = 'logo') {
   if (!file) throw new Error('No file selected.');
@@ -58,7 +59,7 @@ export async function uploadBrandImage(file, slot = 'logo') {
   const client = getSupabase();
   if (!client) throw new Error('Supabase client failed to initialise.');
 
-  const safeSlot = /^(logo|favicon|og-image)$/.test(slot) ? slot : 'logo';
+  const safeSlot = /^(logo|logo-dark|footer-logo|favicon|og-image)$/.test(slot) ? slot : 'logo';
   const path = `branding/${safeSlot}-${Date.now()}.${extFor(file)}`;
 
   try {

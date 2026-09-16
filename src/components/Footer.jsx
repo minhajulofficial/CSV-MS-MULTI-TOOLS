@@ -48,7 +48,7 @@ export default function Footer() {
       <div className="max-w-4xl mx-auto">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8">
           <div>
-            <SiteBrand size="lg" variant="dark" className="mb-2" />
+            <SiteBrand size="lg" slot="footer" className="mb-2" />
             <p className="text-xs text-gray-400 leading-relaxed mb-3">
               {footer.blurb || 'The most advanced AI-powered metadata tool for microstock contributors.'}
             </p>
