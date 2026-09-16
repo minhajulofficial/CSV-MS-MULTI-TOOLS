@@ -52,30 +52,30 @@ export default function Topbar({
       <header className="fixed top-0 left-0 right-0 h-[56px] z-30 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800">
         <div className="flex items-center gap-2">
           {withToolNav && (
-            <>
-              <button
-                type="button"
-                onClick={() => setNavOpen(!navOpen)}
-                className="lg:hidden p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
-                title={navOpen ? 'Close navigation' : 'Open navigation'}
-                aria-label={navOpen ? 'Close navigation' : 'Open navigation'}
-                aria-expanded={navOpen}
-              >
-                {navOpen ? <X size={18} /> : <Menu size={18} />}
-              </button>
-              <button
-                type="button"
-                onClick={toggleNav}
-                className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-                title={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                aria-label={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                aria-expanded={!navCollapsed}
-              >
-                {navCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setNavOpen(!navOpen)}
+              className="lg:hidden p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+              title={navOpen ? 'Close navigation' : 'Open navigation'}
+              aria-label={navOpen ? 'Close navigation' : 'Open navigation'}
+              aria-expanded={navOpen}
+            >
+              {navOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
           )}
           <SiteBrand />
+          {withToolNav && (
+            <button
+              type="button"
+              onClick={toggleNav}
+              className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+              title={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={navCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!navCollapsed}
+            >
+              {navCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+          )}
           {currentUser && !hideSidebarToggle && (
             <button onClick={onToggleSidebar} className="hidden lg:flex p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="Toggle sidebar">
               {sidebarCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
