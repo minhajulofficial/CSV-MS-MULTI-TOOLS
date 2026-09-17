@@ -1,7 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { Sparkles, ArrowRight } from 'lucide-react';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { injectHtmlWithScripts } from '../utils/injectHtmlScripts';
 
 /**
  * Generic ad slot. Configured per-position from the admin panel
@@ -28,10 +27,14 @@ export default function AdSlot({ slotId, className = '', variant = 'default' }) 
   let inner = null;
   if (slot.type === 'html' && slot.html) {
     // Ad-network embed (Adsterra banner / native banner, AdSense, etc.).
-    // Cannot use dangerouslySetInnerHTML because the browser does not
-    // execute <script> tags inserted via innerHTML — see
-    // src/utils/injectHtmlScripts.js for the workaround.
-    inner = <AdHtml html={slot.html} />;
+    // Rendered in an isolated <iframe srcDoc> instead of the main
+    // document on purpose:
+    //  - Adsterra banner snippets use document.write, which wipes the
+    //    whole page (or silently does nothing) when injected into a
+    //    live SPA document. Inside an iframe document it works.
+    //  - Every slot gets its own window, so multiple banners no longer
+    //    overwrite each other's global `atOptions` config.
+    inner = <AdHtml html={slot.html} height={slot.height} />;
   } else if (slot.type === 'image' && slot.imageUrl) {
     const img = (
       <img
@@ -142,12 +145,20 @@ export default function AdSlot({ slotId, className = '', variant = 'default' }) 
   );
 }
 
-// Mounts an ad-network HTML snippet so its <script> tags actually run.
-// Re-mounts whenever the html string changes.
-function AdHtml({ html }) {
-  const containerRef = useRef(null);
-  useEffect(() => {
-    return injectHtmlWithScripts(containerRef.current, html);
-  }, [html]);
-  return <div ref={containerRef} className="ad-slot-html overflow-hidden" />;
+// Mounts an ad-network HTML snippet inside an isolated iframe so its
+// <script> tags (including document.write-based loaders like Adsterra's
+// invoke.js) actually run without touching the main page. Re-mounts
+// whenever the html string changes.
+function AdHtml({ html, height }) {
+  const h = Number(height) > 0 ? Number(height) : 250;
+  const doc = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;}</style></head><body>${html}</body></html>`;
+  return (
+    <iframe
+      title="Advertisement"
+      srcDoc={doc}
+      scrolling="no"
+      frameBorder="0"
+      style={{ width: '100%', height: h, border: 0, display: 'block', overflow: 'hidden' }}
+    />
+  );
 }

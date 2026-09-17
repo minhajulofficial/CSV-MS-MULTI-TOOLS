@@ -596,7 +596,8 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </p>
         <div className="mb-3 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700/40 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
           <strong>Adsterra:</strong> use type <em>Raw HTML / ad network</em> and paste the <strong>Banner</strong> or <strong>Native Banner</strong> snippet
-          here. <strong>Popunder</strong> and <strong>Social Bar</strong> formats do <em>not</em> belong in slots — paste those
+          here, then set its Height. Each slot renders isolated, so use a <strong>separate placement code per slot</strong> — never paste the same banner code twice.
+          <strong>Popunder</strong> and <strong>Social Bar</strong> formats do <em>not</em> belong in slots — paste those
           into <em>Site-wide scripts</em> below instead, otherwise they will not load.
         </div>
         <ListEditor
@@ -638,11 +639,16 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                 </>
               )}
               {slot.type === 'html' && (
-                <div className="md:col-span-2">
-                  <Field label="HTML / embed code" hint="Paste the full embed snippet from your ad network (AdSense, Adsterra, PropellerAds, etc.). Rendered as-is — trusted networks only.">
-                    <TextArea rows={7} value={slot.html} onChange={(v) => update({ html: v })} placeholder={'<script async src="..."></script>\n<ins class="adsbygoogle" ...></ins>'} />
+                <>
+                  <Field label="Height (px)" hint="Banner height — 250 for 300×250, 90 for 728×90, 50 for 320×50, 600 for 300×600.">
+                    <Text type="number" value={slot.height ?? 250} onChange={(v) => update({ height: Number(v) > 0 ? Number(v) : 250 })} placeholder="250" />
                   </Field>
-                </div>
+                  <div className="md:col-span-2">
+                    <Field label="HTML / embed code" hint="Paste the full embed snippet from your ad network (AdSense, Adsterra, PropellerAds, etc.). Rendered as-is — trusted networks only.">
+                      <TextArea rows={7} value={slot.html} onChange={(v) => update({ html: v })} placeholder={'<script async src="..."></script>\n<ins class="adsbygoogle" ...></ins>'} />
+                    </Field>
+                  </div>
+                </>
               )}
             </div>
           )}

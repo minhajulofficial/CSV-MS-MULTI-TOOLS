@@ -799,10 +799,10 @@ export const DEFAULT_SETTINGS = {
   // Generic in-page ad slots. Each slot can render: image+href, raw HTML
   // (for ad networks like AdSense), or a custom CTA card.
   adSlots: {
-    'dashboard-mid': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', label: 'Sponsored' },
-    'dashboard-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', label: 'Sponsored' },
-    'sidebar-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', label: 'Sponsored' },
-    'pricing-top': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', label: 'Sponsored' },
+    'dashboard-mid': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, label: 'Sponsored' },
+    'dashboard-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, label: 'Sponsored' },
+    'sidebar-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, label: 'Sponsored' },
+    'pricing-top': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, label: 'Sponsored' },
   },
 
   // Site-wide notifications shown in the bell popover (newest first).
