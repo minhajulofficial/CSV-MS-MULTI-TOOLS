@@ -4,15 +4,19 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
 
 /**
- * Generic ad slot, styled to blend in as native site content — a quiet
- * bordered card with a tiny "Advertisement" tag (kept for ad-policy
- * compliance) instead of a loud promo frame.
+ * Generic ad slot, styled as native site content — a site-style
+ * rounded card that hugs the creative edge-to-edge (100% fit, no
+ * inner gaps), with a tiny translucent "Ad" badge overlaid in the
+ * corner for ad-policy compliance.
  *
  * Render modes:
- *   - "image": image + href (fast, used for custom partner banners)
- *   - "html":  raw HTML (ad-network embeds, e.g. Adsterra) rendered in
+ *   - "image": image + href fills the frame (fast, custom banners)
+ *   - "html":  raw HTML (ad-network embeds, e.g. Adstra) rendered in
  *              an isolated iframe so document.write loaders work and
- *              multiple banners can't clash over globals.
+ *              multiple banners can't clash over globals. Fixed
+ *              Width × Height frames the creative exactly and scales
+ *              down on narrow screens instead of cropping; empty
+ *              width = fluid full-width.
  *   - "card":  built-in title/body card with CTA
  *
  * Audience targeting (admin-controlled per slot):
@@ -33,6 +37,30 @@ export default function AdSlot({ slotId, className = '' }) {
   const { settings } = useSiteSettings();
   const { currentUser, userDoc } = useAuth();
   const slot = settings?.adSlots?.[slotId];
+
+  const w = Number(slot?.width) > 0 ? Number(slot.width) : 0;
+  const h = Number(slot?.height) > 0 ? Number(slot.height) : 250;
+  const isFixedHtml = !!slot && slot.type === 'html' && !!slot.html && w > 0;
+
+  // Available content width (for scaling fixed-size creatives down on
+  // narrow screens). Measured on the full-width outer row, never on
+  // the shrunk frame itself.
+  const measureRef = useRef(null);
+  const [avail, setAvail] = useState(0);
+  useEffect(() => {
+    if (!isFixedHtml || !measureRef.current) return undefined;
+    const el = measureRef.current;
+    const update = () => setAvail(el.clientWidth || 0);
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [isFixedHtml]);
+
   if (!slot || slot.enabled === false) return null;
 
   const aud = slot.audience || 'all';
@@ -41,24 +69,34 @@ export default function AdSlot({ slotId, className = '' }) {
   if (aud === 'paid' && (!currentUser || plan === 'free')) return null;
   if (aud === 'free' && currentUser && plan !== 'free') return null;
 
+  const scale = isFixedHtml && avail > 0 ? Math.min(1, avail / w) : 1;
+
   let inner = null;
   if (slot.type === 'html' && slot.html) {
-    // Ad-network embed (Adsterra banner / native banner, AdSense, etc.).
-    // Rendered in an isolated <iframe srcDoc> instead of the main
-    // document on purpose:
-    //  - Adsterra banner snippets use document.write, which wipes the
-    //    whole page (or silently does nothing) when injected into a
-    //    live SPA document. Inside an iframe document it works.
-    //  - Every slot gets its own window, so multiple banners no longer
-    //    overwrite each other's global `atOptions` config.
-    inner = <AdHtml html={slot.html} height={slot.height} width={slot.width} />;
+    // Isolated <iframe srcDoc>: Adsterra-style document.write loaders
+    // run during iframe parsing, and every slot gets its own window
+    // so banners never overwrite each other's globals.
+    const doc = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;}body{text-align:center;}</style></head><body>${slot.html}</body></html>`;
+    inner = (
+      <iframe
+        title="Advertisement"
+        srcDoc={doc}
+        scrolling="no"
+        frameBorder="0"
+        style={
+          isFixedHtml
+            ? { width: w, height: h, border: 0, display: 'block', overflow: 'hidden', transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: 'top left' }
+            : { width: '100%', height: h, border: 0, display: 'block', overflow: 'hidden' }
+        }
+      />
+    );
   } else if (slot.type === 'image' && slot.imageUrl) {
     const img = (
       <img
         src={slot.imageUrl}
         alt={slot.title || 'Sponsored'}
         loading="lazy"
-        className="block w-full h-auto rounded-xl"
+        className="block w-full h-auto"
       />
     );
     inner = slot.href ? (
@@ -75,7 +113,7 @@ export default function AdSlot({ slotId, className = '' }) {
     );
   } else if (slot.type === 'card' && (slot.title || slot.body)) {
     const card = (
-      <div className="relative rounded-xl bg-gradient-to-br from-emerald-50 via-white to-cyan-50 dark:from-emerald-900/30 dark:via-gray-900 dark:to-cyan-900/30 p-5 overflow-hidden">
+      <div className="relative bg-gradient-to-br from-emerald-50 via-white to-cyan-50 dark:from-emerald-900/30 dark:via-gray-900 dark:to-cyan-900/30 p-5 overflow-hidden">
         <div className="absolute inset-0 opacity-40 pointer-events-none bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.18),transparent_60%)]" />
         <div className="relative">
           {slot.title && (
@@ -114,74 +152,18 @@ export default function AdSlot({ slotId, className = '' }) {
   }
 
   return (
-    <div className={`my-5 ${className}`} data-slot={slotId}>
-      <div className="rounded-2xl border border-gray-200/80 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden">
-        <div className="flex items-center justify-end px-4 pt-2">
-          <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-gray-300 dark:text-gray-600">
-            Advertisement
+    <div ref={measureRef} className={`my-5 ${className}`} data-slot={slotId}>
+      <div className="flex justify-center">
+        <div
+          className="relative max-w-full overflow-hidden rounded-2xl border border-gray-200/80 dark:border-gray-800 bg-white dark:bg-gray-900"
+          style={isFixedHtml ? { width: w * scale, height: h * scale, flexShrink: 0 } : { width: '100%' }}
+        >
+          {inner}
+          <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/45 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.14em] text-white/90">
+            Ad
           </span>
         </div>
-        <div className="px-4 pb-4 pt-1">{inner}</div>
       </div>
-    </div>
-  );
-}
-
-// Mounts an ad-network HTML snippet inside an isolated iframe so its
-// <script> tags (including document.write-based loaders like Adsterra's
-// invoke.js) actually run without touching the main page. Re-mounts
-// whenever the html string changes.
-//
-// Sizing: when the admin sets a fixed Width (e.g. 728 leaderboard,
-// 468 banner) the frame is exactly that wide and centered — no more
-// left-aligned creative with dead whitespace. On narrow screens the
-// frame scales down proportionally instead of cropping the creative.
-// Empty width = fluid full-width (for responsive / native units).
-function AdHtml({ html, height, width }) {
-  const h = Number(height) > 0 ? Number(height) : 250;
-  const w = Number(width) > 0 ? Number(width) : 0;
-  const wrapRef = useRef(null);
-  const [scale, setScale] = useState(1);
-
-  useEffect(() => {
-    if (!w || !wrapRef.current) {
-      setScale(1);
-      return undefined;
-    }
-    const el = wrapRef.current;
-    const update = () => {
-      const avail = el.clientWidth || 0;
-      setScale(avail > 0 ? Math.min(1, avail / w) : 1);
-    };
-    update();
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(update);
-      ro.observe(el);
-      return () => ro.disconnect();
-    }
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [w]);
-
-  const doc = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;}body{text-align:center;}</style></head><body>${html}</body></html>`;
-  return (
-    <div ref={wrapRef} style={{ width: '100%', overflow: 'hidden', height: w > 0 ? h * scale : h }}>
-      <iframe
-        title="Advertisement"
-        srcDoc={doc}
-        scrolling="no"
-        frameBorder="0"
-        style={{
-          width: w > 0 ? w : '100%',
-          height: h,
-          border: 0,
-          display: 'block',
-          overflow: 'hidden',
-          margin: '0 auto',
-          transform: scale < 1 ? `scale(${scale})` : undefined,
-          transformOrigin: 'top center',
-        }}
-      />
     </div>
   );
 }
