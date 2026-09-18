@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -51,7 +51,7 @@ export default function AdSlot({ slotId, className = '' }) {
     //    live SPA document. Inside an iframe document it works.
     //  - Every slot gets its own window, so multiple banners no longer
     //    overwrite each other's global `atOptions` config.
-    inner = <AdHtml html={slot.html} height={slot.height} />;
+    inner = <AdHtml html={slot.html} height={slot.height} width={slot.width} />;
   } else if (slot.type === 'image' && slot.imageUrl) {
     const img = (
       <img
@@ -131,16 +131,57 @@ export default function AdSlot({ slotId, className = '' }) {
 // <script> tags (including document.write-based loaders like Adsterra's
 // invoke.js) actually run without touching the main page. Re-mounts
 // whenever the html string changes.
-function AdHtml({ html, height }) {
+//
+// Sizing: when the admin sets a fixed Width (e.g. 728 leaderboard,
+// 468 banner) the frame is exactly that wide and centered — no more
+// left-aligned creative with dead whitespace. On narrow screens the
+// frame scales down proportionally instead of cropping the creative.
+// Empty width = fluid full-width (for responsive / native units).
+function AdHtml({ html, height, width }) {
   const h = Number(height) > 0 ? Number(height) : 250;
-  const doc = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;}</style></head><body>${html}</body></html>`;
+  const w = Number(width) > 0 ? Number(width) : 0;
+  const wrapRef = useRef(null);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    if (!w || !wrapRef.current) {
+      setScale(1);
+      return undefined;
+    }
+    const el = wrapRef.current;
+    const update = () => {
+      const avail = el.clientWidth || 0;
+      setScale(avail > 0 ? Math.min(1, avail / w) : 1);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [w]);
+
+  const doc = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;}body{text-align:center;}</style></head><body>${html}</body></html>`;
   return (
-    <iframe
-      title="Advertisement"
-      srcDoc={doc}
-      scrolling="no"
-      frameBorder="0"
-      style={{ width: '100%', height: h, border: 0, display: 'block', overflow: 'hidden' }}
-    />
+    <div ref={wrapRef} style={{ width: '100%', overflow: 'hidden', height: w > 0 ? h * scale : h }}>
+      <iframe
+        title="Advertisement"
+        srcDoc={doc}
+        scrolling="no"
+        frameBorder="0"
+        style={{
+          width: w > 0 ? w : '100%',
+          height: h,
+          border: 0,
+          display: 'block',
+          overflow: 'hidden',
+          margin: '0 auto',
+          transform: scale < 1 ? `scale(${scale})` : undefined,
+          transformOrigin: 'top center',
+        }}
+      />
+    </div>
   );
 }

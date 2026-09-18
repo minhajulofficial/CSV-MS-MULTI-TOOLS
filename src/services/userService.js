@@ -800,15 +800,15 @@ export const DEFAULT_SETTINGS = {
   // (for ad networks like AdSense), or a custom CTA card.
   // `audience`: 'all' | 'free' (free plan + guests) | 'paid' | 'guests'.
   adSlots: {
-    'dashboard-mid': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, audience: 'all', label: 'Sponsored' },
-    'dashboard-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, audience: 'all', label: 'Sponsored' },
-    'sidebar-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, audience: 'all', label: 'Sponsored' },
-    'pricing-top': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, audience: 'all', label: 'Sponsored' },
-    'site-top': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 90, audience: 'all', label: 'Sponsored' },
-    'site-bottom': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 250, audience: 'all', label: 'Sponsored' },
-    'tools-top': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 90, audience: 'all', label: 'Sponsored' },
-    'tools-bottom': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 250, audience: 'all', label: 'Sponsored' },
-    'landing-hero': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 90, audience: 'all', label: 'Sponsored' },
+    'dashboard-mid': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, width: '', audience: 'all', label: 'Sponsored' },
+    'dashboard-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, width: '', audience: 'all', label: 'Sponsored' },
+    'sidebar-bottom': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, width: '', audience: 'all', label: 'Sponsored' },
+    'pricing-top': { enabled: false, type: 'image', imageUrl: '', href: '', html: '', height: 250, width: '', audience: 'all', label: 'Sponsored' },
+    'site-top': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 90, width: 728, audience: 'all', label: 'Sponsored' },
+    'site-bottom': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 250, width: '', audience: 'all', label: 'Sponsored' },
+    'tools-top': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 90, width: 728, audience: 'all', label: 'Sponsored' },
+    'tools-bottom': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 250, width: '', audience: 'all', label: 'Sponsored' },
+    'landing-hero': { enabled: false, type: 'html', imageUrl: '', href: '', html: '', height: 90, width: 728, audience: 'all', label: 'Sponsored' },
   },
 
   // Site-wide notifications shown in the bell popover (newest first).

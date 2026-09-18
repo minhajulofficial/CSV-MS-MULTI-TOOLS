@@ -654,8 +654,11 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               )}
               {slot.type === 'html' && (
                 <>
-                  <Field label="Height (px)" hint="Banner height — 250 for 300×250, 90 for 728×90, 50 for 320×50, 600 for 300×600.">
-                    <Text type="number" value={slot.height ?? 250} onChange={(v) => update({ height: Number(v) > 0 ? Number(v) : 250 })} placeholder="250" />
+                  <Field label="Width (px)" hint="728 for leaderboard, 468 for banner. Empty = fluid full-width.">
+                    <Text type="number" value={slot.width ?? ''} onChange={(v) => update({ width: Number(v) > 0 ? Number(v) : '' })} placeholder="728" />
+                  </Field>
+                  <Field label="Height (px)" hint="90 for 728×90, 60 for 468×60, 250 for 300×250.">
+                    <Text type="number" value={slot.height ?? 250} onChange={(v) => update({ height: Number(v) > 0 ? Number(v) : 250 })} placeholder="90" />
                   </Field>
                   <div className="md:col-span-2">
                     <Field label="HTML / embed code" hint="Paste the full embed snippet from your ad network (AdSense, Adsterra, PropellerAds, etc.). Rendered as-is — trusted networks only.">
