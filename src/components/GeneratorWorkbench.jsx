@@ -15,7 +15,6 @@ import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToo
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
 import { embedMetadata, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
-import JSZip from 'jszip';
 import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
 import ApiKeysModal from './ApiKeysModal';
@@ -543,6 +542,9 @@ export default function GeneratorWorkbench() {
     const embedCount = valid.filter((e) => isEmbedFileAllowed(e.file.name, embedTypes)).length;
     toast.info(`Embedding ${embedCount} of ${valid.length} file${valid.length === 1 ? '' : 's'}${includePreviews ? ' + JPG previews' : ''}...`);
     try {
+      // jszip loads on demand so the main bundle stays light — it's
+      // only needed when the user actually downloads a ZIP.
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const embedErrors = [];
       for (const entry of valid) {

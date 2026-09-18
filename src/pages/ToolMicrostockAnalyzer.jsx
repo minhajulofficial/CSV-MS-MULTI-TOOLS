@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
+import PageLoader from '../components/PageLoader';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -367,23 +368,23 @@ export default function ToolMicrostockAnalyzer() {
           </div>
 
           {mode === 'intel' ? (
-            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+            <Suspense fallback={<PageLoader variant="inline" />}>
               <MarketIntelligenceModule />
             </Suspense>
           ) : mode === 'adobe' ? (
-            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+            <Suspense fallback={<PageLoader variant="inline" />}>
               <AdobeAnalyticsTool />
             </Suspense>
           ) : mode === 'niches' ? (
-            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+            <Suspense fallback={<PageLoader variant="inline" />}>
               <TrendingNichesTool />
             </Suspense>
           ) : mode === 'topdl' ? (
-            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+            <Suspense fallback={<PageLoader variant="inline" />}>
               <TopDownloadsTool />
             </Suspense>
           ) : mode === 'topkw' ? (
-            <Suspense fallback={<div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-green-500" /></div>}>
+            <Suspense fallback={<PageLoader variant="inline" />}>
               <TopKeywordsTool />
             </Suspense>
           ) : (

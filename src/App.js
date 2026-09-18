@@ -10,6 +10,7 @@ import AdminRoute from './components/auth/AdminRoute';
 import ToolGateGuard from './components/ToolGateGuard';
 import GlobalScripts from './components/GlobalScripts';
 import SiteFavicon from './components/SiteFavicon';
+import PageLoader from './components/PageLoader';
 import ErrorBoundary from './components/ErrorBoundary';
 import PublicOnly from './components/PublicOnly';
 import FloatingWidgets from './components/FloatingWidgets';
@@ -60,11 +61,7 @@ const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
 const FlowAiProCheckout = React.lazy(() => import('./pages/FlowAiProCheckout'));
 
 function ToolFallback() {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-[#0a1a0f] text-gray-500 dark:text-gray-400 text-xs">
-      Loading tool…
-    </div>
-  );
+  return <PageLoader />;
 }
 
 function AppRoutes() {

@@ -1,5 +1,6 @@
 // Shared UI primitives for the Microstock Intelligence module.
-import { Loader2, Info, AlertTriangle, Inbox } from 'lucide-react';
+import { Info, AlertTriangle, Inbox } from 'lucide-react';
+import PageLoader from '../../components/PageLoader';
 import { SOURCE_TONES, provenanceFor } from '../../services/intelProviders';
 import { momentumInfo } from '../../services/intelScoring';
 
@@ -109,12 +110,8 @@ export function EmptyState({ icon = <Inbox size={20} />, title = 'Nothing here y
   );
 }
 
-export function LoadingBlock({ label = 'Loading…' }) {
-  return (
-    <div className="flex items-center justify-center gap-2 py-12 text-xs text-gray-400 dark:text-gray-500">
-      <Loader2 size={14} className="animate-spin text-green-500" /> {label}
-    </div>
-  );
+export function LoadingBlock({ label }) {
+  return <PageLoader variant="inline" label={label} />;
 }
 
 export function NoteBanner({ tone = 'amber', children }) {

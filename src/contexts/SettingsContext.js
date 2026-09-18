@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { DEFAULT_SETTINGS, getAppSettings, subscribeToAppSettings } from '../services/userService';
 import { setEnabledProviders, setProviderAccess } from '../services/aiApi';
+import PageLoader from '../components/PageLoader';
 
 const SettingsContext = createContext({ settings: DEFAULT_SETTINGS, loading: true });
 
@@ -15,21 +15,10 @@ function pushProviderConfig(s) {
 }
 
 // Minimal full-screen splash shown while the first settings fetch is in
-// flight. Without it, every consumer momentarily renders against
-// `DEFAULT_SETTINGS` — so the user sees placeholder branding, pricing
-// tiers and tool cards flash in before Firestore replies. That flash
-// reads as a demo / broken state to first-time visitors. Rendering this
-// minimal splash for the few hundred ms it takes to resolve settings
-// keeps the first paint clean.
+// flight. Renders the shared PageLoader so boot looks identical to
+// every other loading state on the site.
 function SettingsSplash() {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-[#0a1a0f] text-gray-500 dark:text-gray-400">
-      <div className="flex items-center gap-2 text-xs uppercase tracking-[0.25em]">
-        <Sparkles size={14} className="text-green-500 animate-pulse" />
-        Loading…
-      </div>
-    </div>
-  );
+  return <PageLoader />;
 }
 
 export function SettingsProvider({ children }) {
