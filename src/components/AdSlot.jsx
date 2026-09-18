@@ -18,6 +18,8 @@ import { useAuth } from '../contexts/AuthContext';
  *              down on narrow screens instead of cropping; empty
  *              width = fluid full-width.
  *   - "card":  built-in title/body card with CTA
+ *   - "duo":   728×90 leaderboard + 320×50 mobile banner side by
+ *              side (stacked on mobile), each in its own iframe.
  *
  * Audience targeting (admin-controlled per slot):
  *   - "all":    everyone (default)
@@ -68,6 +70,19 @@ export default function AdSlot({ slotId, className = '' }) {
   if (aud === 'guests' && currentUser) return null;
   if (aud === 'paid' && (!currentUser || plan === 'free')) return null;
   if (aud === 'free' && currentUser && plan !== 'free') return null;
+
+  if (slot.type === 'duo' && (slot.html || slot.html2)) {
+    return (
+      <div className={`my-5 ${className}`} data-slot={slotId}>
+        <div className="relative overflow-hidden rounded-2xl border border-gray-200/80 dark:border-gray-800 bg-white dark:bg-gray-900 p-3">
+          <DuoAd left={slot.html} right={slot.html2} />
+          <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/45 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.14em] text-white/90">
+            Ad
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   const scale = isFixedHtml && avail > 0 ? Math.min(1, avail / w) : 1;
 
@@ -162,6 +177,86 @@ export default function AdSlot({ slotId, className = '' }) {
           <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/45 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.14em] text-white/90">
             Ad
           </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Duo banner unit: 728×90 leaderboard + 320×50 mobile banner in one
+// site-styled strip. Each side renders in its own isolated iframe
+// (separate windows = no atOptions conflicts). Desktop shows them
+// side by side scaled to fit the row; mobile stacks them, each scaled
+// to fit the screen.
+const DUO_GAP = 12;
+const DUO_ROW_H = 90;
+
+function duoDoc(html) {
+  return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;}body{text-align:center;}</style></head><body>${html}</body></html>`;
+}
+
+function DuoFrame({ html, w, h, scale }) {
+  return (
+    <div
+      className="overflow-hidden rounded-xl border border-gray-200/80 dark:border-gray-700 bg-white"
+      style={{ width: w * scale, height: h * scale, flexShrink: 0 }}
+    >
+      <iframe
+        title="Advertisement"
+        srcDoc={duoDoc(html)}
+        scrolling="no"
+        frameBorder="0"
+        style={{ width: w, height: h, border: 0, display: 'block', overflow: 'hidden', transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: 'top left' }}
+      />
+    </div>
+  );
+}
+
+function DuoAd({ left, right }) {
+  const ref = useRef(null);
+  const [avail, setAvail] = useState(0);
+  useEffect(() => {
+    if (!ref.current) return undefined;
+    const el = ref.current;
+    const update = () => setAvail(el.clientWidth || 0);
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  const sides = [
+    left ? { html: left, w: 728, h: 90 } : null,
+    right ? { html: right, w: 320, h: 50 } : null,
+  ].filter(Boolean);
+  if (!sides.length) return null;
+
+  const totalW = sides.reduce((a, s) => a + s.w, 0) + DUO_GAP * Math.max(0, sides.length - 1);
+  const sideBySide = avail >= 768;
+  const rowScale = sideBySide && avail > 0 && totalW > 0 ? Math.min(1, avail / totalW) : 1;
+
+  if (!sideBySide) {
+    return (
+      <div ref={ref} className="flex w-full flex-col items-center justify-center gap-3">
+        {sides.map((s, i) => {
+          const sc = avail > 0 ? Math.min(1, avail / s.w) : 1;
+          return <DuoFrame key={i} html={s.html} w={s.w} h={s.h} scale={sc} />;
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={ref} className="w-full">
+      <div className="flex items-center justify-center overflow-hidden" style={{ height: DUO_ROW_H * rowScale }}>
+        <div className="flex items-center" style={{ gap: DUO_GAP, height: DUO_ROW_H, transform: rowScale < 1 ? `scale(${rowScale})` : undefined, transformOrigin: 'top center' }}>
+          {sides.map((s, i) => (
+            <DuoFrame key={i} html={s.html} w={s.w} h={s.h} scale={1} />
+          ))}
         </div>
       </div>
     </div>

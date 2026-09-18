@@ -605,6 +605,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           here, then set its Height. Each slot renders isolated, so use a <strong>separate placement code per slot</strong> — never paste the same banner code twice.
           <strong>Popunder</strong> and <strong>Social Bar</strong> formats do <em>not</em> belong in slots — paste those
           into <em>Site-wide scripts</em> below instead, otherwise they will not load.
+          <strong>Duo</strong> type shows a 728×90 + 320×50 pair side-by-side (stacked on mobile).
         </div>
         <ListEditor
           items={adSlotsList}
@@ -622,6 +623,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                   <option value="card">Built-in card</option>
                   <option value="image">Image banner</option>
                   <option value="html">Raw HTML / ad network</option>
+                  <option value="duo">Duo banners (728×90 + 320×50)</option>
                 </select>
               </Field>
               <Field label="Sponsored label" hint="Tiny label above the ad. Defaults to 'Sponsored'.">
@@ -650,6 +652,20 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                 <>
                   <Field label="Image (upload or URL)"><ImageUploadField value={slot.imageUrl} onChange={(v) => update({ imageUrl: v })} /></Field>
                   <Field label="Click URL"><Text value={slot.href} onChange={(v) => update({ href: v })} placeholder="https://..." /></Field>
+                </>
+              )}
+              {slot.type === 'duo' && (
+                <>
+                  <div className="md:col-span-2">
+                    <Field label="Left HTML — 728×90 leaderboard" hint="Paste the leaderboard snippet.">
+                      <TextArea rows={5} value={slot.html} onChange={(v) => update({ html: v })} placeholder="<script>...</script>" />
+                    </Field>
+                  </div>
+                  <div className="md:col-span-2">
+                    <Field label="Right HTML — 320×50 mobile banner" hint="Paste the mobile banner snippet.">
+                      <TextArea rows={5} value={slot.html2} onChange={(v) => update({ html2: v })} placeholder="<script>...</script>" />
+                    </Field>
+                  </div>
                 </>
               )}
               {slot.type === 'html' && (
