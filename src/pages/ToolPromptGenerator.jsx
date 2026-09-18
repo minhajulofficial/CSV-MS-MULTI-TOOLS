@@ -7,6 +7,7 @@ import {
   Ruler, FileText, Layers, Image as ImageIcon, Plus,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -455,6 +456,7 @@ export default function ToolPromptGenerator() {
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 py-6">
           <Link to="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-xs mb-4 transition-colors">
             <ArrowLeft size={14} /> Back
@@ -844,6 +846,7 @@ export default function ToolPromptGenerator() {
             )}
           </section>
         </div>
+        <AdSlot slotId="tools-bottom" />
         <Footer />
       </main>
 

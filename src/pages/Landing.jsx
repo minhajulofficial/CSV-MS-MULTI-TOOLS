@@ -120,6 +120,7 @@ export default function Landing() {
           <AnnouncementBanner />
           <Hero loggedIn={loggedIn} freeCredits={freePlan.credits} onDemo={() => setShowTutorial(true)} brand={brand} />
           <BannerSlider />
+          <AdSlot slotId="landing-hero" />
           <ToolsGrid tools={settings?.tools} />
           <ExtensionsPanel />
           <HowItWorks />

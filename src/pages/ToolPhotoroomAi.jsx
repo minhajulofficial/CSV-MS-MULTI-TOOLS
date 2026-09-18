@@ -5,6 +5,7 @@ import {
   Key, Loader2, ImageMinus, Zap, Layers, Shield, Sparkles,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -89,6 +90,7 @@ export default function ToolPhotoroomAi() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav />
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         <div className="max-w-4xl mx-auto space-y-8 p-5 pb-12">
 
         {/* Hero — compact for all users */}
@@ -219,6 +221,7 @@ export default function ToolPhotoroomAi() {
           </div>
         )}
         </div>
+        <AdSlot slotId="tools-bottom" />
       </main>
       <Footer />
     </div>

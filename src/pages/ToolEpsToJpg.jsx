@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { Upload, Download, FileImage, Trash2, Loader2, CheckCircle2, XCircle, Image, ZoomIn, X } from 'lucide-react';
 import JSZip from 'jszip';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -138,6 +139,7 @@ export default function ToolEpsToJpg() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         <div className="max-w-[1200px] mx-auto px-4 py-6">
           {/* Upload Section */}
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 mb-4">
@@ -305,6 +307,7 @@ export default function ToolEpsToJpg() {
             </div>
           )}
         </div>
+        <AdSlot slotId="tools-bottom" />
       </main>
       <Footer />
     </div>

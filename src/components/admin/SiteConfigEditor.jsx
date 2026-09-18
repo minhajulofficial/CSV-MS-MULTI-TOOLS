@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { detectSecret } from '../../utils/secretGuard';
 import { uploadBrandImage } from '../../services/brandingUploads';
+import { AD_AUDIENCES } from '../AdSlot';
 
 const SECTIONS = [
   { id: 'brand', label: 'Branding & logo', icon: Palette, keywords: 'logo name tagline favicon' },
@@ -588,6 +589,11 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </p>
         <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
           Built-in positions:{' '}
+          <span className="font-mono">site-top</span> ·{' '}
+          <span className="font-mono">site-bottom</span> ·{' '}
+          <span className="font-mono">tools-top</span> ·{' '}
+          <span className="font-mono">tools-bottom</span> ·{' '}
+          <span className="font-mono">landing-hero</span> ·{' '}
           <span className="font-mono">dashboard-mid</span> ·{' '}
           <span className="font-mono">dashboard-bottom</span> ·{' '}
           <span className="font-mono">pricing-top</span> ·{' '}
@@ -620,6 +626,14 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               </Field>
               <Field label="Sponsored label" hint="Tiny label above the ad. Defaults to 'Sponsored'.">
                 <Text value={slot.label} onChange={(v) => update({ label: v })} placeholder="Sponsored" />
+              </Field>
+              <Field label="Audience" hint="Who sees this slot.">
+                <select value={slot.audience || 'all'} onChange={(e) => update({ audience: e.target.value })}
+                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
+                  {AD_AUDIENCES.map((a) => (
+                    <option key={a.id} value={a.id}>{a.label}</option>
+                  ))}
+                </select>
               </Field>
               <div className="flex items-end">
                 <Toggle value={slot.enabled !== false} onChange={(v) => update({ enabled: v })} label="Enabled" />

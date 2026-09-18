@@ -5,6 +5,7 @@ import {
   FileDown, Sparkles, BookOpen, ChevronDown,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -403,6 +404,7 @@ ${priorPromptsText() || '(none yet)'}`;
         <ToolNav />
         <Topbar hideSidebarToggle withToolNav />
         <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+          <AdSlot slotId="tools-top" />
           <div className="w-full max-w-3xl mx-auto px-4 py-6">
           <Link to="/tools" className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-400 hover:text-green-600 mb-4">
             <ArrowLeft size={13} /> Back
@@ -689,6 +691,7 @@ ${priorPromptsText() || '(none yet)'}`;
             </section>
           )}
         </div>
+          <AdSlot slotId="tools-bottom" />
           <Footer />
         </main>
       </div>

@@ -8,6 +8,7 @@ import {
   Globe, Languages,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -121,6 +122,7 @@ export default function Guide() {
       <Topbar hideSidebarToggle withToolNav />
 
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         {/* Hero */}
         <div className="bg-gradient-to-br from-emerald-600 via-green-600 to-teal-600 text-white">
           <div className="max-w-6xl mx-auto px-4 md:px-6 py-8 md:py-10">
@@ -342,6 +344,7 @@ export default function Guide() {
           </div>
         </div>
 
+        <AdSlot slotId="tools-bottom" />
         <Footer />
       </main>
     </div>

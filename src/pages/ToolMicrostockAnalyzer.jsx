@@ -38,6 +38,7 @@ import {
   ListOrdered,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -312,6 +313,7 @@ export default function ToolMicrostockAnalyzer() {
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         <div className="max-w-[1100px] mx-auto px-3 md:px-5 py-6">
           <header className="mb-6">
             <div className="inline-flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase tracking-[0.25em] mb-2">
@@ -730,6 +732,7 @@ export default function ToolMicrostockAnalyzer() {
             </>
           )}
         </div>
+        <AdSlot slotId="tools-bottom" />
         <Footer />
       </main>
     </div>

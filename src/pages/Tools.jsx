@@ -10,6 +10,7 @@ import {
   Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, ExternalLink, Crown, BarChart3,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -49,6 +50,7 @@ export default function Tools() {
       <Topbar sidebarCollapsed onToggleSidebar={() => {}} hideSidebarToggle />
 
       <main className="flex-1 pt-[56px]">
+        <AdSlot slotId="site-top" />
         <div className="max-w-6xl mx-auto px-4 pt-10 pb-16 w-full">
           {/* Hero */}
           <div className="text-center max-w-2xl mx-auto mb-10">
@@ -252,6 +254,7 @@ export default function Tools() {
             </Link>
           </div>
         </div>
+        <AdSlot slotId="site-bottom" />
         <Footer />
       </main>
     </div>

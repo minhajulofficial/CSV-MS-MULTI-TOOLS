@@ -13,6 +13,7 @@ import {
   Sliders, Palette as PaletteIcon,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -255,6 +256,7 @@ export default function ToolAscii() {
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         <div className="max-w-[1100px] mx-auto px-3 md:px-5 py-6">
           <header className="flex items-start gap-4 mb-6">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white flex items-center justify-center shadow-lg shrink-0">
@@ -447,6 +449,7 @@ export default function ToolAscii() {
             </aside>
           </div>
         </div>
+        <AdSlot slotId="tools-bottom" />
         <Footer />
       </main>
     </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Shield, Check, Loader2, Copy, Smartphone, User, Mail, MessageCircle, Receipt, ChevronRight } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import Footer from '../components/Footer';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -147,6 +148,7 @@ export default function FlowAiProCheckout() {
   <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
    <Topbar />
    <main className="flex-1 pt-[56px] ">
+     <AdSlot slotId="site-top" />
     <div className="max-w-3xl mx-auto px-4 py-6">
      <Link to={`/tools/flow-ai-pro/${type}/${id}`} className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-green-600 dark:text-gray-400 dark:hover:text-green-400 mb-4">
       <ArrowLeft size={12} /> Back to Details
@@ -321,6 +323,7 @@ export default function FlowAiProCheckout() {
       </form>
      </div>
     </div>
+     <AdSlot slotId="site-bottom" />
    </main>
    <Footer />
   </div>

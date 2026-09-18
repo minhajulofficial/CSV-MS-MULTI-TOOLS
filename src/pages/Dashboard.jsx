@@ -46,12 +46,14 @@ export default function Dashboard() {
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 py-5 page-enter">
           <AnnouncementBanner />
           <BannerSlider />
           <GeneratorWorkbench />
           <AdSlot slotId="dashboard-mid" />
         </div>
+        <AdSlot slotId="tools-bottom" />
         <Footer />
       </main>
     </div>

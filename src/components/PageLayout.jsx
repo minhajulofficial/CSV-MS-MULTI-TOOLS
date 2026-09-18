@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import Topbar from './Topbar';
 import ToolNav from './ToolNav';
 import Footer from './Footer';
+import AdSlot from './AdSlot';
 
 export default function PageLayout({
   children,
@@ -27,7 +28,9 @@ export default function PageLayout({
               <ArrowLeft size={16} /> {backLabel}
             </Link>
           )}
+          <AdSlot slotId="site-top" />
           {children}
+          <AdSlot slotId="site-bottom" />
         </div>
         <Footer />
       </main>

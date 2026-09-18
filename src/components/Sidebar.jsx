@@ -109,7 +109,7 @@ export default function Sidebar({ mode, setMode, settings, updateSetting, collap
         </Section>
 
         <div className="px-4 pb-6">
-          <AdSlot slotId="sidebar-bottom" variant="sidebar" />
+          <AdSlot slotId="sidebar-bottom" />
         </div>
       </aside>
     </>

@@ -9,6 +9,7 @@
 import React, { useState } from 'react';
 
 import Topbar from './Topbar';
+import AdSlot from './AdSlot';
 import ToolNav from './ToolNav';
 import Footer from './Footer';
 import SiteMeta from './SiteMeta';
@@ -31,9 +32,11 @@ export default function ToolGateGuard({ toolKey, children }) {
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         <div className="max-w-[720px] mx-auto px-3 md:px-5 py-10">
           <ToolGateBanner gate={gate} toolLabel={meta.label} onSignIn={() => setShowAuth(true)} />
         </div>
+        <AdSlot slotId="tools-bottom" />
       </main>
 
       <Footer />

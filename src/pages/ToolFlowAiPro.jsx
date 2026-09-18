@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Sparkles, Crown, Puzzle, ExternalLink, Play, Check, Shield, Zap, ArrowRight, Star } from 'lucide-react';
 import Topbar from '../components/Topbar';
+import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
@@ -70,6 +71,7 @@ export default function ToolFlowAiPro() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav />
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+        <AdSlot slotId="tools-top" />
         <div className="max-w-6xl mx-auto px-4 py-6 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold uppercase tracking-wider mb-4">
             <Crown size={12} /> Flow AI Pro — Central Hub
@@ -228,6 +230,7 @@ export default function ToolFlowAiPro() {
             <p className="text-sm text-gray-700 dark:text-gray-300">All purchases are verified by admin. Need help? Contact via Messages in admin or email support.</p>
           </div>
         </div>
+        <AdSlot slotId="tools-bottom" />
       </main>
       <Footer />
     </div>
