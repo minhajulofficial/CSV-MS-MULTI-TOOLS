@@ -18,8 +18,8 @@ import { useAuth } from '../contexts/AuthContext';
  *              down on narrow screens instead of cropping; empty
  *              width = fluid full-width.
  *   - "card":  built-in title/body card with CTA
- *   - "duo":   728×90 leaderboard + 320×50 mobile banner side by
- *              side (stacked on mobile), each in its own iframe.
+ *   - "duo":   728×90 leaderboard + up to two 320×50 banners side
+ *              by side (stacked on mobile), each in its own iframe.
  *
  * Audience targeting (admin-controlled per slot):
  *   - "all":    everyone (default)
@@ -71,11 +71,11 @@ export default function AdSlot({ slotId, className = '' }) {
   if (aud === 'paid' && (!currentUser || plan === 'free')) return null;
   if (aud === 'free' && currentUser && plan !== 'free') return null;
 
-  if (slot.type === 'duo' && (slot.html || slot.html2)) {
+  if (slot.type === 'duo' && (slot.html || slot.html2 || slot.html3)) {
     return (
       <div className={`my-5 ${className}`} data-slot={slotId}>
         <div className="relative overflow-hidden rounded-2xl border border-gray-200/80 dark:border-gray-800 bg-white dark:bg-gray-900 p-3">
-          <DuoAd left={slot.html} right={slot.html2} />
+          <DuoAd left={slot.html} right={slot.html2} third={slot.html3} />
           <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/45 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.14em] text-white/90">
             Ad
           </span>
@@ -183,11 +183,11 @@ export default function AdSlot({ slotId, className = '' }) {
   );
 }
 
-// Duo banner unit: 728×90 leaderboard + 320×50 mobile banner in one
-// site-styled strip. Each side renders in its own isolated iframe
-// (separate windows = no atOptions conflicts). Desktop shows them
-// side by side scaled to fit the row; mobile stacks them, each scaled
-// to fit the screen.
+// Duo/trio banner unit: 728×90 leaderboard + up to two 320×50 mobile
+// banners in one site-styled strip. Each side renders in its own
+// isolated iframe (separate windows = no atOptions conflicts). Desktop
+// shows them side by side scaled to fit the row; mobile stacks them,
+// each scaled to fit the screen.
 const DUO_GAP = 12;
 const DUO_ROW_H = 90;
 
@@ -212,7 +212,7 @@ function DuoFrame({ html, w, h, scale }) {
   );
 }
 
-function DuoAd({ left, right }) {
+function DuoAd({ left, right, third }) {
   const ref = useRef(null);
   const [avail, setAvail] = useState(0);
   useEffect(() => {
@@ -232,6 +232,7 @@ function DuoAd({ left, right }) {
   const sides = [
     left ? { html: left, w: 728, h: 90 } : null,
     right ? { html: right, w: 320, h: 50 } : null,
+    third ? { html: third, w: 320, h: 50 } : null,
   ].filter(Boolean);
   if (!sides.length) return null;
 

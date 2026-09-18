@@ -605,7 +605,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           here, then set its Height. Each slot renders isolated, so use a <strong>separate placement code per slot</strong> — never paste the same banner code twice.
           <strong>Popunder</strong> and <strong>Social Bar</strong> formats do <em>not</em> belong in slots — paste those
           into <em>Site-wide scripts</em> below instead, otherwise they will not load.
-          <strong>Duo</strong> type shows a 728×90 + 320×50 pair side-by-side (stacked on mobile).
+          <strong>Duo</strong> type shows a 728×90 + up to two 320×50 banners side-by-side (stacked on mobile).
         </div>
         <ListEditor
           items={adSlotsList}
@@ -623,7 +623,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                   <option value="card">Built-in card</option>
                   <option value="image">Image banner</option>
                   <option value="html">Raw HTML / ad network</option>
-                  <option value="duo">Duo banners (728×90 + 320×50)</option>
+                  <option value="duo">Banner row (728×90 + 320×50 ×2)</option>
                 </select>
               </Field>
               <Field label="Sponsored label" hint="Tiny label above the ad. Defaults to 'Sponsored'.">
@@ -662,8 +662,13 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                     </Field>
                   </div>
                   <div className="md:col-span-2">
-                    <Field label="Right HTML — 320×50 mobile banner" hint="Paste the mobile banner snippet.">
+                    <Field label="Middle HTML — 320×50 mobile banner" hint="Paste the first mobile banner snippet.">
                       <TextArea rows={5} value={slot.html2} onChange={(v) => update({ html2: v })} placeholder="<script>...</script>" />
+                    </Field>
+                  </div>
+                  <div className="md:col-span-2">
+                    <Field label="Right HTML — 320×50 mobile banner (2nd)" hint="Paste the second mobile banner snippet. Empty = hidden.">
+                      <TextArea rows={5} value={slot.html3} onChange={(v) => update({ html3: v })} placeholder="<script>...</script>" />
                     </Field>
                   </div>
                 </>
