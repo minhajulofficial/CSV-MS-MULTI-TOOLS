@@ -19,7 +19,6 @@ import Landing from './pages/Landing';
 import Tools from './pages/Tools';
 import Photoroom from './pages/Photoroom';
 import ApiSettings from './pages/ApiSettings';
-import AdminPanel from './pages/AdminPanel';
 import HistoryPage from './pages/HistoryPage';
 import Pricing from './pages/Pricing';
 import About from './pages/About';
@@ -33,7 +32,6 @@ import Extensions from './pages/Extensions';
 import ExtensionDetail from './pages/ExtensionDetail';
 import Guide from './pages/Guide';
 import UserReports from './pages/UserReports';
-import CustomPage from './pages/CustomPage';
 import NotFound from './pages/NotFound';
 import PaymentSuccess from './pages/PaymentSuccess';
 import Login from './pages/Login';
@@ -60,6 +58,11 @@ const ToolEpsToJpg = React.lazy(() => import('./pages/ToolEpsToJpg'));
 const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
 const FlowAiProCheckout = React.lazy(() => import('./pages/FlowAiProCheckout'));
 
+// Rarely-visited heavy pages stay out of the main bundle too — the
+// admin panel (huge) and custom markdown pages (pull in `marked`).
+const AdminPanel = React.lazy(() => import('./pages/AdminPanel'));
+const CustomPage = React.lazy(() => import('./pages/CustomPage'));
+
 function ToolFallback() {
   return <PageLoader />;
 }
@@ -83,7 +86,7 @@ function AppRoutes() {
                 <Route path="/welcome" element={<PublicOnly><Landing /></PublicOnly>} />
                 <Route path="/photoroom" element={<Photoroom />} />
                 <Route path="/settings" element={<ApiSettings />} />
-                <Route path="/admin" element={<AdminRoute><AdminPanel /></AdminRoute>} />
+                <Route path="/admin" element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminPanel /></Suspense></AdminRoute>} />
                 <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
                 <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
                 <Route path="/dashboard/subscription" element={<ProtectedRoute><DashboardSubscription /></ProtectedRoute>} />
@@ -254,7 +257,7 @@ function AppRoutes() {
                 <Route path="/privacy" element={<Privacy />} />
                 <Route path="/terms" element={<Terms />} />
                 <Route path="/contact" element={<Contact />} />
-                <Route path="/p/:slug" element={<CustomPage />} />
+                <Route path="/p/:slug" element={<Suspense fallback={<PageLoader />}><CustomPage /></Suspense>} />
                 <Route path="/payment/success" element={<PaymentSuccess />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/signup" element={<Signup />} />

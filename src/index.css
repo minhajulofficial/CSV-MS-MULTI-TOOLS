@@ -256,14 +256,6 @@ input[type='range']::-moz-range-thumb {
 .custom-page-body th { background: #f9fafb; font-weight: 700; }
 .dark .custom-page-body th { background: #111827; }
 
-/* Unified page loader — indeterminate bar. Transform-only keyframes
-   so the animation stays on the compositor (no layout / paint cost). */
-.loader-bar-fill { animation: loaderBarSlide 1.1s ease-in-out infinite; will-change: transform; }
-@keyframes loaderBarSlide {
-  0% { transform: translateX(-110%); }
-  100% { transform: translateX(440%); }
-}
-
 /* Respect reduced-motion users (also saves GPU/battery on weak devices). */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
