@@ -1,10 +1,22 @@
 # https://www.robotstxt.org/robotstxt.html
+# CSV Tree — crawl rules. Admin / account / transactional areas stay
+# out of the index; every public page and tool is crawlable.
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /signup
 Disallow: /credits
 Disallow: /history
 Disallow: /settings
+Disallow: /reports
+Disallow: /payment/
+Disallow: /api/
+Disallow: /tools/flow-ai-pro/checkout/
+# Block query-string duplicates (?mode=img2prompt etc.) so link
+# equity consolidates on the canonical tool URLs.
+Disallow: /*?*
 
 # Allow common search engine crawlers explicitly so they aren't accidentally
 # blocked by an aggressive User-agent rule on a CDN/edge layer.

@@ -89,6 +89,7 @@ export default function Pricing() {
       <SiteMeta
         title="Pricing"
         description="Simple, transparent credits for AI metadata generation. Pick a plan that fits your microstock workflow — bKash and Nagad accepted from Bangladesh."
+        keywords={['csv tree pricing', 'ai credits price', 'microstock tools subscription', 'bkash ai subscription', 'cheap ai credits bangladesh']}
       />
       <AdSlot slotId="pricing-top" />
       <div className="text-center mb-10">

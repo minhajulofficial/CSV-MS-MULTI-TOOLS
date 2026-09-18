@@ -322,7 +322,11 @@ export default function Events() {
 
   return (
    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-    <SiteMeta title="Microstock Event Calendar" />
+    <SiteMeta
+      title="Microstock Event Calendar 2026 — What to Shoot & Upload"
+      description="2026 microstock event calendar for contributors. Seasonal trends, holidays and upload windows — plan your portfolio 2–4 months ahead so content ranks before the peak."
+      keywords={['microstock event calendar', 'stock photo trends 2026', 'what to shoot shutterstock', 'seasonal stock photography', 'holiday stock photos upload']}
+    />
     <Topbar />
 
     <main className="flex-1 pt-[56px]">

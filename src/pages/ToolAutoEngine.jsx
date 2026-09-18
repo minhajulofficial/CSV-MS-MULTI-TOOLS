@@ -399,7 +399,12 @@ ${priorPromptsText() || '(none yet)'}`;
 
   return (
     <>
-      <SiteMeta title="Auto Engine - AI Prompt Generator" url="/tools/prompt-generator/auto" />
+      <SiteMeta
+        title="Auto Engine - AI Prompt Generator"
+        description="Guided Auto Engine: answer step-by-step questions and get full-length production-ready microstock prompts one by one. Midjourney, DALL·E, SDXL, FLUX prompts with IP checks."
+        keywords={['auto prompt engine', 'guided ai prompt generator', 'midjourney prompt builder', 'bulk ai prompts', 'microstock prompt automation']}
+        path="/tools/prompt-generator/auto"
+      />
       <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100">
         <ToolNav />
         <Topbar hideSidebarToggle withToolNav />

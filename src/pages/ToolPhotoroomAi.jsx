@@ -9,6 +9,7 @@ import AdSlot from '../components/AdSlot';
 import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
+import { getToolSeo } from '../data/toolSeo';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToast } from '../contexts/ToastContext';
@@ -86,7 +87,7 @@ export default function ToolPhotoroomAi() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100">
-      <SiteMeta title="PhotoRoom AI — Background Remover Extension" description={description} />
+      <SiteMeta {...(getToolSeo('photoroomAi') || {})} />
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav />
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">

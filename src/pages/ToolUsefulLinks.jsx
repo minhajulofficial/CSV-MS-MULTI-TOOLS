@@ -32,6 +32,7 @@ export default function ToolUsefulLinks() {
       <SiteMeta
         title="Useful Links — Curated resources for creators | CSV Tree"
         description="Hand-picked links to research, resources, automation and tools the CSV Tree community finds useful."
+        keywords={['creator resources', 'microstock resources', 'design resources directory', 'free tools for creators']}
       />
 
       <div className="mb-8">

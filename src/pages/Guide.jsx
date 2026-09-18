@@ -117,7 +117,7 @@ export default function Guide() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100">
-      <SiteMeta title="Tools Guide — Every tool explained | CSV Tree" description="Every CSV Tree tool — what it does, how to use it, options explained, and video tutorials. Bilingual EN/BN." />
+      <SiteMeta title="Tools Guide — Every tool explained | CSV Tree" description="Every CSV Tree tool — what it does, how to use it, options explained, and video tutorials. Bilingual EN/BN." keywords={['how to generate metadata', 'microstock tutorial', 'background remover guide', 'ai prompt tutorial']} />
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav />
 

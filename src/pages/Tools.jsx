@@ -45,7 +45,46 @@ export default function Tools() {
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta
         title="All Tools — Creator toolkit for microstock contributors | CSV Tree"
-        description="Every CSV Tree tool in one place — metadata generator, image upscaler, background remover, bento builder, stock builder, AI prompt generator and more."
+        description="Every CSV Tree tool in one place — AI metadata generator, background remover, file converter, color palette extractor, ASCII art, stock image builder, AI prompt generator, AI label remover, dither studio, halftone studio and more. Free in-browser tools."
+        keywords={[
+          'free microstock tools',
+          'creator toolkit',
+          'all ai tools',
+          'background remover',
+          'file converter',
+          'color palette generator',
+          'ascii art generator',
+          'ai prompt generator',
+          'halftone generator',
+          'dithering tool',
+          'eps to jpg converter',
+        ]}
+        jsonLd={{
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: 'CSV Tree creator tools',
+          itemListElement: [
+            ['AI Metadata Generator', '/tools/generator'],
+            ['Background Remover', '/tools/bg-remover'],
+            ['File Converter', '/tools/converter'],
+            ['Color Palette Extractor', '/tools/palette'],
+            ['ASCII Vision', '/tools/ascii'],
+            ['Bento Grid Builder', '/tools/bento'],
+            ['Stock Image Builder', '/tools/stock-builder'],
+            ['AI Prompt Generator', '/tools/prompt-generator'],
+            ['AI Label Remover', '/tools/ai-label-remover'],
+            ['Dither Studio', '/tools/dither-studio'],
+            ['Halftone Studio', '/tools/halftone-studio'],
+            ['AI EPS to JPG Converter', '/tools/eps-to-jpg'],
+            ['PhotoRoom AI', '/tools/photoroom-ai'],
+            ['Useful Links', '/tools/useful-links'],
+          ].map(([name, path], i) => ({
+            '@type': 'ListItem',
+            position: i + 1,
+            name,
+            url: `https://csvtree.pro.bd${path}`,
+          })),
+        }}
       />
       <Topbar sidebarCollapsed onToggleSidebar={() => {}} hideSidebarToggle />
 

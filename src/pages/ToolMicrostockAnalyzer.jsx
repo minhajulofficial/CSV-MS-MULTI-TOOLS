@@ -309,7 +309,7 @@ export default function ToolMicrostockAnalyzer() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-      <SiteMeta {...(getToolSeo('analyzer') || {})} />
+      <SiteMeta {...(getToolSeo('microstockAnalyzer') || {})} />
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
