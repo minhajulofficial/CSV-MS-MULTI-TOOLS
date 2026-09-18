@@ -18,8 +18,12 @@ import { useAuth } from '../contexts/AuthContext';
  *              down on narrow screens instead of cropping; empty
  *              width = fluid full-width.
  *   - "card":  built-in title/body card with CTA
- *   - "duo":   728×90 leaderboard + up to two 320×50 banners side
- *              by side (stacked on mobile), each in its own iframe.
+ *   - "wide":   full-width gradient-ring card, fluid creative fills
+ *              100% (no hug frame, no gaps) — different style.
+ *   - "duo":   728×90 leaderboard + up to two 320×50 banners.
+ *              2 banners → side-by-side row. 3 banners → 2-column
+ *              layout (728 left, two 320s stacked right). Stacked on
+ *              mobile, each in its own iframe.
  *
  * Audience targeting (admin-controlled per slot):
  *   - "all":    everyone (default)
@@ -70,6 +74,28 @@ export default function AdSlot({ slotId, className = '' }) {
   if (aud === 'guests' && currentUser) return null;
   if (aud === 'paid' && (!currentUser || plan === 'free')) return null;
   if (aud === 'free' && currentUser && plan !== 'free') return null;
+
+  if (slot.type === 'wide' && slot.html) {
+    const doc = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;}body{text-align:center;}</style></head><body>${slot.html}</body></html>`;
+    return (
+      <div className={`my-5 ${className}`} data-slot={slotId}>
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 p-[1.5px] dark:from-emerald-600 dark:via-teal-600 dark:to-cyan-600">
+          <div className="overflow-hidden rounded-[14px] bg-white dark:bg-gray-900">
+            <iframe
+              title="Advertisement"
+              srcDoc={doc}
+              scrolling="no"
+              frameBorder="0"
+              style={{ width: '100%', height: h, border: 0, display: 'block', overflow: 'hidden' }}
+            />
+          </div>
+          <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/45 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.14em] text-white/90">
+            Ad
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   if (slot.type === 'duo' && (slot.html || slot.html2 || slot.html3)) {
     return (
@@ -190,6 +216,8 @@ export default function AdSlot({ slotId, className = '' }) {
 // each scaled to fit the screen.
 const DUO_GAP = 12;
 const DUO_ROW_H = 90;
+// Trio 2-column row: right stack height (50 + gap + 50).
+const TRIO_ROW_H = 50 + DUO_GAP + 50;
 
 function duoDoc(html) {
   return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent;}body{text-align:center;}</style></head><body>${html}</body></html>`;
@@ -229,16 +257,14 @@ function DuoAd({ left, right, third }) {
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  const sides = [
-    left ? { html: left, w: 728, h: 90 } : null,
-    right ? { html: right, w: 320, h: 50 } : null,
-    third ? { html: third, w: 320, h: 50 } : null,
-  ].filter(Boolean);
+  const L = left ? { html: left, w: 728, h: 90 } : null;
+  const R1 = right ? { html: right, w: 320, h: 50 } : null;
+  const R2 = third ? { html: third, w: 320, h: 50 } : null;
+  const sides = [L, R1, R2].filter(Boolean);
   if (!sides.length) return null;
 
-  const totalW = sides.reduce((a, s) => a + s.w, 0) + DUO_GAP * Math.max(0, sides.length - 1);
   const sideBySide = avail >= 768;
-  const rowScale = sideBySide && avail > 0 && totalW > 0 ? Math.min(1, avail / totalW) : 1;
+  const isTrio = !!(L && R1 && R2);
 
   if (!sideBySide) {
     return (
@@ -250,6 +276,29 @@ function DuoAd({ left, right, third }) {
       </div>
     );
   }
+
+  // Trio: 728 leaderboard left (full row height), two 320 banners
+  // stacked top-bottom on the right — one row, two columns.
+  if (sideBySide && isTrio) {
+    const trioW = 728 + DUO_GAP + 320;
+    const trioScale = avail > 0 ? Math.min(1, avail / trioW) : 1;
+    return (
+      <div ref={ref} className="w-full">
+        <div className="flex items-center justify-center overflow-hidden" style={{ height: TRIO_ROW_H * trioScale }}>
+          <div className="flex items-center" style={{ gap: DUO_GAP, height: TRIO_ROW_H, transform: trioScale < 1 ? `scale(${trioScale})` : undefined, transformOrigin: 'top center' }}>
+            <DuoFrame html={L.html} w={728} h={90} scale={1} />
+            <div className="flex flex-col" style={{ gap: DUO_GAP }}>
+              <DuoFrame html={R1.html} w={320} h={50} scale={1} />
+              <DuoFrame html={R2.html} w={320} h={50} scale={1} />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const totalW = sides.reduce((a, s) => a + s.w, 0) + DUO_GAP * Math.max(0, sides.length - 1);
+  const rowScale = sideBySide && avail > 0 && totalW > 0 ? Math.min(1, avail / totalW) : 1;
 
   return (
     <div ref={ref} className="w-full">

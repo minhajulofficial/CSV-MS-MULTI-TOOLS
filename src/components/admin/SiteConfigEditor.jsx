@@ -605,7 +605,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           here, then set its Height. Each slot renders isolated, so use a <strong>separate placement code per slot</strong> — never paste the same banner code twice.
           <strong>Popunder</strong> and <strong>Social Bar</strong> formats do <em>not</em> belong in slots — paste those
           into <em>Site-wide scripts</em> below instead, otherwise they will not load.
-          <strong>Duo</strong> type shows a 728×90 + up to two 320×50 banners side-by-side (stacked on mobile).
+          <strong>Duo</strong> type: 2 banners side-by-side; add a 3rd for trio layout (728 left, two 320s stacked top-bottom on the right).
         </div>
         <ListEditor
           items={adSlotsList}
@@ -623,6 +623,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                   <option value="card">Built-in card</option>
                   <option value="image">Image banner</option>
                   <option value="html">Raw HTML / ad network</option>
+                  <option value="wide">Wide banner (full-width fluid)</option>
                   <option value="duo">Banner row (728×90 + 320×50 ×2)</option>
                 </select>
               </Field>
@@ -669,6 +670,18 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                   <div className="md:col-span-2">
                     <Field label="Right HTML — 320×50 mobile banner (2nd)" hint="Paste the second mobile banner snippet. Empty = hidden.">
                       <TextArea rows={5} value={slot.html3} onChange={(v) => update({ html3: v })} placeholder="<script>...</script>" />
+                    </Field>
+                  </div>
+                </>
+              )}
+              {slot.type === 'wide' && (
+                <>
+                  <Field label="Height (px)" hint="Card height — the creative fills 100% width.">
+                    <Text type="number" value={slot.height ?? 90} onChange={(v) => update({ height: Number(v) > 0 ? Number(v) : 90 })} placeholder="90" />
+                  </Field>
+                  <div className="md:col-span-2">
+                    <Field label="HTML — fluid full-width creative" hint="Responsive / native snippet. Rendered edge-to-edge in a gradient-ring card.">
+                      <TextArea rows={7} value={slot.html} onChange={(v) => update({ html: v })} placeholder={'<script async src="..."></script>\n<ins class="adsbygoogle" ...></ins>'} />
                     </Field>
                   </div>
                 </>
