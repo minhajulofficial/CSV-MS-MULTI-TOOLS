@@ -16,8 +16,6 @@ import {
   deleteField,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
-import { MARKET_INTEL_CONFIG_DEFAULTS } from './intelProviders';
-import { ASSET_TRACKER_CONFIG_DEFAULTS } from './assetTracker';
 import {
   notifyPlanExpired,
   notifyLowCredits,
@@ -31,7 +29,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio', 'flowAiPro', 'microstockAnalyzer', 'photoroomAi', 'epsToJpg'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'photoroomAi', 'epsToJpg'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -46,7 +44,7 @@ export const TOOL_META = {
   ditherStudio: { label: 'Dither Studio', route: '/tools/dither-studio', tagline: 'Premium image dithering — thresholds, Bayer, error diffusion, scanlines and dot halftone.' },
   halftoneStudio: { label: 'Halftone Studio', route: '/tools/halftone-studio', tagline: 'Professional halftone & stippling — amplitude-modulated dot grids and threshold matrices.' },
   flowAiPro:    { label: 'Flow AI Pro', route: '/tools/flow-ai-pro', tagline: 'Google AI Pro subscriptions, premium extensions & external tools — all in one flow.' },
-  microstockAnalyzer: { label: 'TAS Tracker', route: '/tools/analyzer', tagline: 'Adobe Stock analytics — real download counts, competitor portfolios, trending niches.' },
+  adobeTracker: { label: 'Adobe Tracker', route: '/tools/adobe-tracker', tagline: 'Track Adobe Stock downloads, keywords and competitor portfolios.' },
   photoroomAi: { label: 'PhotoRoom AI', route: '/tools/photoroom-ai', tagline: 'Professional background removal & batch upscaling — Chrome extension for microstock contributors.' },
   epsToJpg: { label: 'AI/EPS to JPG', route: '/tools/eps-to-jpg', tagline: 'Batch convert AI, EPS, PS and PDF files to full-color JPG using Ghostscript WASM — 100% client-side.' },
 };
@@ -78,7 +76,7 @@ export const DEFAULT_TOOLS = {
   ditherStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 120, featured: false, section: 'others' },
   halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false, section: 'others' },
   flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true, section: 'main' },
-  microstockAnalyzer: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 130, featured: false, section: 'others' },
+  adobeTracker: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 130, featured: false, section: 'others' },
   photoroomAi:      { enabled: true,  accessLevel: 'premium',  cost: 0, requireLogin: true,  order: 35,  featured: true, section: 'main' },
   epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false, section: 'others' },
 };
@@ -157,15 +155,6 @@ export function getStockBuilderLink(settings) {
   const enabled = s.enabled === true;
   const url = String(s.url || '').trim();
   const label = String(s.label || '').trim() || 'Stock Image Builder';
-  const active = enabled && /^https?:\/\//.test(url);
-  return { enabled, url, label, active };
-}
-
-export function getAnalyzerLink(settings) {
-  const s = settings?.header?.microstockAnalyzer || {};
-  const enabled = s.enabled === true;
-  const url = String(s.url || '').trim();
-  const label = String(s.label || '').trim() || 'TAS Tracker';
   const active = enabled && /^https?:\/\//.test(url);
   return { enabled, url, label, active };
 }
@@ -585,13 +574,6 @@ export const DEFAULT_SETTINGS = {
 
   // Daily / monthly credit top-up policy.
   creditReset: DEFAULT_CREDIT_RESET,
-  // Microstock Intelligence module options (credits, scoring weights,
-  // opportunity thresholds, feature flags, AI toggle). Admin-editable
-  // from the Settings tab; deep-merged with these defaults.
-  marketIntel: MARKET_INTEL_CONFIG_DEFAULTS,
-  // Asset Tracker module options (credits + feature flags). Admin-editable;
-  // deep-merged with these defaults via the same pattern.
-  assetTracker: ASSET_TRACKER_CONFIG_DEFAULTS,
   // Which AI providers are exposed to non-admin users in the API Keys
   // modal. Admin can flip them on/off here. Defaults to every provider
   // enabled — admin must explicitly disable any they don't trust /

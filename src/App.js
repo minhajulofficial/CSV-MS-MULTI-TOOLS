@@ -55,6 +55,7 @@ const ToolHalftoneStudio = React.lazy(() => import('./pages/ToolHalftoneStudio')
 const ToolFlowAiPro = React.lazy(() => import('./pages/ToolFlowAiPro'));
 const ToolPhotoroomAi = React.lazy(() => import('./pages/ToolPhotoroomAi'));
 const ToolEpsToJpg = React.lazy(() => import('./pages/ToolEpsToJpg'));
+const ToolAdobeTracker = React.lazy(() => import('./pages/ToolAdobeTracker'));
 const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
 const FlowAiProCheckout = React.lazy(() => import('./pages/FlowAiProCheckout'));
 
@@ -248,6 +249,16 @@ function AppRoutes() {
                     <ToolGateGuard toolKey="epsToJpg">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolEpsToJpg />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/adobe-tracker"
+                  element={
+                    <ToolGateGuard toolKey="adobeTracker">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolAdobeTracker />
                       </Suspense>
                     </ToolGateGuard>
                   }

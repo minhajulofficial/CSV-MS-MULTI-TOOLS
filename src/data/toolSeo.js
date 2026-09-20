@@ -373,24 +373,26 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/photoroom-ai', 'PhotoRoom AI'),
     ],
   },
-  microstockAnalyzer: {
-    title: 'TAS Tracker — Adobe Stock Analytics & Competitor Research',
+  adobeTracker: {
+    title: 'Adobe Tracker — Real Download Stats & Portfolio Research',
     description:
-      'TAS Tracker: Adobe Stock analytics for contributors. Real download counts, competitor portfolio research, trending niches and top keywords — find what sells before you shoot.',
+      'Free Adobe Stock tracker for contributors. Search any keyword to see real per-asset download counts, views, categories and keywords — or track any contributor portfolio with exact totals and top assets. Find what actually sells.',
     keywords: [
+      'adobe stock tracker',
       'adobe stock analytics',
+      'stock download tracker',
       'microstock analytics',
-      'stock photo trends',
-      'trending stock niches',
-      'competitor research microstock',
+      'track contributor downloads',
+      'adobe stock keyword research',
+      'what sells on adobe stock',
       'top selling stock photos',
-      'adobe stock downloader stats',
-      'microstock keyword research',
+      'stock photo trends',
+      'competitor research microstock',
       'tas tracker',
     ],
     jsonLd: [
-      softwareLd({ name: 'TAS Tracker', slug: '/tools/analyzer', description: 'Adobe Stock analytics — real download counts, competitor portfolios and trending niches.' }),
-      breadcrumbLd('/tools/analyzer', 'TAS Tracker'),
+      softwareLd({ name: 'Adobe Tracker', slug: '/tools/adobe-tracker', description: 'Track Adobe Stock downloads, keywords and competitor portfolios with real per-asset stats.' }),
+      breadcrumbLd('/tools/adobe-tracker', 'Adobe Tracker'),
     ],
   },
   usefulLinks: {

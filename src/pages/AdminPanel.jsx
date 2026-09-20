@@ -189,23 +189,6 @@ function mergeSettings(s) {
     freePlan: { ...(DEFAULT_SETTINGS.freePlan || {}), ...(s?.freePlan || {}) },
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
     chatbot: { ...DEFAULT_SETTINGS.chatbot, ...(s?.chatbot || {}) },
-    marketIntel: {
-      ...DEFAULT_SETTINGS.marketIntel,
-      ...(s?.marketIntel || {}),
-      ai: { ...(DEFAULT_SETTINGS.marketIntel?.ai || {}), ...(s?.marketIntel?.ai || {}) },
-      credits: { ...(DEFAULT_SETTINGS.marketIntel?.credits || {}), ...(s?.marketIntel?.credits || {}) },
-      scoring: {
-        weights: { ...(DEFAULT_SETTINGS.marketIntel?.scoring?.weights || {}), ...(s?.marketIntel?.scoring?.weights || {}) },
-        thresholds: { ...(DEFAULT_SETTINGS.marketIntel?.scoring?.thresholds || {}), ...(s?.marketIntel?.scoring?.thresholds || {}) },
-      },
-      features: { ...(DEFAULT_SETTINGS.marketIntel?.features || {}), ...(s?.marketIntel?.features || {}) },
-    },
-    assetTracker: {
-      ...DEFAULT_SETTINGS.assetTracker,
-      ...(s?.assetTracker || {}),
-      credits: { ...(DEFAULT_SETTINGS.assetTracker?.credits || {}), ...(s?.assetTracker?.credits || {}) },
-      features: { ...(DEFAULT_SETTINGS.assetTracker?.features || {}), ...(s?.assetTracker?.features || {}) },
-    },
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
     globalScripts: { ...DEFAULT_SETTINGS.globalScripts, ...(s?.globalScripts || {}) },

@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, Eraser, BarChart3, FileImage,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, Eraser, TrendingUp, FileImage,
 } from 'lucide-react';
 import { TOOL_META, DEFAULT_TOOLS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys } from '../../services/userService';
 import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
@@ -18,7 +18,7 @@ const ICONS = {
   ditherStudio: Grid3x3,
   halftoneStudio: Dices,
   flowAiPro: Crown,
-  microstockAnalyzer: BarChart3,
+  adobeTracker: TrendingUp,
   photoroomAi: Eraser,
   epsToJpg: FileImage,
 };

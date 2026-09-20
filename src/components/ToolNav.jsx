@@ -12,13 +12,13 @@ import {
   Sparkles, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
   Palette, Hash, Lock, Crown, X, Calendar,
   Puzzle, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, BarChart3, Eraser, FileImage,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, Eraser, FileImage,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import PopoverBackdrop from './popups/PopoverBackdrop';
-import { isAdmin, DEFAULT_TOOLS, getToolOrder, getToolSection, getUpscalerLink, getStockBuilderLink, getAnalyzerLink } from '../services/userService';
+import { isAdmin, DEFAULT_TOOLS, getToolOrder, getToolSection, getUpscalerLink, getStockBuilderLink } from '../services/userService';
 
 // Master list of all tools with route + icon. Section is determined by
 // admin settings (getToolSection) at render time, not hardcoded here.
@@ -37,7 +37,7 @@ const ALL_TOOLS_MAP = {
   aiLabelRemover:  { to: '/tools/ai-label-remover',   label: 'AI Label Remover',  Icon: BadgeCheck },
   ditherStudio:    { to: '/tools/dither-studio',      label: 'Dither Studio',     Icon: Grid3x3 },
   halftoneStudio:  { to: '/tools/halftone-studio',    label: 'Halftone Studio',   Icon: Dices },
-  microstockAnalyzer: { to: '/tools/analyzer',        label: 'TAS Tracker',       Icon: BarChart3 },
+  adobeTracker:       { to: '/tools/adobe-tracker',   label: 'Adobe Tracker',     Icon: TrendingUp },
   epsToJpg:        { to: '/tools/eps-to-jpg',         label: 'AI/EPS to JPG',     Icon: FileImage },
 };
 
@@ -83,25 +83,6 @@ export default function ToolNav() {
       const cfg = tools['stockBuilder'] || {};
       if (admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled')) {
         items[idx] = { key: 'stockBuilder', external: true, to: stockBuilderLink.url, label: stockBuilderLink.label, Icon: SquareStack, cfg, order: getToolOrder(settings, 'stockBuilder') };
-      }
-    }
-  }
-  // TAS Tracker external
-  const analyzerLink = getAnalyzerLink(settings);
-  if (analyzerLink.active) {
-    const idx = allTools.findIndex((it) => it.key === 'microstockAnalyzer');
-    if (idx !== -1) {
-      const cfg = tools['microstockAnalyzer'] || {};
-      if (admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled')) {
-        const ext = { key: 'microstockAnalyzer', external: true, to: analyzerLink.url, label: analyzerLink.label, Icon: BarChart3, cfg, order: getToolOrder(settings, 'microstockAnalyzer'), section: getToolSection(settings, 'microstockAnalyzer') };
-        // Replace in whichever section it's in
-        if (ext.section === 'main') {
-          const mainIdx = items.findIndex((it) => it.key === 'microstockAnalyzer');
-          if (mainIdx !== -1) items[mainIdx] = ext;
-        } else {
-          const otherIdx = othersItems.findIndex((it) => it.key === 'microstockAnalyzer');
-          if (otherIdx !== -1) othersItems[otherIdx] = ext;
-        }
       }
     }
   }

@@ -5,5 +5,8 @@
   "crons": [
     { "path": "/api/cron/expire-subscriptions", "schedule": "0 2 * * *" },
     { "path": "/api/cron/subscription-reminders", "schedule": "0 9 * * *" }
-  ]
+  ],
+  "functions": {
+    "api/adobe-tracker.js": { "maxDuration": 60 }
+  }
 }

@@ -34,7 +34,7 @@ import { db } from '../firebase/config';
 import { runVisionAi } from './aiApi';
 import { parseCSV } from './csvService';
 
-// 1x1 transparent PNG for text-only AI calls (same trick intelAi uses).
+// 1x1 transparent PNG placeholder for text-only AI calls.
 export const PLACEHOLDER_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
