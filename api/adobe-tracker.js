@@ -37,10 +37,10 @@ function sendJson(res, code, obj) {
   res.status(code).end(JSON.stringify(obj));
 }
 
-function cacheKey(mode, query, limit, offset, sort, type) {
+function cacheKey(mode, query, limit, offset, sort, type, ai) {
   return crypto
     .createHash('sha1')
-    .update(`${mode}|${query}|${limit}|${offset}|${sort}|${type}|${PROVIDER}`)
+    .update(`${mode}|${query}|${limit}|${offset}|${sort}|${type}|${ai}|${PROVIDER}`)
     .digest('hex');
 }
 
@@ -158,7 +158,7 @@ const MOCK_CATS = ['Nature', 'Business', 'People', 'Technology', 'Food', 'Travel
 const MOCK_KW = ['sunset', 'business', 'nature', 'portrait', 'city', 'food', 'travel', 'abstract', 'fitness', 'family'];
 
 function mockSearch(mode, query, limit, offset, opts = {}) {
-  const { sort = 'downloads', type = 'all' } = opts;
+  const { sort = 'downloads', type = 'all', ai = 'all' } = opts;
   const seed = hashStr(`${mode}:${query}`);
   const words = String(query || 'stock').split(/\s+/).filter(Boolean).slice(0, 3);
   const base = words.length ? words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') : 'Stock';
@@ -190,6 +190,8 @@ function mockSearch(mode, query, limit, offset, opts = {}) {
     });
   }
   let pool = type === 'all' ? all : all.filter((a) => a.mediaType === type);
+  if (ai === 'exclude') pool = pool.filter((a) => !a.isAI);
+  else if (ai === 'only') pool = pool.filter((a) => a.isAI);
   if (sort === 'newest') pool = [...pool].sort((a, b) => String(b.creationDate).localeCompare(String(a.creationDate)));
   else if (sort === 'relevance') pool = [...pool].sort((a, b) => Number(a.id) - Number(b.id));
   else pool = [...pool].sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
@@ -204,23 +206,7 @@ function mockSearch(mode, query, limit, offset, opts = {}) {
   return { assets, total: pool.length, approximate: mode === 'search', stats };
 }
 
-async function apifySearch(mode, query, limit, offset, opts = {}) {
-  if (!APIFY_TOKEN) {
-    const err = new Error('APIFY_TOKEN is not set in Vercel env. Set it (Apify Console → Settings → Integrations) to enable live scraping, or switch ADOBE_TRACKER_PROVIDER back to mock.');
-    err.status = 503;
-    throw err;
-  }
-  const sort = ['downloads', 'newest', 'relevance'].includes(opts.sort) ? opts.sort : 'downloads';
-  // Pagination: actors take maxItems as a total cap, so over-fetch then slice.
-  const maxItems = Math.min(offset + limit, 100);
-  const input = {
-    maxItems,
-    order: sort,
-    ...(mode === 'contributor' ? { creatorId: query } : { query }),
-    // igolaizola schema uses `asset`; kawsar uses `assetType` — pass both,
-    // actors ignore unknown keys. Set APIFY_ACTOR to match your actor.
-    ...(opts.type && opts.type !== 'all' ? { asset: opts.type, assetType: opts.type } : {}),
-  };
+async function apifyRun(input) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 50000);
   let res;
@@ -242,11 +228,77 @@ async function apifySearch(mode, query, limit, offset, opts = {}) {
   }
   clearTimeout(timer);
   if (!res.ok) {
-    const err = new Error(`Apify actor failed (HTTP ${res.status}). Check APIFY_TOKEN and APIFY_ACTOR.`);
-    err.status = 502;
+    // Surface Apify's real validation message (bad creatorId type,
+    // unknown actor…) instead of a generic error.
+    let detail = '';
+    try {
+      const body = await res.text();
+      try {
+        const j = JSON.parse(body);
+        detail = (j && j.error && (j.error.message || j.error.type)) || j.message || '';
+      } catch {
+        detail = body.slice(0, 200);
+      }
+    } catch {
+      /* ignore */
+    }
+    if (res.status === 401 || res.status === 403) {
+      const err = new Error('Apify rejected the token (HTTP 401/403). Check APIFY_TOKEN in Vercel env.');
+      err.status = 502;
+      throw err;
+    }
+    const err = new Error(
+      `Apify actor rejected the request (HTTP ${res.status})${detail ? `: ${detail}` : '. Check APIFY_ACTOR and the input values.'}`
+    );
+    err.status = 400;
     throw err;
   }
-  const items = await res.json().catch(() => []);
+  return res.json().catch(() => []);
+}
+
+async function apifySearch(mode, query, limit, offset, opts = {}) {
+  if (!APIFY_TOKEN) {
+    const err = new Error('APIFY_TOKEN is not set in Vercel env. Set it (Apify Console → Settings → Integrations) to enable live scraping, or switch ADOBE_TRACKER_PROVIDER back to mock.');
+    err.status = 503;
+    throw err;
+  }
+  const sort = ['downloads', 'newest', 'relevance'].includes(opts.sort) ? opts.sort : 'downloads';
+  const aiParam = opts.ai === 'exclude' ? 'exclude' : opts.ai === 'only' ? 'only' : '';
+  // igolaizola schema uses `asset`; kawsar uses `assetType` — pass both,
+  // actors ignore unknown keys. Set APIFY_ACTOR to match your actor.
+  const typeFilter = opts.type && opts.type !== 'all' ? { asset: opts.type, assetType: opts.type } : {};
+
+  // Creator NAME (not a numeric ID): the actor only accepts a numeric
+  // creatorId, so run a keyword search and keep exact creator-name
+  // matches — the same name-lookup pattern established trackers use.
+  if (mode === 'contributor' && !/^\d+$/.test(query.trim())) {
+    const items = await apifyRun({ maxItems: 100, order: sort, ai: aiParam, query: query.trim(), ...typeFilter });
+    const q = query.trim().toLowerCase();
+    const all = asArray(items)
+      .map(normalizeAsset)
+      .filter((a) => a && a.creator && (a.creator.toLowerCase() === q || a.creator.toLowerCase().includes(q)));
+    const assets = all.slice(offset, offset + limit);
+    const sum = all.reduce((s, a) => s + (a.downloads || 0), 0);
+    const stats = {
+      totalAssets: all.length,
+      totalDownloads: sum,
+      avgDownloads: all.length ? Math.round(sum / all.length) : 0,
+      exact: false,
+    };
+    return { assets, total: all.length, approximate: true, stats };
+  }
+
+  // Pagination: actors take maxItems as a total cap, so over-fetch then slice.
+  // NOTE: creatorId must be a JSON number — the actor rejects numeric strings.
+  const maxItems = Math.min(offset + limit, 100);
+  const input = {
+    maxItems,
+    order: sort,
+    ai: aiParam,
+    ...(mode === 'contributor' ? { creatorId: Number(query.trim()) } : { query: query.trim() }),
+    ...typeFilter,
+  };
+  const items = await apifyRun(input);
   const all = asArray(items).map(normalizeAsset).filter(Boolean);
   const assets = all.slice(offset, offset + limit);
   const sum = all.reduce((s, a) => s + (a.downloads || 0), 0);
@@ -343,8 +395,9 @@ module.exports = async function handler(req, res) {
   const refresh = String(q.refresh || '') === 'true';
   const sort = ['downloads', 'newest', 'relevance'].includes(String(q.sort || '')) ? String(q.sort) : 'downloads';
   const type = ['all', 'photo', 'vector', 'illustration', 'video'].includes(String(q.type || '')) ? String(q.type) : 'all';
+  const ai = ['all', 'exclude', 'only'].includes(String(q.ai || '')) ? String(q.ai) : 'all';
 
-  const key = cacheKey(mode, query.toLowerCase(), limit, offset, sort, type);
+  const key = cacheKey(mode, query.toLowerCase(), limit, offset, sort, type, ai);
   if (!refresh) {
     const hit = await readCache(key);
     if (hit) {
@@ -355,7 +408,7 @@ module.exports = async function handler(req, res) {
 
   const run = PROVIDERS[PROVIDER] || PROVIDERS.mock;
   try {
-    const { assets, total, approximate, stats } = await run(mode, query, limit, offset, { sort, type });
+    const { assets, total, approximate, stats } = await run(mode, query, limit, offset, { sort, type, ai });
     const payload = { assets, total, approximate: !!approximate, stats: stats || null, updatedAt: Date.now() };
     await writeCache(key, payload);
     sendJson(res, 200, { ok: true, ...payload, cached: false, provider: PROVIDER });

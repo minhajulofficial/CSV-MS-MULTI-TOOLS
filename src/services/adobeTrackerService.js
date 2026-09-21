@@ -7,8 +7,8 @@
 // downloads/views may be null when the provider has no counts
 // (e.g. the official Adobe API) — render '—' in that case.
 
-export async function searchAdobeTracker({ mode, query, limit = 20, offset = 0, refresh = false, sort = 'downloads', type = 'all', idToken }) {
-  const params = new URLSearchParams({ mode, limit: String(limit), offset: String(offset), sort, type });
+export async function searchAdobeTracker({ mode, query, limit = 20, offset = 0, refresh = false, sort = 'downloads', type = 'all', ai = 'all', idToken }) {
+  const params = new URLSearchParams({ mode, limit: String(limit), offset: String(offset), sort, type, ai });
   if (refresh) params.set('refresh', 'true');
   if (mode === 'contributor') params.set('creatorId', query);
   else params.set('q', query);
@@ -37,4 +37,31 @@ export function timeAgo(ts) {
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
+}
+
+// "27 days ago" / "3 years ago" style relative age from a date string.
+export function ageFromDate(dateStr) {
+  if (!dateStr) return '';
+  const t = new Date(String(dateStr).replace(' ', 'T')).getTime();
+  if (!Number.isFinite(t)) return '';
+  const days = Math.max(0, Math.floor((Date.now() - t) / 86400000));
+  if (days < 1) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 30) return `${days} days ago`;
+  if (days < 365) {
+    const m = Math.floor(days / 30);
+    return m === 1 ? '1 month ago' : `${m} months ago`;
+  }
+  const y = Math.floor(days / 365);
+  return y === 1 ? '1 year ago' : `${y} years ago`;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// "20 Jun 2023" style display date.
+export function formatDate(dateStr) {
+  if (!dateStr) return '—';
+  const d = new Date(String(dateStr).replace(' ', 'T'));
+  if (!Number.isFinite(d.getTime())) return String(dateStr).slice(0, 10) || '—';
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
