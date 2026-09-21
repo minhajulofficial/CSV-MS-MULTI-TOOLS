@@ -153,9 +153,6 @@ export default function ToolAdobeTracker() {
   const stats = resp.stats || (assets.length > 0
     ? { totalAssets: total, totalDownloads: sumDownloads, avgDownloads: Math.round(sumDownloads / assets.length), exact: false }
     : null);
-  const topAssets = mode === 'contributor' && assets.length > 0
-    ? [...assets].sort((a, b) => (b.downloads || 0) - (a.downloads || 0)).slice(0, 5)
-    : [];
   const chartAssets = [...assets].sort((a, b) => (b.downloads || 0) - (a.downloads || 0)).slice(0, 8);
 
   if (!gate.allowed) {
