@@ -7,8 +7,8 @@
 // downloads/views may be null when the provider has no counts
 // (e.g. the official Adobe API) — render '—' in that case.
 
-export async function searchAdobeTracker({ mode, query, limit = 20, offset = 0, refresh = false, idToken }) {
-  const params = new URLSearchParams({ mode, limit: String(limit), offset: String(offset) });
+export async function searchAdobeTracker({ mode, query, limit = 20, offset = 0, refresh = false, sort = 'downloads', type = 'all', idToken }) {
+  const params = new URLSearchParams({ mode, limit: String(limit), offset: String(offset), sort, type });
   if (refresh) params.set('refresh', 'true');
   if (mode === 'contributor') params.set('creatorId', query);
   else params.set('q', query);
@@ -20,7 +20,7 @@ export async function searchAdobeTracker({ mode, query, limit = 20, offset = 0, 
   if (!res.ok || !data.ok) {
     throw new Error(data.message || `Tracker request failed (${res.status}).`);
   }
-  return data; // { ok, assets[], total, cached, provider, approximate, updatedAt }
+  return data; // { ok, assets[], total, cached, provider, approximate, stats, updatedAt }
 }
 
 export function formatCount(n) {

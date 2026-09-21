@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Search, Download, Eye, RefreshCw, X, ExternalLink, TrendingUp,
   User, Tag, Calendar, Ruler, FolderOpen, Sparkles, ChevronDown,
+  Copy, BarChart3, Filter,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -17,6 +18,37 @@ import { getToolSeo } from '../data/toolSeo';
 import { searchAdobeTracker, formatCount, timeAgo } from '../services/adobeTrackerService';
 
 const PAGE_SIZE = 20;
+const TYPES = [
+  { id: 'all', label: 'All' },
+  { id: 'photo', label: 'Photos' },
+  { id: 'vector', label: 'Vectors' },
+  { id: 'illustration', label: 'Illustrations' },
+  { id: 'video', label: 'Videos' },
+];
+const SORTS = [
+  { id: 'downloads', label: 'Most downloaded' },
+  { id: 'newest', label: 'Newest' },
+  { id: 'relevance', label: 'Relevant' },
+];
+
+async function copyText(text, label, toast) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(`${label} copied!`);
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast.success(`${label} copied!`);
+    } catch {
+      toast.error('Copy failed.');
+    }
+  }
+}
 
 export default function ToolAdobeTracker() {
   const { currentUser } = useAuth();
@@ -27,9 +59,11 @@ export default function ToolAdobeTracker() {
   const [mode, setMode] = useState('search'); // search | contributor
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('downloads');
+  const [type, setType] = useState('all');
   const [assets, setAssets] = useState([]);
   const [total, setTotal] = useState(0);
-  const [meta2, setMeta2] = useState({ cached: false, provider: '', approximate: false, updatedAt: 0 });
+  const [resp, setResp] = useState({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null });
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
@@ -44,7 +78,7 @@ export default function ToolAdobeTracker() {
       if (q) {
         if (m === 'contributor') setMode('contributor');
         setInput(q);
-        runSearch(m === 'contributor' ? 'contributor' : 'search', q, 0, false);
+        runSearch(m === 'contributor' ? 'contributor' : 'search', q, 0, false, 'downloads', 'all');
       }
     } catch {
       /* ignore */
@@ -52,7 +86,7 @@ export default function ToolAdobeTracker() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const runSearch = useCallback(async (m, q, offset, refresh) => {
+  const runSearch = useCallback(async (m, q, offset, refresh, s, t) => {
     const value = String(q || '').trim();
     if (!value) {
       toast.error(m === 'contributor' ? 'Enter a creator ID.' : 'Enter a keyword.');
@@ -71,12 +105,12 @@ export default function ToolAdobeTracker() {
     }
     try {
       const idToken = await currentUser.getIdToken();
-      const data = await searchAdobeTracker({ mode: m, query: value, limit: PAGE_SIZE, offset, refresh, idToken });
+      const data = await searchAdobeTracker({ mode: m, query: value, limit: PAGE_SIZE, offset, refresh, sort: s, type: t, idToken });
       setAssets((prev) => (first ? data.assets || [] : [...prev, ...(data.assets || [])]));
       setTotal(Number(data.total) || 0);
-      setMeta2({ cached: !!data.cached, provider: data.provider || '', approximate: !!data.approximate, updatedAt: data.updatedAt || 0 });
+      setResp({ cached: !!data.cached, provider: data.provider || '', approximate: !!data.approximate, updatedAt: data.updatedAt || 0, stats: data.stats || null });
       setQuery(value);
-      if (first) gate.charge && gate.charge({ mode: m, query: value }).catch(() => {});
+      if (first && gate.charge) gate.charge({ mode: m, query: value }).catch(() => {});
       if (refresh) toast.success('Fresh data loaded.');
     } catch (e) {
       if (first) {
@@ -93,21 +127,36 @@ export default function ToolAdobeTracker() {
 
   function handleSubmit(e) {
     e.preventDefault();
-    runSearch(mode, input, 0, false);
+    runSearch(mode, input, 0, false, sort, type);
   }
 
   function handleRefresh() {
-    if (query) runSearch(mode, query, 0, true);
+    if (query) runSearch(mode, query, 0, true, sort, type);
   }
 
   function handleLoadMore() {
-    if (query) runSearch(mode, query, assets.length, false);
+    if (query) runSearch(mode, query, assets.length, false, sort, type);
+  }
+
+  function handleSortChange(v) {
+    setSort(v);
+    if (query) runSearch(mode, query, 0, false, v, type);
+  }
+
+  function handleTypeChange(v) {
+    setType(v);
+    if (query) runSearch(mode, query, 0, false, sort, v);
   }
 
   const hasMore = query && !loading && assets.length > 0 && assets.length < total;
+  const sumDownloads = assets.reduce((s, a) => s + (a.downloads || 0), 0);
+  const stats = resp.stats || (assets.length > 0
+    ? { totalAssets: total, totalDownloads: sumDownloads, avgDownloads: Math.round(sumDownloads / assets.length), exact: false }
+    : null);
   const topAssets = mode === 'contributor' && assets.length > 0
     ? [...assets].sort((a, b) => (b.downloads || 0) - (a.downloads || 0)).slice(0, 5)
     : [];
+  const chartAssets = [...assets].sort((a, b) => (b.downloads || 0) - (a.downloads || 0)).slice(0, 8);
 
   if (!gate.allowed) {
     return (
@@ -145,9 +194,9 @@ export default function ToolAdobeTracker() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              {meta2.provider && (
+              {resp.provider && (
                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">
-                  {meta2.provider}{meta2.cached ? ' · cached' : ' · live'}
+                  {resp.provider}{resp.cached ? ' · cached' : ' · live'}
                 </span>
               )}
               {query && (
@@ -182,7 +231,7 @@ export default function ToolAdobeTracker() {
           </div>
 
           {/* Search bar */}
-          <form onSubmit={handleSubmit} className="flex gap-2 mb-2">
+          <form onSubmit={handleSubmit} className="flex gap-2">
             <div className="relative flex-1">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
@@ -200,9 +249,41 @@ export default function ToolAdobeTracker() {
               {loading ? 'Searching…' : 'Search'}
             </button>
           </form>
-          {meta2.updatedAt > 0 && (
+
+          {/* Filters */}
+          <div className="flex flex-wrap items-center gap-2 mt-3 mb-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+              <Filter size={11} /> Type
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {TYPES.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => handleTypeChange(t.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
+                    type === t.id
+                      ? 'bg-green-500 text-white shadow'
+                      : 'bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-green-400'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <select
+              value={sort}
+              onChange={(e) => handleSortChange(e.target.value)}
+              className="ml-auto px-2.5 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-[11px] font-bold focus:outline-none focus:border-green-500"
+              aria-label="Sort results"
+            >
+              {SORTS.map((s) => (
+                <option key={s.id} value={s.id}>{s.label}</option>
+              ))}
+            </select>
+          </div>
+          {resp.updatedAt > 0 && (
             <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-4 uppercase tracking-wider">
-              Updated {timeAgo(meta2.updatedAt)}{meta2.approximate ? ' · approximate sample' : ''}
+              Updated {timeAgo(resp.updatedAt)}{resp.approximate ? ' · approximate sample' : ''}
             </p>
           )}
 
@@ -213,6 +294,60 @@ export default function ToolAdobeTracker() {
               {error}
             </div>
           )}
+
+          {/* Stats overview */}
+          {!loading && !error && stats && (
+            <div className="grid grid-cols-3 gap-3 mb-4">
+              <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 text-center">
+                <p className="text-xl font-extrabold tracking-tight">{formatCount(stats.totalAssets)}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mt-0.5">
+                  {mode === 'contributor' ? 'Assets tracked' : 'Results'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 text-center">
+                <p className="text-xl font-extrabold tracking-tight text-green-600 dark:text-green-400">{formatCount(stats.totalDownloads)}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mt-0.5">Total downloads</p>
+              </div>
+              <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 text-center">
+                <p className="text-xl font-extrabold tracking-tight">{formatCount(stats.avgDownloads)}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 mt-0.5">Avg / asset</p>
+              </div>
+            </div>
+          )}
+
+          {/* Contributor profile */}
+          {mode === 'contributor' && query && assets.length > 0 && (
+            <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 mb-4 flex items-center gap-3">
+              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center text-lg font-extrabold shrink-0">
+                {(assets[0]?.creator || 'C').charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold truncate">{assets[0]?.creator || 'Contributor'}</p>
+                <p className="text-[11px] text-gray-400 dark:text-gray-500">Creator ID: {query}{stats?.exact ? '' : ' · approximate'}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Top chart */}
+          {!loading && !error && chartAssets.length > 1 && chartAssets[0]?.downloads > 0 && (
+            <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 mb-4">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 mb-3 flex items-center gap-1.5">
+                <BarChart3 size={12} className="text-green-500" /> Top downloads
+              </p>
+              <div className="space-y-1.5">
+                {chartAssets.map((a) => (
+                  <button key={a.id} onClick={() => setSelected(a)} className="w-full flex items-center gap-2 group text-left">
+                    <span className="flex-1 truncate text-xs font-semibold text-gray-600 dark:text-gray-300 group-hover:text-green-600 dark:group-hover:text-green-400 transition-colors">{a.title}</span>
+                    <span className="w-28 sm:w-48 h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden shrink-0">
+                      <span className="block h-full rounded-full bg-gradient-to-r from-green-500 to-emerald-400" style={{ width: `${Math.max(4, ((a.downloads || 0) / (chartAssets[0].downloads || 1)) * 100)}%` }} />
+                    </span>
+                    <span className="text-[11px] font-bold w-12 text-right shrink-0">{formatCount(a.downloads)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {!loading && !error && query && assets.length === 0 && (
             <div className="text-center py-14 text-sm text-gray-500 dark:text-gray-400">
               No assets found. Try another keyword or creator ID.
@@ -225,30 +360,6 @@ export default function ToolAdobeTracker() {
             </div>
           )}
 
-          {/* Contributor summary */}
-          {mode === 'contributor' && topAssets.length > 0 && (
-            <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 mb-4">
-              <div className="flex items-center gap-2 mb-3">
-                <User size={14} className="text-green-500" />
-                <p className="text-sm font-extrabold">
-                  {assets[0]?.creator || `Creator ${query}`} · {formatCount(total)} assets tracked
-                </p>
-              </div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 mb-2">Top assets</p>
-              <div className="space-y-1">
-                {topAssets.map((a) => (
-                  <button key={a.id} onClick={() => setSelected(a)} className="w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800/70 text-left transition-colors">
-                    {a.thumbnail && <img src={a.thumbnail} alt="" loading="lazy" className="w-10 h-10 rounded-md object-cover shrink-0" />}
-                    <span className="flex-1 truncate text-xs font-semibold">{a.title}</span>
-                    <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 shrink-0">
-                      <Download size={11} /> {formatCount(a.downloads)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* Results grid */}
           {assets.length > 0 && (
             <>
@@ -257,25 +368,44 @@ export default function ToolAdobeTracker() {
               </p>
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                 {assets.map((a) => (
-                  <button
+                  <div
                     key={a.id}
                     onClick={() => setSelected(a)}
-                    className="group text-left rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden hover:border-green-400 hover:-translate-y-0.5 hover:shadow-lg transition-all"
+                    className="group cursor-pointer text-left rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden hover:border-green-400 hover:-translate-y-0.5 hover:shadow-lg transition-all"
                   >
-                    <div className="aspect-[4/3] bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                    <div className="relative aspect-[4/3] bg-gray-100 dark:bg-gray-800 overflow-hidden">
                       {a.thumbnail && (
                         <img src={a.thumbnail} alt={a.title} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                      )}
+                      {a.mediaType && (
+                        <span className="absolute left-1.5 top-1.5 px-1.5 py-0.5 rounded-md bg-black/55 text-white text-[9px] font-bold uppercase tracking-wider">
+                          {a.mediaType}
+                        </span>
+                      )}
+                      {a.isAI && (
+                        <span className="absolute right-1.5 top-1.5 px-1.5 py-0.5 rounded-md bg-purple-600/90 text-white text-[9px] font-bold uppercase tracking-wider">
+                          AI
+                        </span>
                       )}
                     </div>
                     <div className="p-2.5">
                       <p className="text-xs font-bold leading-snug line-clamp-2 min-h-[2rem]">{a.title}</p>
                       {a.creator && <p className="text-[10px] text-gray-400 dark:text-gray-500 truncate mt-0.5">{a.creator}</p>}
-                      <div className="flex items-center gap-3 mt-1.5 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                      <div className="flex items-center gap-2.5 mt-1.5 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
                         <span className="flex items-center gap-1"><Download size={11} className="text-green-500" />{formatCount(a.downloads)}</span>
                         <span className="flex items-center gap-1"><Eye size={11} />{formatCount(a.views)}</span>
+                        {a.keywords?.length > 0 && (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); copyText(a.keywords.join(', '), 'Keywords', toast); }}
+                            className="ml-auto p-1 rounded-md text-gray-400 hover:text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors"
+                            title="Copy keywords"
+                          >
+                            <Copy size={11} />
+                          </button>
+                        )}
                       </div>
                     </div>
-                  </button>
+                  </div>
                 ))}
               </div>
               {hasMore && (
@@ -318,9 +448,19 @@ export default function ToolAdobeTracker() {
                 <StatRow icon={Ruler} label="Dimensions" value={selected.width && selected.height ? `${selected.width} × ${selected.height}` : '—'} />
                 <StatRow icon={Calendar} label="Created" value={selected.creationDate || '—'} />
                 <StatRow icon={Sparkles} label="Generative AI" value={selected.isAI ? 'Yes' : 'No'} />
-                <a href={selected.detailsUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all">
-                  View on Adobe Stock <ExternalLink size={12} />
-                </a>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <a href={selected.detailsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all">
+                    View on Adobe Stock <ExternalLink size={12} />
+                  </a>
+                  <button onClick={() => copyText(selected.title, 'Title', toast)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-[11px] font-bold uppercase tracking-wider transition-all">
+                    <Copy size={12} /> Title
+                  </button>
+                  {selected.keywords?.length > 0 && (
+                    <button onClick={() => copyText(selected.keywords.join(', '), 'Keywords', toast)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-[11px] font-bold uppercase tracking-wider transition-all">
+                      <Copy size={12} /> Keywords
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
             {selected.keywords?.length > 0 && (

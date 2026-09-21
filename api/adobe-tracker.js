@@ -37,10 +37,10 @@ function sendJson(res, code, obj) {
   res.status(code).end(JSON.stringify(obj));
 }
 
-function cacheKey(mode, query, limit, offset) {
+function cacheKey(mode, query, limit, offset, sort, type) {
   return crypto
     .createHash('sha1')
-    .update(`${mode}|${query}|${limit}|${offset}|${PROVIDER}`)
+    .update(`${mode}|${query}|${limit}|${offset}|${sort}|${type}|${PROVIDER}`)
     .digest('hex');
 }
 
@@ -157,18 +157,21 @@ const MOCK_CREATORS = [
 const MOCK_CATS = ['Nature', 'Business', 'People', 'Technology', 'Food', 'Travel'];
 const MOCK_KW = ['sunset', 'business', 'nature', 'portrait', 'city', 'food', 'travel', 'abstract', 'fitness', 'family'];
 
-function mockSearch(mode, query, limit, offset) {
+function mockSearch(mode, query, limit, offset, opts = {}) {
+  const { sort = 'downloads', type = 'all' } = opts;
   const seed = hashStr(`${mode}:${query}`);
-  const rnd = mulberry32(seed);
   const words = String(query || 'stock').split(/\s+/).filter(Boolean).slice(0, 3);
   const base = words.length ? words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') : 'Stock';
+  const TYPES = ['photo', 'photo', 'photo', 'vector', 'illustration', 'video'];
   const total = 240;
-  const assets = [];
-  for (let i = offset; i < Math.min(offset + limit, total); i++) {
+  // Full-set generation is cheap — powers exact contributor stats.
+  const all = [];
+  for (let i = 0; i < total; i++) {
     const r = mulberry32(seed + i * 7919);
     const [creator, creatorId] = MOCK_CREATORS[Math.floor(r() * MOCK_CREATORS.length)];
     const downloads = Math.floor(40 + Math.pow(r(), 2.2) * 5200);
-    assets.push({
+    const mediaType = TYPES[Math.floor(r() * TYPES.length)];
+    all.push({
       id: String(300000000 + (seed % 50000000) + i),
       title: `${base} ${['photo', 'landscape', 'concept', 'background', 'illustration'][Math.floor(r() * 5)]} #${i + 1}`,
       creator,
@@ -177,6 +180,7 @@ function mockSearch(mode, query, limit, offset) {
       downloads,
       views: downloads * (6 + Math.floor(r() * 14)),
       category: MOCK_CATS[Math.floor(r() * MOCK_CATS.length)],
+      mediaType,
       width: 6000,
       height: 4000,
       creationDate: `202${2 + Math.floor(r() * 4)}-0${1 + Math.floor(r() * 9)}-1${Math.floor(r() * 9)}`,
@@ -185,22 +189,37 @@ function mockSearch(mode, query, limit, offset) {
       detailsUrl: 'https://stock.adobe.com/',
     });
   }
-  return { assets, total, approximate: mode === 'search' };
+  let pool = type === 'all' ? all : all.filter((a) => a.mediaType === type);
+  if (sort === 'newest') pool = [...pool].sort((a, b) => String(b.creationDate).localeCompare(String(a.creationDate)));
+  else if (sort === 'relevance') pool = [...pool].sort((a, b) => Number(a.id) - Number(b.id));
+  else pool = [...pool].sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+  const assets = pool.slice(offset, offset + limit);
+  const sum = pool.reduce((s, a) => s + (a.downloads || 0), 0);
+  const stats = {
+    totalAssets: pool.length,
+    totalDownloads: sum,
+    avgDownloads: pool.length ? Math.round(sum / pool.length) : 0,
+    exact: mode === 'contributor',
+  };
+  return { assets, total: pool.length, approximate: mode === 'search', stats };
 }
 
-async function apifySearch(mode, query, limit, offset) {
+async function apifySearch(mode, query, limit, offset, opts = {}) {
   if (!APIFY_TOKEN) {
     const err = new Error('APIFY_TOKEN is not set in Vercel env. Set it (Apify Console → Settings → Integrations) to enable live scraping, or switch ADOBE_TRACKER_PROVIDER back to mock.');
     err.status = 503;
     throw err;
   }
+  const sort = ['downloads', 'newest', 'relevance'].includes(opts.sort) ? opts.sort : 'downloads';
   // Pagination: actors take maxItems as a total cap, so over-fetch then slice.
   const maxItems = Math.min(offset + limit, 100);
   const input = {
     maxItems,
-    order: 'downloads',
-    asset: 'photo',
+    order: sort,
     ...(mode === 'contributor' ? { creatorId: query } : { query }),
+    // igolaizola schema uses `asset`; kawsar uses `assetType` — pass both,
+    // actors ignore unknown keys. Set APIFY_ACTOR to match your actor.
+    ...(opts.type && opts.type !== 'all' ? { asset: opts.type, assetType: opts.type } : {}),
   };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 50000);
@@ -230,10 +249,17 @@ async function apifySearch(mode, query, limit, offset) {
   const items = await res.json().catch(() => []);
   const all = asArray(items).map(normalizeAsset).filter(Boolean);
   const assets = all.slice(offset, offset + limit);
-  return { assets, total: all.length, approximate: mode === 'search' };
+  const sum = all.reduce((s, a) => s + (a.downloads || 0), 0);
+  const stats = {
+    totalAssets: all.length,
+    totalDownloads: sum,
+    avgDownloads: all.length ? Math.round(sum / all.length) : 0,
+    exact: false, // page-windowed; full-portfolio totals need maxItems cover
+  };
+  return { assets, total: all.length, approximate: mode === 'search', stats };
 }
 
-async function adobeOfficialSearch(mode, query, limit, offset) {
+async function adobeOfficialSearch(mode, query, limit, offset, opts = {}) {
   if (!ADOBE_API_KEY) {
     const err = new Error('ADOBE_API_KEY is not set in Vercel env (Adobe Developer Console → Stock API).');
     err.status = 503;
@@ -244,13 +270,16 @@ async function adobeOfficialSearch(mode, query, limit, offset) {
     err.status = 400;
     throw err;
   }
+  const order = opts.sort === 'newest' ? 'creation' : opts.sort === 'relevance' ? 'relevance' : 'nb_downloads';
   const params = new URLSearchParams({
     locale: 'en_US',
     'search_parameters[words]': query,
     'search_parameters[limit]': String(limit),
     'search_parameters[offset]': String(offset),
-    'search_parameters[order]': 'nb_downloads',
+    'search_parameters[order]': order,
   });
+  const typeMap = { photo: 'photo', illustration: 'illustration', vector: 'vector', video: 'video' };
+  if (typeMap[opts.type]) params.set(`search_parameters[filters][content_type:${typeMap[opts.type]}]`, '1');
   for (const col of ['id', 'title', 'creator_name', 'creator_id', 'thumbnail_500_url', 'width', 'height', 'category', 'keywords', 'creation_date', 'details_url']) {
     params.append('result_columns[]', col);
   }
@@ -264,7 +293,7 @@ async function adobeOfficialSearch(mode, query, limit, offset) {
   }
   const data = await res.json().catch(() => ({}));
   const assets = asArray(data.files).map(normalizeAsset).filter(Boolean);
-  return { assets, total: Number(data.nb_results) || assets.length, approximate: false };
+  return { assets, total: Number(data.nb_results) || assets.length, approximate: false, stats: null };
 }
 
 const PROVIDERS = { mock: mockSearch, apify: apifySearch, adobe: adobeOfficialSearch };
@@ -312,8 +341,10 @@ module.exports = async function handler(req, res) {
   const limit = Math.min(Math.max(Number(q.limit) || 20, 1), 50);
   const offset = Math.max(Number(q.offset) || 0, 0);
   const refresh = String(q.refresh || '') === 'true';
+  const sort = ['downloads', 'newest', 'relevance'].includes(String(q.sort || '')) ? String(q.sort) : 'downloads';
+  const type = ['all', 'photo', 'vector', 'illustration', 'video'].includes(String(q.type || '')) ? String(q.type) : 'all';
 
-  const key = cacheKey(mode, query.toLowerCase(), limit, offset);
+  const key = cacheKey(mode, query.toLowerCase(), limit, offset, sort, type);
   if (!refresh) {
     const hit = await readCache(key);
     if (hit) {
@@ -324,8 +355,8 @@ module.exports = async function handler(req, res) {
 
   const run = PROVIDERS[PROVIDER] || PROVIDERS.mock;
   try {
-    const { assets, total, approximate } = await run(mode, query, limit, offset);
-    const payload = { assets, total, approximate: !!approximate, updatedAt: Date.now() };
+    const { assets, total, approximate, stats } = await run(mode, query, limit, offset, { sort, type });
+    const payload = { assets, total, approximate: !!approximate, stats: stats || null, updatedAt: Date.now() };
     await writeCache(key, payload);
     sendJson(res, 200, { ok: true, ...payload, cached: false, provider: PROVIDER });
   } catch (err) {
