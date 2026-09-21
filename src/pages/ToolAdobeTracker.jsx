@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Search, Download, RefreshCw, X, ExternalLink, TrendingUp,
   User, Tag, Calendar, Ruler, FolderOpen, Sparkles, ChevronDown,
-  Copy, Heart, Bookmark, Clock,
+  Copy, Heart, Bookmark,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
