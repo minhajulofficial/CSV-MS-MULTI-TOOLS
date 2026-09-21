@@ -78,6 +78,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
 
   return (
     <div className="space-y-5">
+      <AdobeTrackerLimitsCard settingsDraft={settingsDraft} setSettingsDraft={setSettingsDraft} />
       <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
         <h2 className="text-base font-bold mb-1 flex items-center gap-2">
           <Wrench size={14} className="text-green-500" /> Tool gating
@@ -348,6 +349,96 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
         Save settings
       </button>
+    </div>
+  );
+}
+
+// Adobe Tracker daily quotas + bring-your-own-key system. Values live
+// on settings.adTracker and are enforced server-side in
+// /api/adobe-tracker (dailySearches -1 = unlimited).
+const AD_TRACKER_FALLBACK = {
+  freeEnabled: true,
+  freeDailySearches: 5,
+  freeResultsPerSearch: 20,
+  proDailySearches: -1,
+  proResultsPerSearch: 50,
+  byoEnabled: true,
+  byoTitle: 'Daily limit reached',
+  byoMessage: 'You have used all free searches for today. Add your own Apify API key to keep researching with your own quota — it stays private to your account.',
+  byoGuide: '1. Go to console.apify.com and create a free account.\n2. Open Settings → Integrations and copy your Personal API token (free $5 credits every month).\n3. Paste the token below and save. Your key is stored only on your own account and used solely for your tracker searches.',
+};
+
+function numOr(v, fallback, min, max) {
+  const n = parseInt(v, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
+  const cfg = { ...AD_TRACKER_FALLBACK, ...(settingsDraft.adTracker || {}) };
+  function patch(p) {
+    setSettingsDraft({ ...settingsDraft, adTracker: { ...cfg, ...p } });
+  }
+  const inputCls = 'w-24 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500';
+  const textCls = 'w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500';
+  return (
+    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+      <h2 className="text-base font-bold mb-1 flex items-center gap-2">
+        <TrendingUp size={14} className="text-green-500" /> Adobe Tracker limits
+      </h2>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+        Who may search, how many searches per day and how many results each search returns — enforced
+        server-side. Daily searches <strong>-1</strong> means unlimited. After the quota runs out, users
+        are asked for their own Apify key (if enabled below).
+      </p>
+      <div className="grid md:grid-cols-2 gap-4">
+        <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2.5">
+          <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Free plan</p>
+          <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
+            <input type="checkbox" checked={cfg.freeEnabled !== false} onChange={(e) => patch({ freeEnabled: e.target.checked })} className="accent-green-500" />
+            Free users can use the tracker
+          </label>
+          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <span className="flex-1">Daily searches</span>
+            <input type="number" min={-1} value={cfg.freeDailySearches} onChange={(e) => patch({ freeDailySearches: numOr(e.target.value, 5, -1, 10000) })} className={inputCls} />
+          </div>
+          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <span className="flex-1">Results per search</span>
+            <input type="number" min={1} max={50} value={cfg.freeResultsPerSearch} onChange={(e) => patch({ freeResultsPerSearch: numOr(e.target.value, 20, 1, 50) })} className={inputCls} />
+          </div>
+        </div>
+        <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2.5">
+          <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Paid plans</p>
+          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <span className="flex-1">Daily searches (-1 = unlimited)</span>
+            <input type="number" min={-1} value={cfg.proDailySearches} onChange={(e) => patch({ proDailySearches: numOr(e.target.value, -1, -1, 10000) })} className={inputCls} />
+          </div>
+          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <span className="flex-1">Results per search</span>
+            <input type="number" min={1} max={50} value={cfg.proResultsPerSearch} onChange={(e) => patch({ proResultsPerSearch: numOr(e.target.value, 50, 1, 50) })} className={inputCls} />
+          </div>
+        </div>
+      </div>
+      <div className="mt-4 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2.5">
+        <label className="flex items-center gap-2 text-xs font-bold text-gray-700 dark:text-gray-300 cursor-pointer">
+          <input type="checkbox" checked={cfg.byoEnabled !== false} onChange={(e) => patch({ byoEnabled: e.target.checked })} className="accent-green-500" />
+          Allow users to add their own Apify API key after quota runs out
+        </label>
+        <div className="grid md:grid-cols-2 gap-3">
+          <label className="block text-xs text-gray-600 dark:text-gray-300">
+            <span className="block mb-1 font-semibold">Popup title</span>
+            <input type="text" value={cfg.byoTitle} onChange={(e) => patch({ byoTitle: e.target.value })} className={textCls} />
+          </label>
+          <label className="block text-xs text-gray-600 dark:text-gray-300">
+            <span className="block mb-1 font-semibold">Popup message</span>
+            <textarea value={cfg.byoMessage} onChange={(e) => patch({ byoMessage: e.target.value })} rows={3} className={`${textCls} resize-y`} />
+          </label>
+        </div>
+        <label className="block text-xs text-gray-600 dark:text-gray-300">
+          <span className="block mb-1 font-semibold">Step-by-step guide (shown in the popup)</span>
+          <textarea value={cfg.byoGuide} onChange={(e) => patch({ byoGuide: e.target.value })} rows={4} className={`${textCls} resize-y`} />
+        </label>
+      </div>
     </div>
   );
 }

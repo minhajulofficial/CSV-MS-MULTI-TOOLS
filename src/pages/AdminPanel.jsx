@@ -189,6 +189,7 @@ function mergeSettings(s) {
     freePlan: { ...(DEFAULT_SETTINGS.freePlan || {}), ...(s?.freePlan || {}) },
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
     chatbot: { ...DEFAULT_SETTINGS.chatbot, ...(s?.chatbot || {}) },
+    adTracker: { ...DEFAULT_SETTINGS.adTracker, ...(s?.adTracker || {}) },
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
     globalScripts: { ...DEFAULT_SETTINGS.globalScripts, ...(s?.globalScripts || {}) },

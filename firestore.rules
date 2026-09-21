@@ -62,14 +62,23 @@ service cloud.firestore {
         allow delete: if isOwner(uid) || isAdmin();
       }
 
-      // CSV Tree imports ("items landscape"). One doc per imported batch
-      // (rows stored as an array). Users create/edit/read/delete their own;
-      // the admin can read/delete any. Stored under the user's own
-      // subcollection so queries need no composite index.
-      match /csv_batches/{batchId} {
-        allow create: if isOwner(uid) && request.resource.data.uid == uid;
-        allow read, update, delete: if isOwner(uid) || isAdmin();
-      }
+    // CSV Tree imports ("items landscape"). One doc per imported batch
+    // (rows stored as an array). Users create/edit/read/delete their own;
+    // the admin can read/delete any. Stored under the user's own
+    // subcollection so queries need no composite index.
+    match /csv_batches/{batchId} {
+      allow create: if isOwner(uid) && request.resource.data.uid == uid;
+      allow read, update, delete: if isOwner(uid) || isAdmin();
+    }
+
+    // Adobe Tracker daily usage counters (users/{uid}/tracker_usage/YYYY-MM-DD).
+    // Written only by the /api/adobe-tracker backend via the Firebase Admin
+    // SDK (which bypasses rules) — clients never write here. Owners can
+    // read their own counters, admin can read everything.
+    match /tracker_usage/{dateId} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
 
       // Market Intelligence user-owned research. Same owner scoping as the
       // history / csv_batches blocks above: the owner (uid == auth.uid) can

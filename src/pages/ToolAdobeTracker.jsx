@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Search, Download, RefreshCw, X, ExternalLink, TrendingUp,
   User, Tag, Calendar, Ruler, FolderOpen, Sparkles, ChevronDown,
-  Copy, Heart, Bookmark,
+  Copy, Heart, Bookmark, Key,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -12,10 +12,13 @@ import SiteMeta from '../components/SiteMeta';
 import PageLoader from '../components/PageLoader';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner from '../components/ToolGateBanner';
 import { getToolSeo } from '../data/toolSeo';
 import { searchAdobeTracker, formatCount, timeAgo, ageFromDate, formatDate } from '../services/adobeTrackerService';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from '../firebase/config';
 
 const PAGE_SIZE = 20;
 const MOOD_KEY = 'adobeTrackerMoodboard';
@@ -98,10 +101,13 @@ function LabeledSelect({ label, value, onChange, options }) {
 }
 
 export default function ToolAdobeTracker() {
-  const { currentUser } = useAuth();
+  const { currentUser, userDoc } = useAuth();
   const toast = useToast();
+  const { settings } = useSiteSettings();
   const gate = useToolGate('adobeTracker');
   const meta = getToolSeo('adobeTracker') || {};
+  const adCfg = settings?.adTracker || {};
+  const byoEnabled = adCfg.byoEnabled !== false;
 
   const [mode, setMode] = useState('search'); // search | contributor
   const [input, setInput] = useState('');
@@ -111,14 +117,18 @@ export default function ToolAdobeTracker() {
   const [ai, setAi] = useState('all');
   const [assets, setAssets] = useState([]);
   const [total, setTotal] = useState(0);
-  const [resp, setResp] = useState({ cached: false, provider: '', approximate: false, updatedAt: 0 });
+  const [resp, setResp] = useState({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null, quota: null, byo: false });
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
   const [showExport, setShowExport] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
+  const [showByo, setShowByo] = useState(false);
+  const [byoKey, setByoKey] = useState('');
+  const [byoSaving, setByoSaving] = useState(false);
   const [saved, setSaved] = useState(loadSaved);
+  const ownKey = String(userDoc?.trackerKeys?.apify || '').trim();
 
   useEffect(() => {
     try {
@@ -167,12 +177,16 @@ export default function ToolAdobeTracker() {
       const data = await searchAdobeTracker({ mode: m, query: value, limit: PAGE_SIZE, offset, refresh, sort: s, type: t, ai: a, idToken });
       setAssets((prev) => (first ? data.assets || [] : [...prev, ...(data.assets || [])]));
       setTotal(Number(data.total) || 0);
-      setResp({ cached: !!data.cached, provider: data.provider || '', approximate: !!data.approximate, updatedAt: data.updatedAt || 0 });
+      setResp({ cached: !!data.cached, provider: data.provider || '', approximate: !!data.approximate, updatedAt: data.updatedAt || 0, stats: data.stats || null, quota: data.quota || null, byo: !!data.byo });
       setQuery(value);
       if (first && gate.charge) gate.charge({ mode: m, query: value }).catch(() => {});
       if (refresh) toast.success('Fresh data loaded.');
+      if (data.byo) toast.success('Searching with your own API key.');
     } catch (e) {
       if (first) {
+        if (e.byoRequired && byoEnabled) {
+          setShowByo(true);
+        }
         setError(e.message || 'Tracker request failed.');
         setAssets([]);
       } else {
@@ -204,7 +218,7 @@ export default function ToolAdobeTracker() {
     setQuery('');
     setAssets([]);
     setTotal(0);
-    setResp({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null });
+    setResp({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null, quota: null, byo: false });
     setError('');
   }
 
@@ -231,6 +245,44 @@ export default function ToolAdobeTracker() {
 
   function isSaved(id) {
     return saved.some((s) => String(s.id) === String(id));
+  }
+
+  async function handleByoSave() {
+    const key = byoKey.trim();
+    if (!key) {
+      toast.error('Paste your Apify API token first.');
+      return;
+    }
+    if (!currentUser) {
+      toast.error('Sign in first.');
+      return;
+    }
+    setByoSaving(true);
+    try {
+      await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: key } });
+      toast.success('API key saved. Retrying search…');
+      setByoKey('');
+      setShowByo(false);
+      const q = (query || input || '').trim();
+      if (q) runSearch(mode, q, 0, false, sort, type, ai);
+    } catch (e) {
+      toast.error(e.message || 'Could not save key.');
+    } finally {
+      setByoSaving(false);
+    }
+  }
+
+  async function handleByoRemove() {
+    if (!currentUser) return;
+    setByoSaving(true);
+    try {
+      await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: '' } });
+      toast.success('Own API key removed.');
+    } catch (e) {
+      toast.error(e.message || 'Could not remove key.');
+    } finally {
+      setByoSaving(false);
+    }
   }
 
   function handleKeywordClick(kw) {
@@ -413,8 +465,18 @@ export default function ToolAdobeTracker() {
             <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-3 uppercase tracking-wider flex items-center gap-2 flex-wrap">
               <span>Updated {timeAgo(resp.updatedAt)}{resp.approximate ? ' · approximate sample' : ''}</span>
               {resp.provider && (
-                <span className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-bold">
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">
                   {resp.provider}{resp.cached ? ' · cached' : ' · live'}
+                </span>
+              )}
+              {resp.quota && (
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">
+                  {resp.quota.unlimited ? 'Unlimited' : `${resp.quota.remaining}/${resp.quota.limit} left`}
+                </span>
+              )}
+              {(resp.byo || ownKey) && (
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider inline-flex items-center gap-1">
+                  <Key size={9} /> Own key
                 </span>
               )}
             </p>
@@ -569,6 +631,60 @@ export default function ToolAdobeTracker() {
                     <button key={k} onClick={() => { setSelected(null); handleKeywordClick(k); }} className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[11px] text-gray-600 dark:text-gray-300 hover:bg-green-100 hover:text-green-700 dark:hover:bg-green-900/30 dark:hover:text-green-300 transition-colors">{k}</button>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* BYO API key modal */}
+      {showByo && byoEnabled && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setShowByo(false)} />
+          <div className="relative w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <Key size={16} className="text-green-500 shrink-0" />
+              <h3 className="text-base font-extrabold">{adCfg.byoTitle || 'Daily limit reached'}</h3>
+              <button onClick={() => setShowByo(false)} className="ml-auto p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors" aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+              {adCfg.byoMessage || 'You have used all free searches for today. Add your own Apify API key to keep researching with your own quota.'}
+            </p>
+            <div className="mt-3 rounded-xl bg-gray-50 dark:bg-gray-800 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">How to get your key</p>
+              <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed whitespace-pre-line">
+                {adCfg.byoGuide || '1. Go to console.apify.com and create a free account.\n2. Open Settings → Integrations and copy your Personal API token.\n3. Paste the token below and save.'}
+              </p>
+              <a href="https://console.apify.com/account/integrations" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+                Open Apify Console <ExternalLink size={11} />
+              </a>
+            </div>
+            {ownKey ? (
+              <div className="mt-3 flex items-center gap-2 rounded-xl border border-green-200 dark:border-green-900/50 bg-green-50 dark:bg-green-900/20 px-3 py-2.5">
+                <Key size={13} className="text-green-600 dark:text-green-400 shrink-0" />
+                <p className="text-xs font-semibold text-green-700 dark:text-green-300 flex-1">Own API key connected</p>
+                <button onClick={handleByoRemove} disabled={byoSaving} className="text-[11px] font-bold text-red-500 hover:text-red-600 disabled:opacity-40">
+                  {byoSaving ? 'Working…' : 'Remove'}
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 flex gap-2">
+                <input
+                  type="password"
+                  value={byoKey}
+                  onChange={(e) => setByoKey(e.target.value)}
+                  placeholder="apify_api_…"
+                  className="flex-1 px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm focus:outline-none focus:border-green-500 transition-all"
+                />
+                <button
+                  onClick={handleByoSave}
+                  disabled={byoSaving || !byoKey.trim()}
+                  className="px-4 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40"
+                >
+                  {byoSaving ? 'Saving…' : 'Save'}
+                </button>
               </div>
             )}
           </div>

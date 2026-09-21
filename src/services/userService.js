@@ -622,6 +622,19 @@ export const DEFAULT_SETTINGS = {
     ],
     maxMessages: 20,
   },
+  // Adobe Tracker quotas + bring-your-own-key system. dailySearches -1 =
+  // unlimited. Admin edits from Admin → Tools → Adobe Tracker limits.
+  adTracker: {
+    freeEnabled: true,
+    freeDailySearches: 5,
+    freeResultsPerSearch: 20,
+    proDailySearches: -1,
+    proResultsPerSearch: 50,
+    byoEnabled: true,
+    byoTitle: 'Daily limit reached',
+    byoMessage: 'You have used all free searches for today. Add your own Apify API key to keep researching with your own quota — it stays private to your account.',
+    byoGuide: '1. Go to console.apify.com and create a free account.\n2. Open Settings → Integrations and copy your Personal API token (free $5 credits every month).\n3. Paste the token below and save. Your key is stored only on your own account and used solely for your tracker searches.',
+  },
   // Site-wide notice rendered at the top of the API Keys modal for every
   // user. Admin-editable plain text (multi-line). Empty string hides the
   // banner. Use it to communicate quota status, provider outages, terms

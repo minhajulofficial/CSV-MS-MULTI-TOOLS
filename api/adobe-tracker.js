@@ -31,6 +31,19 @@ const PROVIDER = String(process.env.ADOBE_TRACKER_PROVIDER || 'mock').toLowerCas
 const APIFY_TOKEN = process.env.APIFY_TOKEN || '';
 const APIFY_ACTOR = process.env.APIFY_ACTOR || 'igolaizola~adobe-stock-scraper';
 const ADOBE_API_KEY = process.env.ADOBE_API_KEY || '';
+const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'minhajulofficial.bd@gmail.com').toLowerCase();
+const USAGE_COLLECTION = 'tracker_usage';
+
+// Server-side mirror of the admin quota defaults (settings/app.adTracker
+// wins when present). dailySearches -1 = unlimited.
+const DEFAULT_LIMITS = {
+  freeEnabled: true,
+  freeDailySearches: 5,
+  freeResultsPerSearch: 20,
+  proDailySearches: -1,
+  proResultsPerSearch: 50,
+  byoEnabled: true,
+};
 
 function sendJson(res, code, obj) {
   res.setHeader('Content-Type', 'application/json');
@@ -209,13 +222,48 @@ function mockSearch(mode, query, limit, offset, opts = {}) {
   return { assets, total: pool.length, approximate: mode === 'search', stats };
 }
 
-async function apifyRun(input) {
+async function getTrackerCfg() {
+  try {
+    const snap = await getDb().collection('settings').doc('app').get();
+    const s = snap.exists ? (snap.data() || {}).adTracker || {} : {};
+    return { ...DEFAULT_LIMITS, ...s };
+  } catch {
+    return { ...DEFAULT_LIMITS };
+  }
+}
+
+function todayKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function getUsage(uid, day) {
+  try {
+    const snap = await getDb().collection('users').doc(uid).collection(USAGE_COLLECTION).doc(day).get();
+    return snap.exists ? Number(snap.data().searches) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function incUsage(uid, day) {
+  try {
+    const ref = getDb().collection('users').doc(uid).collection(USAGE_COLLECTION).doc(day);
+    const snap = await ref.get();
+    const cur = snap.exists ? Number(snap.data().searches) || 0 : 0;
+    await ref.set({ searches: cur + 1, updatedAt: Date.now() }, { merge: true });
+  } catch {
+    /* best-effort */
+  }
+}
+
+async function apifyRun(input, token) {
+  const activeToken = token || APIFY_TOKEN;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 50000);
   let res;
   try {
     res = await fetch(
-      `https://api.apify.com/v2/acts/${encodeURIComponent(APIFY_ACTOR)}/run-sync-get-dataset-items?token=${encodeURIComponent(APIFY_TOKEN)}`,
+      `https://api.apify.com/v2/acts/${encodeURIComponent(APIFY_ACTOR)}/run-sync-get-dataset-items?token=${encodeURIComponent(activeToken)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -259,8 +307,8 @@ async function apifyRun(input) {
   return res.json().catch(() => []);
 }
 
-async function apifySearch(mode, query, limit, offset, opts = {}) {
-  if (!APIFY_TOKEN) {
+async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
+  if (!APIFY_TOKEN && !token) {
     const err = new Error('APIFY_TOKEN is not set in Vercel env. Set it (Apify Console → Settings → Integrations) to enable live scraping, or switch ADOBE_TRACKER_PROVIDER back to mock.');
     err.status = 503;
     throw err;
@@ -275,7 +323,7 @@ async function apifySearch(mode, query, limit, offset, opts = {}) {
   // creatorId, so run a keyword search and keep exact creator-name
   // matches — the same name-lookup pattern established trackers use.
   if (mode === 'contributor' && !/^\d+$/.test(query.trim())) {
-    const items = await apifyRun({ maxItems: 100, order: sort, ai: aiParam, query: query.trim(), ...typeFilter });
+    const items = await apifyRun({ maxItems: 100, order: sort, ai: aiParam, query: query.trim(), ...typeFilter }, token);
     const q = query.trim().toLowerCase();
     const all = asArray(items)
       .map(normalizeAsset)
@@ -304,7 +352,7 @@ async function apifySearch(mode, query, limit, offset, opts = {}) {
     ...(mode === 'contributor' ? { creatorId: Number(query.trim()) } : { query: query.trim() }),
     ...typeFilter,
   };
-  const items = await apifyRun(input);
+  const items = await apifyRun(input, token);
   const all = asArray(items).map(normalizeAsset).filter(Boolean);
   const assets = all.slice(offset, offset + limit);
   const sum = all.reduce((s, a) => s + (a.downloads || 0), 0);
@@ -381,10 +429,18 @@ module.exports = async function handler(req, res) {
     sendJson(res, 401, { ok: false, message: 'Sign in required.' });
     return;
   }
+  let uid = '';
+  let email = '';
   try {
-    await verifyIdToken(idToken);
+    const decoded = await verifyIdToken(idToken);
+    uid = decoded.uid || '';
+    email = String(decoded.email || '').toLowerCase();
   } catch {
     sendJson(res, 401, { ok: false, message: 'Invalid or expired session. Sign in again.' });
+    return;
+  }
+  if (!uid) {
+    sendJson(res, 401, { ok: false, message: 'Sign in required.' });
     return;
   }
 
@@ -406,22 +462,85 @@ module.exports = async function handler(req, res) {
   const type = ['all', 'photo', 'vector', 'illustration', 'video'].includes(String(q.type || '')) ? String(q.type) : 'all';
   const ai = ['all', 'exclude', 'only'].includes(String(q.ai || '')) ? String(q.ai) : 'all';
 
-  const key = cacheKey(mode, query.toLowerCase(), limit, offset, sort, type, ai);
+  // Plan limits + own key — all server-side, never trusted from client.
+  const cfg = await getTrackerCfg();
+  const isAdmin = !!email && email === ADMIN_EMAIL;
+  let plan = 'free';
+  let userKey = '';
+  try {
+    const usnap = await getDb().collection('users').doc(uid).get();
+    if (usnap.exists) {
+      const u = usnap.data() || {};
+      plan = String(u.plan || 'free').toLowerCase();
+      userKey = String((u.trackerKeys && u.trackerKeys.apify) || '').trim();
+    }
+  } catch {
+    /* treat as free without key */
+  }
+
+  if (!isAdmin && plan === 'free' && cfg.freeEnabled === false) {
+    sendJson(res, 403, { ok: false, code: 'free-disabled', message: 'Adobe Tracker is available on paid plans. Upgrade to continue.' });
+    return;
+  }
+  const paid = isAdmin || plan !== 'free';
+  const numOr = (v, fb) => (Number.isFinite(Number(v)) ? Number(v) : fb);
+  const dailyLimit = isAdmin ? -1 : paid ? numOr(cfg.proDailySearches, -1) : numOr(cfg.freeDailySearches, 5);
+  const resultsCap = isAdmin ? 50 : paid ? numOr(cfg.proResultsPerSearch, 50) : numOr(cfg.freeResultsPerSearch, 20);
+  const effLimit = Math.min(limit, Math.max(1, resultsCap));
+
+  // Daily quota. Counts every provider (mock included). -1 = unlimited.
+  const day = todayKey();
+  let quota = {
+    plan: isAdmin ? 'admin' : plan,
+    limit: Number.isFinite(dailyLimit) ? dailyLimit : 5,
+    used: 0,
+    remaining: null,
+    unlimited: dailyLimit === -1,
+  };
+  let useUserKey = false;
+  if (dailyLimit !== -1) {
+    const used = await getUsage(uid, day);
+    quota = { ...quota, used, remaining: Math.max(0, dailyLimit - used) };
+    if (used >= dailyLimit) {
+      if (cfg.byoEnabled !== false && userKey) {
+        useUserKey = true; // quota spent — user's own key foots the bill
+      } else {
+        sendJson(res, 429, {
+          ok: false,
+          code: 'quota-exhausted',
+          byoRequired: cfg.byoEnabled !== false,
+          message: cfg.byoEnabled !== false
+            ? 'Daily search limit reached. Add your own Apify API key to keep going.'
+            : 'Daily search limit reached. Try again tomorrow.',
+          quota,
+        });
+        return;
+      }
+    } else if (PROVIDER === 'apify' && !APIFY_TOKEN && userKey) {
+      // No site key configured at all — fall back to the user's own key freely.
+      useUserKey = true;
+    } else {
+      await incUsage(uid, day);
+      quota = { ...quota, used: used + 1, remaining: Math.max(0, dailyLimit - used - 1) };
+    }
+  }
+
+  const key = cacheKey(mode, query.toLowerCase(), effLimit, offset, sort, type, ai) + (useUserKey ? '|own' : '');
   if (!refresh) {
     const hit = await readCache(key);
     if (hit) {
-      sendJson(res, 200, { ok: true, ...hit, provider: PROVIDER });
+      sendJson(res, 200, { ok: true, ...hit, cached: true, provider: useUserKey ? 'apify' : PROVIDER, byo: useUserKey, quota });
       return;
     }
   }
 
-  const run = PROVIDERS[PROVIDER] || PROVIDERS.mock;
+  const run = useUserKey ? PROVIDERS.apify : (PROVIDERS[PROVIDER] || PROVIDERS.mock);
   try {
-    const { assets, total, approximate, stats } = await run(mode, query, limit, offset, { sort, type, ai });
+    const { assets, total, approximate, stats } = await run(mode, query, effLimit, offset, { sort, type, ai }, useUserKey ? userKey : undefined);
     const payload = { assets, total, approximate: !!approximate, stats: stats || null, updatedAt: Date.now() };
     await writeCache(key, payload);
-    sendJson(res, 200, { ok: true, ...payload, cached: false, provider: PROVIDER });
+    sendJson(res, 200, { ok: true, ...payload, cached: false, provider: useUserKey ? 'apify' : PROVIDER, byo: useUserKey, quota });
   } catch (err) {
-    sendJson(res, err.status || 502, { ok: false, message: err.message || 'Tracker provider failed.' });
+    sendJson(res, err.status || 502, { ok: false, message: err.message || 'Tracker provider failed.', quota });
   }
 };

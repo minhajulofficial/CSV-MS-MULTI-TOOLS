@@ -18,9 +18,13 @@ export async function searchAdobeTracker({ mode, query, limit = 20, offset = 0, 
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {
-    throw new Error(data.message || `Tracker request failed (${res.status}).`);
+    const err = new Error(data.message || `Tracker request failed (${res.status}).`);
+    err.code = data.code || '';
+    err.byoRequired = !!data.byoRequired;
+    err.quota = data.quota || null;
+    throw err;
   }
-  return data; // { ok, assets[], total, cached, provider, approximate, stats, updatedAt }
+  return data; // { ok, assets[], total, cached, provider, approximate, stats, quota, byo, updatedAt }
 }
 
 export function formatCount(n) {
