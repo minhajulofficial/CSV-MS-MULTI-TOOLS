@@ -197,6 +197,17 @@ export default function ToolAdobeTracker() {
     if (query) runSearch(mode, query, assets.length, false, sort, type, ai);
   }
 
+  function handleModeChange(m) {
+    // Tab isolation: one section's results never show in the other.
+    setMode(m);
+    setInput('');
+    setQuery('');
+    setAssets([]);
+    setTotal(0);
+    setResp({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null });
+    setError('');
+  }
+
   function refetchWith(patch) {
     const s = patch.sort !== undefined ? patch.sort : sort;
     const t = patch.type !== undefined ? patch.type : type;
@@ -262,8 +273,11 @@ export default function ToolAdobeTracker() {
   }
 
   const hasMore = query && !loading && assets.length > 0 && assets.length < total;
-  const aiCount = assets.filter((a) => a.isAI).length;
-  const nonAiCount = assets.length - aiCount;
+  // Exact totals prefer the backend stats (full-pool for mock, page-window
+  // for apify); fall back to the visible page when stats are absent.
+  const totalAssets = resp.stats?.totalAssets ?? total;
+  const aiTotal = resp.stats ? resp.stats.aiCount ?? 0 : assets.filter((a) => a.isAI).length;
+  const nonAiTotal = resp.stats ? resp.stats.nonAiCount ?? 0 : assets.length - aiTotal;
 
   if (!gate.allowed) {
     return (
@@ -309,7 +323,7 @@ export default function ToolAdobeTracker() {
                 ].map((t) => (
                   <button
                     key={t.id}
-                    onClick={() => setMode(t.id)}
+                    onClick={() => handleModeChange(t.id)}
                     className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                       mode === t.id ? 'bg-green-500 text-white shadow' : 'text-gray-500 dark:text-gray-400'
                     }`}
@@ -420,16 +434,45 @@ export default function ToolAdobeTracker() {
               <h2 className="text-lg font-extrabold tracking-tight">Results for &ldquo;{query}&rdquo;</h2>
               <div className="ml-auto flex flex-wrap items-center gap-1.5">
                 <span className="px-2.5 py-1 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[11px] font-bold">
-                  {formatCount(total)}+ Assets Found
+                  {formatCount(totalAssets)}+ Assets Found
                 </span>
                 <span className="px-2.5 py-1 rounded-full border border-green-500 text-green-600 dark:text-green-400 text-[11px] font-bold">
-                  {formatCount(nonAiCount)}+ Non-AI
+                  {formatCount(nonAiTotal)}+ Non-AI
                 </span>
-                {aiCount > 0 && (
+                {aiTotal > 0 && (
                   <span className="px-2.5 py-1 rounded-full border border-purple-500 text-purple-600 dark:text-purple-400 text-[11px] font-bold">
-                    {formatCount(aiCount)}+ AI
+                    {formatCount(aiTotal)}+ AI
                   </span>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* Contributor profile + totals */}
+          {mode === 'contributor' && !loading && !error && query && assets.length > 0 && (
+            <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 mb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center text-lg font-extrabold shrink-0">
+                  {(assets[0]?.creator || 'C').charAt(0).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold truncate">{assets[0]?.creator || 'Contributor'}</p>
+                  <p className="text-[11px] text-gray-400 dark:text-gray-500">Creator ID: {query}{resp.stats?.exact === false ? ' · approximate' : ''}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 mt-3">
+                <div className="rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2 text-center">
+                  <p className="text-base font-extrabold">{formatCount(totalAssets)}</p>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">Total files</p>
+                </div>
+                <div className="rounded-xl bg-gray-50 dark:bg-gray-800 px-3 py-2 text-center">
+                  <p className="text-base font-extrabold text-purple-600 dark:text-purple-400">{formatCount(aiTotal)}</p>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">AI files</p>
+                </div>
+                <div className="rounded-xl bg-green-50 dark:bg-green-900/25 px-3 py-2 text-center">
+                  <p className="text-base font-extrabold text-green-600 dark:text-green-400">{formatCount(resp.stats?.totalDownloads ?? 0)}</p>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">Total downloads</p>
+                </div>
               </div>
             </div>
           )}

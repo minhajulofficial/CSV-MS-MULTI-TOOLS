@@ -197,10 +197,13 @@ function mockSearch(mode, query, limit, offset, opts = {}) {
   else pool = [...pool].sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
   const assets = pool.slice(offset, offset + limit);
   const sum = pool.reduce((s, a) => s + (a.downloads || 0), 0);
+  const aiTotal = pool.filter((a) => a.isAI).length;
   const stats = {
     totalAssets: pool.length,
     totalDownloads: sum,
     avgDownloads: pool.length ? Math.round(sum / pool.length) : 0,
+    aiCount: aiTotal,
+    nonAiCount: pool.length - aiTotal,
     exact: mode === 'contributor',
   };
   return { assets, total: pool.length, approximate: mode === 'search', stats };
@@ -279,10 +282,13 @@ async function apifySearch(mode, query, limit, offset, opts = {}) {
       .filter((a) => a && a.creator && (a.creator.toLowerCase() === q || a.creator.toLowerCase().includes(q)));
     const assets = all.slice(offset, offset + limit);
     const sum = all.reduce((s, a) => s + (a.downloads || 0), 0);
+    const aiTotal = all.filter((a) => a.isAI).length;
     const stats = {
       totalAssets: all.length,
       totalDownloads: sum,
       avgDownloads: all.length ? Math.round(sum / all.length) : 0,
+      aiCount: aiTotal,
+      nonAiCount: all.length - aiTotal,
       exact: false,
     };
     return { assets, total: all.length, approximate: true, stats };
@@ -302,10 +308,13 @@ async function apifySearch(mode, query, limit, offset, opts = {}) {
   const all = asArray(items).map(normalizeAsset).filter(Boolean);
   const assets = all.slice(offset, offset + limit);
   const sum = all.reduce((s, a) => s + (a.downloads || 0), 0);
+  const aiTotal = all.filter((a) => a.isAI).length;
   const stats = {
     totalAssets: all.length,
     totalDownloads: sum,
     avgDownloads: all.length ? Math.round(sum / all.length) : 0,
+    aiCount: aiTotal,
+    nonAiCount: all.length - aiTotal,
     exact: false, // page-windowed; full-portfolio totals need maxItems cover
   };
   return { assets, total: all.length, approximate: mode === 'search', stats };
