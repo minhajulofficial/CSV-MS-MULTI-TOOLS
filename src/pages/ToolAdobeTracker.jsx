@@ -427,18 +427,6 @@ export default function ToolAdobeTracker() {
                   );
                 })}
               </div>
-              <button
-                onClick={() => setShowSaved(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all"
-              >
-                <Heart size={13} className={saved.length ? 'fill-green-500 text-green-500' : ''} />
-                Moodboards
-                {saved.length > 0 && (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-green-500 text-white text-[10px] font-bold flex items-center justify-center">
-                    {saved.length}
-                  </span>
-                )}
-              </button>
               {apiPanelVisible && (
                 <button
                   onClick={openApiPanel}
@@ -449,6 +437,18 @@ export default function ToolAdobeTracker() {
                   {ownKey && <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block" />}
                 </button>
               )}
+              <button
+                onClick={() => setShowSaved(true)}
+                className="ml-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all"
+              >
+                <Heart size={13} className={saved.length ? 'fill-green-500 text-green-500' : ''} />
+                Moodboards
+                {saved.length > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-green-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {saved.length}
+                  </span>
+                )}
+              </button>
             </div>
 
             <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2 mt-3">
