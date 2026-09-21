@@ -357,20 +357,22 @@ async function apifyRunPool(input, pool) {
   throw lastErr || new Error('Tracker provider failed.');
 }
 
-// Exact keyword totals via the official Adobe Stock API (nb_results).
-// Fast metadata-only call — no download counts here, just the grand
-// total. Null when no key is configured or the call fails.
-async function fetchAdobeTotalCount(query) {
-  if (!ADOBE_API_KEY) return null;
+// Exact grand totals via the official Adobe Stock API (needs ADOBE_API_KEY).
+//   - search:      nb_results for the keywords
+//   - contributor: nb_results for search_parameters[creator_id]
+// AI split via search_parameters[filters][gentech]=true, so
+// nonAi = total - ai. All exact — this is how catalog-level numbers
+// (total / AI / non-AI) are produced without fetching every asset.
+async function adobeCount(extra) {
+  const params = new URLSearchParams({
+    locale: 'en_US',
+    'search_parameters[limit]': '1',
+    'search_parameters[offset]': '0',
+    ...extra,
+  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const params = new URLSearchParams({
-      locale: 'en_US',
-      'search_parameters[words]': query,
-      'search_parameters[limit]': '1',
-      'search_parameters[offset]': '0',
-    });
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
     const res = await fetch(`https://stock.adobe.io/Rest/Media/1/Search/Files?${params}`, {
       headers: { 'x-api-key': ADOBE_API_KEY, 'x-product': 'CSVTree-AdobeTracker/1.0' },
       signal: ctrl.signal,
@@ -380,6 +382,26 @@ async function fetchAdobeTotalCount(query) {
     const data = await res.json().catch(() => ({}));
     const n = Number(data.nb_results);
     return Number.isFinite(n) && n >= 0 ? n : null;
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
+}
+
+async function fetchAdobeCounts({ words, creatorId }) {
+  if (!ADOBE_API_KEY) return null;
+  if (!words && !creatorId) return null;
+  try {
+    const base = creatorId
+      ? { 'search_parameters[creator_id]': String(creatorId) }
+      : { 'search_parameters[words]': String(words || '') };
+    const [total, ai] = await Promise.all([
+      adobeCount(base),
+      adobeCount({ ...base, 'search_parameters[filters][gentech]': 'true' }),
+    ]);
+    if (total == null) return null;
+    const aiCount = ai == null ? 0 : ai;
+    return { total, ai: aiCount, nonAi: Math.max(0, total - aiCount) };
   } catch {
     return null;
   }
@@ -446,14 +468,29 @@ async function apifySearch(mode, query, limit, offset, opts = {}, tokens = []) {
     nonAiCount: all.length - aiTotal,
     exact: false, // page-windowed; full-portfolio totals need maxItems cover
   };
-  // Exact keyword grand total via the official API when a key exists.
+  // Exact grand totals (keyword nb_results, or creator portfolio size +
+  // AI split) via the official API when a key exists — independent of
+  // how many assets were actually fetched for display.
   let total = offset + assets.length;
   let totalExact = false;
   if (mode === 'search') {
-    const nb = await fetchAdobeTotalCount(query.trim());
-    if (nb != null) {
-      total = nb;
+    const c = await fetchAdobeCounts({ words: query.trim() });
+    if (c) {
+      total = c.total;
       totalExact = true;
+      stats.aiCount = c.ai;
+      stats.nonAiCount = c.nonAi;
+      stats.totalAssets = c.total;
+    }
+  } else if (/^\d+$/.test(query.trim())) {
+    const c = await fetchAdobeCounts({ creatorId: query.trim() });
+    if (c) {
+      total = c.total;
+      totalExact = true;
+      stats.aiCount = c.ai;
+      stats.nonAiCount = c.nonAi;
+      stats.totalAssets = c.total;
+      stats.exact = true;
     }
   }
   return { assets, total, approximate: mode === 'search', stats, hasMore, totalExact };
@@ -494,7 +531,11 @@ async function adobeOfficialSearch(mode, query, limit, offset, opts = {}) {
   const data = await res.json().catch(() => ({}));
   const assets = asArray(data.files).map(normalizeAsset).filter(Boolean);
   const nb = Number(data.nb_results) || assets.length;
-  return { assets, total: nb, approximate: false, stats: null, hasMore: offset + limit < nb, totalExact: true };
+  const counts = await fetchAdobeCounts({ words: query });
+  const stats = counts
+    ? { totalAssets: counts.total, totalDownloads: 0, avgDownloads: 0, aiCount: counts.ai, nonAiCount: counts.nonAi, exact: false }
+    : null;
+  return { assets, total: nb, approximate: false, stats, hasMore: offset + limit < nb, totalExact: true };
 }
 
 const PROVIDERS = { mock: mockSearch, apify: apifySearch, adobe: adobeOfficialSearch };
