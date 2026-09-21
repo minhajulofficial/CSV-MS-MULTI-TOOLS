@@ -16,7 +16,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner from '../components/ToolGateBanner';
 import { getToolSeo } from '../data/toolSeo';
-import { searchAdobeTracker, formatCount, timeAgo, ageFromDate, formatDate } from '../services/adobeTrackerService';
+import { searchAdobeTracker, getTrackerApiStatus, formatCount, timeAgo, ageFromDate, formatDate } from '../services/adobeTrackerService';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -124,15 +124,22 @@ export default function ToolAdobeTracker() {
   const [showExport, setShowExport] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
   const [showByo, setShowByo] = useState(false);
+  const [showApi, setShowApi] = useState(false);
+  const [apiStatus, setApiStatus] = useState(null);
+  const [apiStatusLoading, setApiStatusLoading] = useState(false);
   const [byoKey, setByoKey] = useState('');
   const [byoSaving, setByoSaving] = useState(false);
   const [saved, setSaved] = useState(loadSaved);
   const ownKey = String(userDoc?.trackerKeys?.apify || '').trim();
+  const plan = String(userDoc?.plan || 'free').toLowerCase();
+  const isPaidPlan = plan !== 'free';
+  // Own-key system access (popup + in-tool panel) per plan.
+  const ownKeyAllowed = adCfg.byoEnabled !== false && (isPaidPlan ? adCfg.byoPro !== false : adCfg.byoFree === true);
+  const apiPanelVisible = adCfg.apiPanelEnabled !== false && (gate.isAdmin || ownKeyAllowed);
+  const contributorAllowed = gate.isAdmin || (isPaidPlan ? adCfg.contributorPro !== false : adCfg.contributorFree !== false);
 
   // Results per page follow the admin quota (free vs paid plan) so the
   // Admin → Tools setting actually changes the page size.
-  const plan = String(userDoc?.plan || 'free').toLowerCase();
-  const isPaidPlan = plan !== 'free';
   const pageSize = Math.min(
     50,
     Math.max(1, Number(isPaidPlan ? adCfg.proResultsPerSearch : adCfg.freeResultsPerSearch) || (isPaidPlan ? 50 : 20))
@@ -255,10 +262,29 @@ export default function ToolAdobeTracker() {
     return saved.some((s) => String(s.id) === String(id));
   }
 
+  async function loadApiStatus() {
+    if (!currentUser) return;
+    setApiStatusLoading(true);
+    try {
+      const idToken = await currentUser.getIdToken();
+      setApiStatus(await getTrackerApiStatus(idToken));
+    } catch (e) {
+      setApiStatus({ connected: false, error: e.message });
+    } finally {
+      setApiStatusLoading(false);
+    }
+  }
+
+  function openApiPanel() {
+    setShowApi(true);
+    if (ownKey) loadApiStatus();
+    else setApiStatus({ connected: false });
+  }
+
   async function handleByoSave() {
     const key = byoKey.trim();
     if (!key) {
-      toast.error('Paste your Apify API token first.');
+      toast.error('Paste your API key first.');
       return;
     }
     if (!currentUser) {
@@ -267,12 +293,14 @@ export default function ToolAdobeTracker() {
     }
     setByoSaving(true);
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: key } });
+      await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: key, addedAt: Date.now() } });
       toast.success('API key saved. Retrying search…');
       setByoKey('');
       setShowByo(false);
+      setShowApi(false);
       const q = (query || input || '').trim();
       if (q) runSearch(mode, q, 0, false, sort, type, ai);
+      if (ownKey !== key) loadApiStatus();
     } catch (e) {
       toast.error(e.message || 'Could not save key.');
     } finally {
@@ -285,7 +313,8 @@ export default function ToolAdobeTracker() {
     setByoSaving(true);
     try {
       await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: '' } });
-      toast.success('Own API key removed.');
+      toast.success('API key removed.');
+      setApiStatus({ connected: false });
     } catch (e) {
       toast.error(e.message || 'Could not remove key.');
     } finally {
@@ -381,21 +410,26 @@ export default function ToolAdobeTracker() {
                 {[
                   { id: 'search', label: 'Search by Keyword' },
                   { id: 'contributor', label: 'Search by Contributor ID' },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => handleModeChange(t.id)}
-                    className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                      mode === t.id ? 'bg-green-500 text-white shadow' : 'text-gray-500 dark:text-gray-400'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                ].map((t) => {
+                  const disabled = t.id === 'contributor' && !contributorAllowed;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => { if (!disabled) handleModeChange(t.id); }}
+                      disabled={disabled}
+                      title={disabled ? 'Contributor search is not available on your plan' : undefined}
+                      className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                        mode === t.id ? 'bg-green-500 text-white shadow' : 'text-gray-500 dark:text-gray-400'
+                      } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
               </div>
               <button
                 onClick={() => setShowSaved(true)}
-                className="ml-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all"
               >
                 <Heart size={13} className={saved.length ? 'fill-green-500 text-green-500' : ''} />
                 Moodboards
@@ -405,6 +439,16 @@ export default function ToolAdobeTracker() {
                   </span>
                 )}
               </button>
+              {apiPanelVisible && (
+                <button
+                  onClick={openApiPanel}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all"
+                >
+                  <Key size={13} className={ownKey ? 'text-green-500' : ''} />
+                  API
+                  {ownKey && <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block" />}
+                </button>
+              )}
             </div>
 
             <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2 mt-3">
@@ -659,16 +703,18 @@ export default function ToolAdobeTracker() {
               </button>
             </div>
             <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-              {adCfg.byoMessage || 'You have used all free searches for today. Add your own Apify API key to keep researching with your own quota.'}
+              {adCfg.byoMessage || 'You have used all free searches for today. Add your own tracker API key to keep researching with your own quota.'}
             </p>
             <div className="mt-3 rounded-xl bg-gray-50 dark:bg-gray-800 p-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">How to get your key</p>
               <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed whitespace-pre-line">
-                {adCfg.byoGuide || '1. Go to console.apify.com and create a free account.\n2. Open Settings → Integrations and copy your Personal API token.\n3. Paste the token below and save.'}
+                {adCfg.byoGuide || '1. Create a free account with an API provider that offers Adobe Stock data.\n2. Copy your Personal API token from the provider dashboard.\n3. Paste the token below and save.'}
               </p>
-              <a href="https://console.apify.com/account/integrations" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
-                Open Apify Console <ExternalLink size={11} />
-              </a>
+              {adCfg.byoGuideUrl ? (
+                <a href={adCfg.byoGuideUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+                  Open provider dashboard <ExternalLink size={11} />
+                </a>
+              ) : null}
             </div>
             {ownKey ? (
               <div className="mt-3 flex items-center gap-2 rounded-xl border border-green-200 dark:border-green-900/50 bg-green-50 dark:bg-green-900/20 px-3 py-2.5">
@@ -684,7 +730,7 @@ export default function ToolAdobeTracker() {
                   type="password"
                   value={byoKey}
                   onChange={(e) => setByoKey(e.target.value)}
-                  placeholder="apify_api_…"
+                  placeholder="Paste your API key…"
                   className="flex-1 px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm focus:outline-none focus:border-green-500 transition-all"
                 />
                 <button
@@ -694,6 +740,106 @@ export default function ToolAdobeTracker() {
                 >
                   {byoSaving ? 'Saving…' : 'Save'}
                 </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* API manager panel */}
+      {showApi && apiPanelVisible && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setShowApi(false)} />
+          <div className="relative w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl p-5">
+            <div className="flex items-center gap-2 mb-3">
+              <Key size={16} className="text-green-500 shrink-0" />
+              <h3 className="text-base font-extrabold">Tracker API</h3>
+              <button onClick={() => setShowApi(false)} className="ml-auto p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors" aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+            {ownKey ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 rounded-xl border border-green-200 dark:border-green-900/50 bg-green-50 dark:bg-green-900/20 px-3 py-2.5">
+                  <span className="w-2 h-2 rounded-full bg-green-500 inline-block shrink-0" />
+                  <p className="text-xs font-bold text-green-700 dark:text-green-300">Own API key connected</p>
+                  <button onClick={handleByoRemove} disabled={byoSaving} className="ml-auto text-[11px] font-bold text-red-500 hover:text-red-600 disabled:opacity-40">
+                    {byoSaving ? 'Working…' : 'Remove'}
+                  </button>
+                </div>
+                {apiStatusLoading ? (
+                  <p className="text-xs text-gray-400 text-center py-4">Checking key status…</p>
+                ) : apiStatus && apiStatus.connected ? (
+                  <div className="rounded-xl bg-gray-50 dark:bg-gray-800 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-gray-500 dark:text-gray-400">Account</span>
+                      <span className="font-bold">{apiStatus.username || '—'}{apiStatus.planTier ? ` · ${apiStatus.planTier}` : apiStatus.planId ? ` · ${apiStatus.planId}` : ''}</span>
+                    </div>
+                    {apiStatus.usage && apiStatus.usage.maxUsd != null && (
+                      <div>
+                        <div className="flex items-center justify-between text-xs mb-1">
+                          <span className="text-gray-500 dark:text-gray-400">Monthly usage</span>
+                          <span className="font-bold">${Number(apiStatus.usage.usedUsd || 0).toFixed(2)} / ${Number(apiStatus.usage.maxUsd).toFixed(2)}</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-green-500 to-emerald-400"
+                            style={{ width: `${Math.min(100, (Number(apiStatus.usage.usedUsd || 0) / Math.max(0.01, Number(apiStatus.usage.maxUsd)))) * 100}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-gray-500 dark:text-gray-400">Spent this cycle</span>
+                      <span className="font-bold">${Number(apiStatus.spend?.totalUsd || 0).toFixed(2)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-gray-500 dark:text-gray-400">Compute units</span>
+                      <span className="font-bold">{formatCount(Math.round(Number(apiStatus.usage?.computeUnits || 0)))}</span>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-xl px-3 py-2.5">
+                    {apiStatus?.error || 'Key is invalid or expired. Replace it below.'}
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={byoKey}
+                    onChange={(e) => setByoKey(e.target.value)}
+                    placeholder="Replace with a new key…"
+                    className="flex-1 px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm focus:outline-none focus:border-green-500 transition-all"
+                  />
+                  <button onClick={handleByoSave} disabled={byoSaving || !byoKey.trim()} className="px-4 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+                    {byoSaving ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                  No API key added. Searches run on the shared site quota
+                  {resp.quota && !resp.quota.unlimited ? ` (${resp.quota.remaining}/${resp.quota.limit} left today)` : ''}.
+                  Add your own key for personal quota and usage insights.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={byoKey}
+                    onChange={(e) => setByoKey(e.target.value)}
+                    placeholder="Paste your API key…"
+                    className="flex-1 px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm focus:outline-none focus:border-green-500 transition-all"
+                  />
+                  <button onClick={handleByoSave} disabled={byoSaving || !byoKey.trim()} className="px-4 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+                    {byoSaving ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+                {adCfg.byoGuideUrl ? (
+                  <a href={adCfg.byoGuideUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+                    Where do I get a key? <ExternalLink size={11} />
+                  </a>
+                ) : null}
               </div>
             )}
           </div>

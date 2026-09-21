@@ -27,6 +27,19 @@ export async function searchAdobeTracker({ mode, query, limit = 20, offset = 0, 
   return data; // { ok, assets[], total, cached, provider, approximate, stats, quota, byo, updatedAt }
 }
 
+// API status for the in-tool manager: connection, identity, usage
+// vs limits and this cycle's spend for the caller's own key.
+export async function getTrackerApiStatus(idToken) {
+  const res = await fetch('/api/adobe-tracker?action=status', {
+    headers: idToken ? { Authorization: `Bearer ${idToken}` } : {},
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    throw new Error(data.message || 'Status check failed.');
+  }
+  return data.status || { connected: false };
+}
+
 export function formatCount(n) {
   if (n == null) return '—';
   if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;

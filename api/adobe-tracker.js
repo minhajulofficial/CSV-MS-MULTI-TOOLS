@@ -33,6 +33,7 @@ const APIFY_ACTOR = process.env.APIFY_ACTOR || 'igolaizola~adobe-stock-scraper';
 const ADOBE_API_KEY = process.env.ADOBE_API_KEY || '';
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'minhajulofficial.bd@gmail.com').toLowerCase();
 const USAGE_COLLECTION = 'tracker_usage';
+const SITE_KEYS_DOC = { collection: 'app_config', id: 'adobe_tracker' };
 
 // Server-side mirror of the admin quota defaults (settings/app.adTracker
 // wins when present). dailySearches -1 = unlimited.
@@ -43,6 +44,12 @@ const DEFAULT_LIMITS = {
   proDailySearches: -1,
   proResultsPerSearch: 50,
   byoEnabled: true,
+  apiPanelEnabled: true,
+  byoFree: false,
+  byoPro: true,
+  contributorFree: true,
+  contributorPro: true,
+  apiSource: 'auto',
 };
 
 function sendJson(res, code, obj) {
@@ -232,6 +239,33 @@ async function getTrackerCfg() {
   }
 }
 
+// Site key pool: app_config/adobe_tracker { keys: [{id,label,key,active}] }
+// with legacy env fallback. Never logged or returned to clients.
+// Cached in-memory for 60s (warm instances) — admin pool edits apply
+// within a minute.
+let poolCache = { at: 0, keys: null };
+async function getSiteKeys() {
+  if (poolCache.keys && Date.now() - poolCache.at < 60000) return poolCache.keys;
+  const keys = [];
+  try {
+    const snap = await getDb().collection(SITE_KEYS_DOC.collection).doc(SITE_KEYS_DOC.id).get();
+    if (snap.exists) {
+      for (const k of ((snap.data() || {}).keys || [])) {
+        if (k && k.key && k.active !== false) {
+          keys.push({ id: String(k.id || ''), label: String(k.label || ''), key: String(k.key) });
+        }
+      }
+    }
+  } catch {
+    /* fall through to env */
+  }
+  if (APIFY_TOKEN && !keys.some((k) => k.key === APIFY_TOKEN)) {
+    keys.unshift({ id: 'env', label: 'Server env', key: APIFY_TOKEN });
+  }
+  poolCache = { at: Date.now(), keys };
+  return keys;
+}
+
 function todayKey() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -273,14 +307,14 @@ async function apifyRun(input, token) {
     );
   } catch (e) {
     clearTimeout(timer);
-    const err = new Error(e.name === 'AbortError' ? 'Apify actor timed out (try a smaller limit).' : `Apify request failed: ${e.message}`);
+    const err = new Error(e.name === 'AbortError' ? 'Tracker provider timed out (try a smaller limit).' : `Tracker provider request failed: ${e.message}`);
     err.status = 504;
     throw err;
   }
   clearTimeout(timer);
   if (!res.ok) {
-    // Surface Apify's real validation message (bad creatorId type,
-    // unknown actor…) instead of a generic error.
+    // Surface the provider's real validation message instead of generic text.
+    // Never leak key material — only the human-readable reason.
     let detail = '';
     try {
       const body = await res.text();
@@ -294,17 +328,33 @@ async function apifyRun(input, token) {
       /* ignore */
     }
     if (res.status === 401 || res.status === 403) {
-      const err = new Error('Apify rejected the token (HTTP 401/403). Check APIFY_TOKEN in Vercel env.');
+      const err = new Error('Tracker API rejected the key (HTTP 401/403). Check the key or add your own.');
       err.status = 502;
       throw err;
     }
     const err = new Error(
-      `Apify actor rejected the request (HTTP ${res.status})${detail ? `: ${detail}` : '. Check APIFY_ACTOR and the input values.'}`
+      `Tracker provider rejected the request (HTTP ${res.status})${detail ? `: ${detail}` : '. Check the key and input values.'}`
     );
     err.status = 400;
     throw err;
   }
   return res.json().catch(() => []);
+}
+
+// Try each site key in order until one succeeds (failover pool).
+// A 400 means bad input — retrying other keys won't help, so it throws
+// immediately without burning the rest of the pool.
+async function apifyRunPool(input, pool) {
+  let lastErr = null;
+  for (const token of pool) {
+    try {
+      return await apifyRun(input, token);
+    } catch (e) {
+      lastErr = e;
+      if (e && e.status === 400) throw e;
+    }
+  }
+  throw lastErr || new Error('Tracker provider failed.');
 }
 
 // Exact keyword totals via the official Adobe Stock API (nb_results).
@@ -335,9 +385,10 @@ async function fetchAdobeTotalCount(query) {
   }
 }
 
-async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
-  if (!APIFY_TOKEN && !token) {
-    const err = new Error('APIFY_TOKEN is not set in Vercel env. Set it (Apify Console → Settings → Integrations) to enable live scraping, or switch ADOBE_TRACKER_PROVIDER back to mock.');
+async function apifySearch(mode, query, limit, offset, opts = {}, tokens = []) {
+  const pool = (Array.isArray(tokens) ? tokens : [tokens]).map((t) => String(t || '').trim()).filter(Boolean);
+  if (!pool.length) {
+    const err = new Error('Tracker service is not configured yet. Add your own API key to continue.');
     err.status = 503;
     throw err;
   }
@@ -351,7 +402,7 @@ async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
   // creatorId, so run a keyword search and keep exact creator-name
   // matches — the same name-lookup pattern established trackers use.
   if (mode === 'contributor' && !/^\d+$/.test(query.trim())) {
-    const items = await apifyRun({ maxItems: 100, order: sort, ai: aiParam, query: query.trim(), ...typeFilter }, token);
+    const items = await apifyRunPool({ maxItems: 100, order: sort, ai: aiParam, query: query.trim(), ...typeFilter }, pool);
     const q = query.trim().toLowerCase();
     const all = asArray(items)
       .map(normalizeAsset)
@@ -381,7 +432,7 @@ async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
     ...(mode === 'contributor' ? { creatorId: Number(query.trim()) } : { query: query.trim() }),
     ...typeFilter,
   };
-  const items = await apifyRun(input, token);
+  const items = await apifyRunPool(input, pool);
   const all = asArray(items).map(normalizeAsset).filter(Boolean);
   const hasMore = all.length > offset + limit;
   const assets = all.slice(offset, offset + limit);
@@ -410,7 +461,7 @@ async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
 
 async function adobeOfficialSearch(mode, query, limit, offset, opts = {}) {
   if (!ADOBE_API_KEY) {
-    const err = new Error('ADOBE_API_KEY is not set in Vercel env (Adobe Developer Console → Stock API).');
+    const err = new Error('Tracker service is not configured yet.');
     err.status = 503;
     throw err;
   }
@@ -447,6 +498,56 @@ async function adobeOfficialSearch(mode, query, limit, offset, opts = {}) {
 }
 
 const PROVIDERS = { mock: mockSearch, apify: apifySearch, adobe: adobeOfficialSearch };
+
+// ── Key status (powers the in-tool API panel) ─────────────────────
+// users/me → identity + plan; users/me/limits → caps vs current $
+// usage; users/me/usage/monthly → this cycle's spend. Only safe,
+// numeric/string fields are returned — never secrets.
+async function fetchApifyJson(token, path) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const res = await fetch(`https://api.apify.com/v2${path}?token=${encodeURIComponent(token)}`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return { error: res.status };
+    return await res.json().catch(() => ({}));
+  } catch {
+    clearTimeout(timer);
+    return { error: 'timeout' };
+  }
+}
+
+async function getTrackerStatus(token) {
+  const [me, limits, usage] = await Promise.all([
+    fetchApifyJson(token, '/users/me'),
+    fetchApifyJson(token, '/users/me/limits'),
+    fetchApifyJson(token, '/users/me/usage/monthly'),
+  ]);
+  if (me.error) return { connected: false };
+  const u = me.data || {};
+  const plan = u.plan || {};
+  const lim = (limits && limits.data) || {};
+  const cur = lim.current || {};
+  const uso = (usage && usage.data) || {};
+  const usedUsd = Number(cur.monthlyUsageUsd);
+  const maxUsd = Number(lim.limits && lim.limits.maxMonthlyUsageUsd);
+  return {
+    connected: true,
+    username: u.username || '',
+    planId: plan.id || '',
+    planTier: plan.tier || '',
+    usage: {
+      usedUsd: Number.isFinite(usedUsd) ? usedUsd : null,
+      maxUsd: Number.isFinite(maxUsd) ? maxUsd : null,
+      computeUnits: Number(cur.monthlyActorComputeUnits) || 0,
+    },
+    spend: {
+      cycleStart: (uso.usageCycle && uso.usageCycle.startAt) || '',
+      cycleEnd: (uso.usageCycle && uso.usageCycle.endAt) || '',
+      totalUsd: Number(uso.totalUsageCreditsUsdAfterVolumeDiscount) || 0,
+    },
+  };
+}
 
 // ── Handler ───────────────────────────────────────────────────
 module.exports = async function handler(req, res) {
@@ -519,11 +620,31 @@ module.exports = async function handler(req, res) {
     /* treat as free without key */
   }
 
+  // In-tool API status (whose key + usage + spend). Auth only — runs
+  // before plan gates so users can always connect a key.
+  if (String(q.action || '') === 'status') {
+    if (!userKey) {
+      sendJson(res, 200, { ok: true, status: { connected: false } });
+    } else {
+      sendJson(res, 200, { ok: true, status: await getTrackerStatus(userKey) });
+    }
+    return;
+  }
+
   if (!isAdmin && plan === 'free' && cfg.freeEnabled === false) {
     sendJson(res, 403, { ok: false, code: 'free-disabled', message: 'Adobe Tracker is available on paid plans. Upgrade to continue.' });
     return;
   }
   const paid = isAdmin || plan !== 'free';
+
+  // Contributor search access per plan.
+  if (mode === 'contributor' && !isAdmin) {
+    const allowed = paid ? cfg.contributorPro !== false : cfg.contributorFree !== false;
+    if (!allowed) {
+      sendJson(res, 403, { ok: false, code: 'contributor-disabled', message: 'Contributor search is not available on your plan.' });
+      return;
+    }
+  }
   const numOr = (v, fb) => (Number.isFinite(Number(v)) ? Number(v) : fb);
   const dailyLimit = isAdmin ? -1 : paid ? numOr(cfg.proDailySearches, -1) : numOr(cfg.freeDailySearches, 5);
   const resultsCap = isAdmin ? 50 : paid ? numOr(cfg.proResultsPerSearch, 50) : numOr(cfg.freeResultsPerSearch, 20);
@@ -577,7 +698,7 @@ module.exports = async function handler(req, res) {
 
   const run = useUserKey ? PROVIDERS.apify : (PROVIDERS[PROVIDER] || PROVIDERS.mock);
   try {
-    const { assets, total, approximate, stats, hasMore, totalExact } = await run(mode, query, effLimit, offset, { sort, type, ai }, useUserKey ? userKey : undefined);
+    const { assets, total, approximate, stats, hasMore, totalExact } = await run(mode, query, effLimit, offset, { sort, type, ai }, useUserKey ? [userKey] : serveTokens);
     const payload = { assets, total, approximate: !!approximate, stats: stats || null, hasMore: !!hasMore, totalExact: !!totalExact, updatedAt: Date.now() };
     await writeCache(key, payload);
     sendJson(res, 200, { ok: true, ...payload, cached: false, provider: useUserKey ? 'apify' : PROVIDER, byo: useUserKey, quota });

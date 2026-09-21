@@ -631,9 +631,20 @@ export const DEFAULT_SETTINGS = {
     proDailySearches: -1,
     proResultsPerSearch: 50,
     byoEnabled: true,
+    // In-tool API manager (System B) + quota popup (System A) visibility.
+    apiPanelEnabled: true,
+    byoFree: false,
+    byoPro: true,
+    // Contributor search access per plan.
+    contributorFree: true,
+    contributorPro: true,
+    // Which key serves searches: 'auto' (site quota first, own key after),
+    // 'admin' (site keys only), 'user' (own key required).
+    apiSource: 'auto',
     byoTitle: 'Daily limit reached',
-    byoMessage: 'You have used all free searches for today. Add your own Apify API key to keep researching with your own quota — it stays private to your account.',
-    byoGuide: '1. Go to console.apify.com and create a free account.\n2. Open Settings → Integrations and copy your Personal API token (free $5 credits every month).\n3. Paste the token below and save. Your key is stored only on your own account and used solely for your tracker searches.',
+    byoMessage: 'You have used all free searches for today. Add your own tracker API key to keep researching with your own quota — it stays private to your account.',
+    byoGuide: '1. Create a free account with an API provider that offers Adobe Stock data.\n2. Copy your Personal API token from the provider dashboard.\n3. Paste the token below and save. Your key is stored only on your own account and used solely for your tracker searches.',
+    byoGuideUrl: '',
   },
   // Site-wide notice rendered at the top of the API Keys modal for every
   // user. Admin-editable plain text (multi-line). Empty string hides the

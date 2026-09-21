@@ -1,9 +1,11 @@
 import React from 'react';
 import {
   Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, Eraser, TrendingUp, FileImage,
+  Key, Plus, Trash2, Check, Users, Eye, Copy,
 } from 'lucide-react';
 import { TOOL_META, DEFAULT_TOOLS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys } from '../../services/userService';
 import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
+import { getSiteKeyPool, saveSiteKeyPool, testTrackerKey, listUserKeys, countUserSearches, maskKey, newPoolKey } from '../../services/adobeTrackerAdmin';
 
 const ICONS = {
   generator:  Sparkles,
@@ -79,6 +81,8 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
   return (
     <div className="space-y-5">
       <AdobeTrackerLimitsCard settingsDraft={settingsDraft} setSettingsDraft={setSettingsDraft} />
+      <SiteKeyPoolCard />
+      <UserKeysCard />
       <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
         <h2 className="text-base font-bold mb-1 flex items-center gap-2">
           <Wrench size={14} className="text-green-500" /> Tool gating
@@ -363,6 +367,12 @@ const AD_TRACKER_FALLBACK = {
   proDailySearches: -1,
   proResultsPerSearch: 50,
   byoEnabled: true,
+  apiPanelEnabled: true,
+  byoFree: false,
+  byoPro: true,
+  contributorFree: true,
+  contributorPro: true,
+  apiSource: 'auto',
   byoTitle: 'Daily limit reached',
   byoMessage: 'You have used all free searches for today. Add your own Apify API key to keep researching with your own quota — it stays private to your account.',
   byoGuide: '1. Go to console.apify.com and create a free account.\n2. Open Settings → Integrations and copy your Personal API token (free $5 credits every month).\n3. Paste the token below and save. Your key is stored only on your own account and used solely for your tracker searches.',
@@ -420,9 +430,48 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
         </div>
       </div>
       <div className="mt-4 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2.5">
+        <div className="grid md:grid-cols-2 gap-3">
+          <label className="block text-xs text-gray-600 dark:text-gray-300">
+            <span className="block mb-1 font-semibold">Which key serves searches</span>
+            <select value={['admin', 'user'].includes(cfg.apiSource) ? cfg.apiSource : 'auto'} onChange={(e) => patch({ apiSource: e.target.value })}
+              className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
+              <option value="auto">Auto — site quota first, own key after</option>
+              <option value="admin">Site keys only (ignore user keys)</option>
+              <option value="user">Own key only (required)</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-xs font-bold text-gray-700 dark:text-gray-300 cursor-pointer">
+            <input type="checkbox" checked={cfg.apiPanelEnabled !== false} onChange={(e) => patch({ apiPanelEnabled: e.target.checked })} className="accent-green-500" />
+            In-tool API manager visible
+          </label>
+        </div>
+        <div className="grid md:grid-cols-2 gap-3">
+          <div className="p-2.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-1.5">
+            <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300">Free plan</p>
+            <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
+              <input type="checkbox" checked={cfg.byoFree === true} onChange={(e) => patch({ byoFree: e.target.checked })} className="accent-green-500" />
+              Own-key system (popup + panel)
+            </label>
+            <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
+              <input type="checkbox" checked={cfg.contributorFree !== false} onChange={(e) => patch({ contributorFree: e.target.checked })} className="accent-green-500" />
+              Contributor search allowed
+            </label>
+          </div>
+          <div className="p-2.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-1.5">
+            <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300">Paid plans</p>
+            <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
+              <input type="checkbox" checked={cfg.byoPro !== false} onChange={(e) => patch({ byoPro: e.target.checked })} className="accent-green-500" />
+              Own-key system (popup + panel)
+            </label>
+            <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
+              <input type="checkbox" checked={cfg.contributorPro !== false} onChange={(e) => patch({ contributorPro: e.target.checked })} className="accent-green-500" />
+              Contributor search allowed
+            </label>
+          </div>
+        </div>
         <label className="flex items-center gap-2 text-xs font-bold text-gray-700 dark:text-gray-300 cursor-pointer">
           <input type="checkbox" checked={cfg.byoEnabled !== false} onChange={(e) => patch({ byoEnabled: e.target.checked })} className="accent-green-500" />
-          Allow users to add their own Apify API key after quota runs out
+          Quota popup enabled (master switch for the add-key popup)
         </label>
         <div className="grid md:grid-cols-2 gap-3">
           <label className="block text-xs text-gray-600 dark:text-gray-300">
@@ -435,10 +484,230 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
           </label>
         </div>
         <label className="block text-xs text-gray-600 dark:text-gray-300">
-          <span className="block mb-1 font-semibold">Step-by-step guide (shown in the popup)</span>
-          <textarea value={cfg.byoGuide} onChange={(e) => patch({ byoGuide: e.target.value })} rows={4} className={`${textCls} resize-y`} />
+          <span className="block mb-1 font-semibold">Guide button URL (optional — hidden when empty)</span>
+          <input type="text" value={cfg.byoGuideUrl || ''} onChange={(e) => patch({ byoGuideUrl: e.target.value })} placeholder="https://…" className={textCls} />
         </label>
       </div>
+    </div>
+  );
+}
+
+function SmallBtn({ children, onClick, disabled, tone = 'default' }) {
+  const tones = {
+    default: 'border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500',
+    danger: 'border-gray-200 dark:border-gray-700 hover:border-red-500 hover:text-red-500',
+    primary: 'bg-green-500 hover:bg-green-600 text-white border-green-500',
+  };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-all flex items-center gap-1 disabled:opacity-40 ${tones[tone] || tones.default}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+// Site API key pool (app_config/adobe_tracker — admin-only doc, never in
+// the public settings). Multiple keys with automatic failover: a dead
+// key is skipped and the next one serves the request.
+function SiteKeyPoolCard() {
+  const [keys, setKeys] = React.useState(null);
+  const [saving, setSaving] = React.useState(false);
+  const [testing, setTesting] = React.useState('');
+  const [testResult, setTestResult] = React.useState({});
+  const [err, setErr] = React.useState('');
+
+  React.useEffect(() => {
+    let alive = true;
+    getSiteKeyPool()
+      .then((k) => { if (alive) setKeys(k); })
+      .catch((e) => { if (alive) setErr(e.message || 'Could not load pool.'); });
+    return () => { alive = false; };
+  }, []);
+
+  async function persist(next) {
+    setSaving(true);
+    setErr('');
+    try {
+      const saved = await saveSiteKeyPool(next);
+      setKeys(saved);
+    } catch (e) {
+      setErr(e.message || 'Save failed.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function update(id, patch) {
+    persist((keys || []).map((k) => (k.id === id ? { ...k, ...patch } : k)));
+  }
+
+  function remove(id) {
+    persist((keys || []).filter((k) => k.id !== id));
+  }
+
+  async function test(id, key) {
+    setTesting(id);
+    setTestResult((p) => ({ ...p, [id]: null }));
+    try {
+      const r = await testTrackerKey(key);
+      setTestResult((p) => ({ ...p, [id]: r.valid ? { ok: true, label: `${r.username || 'key'}${r.planId ? ` · ${r.planId}` : ''}` } : { ok: false, label: 'Invalid' } }));
+    } catch (e) {
+      setTestResult((p) => ({ ...p, [id]: { ok: false, label: e.message || 'Failed' } }));
+    } finally {
+      setTesting('');
+    }
+  }
+
+  return (
+    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+      <h2 className="text-base font-bold mb-1 flex items-center gap-2">
+        <Key size={14} className="text-green-500" /> Adobe Tracker — site API pool
+      </h2>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+        Add one or more tracker API keys. Requests rotate with automatic failover — a dead key is
+        skipped. Keys live in the admin-only <code>app_config</code> doc, never in public settings.
+        Saved immediately (no Save-settings click needed).
+      </p>
+      {err && <p className="text-[11px] text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-lg px-2.5 py-1.5 mb-3">{err}</p>}
+      {keys === null ? (
+        <p className="text-xs text-gray-400 py-4 text-center">Loading pool…</p>
+      ) : (
+        <div className="space-y-2">
+          {(keys || []).map((k) => {
+            const tr = testResult[k.id];
+            return (
+              <div key={k.id} className="p-2.5 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={k.label}
+                    onChange={(e) => setKeys((keys || []).map((x) => (x.id === k.id ? { ...x, label: e.target.value } : x)))}
+                    onBlur={() => persist(keys)}
+                    placeholder="Label (e.g. Main)"
+                    className="w-28 px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500"
+                  />
+                  <input
+                    type="password"
+                    value={k.key}
+                    onChange={(e) => setKeys((keys || []).map((x) => (x.id === k.id ? { ...x, key: e.target.value } : x)))}
+                    onBlur={() => persist(keys)}
+                    placeholder="Paste key…"
+                    className="flex-1 min-w-[140px] px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
+                  />
+                  <label className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
+                    <input type="checkbox" checked={k.active !== false} onChange={(e) => update(k.id, { active: e.target.checked })} className="accent-green-500" />
+                    Active
+                  </label>
+                  <SmallBtn onClick={() => test(k.id, k.key)} disabled={testing === k.id || !k.key}>
+                    {testing === k.id ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Test
+                  </SmallBtn>
+                  <SmallBtn onClick={() => remove(k.id)} tone="danger"><Trash2 size={11} /></SmallBtn>
+                </div>
+                {tr && (
+                  <p className={`text-[11px] mt-1.5 font-semibold ${tr.ok ? 'text-green-600 dark:text-green-400' : 'text-red-500'}`}>
+                    {tr.ok ? `✓ Connected — ${tr.label}` : `✗ ${tr.label}`}
+                  </p>
+                )}
+                {k.key && !tr && (
+                  <p className="text-[10px] text-gray-400 mt-1 font-mono">{maskKey(k.key)}</p>
+                )}
+              </div>
+            );
+          })}
+          <SmallBtn onClick={() => setKeys([...(keys || []), newPoolKey()])}><Plus size={11} /> Add key</SmallBtn>
+          {saving && <p className="text-[11px] text-gray-400">Saving…</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Users who saved their own tracker key (oversight list).
+function UserKeysCard() {
+  const [rows, setRows] = React.useState(null);
+  const [err, setErr] = React.useState('');
+  const [loading, setLoading] = React.useState(false);
+  const [counts, setCounts] = React.useState({});
+  const [revealed, setRevealed] = React.useState({});
+
+  async function load() {
+    setLoading(true);
+    setErr('');
+    try {
+      const list = await listUserKeys(50);
+      setRows(list);
+      const c = {};
+      await Promise.all(list.map(async (r) => {
+        try {
+          c[r.uid] = await countUserSearches(r.uid);
+        } catch {
+          c[r.uid] = null;
+        }
+      }));
+      setCounts(c);
+    } catch (e) {
+      setErr(e.message || 'Could not load list.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function copy(text) {
+    try {
+      navigator.clipboard.writeText(text);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return (
+    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+      <h2 className="text-base font-bold mb-1 flex items-center gap-2">
+        <Users size={14} className="text-green-500" /> User-submitted API keys
+      </h2>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+        Every key users add inside the tracker is stored on their own account and listed here for
+        oversight — email, key, added date and all-time search count.
+      </p>
+      {!rows && (
+        <SmallBtn onClick={load} disabled={loading}>
+          {loading ? <Loader2 size={11} className="animate-spin" /> : <Users size={11} />} {loading ? 'Loading…' : 'Load list'}
+        </SmallBtn>
+      )}
+      {err && <p className="text-[11px] text-red-500 mt-2">{err}</p>}
+      {rows && (
+        <>
+          <p className="text-[11px] text-gray-400 mb-2">{rows.length} user(s) with a saved key. <button onClick={load} className="text-green-600 dark:text-green-400 font-bold hover:underline">Reload</button></p>
+          {rows.length === 0 ? (
+            <p className="text-xs text-gray-400 py-3 text-center">No user keys yet.</p>
+          ) : (
+            <div className="space-y-1.5 max-h-72 overflow-y-auto">
+              {rows.map((r) => (
+                <div key={r.uid} className="flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs">
+                  <span className="font-semibold text-gray-700 dark:text-gray-200 truncate max-w-[180px]">{r.email || r.uid.slice(0, 8)}</span>
+                  <code className="font-mono text-[11px] text-gray-500 dark:text-gray-400">
+                    {revealed[r.uid] ? r.key : maskKey(r.key)}
+                  </code>
+                  <button onClick={() => setRevealed((p) => ({ ...p, [r.uid]: !p[r.uid] }))} className="p-1 rounded text-gray-400 hover:text-green-500" title="Reveal / hide">
+                    <Eye size={12} />
+                  </button>
+                  <button onClick={() => copy(r.key)} className="p-1 rounded text-gray-400 hover:text-green-500" title="Copy">
+                    <Copy size={12} />
+                  </button>
+                  <span className="ml-auto text-[10px] text-gray-400">
+                    {counts[r.uid] == null ? '' : `${counts[r.uid]} searches · `}
+                    {r.addedAt ? new Date(r.addedAt.seconds ? r.addedAt.seconds * 1000 : r.addedAt).toLocaleDateString() : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
