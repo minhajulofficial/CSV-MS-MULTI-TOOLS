@@ -587,6 +587,34 @@ module.exports = async function handler(req, res) {
   }
 
   const q = req.query || {};
+
+  // Plan limits + own key — all server-side, never trusted from client.
+  // Loaded before validation so ?action=status works without search params.
+  const cfg = await getTrackerCfg();
+  const isAdmin = !!email && email === ADMIN_EMAIL;
+  let plan = 'free';
+  let userKey = '';
+  try {
+    const usnap = await getDb().collection('users').doc(uid).get();
+    if (usnap.exists) {
+      const u = usnap.data() || {};
+      plan = String(u.plan || 'free').toLowerCase();
+      userKey = String((u.trackerKeys && u.trackerKeys.apify) || '').trim();
+    }
+  } catch {
+    /* treat as free without key */
+  }
+
+  // In-tool API status (whose key + usage + spend). Auth only.
+  if (String(q.action || '') === 'status') {
+    if (!userKey) {
+      sendJson(res, 200, { ok: true, status: { connected: false } });
+    } else {
+      sendJson(res, 200, { ok: true, status: await getTrackerStatus(userKey) });
+    }
+    return;
+  }
+
   const mode = String(q.mode || 'search').toLowerCase();
   if (mode !== 'search' && mode !== 'contributor') {
     sendJson(res, 400, { ok: false, message: 'mode must be search or contributor.' });
@@ -604,37 +632,6 @@ module.exports = async function handler(req, res) {
   const type = ['all', 'photo', 'vector', 'illustration', 'video'].includes(String(q.type || '')) ? String(q.type) : 'all';
   const ai = ['all', 'exclude', 'only'].includes(String(q.ai || '')) ? String(q.ai) : 'all';
 
-  // Plan limits + own key — all server-side, never trusted from client.
-  const cfg = await getTrackerCfg();
-  const isAdmin = !!email && email === ADMIN_EMAIL;
-  let plan = 'free';
-  let userKey = '';
-  try {
-    const usnap = await getDb().collection('users').doc(uid).get();
-    if (usnap.exists) {
-      const u = usnap.data() || {};
-      plan = String(u.plan || 'free').toLowerCase();
-      userKey = String((u.trackerKeys && u.trackerKeys.apify) || '').trim();
-    }
-  } catch {
-    /* treat as free without key */
-  }
-
-  // In-tool API status (whose key + usage + spend). Auth only — runs
-  // before plan gates so users can always connect a key.
-  if (String(q.action || '') === 'status') {
-    if (!userKey) {
-      sendJson(res, 200, { ok: true, status: { connected: false } });
-    } else {
-      sendJson(res, 200, { ok: true, status: await getTrackerStatus(userKey) });
-    }
-    return;
-  }
-
-  if (!isAdmin && plan === 'free' && cfg.freeEnabled === false) {
-    sendJson(res, 403, { ok: false, code: 'free-disabled', message: 'Adobe Tracker is available on paid plans. Upgrade to continue.' });
-    return;
-  }
   const paid = isAdmin || plan !== 'free';
 
   // Contributor search access per plan.
@@ -650,7 +647,28 @@ module.exports = async function handler(req, res) {
   const resultsCap = isAdmin ? 50 : paid ? numOr(cfg.proResultsPerSearch, 50) : numOr(cfg.freeResultsPerSearch, 20);
   const effLimit = Math.min(limit, Math.max(1, resultsCap));
 
-  // Daily quota. Counts every provider (mock included). -1 = unlimited.
+  // Key source + daily quota.
+  // - 'admin': site pool only (user keys ignored)
+  // - 'user':  own key only (required)
+  // - 'auto':  site pool while quota lasts, own key after exhaustion
+  // Free tier always counts — even with an own key. Paid own-key
+  // searches bypass counting (their key, their bill). -1 = unlimited.
+  const apiSource = ['admin', 'user'].includes(cfg.apiSource) ? cfg.apiSource : 'auto';
+  const ownKeyAllowed = cfg.byoEnabled !== false && (paid ? cfg.byoPro !== false : cfg.byoFree === true);
+  let serveTokens = PROVIDER === 'apify' ? (await getSiteKeys()).map((k) => k.key) : [];
+  let useUserKey = false;
+  if (apiSource === 'user' && !userKey) {
+    sendJson(res, 403, {
+      ok: false,
+      code: 'own-key-required',
+      byoRequired: ownKeyAllowed,
+      message: 'This tracker runs on your own API key. Add one to continue.',
+      quota: { plan: isAdmin ? 'admin' : plan, limit: dailyLimit, used: 0, remaining: 0, unlimited: false },
+    });
+    return;
+  }
+  if (apiSource === 'user') useUserKey = true;
+
   const day = todayKey();
   let quota = {
     plan: isAdmin ? 'admin' : plan,
@@ -659,31 +677,36 @@ module.exports = async function handler(req, res) {
     remaining: null,
     unlimited: dailyLimit === -1,
   };
-  let useUserKey = false;
   if (dailyLimit !== -1) {
     const used = await getUsage(uid, day);
     quota = { ...quota, used, remaining: Math.max(0, dailyLimit - used) };
     if (used >= dailyLimit) {
-      if (cfg.byoEnabled !== false && userKey) {
-        useUserKey = true; // quota spent — user's own key foots the bill
+      if (apiSource !== 'admin' && ownKeyAllowed && userKey) {
+        serveTokens = [userKey];
+        useUserKey = true;
       } else {
         sendJson(res, 429, {
           ok: false,
           code: 'quota-exhausted',
-          byoRequired: cfg.byoEnabled !== false,
-          message: cfg.byoEnabled !== false
-            ? 'Daily search limit reached. Add your own Apify API key to keep going.'
+          byoRequired: ownKeyAllowed && apiSource !== 'admin',
+          message: ownKeyAllowed && apiSource !== 'admin'
+            ? 'Daily search limit reached. Add your own API key to keep going.'
             : 'Daily search limit reached. Try again tomorrow.',
           quota,
         });
         return;
       }
-    } else if (PROVIDER === 'apify' && !APIFY_TOKEN && userKey) {
-      // No site key configured at all — fall back to the user's own key freely.
-      useUserKey = true;
     } else {
-      await incUsage(uid, day);
-      quota = { ...quota, used: used + 1, remaining: Math.max(0, dailyLimit - used - 1) };
+      const mustCount = !paid || !useUserKey;
+      if (mustCount) {
+        await incUsage(uid, day);
+        quota = { ...quota, used: used + 1, remaining: Math.max(0, dailyLimit - used - 1) };
+      }
+      if (!serveTokens.length && userKey && apiSource === 'auto') {
+        // No site key configured at all — fall back to the user's own key.
+        serveTokens = [userKey];
+        useUserKey = true;
+      }
     }
   }
 
