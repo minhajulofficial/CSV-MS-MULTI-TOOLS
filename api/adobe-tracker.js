@@ -219,7 +219,7 @@ function mockSearch(mode, query, limit, offset, opts = {}) {
     nonAiCount: pool.length - aiTotal,
     exact: mode === 'contributor',
   };
-  return { assets, total: pool.length, approximate: mode === 'search', stats };
+  return { assets, total: pool.length, approximate: mode === 'search', stats, hasMore: offset + limit < pool.length, totalExact: true };
 }
 
 async function getTrackerCfg() {
@@ -307,6 +307,34 @@ async function apifyRun(input, token) {
   return res.json().catch(() => []);
 }
 
+// Exact keyword totals via the official Adobe Stock API (nb_results).
+// Fast metadata-only call — no download counts here, just the grand
+// total. Null when no key is configured or the call fails.
+async function fetchAdobeTotalCount(query) {
+  if (!ADOBE_API_KEY) return null;
+  try {
+    const params = new URLSearchParams({
+      locale: 'en_US',
+      'search_parameters[words]': query,
+      'search_parameters[limit]': '1',
+      'search_parameters[offset]': '0',
+    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(`https://stock.adobe.io/Rest/Media/1/Search/Files?${params}`, {
+      headers: { 'x-api-key': ADOBE_API_KEY, 'x-product': 'CSVTree-AdobeTracker/1.0' },
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    const n = Number(data.nb_results);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
   if (!APIFY_TOKEN && !token) {
     const err = new Error('APIFY_TOKEN is not set in Vercel env. Set it (Apify Console → Settings → Integrations) to enable live scraping, or switch ADOBE_TRACKER_PROVIDER back to mock.');
@@ -339,12 +367,13 @@ async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
       nonAiCount: all.length - aiTotal,
       exact: false,
     };
-    return { assets, total: all.length, approximate: true, stats };
+    return { assets, total: offset + assets.length, approximate: true, stats, hasMore: all.length > offset + limit, totalExact: false };
   }
 
-  // Pagination: actors take maxItems as a total cap, so over-fetch then slice.
+  // Pagination with a +1 probe item: if the actor returns more than the
+  // requested window, a further page definitely exists (drives Load more).
   // NOTE: creatorId must be a JSON number — the actor rejects numeric strings.
-  const maxItems = Math.min(offset + limit, 100);
+  const maxItems = Math.min(offset + limit + 1, 101);
   const input = {
     maxItems,
     order: sort,
@@ -354,6 +383,7 @@ async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
   };
   const items = await apifyRun(input, token);
   const all = asArray(items).map(normalizeAsset).filter(Boolean);
+  const hasMore = all.length > offset + limit;
   const assets = all.slice(offset, offset + limit);
   const sum = all.reduce((s, a) => s + (a.downloads || 0), 0);
   const aiTotal = all.filter((a) => a.isAI).length;
@@ -365,7 +395,17 @@ async function apifySearch(mode, query, limit, offset, opts = {}, token = '') {
     nonAiCount: all.length - aiTotal,
     exact: false, // page-windowed; full-portfolio totals need maxItems cover
   };
-  return { assets, total: all.length, approximate: mode === 'search', stats };
+  // Exact keyword grand total via the official API when a key exists.
+  let total = offset + assets.length;
+  let totalExact = false;
+  if (mode === 'search') {
+    const nb = await fetchAdobeTotalCount(query.trim());
+    if (nb != null) {
+      total = nb;
+      totalExact = true;
+    }
+  }
+  return { assets, total, approximate: mode === 'search', stats, hasMore, totalExact };
 }
 
 async function adobeOfficialSearch(mode, query, limit, offset, opts = {}) {
@@ -402,7 +442,8 @@ async function adobeOfficialSearch(mode, query, limit, offset, opts = {}) {
   }
   const data = await res.json().catch(() => ({}));
   const assets = asArray(data.files).map(normalizeAsset).filter(Boolean);
-  return { assets, total: Number(data.nb_results) || assets.length, approximate: false, stats: null };
+  const nb = Number(data.nb_results) || assets.length;
+  return { assets, total: nb, approximate: false, stats: null, hasMore: offset + limit < nb, totalExact: true };
 }
 
 const PROVIDERS = { mock: mockSearch, apify: apifySearch, adobe: adobeOfficialSearch };
@@ -536,8 +577,8 @@ module.exports = async function handler(req, res) {
 
   const run = useUserKey ? PROVIDERS.apify : (PROVIDERS[PROVIDER] || PROVIDERS.mock);
   try {
-    const { assets, total, approximate, stats } = await run(mode, query, effLimit, offset, { sort, type, ai }, useUserKey ? userKey : undefined);
-    const payload = { assets, total, approximate: !!approximate, stats: stats || null, updatedAt: Date.now() };
+    const { assets, total, approximate, stats, hasMore, totalExact } = await run(mode, query, effLimit, offset, { sort, type, ai }, useUserKey ? userKey : undefined);
+    const payload = { assets, total, approximate: !!approximate, stats: stats || null, hasMore: !!hasMore, totalExact: !!totalExact, updatedAt: Date.now() };
     await writeCache(key, payload);
     sendJson(res, 200, { ok: true, ...payload, cached: false, provider: useUserKey ? 'apify' : PROVIDER, byo: useUserKey, quota });
   } catch (err) {

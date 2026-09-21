@@ -20,7 +20,6 @@ import { searchAdobeTracker, formatCount, timeAgo, ageFromDate, formatDate } fro
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
-const PAGE_SIZE = 20;
 const MOOD_KEY = 'adobeTrackerMoodboard';
 const TYPES = [
   { id: 'all', label: 'All Asset Types' },
@@ -130,6 +129,15 @@ export default function ToolAdobeTracker() {
   const [saved, setSaved] = useState(loadSaved);
   const ownKey = String(userDoc?.trackerKeys?.apify || '').trim();
 
+  // Results per page follow the admin quota (free vs paid plan) so the
+  // Admin → Tools setting actually changes the page size.
+  const plan = String(userDoc?.plan || 'free').toLowerCase();
+  const isPaidPlan = plan !== 'free';
+  const pageSize = Math.min(
+    50,
+    Math.max(1, Number(isPaidPlan ? adCfg.proResultsPerSearch : adCfg.freeResultsPerSearch) || (isPaidPlan ? 50 : 20))
+  );
+
   useEffect(() => {
     try {
       localStorage.setItem(MOOD_KEY, JSON.stringify(saved));
@@ -174,10 +182,10 @@ export default function ToolAdobeTracker() {
     }
     try {
       const idToken = await currentUser.getIdToken();
-      const data = await searchAdobeTracker({ mode: m, query: value, limit: PAGE_SIZE, offset, refresh, sort: s, type: t, ai: a, idToken });
+      const data = await searchAdobeTracker({ mode: m, query: value, limit: pageSize, offset, refresh, sort: s, type: t, ai: a, idToken });
       setAssets((prev) => (first ? data.assets || [] : [...prev, ...(data.assets || [])]));
       setTotal(Number(data.total) || 0);
-      setResp({ cached: !!data.cached, provider: data.provider || '', approximate: !!data.approximate, updatedAt: data.updatedAt || 0, stats: data.stats || null, quota: data.quota || null, byo: !!data.byo });
+      setResp({ cached: !!data.cached, provider: data.provider || '', approximate: !!data.approximate, updatedAt: data.updatedAt || 0, stats: data.stats || null, quota: data.quota || null, byo: !!data.byo, hasMore: !!data.hasMore, totalExact: !!data.totalExact });
       setQuery(value);
       if (first && gate.charge) gate.charge({ mode: m, query: value }).catch(() => {});
       if (refresh) toast.success('Fresh data loaded.');
@@ -196,7 +204,7 @@ export default function ToolAdobeTracker() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [currentUser, toast, gate, byoEnabled]);
+  }, [currentUser, toast, gate, byoEnabled, pageSize]);
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -218,7 +226,7 @@ export default function ToolAdobeTracker() {
     setQuery('');
     setAssets([]);
     setTotal(0);
-    setResp({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null, quota: null, byo: false });
+    setResp({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null, quota: null, byo: false, hasMore: false, totalExact: false });
     setError('');
   }
 
@@ -324,7 +332,8 @@ export default function ToolAdobeTracker() {
     toast.success('Titles downloaded.');
   }
 
-  const hasMore = query && !loading && assets.length > 0 && assets.length < total;
+  const hasMore = query && !loading && !!resp.hasMore;
+  const totalExact = !!resp.totalExact;
   // Exact totals prefer the backend stats (full-pool for mock, page-window
   // for apify); fall back to the visible page when stats are absent.
   const totalAssets = resp.stats?.totalAssets ?? total;
@@ -496,14 +505,14 @@ export default function ToolAdobeTracker() {
               <h2 className="text-lg font-extrabold tracking-tight">Results for &ldquo;{query}&rdquo;</h2>
               <div className="ml-auto flex flex-wrap items-center gap-1.5">
                 <span className="px-2.5 py-1 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[11px] font-bold">
-                  {formatCount(totalAssets)}+ Assets Found
+                  {formatCount(totalAssets)}{totalExact ? '' : '+'} Assets Found
                 </span>
                 <span className="px-2.5 py-1 rounded-full border border-green-500 text-green-600 dark:text-green-400 text-[11px] font-bold">
-                  {formatCount(nonAiTotal)}+ Non-AI
+                  {formatCount(nonAiTotal)}{totalExact ? '' : '+'} Non-AI
                 </span>
                 {aiTotal > 0 && (
                   <span className="px-2.5 py-1 rounded-full border border-purple-500 text-purple-600 dark:text-purple-400 text-[11px] font-bold">
-                    {formatCount(aiTotal)}+ AI
+                    {formatCount(aiTotal)}{totalExact ? '' : '+'} AI
                   </span>
                 )}
               </div>
