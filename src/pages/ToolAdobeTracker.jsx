@@ -196,7 +196,7 @@ export default function ToolAdobeTracker() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [currentUser, toast, gate]);
+  }, [currentUser, toast, gate, byoEnabled]);
 
   function handleSubmit(e) {
     e.preventDefault();
