@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Search, Download, RefreshCw, X, ExternalLink, TrendingUp,
   User, Tag, Calendar, Ruler, FolderOpen, Sparkles, ChevronDown,
@@ -16,7 +17,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner from '../components/ToolGateBanner';
 import { getToolSeo } from '../data/toolSeo';
-import { searchAdobeTracker, getTrackerApiStatus, formatCount, timeAgo, ageFromDate, formatDate } from '../services/adobeTrackerService';
+import { searchAdobeTracker, getTrackerApiStatus, formatCount, ageFromDate, formatDate } from '../services/adobeTrackerService';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -513,15 +514,9 @@ export default function ToolAdobeTracker() {
             </div>
           </div>
 
-          {/* Meta line */}
-          {resp.updatedAt > 0 && !loading && (
+          {/* Quota chips */}
+          {resp.updatedAt > 0 && !loading && (resp.quota || resp.byo || ownKey) && (
             <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-3 uppercase tracking-wider flex items-center gap-2 flex-wrap">
-              <span>Updated {timeAgo(resp.updatedAt)}{resp.approximate ? ' · approximate sample' : ''}</span>
-              {resp.provider && (
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">
-                  {resp.provider}{resp.cached ? ' · cached' : ' · live'}
-                </span>
-              )}
               {resp.quota && (
                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">
                   {resp.quota.unlimited ? 'Unlimited' : `${resp.quota.remaining}/${resp.quota.limit} left`}
@@ -842,6 +837,24 @@ export default function ToolAdobeTracker() {
                 ) : null}
               </div>
             )}
+            <div className="mt-3 rounded-xl bg-gray-50 dark:bg-gray-800 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">Tutorial — get your API key</p>
+              <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed whitespace-pre-line">
+                {adCfg.byoGuide || '1. Create a free account with an API provider that offers Adobe Stock data.\n2. Copy your Personal API token from the provider dashboard.\n3. Paste the token above and save.'}
+              </p>
+              {(() => {
+                const url = adCfg.byoGuideUrl || '/guide';
+                return url.startsWith('http') ? (
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+                    Full tutorial <ExternalLink size={11} />
+                  </a>
+                ) : (
+                  <Link to={url} className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+                    Full tutorial →
+                  </Link>
+                );
+              })()}
+            </div>
           </div>
         </div>
       )}
