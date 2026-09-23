@@ -241,11 +241,8 @@ async function getTrackerCfg() {
 
 // Site key pool: app_config/adobe_tracker { keys: [{id,label,key,active}] }
 // with legacy env fallback. Never logged or returned to clients.
-// Cached in-memory for 60s (warm instances) — admin pool edits apply
-// within a minute.
-let poolCache = { at: 0, keys: null };
+// Always fetched fresh — admin pool edits take effect immediately.
 async function getSiteKeys() {
-  if (poolCache.keys && Date.now() - poolCache.at < 60000) return poolCache.keys;
   const keys = [];
   try {
     const snap = await getDb().collection(SITE_KEYS_DOC.collection).doc(SITE_KEYS_DOC.id).get();
@@ -262,7 +259,6 @@ async function getSiteKeys() {
   if (APIFY_TOKEN && !keys.some((k) => k.key === APIFY_TOKEN)) {
     keys.unshift({ id: 'env', label: 'Server env', key: APIFY_TOKEN });
   }
-  poolCache = { at: Date.now(), keys };
   return keys;
 }
 
@@ -696,7 +692,13 @@ module.exports = async function handler(req, res) {
   // searches bypass counting (their key, their bill). -1 = unlimited.
   const apiSource = ['admin', 'user'].includes(cfg.apiSource) ? cfg.apiSource : 'auto';
   const ownKeyAllowed = cfg.byoEnabled !== false && (paid ? cfg.byoPro !== false : cfg.byoFree === true);
-  let serveTokens = PROVIDER === 'apify' ? (await getSiteKeys()).map((k) => k.key) : [];
+  // Admin pool (always fetched) — env key is included. No 60s cache so
+  // newly added keys take effect immediately.
+  let serveTokens = (await getSiteKeys()).map((k) => k.key);
+  // If admin has added pool keys but Vercel env is still mock, treat the
+  // pool as the intended live source — otherwise pool keys would never run.
+  let effectiveProvider = PROVIDER;
+  if (serveTokens.length && PROVIDER === 'mock') effectiveProvider = 'apify';
   let useUserKey = false;
   if (apiSource === 'user' && !userKey) {
     sendJson(res, 403, {
@@ -755,17 +757,17 @@ module.exports = async function handler(req, res) {
   if (!refresh) {
     const hit = await readCache(key);
     if (hit) {
-      sendJson(res, 200, { ok: true, ...hit, cached: true, provider: useUserKey ? 'apify' : PROVIDER, byo: useUserKey, quota });
+      sendJson(res, 200, { ok: true, ...hit, cached: true, provider: useUserKey ? 'apify' : effectiveProvider, byo: useUserKey, quota });
       return;
     }
   }
 
-  const run = useUserKey ? PROVIDERS.apify : (PROVIDERS[PROVIDER] || PROVIDERS.mock);
+  const run = useUserKey ? PROVIDERS.apify : (PROVIDERS[effectiveProvider] || PROVIDERS.mock);
   try {
     const { assets, total, approximate, stats, hasMore, totalExact } = await run(mode, query, effLimit, offset, { sort, type, ai }, useUserKey ? [userKey] : serveTokens);
     const payload = { assets, total, approximate: !!approximate, stats: stats || null, hasMore: !!hasMore, totalExact: !!totalExact, updatedAt: Date.now() };
     await writeCache(key, payload);
-    sendJson(res, 200, { ok: true, ...payload, cached: false, provider: useUserKey ? 'apify' : PROVIDER, byo: useUserKey, quota });
+    sendJson(res, 200, { ok: true, ...payload, cached: false, provider: useUserKey ? 'apify' : effectiveProvider, byo: useUserKey, quota });
   } catch (err) {
     sendJson(res, err.status || 502, { ok: false, message: err.message || 'Tracker provider failed.', quota });
   }
