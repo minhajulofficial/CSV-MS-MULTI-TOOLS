@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Search, Download, RefreshCw, X, ExternalLink, TrendingUp,
   User, Tag, Calendar, Ruler, FolderOpen, Sparkles, ChevronDown,
@@ -709,7 +708,11 @@ export default function ToolAdobeTracker() {
                 <a href={adCfg.byoGuideUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
                   Open provider dashboard <ExternalLink size={11} />
                 </a>
-              ) : null}
+              ) : (
+                <a href="https://console.apify.com/settings/integrations" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
+                  console.apify.com/settings/integrations <ExternalLink size={11} />
+                </a>
+              )}
             </div>
             {ownKey ? (
               <div className="mt-3 flex items-center gap-2 rounded-xl border border-green-200 dark:border-green-900/50 bg-green-50 dark:bg-green-900/20 px-3 py-2.5">
@@ -842,18 +845,17 @@ export default function ToolAdobeTracker() {
               <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed whitespace-pre-line">
                 {adCfg.byoGuide || '1. Create a free account with an API provider that offers Adobe Stock data.\n2. Copy your Personal API token from the provider dashboard.\n3. Paste the token above and save.'}
               </p>
-              {(() => {
-                const url = adCfg.byoGuideUrl || '/guide';
-                return url.startsWith('http') ? (
-                  <a href={url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
-                    Full tutorial <ExternalLink size={11} />
-                  </a>
-                ) : (
-                  <Link to={url} className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline">
-                    Full tutorial →
-                  </Link>
-                );
-              })()}
+              <a
+                href={adCfg.byoGuideUrl || 'https://console.apify.com/settings/integrations'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 hover:underline"
+              >
+                Get your API key — console.apify.com/settings/integrations <ExternalLink size={11} />
+              </a>
+              <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                Beginner guide: Open the link above → <strong>Integrations</strong> → copy your <strong>Personal API token</strong> (starts with <code>apify_api_…</code>) → paste it in the field above → <strong>Save</strong>. Your key stays private on your account, is used only for your searches, and you keep the free <strong>$5 monthly credit</strong> Apify gives every new account.
+              </p>
             </div>
           </div>
         </div>

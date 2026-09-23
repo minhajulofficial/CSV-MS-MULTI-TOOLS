@@ -643,8 +643,8 @@ export const DEFAULT_SETTINGS = {
     apiSource: 'auto',
     byoTitle: 'Daily limit reached',
     byoMessage: 'You have used all free searches for today. Add your own tracker API key to keep researching with your own quota — it stays private to your account.',
-    byoGuide: '1. Create a free account with an API provider that offers Adobe Stock data.\n2. Copy your Personal API token from the provider dashboard.\n3. Paste the token below and save. Your key is stored only on your own account and used solely for your tracker searches.',
-    byoGuideUrl: '',
+    byoGuide: '1. Create a free account at console.apify.com (free $5 credit every month).\n2. Open https://console.apify.com/settings/integrations and copy your Personal API token (starts with apify_api_…).\n3. Paste the token in the tracker API box and save. Your key stays private on your account and is used only for your searches.',
+    byoGuideUrl: 'https://console.apify.com/settings/integrations',
   },
   // Site-wide notice rendered at the top of the API Keys modal for every
   // user. Admin-editable plain text (multi-line). Empty string hides the
