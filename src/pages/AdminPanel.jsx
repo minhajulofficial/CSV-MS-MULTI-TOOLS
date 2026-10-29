@@ -1402,17 +1402,22 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {(tab === 'ai-providers' || tab === 'ai-providers-list' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-default-provider') && settingsDraft && (
+      {(tab === 'ai-providers' || tab === 'ai-providers-list' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-default-provider' || tab === 'ai-api-mode') && settingsDraft && (
         <div className="space-y-4">
           <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
-            {[['ai-providers', 'Providers'], ['ai-api-config', 'API Configuration'], ['ai-models', 'Models'], ['ai-default-provider', 'Default Provider']].map(([id, label]) => (
+            {[['ai-providers', 'Providers'], ['ai-api-mode', 'API Mode'], ['ai-api-config', 'API Configuration'], ['ai-models', 'Models'], ['ai-default-provider', 'Default Provider']].map(([id, label]) => (
               <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${(tab === id || (tab === 'ai-providers-list' && id === 'ai-providers')) ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
             ))}
           </div>
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Cpu size={16} className="text-green-500" /> AI Providers — {tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : 'Providers'}</h2>
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Cpu size={16} className="text-green-500" /> AI Providers — {tab === 'ai-api-mode' ? 'API Mode' : tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : 'Providers'}</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">AI Providers are separate from System Settings so tool configuration stays logically clean.</p>
-            {tab === 'ai-api-config' ? (
+            {tab === 'ai-api-mode' ? (
+              <ApiModeSelector
+                value={settingsDraft.apiMode}
+                onChange={(mode) => setSettingsDraft({ ...settingsDraft, apiMode: mode })}
+              />
+            ) : tab === 'ai-api-config' ? (
               <div className="space-y-3">
                 <p className="text-sm text-gray-600 dark:text-gray-300">Configure API keys and endpoints for each provider. Keys are stored securely and never exposed to clients.</p>
                 <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-sm text-amber-800 dark:text-amber-200">API Configuration — manage provider keys in Firebase Console or via admin-provided keys per user.</div>
@@ -1944,6 +1949,71 @@ export default function AdminPanel() {
       </div>
 
     </PageLayout>
+  );
+}
+
+function ApiModeSelector({ value, onChange }) {
+  const current = Number(value) === 1 ? 1 : Number(value) === 3 ? 3 : 2;
+  const options = [
+    {
+      mode: 1,
+      title: 'User keys only',
+      badge: 'BYOK',
+      desc: 'Every user must paste their own API key. Admin keys are never used. If a user has no key or it fails, generation stops with an error asking them to add one.',
+      tone: 'gray',
+    },
+    {
+      mode: 2,
+      title: 'User keys, then admin fallback',
+      badge: 'Recommended',
+      desc: 'Users bring their own key; when it runs out or fails, the app silently falls back to your admin keys so generation never breaks. Best of both worlds.',
+      tone: 'green',
+    },
+    {
+      mode: 3,
+      title: 'Admin keys only (API included)',
+      badge: 'SaaS',
+      desc: 'Users never add a key — "API included". The API Keys UI is hidden and every request uses your admin keys. Failures and quota are on you.',
+      tone: 'purple',
+    },
+  ];
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Choose whose API keys the metadata generator is allowed to spend. Applies site-wide to every user.
+      </p>
+      <div className="grid gap-2">
+        {options.map((o) => {
+          const active = current === o.mode;
+          return (
+            <button
+              key={o.mode}
+              type="button"
+              onClick={() => onChange(o.mode)}
+              className={`text-left p-4 rounded-xl border transition-colors ${
+                active
+                  ? 'border-green-500 bg-green-50 dark:bg-green-900/20 ring-1 ring-green-500'
+                  : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800'
+              }`}
+            >
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border-2 ${active ? 'border-green-500 bg-green-500 text-white' : 'border-gray-300 dark:border-gray-600 text-gray-400'}`}>{o.mode}</span>
+                <span className="text-sm font-bold">{o.title}</span>
+                <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
+                  o.tone === 'green' ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
+                  : o.tone === 'purple' ? 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300'
+                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+                }`}>{o.badge}</span>
+              </div>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5 leading-relaxed">{o.desc}</p>
+            </button>
+          );
+        })}
+      </div>
+      <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+        Admin keys come from <strong>tier_api_keys</strong> (per-plan pool) or a user's per-user override key. A failing admin key is auto-parked for a short cooldown so it isn't retried for every user.
+      </div>
+    </div>
   );
 }
 

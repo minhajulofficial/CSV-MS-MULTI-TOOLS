@@ -477,6 +477,147 @@ export function hasAdminKey(provider) {
 }
 
 // ---------------------------------------------------------------------------
+// Site-wide API key policy (admin-controlled, pushed from SettingsContext).
+//
+//   mode 1 → user's own keys only. Admin keys are never consulted.
+//   mode 2 → user keys first, admin keys as fallback (default).
+//   mode 3 → admin keys only. User keys are ignored and the API Keys UI
+//            is hidden — "API included".
+//
+// Anything unrecognised falls back to mode 2 so a corrupt or missing
+// value can never break generation.
+// ---------------------------------------------------------------------------
+export const API_MODES = { USER_ONLY: 1, USER_THEN_ADMIN: 2, ADMIN_ONLY: 3 };
+
+let apiMode = API_MODES.USER_THEN_ADMIN;
+
+function normaliseApiMode(value) {
+  const n = Number(value);
+  if (n === API_MODES.USER_ONLY || n === API_MODES.ADMIN_ONLY) return n;
+  return API_MODES.USER_THEN_ADMIN;
+}
+
+export function setApiMode(value) {
+  apiMode = normaliseApiMode(value);
+}
+
+export function getApiMode() {
+  return apiMode;
+}
+
+// True when the API Keys management UI should be hidden for users
+// (mode 3 — the admin supplies everything).
+export function isAdminApiIncluded() {
+  return apiMode === API_MODES.ADMIN_ONLY;
+}
+
+// True when users are allowed to add/use their own keys (modes 1 & 2).
+export function canUsersAddOwnKeys() {
+  return apiMode !== API_MODES.ADMIN_ONLY;
+}
+
+// ---------------------------------------------------------------------------
+// Admin key cooldown.
+//
+// In mode 2/3 every user shares the same admin keys. Without a cooldown a
+// single exhausted admin key would fail for every user in turn. When an
+// admin key fails we park it for a window (default 10 min, longer for
+// quota errors) and skip it in buildAttemptPlan until the window passes.
+//
+// Kept in localStorage so it survives a page reload, and in memory so the
+// hot path never touches storage. Only the *admin* key strings are keyed
+// here — user BYOK keys keep their existing per-key cooldown logic.
+// ---------------------------------------------------------------------------
+const ADMIN_COOLDOWN_KEY = 'csvtree_admin_key_cooldown_v1';
+const ADMIN_KEY_REHAB_MS = 10 * 60 * 1000;      // transient failure
+const ADMIN_QUOTA_REHAB_MS = 45 * 60 * 1000;    // quota / daily exhaustion
+const ADMIN_MAX_REHAB_MS = 3 * 60 * 60 * 1000;  // never park longer than 3h
+
+// Map of `${providerId}|${masked}` → expiry epoch ms.
+let adminCooldowns = null;
+
+function loadAdminCooldowns() {
+  if (adminCooldowns) return adminCooldowns;
+  adminCooldowns = {};
+  try {
+    const raw = localStorage.getItem(ADMIN_COOLDOWN_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const now = Date.now();
+      Object.entries(parsed || {}).forEach(([k, v]) => {
+        if (typeof v === 'number' && v > now) adminCooldowns[k] = v;
+      });
+    }
+  } catch {}
+  return adminCooldowns;
+}
+
+function persistAdminCooldowns() {
+  try {
+    // Prune expired entries before writing so the blob stays small.
+    const now = Date.now();
+    const live = {};
+    Object.entries(loadAdminCooldowns()).forEach(([k, v]) => {
+      if (v > now) live[k] = v;
+    });
+    adminCooldowns = live;
+    localStorage.setItem(ADMIN_COOLDOWN_KEY, JSON.stringify(live));
+  } catch {}
+}
+
+function adminKeyId(providerId, keyValue) {
+  // Store by mask, not the raw secret — the cooldown blob is readable.
+  return `${providerId}|${maskKey(keyValue)}`;
+}
+
+function isAdminKeyCoolingDown(providerId, keyValue) {
+  const map = loadAdminCooldowns();
+  const id = adminKeyId(providerId, keyValue);
+  const until = map[id];
+  if (!until) return false;
+  if (Date.now() >= until) {
+    delete map[id];
+    persistAdminCooldowns();
+    return false;
+  }
+  return true;
+}
+
+function markAdminKeyCooldown(providerId, keyValue, err) {
+  const map = loadAdminCooldowns();
+  let cooldown = ADMIN_KEY_REHAB_MS;
+  if (isDailyQuotaError(err)) cooldown = ADMIN_QUOTA_REHAB_MS;
+  const hinted = parseRetryHintMs(err);
+  if (hinted && hinted > 0) cooldown = Math.max(cooldown, hinted + 5_000);
+  cooldown = Math.min(ADMIN_MAX_REHAB_MS, cooldown);
+  map[adminKeyId(providerId, keyValue)] = Date.now() + cooldown;
+  persistAdminCooldowns();
+}
+
+function clearAdminKeyCooldown(providerId, keyValue) {
+  const map = loadAdminCooldowns();
+  const id = adminKeyId(providerId, keyValue);
+  if (map[id]) {
+    delete map[id];
+    persistAdminCooldowns();
+  }
+}
+
+// Parse the string form of a retry hint without needing an Error object.
+function parseRetryHintMs(err) {
+  const msg = String(err?.message || err || '');
+  const m1 = msg.match(/retry in\s+(?:(\d+)\s*m)?\s*([\d.]+)\s*s/i);
+  if (m1) {
+    const minutes = parseInt(m1[1] || '0', 10);
+    const seconds = parseFloat(m1[2] || '0');
+    return Math.round((minutes * 60 + seconds) * 1000);
+  }
+  const m2 = msg.match(/try again in\s+(\d+)\s*minutes?/i);
+  if (m2) return parseInt(m2[1], 10) * 60 * 1000;
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Enabled providers list (admin-controlled site-wide).
 // Pushed in from SettingsContext. Empty/undefined means "all enabled".
 // ---------------------------------------------------------------------------
@@ -549,44 +690,98 @@ export function canUseProviderOnPlan(providerId, plan = currentUserPlan) {
 }
 
 // Build the ordered list of (providerId, keyValue, keyMasked) attempts
-// for a single generation. The ordering is:
-//   0. Admin-provisioned key for the selected provider (highest priority)
-//   1. Selected provider's active key (if any)
-//   2. Selected provider's other eligible keys, least-recently-used first
-//   3. (only when auto-fallback is on) every other enabled provider's
-//      admin keys + user keys, starting with admin, then active, then LRU
-// Unhealthy keys still in cooldown are skipped at each level. If no key
-// is eligible we fall back to the cooldown'd ones as a last resort —
-// that handles the edge case where every key is sitting in cooldown.
+// for a single generation.
+//
+// The plan now depends on the site-wide `apiMode`:
+//
+//   MODE 1 (user only):
+//     0. Selected provider's active key
+//     1. Selected provider's other eligible keys, least-recently-used first
+//     2. (auto-fallback) every other enabled provider's user keys
+//     Admin keys are never consulted.
+//
+//   MODE 2 (user → admin fallback):
+//     0. Selected provider's active + other USER keys (least-recently-used)
+//     1. Selected provider's ADMIN key (fallback when user keys fail)
+//     2. (auto-fallback) other providers: user keys, then admin key
+//     This is the key difference from the old behaviour: the user's own
+//     key is always tried FIRST; the admin key only kicks in once the
+//     user's key is exhausted or failing. Admin keys in cooldown skipped.
+//
+//   MODE 3 (admin only):
+//     0. Admin key for selected provider (skip if cooling down)
+//     1. (auto-fallback) admin keys for every other enabled provider
+//     User keys are ignored entirely.
+//
+// Unhealthy user keys still in cooldown are skipped at each level but
+// retained as a last-resort tail (matches existing behaviour). Admin keys
+// in cooldown are dropped outright — a shared key shouldn't be retried
+// across every user while it's known-bad.
 export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
   const includeFallback = getAutoFallback();
+  const mode = apiMode;
   const providerOrder = [
     selectedProvider,
     ...PROVIDERS.map((p) => p.id).filter((id) => id !== selectedProvider),
   ];
   const attempts = [];
   const fallbacks = [];
-  providerOrder.forEach((providerId) => {
-    if (providerId !== selectedProvider && !includeFallback) return;
-    if (!isProviderEnabled(providerId)) return;
-    if (!canUseProviderOnPlan(providerId)) return;
 
+  // Decide, per provider, whether its admin key goes before or after the
+  // provider's user keys. In MODE 3 there are no user keys and admin is
+  // first. In MODE 2 the user's own keys must win, so admin is a fallback
+  // that comes AFTER that provider's user attempts — but still before we
+  // move on to other providers. Admin-provisioned *paid* tiers historically
+  // burned admin first; this new contract makes user-first the rule so a
+  // user's key is never wasted behind shared quota.
+  const adminBeforeUser = false;
+
+  function pushAdmin(providerId) {
+    if (mode === API_MODES.USER_ONLY) return;
     const effectiveAdminKey = getEffectiveAdminKey(providerId);
-    if (effectiveAdminKey) {
-      attempts.push({ providerId, keyValue: effectiveAdminKey, keyMasked: maskKey(effectiveAdminKey), adminProvided: true });
-    }
+    if (!effectiveAdminKey) return;
+    if (isAdminKeyCoolingDown(providerId, effectiveAdminKey)) return;
+    attempts.push({
+      providerId,
+      keyValue: effectiveAdminKey,
+      keyMasked: maskKey(effectiveAdminKey),
+      adminProvided: true,
+      source: 'admin',
+    });
+  }
 
+  function pushUserKeys(providerId) {
+    if (mode === API_MODES.ADMIN_ONLY) return;
     const all = listKeys(providerId);
     if (!all.length) return;
     const active = all.find((k) => k.status === 'active');
     const others = all.filter((k) => k !== active).sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
     const ordered = active ? [active, ...others] : others;
     ordered.forEach((k) => {
-      const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value) };
+      const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value), source: 'user' };
       if (isKeyEligible(k)) attempts.push(entry);
       else fallbacks.push(entry);
     });
+  }
+
+  providerOrder.forEach((providerId) => {
+    if (providerId !== selectedProvider && !includeFallback) return;
+    if (!isProviderEnabled(providerId)) return;
+    if (!canUseProviderOnPlan(providerId)) return;
+
+    if (adminBeforeUser) {
+      pushAdmin(providerId);
+      pushUserKeys(providerId);
+    } else {
+      // User-first: try the provider's own keys, then the admin key as a
+      // fallback for that same provider, before moving to the next one.
+      pushUserKeys(providerId);
+      pushAdmin(providerId);
+    }
   });
+
+  // In mode 3 we never want to fall back to cooldown'd user keys.
+  if (mode === API_MODES.ADMIN_ONLY) return attempts;
   return [...attempts, ...fallbacks];
 }
 
@@ -801,23 +996,6 @@ function isDailyQuotaError(err) {
   if (/free_tier_requests|tokens.?per.?day|tpd|requests.?per.?day|rpd/.test(msg)) return true;
   if (/exceeded.*quota|quota.*exceeded|insufficient_quota/.test(msg)) return true;
   return false;
-}
-
-// Pull a server-suggested wait from messages like "Please retry in 7m43.5s".
-// Returns milliseconds, or null when no hint is present.
-function parseRetryHintMs(err) {
-  const msg = String(err?.message || '');
-  // Format A: "retry in 7m43.5s" / "retry in 45.13s"
-  const m1 = msg.match(/retry in\s+(?:(\d+)\s*m)?\s*([\d.]+)\s*s/i);
-  if (m1) {
-    const minutes = parseInt(m1[1] || '0', 10);
-    const seconds = parseFloat(m1[2] || '0');
-    return Math.round((minutes * 60 + seconds) * 1000);
-  }
-  // Format B: "try again in 12 minutes"
-  const m2 = msg.match(/try again in\s+(\d+)\s*minutes?/i);
-  if (m2) return parseInt(m2[1], 10) * 60 * 1000;
-  return null;
 }
 
 // Pick an appropriate cooldown for a failed key: respect the provider's
@@ -1623,17 +1801,17 @@ export async function generateMetadata(file, options, callbacks = {}) {
   const selected = getSelectedProvider();
   const plan = buildAttemptPlan(selected);
   if (!plan.length) {
-    throw new Error(`No API key configured for ${getProvider(selected).name}. Click "API Keys" to add one.`);
+    throw new Error(noKeyMessage(selected));
   }
 
   const errors = [];
   let lastSuccessfulProvider = null;
   let lastSuccessfulKey = null;
   for (let i = 0; i < plan.length; i++) {
-    const { providerId, keyValue, keyMasked } = plan[i];
+    const { providerId, keyValue, keyMasked, adminProvided } = plan[i];
     const providerName = getProvider(providerId).name;
     if (callbacks.onAttempt) {
-      try { callbacks.onAttempt({ providerId, providerName, keyMasked, attempt: i + 1, total: plan.length }); } catch {}
+      try { callbacks.onAttempt({ providerId, providerName, keyMasked, attempt: i + 1, total: plan.length, adminProvided: !!adminProvided }); } catch {}
     }
     let responseText;
     try {
@@ -1644,7 +1822,13 @@ export async function generateMetadata(file, options, callbacks = {}) {
       const isAuth = isKeyAuthError(err);
       const isRate = isRateLimitError(err);
       const isQuota = isDailyQuotaError(err);
-      if (isQuota) {
+      if (adminProvided) {
+        // Shared admin key — park it so the next user (or the next file)
+        // doesn't hit the same dead key. Any error type qualifies: the
+        // admin key is out of our control, so we cool it down regardless
+        // and let other providers take over.
+        markAdminKeyCooldown(providerId, keyValue, err);
+      } else if (isQuota) {
         // Daily quota exhausted — ALL keys for this provider are useless,
         // mark them all unhealthy so fallback skips the entire provider.
         markAllProviderKeysUnhealthy(providerId);
@@ -1667,7 +1851,8 @@ export async function generateMetadata(file, options, callbacks = {}) {
     }
     lastSuccessfulProvider = providerId;
     lastSuccessfulKey = keyValue;
-    markKeyUsed(providerId, keyValue);
+    if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
+    else markKeyUsed(providerId, keyValue);
 
     const meta = {
       originalSize: compressed.originalSize,
@@ -2002,16 +2187,35 @@ function parseKeywordExtension(raw) {
 
 function buildFriendlyFailureMessage(errors, summary) {
   if (!errors || !errors.length) return 'All providers/keys failed.';
+  // Mode 3 — the user can't fix anything, so don't leak provider names or
+  // raw upstream strings. Offer a calm "try later" message instead.
+  if (apiMode === API_MODES.ADMIN_ONLY) {
+    return 'AI is temporarily busy. Please try again in a moment — if it keeps happening, contact support and we\'ll sort it out.';
+  }
   const allDailyQuota = errors.every((e) => /free_tier_requests|tokens.?per.?day|requests.?per.?day|rpd|tpd|exceeded.*quota|quota.*exceeded/i.test(e.message || ''));
   if (allDailyQuota) {
+    const tail = apiMode === API_MODES.USER_THEN_ADMIN
+      ? 'Add another key in API Keys, switch provider, or try again later — our backup AI was also exhausted.'
+      : 'Add another key in API Keys or switch provider.';
     return [
       'Daily AI quota exhausted on every configured key.',
       'Free Gemini / Groq tiers reset every ~24 hours.',
-      'Add another key in API Keys, switch provider, or upgrade your plan.',
-      `Details: ${summary}`,
+      tail,
     ].join(' ');
   }
   return `All providers/keys failed. ${summary}`;
+}
+
+// Mode-aware message for the "nothing to try" case (empty attempt plan).
+function noKeyMessage(selectedProvider) {
+  const name = getProvider(selectedProvider).name;
+  if (apiMode === API_MODES.ADMIN_ONLY) {
+    return 'AI is not available right now. Please try again shortly or contact support.';
+  }
+  if (apiMode === API_MODES.USER_ONLY) {
+    return `No API key configured for ${name}. Click "API Keys" to add your own key.`;
+  }
+  return `No API key configured for ${name}, and no backup AI is available. Click "API Keys" to add one.`;
 }
 
 /**
@@ -2116,7 +2320,7 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   const selected = getSelectedProvider();
   const plan = buildAttemptPlan(selected);
   if (!plan.length) {
-    throw new Error(`No API key configured for ${getProvider(selected).name}. Click "API Keys" to add one.`);
+    throw new Error(noKeyMessage(selected));
   }
   const maxTokens = Number(callbacks && callbacks.maxTokens) || undefined;
   const textMode = !!(callbacks && callbacks.textMode);
@@ -2125,14 +2329,15 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   let lastProvider = null;
   const tokenRetryDone = new Set();
   for (let i = 0; i < plan.length; i++) {
-    const { providerId, keyValue } = plan[i];
+    const { providerId, keyValue, adminProvided } = plan[i];
     // eslint-disable-next-line no-loop-func
     const attempt = async (opts) => {
       const text = await withRetry(providerId, () =>
         callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, opts)
       );
       lastProvider = providerId;
-      markKeyUsed(providerId, keyValue);
+      if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
+      else markKeyUsed(providerId, keyValue);
       return { text, provider: lastProvider, fallback: lastProvider !== selected };
     };
     try {
@@ -2157,7 +2362,9 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
       const isAuth = isKeyAuthError(curErr);
       const isRate = isRateLimitError(curErr);
       const isQuota = isDailyQuotaError(curErr);
-      if (isQuota) {
+      if (adminProvided) {
+        markAdminKeyCooldown(providerId, keyValue, curErr);
+      } else if (isQuota) {
         markAllProviderKeysUnhealthy(providerId);
       } else if (isAuth || isRate) {
         markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr));

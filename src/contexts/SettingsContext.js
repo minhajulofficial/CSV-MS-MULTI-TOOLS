@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { DEFAULT_SETTINGS, getAppSettings, subscribeToAppSettings } from '../services/userService';
-import { setEnabledProviders, setProviderAccess } from '../services/aiApi';
+import { setEnabledProviders, setProviderAccess, setApiMode } from '../services/aiApi';
 import PageLoader from '../components/PageLoader';
 
 const SettingsContext = createContext({ settings: DEFAULT_SETTINGS, loading: true });
@@ -12,6 +12,7 @@ export function useSiteSettings() {
 function pushProviderConfig(s) {
   setEnabledProviders(s?.aiProviders || null);
   setProviderAccess(s?.providerAccess || null);
+  setApiMode(s?.apiMode);
 }
 
 // Minimal full-screen splash shown while the first settings fetch is in

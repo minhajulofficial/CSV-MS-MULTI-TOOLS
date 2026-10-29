@@ -598,6 +598,17 @@ export const DEFAULT_SETTINGS = {
     openai: 'free',
     openrouter: 'free',
   },
+  // Site-wide API key policy. This is the master switch that decides
+  // whose API keys the metadata pipeline is allowed to use:
+  //   1 → User's own keys only. Admin keys are ignored entirely.
+  //   2 → User's own keys first, then admin-provided keys as a fallback
+  //       (default). Generation keeps working even when a user's key
+  //       hits a limit or fails.
+  //   3 → Admin-provided keys only. Users never add a key — "API
+  //       included" like a hosted SaaS. The API Keys UI is hidden.
+  // Defaults to 2 so an upgrade from a build without this flag never
+  // hard-fails generation on the first deploy.
+  apiMode: 2,
   // Embed Metadata configuration. Controls which file types support
   // metadata embedding and which user tiers can use the feature.
   embedConfig: {

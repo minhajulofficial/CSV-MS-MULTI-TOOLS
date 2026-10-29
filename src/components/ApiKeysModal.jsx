@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Megaphone, HelpCircle, Sparkles } from 'lucide-react';
+import { X, Plus, Eye, EyeOff, Trash2, ExternalLink, CheckCircle2, Heart, Zap, Shield, Key, Megaphone, HelpCircle, Sparkles, Check } from 'lucide-react';
 import {
   PROVIDERS, getProvider,
   listKeysMasked, addKey, removeKey, setActiveKey,
   getSelectedProvider, setSelectedProvider,
   getAutoFallback, setAutoFallback,
   isProviderEnabled, hasAdminKey, canUseProviderOnPlan, getProviderTier,
-  getProviderStatus,
+  getProviderStatus, getApiMode,
 } from '../services/aiApi';
 import { useToast } from '../contexts/ToastContext';
 import useEscapeKey from '../hooks/useEscapeKey';
@@ -27,6 +27,9 @@ export default function ApiKeysModal({ open, onClose }) {
   const { currentUser, userDoc } = useAuth();
   const isAdminUser = isAdmin(currentUser);
   const userPlan = userDoc?.plan || 'free';
+  // Site-wide API mode (admin-controlled). 3 = admin keys only, so the
+  // whole key-management UI collapses into an "API included" card.
+  const apiMode = getApiMode();
 
   // Filter PROVIDERS by what the admin has enabled site-wide AND by the
   // current user's plan tier. Keep providers for which the user has
@@ -38,11 +41,17 @@ export default function ApiKeysModal({ open, onClose }) {
       if (isAdminUser) {
         return isProviderEnabled(p.id) || hasAdminKey(p.id);
       }
+      // Mode 1 — user keys only. Admin keys don't count as "available",
+      // so don't surface a provider merely because the admin has a key.
+      if (apiMode === 1) {
+        if (!isProviderEnabled(p.id)) return false;
+        return canUseProviderOnPlan(p.id, userPlan);
+      }
       if (hasAdminKey(p.id)) return true;
       if (!isProviderEnabled(p.id)) return false;
       return canUseProviderOnPlan(p.id, userPlan);
     });
-  }, [settings?.aiProviders, settings?.providerAccess, isAdminUser, userPlan]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings?.aiProviders, settings?.providerAccess, isAdminUser, userPlan, apiMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const providerGroups = useMemo(() => {
     const free = [], paid = [], legacy = [];
@@ -59,7 +68,16 @@ export default function ApiKeysModal({ open, onClose }) {
   }, [enabledProviders]);
 
   function statusDot(p) {
-    const s = getProviderStatus(p.id);
+    // In Mode 1 an admin key must not light the dot green — the user has
+    // to supply their own. Compute status from the user's own keys only.
+    const s = apiMode === 1
+      ? (() => {
+          const mine = listKeysMasked(p.id);
+          if (!mine.length) return 'empty';
+          const anyHealthy = mine.some((k) => k.health !== 'unhealthy' && k.status !== 'unhealthy');
+          return anyHealthy ? 'ready' : 'cooldown';
+        })()
+      : getProviderStatus(p.id);
     const title = s === 'ready' ? 'Working key available' : s === 'cooldown' ? 'Keys in cooldown after failures' : 'No key saved';
     const cls = s === 'ready' ? 'bg-green-500' : s === 'cooldown' ? 'bg-amber-500' : 'bg-gray-300 dark:bg-gray-600';
     return <span title={title} className={`w-1.5 h-1.5 rounded-full ${cls}`} />;
@@ -123,6 +141,48 @@ export default function ApiKeysModal({ open, onClose }) {
   if (!open) return null;
   const provider = getProvider(selectedProvider);
 
+  // Mode 3 — API is included. Users never manage keys, so skip the whole
+  // provider/key UI and show a short confirmation card instead.
+  if (apiMode === 3) {
+    return (
+      <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden"
+        >
+          <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-lg bg-green-100 dark:bg-green-900/30">
+                <Key size={16} className="text-green-600 dark:text-green-400" />
+              </div>
+              <h2 className="text-base font-bold uppercase tracking-wider">AI Access</h2>
+            </div>
+            <button onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="p-6 text-center">
+            <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 mb-4">
+              <Check size={26} className="text-green-600 dark:text-green-400" />
+            </div>
+            <h3 className="text-lg font-bold mb-1.5">API included</h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+              Your AI access is fully managed by us — no API key needed. Just upload your images and start generating.
+            </p>
+          </div>
+          <div className="px-4 py-3 border-t border-gray-100 dark:border-gray-800 flex justify-end bg-gray-50/50 dark:bg-gray-900/50">
+            <button
+              onClick={onClose}
+              className="px-5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:opacity-90 transition-opacity"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
       <div
@@ -146,6 +206,24 @@ export default function ApiKeysModal({ open, onClose }) {
             <Megaphone size={14} className="text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
             <p className="text-[12px] text-amber-800 dark:text-amber-200 whitespace-pre-wrap leading-snug">
               {settings.apiKeysNotice}
+            </p>
+          </div>
+        )}
+
+        {!isAdminUser && apiMode === 2 && (
+          <div className="px-4 py-2.5 bg-green-50 dark:bg-green-900/20 border-b border-green-200 dark:border-green-900/40 flex items-start gap-2">
+            <Shield size={13} className="text-green-600 dark:text-green-400 mt-0.5 flex-shrink-0" />
+            <p className="text-[11px] text-green-800 dark:text-green-200 leading-snug">
+              <strong>Backup AI enabled.</strong> Your own key is used first; if it runs out or fails, we automatically switch to our included AI so generation never stops.
+            </p>
+          </div>
+        )}
+
+        {!isAdminUser && apiMode === 1 && (
+          <div className="px-4 py-2.5 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-200 dark:border-blue-900/40 flex items-start gap-2">
+            <Key size={13} className="text-blue-600 dark:text-blue-400 mt-0.5 flex-shrink-0" />
+            <p className="text-[11px] text-blue-800 dark:text-blue-200 leading-snug">
+              <strong>Bring your own key.</strong> This site uses only your API keys. Add at least one working key below to generate metadata.
             </p>
           </div>
         )}
