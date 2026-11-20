@@ -67,9 +67,12 @@ export const PROVIDERS = [
   {
     id: 'groq',
     name: 'Groq',
-    model: 'Qwen 3.6 27B (vision)',
-    modelId: 'qwen/qwen3.6-27b',
-    description: 'Fast Qwen 3.6 multimodal on Groq LPU hardware. Vision + JSON mode. Free, no card.',
+    model: 'Qwen 3.8 27B (vision)',
+    modelId: 'qwen/qwen3.8-27b',
+    // qwen3.6-27b was shut down by Groq on 2026-09-14; qwen3.8-27b is the
+    // direct successor and Groq's only free vision model. Preview model:
+    // Groq warns Preview models "may be discontinued at short notice".
+    description: 'Fast Qwen 3.8 multimodal on Groq LPU hardware. Vision + JSON mode. Free, no card.',
     freeLimit: '30 RPM · 1000 req/day · 131K context',
     docsUrl: 'https://console.groq.com/keys',
     free: true,
@@ -79,9 +82,13 @@ export const PROVIDERS = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    model: 'Gemini 2.5 Flash Lite (auto-fallback)',
-    modelId: 'gemini-2.5-flash-lite',
-    description: 'Google\'s multimodal model. Strong image understanding. Auto-falls back through Lite/2.0/2.5.',
+    model: 'Gemini 3.5 Flash Lite (auto-fallback)',
+    modelId: 'gemini-3.5-flash-lite',
+    // gemini-2.5-flash-lite is access-limited (404 for projects that never
+    // used it) and the 2.0/1.5 families are retired. Primary verified
+    // 2026-11-20 against Google's model pages: gemini-3.5-flash-lite is
+    // GA (released 2026-07-21, 1M context, image input).
+    description: 'Google\'s multimodal model. Strong image understanding. Auto-falls back through 3.5 Lite / 3.8 / 3.1 Lite.',
     freeLimit: '10 RPM · ~1000 req/day (Lite) · per-project quota',
     docsUrl: 'https://aistudio.google.com/app/apikey',
     free: true,
@@ -118,32 +125,168 @@ export const PROVIDERS = [
   {
     id: 'sambanova',
     name: 'SambaNova Cloud',
-    model: 'Llama 4 Scout 17B',
+    model: 'Llama 3.3 70B (text only)',
     modelId: 'Meta-Llama-3.3-70B-Instruct',
-    description: 'Fast Llama 3.3 70B on SambaNova RDU. Vision retired — text backup, falls back to Groq/Gemini.',
-    freeLimit: '10 RPM · free tier daily cap',
+    // Text-only model: the image is dropped before the call (see
+    // callSambaNova). Vision was retired on SambaNova. Paid: the free
+    // tier now requires a payment method + credit purchase first.
+    description: 'Fast Llama 3.3 70B on SambaNova RDU. Text only — vision retired, used as a text backup.',
+    freeLimit: 'Paid · payment method + credits required · 10 RPM · text only',
     docsUrl: 'https://cloud.sambanova.ai/apis',
-    free: true,
+    free: false,
     rpm: 10,
     keyPrefix: '',
+    textOnly: true,
   },
   {
     id: 'cerebras',
     name: 'Cerebras',
     model: 'GPT OSS 120B (text only)',
     modelId: 'gpt-oss-120b',
-    description: 'Fastest open inference. Text-only — used as last-resort backup when vision providers exhausted.',
-    freeLimit: '30 RPM · 1M tokens/day · text only',
+    description: 'Fastest open inference. Text-only — used as last-resort backup when vision providers exhausted. Trial only, not a permanent free tier.',
+    // Cerebras ended its permanent free tier on 2026-07-16. New accounts
+    // get $5 trial credit (30 days, verified payment method required),
+    // trial limits 5 RPM / 30K uncached TPM / 1M tokens/day.
+    freeLimit: 'Trial $5 credit, 30 days, card required · 5 RPM · 1M tokens/day · text only',
     docsUrl: 'https://cloud.cerebras.ai',
-    free: true,
-    rpm: 30,
+    free: false,
+    rpm: 5,
     keyPrefix: 'csk-',
+    textOnly: true,
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    model: 'GPT-4o Mini',
+    modelId: 'gpt-4o-mini',
+    description: 'GPT-4o Mini vision. Highest accuracy. Requires paid OpenAI billing.',
+    freeLimit: 'Paid only · ~60 RPM',
+    docsUrl: 'https://platform.openai.com/api-keys',
+    free: false,
+    rpm: 60,
+    keyPrefix: 'sk-',
+  },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    model: 'Llama 4 Scout 17B (vision)',
+    modelId: 'meta/llama-4-scout-17b-16e-instruct',
+    // BYO key only: the free tier is prototyping-only; serving real end
+    // users on it needs an NVIDIA AI Enterprise licence, so do not put
+    // this provider in the admin fallback pool for production use.
+    description: 'Llama 4 Scout vision on NVIDIA hosted infra. Routes through the app proxy. BYO key only (prototyping licence).',
+    freeLimit: 'Free prototyping · up to 40 RPM · production needs NVIDIA AI Enterprise licence',
+    docsUrl: 'https://build.nvidia.com/explore/discover',
+    free: true,
+    rpm: 40,
+    keyPrefix: 'nvapi-',
+    proxied: true,
+  },
+  {
+    id: 'cohere',
+    name: 'Cohere',
+    model: 'Command-A Vision',
+    modelId: 'command-a-vision-07-2025',
+    description: 'Cohere\'s multilingual vision model. Trial key: 20 RPM, 1,000 calls/month.',
+    freeLimit: 'Trial 20 RPM · 1,000 calls/month',
+    docsUrl: 'https://dashboard.cohere.com/api-keys',
+    free: true,
+    rpm: 20,
+    keyPrefix: '',
+  },
+  {
+    id: 'together',
+    name: 'Together AI',
+    model: 'Llama 4 Scout 17B (vision)',
+    modelId: 'meta-llama/Llama-4-Scout-17B-16E-Instruct',
+    description: 'Llama 4 Scout vision on Together. Paid, very cheap for Scout hosting.',
+    freeLimit: 'Paid · starter credits may apply · $0.18/$0.59 per 1M',
+    docsUrl: 'https://api.together.xyz/settings/api-keys',
+    free: false,
+    rpm: 60,
+    keyPrefix: '',
+  },
+  {
+    id: 'deepinfra',
+    name: 'DeepInfra',
+    model: 'Llama 4 Scout 17B (vision)',
+    modelId: 'meta-llama/Llama-4-Scout-17B-16E-Instruct',
+    description: 'Llama 4 Scout vision on DeepInfra. Cheapest Scout host found.',
+    freeLimit: 'Paid · card/pre-pay required · $0.10/$0.30 per 1M',
+    docsUrl: 'https://deepinfra.com/dash/api_keys',
+    free: false,
+    rpm: 60,
+    keyPrefix: '',
+  },
+  {
+    id: 'xai',
+    name: 'xAI Grok',
+    model: 'Grok 4.1 Fast (vision)',
+    modelId: 'grok-4.1-fast',
+    // OpenAI-compatible endpoint. Browser CORS is unverified, so the
+    // call is routed through the app proxy (api.x.ai is allowlisted in
+    // api/ai-proxy.js) until a direct browser call is confirmed.
+    description: 'Frontier-class vision from xAI. OpenAI-compatible, routed through the app proxy. Paid only.',
+    freeLimit: 'Paid only · $0.20/$0.50 per 1M · 2M context',
+    docsUrl: 'https://console.x.ai/',
+    free: false,
+    rpm: 60,
+    keyPrefix: 'xai-',
+    proxied: true,
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic Claude',
+    model: 'Claude Haiku 4.5',
+    modelId: 'claude-haiku-4-5-20251001',
+    // Pinned snapshot id (alias: claude-haiku-4-5). Native Messages API,
+    // not OpenAI-compatible — see callClaude(). Routed through the app
+    // proxy because Anthropic blocks browser CORS; the proxy forwards
+    // the x-api-key and anthropic-version headers (api/ai-proxy.js).
+    description: 'Best image understanding per dollar for metadata. Native Messages API, routed through the app proxy. Paid only.',
+    freeLimit: 'Paid only · $1/$5 per 1M · 200K context',
+    docsUrl: 'https://console.anthropic.com/settings/keys',
+    free: false,
+    rpm: 30,
+    keyPrefix: 'sk-ant-',
+    proxied: true,
+  },
+  {
+    id: 'huggingface',
+    name: 'Hugging Face',
+    model: 'Llama 4 Scout 17B (via Inference Providers)',
+    modelId: 'meta-llama/Llama-4-Scout-17B-16E-Instruct',
+    // One key, many open models behind an OpenAI-compatible router.
+    // Free-tier credits/limits change often — a bonus provider, never
+    // the default.
+    description: 'One key, 100+ open models via the Inference Providers router. Bonus provider, never the default.',
+    freeLimit: 'Free tier available · limits change often',
+    docsUrl: 'https://huggingface.co/settings/tokens',
+    free: true,
+    rpm: 10,
+    keyPrefix: 'hf_',
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    model: 'DeepSeek Chat (text only)',
+    modelId: 'deepseek-chat',
+    description: 'Extremely cheap text-only backup for filename-based metadata when vision providers are exhausted.',
+    freeLimit: 'Paid only · very cheap · text only',
+    docsUrl: 'https://platform.deepseek.com/api_keys',
+    free: false,
+    rpm: 60,
+    keyPrefix: 'sk-',
     textOnly: true,
   },
 ];
 
 export function getProvider(id) {
-  return PROVIDERS.find((p) => p.id === id) || PROVIDERS.find((p) => p.id === 'groq') || PROVIDERS[0];
+  // No silent fallback: returning Groq for an unknown id once made every
+  // orphaned provider send Groq's (dead) model id to the wrong endpoint.
+  // Callers must use a real PROVIDERS id; unknown ids now surface as a
+  // loud error at the call site instead of a wrong-model 404.
+  return PROVIDERS.find((p) => p.id === id);
 }
 
 // Backwards-compatible alias kept for components that import the constant.
@@ -392,7 +535,11 @@ function isKeyEligible(k) {
 }
 
 export function getSelectedProvider() {
-  return localStorage.getItem(PROVIDER_KEY) || 'cloudflare';
+  const stored = localStorage.getItem(PROVIDER_KEY);
+  // A stored id from before a provider was removed (e.g. 'github') must
+  // not leak through — fall back to Cloudflare instead of crashing in
+  // getProvider(...).name / .modelId lookups.
+  return PROVIDERS.some((p) => p.id === stored) ? stored : 'cloudflare';
 }
 
 export function setSelectedProvider(provider) {
@@ -1499,18 +1646,6 @@ async function callNvidia(apiKey, prompt, imageBase64, mimeType, opts) {
   );
 }
 
-async function callGitHub(apiKey, prompt, imageBase64, mimeType, opts) {
-  return callOpenAICompatible(
-    'https://models.github.ai/inference/chat/completions',
-    { Authorization: `Bearer ${apiKey}` },
-    getProvider('github').modelId,
-    prompt,
-    imageBase64,
-    mimeType,
-    opts,
-  );
-}
-
 async function callTogether(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.together.xyz/v1/chat/completions',
@@ -1525,13 +1660,17 @@ async function callTogether(apiKey, prompt, imageBase64, mimeType, opts) {
 
 async function callSambaNova(apiKey, prompt, imageBase64, mimeType, opts) {
   // SambaNova blocks browser CORS — must go through the app proxy.
+  // Meta-Llama-3.3-70B-Instruct is text-only: drop the image like
+  // callCerebras does, otherwise vision attempts 400 or silently
+  // ignore the image.
+  void imageBase64; void mimeType;
   return callOpenAICompatible(
     'https://api.sambanova.ai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
     getProvider('sambanova').modelId,
     prompt,
-    imageBase64,
-    mimeType,
+    null,
+    null,
     { ...(opts || {}), proxy: true },
   );
 }
@@ -1622,13 +1761,15 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType, opts) {
   // errors short-circuit the loop — a quota failure on -lite means the
   // whole key is exhausted for the day and trying -flash with the same
   // key just burns time before we rotate to the next key/provider.
+  // 2.0 and 1.5 families are retired; 2.5-flash-lite is access-limited
+  // (404 for new projects). Primary ids verified 2026-11-20 against
+  // Google's model pages; gemini-2.5-flash is kept last because Google
+  // routes it to gemini-3.5-flash-lite from 2026-12-01.
   const models = [
-    'gemini-2.5-flash-lite',
-    'gemini-2.0-flash-lite',
-    'gemini-2.0-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-3.1-flash-lite',
     'gemini-2.5-flash',
-    'gemini-1.5-flash-latest',
-    'gemini-1.5-flash',
   ];
   let lastErr = null;
   const textMode = !!(opts && opts.textMode);
@@ -1728,6 +1869,90 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType, opts) {
   throw lastErr || new Error('Gemini: all known models returned errors.');
 }
 
+async function callXAI(apiKey, prompt, imageBase64, mimeType, opts) {
+  // OpenAI-compatible endpoint. Routed through the app proxy until a
+  // direct browser call is confirmed (xAI browser CORS unverified).
+  return callOpenAICompatible(
+    'https://api.x.ai/v1/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('xai').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+    { ...(opts || {}), proxy: true },
+  );
+}
+
+async function callHuggingFace(apiKey, prompt, imageBase64, mimeType, opts) {
+  // OpenAI-compatible Inference Providers router — one key, many open
+  // vision models. Served model must exist on the router; the default
+  // here is Llama 4 Scout.
+  return callOpenAICompatible(
+    'https://router.huggingface.co/v1/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('huggingface').modelId,
+    prompt,
+    imageBase64,
+    mimeType,
+    opts,
+  );
+}
+
+async function callDeepSeek(apiKey, prompt, imageBase64, mimeType, opts) {
+  // Text-only model: drop the image like callCerebras does.
+  void imageBase64; void mimeType;
+  return callOpenAICompatible(
+    'https://api.deepseek.ai/v1/chat/completions',
+    { Authorization: `Bearer ${apiKey}` },
+    getProvider('deepseek').modelId,
+    prompt,
+    null,
+    null,
+    opts,
+  );
+}
+
+async function callClaude(apiKey, prompt, imageBase64, mimeType, opts) {
+  // Anthropic native Messages API (not OpenAI-compatible). Model id is
+  // the pinned snapshot claude-haiku-4-5-20251001 (alias claude-haiku-4-5).
+  // Routed through the app proxy because Anthropic blocks browser CORS;
+  // api/ai-proxy.js forwards the x-api-key and anthropic-version headers.
+  const hasImage = typeof imageBase64 === 'string' && imageBase64.length > 32 && imageBase64 !== 'null';
+  const content = hasImage
+    ? [
+        { type: 'text', text: prompt },
+        { type: 'image', source: { type: 'base64', media_type: mimeType || 'image/jpeg', data: imageBase64 } },
+      ]
+    : [{ type: 'text', text: prompt }];
+  const { url, headers: finalHeaders } = withProxy(
+    'https://api.anthropic.com/v1/messages',
+    {
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    { ...(opts || {}), proxy: true },
+  );
+  const response = await timedFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...finalHeaders },
+    body: JSON.stringify({
+      model: getProvider('anthropic').modelId,
+      max_tokens: (opts && Number(opts.maxTokens)) || 1024,
+      messages: [{ role: 'user', content }],
+    }),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.message || `Anthropic error: ${response.status}`);
+  }
+  const data = await response.json();
+  // Messages API shape: { content: [{ type: 'text', text }] }.
+  const text = normaliseContent(data.content);
+  if (!text) throw new Error('Anthropic returned empty response.');
+  return text;
+}
+
 async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType, opts) {
   switch (providerId) {
     case 'groq':       return callGroq(apiKey, prompt, imageBase64, mimeType, opts);
@@ -1737,12 +1962,15 @@ async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType, o
     case 'openrouter': return callOpenRouter(apiKey, prompt, imageBase64, mimeType, opts);
     case 'cloudflare': return callCloudflare(apiKey, prompt, imageBase64, mimeType, opts);
     case 'nvidia':     return callNvidia(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'github':     return callGitHub(apiKey, prompt, imageBase64, mimeType, opts);
     case 'cohere':     return callCohere(apiKey, prompt, imageBase64, mimeType, opts);
     case 'together':   return callTogether(apiKey, prompt, imageBase64, mimeType, opts);
     case 'sambanova':  return callSambaNova(apiKey, prompt, imageBase64, mimeType, opts);
     case 'deepinfra':  return callDeepInfra(apiKey, prompt, imageBase64, mimeType, opts);
     case 'cerebras':   return callCerebras(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'xai':        return callXAI(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'anthropic':  return callClaude(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'huggingface': return callHuggingFace(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'deepseek':   return callDeepSeek(apiKey, prompt, imageBase64, mimeType, opts);
     default: throw new Error(`Unknown provider: ${providerId}`);
   }
 }
