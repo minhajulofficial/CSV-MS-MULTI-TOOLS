@@ -516,6 +516,17 @@ function ProviderIcon({ id, active }) {
     mistral:    { letter: 'M', from: 'from-amber-400',  to: 'to-rose-500' },
     openai:     { letter: 'O', from: 'from-emerald-400', to: 'to-teal-600' },
     openrouter: { letter: 'R', from: 'from-fuchsia-400', to: 'to-pink-600' },
+    cloudflare: { letter: 'C', from: 'from-amber-400',   to: 'to-orange-600' },
+    sambanova:  { letter: 'S', from: 'from-rose-400',    to: 'to-red-600' },
+    cerebras:   { letter: 'C', from: 'from-violet-400',  to: 'to-purple-600' },
+    nvidia:     { letter: 'N', from: 'from-lime-400',    to: 'to-green-600' },
+    cohere:     { letter: 'C', from: 'from-cyan-400',    to: 'to-sky-600' },
+    together:   { letter: 'T', from: 'from-indigo-400',  to: 'to-blue-600' },
+    deepinfra:  { letter: 'D', from: 'from-slate-400',   to: 'to-gray-600' },
+    xai:        { letter: 'X', from: 'from-zinc-400',    to: 'to-black' },
+    anthropic:  { letter: 'A', from: 'from-orange-300',  to: 'to-amber-600' },
+    huggingface:{ letter: 'H', from: 'from-yellow-400',  to: 'to-amber-500' },
+    deepseek:   { letter: 'D', from: 'from-blue-400',    to: 'to-indigo-600' },
   };
   const cfg = map[id] || map.groq;
   return (
