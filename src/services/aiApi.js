@@ -4,7 +4,7 @@
 // implementation this version adds:
 //   * Multi-key storage per provider (rotation + status badges).
 //   * Mistral and OpenRouter providers (in addition to Groq, Gemini, OpenAI).
-//   * Per-call retry with exponential backoff on transient errors.
+//   * Per-call retry (one retry) on transient errors.
 //   * AbortController timeout per call.
 //   * Per-provider RPM throttle (matches free-tier limits).
 //   * Client-side image resize/compression (1024px max, JPEG q=0.85)
@@ -860,10 +860,13 @@ export function canUseProviderOnPlan(providerId, plan = currentUserPlan) {
 //     1. (auto-fallback) admin keys for every other enabled provider
 //     User keys are ignored entirely.
 //
-// Unhealthy user keys still in cooldown are skipped at each level but
-// retained as a last-resort tail (matches existing behaviour). Admin keys
-// in cooldown are dropped outright — a shared key shouldn't be retried
-// across every user while it's known-bad.
+// Unhealthy user keys still in cooldown are dropped from the plan
+// entirely (no last-resort tail): retrying a known-bad key only burns
+// timeout budget. Admin keys in cooldown are dropped outright — a shared
+// key shouldn't be retried across every user while it's known-bad.
+// The plan is also capped at MAX_ATTEMPTS so one generation can no
+// longer walk every keyed provider in sequence.
+const MAX_ATTEMPTS = 3;
 export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
   const includeFallback = getAutoFallback();
   const mode = apiMode;
@@ -872,7 +875,6 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
     ...PROVIDERS.map((p) => p.id).filter((id) => id !== selectedProvider),
   ];
   const attempts = [];
-  const fallbacks = [];
 
   // Decide, per provider, whether its admin key goes before or after the
   // provider's user keys. In MODE 3 there are no user keys and admin is
@@ -907,7 +909,8 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
     ordered.forEach((k) => {
       const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value), source: 'user' };
       if (isKeyEligible(k)) attempts.push(entry);
-      else fallbacks.push(entry);
+      // Ineligible (unhealthy / in-cooldown) keys are dropped, not kept
+      // as a tail — retrying a known-bad key only burns timeout budget.
     });
   }
 
@@ -927,9 +930,9 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
     }
   });
 
-  // In mode 3 we never want to fall back to cooldown'd user keys.
-  if (mode === API_MODES.ADMIN_ONLY) return attempts;
-  return [...attempts, ...fallbacks];
+  // Cap the chain: selected provider first, then the next best keyed
+  // providers, at most MAX_ATTEMPTS in total.
+  return attempts.slice(0, MAX_ATTEMPTS);
 }
 
 // ---------------------------------------------------------------------------
@@ -1093,9 +1096,12 @@ function sleep(ms) {
 
 // Retries per (provider,key) attempt for transient spikes (e.g. Gemini
 // "high demand"). Any further fallback is handled by the cross-provider
-// rotation, so we keep the inner backoff tight to fail fast and rotate.
-const RETRY_DELAYS = [300, 900];
-const REQUEST_TIMEOUT = 22_000;
+// rotation, so we keep the inner retry to a single attempt to fail fast
+// and rotate. REQUEST_TIMEOUT is 60s because vision models routinely
+// need 20-60s for a full response; the old 22s timeout aborted calls
+// that would have succeeded and burned two retries on each abort.
+const RETRY_DELAYS = [500];
+const REQUEST_TIMEOUT = 60_000;
 
 async function withRetry(providerId, fn) {
   let lastErr;
@@ -1117,7 +1123,7 @@ function isRetryable(err) {
   if (err?.name === 'AbortError') return true;
   if (/timeout|aborted|network|fetch|econn|temporarily|overloaded|5\d\d/.test(msg)) return true;
   // Don't retry rate-limits inline — rotate to the next key/provider so we
-  // don't burn 45s waiting on a key that's already over quota.
+  // don't burn ~2 min waiting on a key that's already over quota.
   return false;
 }
 
