@@ -21,6 +21,11 @@ const ALLOWED_HOSTS = new Set([
   'api.cloudflare.com',
   'integrate.api.nvidia.com',
   'api.sambanova.ai',
+  // xAI Grok: browser CORS unverified, routed via proxy until confirmed.
+  'api.x.ai',
+  // Anthropic Claude: blocks browser CORS; the proxy must forward the
+  // x-api-key + anthropic-version headers (see handler below).
+  'api.anthropic.com',
 ]);
 
 // In-memory rate limit: 30 requests per minute per source IP. Resets
@@ -66,7 +71,7 @@ module.exports = async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Origin', origin || '*');
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Proxy-Url');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Proxy-Url, x-api-key, anthropic-version');
   }
 
   if (req.method === 'OPTIONS') {
@@ -124,6 +129,15 @@ module.exports = async function handler(req, res) {
   };
   if (req.headers.authorization) {
     headers.Authorization = req.headers.authorization;
+  }
+  // Anthropic's Messages API authenticates with x-api-key (not Bearer)
+  // and requires the anthropic-version header. Forward them, but only
+  // for allowlisted hosts (checked above), so the proxy stays closed.
+  if (req.headers['x-api-key']) {
+    headers['x-api-key'] = req.headers['x-api-key'];
+  }
+  if (req.headers['anthropic-version']) {
+    headers['anthropic-version'] = req.headers['anthropic-version'];
   }
 
   // Generous upstream timeout so vision generations on Llama 4 Scout
