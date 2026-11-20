@@ -585,6 +585,16 @@ export const DEFAULT_SETTINGS = {
     mistral: true,
     openai: true,
     openrouter: true,
+    sambanova: true,
+    cerebras: true,
+    nvidia: true,
+    cohere: true,
+    together: true,
+    deepinfra: true,
+    xai: true,
+    anthropic: true,
+    huggingface: true,
+    deepseek: true,
   },
   // Per-provider access tier. 'free' = visible to every signed-in user;
   // 'pro' = hidden from free-plan users (only starter / pro / business
@@ -597,6 +607,16 @@ export const DEFAULT_SETTINGS = {
     mistral: 'free',
     openai: 'free',
     openrouter: 'free',
+    sambanova: 'free',
+    cerebras: 'free',
+    nvidia: 'free',
+    cohere: 'free',
+    together: 'free',
+    deepinfra: 'free',
+    xai: 'free',
+    anthropic: 'free',
+    huggingface: 'free',
+    deepseek: 'free',
   },
   // Site-wide API key policy. This is the master switch that decides
   // whose API keys the metadata pipeline is allowed to use:
