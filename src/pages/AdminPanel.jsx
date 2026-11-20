@@ -579,11 +579,16 @@ export default function AdminPanel() {
     // The chatbot API key is stored in this document on purpose (the panel
     // itself provides the field), so exclude it from the scan — otherwise it
     // vetoes every save, including unrelated ones like the provider toggles.
+    // Same for the developer photo URL: it is a public image URL stored here
+    // on purpose, but its long token-like segment trips the high-entropy
+    // heuristic. Only photoUrl is excluded — the rest of developer is still
+    // scanned.
     const { chatbot, ...scannable } = settingsDraft;
-    const leak = findSecretInTree(scannable);
+    const { photoUrl, ...developerRest } = scannable.developer || {};
+    const leak = findSecretInTree({ ...scannable, developer: developerRest });
     if (leak) {
       const ok = window.confirm(
-        `Heads up — one of the fields contains what looks like a ${leak.label}. ` +
+        `Heads up — one of the fields contains what looks like a ${leak.label} (field: ${leak.path || 'unknown'}). ` +
         'This document is publicly readable, so anyone visiting the site can see it.\n\n' +
         'Cancel and remove it, or click OK to save anyway (not recommended).',
       );

@@ -44,20 +44,24 @@ export function detectSecret(value) {
 
 /**
  * Walks an arbitrary value (string, array, object) and returns the first
- * secret it finds, or null. Used for whole-settings scans before save.
+ * secret it finds, or null. The hit also carries the field path where it was
+ * found (e.g. "developer.photoUrl") so the caller can name the flagged field.
  */
-export function findSecretInTree(value) {
-  if (typeof value === 'string') return detectSecret(value);
+export function findSecretInTree(value, path = '') {
+  if (typeof value === 'string') {
+    const hit = detectSecret(value);
+    return hit ? { ...hit, path } : null;
+  }
   if (Array.isArray(value)) {
-    for (const item of value) {
-      const hit = findSecretInTree(item);
+    for (let i = 0; i < value.length; i++) {
+      const hit = findSecretInTree(value[i], path ? `${path}[${i}]` : `[${i}]`);
       if (hit) return hit;
     }
     return null;
   }
   if (value && typeof value === 'object') {
-    for (const v of Object.values(value)) {
-      const hit = findSecretInTree(v);
+    for (const [key, v] of Object.entries(value)) {
+      const hit = findSecretInTree(v, path ? `${path}.${key}` : key);
       if (hit) return hit;
     }
   }
