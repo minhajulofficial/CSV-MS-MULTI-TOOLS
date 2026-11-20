@@ -558,44 +558,6 @@ export const PROVIDER_TUTORIALS = {
     },
   },
 
-  github: {
-    name: 'GitHub Models',
-    dashUrl: 'https://github.com/settings/tokens',
-    docsUrl: 'https://docs.github.com/en/copilot/customizing-copilot/customizing-the-development-environment-for-copilot-chat',
-    en: {
-      tagline: 'Free GPT-4o vision through your GitHub PAT',
-      keyHint: 'ghp_...',
-      summary:
-        'GitHub Marketplace Models lets you call GPT-4o through your existing GitHub Personal Access Token (PAT).',
-      steps: [
-        { title: 'Go to GitHub PAT settings', body: 'Open github.com/settings/tokens (sign in if needed).', external: { label: 'github.com/settings/tokens', url: 'https://github.com/settings/tokens' } },
-        { title: 'Generate a new fine-grained token', body: 'Click "Generate new token (classic)" or fine-grained. Name it "CSV Tree" and pick at least 7 days expiry.' },
-        { title: 'No special scopes needed', body: 'Default read scopes are enough for marketplace model inference. Click "Generate".' },
-        { title: 'Copy the token', body: 'Copy the `ghp_...` value (shown only once).' },
-        { title: 'Paste into CSV Tree', body: 'Choose "GitHub Models" in the provider list and paste.' },
-      ],
-      notes: [
-        '15 RPM, 50–150 requests/day on GitHub Free; higher on Copilot Pro.',
-      ],
-    },
-    bn: {
-      tagline: 'আপনার গিটহাব PAT দিয়ে ফ্রি GPT-4o ভিশন',
-      keyHint: 'ghp_...',
-      summary:
-        'GitHub Marketplace Models-এ আপনার বিদ্যমান গিটহাব Personal Access Token (PAT) দিয়ে GPT-4o কল করা যায়।',
-      steps: [
-        { title: 'GitHub PAT সেটিংস খুলুন', body: 'github.com/settings/tokens-এ যান (প্রয়োজনে সাইন ইন করুন)।', external: { label: 'github.com/settings/tokens', url: 'https://github.com/settings/tokens' } },
-        { title: 'নতুন fine-grained টোকেন তৈরি করুন', body: '"Generate new token (classic)" বা fine-grained ক্লিক করুন। নাম "CSV Tree", expiry ৭+ দিন।' },
-        { title: 'বিশেষ কোনো scope লাগে না', body: 'ডিফল্ট read scopes-ই marketplace মডেল ইনফারেন্সের জন্য যথেষ্ট। "Generate"-এ ক্লিক করুন।' },
-        { title: 'টোকেন কপি করুন', body: '`ghp_...` ভ্যালু (শুধু একবারই দেখাবে) কপি করুন।' },
-        { title: 'CSV Tree-তে পেস্ট করুন', body: 'প্রোভাইডার লিস্ট থেকে "GitHub Models" সিলেক্ট করে পেস্ট করুন।' },
-      ],
-      notes: [
-        'GitHub Free-তে ১৫ RPM, ৫০–১৫০ req/day; Copilot Pro-তে আরও বেশি।',
-      ],
-    },
-  },
-
   cohere: {
     name: 'Cohere',
     dashUrl: 'https://dashboard.cohere.com/',
@@ -661,9 +623,9 @@ export const PROVIDER_TUTORIALS = {
     dashUrl: 'https://cloud.sambanova.ai/',
     docsUrl: 'https://docs.sambanova.ai/cloud/docs/get-started/overview',
     en: {
-      tagline: 'Llama 3.2 90B Vision on RDU hardware',
+      tagline: 'Llama 3.3 70B text-only backup on RDU hardware',
       keyHint: 'Plain alphanumeric token',
-      summary: 'SambaNova has a free tier with strict rate limit but high model quality.',
+      summary: 'SambaNova is paid — a payment method and credit purchase are required before the first request. Text only (vision retired).',
       steps: [
         { title: 'Sign up at cloud.sambanova.ai', body: 'Use email or Google.', external: { label: 'cloud.sambanova.ai', url: 'https://cloud.sambanova.ai/' } },
         { title: 'Open APIs', body: 'Sidebar → "APIs" (cloud.sambanova.ai/apis).', external: { label: 'cloud.sambanova.ai/apis', url: 'https://cloud.sambanova.ai/apis' } },
@@ -673,9 +635,9 @@ export const PROVIDER_TUTORIALS = {
       notes: ['10 RPM with daily cap — fallback provider.'],
     },
     bn: {
-      tagline: 'RDU হার্ডওয়্যারে লামা ৩.২ ৯০B ভিশন',
+      tagline: 'RDU হার্ডওয়্যারে লামা ৩.৩ ৭০B — শুধু টেক্সট ব্যাকআপ',
       keyHint: 'প্লেইন alphanumeric টোকেন',
-      summary: 'SambaNova-এর ফ্রি টিয়ার আছে strict রেট লিমিটসহ, কিন্তু মডেল কোয়ালিটি বেশ ভালো।',
+      summary: 'SambaNova পেইড — প্রথম রিকোয়েস্টের আগে পেমেন্ট মেথড ও ক্রেডিট কিনতে হয়। শুধু টেক্সট (ভিশন বন্ধ)।',
       steps: [
         { title: 'cloud.sambanova.ai-এ সাইন আপ', body: 'ইমেইল বা গুগল দিয়ে সাইন আপ করুন।', external: { label: 'cloud.sambanova.ai', url: 'https://cloud.sambanova.ai/' } },
         { title: 'APIs খুলুন', body: 'সাইডবার → "APIs" (cloud.sambanova.ai/apis)।', external: { label: 'cloud.sambanova.ai/apis', url: 'https://cloud.sambanova.ai/apis' } },
@@ -731,7 +693,7 @@ export const PROVIDER_TUTORIALS = {
         { title: 'Paste into CSV Tree', body: 'Choose Cerebras in the provider list.' },
       ],
       notes: [
-        '30 RPM, 1M tokens/day — but text only. Used only when every vision provider is exhausted.',
+        'Trial $5 credit, 30 days, card required · 5 RPM, 1M tokens/day — but text only. Used only when every vision provider is exhausted.',
       ],
     },
     bn: {
@@ -745,8 +707,125 @@ export const PROVIDER_TUTORIALS = {
         { title: 'CSV Tree-তে পেস্ট করুন', body: 'প্রোভাইডার লিস্ট থেকে Cerebras সিলেক্ট করুন।' },
       ],
       notes: [
-        '৩০ RPM, 1M tokens/day — কিন্তু শুধুই টেক্সট। সব ভিশন প্রোভাইডার শেষ হলেই কেবল ব্যবহার হয়।',
+        'ট্রায়াল $5 ক্রেডিট, ৩০ দিন, কার্ড লাগবে · ৫ RPM, 1M tokens/day — কিন্তু শুধুই টেক্সট। সব ভিশন প্রোভাইডার শেষ হলেই কেবল ব্যবহার হয়।',
       ],
+    },
+  },
+  xai: {
+    name: 'xAI Grok',
+    dashUrl: 'https://console.x.ai/',
+    docsUrl: 'https://docs.x.ai/docs/overview',
+    en: {
+      tagline: 'Grok 4.1 Fast vision — paid only',
+      keyHint: 'xai-...',
+      summary: 'xAI Grok is paid only. Create a key at console.x.ai and add billing before the first call.',
+      steps: [
+        { title: 'Open xAI console', body: 'Go to console.x.ai and sign in (or sign up).', external: { label: 'console.x.ai', url: 'https://console.x.ai/' } },
+        { title: 'Add billing', body: 'Add a payment method — Grok has no free tier.' },
+        { title: 'Create an API key', body: 'API Keys → "Create API Key", name it (e.g. "CSV Tree"), copy the `xai-...` value (shown only once).' },
+        { title: 'Paste into CSV Tree', body: 'Choose xAI Grok in the provider list and paste the key.' },
+      ],
+      notes: ['Grok 4.1 Fast vision: $0.20/$0.50 per 1M tokens, 2M context.'],
+    },
+    bn: {
+      tagline: 'Grok 4.1 Fast ভিশন — শুধু পেইড',
+      keyHint: 'xai-...',
+      summary: 'xAI Grok শুধুই পেইড। console.x.ai-তে কী তৈরি করে প্রথম কলের আগে বিলিং যোগ করুন।',
+      steps: [
+        { title: 'xAI কনসোল খুলুন', body: 'console.x.ai-এ যান, সাইন ইন/আপ করুন।', external: { label: 'console.x.ai', url: 'https://console.x.ai/' } },
+        { title: 'বিলিং যোগ করুন', body: 'পেমেন্ট মেথড যোগ করুন — Grok-এর ফ্রি টিয়ার নেই।' },
+        { title: 'API কী তৈরি করুন', body: 'API Keys → "Create API Key", নাম দিন (যেমন "CSV Tree"), `xai-...` ভ্যালু কপি করুন (শুধু একবারই দেখাবে)।' },
+        { title: 'CSV Tree-তে পেস্ট করুন', body: 'প্রোভাইডার লিস্ট থেকে xAI Grok সিলেক্ট করে পেস্ট করুন।' },
+      ],
+      notes: ['Grok 4.1 Fast ভিশন: $0.20/$0.50 প্রতি 1M টোকেন, 2M কনটেক্সট।'],
+    },
+  },
+
+  anthropic: {
+    name: 'Anthropic Claude',
+    dashUrl: 'https://console.anthropic.com/',
+    docsUrl: 'https://docs.anthropic.com/en/docs/about-claude/models',
+    en: {
+      tagline: 'Claude Haiku 4.5 — best image understanding per dollar, paid only',
+      keyHint: 'sk-ant-...',
+      summary: 'Anthropic Claude is paid only. Create a key at console.anthropic.com and add billing before the first call.',
+      steps: [
+        { title: 'Open Anthropic console', body: 'Go to console.anthropic.com and sign in (or sign up).', external: { label: 'console.anthropic.com', url: 'https://console.anthropic.com/' } },
+        { title: 'Add billing', body: 'Settings → Billing: add a payment method and buy credits — Claude has no free tier.' },
+        { title: 'Create an API key', body: 'API Keys → "Create Key", name it (e.g. "CSV Tree"), copy the `sk-ant-...` value (shown only once).' },
+        { title: 'Paste into CSV Tree', body: 'Choose Anthropic Claude in the provider list and paste the key.' },
+      ],
+      notes: ['Claude Haiku 4.5: $1/$5 per 1M tokens, 200K context. Calls go through the app proxy.'],
+    },
+    bn: {
+      tagline: 'Claude Haiku 4.5 — প্রতি ডলারে সেরা ইমেজ বোঝাপড়া, শুধু পেইড',
+      keyHint: 'sk-ant-...',
+      summary: 'Anthropic Claude শুধুই পেইড। console.anthropic.com-এ কী তৈরি করে প্রথম কলের আগে বিলিং যোগ করুন।',
+      steps: [
+        { title: 'Anthropic কনসোল খুলুন', body: 'console.anthropic.com-এ যান, সাইন ইন/আপ করুন।', external: { label: 'console.anthropic.com', url: 'https://console.anthropic.com/' } },
+        { title: 'বিলিং যোগ করুন', body: 'Settings → Billing: পেমেন্ট মেথড যোগ করে ক্রেডিট কিনুন — Claude-এর ফ্রি টিয়ার নেই।' },
+        { title: 'API কী তৈরি করুন', body: 'API Keys → "Create Key", নাম দিন (যেমন "CSV Tree"), `sk-ant-...` ভ্যালু কপি করুন (শুধু একবারই দেখাবে)।' },
+        { title: 'CSV Tree-তে পেস্ট করুন', body: 'প্রোভাইডার লিস্ট থেকে Anthropic Claude সিলেক্ট করে পেস্ট করুন।' },
+      ],
+      notes: ['Claude Haiku 4.5: $1/$5 প্রতি 1M টোকেন, 200K কনটেক্সট। কল অ্যাপ প্রক্সি দিয়ে যায়।'],
+    },
+  },
+
+  huggingface: {
+    name: 'Hugging Face',
+    dashUrl: 'https://huggingface.co/settings/tokens',
+    docsUrl: 'https://huggingface.co/docs/inference-providers/en/index',
+    en: {
+      tagline: 'One key, 100+ open models via Inference Providers',
+      keyHint: 'hf_...',
+      summary: 'Hugging Face Inference Providers routes one key to many open vision models. Free-tier limits change often — treat as a bonus provider.',
+      steps: [
+        { title: 'Open Hugging Face tokens', body: 'Go to huggingface.co/settings/tokens and sign in (or sign up).', external: { label: 'huggingface.co/settings/tokens', url: 'https://huggingface.co/settings/tokens' } },
+        { title: 'Create a token', body: '"Create new token", pick Read access, name it (e.g. "CSV Tree"), copy the `hf_...` value.' },
+        { title: 'Paste into CSV Tree', body: 'Choose Hugging Face in the provider list and paste the token.' },
+      ],
+      notes: ['Free-tier credits/limits change often. Bonus provider, never the default.'],
+    },
+    bn: {
+      tagline: 'এক কী-তে ১০০+ ওপেন মডেল (Inference Providers)',
+      keyHint: 'hf_...',
+      summary: 'Hugging Face Inference Providers এক কী দিয়ে অনেক ওপেন ভিশন মডেলে রুট করে। ফ্রি টিয়ারের লিমিট প্রায়ই বদলায় — বোনাস প্রোভাইডার হিসেবে ব্যবহার করুন।',
+      steps: [
+        { title: 'Hugging Face টোকেন পেজ খুলুন', body: 'huggingface.co/settings/tokens-এ যান, সাইন ইন/আপ করুন।', external: { label: 'huggingface.co/settings/tokens', url: 'https://huggingface.co/settings/tokens' } },
+        { title: 'টোকেন তৈরি করুন', body: '"Create new token", Read অ্যাক্সেস দিন, নাম দিন (যেমন "CSV Tree"), `hf_...` ভ্যালু কপি করুন।' },
+        { title: 'CSV Tree-তে পেস্ট করুন', body: 'প্রোভাইডার লিস্ট থেকে Hugging Face সিলেক্ট করে পেস্ট করুন।' },
+      ],
+      notes: ['ফ্রি টিয়ারের ক্রেডিট/লিমিট প্রায়ই বদলায়। বোনাস প্রোভাইডার, ডিফল্ট নয়।'],
+    },
+  },
+
+  deepseek: {
+    name: 'DeepSeek',
+    dashUrl: 'https://platform.deepseek.com/',
+    docsUrl: 'https://api-docs.deepseek.com/',
+    en: {
+      tagline: 'DeepSeek Chat — very cheap text-only backup',
+      keyHint: 'sk-...',
+      summary: 'DeepSeek is text only (no vision) and very cheap. Add billing before the first call.',
+      steps: [
+        { title: 'Open DeepSeek platform', body: 'Go to platform.deepseek.com and sign in (or sign up).', external: { label: 'platform.deepseek.com', url: 'https://platform.deepseek.com/' } },
+        { title: 'Add billing', body: 'Top up a small balance — DeepSeek is paid only, but very cheap.' },
+        { title: 'Create an API key', body: 'API Keys → "Create API key", name it (e.g. "CSV Tree"), copy the `sk-...` value (shown only once).' },
+        { title: 'Paste into CSV Tree', body: 'Choose DeepSeek in the provider list and paste the key.' },
+      ],
+      notes: ['Text only — used only when every vision provider is exhausted.'],
+    },
+    bn: {
+      tagline: 'DeepSeek Chat — অনেক সস্তা টেক্সট-অনলি ব্যাকআপ',
+      keyHint: 'sk-...',
+      summary: 'DeepSeek শুধু টেক্সট (ভিশন নেই) এবং অনেক সস্তা। প্রথম কলের আগে বিলিং যোগ করুন।',
+      steps: [
+        { title: 'DeepSeek প্ল্যাটফর্ম খুলুন', body: 'platform.deepseek.com-এ যান, সাইন ইন/আপ করুন।', external: { label: 'platform.deepseek.com', url: 'https://platform.deepseek.com/' } },
+        { title: 'বিলিং যোগ করুন', body: 'অল্প ব্যালেন্স টপ-আপ করুন — DeepSeek পেইড, তবে অনেক সস্তা।' },
+        { title: 'API কী তৈরি করুন', body: 'API Keys → "Create API key", নাম দিন (যেমন "CSV Tree"), `sk-...` ভ্যালু কপি করুন (শুধু একবারই দেখাবে)।' },
+        { title: 'CSV Tree-তে পেস্ট করুন', body: 'প্রোভাইডার লিস্ট থেকে DeepSeek সিলেক্ট করে পেস্ট করুন।' },
+      ],
+      notes: ['শুধু টেক্সট — সব ভিশন প্রোভাইডার শেষ হলেই কেবল ব্যবহার হয়।'],
     },
   },
 };
