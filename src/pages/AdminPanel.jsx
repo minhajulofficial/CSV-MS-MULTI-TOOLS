@@ -576,14 +576,21 @@ export default function AdminPanel() {
     if (!settingsDraft) return;
     // Site config is publicly readable. Refuse to save anything that looks
     // like an API key / token unless the admin explicitly confirms.
-    const leak = findSecretInTree(settingsDraft);
+    // The chatbot API key is stored in this document on purpose (the panel
+    // itself provides the field), so exclude it from the scan — otherwise it
+    // vetoes every save, including unrelated ones like the provider toggles.
+    const { chatbot, ...scannable } = settingsDraft;
+    const leak = findSecretInTree(scannable);
     if (leak) {
       const ok = window.confirm(
         `Heads up — one of the fields contains what looks like a ${leak.label}. ` +
         'This document is publicly readable, so anyone visiting the site can see it.\n\n' +
         'Cancel and remove it, or click OK to save anyway (not recommended).',
       );
-      if (!ok) return;
+      if (!ok) {
+        toast.info('Save cancelled — remove the flagged value or click OK to save anyway.');
+        return;
+      }
     }
     setSavingSettings(true);
     try {
@@ -592,8 +599,9 @@ export default function AdminPanel() {
       toast.success('Settings saved.');
     } catch {
       toast.error('Failed to save settings.');
+    } finally {
+      setSavingSettings(false);
     }
-    setSavingSettings(false);
   }
 
   async function handleDisableMaintenance() {
