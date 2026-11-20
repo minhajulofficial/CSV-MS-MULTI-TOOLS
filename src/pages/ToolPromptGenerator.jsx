@@ -44,6 +44,12 @@ const REASON_TEXT = {
   blocked: 'Your account is blocked.',
 };
 
+// Max AI polish calls in flight at once. The prompt count can be set up to
+// 100, but firing that many LLM calls at once would swamp the browser and
+// the per-provider rate gate — 3 matches the default prompt count, so a
+// normal 3-prompt run is fully parallel.
+const PARALLEL_PROMPTS = 3;
+
 function makeDefaultState() {
   return {
     keywords: '',
@@ -352,8 +358,14 @@ export default function ToolPromptGenerator() {
         ts: Date.now() + i,
       }));
       setOutputs((prev) => [...placeholders, ...prev].slice(0, 200));
+      // Polish all variants in parallel (bounded to PARALLEL_PROMPTS
+      // concurrent AI calls — the count can go up to 100, and firing that
+      // many LLM calls at once would swamp the browser and the per-provider
+      // rate gate). Each job updates its own placeholder as it finishes,
+      // so the list still fills in prompt order, and one failure falls back
+      // to the local compilation for that slot only.
       let successCount = 0;
-      for (let i = 0; i < n; i++) {
+      const polishOne = async (i) => {
         try {
           const res = await polishOneWithAi(s, null, { onFallback: fb });
           setOutputs((prev) => prev.map((o) => o.ts === placeholders[i].ts ? {
@@ -365,7 +377,7 @@ export default function ToolPromptGenerator() {
             provider: res.provider,
             fallback: res.fallback,
           } : o));
-          successCount++;
+          return true;
         } catch {
           const local = buildVariants(s, 1)[0];
           setOutputs((prev) => prev.map((o) => o.ts === placeholders[i].ts ? {
@@ -375,7 +387,14 @@ export default function ToolPromptGenerator() {
             pro: false,
             processing: false,
           } : o));
+          return false;
         }
+      };
+      for (let start = 0; start < n; start += PARALLEL_PROMPTS) {
+        const batch = await Promise.allSettled(
+          placeholders.slice(start, start + PARALLEL_PROMPTS).map((_, k) => polishOne(start + k)),
+        );
+        successCount += batch.filter((r) => r.status === 'fulfilled' && r.value).length;
       }
       if (successCount > 0) toast.success(`${successCount} prompt(s) generated with AI polish.`);
       else toast.warn('AI unavailable — using local compilation.');
