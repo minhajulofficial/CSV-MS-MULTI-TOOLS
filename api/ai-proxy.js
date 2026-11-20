@@ -142,6 +142,12 @@ module.exports = async function handler(req, res) {
 
   // Generous upstream timeout so vision generations on Llama 4 Scout
   // (which can take 10-20s for high-detail prompts) don't get cut off.
+  // Deliberately kept just under the 60s Vercel Hobby function cap (see
+  // maxDuration for api/ai-proxy.js in vercel.json): the platform kills
+  // the function at 60s, so the upstream timeout must stay below it to
+  // return a clean 504 instead of a dropped connection. The browser
+  // waits 60s (REQUEST_TIMEOUT in src/services/aiApi.js), so a proxied
+  // call needing 55-60s 504s here at 55s and is retried once.
   const upstreamTimeoutMs = 55_000;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), upstreamTimeoutMs);
