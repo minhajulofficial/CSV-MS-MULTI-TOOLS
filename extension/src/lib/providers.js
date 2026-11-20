@@ -11,6 +11,9 @@
 // `textOnly` providers (Cerebras) can't accept images and are excluded
 // from the img2prompt rotation. They're kept here only so a future
 // metadata-generator mode can pick them up.
+// NOTE: Anthropic Claude is site-only for now — img2prompt.js dispatches
+// on `callStyle` and has no Messages-API ('anthropic') handler yet, so
+// it is deliberately NOT in this catalogue until that branch is added.
 
 // Public site URL — used as the base for the AI proxy and to point
 // users at csvtree.pro.bd from the side panel.
@@ -36,21 +39,21 @@ export const PROVIDERS = [
   {
     id: 'groq',
     name: 'Groq',
-    model: 'Llama 4 Scout (vision)',
-    modelId: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    model: 'Qwen 3.8 27B (vision)',
+    modelId: 'qwen/qwen3.8-27b',
     endpoint: 'https://api.groq.com/openai/v1/chat/completions',
     docsUrl: 'https://console.groq.com/keys',
     keyPrefix: 'gsk_',
     free: true,
     callStyle: 'openai',
-    description: 'Fast Llama 4 vision on Groq LPU hardware. Sub-second responses.',
-    freeLimit: '30 RPM · 14.4K req/day · 500K tokens/day',
+    description: 'Fast Qwen 3.8 vision on Groq LPU hardware. Sub-second responses. (llama-4-scout was shut down on Groq 2026-07-17; qwen3.6-27b shut 2026-09-14.)',
+    freeLimit: '30 RPM · 1000 req/day · 131K context',
   },
   {
     id: 'gemini',
     name: 'Google Gemini',
-    model: 'Gemini 2.5 Flash Lite',
-    modelId: 'gemini-2.5-flash-lite',
+    model: 'Gemini 3.5 Flash Lite',
+    modelId: 'gemini-3.5-flash-lite',
     docsUrl: 'https://aistudio.google.com/app/apikey',
     keyPrefix: 'AIza',
     free: true,
@@ -100,8 +103,8 @@ export const PROVIDERS = [
   {
     id: 'nvidia',
     name: 'NVIDIA NIM',
-    model: 'Llama 3.2 90B Vision',
-    modelId: 'meta/llama-3.2-90b-vision-instruct',
+    model: 'Llama 4 Scout 17B (vision)',
+    modelId: 'meta/llama-4-scout-17b-16e-instruct',
     endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions',
     docsUrl: 'https://build.nvidia.com/explore/discover',
     keyPrefix: 'nvapi-',
@@ -110,19 +113,6 @@ export const PROVIDERS = [
     proxied: true,
     description: 'Llama 3.2 90B Vision on NVIDIA hosted infra. Routes through the site proxy.',
     freeLimit: '40 RPM · generous daily quota',
-  },
-  {
-    id: 'github',
-    name: 'GitHub Models',
-    model: 'GPT-4o (vision)',
-    modelId: 'openai/gpt-4o',
-    endpoint: 'https://models.github.ai/inference/chat/completions',
-    docsUrl: 'https://github.com/marketplace/models',
-    keyPrefix: 'ghp_',
-    free: true,
-    callStyle: 'openai',
-    description: 'Free GPT-4o vision via your GitHub PAT. High quality, low daily count.',
-    freeLimit: '15 RPM · 50–150 req/day (GitHub Free)',
   },
   {
     id: 'cohere',
@@ -140,8 +130,8 @@ export const PROVIDERS = [
   {
     id: 'together',
     name: 'Together AI',
-    model: 'Llama 3.2 11B Vision (free)',
-    modelId: 'meta-llama/Llama-Vision-Free',
+    model: 'Llama 4 Scout 17B (vision)',
+    modelId: 'meta-llama/Llama-4-Scout-17B-16E-Instruct',
     endpoint: 'https://api.together.xyz/v1/chat/completions',
     docsUrl: 'https://api.together.xyz/settings/api-keys',
     keyPrefix: '',
@@ -153,21 +143,23 @@ export const PROVIDERS = [
   {
     id: 'sambanova',
     name: 'SambaNova Cloud',
-    model: 'Llama 3.2 90B Vision',
-    modelId: 'Llama-3.2-90B-Vision-Instruct',
+    model: 'Llama 3.3 70B (text only)',
+    modelId: 'Meta-Llama-3.3-70B-Instruct',
     endpoint: 'https://api.sambanova.ai/v1/chat/completions',
     docsUrl: 'https://cloud.sambanova.ai/apis',
     keyPrefix: '',
-    free: true,
+    free: false,
     callStyle: 'openai',
-    description: 'Llama 3.2 90B Vision on SambaNova\'s RDU hardware.',
-    freeLimit: '10 RPM · free tier daily cap',
+    textOnly: true,
+    proxied: true,
+    description: 'Llama 3.3 70B text-only on SambaNova\'s RDU hardware. Vision retired; paid (payment method + credits required).',
+    freeLimit: 'Paid · payment method + credits required · 10 RPM · text only',
   },
   {
     id: 'deepinfra',
     name: 'DeepInfra',
-    model: 'Llama 3.2 90B Vision',
-    modelId: 'meta-llama/Llama-3.2-90B-Vision-Instruct',
+    model: 'Llama 4 Scout 17B (vision)',
+    modelId: 'meta-llama/Llama-4-Scout-17B-16E-Instruct',
     endpoint: 'https://api.deepinfra.com/v1/openai/chat/completions',
     docsUrl: 'https://deepinfra.com/dash/api_keys',
     keyPrefix: '',
@@ -177,10 +169,51 @@ export const PROVIDERS = [
     freeLimit: '30 RPM · ~$1 starter credit · paid scaling',
   },
   {
+    id: 'xai',
+    name: 'xAI Grok',
+    model: 'Grok 4.1 Fast (vision)',
+    modelId: 'grok-4.1-fast',
+    endpoint: 'https://api.x.ai/v1/chat/completions',
+    docsUrl: 'https://console.x.ai/',
+    keyPrefix: 'xai-',
+    free: false,
+    callStyle: 'openai',
+    proxied: true,
+    description: 'Frontier-class vision from xAI. Paid only, routed through the site proxy.',
+    freeLimit: 'Paid only · $0.20/$0.50 per 1M · 2M context',
+  },
+  {
+    id: 'huggingface',
+    name: 'Hugging Face',
+    model: 'Llama 4 Scout 17B (via Inference Providers)',
+    modelId: 'meta-llama/Llama-4-Scout-17B-16E-Instruct',
+    endpoint: 'https://router.huggingface.co/v1/chat/completions',
+    docsUrl: 'https://huggingface.co/settings/tokens',
+    keyPrefix: 'hf_',
+    free: true,
+    callStyle: 'openai',
+    description: 'One key, 100+ open models via the Inference Providers router. Bonus provider.',
+    freeLimit: 'Free tier available · limits change often',
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    model: 'DeepSeek Chat (text only)',
+    modelId: 'deepseek-chat',
+    endpoint: 'https://api.deepseek.ai/v1/chat/completions',
+    docsUrl: 'https://platform.deepseek.com/api_keys',
+    keyPrefix: 'sk-',
+    free: false,
+    callStyle: 'openai',
+    textOnly: true,
+    description: 'Extremely cheap text-only backup. Paid only.',
+    freeLimit: 'Paid only · very cheap · text only',
+  },
+  {
     id: 'cerebras',
     name: 'Cerebras',
-    model: 'Llama 3.3 70B (text only)',
-    modelId: 'llama-3.3-70b',
+    model: 'GPT OSS 120B (text only)',
+    modelId: 'gpt-oss-120b',
     endpoint: 'https://api.cerebras.ai/v1/chat/completions',
     docsUrl: 'https://cloud.cerebras.ai',
     keyPrefix: 'csk-',
@@ -188,12 +221,14 @@ export const PROVIDERS = [
     callStyle: 'openai',
     textOnly: true,
     description: 'Fastest open inference. Text-only — excluded from img2prompt rotation.',
-    freeLimit: '30 RPM · 1M tokens/day · text only',
+    freeLimit: 'Trial $5 credit, 30 days, card required · 5 RPM · 1M tokens/day · text only',
   },
 ];
 
 export function getProvider(id) {
-  return PROVIDERS.find((p) => p.id === id) || PROVIDERS.find((p) => p.id === 'groq') || PROVIDERS[0];
+  // No silent Groq fallback (see site aiApi.js): an unknown id must
+  // surface as a loud error, not a wrong-model call.
+  return PROVIDERS.find((p) => p.id === id);
 }
 
 /**
