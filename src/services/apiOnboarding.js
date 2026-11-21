@@ -98,6 +98,99 @@ export function shouldGateTool({ toolKey, settings, userDoc, isAdmin, apiMode })
   return true;
 }
 
+// ── Claim-response interpretation (PLAN4) ─────────────────────────────
+// The server (/api/onboarding-complete, api/ai-pool.js completeHandler)
+// replies in one of these shapes — the grant contract is: bonus once,
+// in one transaction. The client must NEVER claim success on a reply
+// that is not a grant:
+//
+//   { ok: true, complete: true, bonusGranted: N, already: false }
+//       first grant — N is the SERVER's granted amount (0 is legitimate
+//       when the admin set the bonus to 0)
+//   { ok: true, complete: true, bonusGranted: 0, already: true }
+//       bonus already granted (flag set, or lost a racing double-submit)
+//   { ok: true, complete: true, bonusGranted: 0, already: true, admin: true }
+//       admin bypass (the quest never shows the claim button to admins,
+//       but the shape exists)
+//   { ok: true, complete: false, missing: { [id]: n, apify?: 1 } }
+//       incomplete — `missing` is the authoritative list
+//   { ok: true, complete: false, reason: 'disabled' }
+//       onboarding turned off by the admin
+//   { ok: false, error, code } — 401 / 503, message in `error`
+//
+// An earlier version read data.bonusCredits (a field the server never
+// sends) and never checked data.complete, so it toasted "Setup
+// complete — 100 credits added." on ANY ok:true reply, including
+// complete:false + missing and already:true. That must never happen
+// again: only a `granted` status may claim credits were added, and
+// only with the server's amount.
+//
+// `configuredBonus` is used ONLY when the server omits bonusGranted
+// entirely (defensive — the current server always sends it).
+export function interpretClaimResponse(data, configuredBonus) {
+  const d = (data && typeof data === 'object' && !Array.isArray(data)) ? data : {};
+  if (d.ok === false) {
+    return {
+      status: 'error',
+      granted: 0,
+      missing: {},
+      message: String(d.message || d.error || 'Setup could not be completed. Try again.'),
+    };
+  }
+  if (d.complete === false) {
+    if (d.reason === 'disabled') {
+      return {
+        status: 'error',
+        granted: 0,
+        missing: {},
+        message: 'API setup is turned off — there is no bonus to claim right now.',
+      };
+    }
+    const missing = (d.missing && typeof d.missing === 'object' && !Array.isArray(d.missing))
+      ? d.missing
+      : {};
+    return { status: 'incomplete', granted: 0, missing, message: '' };
+  }
+  if (d.complete === true) {
+    if (d.already === true || d.admin === true) {
+      return { status: 'already', granted: 0, missing: {}, message: '' };
+    }
+    const serverAmount = Number(d.bonusGranted);
+    const granted = Number.isFinite(serverAmount)
+      ? serverAmount
+      : (Number(configuredBonus) || 0);
+    return { status: 'granted', granted, missing: {}, message: '' };
+  }
+  return {
+    status: 'error',
+    granted: 0,
+    missing: {},
+    message: 'Unexpected response from the server. Try again.',
+  };
+}
+
+// Turn a server `missing` map into plain words for the error shown to
+// the user: 'Groq (1 more key), Adobe Tracker token'.
+// `names`: { [id]: displayName } — the caller supplies provider names
+// from its own list plus the Apify label. An unknown id falls back to
+// the raw id so a stale id can never crash the message (and stays
+// visible instead of being silently dropped).
+export function describeMissing(missing, names) {
+  const map = (missing && typeof missing === 'object' && !Array.isArray(missing)) ? missing : {};
+  const lookup = (names && typeof names === 'object') ? names : {};
+  const parts = [];
+  for (const [id, count] of Object.entries(map)) {
+    const name = String(lookup[id] || id);
+    if (id === 'apify') {
+      parts.push(`${name} token`);
+      continue;
+    }
+    const n = Math.max(1, Number(count) || 1);
+    parts.push(`${name} (${n} more ${n === 1 ? 'key' : 'keys'})`);
+  }
+  return parts.join(', ');
+}
+
 // Convert a YouTube watch / youtu.be / shorts / embed URL into an embed
 // URL for an <iframe>. Returns null for anything that is not YouTube.
 export function toYouTubeEmbedUrl(url) {

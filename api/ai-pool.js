@@ -90,7 +90,9 @@ function countKeysPerProvider(apiKeys) {
 
 // Pure + unit-tested completeness check.
 // `settings` = { enabled, requiredKeysPerProvider, completionBonusCredits, apiMode }
-// `enabledProviders` = [providerId, ...] from settings/app.aiProviders
+// `enabledProviders` = [providerId, ...] from settings/app.aiProviders,
+// already filtered to KNOWN_PROVIDERS by completeHandler (PLAN4) — a
+// stale toggle for a removed provider must never reach this list.
 // `keyCounts` = { [providerId]: n } from countKeysPerProvider()
 // `alreadyComplete` / `bonusGranted` = the user's stored flags.
 function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alreadyComplete, bonusGranted, apifyRequired, apifyHave }) {
@@ -932,7 +934,13 @@ async function completeHandler(req, res, deps) {
   }
 
   const aiProviders = settings.aiProviders || {};
-  const enabledProviders = Object.keys(aiProviders).filter((id) => aiProviders[id] === true);
+  // Only ids the code still knows can be requirements. KNOWN_PROVIDERS
+  // is copied from aiApi.js PROVIDERS (the client registry) — a stale
+  // toggle for a removed provider (e.g. 'github', retired 2026-07-30)
+  // must never demand a key no user can add (PLAN4).
+  const enabledProviders = Object.keys(aiProviders).filter(
+    (id) => aiProviders[id] === true && Object.prototype.hasOwnProperty.call(KNOWN_PROVIDERS, id),
+  );
   const keyCounts = countKeysPerProvider(user.apiKeys);
   // Apify step requirement (PLAN2 §9.4): same BYO rule as the tracker
   // — admin-enabled AND allowed for this user's plan (paid unless

@@ -11,7 +11,7 @@ import {
 import { getProviderTutorial } from '../data/providerTutorials';
 import ApiTutorialPanel from './ApiTutorialPanel';
 import {
-  getOnboardingConfig, toYouTubeEmbedUrl,
+  describeMissing, getOnboardingConfig, interpretClaimResponse, toYouTubeEmbedUrl,
 } from '../services/apiOnboarding';
 import {
   APIFY_TOKEN_MIN_LENGTH, GATED_TOOL_LABELS, buildTaskSteps,
@@ -236,6 +236,11 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
     }
   }
 
+  // PLAN4: the server's reply is the ONLY authority on whether the
+  // bonus was granted. interpretClaimResponse() maps every server
+  // shape to granted / already / incomplete / error — a success toast
+  // fires ONLY on a real grant, with the SERVER's amount, and an
+  // already-claimed reply gets a neutral note, never "credits added".
   async function handleClaim() {
     if (!complete || claiming) return;
     if (!currentUser) { toast.error('Sign in to complete setup.'); return; }
@@ -252,13 +257,31 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
         body: JSON.stringify({}),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.ok === false) {
-        throw new Error(data.message || data.error || `Setup could not be completed (${res.status}).`);
+      const result = interpretClaimResponse(data, bonus);
+      if (result.status === 'granted') {
+        setClaimed({ bonusCredits: result.granted });
+        if (result.granted > 0) toast.success(`Setup complete — ${result.granted} credits added.`);
+        else toast.success('Setup complete — you are all set.');
+        try { refreshUserDoc && refreshUserDoc(); } catch {}
+        if (onComplete) onComplete(data);
+      } else if (result.status === 'already') {
+        setClaimed({ bonusCredits: 0, already: true });
+        toast.success('Bonus already claimed — you are all set.');
+        try { refreshUserDoc && refreshUserDoc(); } catch {}
+        if (onComplete) onComplete(data);
+      } else if (result.status === 'incomplete') {
+        const names = {};
+        for (const p of providers) names[p.id] = p.name;
+        names.apify = 'Adobe Tracker';
+        const missingText = describeMissing(result.missing, names);
+        setClaimError(
+          missingText
+            ? `Still missing: ${missingText}. Add them and try again.`
+            : 'The server says the setup is not complete yet. Add the missing keys and try again.',
+        );
+      } else {
+        setClaimError(result.message || 'Could not complete setup. Try again.');
       }
-      const granted = Number(data.bonusCredits) || bonus;
-      setClaimed({ bonusCredits: granted });
-      toast.success(`Setup complete — ${granted} credits added.`);
-      if (onComplete) onComplete(data);
     } catch (err) {
       setClaimError(err.message || 'Could not complete setup. Try again.');
     } finally {
@@ -314,7 +337,11 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
           <h2 className="text-xl font-bold">Quest complete!</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-md mx-auto leading-relaxed">
             {claimed
-              ? `You claimed ${claimed.bonusCredits} bonus credits. All API tools are unlocked — ${gatedToolsText}.`
+              ? (claimed.already
+                ? `Your bonus was already claimed. All API tools are unlocked — ${gatedToolsText}.`
+                : claimed.bonusCredits > 0
+                  ? `You claimed ${claimed.bonusCredits} bonus credits. All API tools are unlocked — ${gatedToolsText}.`
+                  : `Setup complete. All API tools are unlocked — ${gatedToolsText}.`)
               : `All API tools are unlocked — ${gatedToolsText}.`}
           </p>
           <p className="text-xs text-gray-400 mt-2">Your keys stay here — add or remove them any time.</p>
