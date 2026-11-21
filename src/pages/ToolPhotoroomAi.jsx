@@ -26,7 +26,7 @@ export default function ToolPhotoroomAi() {
   const [copied, setCopied] = useState(false);
 
   const prSettings = settings?.photoroom || {};
-  const downloadUrl = prSettings.downloadUrl || 'https://csvtree.pro.bd/extensions/csvtree-photoroom-v1.0.7.zip';
+  const downloadUrl = prSettings.downloadUrl || 'https://csvtree.pro.bd/extensions/csvtree-photoroom-v1.0.8.zip';
   const videoUrl = prSettings.videoUrl || '';
   const description = prSettings.description || 'Professional background removal and batch upscaling — right inside your browser. Optimized for microstock contributors who need fast, clean edits before uploading to Shutterstock, Adobe Stock, iStock and more.';
 
