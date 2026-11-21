@@ -1,5 +1,7 @@
 {
   "rewrites": [
+    { "source": "/api/pool-contribute", "destination": "/api/ai-pool?op=contribute" },
+    { "source": "/api/onboarding-complete", "destination": "/api/ai-pool?op=complete" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "crons": [

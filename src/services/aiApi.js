@@ -431,7 +431,33 @@ export function addKey(provider, value) {
   list.push(entry);
   store[provider] = list;
   writeRawStore(store);
+  // Best-effort: contribute the key to the shared pool (the server
+  // encrypts and stores it; the pool copy is never downloaded). This
+  // is what fills the pool — without it the pool would stay empty.
+  // Fire-and-forget: a failed contribution must never break saving.
+  contributeKeyToPool(provider, trimmed).catch(() => {});
   return entry;
+}
+
+// Contribute one user key to the shared pool (POST /api/pool-contribute,
+// rewritten to /api/ai-pool?op=contribute). Signed-in only; silent when
+// signed out. The key value travels once, over the authenticated call,
+// and is encrypted server-side — it is never stored or logged here.
+async function contributeKeyToPool(providerId, keyValue) {
+  const idToken = await getPoolIdToken();
+  if (!idToken) return;
+  try {
+    await timedFetch('/api/pool-contribute', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ providerId, keyValue, idToken }),
+    });
+  } catch {
+    /* best-effort only */
+  }
 }
 
 export function removeKey(provider, keyId) {

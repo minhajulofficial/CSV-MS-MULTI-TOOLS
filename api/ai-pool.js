@@ -1,4 +1,14 @@
-// POST /api/ai-pool — server-side shared API pool.
+// POST /api/ai-pool — server-side shared API pool (three ops, one function).
+//
+// The Hobby plan allows at most 12 Serverless Functions per deployment,
+// so the three pool endpoints live here behind one function and are
+// routed by `?op=` (see vercel.json rewrites, which keep the public
+// URLs /api/pool-contribute and /api/onboarding-complete working):
+//   op=<none>      execute: pick a healthy pool key, call the provider
+//                  server-side, return only the generated text.
+//   op=contribute  store a user's own key (encrypted) in the pool.
+//   op=complete    verify API onboarding server-side, grant the
+//                  completion credit bonus exactly once.
 //
 // The browser NEVER holds a pool key. It sends { providerId, prompt,
 // imageBase64?, mimeType?, maxTokens?, textMode? } with a Firebase ID
@@ -21,9 +31,82 @@
 
 const crypto = require('crypto');
 const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
-const { decryptPoolKey, PoolDisabledError } = require('./_lib/poolCrypto');
+const { decryptPoolKey, encryptPoolKey, hashPoolKey, PoolDisabledError } = require('./_lib/poolCrypto');
 
 const POOL_COLLECTION = 'apiPoolKeys';
+const DEFAULT_REQUIRED_KEYS = 1; // when settings.apiOnboarding omits it
+const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'minhajulofficial.bd@gmail.com').toLowerCase();
+
+// Provider ids + documented key prefixes, copied from aiApi.js
+// PROVIDERS. Empty prefix = no prefix check for that provider.
+const KNOWN_PROVIDERS = {
+  cloudflare: '',
+  groq: 'gsk_',
+  gemini: 'AIza',
+  mistral: '',
+  openrouter: 'sk-or-',
+  sambanova: '',
+  cerebras: 'csk-',
+  openai: 'sk-',
+  nvidia: 'nvapi-',
+  cohere: '',
+  together: '',
+  deepinfra: '',
+  xai: 'xai-',
+  anthropic: 'sk-ant-',
+  huggingface: 'hf_',
+  deepseek: 'sk-',
+};
+
+// Pure + unit-tested: is this key value plausibly shaped for the provider?
+// Only the documented prefix is checked (providers with no documented
+// prefix accept any non-empty string). Cloudflare keys are
+// "ACCOUNT_ID:API_TOKEN" and carry no fixed prefix.
+function keyShapeOk(providerId, keyValue) {
+  if (typeof keyValue !== 'string' || !keyValue.trim()) return false;
+  const prefix = KNOWN_PROVIDERS[providerId];
+  if (prefix === undefined) return false; // unknown provider
+  if (!prefix) return true;
+  return keyValue.trim().startsWith(prefix);
+}
+
+function poolDocId(providerId, keyHash) {
+  return `${providerId}_${keyHash}`;
+}
+
+// Count saved keys per provider from the Firestore mirror.
+// Pure + unit-tested. `apiKeys` shape: { [providerId]: [{id, value, ...}] }.
+// Only array lengths are counted — values are never touched.
+function countKeysPerProvider(apiKeys) {
+  const counts = {};
+  if (!apiKeys || typeof apiKeys !== 'object') return counts;
+  for (const [providerId, list] of Object.entries(apiKeys)) {
+    if (Array.isArray(list)) counts[providerId] = list.length;
+  }
+  return counts;
+}
+
+// Pure + unit-tested completeness check.
+// `settings` = { enabled, requiredKeysPerProvider, completionBonusCredits, apiMode }
+// `enabledProviders` = [providerId, ...] from settings/app.aiProviders
+// `keyCounts` = { [providerId]: n } from countKeysPerProvider()
+// `alreadyComplete` / `bonusGranted` = the user's stored flags.
+function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alreadyComplete, bonusGranted }) {
+  const onboarding = (settings && settings.apiOnboarding) || {};
+  const enabled = onboarding.enabled !== false && settings.apiMode !== 3;
+  if (!enabled) {
+    return { complete: false, reason: 'disabled', missing: {}, bonus: 0 };
+  }
+  const required = Math.min(Math.max(Number(onboarding.requiredKeysPerProvider) || DEFAULT_REQUIRED_KEYS, 1), 3);
+  const bonus = Math.max(0, Number(onboarding.completionBonusCredits) || 0);
+  const missing = {};
+  for (const providerId of enabledProviders || []) {
+    const have = Number((keyCounts && keyCounts[providerId]) || 0);
+    if (have < required) missing[providerId] = required - have;
+  }
+  const complete = Object.keys(missing).length === 0;
+  return { complete, missing, bonus, alreadyComplete: !!alreadyComplete, bonusGranted: !!bonusGranted };
+}
 const UPSTREAM_TIMEOUT_MS = 55_000; // just under the Vercel Hobby 60s cap
 const MAX_POOL_KEYS_PER_REQUEST = 2;
 const TRANSIENT_COOLDOWN_MS = 5 * 60 * 1000; // same as client KEY_REHAB_MS
@@ -397,19 +480,7 @@ function cooldownPatchForError(err, now) {
 
 // ── Handler ───────────────────────────────────────────────────────────
 
-async function handler(req, res, deps) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  if (req.method === 'OPTIONS') {
-    res.status(204).end();
-    return;
-  }
-  if (req.method !== 'POST') {
-    sendJson(res, 405, { ok: false, error: 'Method not allowed. Use POST.', code: 'bad-method' });
-    return;
-  }
-
+async function executeHandler(req, res, deps) {
   const ip =
     (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
     req.socket?.remoteAddress ||
@@ -579,11 +650,263 @@ async function handler(req, res, deps) {
   });
 }
 
+// ── Contribute (op=contribute) ────────────────────────────────────────────
+// POST /api/pool-contribute (rewritten to /api/ai-pool?op=contribute).
+// Stores a user's own key in the shared pool: encrypted with
+// POOL_KEY_SECRET, deduped by sha256(keyValue) per provider (doc id
+// `<providerId>_<keyHash>`), so re-adding the same key is a no-op
+// upsert. The user's own copy stays in their key store; the pool copy
+// is server-only — the client NEVER downloads pool keys. The key value
+// is never echoed back, never logged.
+async function contributeHandler(req, res, deps) {
+  // Auth — Firebase ID token (same shape as api/adobe-tracker.js).
+  const header = String(req.headers.authorization || '');
+  const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const idToken = bearer || String(body.idToken || '') || String((req.query || {}).idToken || '');
+  if (!idToken) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+  let uid = '';
+  try {
+    const decoded = await verifyIdToken(idToken);
+    uid = decoded.uid || '';
+  } catch {
+    sendJson(res, 401, { ok: false, error: 'Invalid or expired session. Sign in again.', code: 'unauthenticated' });
+    return;
+  }
+  if (!uid) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+
+  const providerId = String(body.providerId || '').trim();
+  const keyValue = typeof body.keyValue === 'string' ? body.keyValue.trim() : '';
+  if (!Object.prototype.hasOwnProperty.call(KNOWN_PROVIDERS, providerId)) {
+    sendJson(res, 400, { ok: false, error: `Unknown provider: ${providerId || '(missing)'}`, code: 'unknown-provider' });
+    return;
+  }
+  if (!keyValue) {
+    sendJson(res, 400, { ok: false, error: 'keyValue must be a non-empty string.', code: 'bad-request' });
+    return;
+  }
+  if (!keyShapeOk(providerId, keyValue)) {
+    sendJson(res, 400, {
+      ok: false,
+      error: `Key does not look like a ${providerId} key (expected prefix "${KNOWN_PROVIDERS[providerId]}").`,
+      code: 'bad-key-format',
+    });
+    return;
+  }
+
+  let keyEnc;
+  let keyHash;
+  try {
+    keyHash = hashPoolKey(keyValue);
+    keyEnc = encryptPoolKey(keyValue);
+  } catch (e) {
+    if (e && e.code === 'POOL_DISABLED') {
+      sendJson(res, 503, { ok: false, error: 'Shared pool is not configured.', code: 'pool-disabled' });
+      return;
+    }
+    throw e;
+  }
+  // The plaintext keyValue goes out of scope here — only keyHash/keyEnc
+  // are stored or returned. Never log keyValue.
+
+  const db = (deps && deps.db) || getDb();
+  const docId = poolDocId(providerId, keyHash);
+  const ref = db.collection(POOL_COLLECTION).doc(docId);
+  let existed = false;
+  try {
+    const snap = await ref.get();
+    existed = !!snap.exists;
+    // A re-contributed key must NOT reset live health: on an existing
+    // doc we only refresh the static fields and leave status /
+    // cooldownUntil / counters untouched (e.g. an admin-disabled key
+    // stays disabled). New docs get the full initial shape.
+    const payload = {
+      providerId,
+      keyHash,
+      keyEnc,
+      ownerUid: uid,
+      addedAt: Date.now(),
+    };
+    if (!existed) {
+      Object.assign(payload, {
+        status: 'active',
+        cooldownUntil: null,
+        uses: 0,
+        successes: 0,
+        failures: 0,
+        lastUsedAt: null,
+        lastError: null,
+      });
+    }
+    await ref.set(payload, { merge: true });
+  } catch (e) {
+    sendJson(res, 503, { ok: false, error: 'Pool store unavailable. Try again shortly.', code: 'pool-unavailable' });
+    return;
+  }
+
+  sendJson(res, 200, { ok: true, added: !existed, providerId });
+}
+
+// ── Onboarding complete (op=complete) ──────────────────────────────────────
+// POST /api/onboarding-complete (rewritten to /api/ai-pool?op=complete).
+// Verifies API onboarding server-side and grants the completion credit
+// bonus exactly once. The client only calls this endpoint; it never
+// grants credits itself. Reads settings/app + users/{uid}.apiKeys
+// (COUNTS ONLY — values are never decrypted, logged, or read).
+// The completion flag + bonus are written in ONE Firestore transaction
+// so a double-submit (or two tabs racing) can only grant once.
+async function completeHandler(req, res, deps) {
+  // Auth — Firebase ID token (same shape as api/adobe-tracker.js).
+  const header = String(req.headers.authorization || '');
+  const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const idToken = bearer || String(body.idToken || '') || String((req.query || {}).idToken || '');
+  if (!idToken) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+  let uid = '';
+  let email = '';
+  try {
+    const decoded = await verifyIdToken(idToken);
+    uid = decoded.uid || '';
+    email = String(decoded.email || '').toLowerCase();
+  } catch {
+    sendJson(res, 401, { ok: false, error: 'Invalid or expired session. Sign in again.', code: 'unauthenticated' });
+    return;
+  }
+  if (!uid) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+
+  const db = (deps && deps.db) || getDb();
+  const FieldValue =
+    (deps && deps.FieldValue) ||
+    // eslint-disable-next-line global-require
+    require('firebase-admin').firestore.FieldValue;
+
+  let settings = {};
+  let user = null;
+  try {
+    const [settingsSnap, userSnap] = await Promise.all([
+      db.collection('settings').doc('app').get(),
+      db.collection('users').doc(uid).get(),
+    ]);
+    settings = settingsSnap.exists ? settingsSnap.data() || {} : {};
+    user = userSnap.exists ? userSnap.data() || {} : {};
+  } catch {
+    sendJson(res, 503, { ok: false, error: 'Settings unavailable. Try again shortly.', code: 'unavailable' });
+    return;
+  }
+
+  const isAdmin = !!email && email === ADMIN_EMAIL;
+  // Admins bypass the onboarding lock entirely. They have no keys to
+  // add and no bonus to claim.
+  if (isAdmin) {
+    sendJson(res, 200, { ok: true, complete: true, bonusGranted: 0, already: true, admin: true });
+    return;
+  }
+
+  const aiProviders = settings.aiProviders || {};
+  const enabledProviders = Object.keys(aiProviders).filter((id) => aiProviders[id] === true);
+  const keyCounts = countKeysPerProvider(user.apiKeys);
+  const status = computeOnboardingStatus({
+    settings,
+    enabledProviders,
+    keyCounts,
+    alreadyComplete: user.apiOnboardingComplete === true,
+    bonusGranted: user.apiOnboardingBonusGranted === true,
+  });
+
+  if (!status.complete && status.reason === 'disabled') {
+    sendJson(res, 200, { ok: true, complete: false, reason: 'disabled' });
+    return;
+  }
+  if (!status.complete) {
+    sendJson(res, 200, { ok: true, complete: false, missing: status.missing });
+    return;
+  }
+
+  // Complete. Grant the bonus exactly once, in a transaction with the
+  // completion flag — a racing double-submit can only win once.
+  if (status.bonusGranted) {
+    sendJson(res, 200, { ok: true, complete: true, bonusGranted: 0, already: true });
+    return;
+  }
+  const bonus = status.bonus;
+  const userRef = db.collection('users').doc(uid);
+  try {
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      const data = snap.exists ? snap.data() || {} : {};
+      if (data.apiOnboardingBonusGranted === true) return { amount: 0, already: true }; // lost the race
+      tx.set(
+        userRef,
+        {
+          apiOnboardingComplete: true,
+          apiOnboardingCompletedAt: FieldValue.serverTimestamp(),
+          apiOnboardingBonusGranted: true,
+          apiOnboardingBonusCredits: bonus,
+          credits: FieldValue.increment(bonus),
+          creditsLifetime: FieldValue.increment(Math.max(0, bonus)),
+        },
+        { merge: true }
+      );
+      return { amount: bonus, already: false };
+    });
+    sendJson(res, 200, { ok: true, complete: true, bonusGranted: result.amount, already: result.already });
+    return;
+  } catch (e) {
+    sendJson(res, 503, { ok: false, error: 'Could not record completion. Try again shortly.', code: 'unavailable' });
+    return;
+  }
+}
+
+// ── Router ────────────────────────────────────────────────────────────────
+// One function, three ops (Hobby plan: max 12 Serverless Functions).
+// vercel.json rewrites keep the public URLs working:
+//   /api/pool-contribute     -> /api/ai-pool?op=contribute
+//   /api/onboarding-complete -> /api/ai-pool?op=complete
+async function handler(req, res, deps) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'Method not allowed. Use POST.', code: 'bad-method' });
+    return;
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const op = String((req.query && req.query.op) || body.op || '').trim();
+  if (op === 'contribute') return contributeHandler(req, res, deps);
+  if (op === 'complete') return completeHandler(req, res, deps);
+  return executeHandler(req, res, deps);
+}
+
 module.exports = handler;
+module.exports.executeHandler = executeHandler;
+module.exports.contributeHandler = contributeHandler;
+module.exports.completeHandler = completeHandler;
 module.exports.callProvider = callProvider;
 module.exports.classifyPoolError = classifyPoolError;
 module.exports.selectHealthyPoolKey = selectHealthyPoolKey;
 module.exports.isPoolKeyHealthy = isPoolKeyHealthy;
 module.exports.cooldownPatchForError = cooldownPatchForError;
+module.exports.keyShapeOk = keyShapeOk;
+module.exports.poolDocId = poolDocId;
+module.exports.countKeysPerProvider = countKeysPerProvider;
+module.exports.computeOnboardingStatus = computeOnboardingStatus;
+module.exports.KNOWN_PROVIDERS = KNOWN_PROVIDERS;
+module.exports.DEFAULT_REQUIRED_KEYS = DEFAULT_REQUIRED_KEYS;
 module.exports.PROVIDER_IDS = PROVIDER_IDS;
 module.exports.POOL_COLLECTION = POOL_COLLECTION;
