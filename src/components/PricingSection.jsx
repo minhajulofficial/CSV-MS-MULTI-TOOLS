@@ -9,11 +9,13 @@ import { planIconFor, currencySymbolFor, planDurationLabel, creditsLineFor, eyeb
 // names or prices); `onSelect(planId)` is page behaviour supplied by the
 // caller. `headingTag` is 'h1' on /pricing and 'h2' on landing;
 // `showCta` is true on /pricing only (landing already has its FinalCTA).
-// Duration filter bar (PLAN14 fix 6): pill tabs between the header and
-// the grid filter the cards by duration group; Free is always shown and
-// the default tab is Monthly. The tabs come from `visibleFilterGroups`
-// (tiers actually passed in), so the Student tab exists only when the
-// Student tier is in the list (students + admins).
+// Duration filter bar (PLAN15): one continuous dark segmented bar
+// ("table type") between the header and the cards filters them by duration
+// group; Free is always shown and the default tab is Monthly. The tabs
+// come from `visibleFilterGroups` (tiers actually passed in), so the
+// Student tab exists only when the Student tier is in the list (students
+// + admins). The active segment is solid theme green (`bg-brand`),
+// never a gradient.
 export default function PricingSection({ tiers = [], currentPlanId = null, onSelect, headingTag = 'h2', showCta = true, loggedIn = false, freeCredits = 50 }) {
   const Heading = headingTag === 'h1' ? 'h1' : 'h2';
   const [filterGroup, setFilterGroup] = useState('monthly');
@@ -32,40 +34,44 @@ export default function PricingSection({ tiers = [], currentPlanId = null, onSel
       </div>
 
       {groups.length > 0 && (
-        <div className="flex flex-wrap justify-center gap-2 mb-8" role="tablist" aria-label="Filter plans by duration">
-          {groups.map((g) => {
-            const active = filterGroup === g.id;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setFilterGroup(g.id)}
-                className={`inline-flex flex-col items-center px-4 py-2 rounded-full border text-xs font-bold transition-all ${
-                  active
-                    ? 'bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] text-white border-transparent shadow-[0_8px_20px_rgba(6,78,59,0.25)]'
-                    : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-green-500'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <span>{g.label}</span>
-                  {g.badge && (
-                    <span className={`px-1.5 py-0.5 rounded-full text-[8px] font-extrabold uppercase tracking-wider ${
-                      g.badgeTone === 'best'
-                        ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
-                        : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
-                    }`}>{g.badge}</span>
-                  )}
-                </span>
-                <span className={`text-[10px] font-semibold ${active ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>{g.sub}</span>
-              </button>
-            );
-          })}
+        <div className="flex justify-center mb-8">
+          <div className="inline-flex rounded-full bg-gray-900 dark:bg-gray-800 p-1 shadow-sm max-w-full overflow-x-auto scrollbar-hide" role="tablist" aria-label="Filter plans by duration">
+            {groups.map((g) => {
+              const active = filterGroup === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setFilterGroup(g.id)}
+                  className={`flex flex-col items-center whitespace-nowrap px-4 sm:px-5 py-2 rounded-full transition-colors text-xs font-bold ${
+                    active
+                      ? 'bg-brand text-white shadow'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>{g.label}</span>
+                    {g.badge && (
+                      <span className={`px-1.5 py-0.5 rounded-full text-[8px] font-extrabold uppercase tracking-wider ${
+                        g.badgeTone === 'best'
+                          ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                          : active
+                            ? 'bg-white text-green-700'
+                            : 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
+                      }`}>{g.badge}</span>
+                    )}
+                  </span>
+                  <span className={`hidden sm:block text-[10px] font-semibold ${active ? 'text-white/80' : 'text-gray-400'}`}>{g.sub}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 mb-6">
+      <div className="flex flex-wrap justify-center gap-4 mb-6">
         {visibleTiers.map((tier) => {
           const Icon = planIconFor(tier.icon);
           const isHighlighted = tier.highlight;
@@ -77,7 +83,7 @@ export default function PricingSection({ tiers = [], currentPlanId = null, onSel
           return (
             <div
               key={tier.id}
-              className={`relative rounded-2xl p-6 border flex flex-col ${
+              className={`relative w-full sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.6667rem)] xl:w-[calc(25%-0.75rem)] rounded-2xl p-6 border flex flex-col ${
                 isHighlighted
                   ? 'border-green-500 bg-white dark:bg-gray-900 shadow-2xl shadow-green-500/10'
                   : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50'
