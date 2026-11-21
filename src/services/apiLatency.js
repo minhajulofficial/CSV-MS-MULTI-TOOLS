@@ -17,8 +17,43 @@
 // survives reloads; an in-memory mirror serves the hot path. Stats
 // older than STALE_AFTER_MS are treated as unknown (a provider that
 // was slow during an outage should not stay deprioritised forever).
+//
+// Scoped per signed-in user (`...:uid:<uid>`): two accounts sharing
+// one browser profile must not inherit each other's rankings — a
+// 35-prompt run that hammered providers into rate limits would
+// otherwise hand the next account penalised EMAs for an hour (live
+// symptom 2026-11-21: the admin manual run ranked slower than the
+// free run that preceded it in the same browser). The legacy unscoped
+// key is the fallback when signed out, so ranking does not degrade
+// to "unknown" for signed-out callers.
 
-const STORAGE_KEY = 'csvtree_api_latency_v1';
+const STORAGE_KEY_BASE = 'csvtree_api_latency_v1';
+
+// The uid whose store is currently active, or null when signed out /
+// never set. Wired from aiApi.setCurrentUserUid (single call site —
+// AuthContext already calls it on sign-in/out).
+let currentUid = null;
+
+function storageKey() {
+  return currentUid ? `${STORAGE_KEY_BASE}:uid:${currentUid}` : STORAGE_KEY_BASE;
+}
+
+/**
+ * Scope latency stats to one user. Switching users drops the
+ * in-memory mirror so the next read loads that user's store; the
+ * other user's stats stay untouched in their own key.
+ */
+export function setLatencyUserUid(uid) {
+  const next = uid ? String(uid) : null;
+  if (next === currentUid) return;
+  currentUid = next;
+  memory = null;
+}
+
+/** The uid currently scoping the store, or null. Test/debug aid. */
+export function getLatencyUserUid() {
+  return currentUid;
+}
 
 // Weight of the newest sample in the exponential moving average.
 const EMA_ALPHA = 0.3;
@@ -32,7 +67,7 @@ function load() {
   if (memory) return memory;
   memory = {};
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(storageKey()) : null;
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
@@ -59,7 +94,7 @@ function load() {
 function persist() {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(memory || {}));
+    localStorage.setItem(storageKey(), JSON.stringify(memory || {}));
   } catch {}
 }
 
@@ -162,6 +197,6 @@ export function rankProviders(ids, capability = 'vision') {
 export function resetLatencyStats() {
   memory = {};
   try {
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(storageKey());
   } catch {}
 }

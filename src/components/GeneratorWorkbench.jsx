@@ -425,9 +425,10 @@ export default function GeneratorWorkbench() {
     // throw-away attempts are not.
     const successCount = finalResults.size;
     if (!admin && successCount > 0) {
-      for (let i = 0; i < successCount; i++) {
-        try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); } catch {}
-      }
+      // One batched write for the whole run (N credits, N generations):
+      // N sequential updateDocs used to land one by one, so the header
+      // balance crept down in steps instead of dropping once.
+      try { await consumeCredits(currentUser.uid, successCount * DEFAULT_GENERATION_COST, { generations: successCount }); } catch {}
     }
     for (const r of finalResults.values()) {
       try {
@@ -659,9 +660,9 @@ export default function GeneratorWorkbench() {
 
     const successCount = results.filter((r) => r && !r.error).length;
     if (!admin && successCount > 0) {
-      for (let i = 0; i < successCount; i++) {
-        try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); } catch {}
-      }
+      // One batched write (see handleGenerateAll): sequential per-unit
+      // charges landed one by one and the header balance crept down.
+      try { await consumeCredits(currentUser.uid, successCount * DEFAULT_GENERATION_COST, { generations: successCount }); } catch {}
     }
     for (const r of results) {
       if (!r || r.error) {
@@ -1005,10 +1006,24 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, se
             </div>
           ) : error ? (
             <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/10 px-4 py-3">
-              <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 font-semibold mb-1">
-                <AlertCircle size={14} /> Generation failed
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 font-semibold">
+                  <AlertCircle size={14} /> Generation failed
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copy(error, 'error')}
+                  className="inline-flex items-center gap-1 text-[10px] font-bold text-red-600 dark:text-red-400 hover:underline shrink-0"
+                >
+                  {copiedField === 'error' ? <Check size={11} /> : <Copy size={11} />}
+                  {copiedField === 'error' ? 'Copied!' : 'Copy error'}
+                </button>
               </div>
-              <p className="text-xs text-red-700 dark:text-red-300 leading-relaxed">{error}</p>
+              {/* Full error, never truncated: the multi-provider summary
+                  used to read as cut-off ("you have used up y…"). Long
+                  messages wrap; the copy button keeps the exact text
+                  reachable even for very long failures. */}
+              <p className="text-xs text-red-700 dark:text-red-300 leading-relaxed break-words whitespace-pre-wrap">{error}</p>
             </div>
           ) : (
             <>

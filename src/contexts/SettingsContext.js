@@ -59,15 +59,35 @@ export function SettingsProvider({ children }) {
         if (active) setLoading(false);
       });
 
-    const unsub = subscribeToAppSettings((s) => {
-      if (active) {
-        setSettings(s);
-        pushProviderConfig(s);
-      }
-    });
+    // Firestore removes an errored onSnapshot listener; a transient
+    // error used to leave the app on stale settings (or, before the
+    // userService fix, reset them to defaults). Resubscribe with
+    // backoff and keep the last-good settings meanwhile.
+    const RETRY_DELAYS = [2000, 5000, 10000, 30000, 60000];
+    let retryAttempt = 0;
+    let retryTimer = null;
+    let unsub = null;
+    const subscribe = () => {
+      if (unsub) { try { unsub(); } catch {} unsub = null; }
+      unsub = subscribeToAppSettings((s) => {
+        if (active) {
+          retryAttempt = 0;
+          setSettings(s);
+          pushProviderConfig(s);
+        }
+      }, () => {
+        if (!active || retryAttempt >= RETRY_DELAYS.length) return;
+        const delay = RETRY_DELAYS[retryAttempt];
+        retryAttempt += 1;
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(subscribe, delay);
+      });
+    };
+    subscribe();
 
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
       try { unsub && unsub(); } catch {}
     };
   }, []);

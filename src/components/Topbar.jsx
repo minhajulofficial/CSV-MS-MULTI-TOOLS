@@ -24,7 +24,7 @@ export default function Topbar({
   hideSidebarToggle = false,
   withToolNav = false,
 }) {
-  const { currentUser, userDoc, logout } = useAuth();
+  const { currentUser, userDoc, loading: authLoading, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { settings } = useSiteSettings();
   // Tool-rail controls (only used when `withToolNav`). The header itself
@@ -38,6 +38,12 @@ export default function Topbar({
 
   const admin = isAdmin(currentUser);
   const credits = userDoc?.credits ?? 0;
+  // While the user doc is still loading, plan/credits are unknown —
+  // rendering 'free'/0 here used to flash a wrong FREE badge that then
+  // flipped to PRO when the doc arrived. Show a neutral placeholder
+  // instead (same rule as the tool gate's `loading` state).
+  const docLoading = !!authLoading || (!!currentUser && !userDoc);
+  const planLabel = docLoading ? null : (userDoc?.plan || 'free');
   const header = settings?.header || {};
   const dev = settings?.developer || {};
   const tut = settings?.tutorial || {};
@@ -142,10 +148,10 @@ export default function Topbar({
           {currentUser && (
             <>
               {header.showCreditsBadge !== false && (
-                <Link to="/credits" title={`${credits} credits`}
+                <Link to="/credits" title={docLoading ? 'Loading credits…' : `${credits} credits`}
                   className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors">
                   <Coins size={13} />
-                  <span className="text-xs font-bold">{credits}</span>
+                  <span className="text-xs font-bold">{docLoading ? '…' : credits}</span>
                 </Link>
               )}
 
@@ -246,20 +252,22 @@ export default function Topbar({
                       <div className="flex items-center gap-1.5 mt-1.5">
                         {admin && <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 font-bold uppercase">Admin</span>}
                         <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
-                          (userDoc?.plan || 'free') === 'free' ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+                          docLoading || planLabel === 'free' ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
                           : 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
                         }`}>
-                          {userDoc?.plan || 'free'}
-                          {userDoc?.plan && userDoc.plan !== 'free' && userDoc.planExpiresAt && (
-                            <span className="ml-1 normal-case font-normal">
-                              · expires {new Date(userDoc.planExpiresAt).toLocaleDateString()}
-                            </span>
-                          )}
-                          {userDoc?.plan && userDoc.plan !== 'free' && !userDoc.planExpiresAt && (
-                            <span className="ml-1 normal-case font-normal">· no expiry</span>
-                          )}
+                          {docLoading ? '…' : (<>
+                            {planLabel}
+                            {planLabel !== 'free' && userDoc.planExpiresAt && (
+                              <span className="ml-1 normal-case font-normal">
+                                · expires {new Date(userDoc.planExpiresAt).toLocaleDateString()}
+                              </span>
+                            )}
+                            {planLabel !== 'free' && !userDoc.planExpiresAt && (
+                              <span className="ml-1 normal-case font-normal">· no expiry</span>
+                            )}
+                          </>)}
                         </span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400 font-bold uppercase flex items-center gap-1"><Coins size={9}/> {credits}</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400 font-bold uppercase flex items-center gap-1"><Coins size={9}/> {docLoading ? '…' : credits}</span>
                       </div>
                     </div>
                     <Link to="/credits" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">

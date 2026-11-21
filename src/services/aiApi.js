@@ -17,7 +17,7 @@
 
 import { ADMIN_EMAIL } from './userService';
 import { syncKeysToFirestore, hydrateKeysFromFirestore } from './keySync';
-import { record as recordLatency, rankProviders } from './apiLatency.js';
+import { record as recordLatency, rankProviders, setLatencyUserUid } from './apiLatency.js';
 import { raceWithHedge, HEDGE_DELAY_MS, isAbortError } from './apiHedge.js';
 import { getCached, putCached, removeCached, computeMetadataCacheKey } from './apiCache.js';
 import {
@@ -44,6 +44,11 @@ let currentUserUid = null;
 
 export function setCurrentUserUid(uid) {
   currentUserUid = uid ? String(uid) : null;
+  // Same switch scopes the latency store (apiLatency.js): two accounts
+  // sharing one browser must not inherit each other's provider
+  // rankings — a run that hammered providers into rate limits would
+  // otherwise hand the next account penalised EMAs for an hour.
+  setLatencyUserUid(currentUserUid);
 }
 
 // The localStorage key the store currently uses, or null when signed
@@ -1057,7 +1062,9 @@ export function canUseProviderOnPlan(providerId, plan = currentUserPlan) {
 //     user's key is exhausted or failing. Admin keys in cooldown skipped.
 //
 // Attempt-source order (routing slice): own keys → pool keys → admin
-// keys. Pool attempts are a single slot for the leading provider (the
+// keys — INTERLEAVED as [own₁, pool, own₂] (see buildAttemptPlan), so
+// the pool slot is reachable even when the user has many own keys.
+// The pool attempt is a single slot for the leading provider (the
 // server tries its pooled keys for that provider); admin keys are the
 // final safety net. The whole plan is capped at MAX_ATTEMPTS.
 //
@@ -1103,14 +1110,27 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider(), capab
   const providerOrder = providerHasHealthyAttempt(selectedProvider)
     ? [selectedProvider, ...ranked.filter((id) => id !== selectedProvider)]
     : ranked;
-  const attempts = [];
+  // Attempts are collected per source, then INTERLEAVED so the shared
+  // pool is actually reachable: [own₁, pool, own₂], filling any
+  // remaining slot with further own attempts first, then admin keys,
+  // capped at MAX_ATTEMPTS. The old fixed phase order (ALL own keys,
+  // then pool, then admin) sliced the pool slot away whenever the
+  // user had ≥3 own keys — a quest-complete user has ≥5, so the
+  // vault's 275 keys were never used (0 pool executions in admin
+  // analytics). The pool attempt only RUNS when own₁ fails fast or
+  // stalls past the 4s hedge, i.e. exactly "pool serves when the
+  // user's own key is slow/exhausted"; pool keys stay server-side
+  // only (see callPoolProvider / api/ai-pool.js).
+  const ownAttempts = [];
+  const adminAttempts = [];
+  let poolAttempt = null;
 
   function pushAdmin(providerId) {
     if (mode === API_MODES.USER_ONLY) return;
     const effectiveAdminKey = getEffectiveAdminKey(providerId);
     if (!effectiveAdminKey) return;
     if (isAdminKeyCoolingDown(providerId, effectiveAdminKey)) return;
-    attempts.push({
+    adminAttempts.push({
       providerId,
       keyValue: effectiveAdminKey,
       keyMasked: maskKey(effectiveAdminKey),
@@ -1128,33 +1148,29 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider(), capab
     const ordered = active ? [active, ...others] : others;
     ordered.forEach((k) => {
       const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value), source: 'user' };
-      if (isKeyEligible(k)) attempts.push(entry);
+      if (isKeyEligible(k)) ownAttempts.push(entry);
       // Ineligible (unhealthy / in-cooldown) keys are dropped, not kept
       // as a tail — retrying a known-bad key only burns timeout budget.
     });
   }
 
   // Pool attempts carry NO key value: the server picks a healthy pooled
-  // key for the provider. One pool slot per plan (for the leading
-  // provider) so the admin safety net still fits inside MAX_ATTEMPTS.
-  let poolPushed = false;
+  // key for the provider. One pool slot per plan, for the leading
+  // provider (first in latency-ranked order).
   function pushPool(providerId) {
-    if (poolPushed) return;
+    if (poolAttempt) return;
     if (mode === API_MODES.ADMIN_ONLY) return;
     if (!isPoolAvailable()) return;
-    poolPushed = true;
-    attempts.push({
+    poolAttempt = {
       providerId,
       keyValue: null,
       keyMasked: 'pool',
       adminProvided: false,
       source: 'pool',
-    });
+    };
   }
 
-  // Source order is fixed: ALL own keys first (provider order), then
-  // the pool slot, then admin keys. Each phase walks the providers in
-  // latency-ranked order.
+  // Each phase walks the providers in latency-ranked order.
   function consider(fn) {
     providerOrder.forEach((providerId) => {
       if (providerId !== selectedProvider && !includeFallback) return;
@@ -1167,7 +1183,16 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider(), capab
   consider(pushPool);
   consider(pushAdmin);
 
-  // Cap the chain: at most MAX_ATTEMPTS in total.
+  // Interleave: own first, pool second, then own again. Remaining
+  // slots go to further own attempts first (preserves the old
+  // no-pool order [own₁, own₂, own₃]), then admin keys as the safety
+  // net. Cap the chain: at most MAX_ATTEMPTS in total.
+  const attempts = [];
+  if (ownAttempts.length) attempts.push(ownAttempts.shift());
+  if (poolAttempt) attempts.push(poolAttempt);
+  if (ownAttempts.length) attempts.push(ownAttempts.shift());
+  while (attempts.length < MAX_ATTEMPTS && ownAttempts.length) attempts.push(ownAttempts.shift());
+  while (attempts.length < MAX_ATTEMPTS && adminAttempts.length) attempts.push(adminAttempts.shift());
   return attempts.slice(0, MAX_ATTEMPTS);
 }
 

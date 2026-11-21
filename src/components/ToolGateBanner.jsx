@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Coins, Crown, Ban, LogIn, Sparkles } from 'lucide-react';
+import { Lock, Coins, Crown, Ban, LogIn, Sparkles, Loader2 } from 'lucide-react';
 
 /**
  * Renders the appropriate banner for a gated tool. Pass the gate object
@@ -10,6 +10,19 @@ import { Lock, Coins, Crown, Ban, LogIn, Sparkles } from 'lucide-react';
  * badge that shows above the dropzone for free-charged tools.
  */
 export default function ToolGateBanner({ gate, onSignIn, toolLabel }) {
+  // Entitlement still resolving (plan/credits not loaded yet): never
+  // show a lock for a state we have not measured — a paid user saw a
+  // "Premium tool" flash here right after sign-in.
+  if (gate.loading) {
+    return (
+      <div className="mb-4 rounded-2xl border p-4 bg-gray-50 dark:bg-gray-900/40 border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-400">
+        <div className="flex items-center gap-3">
+          <Loader2 size={16} className="animate-spin shrink-0" />
+          <p className="text-sm font-bold">Checking access…</p>
+        </div>
+      </div>
+    );
+  }
   if (gate.allowed) return null;
 
   const tone = (() => {

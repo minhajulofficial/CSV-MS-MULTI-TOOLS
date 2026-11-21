@@ -133,13 +133,22 @@ export function AuthProvider({ children }) {
     let unsubscribeDoc = null;
     let unsubscribeTier = null;
     let currentTier = null;
+    // Firestore removes an errored onSnapshot listener, so a transient
+    // error (live: "INTERNAL ASSERTION FAILED" right after sign-in)
+    // used to kill live updates for the rest of the session — the
+    // header balance then froze mid-batch. Both subscriptions below
+    // resubscribe with backoff instead.
+    const DOC_RETRY_DELAYS = [2000, 5000, 10000, 30000, 60000];
+    let docRetryTimer = null;
+    let docRetryAttempt = 0;
+    let tierRetryTimer = null;
 
     // Switches the tier-keys subscription whenever the user's plan
     // changes so we always inject the right tier-scoped admin keys
     // (or none when signed out).
-    const syncTierSubscription = (plan) => {
+    const syncTierSubscription = (plan, force = false) => {
       const next = plan || null;
-      if (next === currentTier) return;
+      if (next === currentTier && !force) return;
       if (unsubscribeTier) {
         try { unsubscribeTier(); } catch {}
         unsubscribeTier = null;
@@ -151,6 +160,35 @@ export function AuthProvider({ children }) {
       }
       unsubscribeTier = subscribeToTierApiKeys(next, (keys) => {
         setTierAdminKeys({ [next]: keys || {} });
+      }, () => {
+        // Listener died on a transient error — re-subscribe after a
+        // short delay so tier admin keys come back without a reload.
+        if (tierRetryTimer) clearTimeout(tierRetryTimer);
+        tierRetryTimer = setTimeout(() => syncTierSubscription(currentTier, true), 5000);
+      });
+    };
+
+    const subscribeUserDoc = (uid) => {
+      if (unsubscribeDoc) {
+        try { unsubscribeDoc(); } catch {}
+        unsubscribeDoc = null;
+      }
+      unsubscribeDoc = subscribeToUserDoc(uid, (data) => {
+        if (data) {
+          docRetryAttempt = 0; // healthy again
+          setUserDoc(data);
+          setAdminKeys(data.adminApiKeys || {});
+          setCurrentUserPlan(data.plan || 'free');
+          syncTierSubscription(data.plan || 'free');
+        }
+      }, () => {
+        // Listener died on a transient error — resubscribe with
+        // backoff so the credit balance keeps updating.
+        if (docRetryAttempt >= DOC_RETRY_DELAYS.length) return;
+        const delay = DOC_RETRY_DELAYS[docRetryAttempt];
+        docRetryAttempt += 1;
+        if (docRetryTimer) clearTimeout(docRetryTimer);
+        docRetryTimer = setTimeout(() => subscribeUserDoc(uid), delay);
       });
     };
 
@@ -190,15 +228,13 @@ export function AuthProvider({ children }) {
         }
         // Live-subscribe so credit balance reflects admin grants and
         // self-decrements without requiring a manual refresh.
-        unsubscribeDoc = subscribeToUserDoc(user.uid, (data) => {
-          if (data) {
-            setUserDoc(data);
-            setAdminKeys(data.adminApiKeys || {});
-            setCurrentUserPlan(data.plan || 'free');
-            syncTierSubscription(data.plan || 'free');
-          }
-        });
+        // Resubscribes with backoff if the listener dies on a
+        // transient error (see subscribeUserDoc above).
+        subscribeUserDoc(user.uid);
       } else {
+        if (docRetryTimer) { clearTimeout(docRetryTimer); docRetryTimer = null; }
+        if (tierRetryTimer) { clearTimeout(tierRetryTimer); tierRetryTimer = null; }
+        docRetryAttempt = 0;
         setUserDoc(null);
         setAdminKeys({});
         setCurrentUserPlan('free');
@@ -223,6 +259,8 @@ export function AuthProvider({ children }) {
     });
 
     return () => {
+      if (docRetryTimer) clearTimeout(docRetryTimer);
+      if (tierRetryTimer) clearTimeout(tierRetryTimer);
       if (unsubscribeDoc) unsubscribeDoc();
       if (unsubscribeTier) {
         try { unsubscribeTier(); } catch {}

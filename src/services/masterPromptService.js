@@ -53,16 +53,27 @@ export async function listMasterPrompts() {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
-export function subscribeMasterPrompts(cb) {
+export function subscribeMasterPrompts(cb, onError) {
   const q = query(masterPromptsColl(), orderBy('createdAt', 'desc'));
   return onSnapshot(q, (snap) => {
     cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  }, () => cb([]));
+  }, (err) => {
+    // Never deliver [] on a transient error: the listener is removed
+    // by Firestore after an error, and wiping the list would leave the
+    // picker empty (live: auto Start failing right after sign-in).
+    // Keep the last-good list; the caller re-subscribes via onError.
+    if (typeof onError === 'function') onError(err);
+    else cb([]);
+  });
 }
 
-export function subscribeActiveMasterPrompts(cb) {
+export function subscribeActiveMasterPrompts(cb, onError) {
   const q = query(masterPromptsColl(), orderBy('createdAt', 'desc'));
   return onSnapshot(q, (snap) => {
     cb(snap.docs.filter((d) => d.data().isActive !== false).map((d) => ({ id: d.id, ...d.data() })));
-  }, () => cb([]));
+  }, (err) => {
+    // Same rule as subscribeMasterPrompts: no destructive [] on error.
+    if (typeof onError === 'function') onError(err);
+    else cb([]);
+  });
 }

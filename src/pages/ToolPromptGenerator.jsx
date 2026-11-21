@@ -23,6 +23,7 @@ import {
   findIpRisks, researchKeywordsWithAi, describeReferenceImage,
   ipAuditWithAi, polishOneWithAi,
   conceptsFromCsv, buildPromptCsv, buildPromptTxt, downloadText,
+  PROMPT_VARIANT_ANGLES, outputCardTags, formatElapsedMs,
 } from '../services/promptGeneratorService';
 
 const SAMPLE_KEYWORD_SETS = [
@@ -171,6 +172,21 @@ export default function ToolPromptGenerator() {
   const [aiBusy, setAiBusy] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [bulkCopied, setBulkCopied] = useState(false);
+  // Elapsed run timer (same pattern as the metadata generator's
+  // stats.elapsedMs): ticks while a generation is in flight.
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const runStartRef = useRef(null);
+  // Normalised prompts produced so far in this run (Map: normalised
+  // key -> original text) — a polish result that duplicates one is
+  // retried once with a different angle.
+  const seenPromptsRef = useRef(new Map());
+
+  useEffect(() => {
+    if (aiBusy !== 'generate') return undefined;
+    const startedAt = runStartRef.current || Date.now();
+    const timer = setInterval(() => setElapsedMs(Date.now() - startedAt), 1000);
+    return () => clearInterval(timer);
+  }, [aiBusy]);
 
   const [refImages, setRefImages] = useState([]);
   const [refBase64s, setRefBase64s] = useState([]);
@@ -248,6 +264,7 @@ export default function ToolPromptGenerator() {
     // AI helper action: blocked until API onboarding is complete, same
     // as generate() — it spends an LLM call (no credit charge here).
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed && pre.reason === 'api-onboarding-required') {
       toast.error(REASON_TEXT['api-onboarding-required']);
       navigate('/api');
@@ -304,6 +321,7 @@ export default function ToolPromptGenerator() {
   async function analyzeRefs() {
     if (!refBase64s.length) { toast.error('Add reference images first.'); return; }
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed && pre.reason === 'api-onboarding-required') {
       toast.error(REASON_TEXT['api-onboarding-required']);
       navigate('/api');
@@ -331,6 +349,7 @@ export default function ToolPromptGenerator() {
     const text = `${s.keywords} ${s.description} ${s.referenceNote}`.trim();
     if (!text) { toast.error('Add keywords or description first.'); return; }
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed && pre.reason === 'api-onboarding-required') {
       toast.error(REASON_TEXT['api-onboarding-required']);
       navigate('/api');
@@ -349,6 +368,7 @@ export default function ToolPromptGenerator() {
     if (busy) return;
     if (!subjectText) { toast.error('Start with keywords, description, or reference image.'); return; }
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed) {
       // Onboarding gate: send the user to the API section (where the
       // task lives) instead of running — and never charge for a blocked run.
@@ -363,6 +383,11 @@ export default function ToolPromptGenerator() {
       return;
     }
     const n = count;
+    const minChars = clampNum(s.minChars, 1500, 0, 999999);
+    const maxChars = clampNum(s.maxChars, 2200, 0, 999999);
+    seenPromptsRef.current = new Map();
+    runStartRef.current = Date.now();
+    setElapsedMs(0);
     setAiBusy('generate');
     try {
       await gate.charge({ mode: 'pro', model: 'ai', platform: 'stock', ratio: s.ratio });
@@ -393,10 +418,28 @@ export default function ToolPromptGenerator() {
       // rate gate). Each job updates its own placeholder as it finishes,
       // so the list still fills in prompt order, and one failure falls back
       // to the local compilation for that slot only.
+      //
+      // Variety: every variant gets its own creative angle + variant
+      // number + the run's earlier prompts as a do-not-repeat list, so
+      // the model cannot converge on one completion 35 times (live:
+      // 35 identical ~560-char prompts). A result that still duplicates
+      // an earlier variant is retried once with the next angle.
+      const normalizePrompt = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       let successCount = 0;
       const polishOne = async (i) => {
+        const angle = PROMPT_VARIANT_ANGLES[i % PROMPT_VARIANT_ANGLES.length];
+        const priorPrompts = [...seenPromptsRef.current.values()].slice(-8);
         try {
-          const res = await polishOneWithAi(s, null, { onFallback: fb });
+          let res = await polishOneWithAi(s, null, { onFallback: fb, textMode: true },
+            { index: i + 1, total: n, angle, priorPrompts });
+          const key = normalizePrompt(res.prompt);
+          if (key && seenPromptsRef.current.has(key)) {
+            const retryAngle = PROMPT_VARIANT_ANGLES[(i + 1) % PROMPT_VARIANT_ANGLES.length];
+            res = await polishOneWithAi(s, null, { onFallback: fb, textMode: true },
+              { index: i + 1, total: n, angle: retryAngle, priorPrompts: [...priorPrompts, res.prompt] });
+          }
+          const finalKey = normalizePrompt(res.prompt);
+          if (finalKey) seenPromptsRef.current.set(finalKey, res.prompt);
           setOutputs((prev) => prev.map((o) => o.ts === placeholders[i].ts ? {
             ...o,
             prompt: res.prompt,
@@ -405,16 +448,22 @@ export default function ToolPromptGenerator() {
             processing: false,
             provider: res.provider,
             fallback: res.fallback,
+            lengthOk: res.lengthOk !== false,
+            charCount: res.prompt ? res.prompt.length : 0,
           } : o));
           return true;
         } catch {
-          const local = buildVariants(s, 1)[0];
+          const local = buildVariants({ ...s, _variantSeed: i }, 1)[0];
+          const localKey = normalizePrompt(local.prompt);
+          if (localKey) seenPromptsRef.current.set(localKey, local.prompt);
           setOutputs((prev) => prev.map((o) => o.ts === placeholders[i].ts ? {
             ...o,
             prompt: local.prompt,
             negativePrompt: local.negativePrompt,
             pro: false,
             processing: false,
+            lengthOk: local.prompt.length >= minChars && local.prompt.length <= maxChars,
+            charCount: local.prompt.length,
           } : o));
           return false;
         }
@@ -428,7 +477,10 @@ export default function ToolPromptGenerator() {
       if (successCount > 0) toast.success(`${successCount} prompt(s) generated with AI polish.`);
       else toast.warn('AI unavailable — using local compilation.');
     } catch (err) { toast.error(err.message || 'Generation failed.'); }
-    finally { setAiBusy(null); }
+    finally {
+      if (runStartRef.current) setElapsedMs(Date.now() - runStartRef.current);
+      setAiBusy(null);
+    }
   }
 
   async function copy(text, id) {
@@ -458,6 +510,8 @@ export default function ToolPromptGenerator() {
     setS(makeDefaultState());
     setOutputs([]);
     setIpAi(null);
+    setElapsedMs(0);
+    runStartRef.current = null;
     refImages.forEach((r) => URL.revokeObjectURL(r.url));
     setRefImages([]);
     setRefBase64s([]);
@@ -662,7 +716,7 @@ export default function ToolPromptGenerator() {
 
               <Card title="Generate" subtitle="AI-polished prompts with all filters applied" icon={Sparkles}>
                 <div className="space-y-2">
-                  <button type="button" disabled={busy || !subjectText} onClick={generate}
+                  <button type="button" disabled={busy || !subjectText || gate.loading} onClick={generate}
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 disabled:opacity-40 text-white text-xs font-bold transition-colors shadow-lg shadow-green-500/20">
                     {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                     Generate {count} {count === 1 ? 'prompt' : 'prompts'} — AI polished
@@ -835,6 +889,11 @@ export default function ToolPromptGenerator() {
               <h2 className="text-sm font-bold flex items-center gap-2">
                 <Sparkles size={14} className="text-green-500" /> Generated prompts
                 <span className="px-1.5 py-0.5 rounded bg-gray-200 dark:bg-gray-800 text-[10px] font-bold text-gray-500">{outputs.length}</span>
+                {elapsedMs > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-green-50 dark:bg-green-900/20 text-[10px] font-bold text-green-600 dark:text-green-300">
+                    Elapsed {formatElapsedMs(elapsedMs)}
+                  </span>
+                )}
               </h2>
               {outputs.length > 0 && (
                 <div className="flex gap-2">
@@ -875,10 +934,15 @@ export default function ToolPromptGenerator() {
                         </div>
                         <p className="text-[11px] leading-relaxed text-gray-700 dark:text-gray-300">{o.prompt}</p>
                         <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500 capitalize">{o.imageType}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500">{o.size}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500">{o.ratio}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500 capitalize">{outputCardTags(o, s).imageType}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500">{outputCardTags(o, s).size}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-bold text-gray-500">{outputCardTags(o, s).ratio}</span>
                           {o.pro && <span className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-[9px] font-bold">AI polished</span>}
+                          {o.lengthOk === false && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[9px] font-bold">
+                              Below min length ({o.charCount || o.prompt.length} chars)
+                            </span>
+                          )}
                         </div>
                       </>
                     )}

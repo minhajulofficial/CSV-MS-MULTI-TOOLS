@@ -215,6 +215,74 @@ const DETAIL_TIERS = {
   ],
 };
 
+// Per-variant creative angles for AI polish. The old polish call sent
+// the EXACT same instruction 35 times, so the model converged on one
+// completion (live: 35 identical ~560-char prompts). Rotating the angle
+// — plus the variant number and the do-not-repeat list — makes each
+// call a different writing task.
+export const PROMPT_VARIANT_ANGLES = [
+  { id: 'light', label: 'Light & atmosphere', brief: 'lead with light and atmosphere: describe the quality, direction and color of the light first, and let the mood follow from it' },
+  { id: 'composition', label: 'Composition & framing', brief: 'lead with composition and framing: foreground, depth layers, negative space and where the eye should travel first' },
+  { id: 'color', label: 'Color & palette', brief: 'lead with color and palette: name the dominant hues, their temperature and contrast, and how they carry the mood' },
+  { id: 'texture', label: 'Texture & material', brief: 'lead with texture and material: surfaces, finishes, fine detail and the tactile quality of every element' },
+  { id: 'story', label: 'Story & context', brief: 'lead with story and context: the scene around the subject, what just happened or is about to happen, and the human touch' },
+  { id: 'angle', label: 'Viewpoint & scale', brief: 'lead with viewpoint and scale: camera height, lens feel, distance and the sense of size in the frame' },
+];
+
+// Detail sentences used to expand a short prompt toward the requested
+// minimum length. Each is a full sentence (not a boilerplate phrase)
+// with {subject} / {keyword} slots, so the expansion reads as real
+// description instead of the old ", clean composition, sharp detail, …"
+// tail repeated. Sentences are rotated by a per-variant seed and each
+// is used at most once per prompt, so variants expand differently.
+// The bank holds ~2,200 chars — enough to lift a ~500-char draft past
+// a 1500-char minimum without repeating itself.
+const PROMPT_EXPANSION_SENTENCES = [
+  'The {subject} sits in soft, even light that reveals every edge without harsh shadows or blown highlights.',
+  'Behind the {subject}, the background stays calm and uncluttered so the main element keeps full attention.',
+  'Subtle color grading ties the whole frame together, with warm accents balanced against cooler shadow tones.',
+  'Fine surface detail is visible up close — gentle grain, smooth gradients and crisp outlines that survive printing.',
+  'The framing leaves generous breathing room around the {subject}, making the image easy to crop for banners and covers.',
+  'A shallow sense of depth separates the {subject} from its surroundings while keeping the full scene readable.',
+  'Every element is placed with intent: nothing overlaps awkwardly, nothing crowds the edges, nothing distracts.',
+  'The palette is deliberate and restrained, built from a small family of harmonious colors with one confident accent.',
+  'Light falls from a clear, consistent direction, giving the {subject} natural volume and a believable sense of place.',
+  'The mood is calm and polished, suited to commercial use across websites, presentations and print layouts.',
+  'Small secondary details reward a second look without competing with the {subject} for attention.',
+  'Edges stay clean and well defined, with smooth transitions that keep the image looking sharp at any size.',
+  'The composition follows a clear visual hierarchy: one hero element, a supporting middle ground, and a quiet backdrop.',
+  'Color saturation is rich but honest — vivid enough to catch the eye, never so strong that it looks artificial.',
+  'The scene feels photographed rather than rendered, with natural imperfections kept to a believable minimum.',
+  'Negative space is used as a design element, giving text and logos a natural home when the image is used in layouts.',
+  'The {subject} is shown at its most recognizable angle, so buyers understand the image at a glance.',
+  'Tonal range runs from deep, detailed shadows to bright, clean highlights with no crushed blacks or clipped whites.',
+  'The overall style is timeless and versatile, avoiding trendy effects that would date the image quickly.',
+  'Proportions feel true to life, with accurate scale between the {subject} and everything around it.',
+  'A gentle sense of movement or life keeps the frame from feeling static, even in a still composition.',
+  'The image works equally well large or small, holding its clarity and impact from billboard to thumbnail.',
+  'Careful post-processing keeps colors true and detail crisp, with no halos, banding or over-sharpening.',
+  'The {keyword} motif is woven through the scene in a subtle, consistent way that reinforces the theme.',
+];
+
+// Generic guided master prompt for the auto engine's built-in
+// "Custom topic" entry: the auto page previously offered only the
+// Firestore "Science & Space" master prompt, so users could not
+// generate on their own topic. This system prompt asks the same
+// step-by-step questions for ANY subject.
+export const GENERIC_MASTER_PROMPT = {
+  id: '__custom__',
+  title: 'Custom topic — any subject',
+  description: 'Guided questions for any topic you type in — style, colors, mood and use-case, then full-length prompts.',
+  systemPrompt: `You are a guided microstock prompt builder. The user will give you a topic (any subject) and you will help them shape it into production-ready image prompts through short questions.
+
+RULES:
+- Ask ONE question at a time, always as short button choices (BUTTONS: choice 1 | choice 2 | choice 3) plus a one-line summary when done (BUTTONS: READY).
+- Cover, in order: (1) the exact subject / what should appear, (2) image style (photorealistic, flat vector, illustration, 3D render), (3) mood and lighting, (4) color palette, (5) use-case (background, hero image, icon set, pattern).
+- Never invent a fixed subject of your own — every question must be about the USER'S topic. If the user has not given a topic yet, your first question asks for it.
+- When all questions are answered, reply with a one-line summary of the choices and BUTTONS: READY.
+- Generation phase: write full-length prompts (at least 1200 characters each) with rich detail — subject, setting, lighting, composition, color palette, mood, texture, background — plus one NegativePrompt line. Never shorten or summarize.`,
+};
+
 export const LENGTH_OPTIONS = [
   { id: 'short',  label: 'Short',  hint: '~200–400 chars' },
   { id: 'medium', label: 'Medium', hint: '~400–800 chars' },
@@ -326,7 +394,7 @@ export function compileMicrostockPrompt(s = {}) {
     .filter(Boolean)
     .join(', ');
 
-  positive = fitLength(positive, minChars, maxChars);
+  positive = fitLength(positive, minChars, maxChars, expansionCtx(s, s._variantSeed || 0));
 
   if (s.ratio) positive += ` --ar ${s.ratio}`;
 
@@ -344,10 +412,15 @@ export function compileMicrostockPrompt(s = {}) {
 
 /** Build `count` deterministic variants off one compilation (local path). */
 export function buildVariants(s, count = 3) {
-  const base = compileMicrostockPrompt(s);
-  if (!base) return [];
   const out = [];
+  const seedBase = Number(s._variantSeed) || 0;
   for (let i = 0; i < count; i++) {
+    // The expansion seed rotates the detail sentences per variant, so
+    // a failed AI polish never yields N identical cards (the old code
+    // compiled once and returned {...base} N times). An incoming
+    // _variantSeed offsets the rotation (one-variant fallback per slot).
+    const base = compileMicrostockPrompt({ ...s, _variantSeed: seedBase + i });
+    if (!base) return out;
     out.push({
       ...base,
       variant: i + 1,
@@ -358,7 +431,30 @@ export function buildVariants(s, count = 3) {
   return out;
 }
 
-function fitLength(text, minChars, maxChars) {
+// Context for length expansion: subject + keywords fill the sentence
+// slots; seed rotates the bank order per variant.
+function expansionCtx(s = {}, seed = 0) {
+  const keywords = tokenize(s.keywords);
+  const subject = String(s.description || '').trim()
+    || keywords.join(', ')
+    || String(s.referenceNote || '').trim()
+    || 'subject';
+  return { subject, keyword: keywords[0] || subject, seed: Number(seed) || 0 };
+}
+
+/**
+ * Enforce the min/max character bounds on a prompt. Exported for tests.
+ *
+ * The old version appended 4 detail phrases ONCE (~90 chars) and gave
+ * up — a ~450-char draft landed at ~540 against a 1500-char minimum.
+ * This version expands progressively: detail sentences from the bank
+ * (rotated by `expandCtx.seed`, each used at most once, skipped when
+ * already present), then unused DETAIL_TIERS.long phrases, until the
+ * minimum is reached or the bank is exhausted. Trimming to max cuts
+ * at a sentence boundary where possible. Returns the adjusted text;
+ * callers check `lengthOk` (see polishOneWithAi) instead of assuming.
+ */
+export function fitLength(text, minChars, maxChars, expandCtxArg = {}) {
   let t = String(text || '').trim();
   const min = Number(minChars) || 1500;
   const max = Number(maxChars) || 2200;
@@ -367,13 +463,42 @@ function fitLength(text, minChars, maxChars) {
     const tail = tailIdx > 0 ? t.slice(tailIdx) : '';
     let core = tailIdx > 0 ? t.slice(0, tailIdx) : t;
     const need = max - tail.length;
-    core = core.slice(0, need).replace(/[,.]?$/, '');
+    // Prefer a sentence boundary over a mid-word cut.
+    const cut = core.slice(0, need);
+    const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+    core = (lastStop > need * 0.6 ? cut.slice(0, lastStop + 1) : cut).replace(/[,.]?$/, '');
     t = core + tail;
   }
   if (min > 0 && t.length < min && !t.endsWith('--ar')) {
-    t = t + ', ' + DETAIL_TIERS.long.slice(0, 4).join(', ');
+    t = expandToMinLength(t, min, expandCtxArg);
   }
   return t.replace(/\s{2,}/g, ' ').trim();
+}
+
+function expandToMinLength(text, min, ctx = {}) {
+  const subject = String(ctx.subject || 'subject').trim() || 'subject';
+  const keyword = String(ctx.keyword || subject).trim() || subject;
+  const seed = Number(ctx.seed) || 0;
+  let t = String(text || '').trim();
+  // Rotate the bank by seed so variants expand with different sentences.
+  const bank = PROMPT_EXPANSION_SENTENCES.slice();
+  for (let i = 0; i < seed % bank.length; i++) bank.push(bank.shift());
+  const fill = (s) => s.replaceAll('{subject}', subject).replaceAll('{keyword}', keyword);
+  const alreadyHas = (sentence) => {
+    const head = fill(sentence).slice(0, 40).toLowerCase();
+    return t.toLowerCase().includes(head);
+  };
+  for (const sentence of bank) {
+    if (t.length >= min) break;
+    if (alreadyHas(sentence)) continue;
+    t = `${t} ${fill(sentence)}`.trim();
+  }
+  // Bank exhausted and still short: fall back to unused tier phrases.
+  if (t.length < min) {
+    const unused = DETAIL_TIERS.long.filter((p) => !t.toLowerCase().includes(p.toLowerCase()));
+    if (unused.length) t = `${t} — ${unused.join(', ')}.`.trim();
+  }
+  return t;
 }
 
 export function sizeLabel(s = {}) {
@@ -382,6 +507,45 @@ export function sizeLabel(s = {}) {
   }
   const p = SIZE_PRESETS.find((x) => x.id === s.sizeId);
   return p ? p.label : '—';
+}
+
+/**
+ * Tags for one generated-prompt card, with fallbacks from the form
+ * state. Every output shape carries imageType/size/ratio, but a
+ * missing field used to render as an invisible empty pill (live:
+ * prompt 1's card showed only "Raster" + "1024 × 1024", no "1:1").
+ * This guarantees all three tags always have a value.
+ */
+export function outputCardTags(output = {}, formState = {}) {
+  return {
+    imageType: output.imageType || formState.imageType || 'raster',
+    size: output.size || sizeLabel(formState),
+    ratio: output.ratio || formState.ratio || '1:1',
+  };
+}
+
+/**
+ * Validate one auto-engine Q&A reply. Returns null when the reply can
+ * drive the UI (options to pick, salvaged prompts, or READY), else the
+ * error message to show. A reply with none of the three used to render
+ * as a dead end ("Please choose." with no buttons, no error) — the
+ * live "Start failed silently" symptom.
+ */
+export function validateQaReply(reply) {
+  if (!reply || typeof reply !== 'object') return 'The AI returned an empty response. Press Retry to ask again.';
+  if (Array.isArray(reply.prompts) && reply.prompts.length) return null;
+  if (reply.ready) return null;
+  if (Array.isArray(reply.options) && reply.options.length) return null;
+  return 'The AI answered without any choices. Press Retry to ask again.';
+}
+
+/** "2m 05s" / "45s" — elapsed-time figure for the prompt pages. */
+export function formatElapsedMs(ms) {
+  const totalSeconds = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes <= 0) return `${seconds}s`;
+  return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
 }
 
 // ---------------------------------------------------------------------------
@@ -572,13 +736,27 @@ Return STRICT JSON only:
 
 /**
  * Generate a single polished prompt variant.
- * Returns { prompt, negativePrompt, provider, fallback }.
+ * Returns { prompt, negativePrompt, provider, fallback, lengthOk }.
+ *
+ * `variant` (4th arg, optional) is what stops 35 parallel calls from
+ * converging on one completion: { index, total, angle, priorPrompts }.
+ * The old call passed the identical instruction for every variant, so
+ * the model returned the same text 35 times (live 2026-11-21).
  */
-export async function polishOneWithAi(s, compiled, callbacks = {}) {
+export async function polishOneWithAi(s, compiled, callbacks = {}, variant = {}) {
   const minChars = Number(s.minChars) || 1500;
   const maxChars = Number(s.maxChars) || 2200;
   const isVector = s.imageType === 'vector';
-  const instruction = `Generate 1 unique microstock image prompt.
+  const index = Number(variant.index) || 1;
+  const total = Number(variant.total) || 1;
+  const angle = variant.angle || PROMPT_VARIANT_ANGLES[(index - 1) % PROMPT_VARIANT_ANGLES.length];
+  const priorPrompts = Array.isArray(variant.priorPrompts) ? variant.priorPrompts.filter(Boolean) : [];
+  // ~5 chars per word; ask for enough sentences to actually fill the
+  // requested minimum instead of the old bare "1500-2200 characters"
+  // line that models routinely ignored.
+  const minWords = Math.max(120, Math.round(minChars / 5));
+  const minSentences = Math.max(8, Math.round(minChars / 130));
+  const instruction = `Generate 1 unique microstock image prompt. This is variant ${index} of ${total} — it must read as a DIFFERENT prompt from the other variants, with a different opening sentence, a different emphasis and a different closing detail.
 
 Image type: ${isVector ? 'VECTOR (flat, no gradient, trace-ready)' : 'RASTER (photorealistic photo)'}
 Aspect ratio: ${s.ratio}
@@ -586,22 +764,34 @@ Size: ${sizeLabel(s)}
 Keywords: ${tokenize(s.keywords).join(', ')}
 ${s.description ? `Description: ${s.description}` : ''}
 ${isVector ? `Vector type: ${s.vectorType}, color: ${s.vectorColorFormat}, trace-friendly: ${s.traceFriendly !== false}` : `Raster type: ${s.rasterType}`}
+Creative angle for THIS variant: ${angle.brief}.
 
 Rules:
-- Prompt must be 1500-2200 characters
+- Prompt must be ${minChars}-${maxChars} characters — at least ${minWords} words in at least ${minSentences} rich sentences covering subject, setting, lighting, composition, color palette, mood, texture, background and commercial appeal. Never shorten or summarize — if the draft is short, keep adding specific visual detail until it reaches ${minChars} characters.
 - No brands, celebrities, or copyrighted content
 - No "Prompt:" prefix — just the description text
 - Include rich detail: lighting, composition, mood, texture, style
-
+- Do NOT end with generic stock boilerplate such as "clean composition, sharp detail, professional lighting, balanced color" — every descriptive phrase must be tied to this subject.
+${priorPrompts.length ? `Do NOT repeat or closely paraphrase any of these already-generated prompts:\n${priorPrompts.map((p, i) => `${i + 1}. ${String(p).slice(0, 400)}`).join('\n')}\n` : ''}
 Respond with ONLY this JSON (no other text):
 {"prompt":"full prompt text","negativePrompt":"things to avoid"}`;
   const { text, provider, fallback } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', callbacks);
   const parsed = parseJsonStrict(text);
+  const prompt = fitLength(
+    String(parsed.prompt || '').trim(),
+    minChars,
+    maxChars,
+    { ...expansionCtx(s, index - 1), seed: index - 1 },
+  );
   return {
-    prompt: fitLength(String(parsed.prompt || '').trim(), minChars, maxChars),
+    prompt,
     negativePrompt: String(parsed.negativePrompt || compiled?.negativePrompt || ''),
     provider,
     fallback,
+    // Length is enforced by fitLength, but the caller must still know
+    // when even the expansion bank could not reach the minimum (e.g.
+    // an extreme minChars) — never silently present it as in-bounds.
+    lengthOk: prompt.length >= minChars && prompt.length <= maxChars,
   };
 }
 
@@ -634,10 +824,14 @@ Respond with ONLY this JSON (no other text):
   const { text, provider, fallback } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', callbacks);
   const parsed = parseJsonStrict(text);
   const list = Array.isArray(parsed.prompts)
-    ? parsed.prompts.map((p) => ({
-        prompt: fitLength(String(p.prompt || '').trim(), minChars, maxChars),
-        negativePrompt: String(p.negativePrompt || compiled.negativePrompt),
-      }))
+    ? parsed.prompts.map((p, i) => {
+        const prompt = fitLength(String(p.prompt || '').trim(), minChars, maxChars, expansionCtx(s, i));
+        return {
+          prompt,
+          negativePrompt: String(p.negativePrompt || compiled.negativePrompt),
+          lengthOk: prompt.length >= minChars && prompt.length <= maxChars,
+        };
+      })
     : [];
   return { prompts: list, provider, fallback };
 }
@@ -650,14 +844,19 @@ function draftsColl(uid) {
   return collection(db, 'users', uid, 'prompt_drafts');
 }
 
-export function subscribeDrafts(uid, cb) {
+export function subscribeDrafts(uid, cb, onError) {
   if (!uid) {
     cb([]);
     return () => {};
   }
   return onSnapshot(query(draftsColl(uid), orderBy('updatedAt', 'desc')), (snap) => {
     cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  }, () => cb([]));
+  }, (err) => {
+    // Never wipe drafts on a transient listener error — keep the
+    // last-good list; the caller re-subscribes via onError.
+    if (typeof onError === 'function') onError(err);
+    else cb([]);
+  });
 }
 
 export async function saveDraft(uid, draft) {

@@ -350,7 +350,7 @@ export async function getUserDoc(uid) {
  * (e.g. credits granted by an admin or consumed by a generation).
  * Returns the Firestore unsubscribe function.
  */
-export function subscribeToUserDoc(uid, callback) {
+export function subscribeToUserDoc(uid, callback, onError) {
   if (!uid) {
     callback(null);
     return () => {};
@@ -358,7 +358,11 @@ export function subscribeToUserDoc(uid, callback) {
   return onSnapshot(
     doc(db, 'users', uid),
     (snap) => callback(snap.exists() ? snap.data() : null),
-    () => callback(null)
+    // Never deliver null on a transient error: Firestore removes an
+    // errored listener, and the caller must resubscribe (AuthContext
+    // does, with backoff) instead of losing live balance updates for
+    // the rest of the session.
+    (err) => { if (typeof onError === 'function') onError(err); },
   );
 }
 
@@ -366,12 +370,16 @@ export async function updateUserProfile(uid, patch) {
   await updateDoc(doc(db, 'users', uid), { ...patch, updatedAt: serverTimestamp() });
 }
 
-export async function consumeCredits(uid, amount = DEFAULT_GENERATION_COST) {
+export async function consumeCredits(uid, amount = DEFAULT_GENERATION_COST, opts = {}) {
   const ref = doc(db, 'users', uid);
+  // `generations` counts GENERATIONS, not charge calls: a batch that
+  // pays for N generations in one write must still increment it by N
+  // (the old per-unit loop did this implicitly, one call per unit).
+  const generations = Math.max(1, Math.floor(Number(opts.generations) || 1));
   await updateDoc(ref, {
     credits: increment(-amount),
     creditsUsed: increment(amount),
-    generations: increment(1),
+    generations: increment(generations),
     updatedAt: serverTimestamp(),
   });
 }
@@ -1102,11 +1110,14 @@ export async function getAppSettings() {
 }
 
 /** Subscribe to live settings updates. Returns the unsubscribe fn. */
-export function subscribeToAppSettings(callback) {
+export function subscribeToAppSettings(callback, onError) {
   return onSnapshot(
     SETTINGS_DOC,
     (snap) => callback(snap.exists() ? mergeSettings(DEFAULT_SETTINGS, snap.data()) : DEFAULT_SETTINGS),
-    () => callback(DEFAULT_SETTINGS)
+    // Never fall back to DEFAULT_SETTINGS on a transient error: that
+    // would reset provider config mid-session. Keep the last-good
+    // settings; the caller resubscribes via onError.
+    (err) => { if (typeof onError === 'function') onError(err); },
   );
 }
 
@@ -1195,7 +1206,7 @@ export async function setTierApiKey(tier, provider, value) {
   }
 }
 
-export function subscribeToTierApiKeys(tier, callback) {
+export function subscribeToTierApiKeys(tier, callback, onError) {
   const normalized = planToTier(tier);
   return onSnapshot(
     doc(db, 'tier_api_keys', normalized),
@@ -1204,7 +1215,10 @@ export function subscribeToTierApiKeys(tier, callback) {
       delete data.updatedAt;
       callback(data);
     },
-    () => callback({}),
+    // Never deliver {} on a transient error: wiping tier admin keys
+    // mid-session makes generations fail until reload. Keep the
+    // last-good keys; the caller resubscribes via onError.
+    (err) => { if (typeof onError === 'function') onError(err); },
   );
 }
 

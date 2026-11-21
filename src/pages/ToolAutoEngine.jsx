@@ -17,7 +17,13 @@ import { runVisionAi } from '../services/aiApi';
 import {
   buildPromptCsv, buildPromptTxt, downloadText,
   PLACEHOLDER_PNG_B64, cleanPromptText, onePara,
+  GENERIC_MASTER_PROMPT, validateQaReply, formatElapsedMs,
 } from '../services/promptGeneratorService';
+
+// Max generation calls in flight at once. The old code ran prompts
+// strictly one by one — 35 sequential vision calls is why auto felt
+// so slow. 3 matches the manual engine's PARALLEL_PROMPTS.
+const PARALLEL_AUTO = 3;
 
 const REASON_TEXT = {
   'sign-in-required': 'Sign in to use the auto engine.',
@@ -126,6 +132,16 @@ export default function ToolAutoEngine() {
 
   const [masterPrompts, setMasterPrompts] = useState([]);
   const [selectedId, setSelectedId] = useState('');
+  const [masterPromptsError, setMasterPromptsError] = useState(null);
+  const [mpRetry, setMpRetry] = useState(0);
+  // Custom topic (C7): the auto page previously offered only the
+  // Firestore master prompt, so users could not generate on their own
+  // topic. The built-in generic master prompt + this field fix that.
+  const [topic, setTopic] = useState('');
+  // Session elapsed timer (C11): starts at Start, runs through Q&A
+  // and generation, ticks every second.
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const sessionStartRef = useRef(null);
   const [started, setStarted] = useState(false);
   const [phase, setPhase] = useState('qa'); // qa | count
   const [messages, setMessages] = useState([]);
@@ -160,11 +176,27 @@ export default function ToolAutoEngine() {
 
   useEffect(() => {
     const unsub = subscribeActiveMasterPrompts((list) => {
-      setMasterPrompts(list);
-      setSelectedId((prev) => (prev || (list.length ? list[0].id : '')));
+      // Built-in generic entry first in the picker would change the
+      // default for existing users — append it instead, so the first
+      // Firestore entry stays the default selection.
+      const merged = [...list, GENERIC_MASTER_PROMPT];
+      setMasterPromptsError(null);
+      setMasterPrompts(merged);
+      setSelectedId((prev) => (prev || (merged.length ? merged[0].id : '')));
+    }, (err) => {
+      // Listener died on a transient Firestore error: keep the
+      // last-good list (never wipe to []) and let the user retry.
+      setMasterPromptsError(err?.message || 'Could not load master prompts.');
     });
     return unsub;
-  }, []);
+  }, [mpRetry]);
+
+  useEffect(() => {
+    if (!started) return undefined;
+    const startedAt = sessionStartRef.current || Date.now();
+    const timer = setInterval(() => setElapsedMs(Date.now() - startedAt), 1000);
+    return () => clearInterval(timer);
+  }, [started]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -175,7 +207,12 @@ export default function ToolAutoEngine() {
     const systemPrompt = selected.systemPrompt;
     const recent = history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content || '').slice(0, 1000)}`).join('\n');
     const latestUser = [...history].reverse().find((m) => m.role === 'user');
-    const instruction = `${systemPrompt}
+    // Custom topic (C7): the user's own topic overrides any fixed
+    // subject in the master prompt.
+    const topicLine = String(topic || '').trim()
+      ? `\nUSER'S TOPIC: "${String(topic).trim()}" — every question and every prompt must be about THIS topic. If the master prompt names a fixed subject, the user's topic takes precedence.`
+      : '';
+    const instruction = `${systemPrompt}${topicLine}
 
 CONVERSATION SO FAR (recent only):
 ${recent || '(just started — begin with your opening step)'}
@@ -200,13 +237,20 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     if (!prompts.length && !cleaned && !options.length) {
       throw new Error('AI returned an empty response. Retry this step.');
     }
-    return {
+    const reply = {
       content: cleaned || (prompts.length ? `Generated ${prompts.length} prompt(s).` : 'Please choose.'),
       options,
       prompts,
       ready: btn ? btn.ready : false,
       raw: String(text || '').slice(0, 2000),
     };
+    // A reply with no options, no prompts and no READY renders as a
+    // dead end ("Please choose." with nothing to click) — the live
+    // "Start failed silently" symptom. Fail loudly instead so the
+    // retry UI appears.
+    const problem = validateQaReply(reply);
+    if (problem) throw new Error(problem);
+    return reply;
   }
 
   function enterCountPhase(text) {
@@ -218,6 +262,7 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     if (!selected) { toast.error('Select a master prompt first.'); return; }
     if (!currentUser?.uid) { toast.error('Sign in to start.'); return; }
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     setStarted(true);
     setPhase('qa');
@@ -226,6 +271,8 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     setDone(false);
     setSummary('');
     failedHistoryRef.current = null;
+    sessionStartRef.current = Date.now();
+    setElapsedMs(0);
     setThinking(true);
     try {
       const reply = await askAi([]);
@@ -233,8 +280,14 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
       setMessages([{ role: 'assistant', ...reply }]);
       if (reply.ready || reply.prompts.length) enterCountPhase(reply.content);
     } catch (err) {
-      toast.error(err.message || 'Failed to start.');
-      setStarted(false);
+      // Keep the session visible with the error + Retry button instead
+      // of wiping back to idle: the old setStarted(false) made a
+      // failed Start look like nothing happened (live: silent Start
+      // failures that only worked after a reload).
+      const message = err.message || 'Failed to start.';
+      toast.error(message);
+      failedHistoryRef.current = [];
+      setMessages([{ role: 'assistant', content: '', isError: true, error: message }]);
     } finally {
       setThinking(false);
     }
@@ -243,6 +296,7 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
   async function handlePick(option) {
     if (thinking || generating || phase !== 'qa') return;
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     const history = [...messages, { role: 'user', content: option }];
     setMessages(history);
@@ -271,6 +325,7 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     const history = failedHistoryRef.current;
     if (!history || thinking) return;
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     setThinking(true);
     try {
@@ -295,6 +350,8 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     setDone(false);
     setSummary('');
     failedHistoryRef.current = null;
+    setElapsedMs(0);
+    sessionStartRef.current = null;
   }
 
   function handleSkipToCount() {
@@ -308,14 +365,17 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     return all.map((p, i) => `${i + 1}. ${String(p).slice(0, 250)}`).join('\n');
   }
 
-  async function generateOne(idx, total) {
-    const instruction = `${selected.systemPrompt}
+  async function generateOne(idx, total, priorText) {
+    const topicLine = String(topic || '').trim()
+      ? `\nUSER'S TOPIC: "${String(topic).trim()}" — generate on THIS topic.`
+      : '';
+    const instruction = `${selected.systemPrompt}${topicLine}
 
 CONTEXT (user's confirmed choices): ${summary}
 TASK: Write prompt #${idx} of ${total} for this request. Follow the master prompt's length, format and quality rules EXACTLY — never shorten or summarize.
 OUTPUT: ONLY the single prompt text${/negative/i.test(selected.systemPrompt) ? ' plus one "NegativePrompt:" line at the end' : ''}. No headings, no numbering, no commentary, no BUTTONS line.
 DO NOT repeat any of these already-generated prompts:
-${priorPromptsText() || '(none yet)'}`;
+${priorText ?? (priorPromptsText() || '(none yet)')}`;
     const { text } = await runVisionAi(instruction, PLACEHOLDER_PNG_B64, 'image/png', AI_OPTS);
     const parsed = extractSinglePrompt(text);
     if (!parsed || parsed.prompt.length < 50) throw new Error(`Prompt #${idx} came back too short.`);
@@ -326,48 +386,69 @@ ${priorPromptsText() || '(none yet)'}`;
     const n = Math.max(1, Math.min(50, Number(countNum) || 5));
     if (!summary) { toast.error('No topic context yet.'); return; }
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     setGenerating(true);
     const placeholders = Array.from({ length: n }, (_, i) => ({
-      prompt: '', negativePrompt: '', processing: true, failed: false,
+      prompt: '', negativePrompt: '', processing: true, failed: false, error: '',
       ts: Date.now() + i, subject: summary,
     }));
     setGenItems((prev) => [...placeholders, ...prev].slice(0, 200));
+    // Snapshot the already-generated prompts once: parallel jobs cannot
+    // rely on state reads that go stale mid-batch.
+    const basePrior = priorPromptsText();
     let ok = 0;
-    for (let i = 0; i < n; i++) {
+    let firstError = '';
+    const generateAt = async (i) => {
       const ts = placeholders[i].ts;
       try {
-        const res = await generateOne(i + 1, n);
+        const res = await generateOne(i + 1, n, basePrior);
         await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
         setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, ...res, processing: false } : g)));
-        ok++;
-      } catch {
-        setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: false, failed: true } : g)));
+        return true;
+      } catch (err) {
+        // Surface the real reason on the card — the old code swallowed
+        // it and every failed card just said "Failed to generate."
+        const message = err?.message || 'Generation failed.';
+        if (!firstError) firstError = message;
+        setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: false, failed: true, error: message } : g)));
+        return false;
       }
+    };
+    // Bounded-parallel like the manual engine: the old strictly
+    // sequential loop made 35 prompts take 35 vision calls in a row.
+    for (let start = 0; start < n; start += PARALLEL_AUTO) {
+      const batch = await Promise.allSettled(
+        placeholders.slice(start, start + PARALLEL_AUTO).map((_, k) => generateAt(start + k)),
+      );
+      ok += batch.filter((r) => r.status === 'fulfilled' && r.value).length;
     }
     setGenerating(false);
     if (ok > 0) {
       setDone(true);
-      toast.success(`${ok} prompt(s) generated!`);
+      if (ok === n) toast.success(`${ok} prompt(s) generated!`);
+      else toast.warn(`${ok} of ${n} prompt(s) generated — ${n - ok} failed. Tap Retry on the failed cards.`);
     } else {
-      toast.error('Generation failed. Try again.');
+      toast.error(firstError || 'Generation failed. Try again.');
     }
   }
 
   async function handleRetryOne(ts) {
     if (generating) return;
     const pre = gate.preflight();
+    if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
-    setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: true, failed: false } : g)));
+    setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: true, failed: false, error: '' } : g)));
     try {
       const total = genItems.filter((g) => !g.processing || g.ts === ts).length || 1;
       const res = await generateOne(1, total);
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
       setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, ...res, processing: false } : g)));
       setDone(true);
-    } catch {
-      setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: false, failed: true } : g)));
-      toast.error('Retry failed.');
+    } catch (err) {
+      const message = err?.message || 'Retry failed.';
+      setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: false, failed: true, error: message } : g)));
+      toast.error(message);
     }
   }
 
@@ -446,6 +527,18 @@ ${priorPromptsText() || '(none yet)'}`;
 
           {/* Master prompt picker + Start */}
           <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 mb-5">
+            <div className="mb-3">
+              <label className="block text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-1.5">Your topic (optional)</label>
+              <input
+                type="text"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="e.g. green neon background"
+                disabled={thinking || generating || started}
+                className="w-full px-3 py-2.5 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-800 dark:text-gray-100 placeholder:text-gray-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-green-500/50 disabled:opacity-50"
+              />
+              <p className="text-[10px] text-gray-400 mt-1">Type any topic — the guided questions and prompts follow it. Pick “Custom topic” below for a fully generic flow, or leave empty and let the AI ask you for one.</p>
+            </div>
             <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-2">Master Prompt</p>
             <div className="flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
@@ -490,7 +583,7 @@ ${priorPromptsText() || '(none yet)'}`;
                 <button
                   type="button"
                   onClick={handleStart}
-                  disabled={!selected || thinking}
+                  disabled={!selected || thinking || gate.loading}
                   className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
                 >
                   {thinking ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Start
@@ -509,9 +602,28 @@ ${priorPromptsText() || '(none yet)'}`;
             {selected?.description && (
               <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">{selected.description}</p>
             )}
+            {masterPromptsError && (
+              <div className="mt-2 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/10 px-3 py-2">
+                <p className="text-[11px] font-bold text-red-600 dark:text-red-400">Couldn&apos;t load master prompts: {masterPromptsError}</p>
+                <button type="button" onClick={() => setMpRetry((c) => c + 1)} className="mt-1 text-[10px] font-bold text-red-600 dark:text-red-400 underline">Retry loading</button>
+              </div>
+            )}
+            {!masterPromptsError && !masterPrompts.length && (
+              <p className="text-[11px] text-gray-400 mt-2">Loading master prompts…</p>
+            )}
+            {gate.cost > 0 ? (
+              <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">
+                Pricing: each question step costs <b>{gate.cost} credits</b> and each generated prompt costs <b>{gate.cost} credits</b>.
+              </p>
+            ) : (
+              <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">Free of charge.</p>
+            )}
           </section>
 
           {/* Conversation */}
+          {started && elapsedMs > 0 && (
+            <p className="text-[10px] font-bold text-green-600 dark:text-green-400 mb-2">Elapsed {formatElapsedMs(elapsedMs)}</p>
+          )}
           {started && (
             <section className="space-y-3 mb-5">
               {messages.map((m, i) => m.role === 'user' ? (
@@ -629,6 +741,9 @@ ${priorPromptsText() || '(none yet)'}`;
                   Generate{Number(countNum) > 0 && gate.cost > 0 ? ` (${Math.max(1, Math.min(50, Number(countNum) || 5))} × ${gate.cost} credit${gate.cost > 1 ? 's' : ''})` : ''}
                 </button>
               </div>
+              {gate.cost > 0 && (
+                <p className="text-[10px] text-gray-400 mt-2">Each generated prompt costs {gate.cost} credits — charged only when it succeeds. Question steps cost {gate.cost} credits each.</p>
+              )}
             </section>
           )}
 
@@ -644,8 +759,11 @@ ${priorPromptsText() || '(none yet)'}`;
                         <span className="text-[10px] font-bold text-green-600 dark:text-green-400">Generating...</span>
                       </div>
                     ) : g.failed ? (
-                      <div className="flex flex-col items-center justify-center py-4 gap-2">
+                      <div className="flex flex-col items-center justify-center py-4 gap-2 text-center">
                         <p className="text-[10px] font-bold text-red-500">Failed to generate.</p>
+                        {g.error && (
+                          <p className="text-[10px] leading-relaxed text-red-400 dark:text-red-300 break-words px-2">{g.error}</p>
+                        )}
                         <button type="button" onClick={() => handleRetryOne(g.ts)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold">
                           <RotateCcw size={10} /> Retry
                         </button>
