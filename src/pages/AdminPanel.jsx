@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   Shield,
   Users as UsersIcon,
@@ -864,69 +864,9 @@ export default function AdminPanel() {
   const dialogProps = confirmDialogProps();
 
   return (
-    <PageLayout maxWidth="max-w-none" hideToolNav={globalNavHidden} hideFooter>
+    <PageLayout maxWidth="max-w-none" hideToolNav={globalNavHidden} hideFooter backTo={null}>
       <SiteMeta title="Admin panel" noindex />
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-3 px-4 lg:px-6">
-        <div className="flex items-center gap-3">
-          <div className={`p-2.5 rounded-lg ${theme.iconChip}`}>
-            <Shield size={20} className={theme.accentText} />
-          </div>
-          <div>
-            <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#0B1F14] dark:text-gray-100">Admin Panel</h1>
-            <p className="text-[#64748B] dark:text-gray-400 text-sm">Manage users, credits, and platform settings — WordPress style, full width</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setGlobalNavHidden((v) => !v)}
-            title={globalNavHidden ? 'Show site sidebar' : 'Hide site sidebar'}
-            aria-label={globalNavHidden ? 'Show site sidebar' : 'Hide site sidebar'}
-            aria-pressed={globalNavHidden}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
-            {globalNavHidden ? <PanelLeftOpen size={12} /> : <PanelLeftClose size={12} />}
-            <span className="hidden sm:inline">{globalNavHidden ? 'Show sidebar' : 'Hide sidebar'}</span>
-          </button>
-          <button onClick={() => { refreshUsers(); refreshSettings(); }}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
-            <RefreshCw size={12} /> Refresh
-          </button>
-          <button
-            type="button"
-            onClick={() => setSettingsView(true)}
-            title="Site settings"
-            aria-label="Site settings"
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
-            <Settings size={12} />
-            <span className="hidden sm:inline">Settings</span>
-          </button>
-        </div>
-      </div>
-
-      {settingsDraft?.maintenanceMode && (
-        <div className={`mb-5 ${cardRadius} border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-4 flex items-start gap-3`}>
-          <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 flex-shrink-0">
-            <Wrench size={16} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
-              <AlertTriangle size={13} /> Maintenance mode is ON
-            </p>
-            <p className="text-xs text-amber-700 dark:text-amber-300/80 mt-1">
-              All non-admin users currently see the &quot;We&apos;re tuning the engines&quot; screen and cannot generate or use credits.
-            </p>
-          </div>
-          <button
-            onClick={handleDisableMaintenance}
-            disabled={savingSettings}
-            className="px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold uppercase tracking-wider transition-all disabled:opacity-40 inline-flex items-center gap-1.5 flex-shrink-0">
-            {savingSettings ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
-            Disable now
-          </button>
-        </div>
-      )}
-
-      <div className="flex gap-0 items-start min-h-[calc(100vh-140px)]">
+      <div className="flex gap-0 items-start min-h-[calc(100vh-56px)] -mx-4 -mt-8">
         <aside
           className={`shrink-0 transition-[width] duration-200 ease-out border-r border-[#E6EBE8] dark:border-[#1E3327] bg-white/95 dark:bg-[#0F1F16]/95 backdrop-blur flex flex-col ${
             sidebarCollapsed ? 'w-14' : 'w-64'
@@ -986,8 +926,67 @@ export default function AdminPanel() {
             ))}
           </div>
         </aside>
-
-        <div className="flex-1 min-w-0 page-enter bg-[#F4F7F5] dark:bg-[#07130D] p-4 lg:p-6 min-h-[calc(100vh-56px)]">
+        <div className="flex-1 min-w-0 flex flex-col bg-[#F4F7F5] dark:bg-[#07130D] min-h-[calc(100vh-56px)]">
+        <div className="flex items-center gap-2 flex-wrap px-4 lg:px-6 py-2.5 border-b border-[#E6EBE8] dark:border-[#1E3327] bg-white/95 dark:bg-[#0F1F16]/95">
+          <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-bold text-[#64748B] dark:text-gray-400 hover:text-[#0B1F14] dark:hover:text-gray-100 transition-colors">
+            ← Back to Dashboard
+          </Link>
+          <span className="hidden sm:block w-px h-4 bg-[#E6EBE8] dark:bg-[#1E3327]" aria-hidden="true" />
+          <div className="flex items-center gap-2">
+            <div className={`p-1.5 rounded-lg ${theme.iconChip}`}>
+              <Shield size={16} className={theme.accentText} />
+            </div>
+            <h1 className="font-display text-base font-extrabold tracking-tight text-[#0B1F14] dark:text-gray-100">Admin Panel</h1>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setGlobalNavHidden((v) => !v)}
+              title={globalNavHidden ? 'Show site sidebar' : 'Hide site sidebar'}
+              aria-label={globalNavHidden ? 'Show site sidebar' : 'Hide site sidebar'}
+              aria-pressed={globalNavHidden}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
+              {globalNavHidden ? <PanelLeftOpen size={12} /> : <PanelLeftClose size={12} />}
+              <span className="hidden sm:inline">{globalNavHidden ? 'Show sidebar' : 'Hide sidebar'}</span>
+            </button>
+            <button onClick={() => { refreshUsers(); refreshSettings(); }}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
+              <RefreshCw size={12} /> Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsView(true)}
+              title="Site settings"
+              aria-label="Site settings"
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
+              <Settings size={12} />
+              <span className="hidden sm:inline">Settings</span>
+            </button>
+          </div>
+        </div>
+        {settingsDraft?.maintenanceMode && (
+          <div className={`mx-4 lg:mx-6 mt-4 ${cardRadius} border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-4 flex items-start gap-3`}>
+            <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 flex-shrink-0">
+              <Wrench size={16} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                <AlertTriangle size={13} /> Maintenance mode is ON
+              </p>
+              <p className="text-xs text-amber-700 dark:text-amber-300/80 mt-1">
+                All non-admin users currently see the &quot;We&apos;re tuning the engines&quot; screen and cannot generate or use credits.
+              </p>
+            </div>
+            <button
+              onClick={handleDisableMaintenance}
+              disabled={savingSettings}
+              className="px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold uppercase tracking-wider transition-all disabled:opacity-40 inline-flex items-center gap-1.5 flex-shrink-0">
+              {savingSettings ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+              Disable now
+            </button>
+          </div>
+        )}
+          <div className="page-enter p-4 lg:p-6 flex-1">
           <ErrorBoundary>
           {settingsView ? (
             <div className="space-y-4">
@@ -1912,6 +1911,7 @@ export default function AdminPanel() {
             </>
           )}
           </ErrorBoundary>
+          </div>
         </div>
       </div>
 
