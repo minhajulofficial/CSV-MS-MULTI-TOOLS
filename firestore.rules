@@ -226,6 +226,17 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Shared API pool keys (API rebuild): one doc per (provider, key
+    // hash); `keyEnc` holds the AES-256-GCM ciphertext — the plaintext
+    // key value never leaves the server. Clients must never read these
+    // docs: the pool is served only by POST /api/ai-pool via the Admin
+    // SDK (which bypasses rules), and keys are contributed only through
+    // POST /api/pool-contribute (also server-side). Only the admin reads
+    // them (pool stats in the Admin Panel) and writes (per-key disable).
+    match /apiPoolKeys/{keyId} {
+      allow read, write: if isAdmin();
+    }
+
     // Contact form submissions — anyone (including signed-out) can create,
     // only admin can read/update/delete.
     match /contact_messages/{messageId} {
