@@ -4,7 +4,6 @@ import {
   PROVIDERS, getProvider,
   listKeysMasked, addKey, removeKey, setActiveKey,
   getSelectedProvider, setSelectedProvider,
-  getAutoFallback, setAutoFallback,
   isProviderEnabled, hasAdminKey, canUseProviderOnPlan, getProviderTier,
   getProviderStatus, getApiMode,
 } from '../services/aiApi';
@@ -20,7 +19,6 @@ export default function ApiKeysModal({ open, onClose }) {
   const [keys, setKeys] = useState([]);
   const [newKey, setNewKey] = useState('');
   const [showKeyId, setShowKeyId] = useState(null);
-  const [autoFallback, setAutoFallbackState] = useState(getAutoFallback());
   const [tutorialFor, setTutorialFor] = useState(null);
   const toast = useToast();
   const { settings } = useSiteSettings();
@@ -96,14 +94,7 @@ export default function ApiKeysModal({ open, onClose }) {
     }
     setSelected(initial);
     refresh(initial);
-    setAutoFallbackState(getAutoFallback());
   }, [open, enabledProviders]);
-
-  function handleToggleFallback() {
-    const next = !autoFallback;
-    setAutoFallbackState(next);
-    setAutoFallback(next);
-  }
 
   function refresh(provider) {
     setKeys(listKeysMasked(provider));
@@ -288,26 +279,6 @@ export default function ApiKeysModal({ open, onClose }) {
             </ul>
             <div className="px-4 pb-3 hidden md:block">
               <p className="text-[10px] text-gray-400 leading-relaxed">Keys are encrypted &amp; stored locally in your browser.</p>
-            </div>
-            <div className="px-4 pb-4 hidden md:block">
-              <label className="flex items-start gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 accent-green-500"
-                  checked={autoFallback}
-                  onChange={handleToggleFallback}
-                />
-                <span>
-                  <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">
-                    Auto-fallback {autoFallback ? '(ON)' : '(OFF)'}
-                  </span>
-                  <span className="block text-[10px] text-gray-500 dark:text-gray-400 leading-snug">
-                    {autoFallback
-                      ? 'Rotates across every provider when a key fails — generation never stops as long as one key works.'
-                      : `Use only ${getProvider(selectedProvider).name}. If every key for this provider fails, the generation will stop instead of switching providers.`}
-                  </span>
-                </span>
-              </label>
             </div>
           </aside>
 

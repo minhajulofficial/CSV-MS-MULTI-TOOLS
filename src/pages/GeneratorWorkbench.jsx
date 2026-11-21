@@ -1,0 +1,1324 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Upload, X, Sparkles, RefreshCw, Copy, Check, Download, FileText,
+  AlertCircle, Loader2, StopCircle, Trash2,
+} from 'lucide-react';
+import {
+  generateMetadata, generateBulk,
+  formatBytes, getApiMode,
+  getSelectedProvider, getProvider, listKeysMasked,
+} from '../services/aiApi';
+import { shouldGateTool } from '../services/apiOnboarding';
+import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
+import { useSiteSettings } from '../contexts/SettingsContext';
+import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit } from '../services/userService';
+import { logUsage } from '../services/usageService';
+import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
+import { embedMetadata, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
+import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
+import GeneratorControls from './GeneratorControls';
+import ApiKeysModal from './ApiKeysModal';
+import SuccessModal from './SuccessModal';
+import AuthModal from './AuthModal';
+
+const EXPORT_FORMATS = ['', 'eps', 'ai', 'svg', 'jpg', 'jpeg', 'png', 'psd'];
+const EXPORT_FORMAT_LABELS = {
+  '': 'Original extension',
+  eps: 'EPS',
+  ai: 'AI',
+  svg: 'SVG',
+  jpg: 'JPG',
+  jpeg: 'JPEG',
+  png: 'PNG',
+  psd: 'PSD',
+};
+
+const DEFAULT_SETTINGS = {
+  // Metadata mode — strict bounds on title (chars) and keyword count.
+  // The old single-value sliders were advisory hints to the LLM which it
+  // routinely ignored. Bounds are now enforced client-side after parse:
+  // titles get truncated at a word boundary, keyword arrays are clipped
+  // to max, and a count-undershoot triggers one extension retry.
+  titleLengthMin: 40,
+  titleLengthMax: 100,
+  keywordsCountMin: 20,
+  keywordsCountMax: 30,
+  descriptionLengthMin: 12,
+  descriptionLengthMax: 30,
+  isAIGenerated: false,
+  usePrefix: false,
+  useSuffix: false,
+  useDescPrefix: false,
+  useDescSuffix: false,
+  useNegativeTitle: false,
+  useNegativeKeywords: false,
+  // Prompt mode — strict character bounds (LLM is asked for a length in
+  // this range and the result is truncated to max client-side; if the
+  // LLM undershoots we re-prompt once asking it to be more verbose).
+  promptLengthMin: 300,
+  promptLengthMax: 700,
+  whiteBackground: false,
+  cameraParameters: false,
+  useNegativePrompt: false,
+  // Hidden / advanced
+  prefix: '',
+  suffix: '',
+  descPrefix: '',
+  descSuffix: '',
+  negativeTitleWords: '',
+  negativeKeywords: '',
+  negativePromptWords: '',
+  // Optional SEO/context toggles (shared by metadata + prompt modes)
+  singleWordKw: false,
+  silhouette: false,
+  useCustomPrompt: false,
+  customPrompt: '',
+  transparent: false,
+  useProhibitedWords: false,
+  prohibitedWords: '',
+};
+
+export default function GeneratorWorkbench() {
+  const { currentUser, userDoc, refreshUserDoc } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { settings: siteSettings } = useSiteSettings();
+
+  // Allow deep-linking into prompt-reverse mode via `?mode=img2prompt`.
+  // Anything else falls back to the default metadata mode.
+  const [mode, setMode] = useState(() => {
+    if (typeof window === 'undefined') return 'metadata';
+    const m = new URLSearchParams(window.location.search).get('mode');
+    return m === 'img2prompt' ? 'img2prompt' : 'metadata';
+  });
+  const [platform, setPlatform] = useState('adobestock');
+  const [settings, setSettings] = useState(() => loadSettings());
+  const [files, setFiles] = useState([]); // [{ id, file, originalSize, compressedSize, result, error, processing, thumbnailUrl }]
+  const [processing, setProcessing] = useState(false);
+  const [stats, setStats] = useState({ done: 0, total: 0, success: 0, failed: 0, elapsedMs: 0 });
+  const [showResultBar, setShowResultBar] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [showApiKeys, setShowApiKeys] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [exportExt, setExportExt] = useState(() => {
+    try { return localStorage.getItem('csvtree_export_ext') || ''; } catch { return ''; }
+  });
+  const [embedEnabled, setEmbedEnabled] = useState(true);
+  const [previewEnabled, setPreviewEnabled] = useState(false);
+  const embedConfig = siteSettings?.embedConfig || {};
+  const embedTier = embedConfig.tier || siteSettings?.embedTier || 'all';
+  const embedTypes = embedConfig.types || {};
+  const embedFeatureEnabled = embedTier !== 'none';
+  const canEmbed = embedFeatureEnabled && (isEmbedAllowed(userDoc?.plan || 'free', embedTier) || isAdmin(currentUser));
+  const fileInputRef = useRef();
+  const abortRef = useRef({ aborted: false });
+  const processingStartRef = useRef(0);
+
+  const admin = isAdmin(currentUser);
+  const credits = admin ? Infinity : (userDoc?.credits ?? 0);
+  const blocked = userDoc?.blocked === true;
+  const totalSize = useMemo(() => files.reduce((s, f) => s + (f.file?.size || 0), 0), [files]);
+
+  useEffect(() => {
+    saveSettings(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    try { localStorage.setItem('csvtree_export_ext', exportExt || ''); } catch {}
+  }, [exportExt]);
+
+  // Cleanup thumbnail URLs on unmount.
+  useEffect(() => {
+    return () => {
+      files.forEach((f) => { try { URL.revokeObjectURL(f.thumbnailUrl); } catch {} });
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-hide result bar 3s after processing finishes.
+  useEffect(() => {
+    if (!processing && showResultBar) {
+      const t = setTimeout(() => setShowResultBar(false), 3000);
+      return () => clearTimeout(t);
+    }
+  }, [processing, showResultBar]);
+
+  function updateSetting(key, value) {
+    setSettings((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function makeFileEntries(arr) {
+    return arr.map((file) => ({
+      id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      originalSize: file.size,
+      compressedSize: null,
+      result: null,
+      error: null,
+      processing: false,
+      thumbnailUrl: file.type?.startsWith('image/') || /\.svg$/i.test(file.name) ? URL.createObjectURL(file) : null,
+      thumbLoading: /\.(ai|eps)$/i.test(file.name),
+    }));
+  }
+
+  // Generate thumbnails for AI/EPS via rasterize (MuPDF 150dpi) so preview shows actual vector
+  useEffect(() => {
+    const pending = files.filter((f) => f.thumbLoading && !f.thumbnailUrl);
+    if (!pending.length) return;
+    let cancelled = false;
+    (async () => {
+      for (const entry of pending) {
+        try {
+          let out;
+          if (/\.(eps|ai)$/i.test(entry.file.name)) {
+            const { epsToJpgPreview } = await import('../services/epsConverter');
+            out = await epsToJpgPreview(entry.file, 200);
+          } else {
+            const { rasterizeVector } = await import('../services/vectorRasterizer');
+            out = await rasterizeVector(entry.file);
+          }
+          if (cancelled) return;
+          const url = URL.createObjectURL(out.blob);
+          setFiles((prev) => prev.map((x) => (x.id === entry.id ? { ...x, thumbnailUrl: url, thumbLoading: false } : x)));
+        } catch {
+          if (!cancelled) setFiles((prev) => prev.map((x) => (x.id === entry.id ? { ...x, thumbLoading: false } : x)));
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [files]);
+
+  function addFiles(arr) {
+    const accepted = arr.filter((f) =>
+      f.type?.startsWith('image/') || f.type?.startsWith('video/') || /\.(svg|ai|eps)$/i.test(f.name)
+    );
+    if (!accepted.length) {
+      toast.error('No supported files. Use JPG, PNG, MP4, SVG, AI or EPS.');
+      return;
+    }
+    // Admin-configurable cap (settings.tools.generator.uploadLimit). 0 /
+    // blank / unset → Infinity (no cap).
+    const cap = getToolUploadLimit(siteSettings, 'generator');
+    setFiles((prev) => {
+      if (!Number.isFinite(cap)) {
+        return [...prev, ...makeFileEntries(accepted)];
+      }
+      const remaining = Math.max(0, cap - prev.length);
+      if (remaining <= 0) {
+        toast.error(`Queue full (max ${cap}). Remove a file first.`);
+        return prev;
+      }
+      const slice = accepted.slice(0, remaining);
+      if (slice.length < accepted.length) {
+        toast.error(`Only ${slice.length} of ${accepted.length} files added (queue limit ${cap}).`);
+      }
+      return [...prev, ...makeFileEntries(slice)];
+    });
+  }
+
+  function onDrop(e) {
+    e.preventDefault();
+    setDragOver(false);
+    addFiles(Array.from(e.dataTransfer.files));
+  }
+
+  function onPickFiles(e) {
+    addFiles(Array.from(e.target.files));
+    e.target.value = '';
+  }
+
+  function removeFile(id) {
+    setFiles((prev) => {
+      const f = prev.find((x) => x.id === id);
+      if (f) try { URL.revokeObjectURL(f.thumbnailUrl); } catch {}
+      return prev.filter((x) => x.id !== id);
+    });
+  }
+
+  function clearAll() {
+    files.forEach((f) => { try { URL.revokeObjectURL(f.thumbnailUrl); } catch {} });
+    setFiles([]);
+    setStats({ done: 0, total: 0, success: 0, failed: 0, elapsedMs: 0 });
+  }
+
+  // When the export platform is Dreamstime, apply its contributor limits
+  // (title 5–250 chars, description ≤ 756 chars, keywords 7–80). Switching
+  // away restores the standard defaults. This is the "different rules flow"
+  // for Dreamstime.
+  useEffect(() => {
+    if (platform === 'dreamstime') {
+      updateSetting('titleLengthMin', DREAMSTIME_LIMITS.titleMin);
+      updateSetting('titleLengthMax', DREAMSTIME_LIMITS.titleMax);
+      updateSetting('keywordsCountMin', DREAMSTIME_LIMITS.kwMin);
+      updateSetting('keywordsCountMax', DREAMSTIME_LIMITS.kwMax);
+      updateSetting('descriptionLengthMin', DREAMSTIME_LIMITS.descMin);
+      updateSetting('descriptionLengthMax', DREAMSTIME_LIMITS.descMax);
+    } else {
+      updateSetting('titleLengthMin', 40);
+      updateSetting('titleLengthMax', 100);
+      updateSetting('keywordsCountMin', 20);
+      updateSetting('keywordsCountMax', 30);
+      updateSetting('descriptionLengthMin', 12);
+      updateSetting('descriptionLengthMax', 30);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [platform]);
+
+  function buildOptions() {
+    // The LLM is given both a strict character budget for the title and a
+    // rough word range derived from it (~6 chars per word). The char
+    // bound is what we actually enforce client-side; the word range just
+    // helps the model land closer on the first try.
+    const charsToWords = (chars) => Math.max(3, Math.min(20, Math.round(chars / 6)));
+    return {
+      mode,
+      platform,
+      titleLengthMin: settings.titleLengthMin,
+      titleLengthMax: settings.titleLengthMax,
+      titleMin: charsToWords(settings.titleLengthMin),
+      titleMax: charsToWords(settings.titleLengthMax),
+      keywordsCountMin: settings.keywordsCountMin,
+      keywordsCountMax: settings.keywordsCountMax,
+      kwMin: settings.keywordsCountMin,
+      kwMax: settings.keywordsCountMax,
+      descMin: settings.descriptionLengthMin,
+      descMax: settings.descriptionLengthMax,
+      singleWordKw: settings.singleWordKw,
+      silhouette: settings.silhouette,
+      transparent: settings.transparent,
+      customPrompt: settings.useCustomPrompt ? settings.customPrompt : '',
+      prohibitedWords: settings.useProhibitedWords ? settings.prohibitedWords : '',
+      promptLengthMin: settings.promptLengthMin,
+      promptLengthMax: settings.promptLengthMax,
+      whiteBackground: settings.whiteBackground,
+      cameraParameters: settings.cameraParameters,
+      negativePromptWords: settings.useNegativePrompt ? settings.negativePromptWords : '',
+      prefix: settings.usePrefix ? settings.prefix : '',
+      suffix: settings.useSuffix ? settings.suffix : '',
+      negativeTitleWords: settings.useNegativeTitle ? settings.negativeTitleWords : '',
+      negativeKeywords: settings.useNegativeKeywords ? settings.negativeKeywords : '',
+      descriptionUnit: platform === 'dreamstime' ? 'chars' : 'words',
+      // In char mode the description slider *is* the budget, so it has to be
+      // forwarded — previously these were pinned at 50/756 and the slider had
+      // no effect. Still clamped to Dreamstime's own ceiling so a stale stored
+      // setting can never exceed the platform limit.
+      descriptionCharMin: Math.max(1, settings.descriptionLengthMin),
+      descriptionCharMax: Math.min(DREAMSTIME_LIMITS.descMax, settings.descriptionLengthMax),
+      descPrefix: settings.useDescPrefix ? settings.descPrefix : '',
+      descSuffix: settings.useDescSuffix ? settings.descSuffix : '',
+      isAIGenerated: settings.isAIGenerated || false,
+    };
+  }
+
+  function ensureKeyConfigured() {
+    // API onboarding gate (PLAN §4.6): an incomplete onboarding opens
+    // the API section (where the task lives) instead of just the keys
+    // modal — a single key for the selected provider is not enough.
+    // Admins bypass, apiMode 3 voids it, and it lifts when the admin
+    // turns onboarding off. All generation entry points funnel through
+    // here (Generate All, Regenerate, Retry Failed).
+    if (shouldGateTool({ toolKey: 'generator', settings: siteSettings, userDoc, isAdmin: admin, apiMode: getApiMode() })) {
+      toast.error('Finish your API setup first — add keys for every enabled provider to unlock AI generation.');
+      navigate('/settings');
+      return false;
+    }
+    const provider = getSelectedProvider();
+    const keys = listKeysMasked(provider);
+    if (!keys.length) {
+      toast.error(`No ${getProvider(provider).name} key. Add one first.`);
+      setShowApiKeys(true);
+      return false;
+    }
+    return true;
+  }
+
+  async function handleGenerateAll() {
+    if (!files.length) return;
+    if (!currentUser) { setShowAuth(true); return; }
+    if (blocked) { toast.error('Your account is blocked.'); return; }
+    if (!admin && credits < files.length) {
+      toast.error(`Need ${files.length} credits, you have ${credits}.`);
+      return;
+    }
+    if (!ensureKeyConfigured()) return;
+
+    setProcessing(true);
+    setShowResultBar(true);
+    abortRef.current.aborted = false;
+    processingStartRef.current = Date.now();
+
+    // Mark all queued.
+    setFiles((prev) => prev.map((f) => ({ ...f, processing: true, error: null })));
+    setStats({ done: 0, total: files.length, success: 0, failed: 0, elapsedMs: 0 });
+
+    const options = buildOptions();
+    const totalCount = files.length;
+
+    // After the initial pass, automatically retry the items that failed up
+    // to (MAX_PASSES - 1) more times before surfacing any error to the user.
+    // Successful results from earlier passes are kept in finalResults so we
+    // never re-charge or re-record them.
+    const finalResults = new Map(); // fileId -> result
+    let pending = files.map((f) => ({ id: f.id, file: f.file }));
+    const MAX_PASSES = 3;
+    let pass = 0;
+
+    while (pass < MAX_PASSES && pending.length > 0 && !abortRef.current.aborted) {
+      pass += 1;
+      const isRetry = pass > 1;
+
+      if (isRetry) {
+        const pendingIds = new Set(pending.map((p) => p.id));
+        setFiles((prev) => prev.map((f) =>
+          pendingIds.has(f.id) ? { ...f, processing: true, error: null } : f,
+        ));
+        toast.info(`Retrying ${pending.length} failed file${pending.length === 1 ? '' : 's'} (attempt ${pass}/${MAX_PASSES})...`);
+      }
+
+      const inputFiles = pending.map((p) => p.file);
+      const passPending = pending; // captured for closures
+
+      const plan = (userDoc?.plan || 'free').toLowerCase();
+      const concurrency = admin ? 5 : plan === 'plus' ? 5 : plan === 'pro' ? 3 : 1;
+      const { results } = await generateBulk(inputFiles, options, {
+        burst: true,
+        concurrency,
+        shouldAbort: () => abortRef.current.aborted,
+        onCompressed: (idx, info) => {
+          const targetId = passPending[idx].id;
+          setFiles((prev) => prev.map((f) => (f.id === targetId ? { ...f, compressedSize: info.compressedSize } : f)));
+        },
+        onProgress: ({ done, success, index, result }) => {
+          const cumulativeSuccess = finalResults.size + success;
+          const cumulativeDone = (totalCount - passPending.length) + done;
+          const cumulativeFailed = cumulativeDone - cumulativeSuccess;
+          const elapsedMs = Date.now() - processingStartRef.current;
+          setStats({ done: cumulativeDone, total: totalCount, success: cumulativeSuccess, failed: cumulativeFailed, elapsedMs });
+          const targetId = passPending[index].id;
+          setFiles((prev) => prev.map((f) =>
+            f.id === targetId
+              ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null }
+              : f,
+          ));
+        },
+      });
+
+      const nextPending = [];
+      pending.forEach((p, i) => {
+        const r = results[i];
+        if (r && !r.error) {
+          finalResults.set(p.id, r);
+        } else {
+          nextPending.push(p);
+        }
+      });
+      pending = nextPending;
+    }
+
+    // Final settle: clear processing flag for any rows missed.
+    setFiles((prev) => prev.map((f) => ({ ...f, processing: false })));
+
+    // Bookkeeping (credits + history) — based on final successful set so
+    // re-tries that succeeded are charged exactly once and earlier
+    // throw-away attempts are not.
+    const successCount = finalResults.size;
+    if (!admin && successCount > 0) {
+      for (let i = 0; i < successCount; i++) {
+        try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); } catch {}
+      }
+    }
+    for (const r of finalResults.values()) {
+      try {
+        await recordHistory(currentUser.uid, {
+          filename: r.filename,
+          mode,
+          platform,
+          title: r.title || null,
+          description: r.description || null,
+          keywords: r.keywords || null,
+          prompt: r.prompt || null,
+        });
+      } catch {}
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: r.provider || 'unknown',
+        model: r.model || '',
+        credits: admin ? 0 : DEFAULT_GENERATION_COST,
+        count: 1,
+        status: 'success',
+      });
+    }
+    // Log every row that never produced a result as a fail event so the
+    // Reports tab reflects the true success/fail rate.
+    for (let i = 0; i < pending.length; i += 1) {
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: 'unknown',
+        credits: 0,
+        count: 1,
+        status: 'fail',
+        errorReason: 'No result after retries.',
+      });
+    }
+    if (successCount > 0) {
+      try { await refreshUserDoc(); } catch {}
+    }
+
+    setProcessing(false);
+    if (abortRef.current.aborted) {
+      toast.info('Stopped. Partial results kept.');
+    } else if (successCount === totalCount) {
+      // Only surface the success / download popup when the whole batch
+      // is complete. Partial-success no longer triggers the modal.
+      toast.success(`Generated ${successCount}/${totalCount}.`);
+      const adminDisabled = siteSettings?.successModal?.enabled === false;
+      const userHidden = (() => {
+        try { return localStorage.getItem('csvtree_hide_success_modal') === '1'; } catch { return false; }
+      })();
+      if (!adminDisabled && !userHidden) setShowSuccess(true);
+    } else if (successCount > 0) {
+      toast.info(`Generated ${successCount}/${totalCount}. ${totalCount - successCount} still failed after auto-retries.`);
+    } else {
+      toast.error('All generations failed. Check API keys.');
+    }
+  }
+
+  async function handleRegenerate(id) {
+    if (!currentUser) { setShowAuth(true); return; }
+    if (!ensureKeyConfigured()) return;
+    const target = files.find((f) => f.id === id);
+    if (!target) return;
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, processing: true, error: null } : f)));
+    try {
+      const result = await generateMetadata(target.file, buildOptions(), {
+        onCompressed: (info) => {
+          setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, compressedSize: info.compressedSize } : f)));
+        },
+      });
+      setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, processing: false, result, error: null } : f)));
+      if (!admin) {
+        try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); await refreshUserDoc(); } catch {}
+      }
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: result?.provider || 'unknown',
+        model: result?.model || '',
+        credits: admin ? 0 : DEFAULT_GENERATION_COST,
+        count: 1,
+        status: 'success',
+      });
+    } catch (err) {
+      setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, processing: false, error: err.message } : f)));
+      toast.error(err.message);
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: 'unknown',
+        credits: 0,
+        count: 1,
+        status: 'fail',
+        errorReason: err?.message,
+      });
+    }
+  }
+
+  function handleStop() {
+    abortRef.current.aborted = true;
+    toast.info('Stopping after current jobs...');
+  }
+
+  function exportNow() {
+    const valid = files.filter((f) => f.result).map((f) => ({ filename: f.file.name, ...f.result }));
+    if (!valid.length) { toast.error('Nothing to export.'); return; }
+    if (mode === 'img2prompt') {
+      downloadFile(buildPromptTxt(valid), 'prompts.txt', 'text/plain;charset=utf-8');
+      return;
+    }
+    const csv = buildCSV(platform, valid, { exportExt });
+    const suffix = exportExt ? `-${exportExt}` : '';
+    downloadFile(csv, `${platform}-metadata${suffix}.csv`, 'text/csv;charset=utf-8');
+  }
+
+  async function downloadEmbeddedZip() {
+    const valid = files.filter((f) => f.result && f.file);
+    if (!valid.length) { toast.error('Nothing to embed. Generate first.'); return; }
+    const includePreviews = previewEnabled && valid.some((e) => /\.e?ps$|\.ai$/i.test(e.file.name));
+    const embedCount = valid.filter((e) => isEmbedFileAllowed(e.file.name, embedTypes)).length;
+    toast.info(`Embedding ${embedCount} of ${valid.length} file${valid.length === 1 ? '' : 's'}${includePreviews ? ' + JPG previews' : ''}...`);
+    try {
+      // jszip loads on demand so the main bundle stays light — it's
+      // only needed when the user actually downloads a ZIP.
+      const { default: JSZip } = await import('jszip');
+      const zip = new JSZip();
+      const embedErrors = [];
+      for (const entry of valid) {
+        const meta = { title: entry.result.title || '', description: entry.result.description || '', keywords: entry.result.keywords || [] };
+        const fileAllowed = isEmbedFileAllowed(entry.file.name, embedTypes);
+        if (embedEnabled && fileAllowed) {
+          try {
+            const embeddedBlob = await embedMetadata(entry.file, meta);
+            zip.file(entry.file.name, embeddedBlob);
+          } catch (embedErr) {
+            console.warn('Embed failed for', entry.file.name, embedErr);
+            embedErrors.push(entry.file.name);
+            zip.file(entry.file.name, entry.file);
+          }
+        } else {
+          zip.file(entry.file.name, entry.file);
+        }
+        if (includePreviews && /\.e?ps$|\.ai$/i.test(entry.file.name)) {
+          try {
+            const { epsToJpgPreview } = await import('../services/epsConverter');
+            const preview = await epsToJpgPreview(entry.file, 200);
+            if (embedEnabled) {
+              try {
+                const jpgWithMeta = await embedMetadata(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
+                zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), jpgWithMeta);
+              } catch {
+                zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), preview.blob);
+              }
+            } else {
+              zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), preview.blob);
+            }
+          } catch {
+            /* preview optional */
+          }
+        }
+      }
+      const content = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(content);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${platform}-embedded-${Date.now()}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (embedErrors.length) {
+        toast.warning(`ZIP ready but embed failed for ${embedErrors.length} file(s): ${embedErrors.slice(0, 3).join(', ')}${embedErrors.length > 3 ? '...' : ''}`);
+      } else {
+        toast.success(`Embedded ZIP ready (${valid.length} files).`);
+      }
+    } catch (e) {
+      toast.error(e.message || 'Embed failed.');
+    }
+  }
+
+  async function handleRetryFailed() {
+    const failedEntries = files.filter((f) => f.error);
+    if (!failedEntries.length) return;
+    if (!currentUser) { setShowAuth(true); return; }
+    if (blocked) { toast.error('Your account is blocked.'); return; }
+    if (!admin && credits < failedEntries.length) {
+      toast.error(`Need ${failedEntries.length} credits, you have ${credits}.`);
+      return;
+    }
+    if (!ensureKeyConfigured()) return;
+
+    setProcessing(true);
+    setShowResultBar(true);
+    abortRef.current.aborted = false;
+    processingStartRef.current = Date.now();
+
+    const targetIds = failedEntries.map((e) => e.id);
+    setFiles((prev) => prev.map((f) => (targetIds.includes(f.id) ? { ...f, processing: true, error: null } : f)));
+    setStats({ done: 0, total: failedEntries.length, success: 0, failed: 0, elapsedMs: 0 });
+
+    const options = buildOptions();
+    const fileObjects = failedEntries.map((e) => e.file);
+
+    const { results } = await generateBulk(fileObjects, options, {
+      concurrency: 5,
+      shouldAbort: () => abortRef.current.aborted,
+      onCompressed: (idx, info) => {
+        const targetId = targetIds[idx];
+        setFiles((prev) => prev.map((f) => (f.id === targetId ? { ...f, compressedSize: info.compressedSize } : f)));
+      },
+      onProgress: ({ done, total, success, failed, index, result }) => {
+        const elapsedMs = Date.now() - processingStartRef.current;
+        setStats({ done, total, success, failed, elapsedMs });
+        const targetId = targetIds[index];
+        setFiles((prev) => prev.map((f) =>
+          f.id === targetId
+            ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null }
+            : f,
+        ));
+      },
+    });
+
+    setFiles((prev) => prev.map((f) => ({ ...f, processing: false })));
+
+    const successCount = results.filter((r) => r && !r.error).length;
+    if (!admin && successCount > 0) {
+      for (let i = 0; i < successCount; i++) {
+        try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); } catch {}
+      }
+    }
+    for (const r of results) {
+      if (!r || r.error) {
+        logUsage({
+          uid: currentUser.uid,
+          email: currentUser.email,
+          tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+          provider: 'unknown',
+          credits: 0,
+          count: 1,
+          status: 'fail',
+          errorReason: r?.error || 'Retry still failed.',
+        });
+        continue;
+      }
+      try {
+        await recordHistory(currentUser.uid, {
+          filename: r.filename,
+          mode,
+          platform,
+          title: r.title || null,
+          description: r.description || null,
+          keywords: r.keywords || null,
+          prompt: r.prompt || null,
+        });
+      } catch {}
+      logUsage({
+        uid: currentUser.uid,
+        email: currentUser.email,
+        tool: mode === 'img2prompt' ? 'promptGen' : 'generator',
+        provider: r.provider || 'unknown',
+        model: r.model || '',
+        credits: admin ? 0 : DEFAULT_GENERATION_COST,
+        count: 1,
+        status: 'success',
+      });
+    }
+    if (successCount > 0) {
+      try { await refreshUserDoc(); } catch {}
+    }
+
+    setProcessing(false);
+    if (abortRef.current.aborted) {
+      toast.info('Stopped. Partial results kept.');
+    } else if (successCount > 0) {
+      toast.success(`Recovered ${successCount}/${results.length} failed file${results.length === 1 ? '' : 's'}.`);
+    } else {
+      toast.error('Retry still failed. Check API keys or quota.');
+    }
+  }
+
+  const successCount = files.filter((f) => f.result).length;
+  const failedCount = files.filter((f) => f.error).length;
+  const canGenerate = files.length > 0 && !processing;
+
+  return (
+    <div className="flex flex-col lg:flex-row gap-4">
+      <GeneratorControls
+        mode={mode}
+        setMode={setMode}
+        platform={platform}
+        setPlatform={setPlatform}
+        settings={settings}
+        updateSetting={updateSetting}
+        onOpenApiKeys={() => setShowApiKeys(true)}
+      />
+
+      <main className="flex-1 min-w-0 space-y-3">
+        {/* Upload zone */}
+        <div
+          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={onDrop}
+          onClick={() => fileInputRef.current?.click()}
+          className={`relative rounded-2xl bg-white dark:bg-gray-900 border-2 border-dashed cursor-pointer transition-all ${
+            dragOver ? 'border-green-400 bg-green-50/50 dark:bg-green-900/10' : 'border-gray-200 dark:border-gray-800'
+          }`}
+        >
+          <input ref={fileInputRef} type="file" multiple accept="image/*,video/*,.svg,.ai,.eps" className="hidden" onChange={onPickFiles} />
+          <div className="px-6 py-10 flex flex-col items-center text-center">
+            <div className="flex items-center gap-2 mb-3">
+              <Upload size={16} />
+              <p className="text-sm font-bold uppercase tracking-wider">Upload Files</p>
+            </div>
+            <div className="flex items-center gap-1.5 mb-4">
+              {['Images', 'Videos', 'SVG', 'AI', 'EPS'].map((tag) => (
+                <span key={tag} className="px-2.5 py-0.5 rounded-full bg-gray-900 dark:bg-gray-800 text-white text-[10px] font-bold uppercase">
+                  <FormatIcon tag={tag} /> {tag}
+                </span>
+              ))}
+            </div>
+            <p className="text-sm text-gray-700 dark:text-gray-200">Drag &amp; drop files here, or <span className="underline">browse</span></p>
+            <p className="text-[11px] text-gray-500 mt-1">Supports image, video, SVG, AI &amp; EPS</p>
+          </div>
+        </div>
+
+        {/* Stats + actions strip */}
+        {files.length > 0 && (
+          <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 px-4 py-3 flex flex-wrap items-center gap-3">
+            <div className="text-[11px] text-gray-600 dark:text-gray-300 leading-tight">
+              {(processing || showResultBar) ? (
+                <>
+                  <span className="text-gray-700 dark:text-gray-200 font-semibold">Processing: {stats.done}/{stats.total}</span>
+                  <span className="mx-1 text-gray-300">|</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Success: {stats.success}</span>
+                  <span className="mx-1 text-gray-300">|</span>
+                  <span className={stats.failed ? 'text-red-500 font-semibold' : 'text-gray-500'}>Failed: {stats.failed}</span>
+                  <span className="mx-1 text-gray-300">|</span>
+                  <span className="text-blue-600 dark:text-blue-400 font-semibold">
+                    {Math.floor(stats.elapsedMs / 60000)}m {Math.floor((stats.elapsedMs % 60000) / 1000)}s
+                  </span>
+                  {stats.done > 0 && (
+                    <>
+                      <span className="mx-1 text-gray-300">|</span>
+                      <span className="text-purple-600 dark:text-purple-400 font-semibold">
+                        ~{(stats.elapsedMs / stats.done / 1000).toFixed(1)}s/file
+                      </span>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="text-gray-700 dark:text-gray-200 font-semibold">{files.length} file{files.length === 1 ? '' : 's'} ready</span>
+                  <span className="mx-1 text-gray-300">|</span>
+                  <span>Total: {formatBytes(totalSize)}</span>
+                </>
+              )}
+            </div>
+
+            <div className="flex-1 min-w-[100px]" />
+
+            {processing ? (
+              <button
+                onClick={handleStop}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-red-500 text-white hover:bg-red-600 transition-colors"
+              >
+                <StopCircle size={13} /> Stop
+              </button>
+            ) : (
+              <button
+                onClick={clearAll}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-red-500 text-white hover:bg-red-600 transition-colors"
+              >
+                <Trash2 size={13} /> Clear All
+              </button>
+            )}
+
+            <button
+              onClick={handleGenerateAll}
+              disabled={!canGenerate}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+            >
+              {processing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+              {processing ? 'Processing...' : `Generate All (${files.length})`}
+            </button>
+
+            {failedCount > 0 && !processing && (
+              <button
+                onClick={handleRetryFailed}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-amber-500 text-white hover:bg-amber-600 transition-colors"
+                title="Re-run only the files that failed last time"
+              >
+                <RefreshCw size={13} /> Retry Failed ({failedCount})
+              </button>
+            )}
+
+            {mode === 'metadata' && (
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                <FileText size={13} />
+                <span>File ext</span>
+                <select
+                  value={exportExt}
+                  onChange={(e) => setExportExt(e.target.value)}
+                  className="bg-transparent focus:outline-none cursor-pointer uppercase tracking-wider"
+                  title="Rewrites every exported filename to this extension"
+                >
+                  {EXPORT_FORMATS.map((ext) => (
+                    <option key={ext || 'original'} value={ext}>{EXPORT_FORMAT_LABELS[ext]}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <button
+              onClick={exportNow}
+              disabled={!successCount}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              title={mode === 'img2prompt' ? 'Download all prompts as a .txt file' : `Export CSV for ${platform}`}
+            >
+              <Download size={13} />
+              {mode === 'img2prompt' ? 'Export TXT' : 'Export CSV'}
+            </button>
+            {mode === 'metadata' && embedFeatureEnabled && embedEnabled && canEmbed && (
+              <>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-[11px] font-bold uppercase tracking-wider text-green-700 dark:text-green-300 cursor-pointer select-none" title="Embed metadata into original files">
+                  <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
+                  Embed
+                </label>
+                {files.some((f) => /\.e?ps$|\.ai$/i.test(f.file?.name)) && (
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 cursor-pointer select-none" title="Add JPG preview image to ZIP for AI/EPS files">
+                    <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} className="accent-blue-500 w-3 h-3" />
+                    Preview
+                  </label>
+                )}
+                <button
+                  onClick={downloadEmbeddedZip}
+                  disabled={!successCount}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-green-600 text-white hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="Download ZIP with embedded metadata"
+                >
+                  <Download size={13} />
+                  ZIP
+                </button>
+              </>
+            )}
+            {mode === 'metadata' && embedFeatureEnabled && !embedEnabled && canEmbed && (
+              <>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Embed metadata into original files">
+                  <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
+                  Embed
+                </label>
+                {files.some((f) => /\.e?ps$|\.ai$/i.test(f.file?.name)) && (
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 cursor-pointer select-none" title="Add JPG preview image to ZIP for AI/EPS files">
+                    <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} className="accent-blue-500 w-3 h-3" />
+                    Preview
+                  </label>
+                )}
+                <button
+                  onClick={downloadEmbeddedZip}
+                  disabled={!successCount}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-green-600 text-white hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  title="Download ZIP (no embedding)"
+                >
+                  <Download size={13} />
+                  ZIP
+                </button>
+              </>
+            )}
+            {mode === 'metadata' && embedFeatureEnabled && embedEnabled && !canEmbed && (
+              <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold px-2 py-1 rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">Upgrade to embed</span>
+            )}
+          </div>
+        )}
+
+        {/* File result list */}
+        <div className="space-y-3">
+          {files.map((entry) => (
+            <FileResultRow
+              key={entry.id}
+              entry={entry}
+              mode={mode}
+              platform={platform}
+              settings={settings}
+              onRemove={() => removeFile(entry.id)}
+              onRegenerate={() => handleRegenerate(entry.id)}
+              busy={processing}
+            />
+          ))}
+        </div>
+      </main>
+
+      <ApiKeysModal open={showApiKeys} onClose={() => setShowApiKeys(false)} />
+      <SuccessModal
+        open={showSuccess}
+        mode={mode}
+        count={successCount}
+        onClose={() => setShowSuccess(false)}
+        onDownload={exportNow}
+      />
+      {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
+    </div>
+  );
+}
+
+function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, settings }) {
+  const [copiedField, setCopiedField] = useState(null);
+  const isPrompt = mode === 'img2prompt';
+  const result = entry.result;
+  const error = entry.error;
+  const processing = entry.processing;
+
+  const cardFields = getCardFields(platform, mode);
+  const platformInfo = getPlatform(platform);
+
+  function fieldValue(field) {
+    if (!result) return '';
+    if (field === 'keywords') {
+      return Array.isArray(result.keywords) ? result.keywords.join(', ') : (result.keywords || '');
+    }
+    if (field === 'baseModel') return result.baseModel || 'leonardo';
+    return result[field] || '';
+  }
+
+  function copy(text, field) {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 1300);
+  }
+
+  return (
+    <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 p-4">
+      <div className="flex flex-col md:flex-row gap-4">
+        <div className="md:w-40 flex-shrink-0">
+          <div className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+            {entry.thumbLoading ? (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-gray-400">
+                <Loader2 size={18} className="animate-spin text-green-500" />
+                <span className="text-[10px] font-bold">Rendering EPS…</span>
+              </div>
+            ) : entry.thumbnailUrl ? (
+              <img src={entry.thumbnailUrl} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-gray-400">
+                <FileText size={20} />
+              </div>
+            )}
+            <button
+              onClick={onRemove}
+              disabled={busy}
+              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-50 transition-colors"
+              title="Remove"
+            >
+              <X size={11} />
+            </button>
+          </div>
+          <p className="text-[11px] text-gray-700 dark:text-gray-300 font-semibold mt-1.5 truncate" title={entry.file.name}>
+            {entry.file.name}
+          </p>
+          <p className="text-[10px] text-gray-500 dark:text-gray-400">
+            Size: {formatBytes(entry.originalSize)}
+            {entry.compressedSize != null && entry.compressedSize !== entry.originalSize && (
+              <> → <span className="text-green-600 dark:text-green-400 font-semibold">{formatBytes(entry.compressedSize)}</span></>
+            )}
+          </p>
+        </div>
+
+        <div className="flex-1 min-w-0">
+          {processing ? (
+            <div className="h-full flex items-center justify-center text-gray-500 py-10">
+              <Loader2 size={16} className="animate-spin mr-2" /> Generating...
+            </div>
+          ) : error ? (
+            <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/10 px-4 py-3">
+              <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 font-semibold mb-1">
+                <AlertCircle size={14} /> Generation failed
+              </div>
+              <p className="text-xs text-red-700 dark:text-red-300 leading-relaxed">{error}</p>
+            </div>
+          ) : (
+            <>
+              {isPrompt ? (
+                <>
+                  {(() => {
+                    const promptText = fieldValue('prompt');
+                    const charCount = promptText.length;
+                    const min = result?.promptBoundsMin;
+                    const max = result?.promptBoundsMax;
+                    // Colour the count green when the response landed in
+                    // the requested band, amber when the LLM undershot
+                    // the minimum (we surface it instead of hiding so
+                    // the user knows the constraint wasn't honoured).
+                    const inBounds = !Number.isFinite(min) || !Number.isFinite(max)
+                      ? true
+                      : charCount >= min && charCount <= max;
+                    return (
+                      <>
+                        <Field
+                          label={`Creative Prompt (${charCount} chars)`}
+                          value={promptText}
+                          placeholder="Prompt will appear here..."
+                          rows={6}
+                        />
+                        <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[10px]">
+                          <span className={`px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
+                            inBounds
+                              ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-300'
+                              : 'bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300'
+                          }`}>
+                            {charCount} chars
+                          </span>
+                          {Number.isFinite(min) && Number.isFinite(max) && (
+                            <span className="text-gray-500 dark:text-gray-400">
+                              target {min}–{max}
+                              {!inBounds && charCount < min && ' · LLM under-delivered'}
+                            </span>
+                          )}
+                          <span className="text-gray-500 dark:text-gray-400">
+                            · Source: "{entry.file.name}"
+                          </span>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </>
+              ) : (
+                <>
+                  <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-2 flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 font-bold uppercase tracking-wider">{platformInfo.name}</span>
+                    <span className="truncate">format · {cardFields.map((f) => CARD_FIELD_LABELS[f] || f).join(' · ')}</span>
+                  </p>
+                  {cardFields.map((field) => {
+                    const value = fieldValue(field);
+                    const labelBase = CARD_FIELD_LABELS[field] || field;
+                    const placeholder = `${labelBase} will appear here...`;
+                    const rows = field === 'description' ? 3 : field === 'keywords' ? 3 : field === 'prompt' ? 4 : 2;
+                    // Title and keywords now carry strict user-configured
+                    // bounds. We surface the current value (chars / count)
+                    // in the field label and render a coloured badge below
+                    // so it's obvious when the LLM under-delivered after
+                    // truncation / retry.
+                    if (field === 'title') {
+                      const tMin = result?.titleBoundsMin;
+                      const tMax = result?.titleBoundsMax;
+                      const len = value.length;
+                      const ok = !Number.isFinite(tMin) || !Number.isFinite(tMax)
+                        ? true
+                        : len >= tMin && len <= tMax;
+                      return (
+                        <div key={field}>
+                          <Field
+                            label={`${labelBase} (${len} chars)`}
+                            value={value}
+                            placeholder={placeholder}
+                            rows={rows}
+                          />
+                          <BoundsBadge
+                            current={len}
+                            unit="chars"
+                            min={tMin}
+                            max={tMax}
+                            ok={ok}
+                          />
+                        </div>
+                      );
+                    }
+                    if (field === 'keywords') {
+                      const kCount = Array.isArray(result?.keywords) ? result.keywords.length : 0;
+                      const kMin = result?.keywordsBoundsMin;
+                      const kMax = result?.keywordsBoundsMax;
+                      const ok = !Number.isFinite(kMin) || !Number.isFinite(kMax)
+                        ? true
+                        : kCount >= kMin && kCount <= kMax;
+                      return (
+                        <div key={field}>
+                          <Field
+                            label={`${labelBase} (${kCount})`}
+                            value={value}
+                            placeholder={placeholder}
+                            rows={rows}
+                          />
+                          <BoundsBadge
+                            current={kCount}
+                            unit="keywords"
+                            min={kMin}
+                            max={kMax}
+                            ok={ok}
+                          />
+                        </div>
+                      );
+                    }
+                    // Dreamstime measures the description in characters, so
+                    // surface the same count/target badge the title gets.
+                    // Word-mode platforms carry no bounds and stay plain.
+                    if (field === 'description') {
+                      const dMin = result?.descriptionBoundsMin;
+                      const dMax = result?.descriptionBoundsMax;
+                      const len = value.length;
+                      const hasBounds = Number.isFinite(dMin) && Number.isFinite(dMax);
+                      const ok = !hasBounds ? true : len >= dMin && len <= dMax;
+                      return (
+                        <div key={field}>
+                          <Field
+                            label={hasBounds ? `${labelBase} (${len} chars)` : labelBase}
+                            value={value}
+                            placeholder={placeholder}
+                            rows={rows}
+                          />
+                          {hasBounds && (
+                            <BoundsBadge
+                              current={len}
+                              unit="chars"
+                              min={dMin}
+                              max={dMax}
+                              ok={ok}
+                            />
+                          )}
+                        </div>
+                      );
+                    }
+                    return (
+                      <Field
+                        key={field}
+                        label={labelBase}
+                        value={value}
+                        placeholder={placeholder}
+                        rows={rows}
+                      />
+                    );
+                  })}
+                  {platform === 'dreamstime' && result?.title && (() => {
+                    const warns = validateDreamstime(result, {
+                      categories: result.categories,
+                      isAIGenerated: settings.isAIGenerated,
+                    });
+                    if (!warns.length) return null;
+                    return (
+                      <div className="mt-3 space-y-1.5">
+                        {warns.map((w, i) => (
+                          <div
+                            key={i}
+                            className={`flex items-start gap-1.5 text-[10px] leading-snug rounded-lg px-2 py-1.5 ${
+                              w.level === 'error'
+                                ? 'bg-red-50 dark:bg-red-900/10 text-red-600 dark:text-red-300'
+                                : 'bg-amber-50 dark:bg-amber-900/10 text-amber-600 dark:text-amber-300'
+                            }`}
+                          >
+                            <AlertCircle size={11} className="mt-0.5 flex-shrink-0" />
+                            <span>{w.msg}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </>
+              )}
+            </>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
+            {isPrompt ? (
+              <button
+                onClick={() => copy(fieldValue('prompt'), 'prompt')}
+                disabled={!result || processing}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
+              >
+                {copiedField === 'prompt' ? <Check size={11} /> : <Copy size={11} />} Copy Prompt
+              </button>
+            ) : (
+              <>
+                {cardFields.map((field) => {
+                  const value = fieldValue(field);
+                  const labelBase = CARD_FIELD_LABELS[field] || field;
+                  return (
+                    <button
+                      key={field}
+                      onClick={() => copy(value, field)}
+                      disabled={!result || processing || !value}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
+                    >
+                      {copiedField === field ? <Check size={11} /> : <Copy size={11} />} Copy {labelBase}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+            <div className="flex-1" />
+            <button
+              onClick={onRegenerate}
+              disabled={processing || busy}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:opacity-90 disabled:opacity-40 transition-opacity"
+            >
+              <RefreshCw size={11} /> Regenerate
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Coloured pill that surfaces the current length/count alongside the
+// target the user configured. Rendered under title + keywords fields in
+// metadata mode and (separately) under the prompt textarea in img2prompt
+// mode. We deliberately show amber rather than hiding the result so the
+// user knows a bound was missed.
+function BoundsBadge({ current, unit, min, max, ok }) {
+  const hasBounds = Number.isFinite(min) && Number.isFinite(max);
+  return (
+    <div className="flex flex-wrap items-center gap-2 -mt-2 mb-3 text-[10px]">
+      <span className={`px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
+        ok
+          ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-300'
+          : 'bg-amber-100 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300'
+      }`}>
+        {current} {unit}
+      </span>
+      {hasBounds && (
+        <span className="text-gray-500 dark:text-gray-400">
+          target {min}–{max}
+          {!ok && current < min && ' · LLM under-delivered'}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Field({ label, value, placeholder, rows = 2, onCopy, copied }) {
+  return (
+    <div className="mb-3 last:mb-0">
+      <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1 mb-1">
+        {label}
+      </label>
+      <textarea
+        value={value}
+        readOnly
+        placeholder={placeholder}
+        rows={rows}
+        className="w-full px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700 text-xs text-gray-800 dark:text-gray-200 placeholder-gray-400 font-medium focus:outline-none resize-none"
+      />
+    </div>
+  );
+}
+
+function FormatIcon({ tag }) {
+  // Mini visual prefix; returns nothing — we keep it lightweight.
+  return null;
+}
+
+function loadSettings() {
+  try {
+    const saved = localStorage.getItem('csvtree_workbench_settings');
+    if (!saved) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(saved);
+    const merged = { ...DEFAULT_SETTINGS, ...parsed };
+    // Migrate users who saved the legacy single `promptLength` field
+    // back when the prompt-length control was a single slider. We seed
+    // both bounds off it so saved settings keep working without surprise.
+    if (parsed && typeof parsed.promptLength === 'number'
+        && (parsed.promptLengthMin == null && parsed.promptLengthMax == null)) {
+      const span = Math.max(150, Math.round(parsed.promptLength * 0.4));
+      merged.promptLengthMin = Math.max(50, parsed.promptLength - Math.round(span / 2));
+      merged.promptLengthMax = Math.max(merged.promptLengthMin + 50, parsed.promptLength);
+    }
+    // Migrate legacy single `titleLength` (chars) — seed both bounds
+    // around it with a small symmetric span so the saved preference
+    // survives the upgrade.
+    if (parsed && typeof parsed.titleLength === 'number'
+        && (parsed.titleLengthMin == null && parsed.titleLengthMax == null)) {
+      const half = Math.max(10, Math.round(parsed.titleLength * 0.3));
+      merged.titleLengthMin = Math.max(20, parsed.titleLength - half);
+      merged.titleLengthMax = Math.max(merged.titleLengthMin + 5, parsed.titleLength + Math.round(half / 2));
+    }
+    // Migrate legacy single `keywordsCount` (the old slider was max-only,
+    // so we treat it as the new max and pick a min ~3 below).
+    if (parsed && typeof parsed.keywordsCount === 'number'
+        && (parsed.keywordsCountMin == null && parsed.keywordsCountMax == null)) {
+      merged.keywordsCountMax = parsed.keywordsCount;
+      merged.keywordsCountMin = Math.max(5, parsed.keywordsCount - 3);
+    }
+    return merged;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function saveSettings(s) {
+  try { localStorage.setItem('csvtree_workbench_settings', JSON.stringify(s)); } catch {}
+}

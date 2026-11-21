@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Wand2, Sparkles, Copy, Check, Trash2,
   Upload, X, Info, Loader2, RefreshCw, BookOpen, FileDown, Coins,
@@ -37,6 +37,7 @@ const SAMPLE_KEYWORD_SETS = [
 ];
 
 const REASON_TEXT = {
+  'api-onboarding-required': 'Finish your API setup first — add keys for every enabled provider to unlock AI tools.',
   'sign-in-required': 'Sign in to use the prompt generator.',
   'out-of-credits': 'Not enough credits — AI generation costs 1 credit.',
   'premium-required': 'AI generation requires a premium plan.',
@@ -162,6 +163,7 @@ function Toggle({ checked, onChange, label, note }) {
 export default function ToolPromptGenerator() {
   const meta = getToolSeo('promptGenerator') || {};
   const toast = useToast();
+  const navigate = useNavigate();
   const gate = useToolGate('promptGenerator');
 
   const [s, setS] = useState(makeDefaultState);
@@ -243,6 +245,14 @@ export default function ToolPromptGenerator() {
   async function doResearch() {
     const kw = String(s.keywords || '').trim();
     if (!kw) { toast.error('Type keywords first.'); return; }
+    // AI helper action: blocked until API onboarding is complete, same
+    // as generate() — it spends an LLM call (no credit charge here).
+    const pre = gate.preflight();
+    if (!pre.allowed && pre.reason === 'api-onboarding-required') {
+      toast.error(REASON_TEXT['api-onboarding-required']);
+      navigate('/settings');
+      return;
+    }
     setAiBusy('keywords');
     try {
       const r = await researchKeywordsWithAi(kw, { onFallback: fb });
@@ -293,6 +303,12 @@ export default function ToolPromptGenerator() {
 
   async function analyzeRefs() {
     if (!refBase64s.length) { toast.error('Add reference images first.'); return; }
+    const pre = gate.preflight();
+    if (!pre.allowed && pre.reason === 'api-onboarding-required') {
+      toast.error(REASON_TEXT['api-onboarding-required']);
+      navigate('/settings');
+      return;
+    }
     setAiBusy('image');
     try {
       let allKeywords = [];
@@ -314,6 +330,12 @@ export default function ToolPromptGenerator() {
   async function runIpAudit() {
     const text = `${s.keywords} ${s.description} ${s.referenceNote}`.trim();
     if (!text) { toast.error('Add keywords or description first.'); return; }
+    const pre = gate.preflight();
+    if (!pre.allowed && pre.reason === 'api-onboarding-required') {
+      toast.error(REASON_TEXT['api-onboarding-required']);
+      navigate('/settings');
+      return;
+    }
     setAiBusy('ip');
     try {
       const r = await ipAuditWithAi(text, { onFallback: fb });
@@ -328,6 +350,13 @@ export default function ToolPromptGenerator() {
     if (!subjectText) { toast.error('Start with keywords, description, or reference image.'); return; }
     const pre = gate.preflight();
     if (!pre.allowed) {
+      // Onboarding gate: send the user to the API section (where the
+      // task lives) instead of running — and never charge for a blocked run.
+      if (pre.reason === 'api-onboarding-required') {
+        toast.error(REASON_TEXT['api-onboarding-required']);
+        navigate('/settings');
+        return;
+      }
       toast.error(pre.reason === 'out-of-credits'
         ? `Not enough credits — each run costs ${gate.cost} credit${gate.cost > 1 ? 's' : ''}.`
         : (REASON_TEXT[pre.reason] || 'Cannot run this tool right now.'));
