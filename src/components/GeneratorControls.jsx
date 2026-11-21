@@ -43,7 +43,7 @@ export default function GeneratorControls({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-gray-900 dark:bg-gray-800 text-white text-[10px] font-bold uppercase tracking-wider hover:bg-gray-800 dark:hover:bg-gray-700 transition-colors"
           >
             <Key size={11} className="text-green-400" />
-            API Keys
+            API Hub
           </button>
         </div>
 

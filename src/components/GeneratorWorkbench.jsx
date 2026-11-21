@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Upload, X, Sparkles, RefreshCw, Copy, Check, Download, FileText,
   AlertCircle, Loader2, StopCircle, Trash2,
 } from 'lucide-react';
 import {
   generateMetadata, generateBulk,
-  formatBytes,
+  formatBytes, getApiMode,
   getSelectedProvider, getProvider, listKeysMasked,
 } from '../services/aiApi';
+import { shouldGateTool } from '../services/apiOnboarding';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -17,7 +19,6 @@ import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABEL
 import { embedMetadata, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
 import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
-import ApiKeysModal from './ApiKeysModal';
 import SuccessModal from './SuccessModal';
 import AuthModal from './AuthModal';
 
@@ -81,6 +82,7 @@ const DEFAULT_SETTINGS = {
 export default function GeneratorWorkbench() {
   const { currentUser, userDoc, refreshUserDoc } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
   const { settings: siteSettings } = useSiteSettings();
 
   // Allow deep-linking into prompt-reverse mode via `?mode=img2prompt`.
@@ -97,7 +99,6 @@ export default function GeneratorWorkbench() {
   const [stats, setStats] = useState({ done: 0, total: 0, success: 0, failed: 0, elapsedMs: 0 });
   const [showResultBar, setShowResultBar] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [showApiKeys, setShowApiKeys] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [exportExt, setExportExt] = useState(() => {
@@ -311,11 +312,22 @@ export default function GeneratorWorkbench() {
   }
 
   function ensureKeyConfigured() {
+    // API onboarding gate: an incomplete onboarding opens the API Hub
+    // (where the task lives) instead of any keys popup — a single key
+    // for the selected provider is not enough. Admins bypass, apiMode 3
+    // voids it, and it lifts when the admin turns onboarding off. All
+    // generation entry points funnel through here (Generate All,
+    // Regenerate, Retry Failed).
+    if (shouldGateTool({ toolKey: 'generator', settings: siteSettings, userDoc, isAdmin: admin, apiMode: getApiMode() })) {
+      toast.error('Finish your API setup first — add keys for every enabled provider to unlock AI generation.');
+      navigate('/api');
+      return false;
+    }
     const provider = getSelectedProvider();
     const keys = listKeysMasked(provider);
     if (!keys.length) {
       toast.error(`No ${getProvider(provider).name} key. Add one first.`);
-      setShowApiKeys(true);
+      navigate('/api');
       return false;
     }
     return true;
@@ -713,7 +725,7 @@ export default function GeneratorWorkbench() {
         setPlatform={setPlatform}
         settings={settings}
         updateSetting={updateSetting}
-        onOpenApiKeys={() => setShowApiKeys(true)}
+        onOpenApiKeys={() => navigate('/api')}
       />
 
       <main className="flex-1 min-w-0 space-y-3">
@@ -910,7 +922,6 @@ export default function GeneratorWorkbench() {
         </div>
       </main>
 
-      <ApiKeysModal open={showApiKeys} onClose={() => setShowApiKeys(false)} />
       <SuccessModal
         open={showSuccess}
         mode={mode}
