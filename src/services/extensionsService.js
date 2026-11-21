@@ -175,30 +175,29 @@ export const SEED_EXTENSIONS = [
 
 1. Install the extension (see Install guide below).
 2. Open csvtree.pro.bd and sign in — issue or buy a license key if you do not have one yet.
-3. Click the CSV Tree Photoroom toolbar icon to open the side panel.
-4. Load an image and pick a product / tool from the catalog, or edit directly with your licensed plan.
-5. When the action is done, download the result.
+3. Open app.photoroom.com and remove the background of an image (batch or single editor).
+4. Click the extension's Download Images button to save the finished images as a PNG ZIP (1 credit per image).
 
 ## Licenses & credits
 
 - Every install validates against CSV Tree's license server (\`/api/activate\`, \`/api/validate\`).
-- Tool usage can deduct credits from your account — the current credit balance shows in the panel.
+- Tool usage can deduct credits from your account — the current credit balance shows next to the Download button.
 - Trials may be hidden based on the admin's global promo settings.
 
 ## Permissions explained
 
 - \`downloads\` — saves edited images to your computer.
-- \`sidePanel\` — renders the control UI.
-- \`https://api.photoroom.com/*\` — calls the official Photoroom API for image processing.`,
-    version: '1.0.6',
+- \`storage\` — keeps your license and settings on this device.
+- \`https://app.photoroom.com/*\` — runs the extension inside Photoroom's batch and single-image editors. The extension automates Photoroom's own page; it calls no Photoroom API.`,
+    version: '1.0.7',
     author: 'Robitech',
     category: 'photography',
     targetSites: ['app.photoroom.com', 'www.photoroom.com'],
     iconUrl: '/extensions/csvtree-photoroom-icon.png',
     screenshots: [],
-    downloadUrl: '/extensions/csvtree-photoroom-v1.0.6.zip',
-    fileName: 'csvtree-photoroom-v1.0.6.zip',
-    fileSize: 256312,
+    downloadUrl: '/extensions/csvtree-photoroom-v1.0.7.zip',
+    fileName: 'csvtree-photoroom-v1.0.7.zip',
+    fileSize: 167029,
     featured: true,
     published: true,
     downloads: 0,
