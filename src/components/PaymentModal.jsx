@@ -4,7 +4,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { submitPaymentRequest } from '../services/userService';
-import { sortedPriceEntries } from '../utils/pricing';
+import { visiblePriceEntries, currencySymbolFor } from '../utils/pricing';
 import useEscapeKey from '../hooks/useEscapeKey';
 
 /**
@@ -14,9 +14,19 @@ import useEscapeKey from '../hooks/useEscapeKey';
  * sender number + TRX ID + plan they want activated. The request lands
  * in /payment_requests and the admin reviews it from the admin panel.
  */
+
+// Amount to send in the settlement currency: BDT plans are priced in taka
+// already (no FX conversion); USD plans convert at the admin's fx rate
+// (pricing rebuild, PLAN12 §3.8).
+function amountForPlan(plan, fxRate) {
+  if (!plan) return 0;
+  if (String(plan.currency || 'USD').toUpperCase() === 'BDT') return Math.round(Number(plan.price) || 0);
+  return Math.round((Number(plan.price) || 0) * (Number(fxRate) || 0));
+}
+
 export default function PaymentModal({ onClose, planId: initialPlanId }) {
   const { settings } = useSiteSettings();
-  const { currentUser } = useAuth();
+  const { currentUser, userDoc } = useAuth();
   const toast = useToast();
 
   useEscapeKey(onClose);
@@ -25,6 +35,13 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
   const prices = useMemo(() => settings?.prices || {}, [settings?.prices]);
   const fxRate = Number(payments.fxRate) || 110;
   const currency = payments.currency || 'BDT';
+  // Students-only plans (Student package) are offered only to students
+  // (userDoc.category === 'student') — everyone else never sees the option.
+  const isStudent = (userDoc?.category || '').toLowerCase() === 'student';
+  const visiblePlans = useMemo(
+    () => visiblePriceEntries(prices, undefined, { isStudent }),
+    [prices, isStudent],
+  );
 
   const availableMethods = useMemo(() => {
     return Object.entries(payments.methods || {})
@@ -34,6 +51,15 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
 
   const [method, setMethod] = useState(availableMethods[0]?.id || '');
   const [planId, setPlanId] = useState(initialPlanId || Object.keys(prices)[0] || '');
+
+  // If the requested plan is not buyable for this viewer (e.g. a
+  // students-only plan opened by a non-student, or a plan deactivated
+  // after the page loaded), fall back to the first visible plan.
+  useEffect(() => {
+    if (planId && !visiblePlans.some(([id]) => id === planId)) {
+      setPlanId(visiblePlans[0]?.[0] || '');
+    }
+  }, [planId, visiblePlans]);
   const [trx, setTrx] = useState('');
   const [senderNumber, setSenderNumber] = useState('');
   const [amount, setAmount] = useState('');
@@ -56,12 +82,11 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
   }, [availableMethods, method]);
 
   useEffect(() => {
-    // Auto-fill the BDT amount from the chosen plan + fx rate.
+    // Auto-fill the amount from the chosen plan: BDT plans are already in
+    // taka; USD plans convert at the admin's fx rate (pricing rebuild).
     const plan = prices[planId];
-    if (plan && fxRate > 0) {
-      const bdt = Math.round(Number(plan.price) * fxRate);
-      setAmount(String(bdt));
-    }
+    if (!plan) return;
+    setAmount(String(amountForPlan(plan, fxRate)));
   }, [planId, prices, fxRate]);
 
   const selectedMethod = availableMethods.find((m) => m.id === method);
@@ -149,7 +174,9 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
         planName: selectedPlan?.name || planId,
         planCredits: Number(selectedPlan?.credits) || 0,
         amount: Number(amount) || 0,
-        amountUsd: Number(selectedPlan?.price) || 0,
+        // amountUsd is only meaningful for USD-priced plans; BDT plans
+        // settle in taka (pricing rebuild).
+        amountUsd: String(selectedPlan?.currency || 'USD').toUpperCase() === 'USD' ? (Number(selectedPlan?.price) || 0) : 0,
         currency,
         note: note.trim(),
       });
@@ -232,9 +259,9 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
           <div className="space-y-4">
             <Field label="Plan">
               <select value={planId} onChange={(e) => setPlanId(e.target.value)} className="input">
-                {sortedPriceEntries(prices).map(([id, p]) => (
+                {visiblePlans.map(([id, p]) => (
                   <option key={id} value={id}>
-                    {p.name || id} — ${p.price} ({Number(p.credits || 0).toLocaleString()} credits)
+                    {p.name || id} — {currencySymbolFor(p.currency)}{Number(p.price || 0).toLocaleString()} ({Number(p.credits || 0).toLocaleString()} credits)
                   </option>
                 ))}
               </select>
@@ -242,7 +269,7 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
             <div className="rounded-xl border border-green-200 dark:border-green-900 bg-green-50/70 dark:bg-green-900/20 p-4 text-center">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-green-700 dark:text-green-400">Pay securely online</p>
               <p className="text-2xl font-extrabold text-gray-900 dark:text-white mt-1">
-                {selectedPlan && fxRate > 0 ? `${Math.round(Number(selectedPlan.price) * fxRate).toLocaleString()} ${currency}` : ''}
+                {selectedPlan ? `${amountForPlan(selectedPlan, fxRate).toLocaleString()} ${currency}` : ''}
               </p>
               <p className="text-[11px] text-green-700 dark:text-green-400 mt-1">bKash · Nagad · Rocket · Cards via PipraPay</p>
             </div>
@@ -276,9 +303,9 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
             onChange={(e) => setPlanId(e.target.value)}
             className="input"
           >
-            {sortedPriceEntries(prices).map(([id, p]) => (
+            {visiblePlans.map(([id, p]) => (
               <option key={id} value={id}>
-                {p.name || id} — ${p.price} ({Number(p.credits || 0).toLocaleString()} credits)
+                {p.name || id} — {currencySymbolFor(p.currency)}{Number(p.price || 0).toLocaleString()} ({Number(p.credits || 0).toLocaleString()} credits)
               </option>
             ))}
           </select>
@@ -327,9 +354,11 @@ export default function PaymentModal({ onClose, planId: initialPlanId }) {
             </div>
             <p className="text-[11px] text-green-700 dark:text-green-400 mt-2">
               Use the <span className="font-bold">"Send Money"</span> option (not "Payment").
-              {selectedPlan && fxRate > 0 && (
-                <> Send <span className="font-bold">{Number(amount).toLocaleString()} {currency}</span>{' '}
-                (≈ ${selectedPlan.price}).</>
+              {selectedPlan && (
+                <> Send <span className="font-bold">{Number(amount).toLocaleString()} {currency}</span>
+                {String(selectedPlan.currency || 'USD').toUpperCase() === 'USD' && fxRate > 0 && (
+                  <> (≈ ${Number(selectedPlan.price || 0).toLocaleString()})</>
+                )}.</>
               )}
             </p>
           </div>

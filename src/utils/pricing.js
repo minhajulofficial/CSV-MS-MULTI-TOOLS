@@ -44,6 +44,10 @@ export function normalizePricePlan(planId, plan, defaults) {
       : (Array.isArray(def.features) ? def.features : []),
     cta: plan?.cta ?? def.cta ?? '',
     currency: plan?.currency ?? def.currency ?? 'USD',
+    // Students-only plan (e.g. the Student package): hidden from the
+    // public pricing page, top-up packs and payment modal unless the
+    // viewer is a student (userDoc.category === 'student') or an admin.
+    studentOnly: Boolean(plan?.studentOnly ?? def.studentOnly ?? false),
     // Per-plan credit reset
     creditResetEnabled: plan?.creditResetEnabled ?? def.creditResetEnabled ?? false,
     creditResetAmount: Number(plan?.creditResetAmount ?? def.creditResetAmount ?? 0),
@@ -91,6 +95,48 @@ export function sortedPriceEntries(prices, defaults) {
 
 export function filterActiveTiers(prices, defaults) {
   return sortedPriceEntries(prices, defaults).filter(([, plan]) => plan.active !== false);
+}
+
+// Currency symbol for a plan's currency code. BDT plans are priced in
+// taka — the UI must never render them with a hardcoded "$".
+export function currencySymbolFor(code) {
+  const c = String(code || 'USD').toUpperCase();
+  if (c === 'BDT') return '৳';
+  if (c === 'EUR') return '€';
+  return '$';
+}
+
+// Human duration for a plan, from its billing/expiry days:
+// 30 → "1 month", 90 → "3 months", 180 → "6 months", 365 → "12 months",
+// 540 → "18 months", 730 → "2 years", 0 → "Lifetime" (lifetime billing)
+// or "No expiry". Generic fallbacks keep admin-defined custom durations
+// readable instead of showing a raw day count.
+export function planDurationLabel(plan) {
+  const days = Number(plan?.billingDurationDays ?? plan?.expiryDays ?? 0) || 0;
+  if (days <= 0) {
+    return (plan?.billingType === 'lifetime' || plan?.perMonth === false) ? 'Lifetime' : 'No expiry';
+  }
+  if (days === 30) return '1 month';
+  if (days === 365) return '12 months';
+  if (days % 365 === 0) {
+    const years = days / 365;
+    return `${years} year${years === 1 ? '' : 's'}`;
+  }
+  if (days % 30 === 0) {
+    const months = days / 30;
+    return `${months} month${months === 1 ? '' : 's'}`;
+  }
+  return `${days} day${days === 1 ? '' : 's'}`;
+}
+
+// Tiers a viewer may actually buy: active plans only, with students-only
+// plans hidden unless the viewer is a student or an admin. Guests
+// (isStudent false, isAdmin false) never see the Student package.
+export function visiblePriceEntries(prices, defaults, { isStudent = false, isAdmin = false } = {}) {
+  return filterActiveTiers(prices, defaults).filter(([, plan]) => {
+    if (plan.studentOnly && !isStudent && !isAdmin) return false;
+    return true;
+  });
 }
 
 export function getActivePlanIds(prices, defaults) {

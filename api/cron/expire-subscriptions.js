@@ -36,7 +36,47 @@ module.exports = async (req, res) => {
     });
     if (expired > 0) await batch.commit();
     else if (!snap.empty) await batch.commit();
-    return res.status(200).json({ ok: true, scanned: snap.size, expired });
+
+    // ── Site-plan expiry (pricing rebuild, PLAN12 §3.4) ──
+    // Users whose planExpiresAt has passed convert to Free with ZERO
+    // credits. Kept separate from the subscriptions scan above: that
+    // collection belongs to the manual / Flow AI grant system, and its
+    // expiry must never wipe site-plan credits. Single-field `!=` query
+    // (no composite index needed); the expiry itself is filtered in code.
+    // Batched in chunks of 400 (Firestore batch limit is 500).
+    let expiredUsers = 0;
+    const usersSnap = await db.collection('users').where('plan', '!=', 'free').get();
+    let userBatch = db.batch();
+    let userBatchSize = 0;
+    const commitUserBatch = async () => {
+      if (userBatchSize > 0) {
+        await userBatch.commit();
+        userBatch = db.batch();
+        userBatchSize = 0;
+      }
+    };
+    for (const docSnap of usersSnap.docs) {
+      const data = docSnap.data() || {};
+      const endAt = data.planExpiresAt?.toDate
+        ? data.planExpiresAt.toDate()
+        : data.planExpiresAt ? new Date(data.planExpiresAt) : null;
+      if (!endAt || Number.isNaN(endAt.getTime()) || now < endAt) continue;
+      userBatch.update(docSnap.ref, {
+        plan: 'free',
+        credits: 0,
+        planExpiresAt: null,
+        planRenewalReminderSent: false,
+        // Restart the free allowance clock at conversion so the free
+        // monthly top-up resumes from next month.
+        lastCreditResetAt: now,
+        updatedAt: now,
+      });
+      expiredUsers += 1;
+      userBatchSize += 1;
+      if (userBatchSize >= 400) await commitUserBatch();
+    }
+    await commitUserBatch();
+    return res.status(200).json({ ok: true, scanned: snap.size, expired, scannedUsers: usersSnap.size, expiredUsers });
   } catch (e) {
     console.error('expire-subscriptions cron failed', e);
     return res.status(500).json({ error: e.message });

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Coins, Sparkles, Crown, Loader2, ArrowRight, Receipt, Clock, RefreshCw, AlertTriangle } from 'lucide-react';
-import { sortedPriceEntries } from '../utils/pricing';
+import { visiblePriceEntries, currencySymbolFor, planDurationLabel } from '../utils/pricing';
 import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
 import PaymentModal from '../components/PaymentModal';
@@ -56,6 +56,7 @@ export default function Credits() {
   const used = userDoc?.creditsUsed ?? 0;
   const lifetime = userDoc?.creditsLifetime ?? 0;
   const plan = userDoc?.plan || 'free';
+  const isStudent = (userDoc?.category || '').toLowerCase() === 'student';
   const planExpiresAt = userDoc?.planExpiresAt || null;
   const planDef = plans?.[plan] || null;
   const isExpiringSoon = planDef?.expiryDays > 0 && planExpiresAt;
@@ -124,11 +125,11 @@ export default function Credits() {
 
       <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Sparkles size={14} className="text-green-500" /> Top up</h2>
       <div className="flex flex-wrap justify-center gap-3 mb-8">
-        {packs && sortedPriceEntries(packs).map(([id, pack]) => (
+        {packs && visiblePriceEntries(packs, undefined, { isStudent }).map(([id, pack]) => (
           <div key={id} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-4 w-full sm:w-64 md:flex-1 md:max-w-xs">
             <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{pack.name}</p>
-            <p className="text-2xl font-extrabold mt-1">${pack.price}{pack.perMonth !== false && <span className="text-xs text-gray-400 font-normal">/mo</span>}</p>
-            <p className="text-xs text-green-500 font-semibold mt-1">{Number(pack.credits || 0).toLocaleString()} credits</p>
+            <p className="text-2xl font-extrabold mt-1">{currencySymbolFor(pack.currency)}{Number(pack.price || 0).toLocaleString()}<span className="text-xs text-gray-400 font-normal"> for {planDurationLabel(pack)}</span></p>
+            <p className="text-xs text-green-500 font-semibold mt-1">{pack.creditResetEnabled && Number(pack.creditResetAmount) > 0 ? `${Number(pack.creditResetAmount).toLocaleString()} credits / month` : `${Number(pack.credits || 0).toLocaleString()} credits`}</p>
             <button
               onClick={() => setPaymentPlan(id)}
               className="mt-4 w-full py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5">
@@ -196,12 +197,13 @@ function ResetHint({ planDef, plan }) {
   const creditResetAmount = Number(planDef?.creditResetAmount) || 0;
   const creditResetStrategy = planDef?.creditResetStrategy || 'set';
   if (!creditResetEnabled || creditResetAmount <= 0) return null;
-  const verb = creditResetStrategy === 'add' ? 'add' : 'top up to';
+  const verb = creditResetStrategy === 'add' ? 'add' : creditResetStrategy === 'reset' ? 'reset your balance to' : 'top up to';
   return (
     <div className="mt-4 pt-4 border-t border-green-200 dark:border-green-900 flex items-start gap-2 text-[11px] text-gray-600 dark:text-gray-300">
       <RefreshCw size={12} className="text-green-500 shrink-0 mt-0.5" />
       <p className="leading-relaxed">
         Auto-reset is <strong>monthly</strong> — we&apos;ll {verb} <strong>{creditResetAmount}</strong> credits the next time you sign in in a new month.
+        {creditResetStrategy === 'reset' && ' Unused credits do not roll over.'}
       </p>
     </div>
   );

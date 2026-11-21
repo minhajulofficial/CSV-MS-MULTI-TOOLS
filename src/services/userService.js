@@ -247,26 +247,34 @@ export async function ensureUserDoc(user) {
   if (data.planExpiresAt === undefined) patch.planExpiresAt = null;
   if (data.planRenewalReminderSent === undefined) patch.planRenewalReminderSent = false;
 
-  // Check if plan has expired — downgrade to free
+  // Check if plan has expired — downgrade to free AND zero the balance
+  // (pricing rebuild, PLAN12 §3.4). The reset clock restarts at conversion
+  // so the free plan's monthly top-up resumes from next month, and the
+  // per-plan reset below is skipped in the same call — it would read the
+  // OLD plan's reset config and re-grant credits right after the zeroing.
   const userPlan = data.plan || 'free';
+  let expiredNow = false;
   if (userPlan !== 'free') {
     const planDef = settings?.prices?.[userPlan] || {};
     const expiryDays = Number(planDef.expiryDays) || 0;
     if (expiryDays > 0 && data.planExpiresAt) {
       const expiresAt = toDateOrNull(data.planExpiresAt);
       if (expiresAt && new Date() >= expiresAt) {
+        expiredNow = true;
         patch.plan = 'free';
+        patch.credits = 0;
         patch.planExpiresAt = null;
         patch.planRenewalReminderSent = false;
+        patch.lastCreditResetAt = serverTimestamp();
         // Auto notification: plan expired
         notifyPlanExpired(user.uid, user.email, userPlan, settings).catch(() => {});
       }
     }
   }
 
-  // Per-plan credit reset
+  // Per-plan credit reset (skipped when the plan just expired — see above).
   const planDef = userPlan !== 'free' ? (settings?.prices?.[userPlan] || {}) : (settings?.freePlan || {});
-  const resetPatch = computeCreditResetPatch(data, {
+  const resetPatch = expiredNow ? {} : computeCreditResetPatch(data, {
     creditResetEnabled: planDef.creditResetEnabled,
     creditResetAmount: planDef.creditResetAmount,
     creditResetStrategy: planDef.creditResetStrategy,
@@ -325,6 +333,16 @@ export function computeCreditResetPatch(user, planConfig) {
   if (strategy === 'add') {
     return {
       credits: currentBalance + amount,
+      lastCreditResetAt: serverTimestamp(),
+    };
+  }
+  if (strategy === 'reset') {
+    // Hard reset (pricing rebuild, PLAN12 §3.3): set the balance to the
+    // monthly amount, whatever it was — balances above the amount are
+    // drained. Monthly plans (Scale / Student) use this; one-shot plans
+    // disable the reset entirely instead.
+    return {
+      credits: amount,
       lastCreditResetAt: serverTimestamp(),
     };
   }
@@ -441,6 +459,12 @@ export async function setUserPlan(uid, plan) {
     if (credits > 0) {
       patch.credits = Math.max(currentCredits, credits);
     }
+    // Monthly-reset plans: restart the reset clock at purchase so the
+    // monthly boundary is measured from the plan start, not from a stale
+    // lastCreditResetAt (pricing rebuild, PLAN12 §3.3).
+    if (planDef.creditResetEnabled !== false && Number(planDef.creditResetAmount) > 0) {
+      patch.lastCreditResetAt = serverTimestamp();
+    }
     // Auto notification: plan activated (fire-and-forget).
     notifyPlanActivated(uid, userData.email || '', plan, credits, settings).catch(() => {});
     patch.planRenewalReminderSent = false;
@@ -478,17 +502,61 @@ export async function renewUserPlan(uid, planId) {
   } else {
     patch.planExpiresAt = null;
   }
-  // Re-grant credits — top up, never drain (same 'set' semantics as
-  // computeCreditResetPatch): a user holding more than the reset
-  // amount keeps their balance.
+  // Re-grant credits. 'reset' strategy (monthly plans, PLAN12 §3.3) hard-sets
+  // the balance to the reset amount; 'set'/'add' keep the old top-up
+  // behaviour (never drain on renewal).
   if (creditResetAmount > 0) {
     const userSnap = await getDoc(doc(db, 'users', uid));
     const currentCredits = Number(userSnap.exists() ? userSnap.data()?.credits : 0) || 0;
-    patch.credits = Math.max(currentCredits, creditResetAmount);
+    const strategy = planDef.creditResetStrategy || 'set';
+    patch.credits = strategy === 'reset'
+      ? creditResetAmount
+      : Math.max(currentCredits, creditResetAmount);
+    if (planDef.creditResetEnabled !== false) {
+      patch.lastCreditResetAt = serverTimestamp();
+    }
   }
   patch.planStartedAt = serverTimestamp();
   await updateDoc(doc(db, 'users', uid), patch);
 }
+
+// ───── One-time plan migration (pricing rebuild, PLAN12 §3.5) ─────
+// Write helpers for the admin-run migration. Classification lives in the
+// pure module `planMigration.js` (unit-tested); these functions only apply
+// one classified bucket. Each is idempotent: re-running a bucket on an
+// already-migrated user is a no-op (the classifier no longer matches them).
+
+/** PLUS (lifetime) → Student package. Grants the monthly allowance if the
+ *  user holds less (setUserPlan top-up), sets expiry to now + 730 days, and
+ *  tags the user as a student so the students-only plan stays visible to them. */
+export async function migrateUserToStudent(uid) {
+  await setUserPlan(uid, 'student');
+  await updateUserProfile(uid, { category: 'student' });
+}
+
+/** Any other paid plan → new Pro, keeping the user's current expiry and
+ *  balance (plan id only — no credit or expiry change). */
+export async function migrateUserToProKeepExpiry(uid) {
+  await updateUserProfile(uid, { plan: 'pro' });
+}
+
+/** Expired plan → Free plan with zero credits, reset clock restarted so the
+ *  free monthly top-up resumes from next month. */
+export async function migrateUserToFreeZero(uid) {
+  await updateUserProfile(uid, {
+    plan: 'free',
+    credits: 0,
+    planExpiresAt: null,
+    planRenewalReminderSent: false,
+    lastCreditResetAt: serverTimestamp(),
+  });
+}
+
+/** Free user holding more than the legitimate free max → credits 0. */
+export async function migrateFreeUserZeroCredits(uid) {
+  await setUserCredits(uid, 0);
+}
+
 export async function setUserBlocked(uid, blocked) {
   await updateDoc(doc(db, 'users', uid), { blocked: !!blocked, updatedAt: serverTimestamp() });
 }
@@ -774,68 +842,257 @@ export const DEFAULT_SETTINGS = {
     renewalRequired: false,
     features: [
       '50 free credits to start',
+      '50 credits refilled every month',
       'All 5 AI providers (Groq, Gemini, OpenAI, Mistral, OpenRouter)',
       'CSV export',
       'Image-to-prompt mode',
       'All microstock platforms',
     ],
   },
-  // Payable plans. Keyed by free-form slug ID — used as `userDoc.plan` and
-  // referenced by PaymentModal, grantCredits flows and the Pricing/Credits
-  // pages. The plan ID is immutable once created (rename-safe: only the
-  // display `name` is editable, otherwise existing users would lose their
-  // plan). Admin manages the full list (add / remove / reorder / edit every
-  // field) from the Pricing editor in the Settings tab.
+  // Payable plans (pricing rebuild, PLAN12 §3.1). Keyed by free-form slug ID
+  // — used as `userDoc.plan` and referenced by PaymentModal, grantCredits
+  // flows and the Pricing/Credits pages. The plan ID is immutable once
+  // created (rename-safe: only the display `name` is editable, otherwise
+  // existing users would lose their plan). Admin manages the full list (add /
+  // remove / reorder / edit every field) from the Pricing editor in the
+  // Settings tab. All prices are BDT (currency: 'BDT') — the UI renders the
+  // symbol from the plan's currency, never a hardcoded "$".
+  //
+  // Two credit models:
+  // - One-shot (starter/pro/growth): `credits` granted once at purchase,
+  //   creditResetEnabled false — the balance is the user's until expiry.
+  // - Monthly (scale-*/student): `credits` is one month's allowance, granted
+  //   at purchase; `creditResetStrategy: 'reset'` hard-sets the balance to
+  //   `creditResetAmount` at every month boundary, whatever it was.
+  // The old `pro` id is reused for the new 1-month Pro (current PRO users
+  // need no user-doc change); the old lifetime `plus` id is intentionally
+  // NOT reused.
   prices: {
     starter: {
       name: 'Starter',
-      price: 9,
-      credits: 500,
-      perMonth: true,
-      description: 'For active contributors uploading weekly.',
+      price: 60,
+      currency: 'BDT',
+      credits: 2000,
+      perMonth: false,
+      description: 'Try paid features for a month — 2,000 credits to get going.',
       highlight: false,
       icon: 'zap',
       order: 1,
-      // Per-plan credit reset
-      creditResetEnabled: true,
-      creditResetAmount: 500,
+      // Per-plan credit reset (one-shot plan: no monthly reset)
+      creditResetEnabled: false,
+      creditResetAmount: 0,
       creditResetStrategy: 'set',
       // Per-plan expiry (0 = never expires)
-      expiryDays: 0,
-      renewalRequired: false,
+      expiryDays: 30,
+      billingType: 'monthly',
+      billingDurationDays: 30,
+      renewalRequired: true,
       features: [
-        '500 credits per month',
-        'Priority generation queue',
+        '2,000 credits for 1 month',
+        'Premium tools unlocked',
+        'Process up to 3 images at once',
         'All 5 AI providers',
         'CSV export & history',
-        'Custom prompt templates',
-        'Email support',
       ],
     },
     pro: {
       name: 'Pro',
-      price: 29,
-      credits: 2500,
-      perMonth: true,
-      description: 'Best for full-time microstock contributors.',
+      price: 200,
+      currency: 'BDT',
+      credits: 5000,
+      perMonth: false,
+      description: 'Best value to start — 5,000 credits for a full month.',
       highlight: true,
       icon: 'crown',
       order: 2,
-      // Per-plan credit reset
-      creditResetEnabled: true,
-      creditResetAmount: 2500,
+      // Per-plan credit reset (one-shot plan: no monthly reset)
+      creditResetEnabled: false,
+      creditResetAmount: 0,
       creditResetStrategy: 'set',
       // Per-plan expiry (0 = never expires)
       expiryDays: 30,
+      billingType: 'monthly',
+      billingDurationDays: 30,
       renewalRequired: true,
       features: [
-        '2,500 credits per month',
-        'Highest priority queue',
+        '5,000 credits for 1 month',
+        'Premium tools unlocked',
+        'Process up to 3 images at once',
         'All 5 AI providers',
-        'Bulk processing (100+ files)',
-        'Advanced platform optimization',
-        'Custom keyword strategies',
-        'Priority email support',
+        'CSV export & history',
+        'Bulk processing',
+      ],
+    },
+    growth: {
+      name: 'Growth',
+      price: 400,
+      currency: 'BDT',
+      credits: 12000,
+      perMonth: false,
+      description: 'Three months of heavy uploading — 12,000 credits in one go.',
+      highlight: false,
+      icon: 'rocket',
+      order: 3,
+      // Per-plan credit reset (one-shot plan: no monthly reset)
+      creditResetEnabled: false,
+      creditResetAmount: 0,
+      creditResetStrategy: 'set',
+      // Per-plan expiry (0 = never expires)
+      expiryDays: 90,
+      billingType: 'custom',
+      billingDurationDays: 90,
+      renewalRequired: true,
+      features: [
+        '12,000 credits for 3 months',
+        'Premium tools unlocked',
+        'Process up to 3 images at once',
+        'All 5 AI providers',
+        'CSV export & history',
+        'Bulk processing',
+      ],
+    },
+    'scale-6': {
+      name: 'Scale 6',
+      price: 1000,
+      currency: 'BDT',
+      credits: 5000,
+      perMonth: true,
+      description: 'Steady monthly credits for half a year.',
+      highlight: false,
+      icon: 'gem',
+      order: 4,
+      // Per-plan credit reset: hard reset to 5,000 every month
+      creditResetEnabled: true,
+      creditResetAmount: 5000,
+      creditResetStrategy: 'reset',
+      // Per-plan expiry (0 = never expires)
+      expiryDays: 180,
+      billingType: 'custom',
+      billingDurationDays: 180,
+      renewalRequired: true,
+      features: [
+        '5,000 credits every month — balance resets monthly',
+        'Premium tools unlocked',
+        'Process up to 5 images at once',
+        'All 5 AI providers',
+        'CSV export & history',
+        'Bulk processing',
+      ],
+    },
+    'scale-12': {
+      name: 'Scale 12',
+      price: 1800,
+      currency: 'BDT',
+      credits: 5000,
+      perMonth: true,
+      description: 'A full year of monthly credits.',
+      highlight: false,
+      icon: 'gem',
+      order: 5,
+      // Per-plan credit reset: hard reset to 5,000 every month
+      creditResetEnabled: true,
+      creditResetAmount: 5000,
+      creditResetStrategy: 'reset',
+      // Per-plan expiry (0 = never expires)
+      expiryDays: 365,
+      billingType: 'yearly',
+      billingDurationDays: 365,
+      renewalRequired: true,
+      features: [
+        '5,000 credits every month — balance resets monthly',
+        'Premium tools unlocked',
+        'Process up to 5 images at once',
+        'All 5 AI providers',
+        'CSV export & history',
+        'Bulk processing',
+      ],
+    },
+    'scale-18': {
+      name: 'Scale 18',
+      price: 2500,
+      currency: 'BDT',
+      credits: 5000,
+      perMonth: true,
+      description: 'Eighteen months of monthly credits at a lower monthly cost.',
+      highlight: false,
+      icon: 'building2',
+      order: 6,
+      // Per-plan credit reset: hard reset to 5,000 every month
+      creditResetEnabled: true,
+      creditResetAmount: 5000,
+      creditResetStrategy: 'reset',
+      // Per-plan expiry (0 = never expires)
+      expiryDays: 540,
+      billingType: 'custom',
+      billingDurationDays: 540,
+      renewalRequired: true,
+      features: [
+        '5,000 credits every month — balance resets monthly',
+        'Premium tools unlocked',
+        'Process up to 5 images at once',
+        'All 5 AI providers',
+        'CSV export & history',
+        'Bulk processing',
+      ],
+    },
+    'scale-24': {
+      name: 'Scale 24',
+      price: 3400,
+      currency: 'BDT',
+      credits: 5000,
+      perMonth: true,
+      description: 'Two years of monthly credits — the lowest monthly cost.',
+      highlight: false,
+      icon: 'coins',
+      order: 7,
+      // Per-plan credit reset: hard reset to 5,000 every month
+      creditResetEnabled: true,
+      creditResetAmount: 5000,
+      creditResetStrategy: 'reset',
+      // Per-plan expiry (0 = never expires)
+      expiryDays: 730,
+      billingType: 'custom',
+      billingDurationDays: 730,
+      renewalRequired: true,
+      features: [
+        '5,000 credits every month — balance resets monthly',
+        'Premium tools unlocked',
+        'Process up to 5 images at once',
+        'All 5 AI providers',
+        'CSV export & history',
+        'Bulk processing',
+      ],
+    },
+    student: {
+      name: 'Student',
+      price: 4500,
+      currency: 'BDT',
+      credits: 5000,
+      perMonth: true,
+      description: 'For our own students — 2 years of monthly credits plus the Passive Income Course.',
+      highlight: false,
+      icon: 'star',
+      order: 8,
+      // Students only: hidden from public pricing / payment unless the
+      // viewer is a student (userDoc.category === 'student') or an admin.
+      studentOnly: true,
+      // Per-plan credit reset: hard reset to 5,000 every month
+      creditResetEnabled: true,
+      creditResetAmount: 5000,
+      creditResetStrategy: 'reset',
+      // Per-plan expiry (0 = never expires)
+      expiryDays: 730,
+      billingType: 'custom',
+      billingDurationDays: 730,
+      renewalRequired: true,
+      features: [
+        '5,000 credits every month — balance resets monthly',
+        'Passive Income Course enrollment included',
+        'Premium tools unlocked',
+        'Process up to 5 images at once',
+        'All 5 AI providers',
+        'CSV export & history',
+        'Bulk processing',
       ],
     },
   },

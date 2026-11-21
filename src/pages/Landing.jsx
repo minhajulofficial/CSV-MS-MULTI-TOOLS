@@ -7,7 +7,7 @@ import {
   SquareStack, BadgeCheck, Dices, Layers, Users, Clock,
   TrendingUp, ExternalLink, MousePointerClick, Star,
 } from 'lucide-react';
-import { normalizeFreePlan, sortedPriceEntries } from '../utils/pricing';
+import { normalizeFreePlan, visiblePriceEntries, currencySymbolFor, planDurationLabel } from '../utils/pricing';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import BannerSlider from '../components/BannerSlider';
@@ -456,27 +456,36 @@ function DualFeatures() {
 /* ---------------------------------- PRICING ---------------------------------- */
 
 function PricingSection({ prices, freePlan, loggedIn }) {
-  const [cycle, setCycle] = useState('monthly');
-  const paidTiers = sortedPriceEntries(prices).map(([id, plan]) => ({
-    id, name: plan.name, price: Number(plan.price) || 0, credits: plan.credits,
-    highlight: plan.highlight, icon: plan.icon, features: Array.isArray(plan.features) ? plan.features.slice(0, 5) : [],
+  // Pricing rebuild (PLAN12 §3.8): the teaser shows the Free tier + the
+  // first 2 active paid tiers by admin order, with the plan's own currency
+  // and duration. The old monthly/yearly toggle fabricated a 20% discount
+  // on every price and the hardcoded Pro $9 / Plus $29 fallback resurrected
+  // dead plans — both are removed. The teaser is public, so students-only
+  // plans never appear here.
+  const paidTiers = visiblePriceEntries(prices).map(([id, plan]) => ({
+    id, name: plan.name, price: Number(plan.price) || 0, currency: plan.currency,
+    credits: plan.credits, billingType: plan.billingType,
+    billingDurationDays: plan.billingDurationDays,
+    creditResetEnabled: plan.creditResetEnabled,
+    creditResetAmount: plan.creditResetAmount,
+    highlight: plan.highlight, icon: plan.icon,
+    features: Array.isArray(plan.features) ? plan.features.slice(0, 5) : [],
   }));
-  let tiers = [
-    { id: 'free', name: freePlan?.name || 'Free', price: 0, credits: freePlan?.credits || 50, features: Array.isArray(freePlan?.features) ? freePlan.features.slice(0, 5) : ['Limited AI credits', 'Access to basic tools', 'Standard processing speed', 'Community support'] },
+  const tiers = [
+    { id: 'free', name: freePlan?.name || 'Free', price: 0, currency: 'BDT', credits: freePlan?.credits || 50, features: Array.isArray(freePlan?.features) ? freePlan.features.slice(0, 5) : ['Limited AI credits', 'Access to basic tools', 'Standard processing speed', 'Community support'] },
     ...paidTiers,
   ];
-  // Fallback to the reference 3-tier layout when admin has no paid tiers yet.
-  if (!paidTiers.length) {
-    tiers = [
-      { id: 'free', name: 'Free', price: 0, credits: 'Limited', features: ['Limited AI credits', 'Access to basic tools', 'Standard processing speed', 'Community support'] },
-      { id: 'pro', name: 'Pro', price: 9, credits: '5,000', highlight: true, features: ['5,000 AI credits/month', 'Access to all tools', 'Faster processing', 'Priority support', 'Commercial use allowed'] },
-      { id: 'plus', name: 'Plus', price: 29, credits: '25,000', features: ['25,000 AI credits/month', 'Advanced batch processing', 'Early access to new features', 'Priority support', 'Commercial use allowed'] },
-    ];
-  }
   const shown = tiers.slice(0, 3).map((t) => {
-    if (t.id === 'free' || cycle === 'monthly') return { ...t, displayPrice: t.price, suffix: t.price > 0 ? '/month' : '/month' };
-    const discounted = Math.round(Number(t.price) * 0.8 * 100) / 100;
-    return { ...t, displayPrice: discounted, suffix: '/month' };
+    if (t.price <= 0) return { ...t, displayPrice: 'Free', suffix: '' };
+    const creditsLine = t.creditResetEnabled && Number(t.creditResetAmount) > 0
+      ? `${Number(t.creditResetAmount).toLocaleString()} AI credits/month`
+      : `${Number(t.credits || 0).toLocaleString()} AI credits`;
+    return {
+      ...t,
+      displayPrice: `${currencySymbolFor(t.currency)}${Number(t.price).toLocaleString()}`,
+      suffix: t.billingType === 'lifetime' ? 'one-time' : `for ${planDurationLabel(t)}`,
+      creditsLine,
+    };
   });
 
   return (
@@ -486,15 +495,7 @@ function PricingSection({ prices, freePlan, loggedIn }) {
           <Crown size={11} /> Simple Pricing
         </div>
         <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Choose a plan that works for you.</h2>
-        <p className="text-[13px] text-gray-500 dark:text-gray-400 mt-2">Start free and upgrade anytime. No hidden fees.</p>
-        <div className="mt-4 inline-flex rounded-full bg-gray-100 dark:bg-gray-800 p-1">
-          {['monthly', 'yearly'].map((c) => (
-            <button key={c} onClick={() => setCycle(c)}
-              className={`px-4 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider transition-all ${cycle === c ? 'bg-green-500 text-white shadow' : 'text-gray-500 dark:text-gray-400'}`}>
-              {c === 'monthly' ? 'Monthly' : 'Yearly 20% Off'}
-            </button>
-          ))}
-        </div>
+        <p className="text-[13px] text-gray-500 dark:text-gray-400 mt-2">Start free and upgrade anytime. No hidden fees. Prices in taka — bKash and Nagad accepted.</p>
       </div>
       <div className="grid md:grid-cols-3 gap-4 max-w-4xl mx-auto">
         {shown.map((tier) => {
@@ -508,12 +509,11 @@ function PricingSection({ prices, freePlan, loggedIn }) {
               )}
               <p className="text-xs font-bold text-gray-700 dark:text-gray-200 flex items-center gap-1.5"><span className="w-4 h-4 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-500 flex items-center justify-center text-[9px]">◉</span> {tier.name}</p>
               <div className="mt-1.5 mb-3">
-                <span className="text-3xl font-extrabold">${tier.displayPrice}</span>
-                <span className="text-xs text-gray-400"> {tier.suffix}</span>
-                {cycle === 'yearly' && tier.price > 0 && <p className="text-[10px] text-green-600 font-semibold">billed yearly</p>}
+                <span className="text-3xl font-extrabold">{tier.displayPrice}</span>
+                {tier.suffix && <span className="text-xs text-gray-400"> {tier.suffix}</span>}
               </div>
               <ul className="space-y-1.5 mb-5 flex-1">
-                {(tier.id !== 'free' && typeof tier.credits !== 'string' ? [`${Number(tier.credits || 0).toLocaleString()} AI credits${tier.id === 'free' ? '' : '/month'}`] : []).concat(tier.features).map((f) => (
+                {(tier.id !== 'free' && tier.creditsLine ? [tier.creditsLine] : tier.id === 'free' ? [`${Number(tier.credits || 0).toLocaleString()} AI credits`] : []).concat(tier.features).map((f) => (
                   <li key={f} className="flex items-start gap-1.5 text-[11px] text-gray-600 dark:text-gray-300">
                     <Check size={12} className="text-green-500 flex-shrink-0 mt-0.5" />
                     <span>{f}</span>

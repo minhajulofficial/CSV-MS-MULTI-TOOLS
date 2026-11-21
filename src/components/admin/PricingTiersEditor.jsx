@@ -74,6 +74,7 @@ export default function PricingTiersEditor({
         billingDurationDays: 30,
         currency: 'USD',
         active: true,
+        studentOnly: false,
         description: '',
         highlight: false,
         icon: 'sparkles',
@@ -258,6 +259,7 @@ function FreePlanCard({ plan, onChange }) {
             >
               <option value="set">Set to amount</option>
               <option value="add">Add to balance</option>
+              <option value="reset">Reset to amount (balance is set, may drain)</option>
             </select>
           </Field>
         </div>
@@ -286,7 +288,7 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
             className="input"
           />
         </Field>
-        <Field label="Price (USD)">
+        <Field label={`Price (${safe.currency || 'USD'})`}>
           <input
             type="number"
             min={0}
@@ -377,6 +379,14 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
           </label>
         </Field>
       </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+        <Field label="Students only">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
+            <input type="checkbox" checked={!!safe.studentOnly} onChange={(e) => onChange({ studentOnly: e.target.checked })} className="rounded" />
+            <span className="text-xs text-[#0B1F14] dark:text-gray-100">Only for students (hidden from public pricing)</span>
+          </label>
+        </Field>
+      </div>
       <Field label="Short description / tagline" hint={`${(safe.description || '').length}/200 chars`} className="mt-3">
         <input
           type="text"
@@ -419,6 +429,7 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
             >
               <option value="set">Set to amount</option>
               <option value="add">Add to balance</option>
+              <option value="reset">Reset to amount (balance is set, may drain)</option>
             </select>
           </Field>
           <Field label="Expiry (days)" hint="0 = never expires">

@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin } from '../services/userService';
-import { planIconFor, normalizeFreePlan, filterActiveTiers } from '../utils/pricing';
+import { planIconFor, normalizeFreePlan, visiblePriceEntries, currencySymbolFor, planDurationLabel } from '../utils/pricing';
 
 export default function Pricing() {
   const { currentUser, userDoc } = useAuth();
@@ -25,6 +25,10 @@ export default function Pricing() {
   // Normalize the user's current plan. Anonymous users have no plan; logged-in
   // users default to "free" if their userDoc doesn't have a plan set.
   const userPlan = currentUser ? (userDoc?.plan || 'free').toLowerCase() : null;
+  // Students-only plans (Student package) are visible only to students
+  // (userDoc.category === 'student') or the admin.
+  const isStudent = (userDoc?.category || '').toLowerCase() === 'student';
+  const isAdminUser = isAdmin(currentUser);
   const labelFor = (planId, defaultLabel) => (userPlan === planId ? 'Current plan' : defaultLabel);
 
   function handleSelect(planId) {
@@ -53,14 +57,23 @@ export default function Pricing() {
     setPaymentPlan(planId);
   }
 
-  const paidTiers = filterActiveTiers(prices).map(([id, plan]) => ({
+  // Pricing rebuild (PLAN12 §3.8): tiers come from the admin-configurable
+  // settings — no hardcoded prices or names. Students-only plans are hidden
+  // from everyone except students and the admin.
+  const paidTiers = visiblePriceEntries(prices, undefined, { isStudent, isAdmin: isAdminUser }).map(([id, plan]) => ({
     id,
     name: plan.name,
     price: plan.price,
+    currency: plan.currency,
     credits: plan.credits,
     perMonth: plan.perMonth,
     billingType: plan.billingType,
     billingDurationDays: plan.billingDurationDays,
+    expiryDays: plan.expiryDays,
+    creditResetEnabled: plan.creditResetEnabled,
+    creditResetAmount: plan.creditResetAmount,
+    creditResetStrategy: plan.creditResetStrategy,
+    studentOnly: plan.studentOnly,
     active: plan.active,
     highlight: plan.highlight,
     icon: plan.icon,
@@ -123,15 +136,20 @@ export default function Pricing() {
               <div className="flex items-center gap-2 mb-2">
                 <Icon size={16} className="text-green-500" />
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{tier.name}</span>
+                {tier.studentOnly && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[9px] font-bold uppercase tracking-wider">Students only</span>
+                )}
               </div>
               <div className="mb-1">
-                <span className="text-4xl font-extrabold text-gray-900 dark:text-white">${tier.price}</span>
-                {tier.price > 0 && tier.billingType === 'yearly' && <span className="text-sm text-gray-400">/yr</span>}
-                {tier.price > 0 && (tier.billingType === 'monthly' || (!tier.billingType && tier.perMonth !== false)) && <span className="text-sm text-gray-400">/mo</span>}
-                {tier.price > 0 && tier.billingType === 'lifetime' && <span className="text-sm text-gray-400"> one-time</span>}
+                <span className="text-4xl font-extrabold text-gray-900 dark:text-white">{tier.price > 0 ? `${currencySymbolFor(tier.currency)}${Number(tier.price).toLocaleString()}` : `${currencySymbolFor(tier.currency)}0`}</span>
+                {tier.price > 0 && (
+                  <span className="text-sm text-gray-400">
+                    {tier.billingType === 'lifetime' ? ' one-time' : ` for ${planDurationLabel(tier)}`}
+                  </span>
+                )}
               </div>
               {tier.blurb && <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{tier.blurb}</p>}
-              <p className="text-xs font-semibold text-green-500 mb-5">{Number(tier.credits || 0).toLocaleString()} credits{tier.billingType === 'lifetime' ? ' lifetime' : tier.billingType === 'yearly' ? ' / year' : ' / month'}</p>
+              <p className="text-xs font-semibold text-green-500 mb-5">{creditsLineFor(tier)}</p>
 
               <ul className="space-y-2 mb-6 flex-1">
                 {tier.features.map((f) => (
@@ -162,7 +180,9 @@ export default function Pricing() {
         <h2 className="text-lg font-bold mb-4">Frequently asked</h2>
         <div className="grid md:grid-cols-2 gap-6">
           <Faq q="What is a credit?" a="One credit lets you process one image in an AI-powered tool — Metadata, Image-to-Prompt or Upscaler." />
-          <Faq q="Do unused credits roll over?" a="Yes, unused monthly credits roll over for up to 60 days on Starter, 90 days on Pro." />
+          <Faq q="Do unused credits roll over?" a="No. Monthly plans reset to the monthly amount at the start of every month, whatever your balance is — unused credits do not roll over. One-time plans (Starter, Pro, Growth) give you all credits at once and they stay until the plan expires." />
+          <Faq q="What happens when my plan expires?" a="Your plan converts to the Free plan automatically and your credit balance becomes 0. You can buy a new plan any time." />
+          <Faq q="Who can buy the Student package?" a="Only our own students — it includes enrollment in the Passive Income Course. If you are a student, contact us and we will tag your account so the package appears here." />
           <Faq q="Can I bring my own API key?" a="Yes. You can plug in your own Groq, Gemini, OpenAI, Mistral or OpenRouter key in Settings — that path does not consume credits." />
           <Faq q="Is there a refund policy?" a="If something is broken on our end and we cannot fix it, we will refund unused credits within 14 days." />
         </div>
@@ -185,4 +205,15 @@ function Faq({ q, a }) {
       <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{a}</p>
     </div>
   );
+}
+
+// Credits line for a tier card, driven by the plan's own reset config:
+// monthly-reset plans show the monthly allowance, one-shot plans show the
+// one-time grant, Free shows the signup grant.
+function creditsLineFor(tier) {
+  if (tier.id === 'free') return `${Number(tier.credits || 0).toLocaleString()} credits to start`;
+  if (tier.creditResetEnabled && Number(tier.creditResetAmount) > 0) {
+    return `${Number(tier.creditResetAmount).toLocaleString()} credits / month · auto-resets monthly`;
+  }
+  return `${Number(tier.credits || 0).toLocaleString()} credits · one-time for ${planDurationLabel(tier)}`;
 }

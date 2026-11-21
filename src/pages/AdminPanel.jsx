@@ -77,6 +77,7 @@ import { buildProviderRows, summarizeDailyStats, getLatestDailyStats } from '../
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import PricingTiersEditor from '../components/admin/PricingTiersEditor';
+import PlanMigrationCard from '../components/admin/PlanMigrationCard';
 import UserSubscriptionManager from '../components/admin/UserSubscriptionManager';
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
@@ -1490,13 +1491,21 @@ export default function AdminPanel() {
       {(tab === 'pricing-tiers') && settingsDraft && (
         <div className="space-y-4">
           <div className={`${theme.card} p-5`}>
-            <AdminSectionHeader theme={theme} icon={Coins} title="Pricing Tiers" tagline="Manage all pricing plans here. This is the single source of truth for Free / Starter / Pro / Business tiers." />
+            <AdminSectionHeader theme={theme} icon={Coins} title="Pricing Tiers" tagline="Manage all pricing plans here. This is the single source of truth for the Free tier and the BDT plans (Starter, Pro, Growth, Scale, Student)." />
           </div>
           <PricingTiersEditor
             freePlan={settingsDraft.freePlan}
             prices={settingsDraft.prices}
             onChangeFreePlan={(next) => setSettingsDraft({ ...settingsDraft, freePlan: next })}
             onChangePrices={(next) => setSettingsDraft({ ...settingsDraft, prices: next })}
+          />
+          <PlanMigrationCard
+            users={users}
+            settingsDraft={settingsDraft}
+            setSettingsDraft={setSettingsDraft}
+            originalPlanIds={originalPlanIds}
+            onPricesSaved={(nextIds) => { setOriginalPlanIds(nextIds); refreshSettings(); }}
+            refreshUsers={refreshUsers}
           />
           <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
             {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save Pricing

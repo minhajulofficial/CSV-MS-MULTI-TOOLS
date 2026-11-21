@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { listUserSubscriptions, createSubscription, getSubscriptionStatus } from '../../services/subscriptionService';
-import { sortedPriceEntries } from '../../utils/pricing';
+import { sortedPriceEntries, currencySymbolFor } from '../../utils/pricing';
 import { useSiteSettings } from '../../contexts/SettingsContext';
 import { useToast } from '../../contexts/ToastContext';
 import { ADMIN_THEMES } from './adminTheme';
@@ -44,7 +44,7 @@ export default function UserSubscriptionManager({ user }) {
       <div className="grid md:grid-cols-4 gap-2 mb-3">
         <select value={planId} onChange={e=>setPlanId(e.target.value)} className="w-full px-3 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs text-[#0B1F14] dark:text-gray-100 focus:outline-none focus:border-[#86EFAC] focus:ring-[rgba(34,197,94,0.12)]">
           <option value="">Select plan</option>
-          {tiers.map(([id, p]) => <option key={id} value={id}>{p.name} — ${p.price}</option>)}
+          {tiers.map(([id, p]) => <option key={id} value={id}>{p.name} — {currencySymbolFor(p.currency)}{Number(p.price || 0).toLocaleString()}</option>)}
         </select>
         <input type="number" value={duration} onChange={e=>setDuration(e.target.value)} disabled={lifetime} placeholder="Days" className="w-full px-3 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs tabular-nums text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-[rgba(34,197,94,0.12)]" />
         <label className="flex items-center gap-1 text-xs text-[#0B1F14] dark:text-gray-100"><input type="checkbox" checked={lifetime} onChange={e=>setLifetime(e.target.checked)} /> Lifetime</label>
