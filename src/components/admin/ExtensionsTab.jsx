@@ -26,6 +26,9 @@ import {
   Info,
 } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
+import ConfirmDialog from './ConfirmDialog';
+import { ADMIN_THEMES } from './adminTheme';
+import AdminSectionHeader from './AdminSectionHeader';
 import {
   listAllExtensions,
   saveExtension,
@@ -59,6 +62,7 @@ const EMPTY_FORM = {
 };
 
 export default function ExtensionsTab() {
+  const THEME = ADMIN_THEMES.content;
   const toast = useToast();
   const [exts, setExts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -67,6 +71,7 @@ export default function ExtensionsTab() {
   const [saving, setSaving] = useState(false);
   const [uploadingBundle, setUploadingBundle] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
+  const [confirmDeleteExt, setConfirmDeleteExt] = useState(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -169,10 +174,13 @@ export default function ExtensionsTab() {
   }
 
   async function handleDelete(ext) {
-    if (ext.seed && !window.confirm(
-      `"${ext.name}" is a built-in seed extension. Deleting only removes the Firestore overrides — the seed defaults will still show on /extensions. Continue?`
-    )) return;
-    if (!ext.seed && !window.confirm(`Delete "${ext.name}"? This removes Firestore + Storage files. Cannot be undone.`)) return;
+    setConfirmDeleteExt(ext);
+  }
+
+  async function confirmDeleteExtension() {
+    const ext = confirmDeleteExt;
+    setConfirmDeleteExt(null);
+    if (!ext) return;
     try {
       await deleteExtension(ext.id);
       toast.success('Extension deleted.');
@@ -266,38 +274,33 @@ export default function ExtensionsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center">
-            <Puzzle size={16} />
-          </div>
-          <div>
-            <h2 className="text-sm font-extrabold tracking-tight">Extensions</h2>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">
-              Browser extensions visible at <code className="text-[10px]">/extensions</code>
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
-          </button>
-          {!isEditing && (
+      <AdminSectionHeader
+        theme={THEME}
+        icon={Puzzle}
+        title="Extensions"
+        tagline="Browser extensions visible at /extensions"
+        actions={(
+          <>
             <button
               type="button"
-              onClick={startNew}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-500 hover:bg-green-600 transition-colors"
+              onClick={refresh}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
             >
-              <Plus size={12} /> New extension
+              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>
-          )}
-        </div>
-      </div>
+            {!isEditing && (
+              <button
+                type="button"
+                onClick={startNew}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${THEME.primaryBtn} transition-colors`}
+              >
+                <Plus size={12} /> New extension
+              </button>
+            )}
+          </>
+        )}
+      />
 
       {isEditing && (
         <ExtensionForm
@@ -320,6 +323,18 @@ export default function ExtensionsTab() {
         onEdit={startEdit}
         onDelete={handleDelete}
       />
+
+      <ConfirmDialog
+        open={!!confirmDeleteExt}
+        title="Delete extension?"
+        message={confirmDeleteExt ? (confirmDeleteExt.seed
+          ? `"${confirmDeleteExt.name}" is a built-in seed extension. Deleting only removes the Firestore overrides — the seed defaults will still show on /extensions. Continue?`
+          : `Delete "${confirmDeleteExt.name}"? This removes Firestore + Storage files. Cannot be undone.`) : ''}
+        confirmLabel="Delete"
+        danger
+        onConfirm={confirmDeleteExtension}
+        onCancel={() => setConfirmDeleteExt(null)}
+      />
     </div>
   );
 }
@@ -341,7 +356,7 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
     );
   }
   return (
-    <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900">
+    <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900">
       <table className="w-full text-sm">
         <thead className="bg-gray-50 dark:bg-gray-800/60 text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
           <tr>
@@ -424,7 +439,7 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
                   <button
                     type="button"
                     onClick={() => onEdit(ext)}
-                    className="p-1.5 rounded text-gray-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors"
+                    className="p-1.5 rounded text-gray-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
                     title="Edit"
                   >
                     <Pencil size={13} />
@@ -460,7 +475,7 @@ function ExtensionForm({
   isNew,
 }) {
   return (
-    <div className="rounded-xl border border-green-200 dark:border-green-900/40 bg-green-50/40 dark:bg-green-900/10 p-5">
+    <div className="rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-900/10 p-5">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-bold text-gray-900 dark:text-white">
           {isNew ? 'New extension' : `Edit · ${form.name || form.id}`}
@@ -655,7 +670,7 @@ function ExtensionForm({
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-500 hover:bg-green-600 transition-colors disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 transition-colors disabled:opacity-50"
         >
           {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
           {saving ? 'Saving…' : 'Save'}
@@ -680,7 +695,7 @@ function ExtensionForm({
           border-color: rgb(55, 65, 81);
         }
         .input:focus {
-          border-color: rgb(34, 197, 94);
+          border-color: rgb(217, 119, 6);
         }
       `}</style>
     </div>
@@ -705,7 +720,7 @@ function ToggleField({ label, checked, onChange }) {
         type="button"
         onClick={() => onChange(!checked)}
         className={`w-9 h-5 rounded-full flex items-center transition-colors ${
-          checked ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'
+          checked ? 'bg-amber-600 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'
         }`}
         aria-pressed={checked}
       >
@@ -737,7 +752,7 @@ function UploadBlock({
         <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
           {icon} {label}
         </span>
-        <label className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold text-white bg-green-500 hover:bg-green-600 cursor-pointer transition-colors">
+        <label className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold text-white bg-amber-600 hover:bg-amber-700 cursor-pointer transition-colors">
           {uploading ? (
             <Loader2 size={10} className="animate-spin" />
           ) : (
@@ -791,7 +806,7 @@ function UploadBlock({
               href={currentUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-green-600 dark:text-green-400 hover:underline inline-flex items-center gap-1 truncate"
+              className="text-amber-600 dark:text-amber-400 hover:underline inline-flex items-center gap-1 truncate"
             >
               Preview <ExternalLink size={10} />
             </a>

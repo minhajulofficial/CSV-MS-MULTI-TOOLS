@@ -1,16 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { LayoutGrid, Plus, Trash2, Edit3, X, Save, Loader2, Eye, EyeOff } from 'lucide-react';
 import { subscribeNavOthersTools, saveNavOthersTool, deleteNavOthersTool, seedDefaultOthersTools } from '../../services/navOthersToolsService';
+import { useToast } from '../../contexts/ToastContext';
+import ConfirmDialog from './ConfirmDialog';
+import { ADMIN_THEMES } from './adminTheme';
+import AdminSectionHeader from './AdminSectionHeader';
 
 const ICON_OPTS = ['FileSymlink','Palette','Hash','LayoutGrid','Link2','BadgeCheck','Grid3x3','Dices','Sparkles','Scissors','ImageMinus','SquareStack','Wand2','Puzzle','Eraser','Crown','BarChart3','FileImage'];
 
 export default function NavOthersToolsTab() {
+  const THEME = ADMIN_THEMES.content;
+  const toast = useToast();
   const [tools, setTools] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   useEffect(() => {
     const unsub = subscribeNavOthersTools((list) => { setTools(list); setLoading(false); });
@@ -28,50 +35,58 @@ export default function NavOthersToolsTab() {
   }
 
   async function handleSave() {
-    if (!form.key.trim() || !form.label.trim() || !form.to.trim()) { window.alert('Key, label and link are all required.'); return; }
+    if (!form.key.trim() || !form.label.trim() || !form.to.trim()) { toast.error('Key, label and link are all required.'); return; }
     setSaving(true);
     try {
       const id = form.key.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
       await saveNavOthersTool(id, { ...form, key: id, order: Number(form.order) || 0 });
       setEditing(null); setForm(null);
-    } catch (e) { alert(e.message); }
+    } catch (e) { toast.error(e.message); }
     finally { setSaving(false); }
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Delete this tool from Others Tools?')) return;
+    setConfirmDeleteId(id);
+  }
+
+  async function confirmDeleteTool() {
+    const id = confirmDeleteId;
+    setConfirmDeleteId(null);
+    if (!id) return;
     try {
       await deleteNavOthersTool(id);
       if (editing === id) { setEditing(null); setForm(null); }
-    } catch (e) { window.alert(e.message || 'Delete failed'); }
+    } catch (e) { toast.error(e.message || 'Delete failed'); }
   }
 
   async function toggleEnabled(t) {
     try {
       await saveNavOthersTool(t.id, { ...t, enabled: t.enabled === false ? true : false });
-    } catch (e) { window.alert(e.message || 'Update failed'); }
+    } catch (e) { toast.error(e.message || 'Update failed'); }
   }
 
   async function handleSeed() {
     setSeeding(true);
-    try { await seedDefaultOthersTools(); } catch (e) { alert(e.message); }
+    try { await seedDefaultOthersTools(); } catch (e) { toast.error(e.message); }
     finally { setSeeding(false); }
   }
 
-  if (loading) return <div className="flex items-center justify-center py-10"><Loader2 size={16} className="animate-spin text-emerald-500" /><span className="ml-2 text-xs text-gray-500">Loading…</span></div>;
+  if (loading) return <div className="flex items-center justify-center py-10"><Loader2 size={16} className="animate-spin text-amber-500" /><span className="ml-2 text-xs text-gray-500">Loading…</span></div>;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-bold flex items-center gap-2"><LayoutGrid size={14} className="text-emerald-500" /> Others Tools</h3>
-          <p className="text-[11px] text-gray-500">This is the dropdown/grid under header <b>TOOLS → Others Tools</b> and sidebar popup. Add/remove, on/off, reorder, icon change.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={handleSeed} disabled={seeding} className="px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-50">{seeding ? <Loader2 size={11} className="animate-spin inline" /> : tools.length === 0 ? 'Seed defaults' : 'Re-seed missing'}</button>
-          <button type="button" onClick={handleNew} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"><Plus size={12} /> Add tool</button>
-        </div>
-      </div>
+      <AdminSectionHeader
+        theme={THEME}
+        icon={LayoutGrid}
+        title="Others Tools"
+        tagline="This is the dropdown/grid under header TOOLS → Others Tools and sidebar popup. Add/remove, on/off, reorder, icon change."
+        actions={(
+          <>
+            <button type="button" onClick={handleSeed} disabled={seeding} className="px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-50">{seeding ? <Loader2 size={11} className="animate-spin inline" /> : tools.length === 0 ? 'Seed defaults' : 'Re-seed missing'}</button>
+            <button type="button" onClick={handleNew} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold ${THEME.primaryBtn}`}><Plus size={12} /> Add tool</button>
+          </>
+        )}
+      />
 
       {editing && form && (
         <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 space-y-3">
@@ -103,26 +118,36 @@ export default function NavOthersToolsTab() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => { setEditing(null); setForm(null); }} className="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600">Cancel</button>
-            <button type="button" onClick={handleSave} disabled={saving || !form.key.trim() || !form.label.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold">{saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save</button>
+            <button type="button" onClick={handleSave} disabled={saving || !form.key.trim() || !form.label.trim()} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg disabled:opacity-50 text-xs font-bold ${THEME.primaryBtn}`}>{saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save</button>
           </div>
         </div>
       )}
 
       <div className="space-y-2">
         {[...tools].sort((a,b) => (a.order||0)-(b.order||0)).map((t) => (
-          <div key={t.id} className={`flex items-center gap-3 p-3 rounded-xl border ${t.enabled === false ? 'bg-gray-50 dark:bg-gray-900/50 border-gray-200 dark:border-gray-800 opacity-60' : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700'}`}>
+          <div key={t.id} className={`flex items-center gap-3 p-3 rounded-2xl border ${t.enabled === false ? 'bg-gray-50 dark:bg-gray-900/50 border-gray-200 dark:border-gray-800 opacity-60' : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700'}`}>
             <span className="text-[11px] font-bold text-gray-400 w-6 text-center">{t.order}</span>
             <div className="flex-1 min-w-0">
               <p className="text-xs font-bold text-gray-900 dark:text-white truncate">{t.label} <span className="text-[10px] font-normal text-gray-400">· {t.key}</span></p>
               <p className="text-[11px] text-gray-500 truncate">{t.to} · {t.icon}</p>
             </div>
-            <button type="button" onClick={() => toggleEnabled(t)} className={`p-1.5 rounded-lg ${t.enabled === false ? 'text-gray-400 hover:bg-gray-100' : 'text-emerald-600 hover:bg-emerald-50'}`} title={t.enabled === false ? 'Disabled' : 'Enabled'}>{t.enabled === false ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-            <button type="button" onClick={() => handleEdit(t)} className="p-1.5 text-gray-400 hover:text-emerald-600"><Edit3 size={14} /></button>
+            <button type="button" onClick={() => toggleEnabled(t)} className={`p-1.5 rounded-lg ${t.enabled === false ? 'text-gray-400 hover:bg-gray-100' : 'text-amber-600 hover:bg-amber-50'}`} title={t.enabled === false ? 'Disabled' : 'Enabled'}>{t.enabled === false ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+            <button type="button" onClick={() => handleEdit(t)} className="p-1.5 text-gray-400 hover:text-amber-600"><Edit3 size={14} /></button>
             <button type="button" onClick={() => handleDelete(t.id)} className="p-1.5 text-gray-400 hover:text-red-500"><Trash2 size={14} /></button>
           </div>
         ))}
         {!tools.length && <p className="text-xs text-gray-400 text-center py-6">No tools — click “Seed defaults” to load the 8 default tools, or Add tool.</p>}
       </div>
+
+      <ConfirmDialog
+        open={!!confirmDeleteId}
+        title="Delete tool?"
+        message="Delete this tool from Others Tools?"
+        confirmLabel="Delete"
+        danger
+        onConfirm={confirmDeleteTool}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 }

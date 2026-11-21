@@ -97,6 +97,9 @@ import { findSecretInTree } from '../utils/secretGuard';
 import { sortedPriceEntries } from '../utils/pricing';
 import { countPaidUsers, planBreakdown, filterUsersByPlan } from '../services/adminPanelHelpers';
 import TierApiKeysCard from '../components/admin/TierApiKeysCard';
+import { ADMIN_THEMES, groupOfTab, themeForTab } from '../components/admin/adminTheme';
+import AdminSectionHeader from '../components/admin/AdminSectionHeader';
+import ConfirmDialog from '../components/admin/ConfirmDialog';
 
 // Admin Panel structure — five flat groups, one place per concern.
 // (Round 8 redesign: the old sidebar had ~150 lines of children /
@@ -149,10 +152,8 @@ const TAB_GROUPS = [
   },
   {
     label: 'System',
-    icon: Settings,
+    icon: Monitor,
     items: [
-      { id: 'settings', label: 'Settings', icon: Sliders },
-      { id: 'site-config', label: 'Site Config', icon: Palette },
       { id: 'system-status', label: 'System Status', icon: Monitor },
     ],
   },
@@ -252,6 +253,15 @@ export default function AdminPanel() {
   const { currentUser } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('overview');
+  // Settings live in their own view (gear icon), not in the tab list.
+  const [settingsView, setSettingsView] = useState(false);
+  const [settingsSection, setSettingsSection] = useState('settings');
+  // In-app confirm dialog (replaces window.confirm/prompt, which the
+  // cloud browser auto-dismisses). One shared pending-action state:
+  // { kind, user?, message?, payment?, leak? } — see confirmDialogProps.
+  const [confirm, setConfirm] = useState(null);
+  const [creditsInput, setCreditsInput] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readInitialSidebarState);
   const [globalNavHidden, setGlobalNavHidden] = useState(readInitialGlobalNavHidden);
   // Keep the parent nav item highlighted when one of its inner
@@ -304,6 +314,11 @@ export default function AdminPanel() {
   const planDropdownRefs = React.useRef({});
 
   const admin = isAdmin(currentUser);
+  // Round 9 design: the active tab's group theme drives the shell.
+  const activeGroup = groupOfTab(tab);
+  const theme = themeForTab(tab);
+  const settingsTheme = themeForTab('settings');
+  const cardRadius = activeGroup === 'content' ? 'rounded-2xl' : activeGroup === 'system' ? 'rounded-md' : 'rounded-xl';
 
   const refreshUsers = useCallback(async () => {
     setUsersLoading(true);
@@ -567,32 +582,13 @@ export default function AdminPanel() {
     }
   }
 
-  async function handleDeleteUser(user) {
-    if (!window.confirm(`Delete ${user.email}? This removes their Firestore record but does NOT remove their Firebase Auth account, and their history / subcollections also remain.`)) return;
-    try {
-      await deleteUserDoc(user.id);
-      setUsers((prev) => prev.filter((u) => u.id !== user.id));
-      toast.success('User record deleted.');
-    } catch {
-      toast.error('Failed to delete user.');
-    }
+  function handleDeleteUser(user) {
+    setConfirm({ kind: 'delete-user', user });
   }
 
-  async function handleSetCredits(user) {
-    const input = window.prompt(`Set credits for ${user.email}`, String(user.credits ?? 0));
-    if (input === null) return;
-    const value = Number(input);
-    if (Number.isNaN(value) || value < 0) {
-      toast.error('Enter a non-negative number.');
-      return;
-    }
-    try {
-      await setUserCredits(user.id, value);
-      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, credits: value } : u)));
-      toast.success('Credits updated.');
-    } catch {
-      toast.error('Failed to update credits.');
-    }
+  function handleSetCredits(user) {
+    setCreditsInput(String(user.credits ?? 0));
+    setConfirm({ kind: 'set-credits', user });
   }
 
   async function handleSaveNote(user, note) {
@@ -670,16 +666,14 @@ export default function AdminPanel() {
     const { photoUrl, ...developerRest } = scannable.developer || {};
     const leak = findSecretInTree({ ...scannable, developer: developerRest });
     if (leak) {
-      const ok = window.confirm(
-        `Heads up — one of the fields contains what looks like a ${leak.label} (field: ${leak.path || 'unknown'}). ` +
-        'This document is publicly readable, so anyone visiting the site can see it.\n\n' +
-        'Cancel and remove it, or click OK to save anyway (not recommended).',
-      );
-      if (!ok) {
-        toast.info('Save cancelled — remove the flagged value or click OK to save anyway.');
-        return;
-      }
+      setConfirm({ kind: 'save-settings', leak });
+      return;
     }
+    await doSaveSettings();
+  }
+
+  async function doSaveSettings() {
+    if (!settingsDraft) return;
     setSavingSettings(true);
     try {
       await saveAppSettingsWithPricingDiff(settingsDraft, originalPlanIds);
@@ -759,24 +753,154 @@ export default function AdminPanel() {
     setSavingSettings(false);
   }
 
-  async function handleDeleteMessage(m) {
-    if (!window.confirm('Delete this message?')) return;
-    try {
-      await deleteDoc(fdoc(db, 'contact_messages', m.id));
-      setMessages((prev) => prev.filter((x) => x.id !== m.id));
-      toast.success('Deleted.');
-    } catch {
-      toast.error('Failed to delete.');
+  function handleDeleteMessage(m) {
+    setConfirm({ kind: 'delete-message', message: m });
+  }
+
+  // Runs the pending confirm-dialog action. Set-credits validation keeps
+  // the EXACT old rule: NaN or < 0 toasts and leaves the dialog open.
+  async function handleConfirmDialog() {
+    if (!confirm) return;
+    if (confirm.kind === 'delete-user') {
+      const user = confirm.user;
+      setConfirm(null);
+      try {
+        await deleteUserDoc(user.id);
+        setUsers((prev) => prev.filter((u) => u.id !== user.id));
+        toast.success('User record deleted.');
+      } catch {
+        toast.error('Failed to delete user.');
+      }
+      return;
+    }
+    if (confirm.kind === 'set-credits') {
+      const value = Number(creditsInput);
+      if (Number.isNaN(value) || value < 0) {
+        toast.error('Enter a non-negative number.');
+        return;
+      }
+      const user = confirm.user;
+      setConfirm(null);
+      try {
+        await setUserCredits(user.id, value);
+        setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, credits: value } : u)));
+        toast.success('Credits updated.');
+      } catch {
+        toast.error('Failed to update credits.');
+      }
+      return;
+    }
+    if (confirm.kind === 'save-settings') {
+      setConfirm(null);
+      await doSaveSettings();
+      return;
+    }
+    if (confirm.kind === 'delete-message') {
+      const m = confirm.message;
+      setConfirm(null);
+      try {
+        await deleteDoc(fdoc(db, 'contact_messages', m.id));
+        setMessages((prev) => prev.filter((x) => x.id !== m.id));
+        toast.success('Deleted.');
+      } catch {
+        toast.error('Failed to delete.');
+      }
+      return;
+    }
+    if (confirm.kind === 'reject-payment') {
+      const p = confirm.payment;
+      const reason = rejectReason;
+      setConfirm(null);
+      try {
+        await updatePaymentRequest(p.id, { status: 'rejected', adminNote: reason });
+        toast.success('Rejected.');
+        refreshPayments();
+      } catch { toast.error('Failed to update.'); }
+      return;
+    }
+    if (confirm.kind === 'delete-payment') {
+      const p = confirm.payment;
+      setConfirm(null);
+      try {
+        await deletePaymentRequest(p.id);
+        setPaymentReqs((prev) => prev.filter((x) => x.id !== p.id));
+        toast.success('Deleted.');
+      } catch { toast.error('Failed to delete.'); }
+      return;
+    }
+    if (confirm.kind === 'maintenance-on') {
+      setConfirm(null);
+      setSettingsDraft((prev) => ({ ...prev, maintenanceMode: true }));
     }
   }
 
+  function handleCancelDialog() {
+    if (confirm?.kind === 'save-settings') {
+      toast.info('Save cancelled — remove the flagged value or click OK to save anyway.');
+    }
+    setConfirm(null);
+  }
+
+  // Title / message / tone for the pending dialog. Same wording as the old
+  // native dialogs; only the presentation changed.
+  function confirmDialogProps() {
+    if (!confirm) return { title: '', message: '', danger: false, confirmLabel: 'Confirm' };
+    switch (confirm.kind) {
+      case 'delete-user':
+        return {
+          title: 'Delete user?',
+          message: `Delete ${confirm.user.email}? This removes their Firestore record but does NOT remove their Firebase Auth account, and their history / subcollections also remain.`,
+          danger: true,
+          confirmLabel: 'Delete',
+        };
+      case 'set-credits':
+        return {
+          title: 'Set credits',
+          message: `Set credits for ${confirm.user.email}.`,
+          danger: false,
+          confirmLabel: 'Save',
+        };
+      case 'save-settings': {
+        const leak = confirm.leak || {};
+        return {
+          title: 'Possible secret in settings',
+          message: `Heads up — one of the fields contains what looks like a ${leak.label} (field: ${leak.path || 'unknown'}). This document is publicly readable, so anyone visiting the site can see it.\n\nCancel and remove it, or click OK to save anyway (not recommended).`,
+          danger: true,
+          confirmLabel: 'Save anyway',
+        };
+      }
+      case 'delete-message':
+        return { title: 'Delete message?', message: 'Delete this message?', danger: true, confirmLabel: 'Delete' };
+      case 'reject-payment':
+        return {
+          title: 'Reject payment request',
+          message: `Reject the ${confirm.payment.planName || confirm.payment.planId} request? The reason below is saved as the admin note.`,
+          danger: true,
+          confirmLabel: 'Reject',
+        };
+      case 'delete-payment':
+        return { title: 'Delete payment request?', message: 'Delete this request?', danger: true, confirmLabel: 'Delete' };
+      case 'maintenance-on':
+        return {
+          title: 'Turn on maintenance mode?',
+          message: 'All non-admin users will be locked out of the dashboard until you turn it off.',
+          danger: true,
+          confirmLabel: 'Turn on',
+        };
+      default:
+        return { title: '', message: '', danger: false, confirmLabel: 'Confirm' };
+    }
+  }
+
+  const dialogProps = confirmDialogProps();
+
   return (
-    <PageLayout maxWidth="max-w-none" hideToolNav={globalNavHidden}>
+    <PageLayout maxWidth="max-w-none" hideToolNav={globalNavHidden} hideFooter>
       <SiteMeta title="Admin panel" noindex />
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3 px-4 lg:px-6">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-green-100 dark:bg-green-900/30">
-            <Shield size={20} className="text-green-600 dark:text-green-400" />
+          <div className={`p-2.5 rounded-lg ${theme.iconChip}`}>
+            <Shield size={20} className={theme.accentText} />
           </div>
           <div>
             <h1 className="text-2xl font-bold">Admin Panel</h1>
@@ -790,19 +914,28 @@ export default function AdminPanel() {
             title={globalNavHidden ? 'Show site sidebar' : 'Hide site sidebar'}
             aria-label={globalNavHidden ? 'Show site sidebar' : 'Hide site sidebar'}
             aria-pressed={globalNavHidden}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all">
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
             {globalNavHidden ? <PanelLeftOpen size={12} /> : <PanelLeftClose size={12} />}
             <span className="hidden sm:inline">{globalNavHidden ? 'Show sidebar' : 'Hide sidebar'}</span>
           </button>
           <button onClick={() => { refreshUsers(); refreshSettings(); }}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all">
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
             <RefreshCw size={12} /> Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsView(true)}
+            title="Site settings"
+            aria-label="Site settings"
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}>
+            <Settings size={12} />
+            <span className="hidden sm:inline">Settings</span>
           </button>
         </div>
       </div>
 
       {settingsDraft?.maintenanceMode && (
-        <div className="mb-5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-4 flex items-start gap-3">
+        <div className={`mb-5 ${cardRadius} border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-4 flex items-start gap-3`}>
           <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-300 flex-shrink-0">
             <Wrench size={16} />
           </div>
@@ -828,7 +961,7 @@ export default function AdminPanel() {
         <aside
           className={`shrink-0 transition-[width] duration-200 ease-out border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col ${
             sidebarCollapsed ? 'w-14' : 'w-64'
-          } sticky top-[56px] h-[calc(100vh-56px)] overflow-y-auto`}
+          } sticky top-0 h-screen z-40 overflow-y-auto`}
         >
           <div className="flex-1 p-2 space-y-0.5 overflow-y-auto">
             <button
@@ -854,7 +987,8 @@ export default function AdminPanel() {
             {TAB_GROUPS.map((group, groupIdx) => (
               <React.Fragment key={group.label}>
                 {!sidebarCollapsed && (
-                  <p className={`px-3 ${groupIdx === 0 ? 'pt-1.5' : 'pt-3'} pb-1 text-[9px] font-bold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500`}>
+                  <p className={`px-3 ${groupIdx === 0 ? 'pt-1.5' : 'pt-3'} pb-1 text-[9px] font-bold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500 flex items-center gap-1.5`}>
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${ADMIN_THEMES[groupOfTab(group.items[0].id)].dot}`} />
                     {group.label}
                   </p>
                 )}
@@ -867,11 +1001,12 @@ export default function AdminPanel() {
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setTab(item.id)}
+                      onClick={() => { setSettingsView(false); setTab(item.id); }}
                       title={sidebarCollapsed ? item.label : undefined}
                       aria-label={item.label}
-                      className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${sidebarCollapsed ? 'justify-center' : ''} ${active ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'}`}
+                      className={`relative w-full flex items-center gap-2 px-2 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${sidebarCollapsed ? 'justify-center' : ''} ${active ? themeForTab(item.id).navActive : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/60 hover:text-gray-700 dark:hover:text-gray-200'}`}
                     >
+                      {active && <span className={`absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-full ${themeForTab(item.id).navBar}`} />}
                       <Icon size={14} className="shrink-0" />
                       {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                     </button>
@@ -882,20 +1017,121 @@ export default function AdminPanel() {
           </div>
         </aside>
 
-        <div className="flex-1 min-w-0 page-enter bg-gray-50 dark:bg-[#0a1a0f] p-4 lg:p-6 min-h-[calc(100vh-56px)]">
+        <div className={`flex-1 min-w-0 page-enter ${theme.pageBg} p-4 lg:p-6 min-h-[calc(100vh-56px)]`}>
           <ErrorBoundary>
+          {settingsView ? (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setSettingsView(false)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg ${settingsTheme.secondaryBtn} text-xs font-bold uppercase tracking-wider transition-all`}
+              >
+                ← Back to admin
+              </button>
+              <AdminSectionHeader theme={settingsTheme} icon={Settings} title="Site Settings" tagline="Platform configuration, sign-in methods and site content — kept separate from the main admin tabs." />
+              <div className={`flex gap-1 ${settingsTheme.card} p-1 overflow-x-auto`}>
+                {[['settings', 'Settings'], ['site-config', 'Site Config']].map(([id, label]) => (
+                  <button key={id} onClick={() => setSettingsSection(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${settingsSection === id ? settingsTheme.pillActive : settingsTheme.pillIdle}`}>{label}</button>
+                ))}
+              </div>
+              {settingsSection === 'settings' && settingsDraft && (
+                <div className="space-y-4">
+                  <div className={`${settingsTheme.card} p-5`}>
+                    <AdminSectionHeader theme={settingsTheme} icon={Sliders} title="Platform configuration" tagline="Credit numbers (default credits, cost per generation) live in AI & API → Credits & Costs — this card no longer duplicates them." />
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <BoolField label="Allow new sign ups" value={settingsDraft.signupEnabled}
+                        onChange={(v) => setSettingsDraft({ ...settingsDraft, signupEnabled: v })} />
+                      <BoolField
+                        label="Maintenance mode"
+                        value={settingsDraft.maintenanceMode}
+                        onChange={(v) => {
+                          // Confirm before turning ON — turning it on locks every
+                          // non-admin user out of the workbench. The draft is
+                          // untouched until the dialog confirms.
+                          if (v && !settingsDraft.maintenanceMode) {
+                            setConfirm({ kind: 'maintenance-on' });
+                            return;
+                          }
+                          setSettingsDraft({ ...settingsDraft, maintenanceMode: v });
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className={`${settingsTheme.card} p-5`}>
+                    <AdminSectionHeader theme={settingsTheme} icon={KeyRound} title="Sign-in methods" tagline={<>Google sign-in is always available. Toggle <strong>Email + password</strong> off to force every user through Google OAuth — the email / password form disappears from the auth modal site-wide. Existing email accounts keep working (you can flip this back on at any time without losing data).</>} />
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <BoolField
+                        label="Email + password sign-in"
+                        value={settingsDraft.auth?.passwordEnabled !== false}
+                        onChange={(v) => setSettingsDraft({
+                          ...settingsDraft,
+                          auth: { ...(settingsDraft.auth || {}), passwordEnabled: v },
+                        })}
+                      />
+                      <div className="flex flex-col gap-1 px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg opacity-80">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-400">Google sign-in</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400">Always on — managed in Firebase Console.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={`${settingsTheme.card} p-5`}>
+                    <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Cpu size={14} className="text-green-500" /> AI Providers — moved</h2>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+                      AI Providers ekhon <strong>Content & Tools → AI Providers</strong> e — ekhane ar nei. Oikhanei On/Off + Free/Pro + Models + Default sob manage koro.
+                    </p>
+                    <button onClick={() => { setSettingsView(false); setTab('ai-providers'); }} className={`px-4 py-2 rounded-lg ${settingsTheme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider`}>Go to AI Providers</button>
+                  </div>
+
+                  <div className={`${settingsTheme.card} p-5`}>
+                    <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Coins size={14} className="text-green-500" /> Pricing Tiers — moved</h2>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Pricing ekhon <strong>Users & Money → Pricing Tiers</strong> e — ekhane ar nei.</p>
+                    <button onClick={() => { setSettingsView(false); setTab('pricing-tiers'); }} className={`px-4 py-2 rounded-lg ${settingsTheme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider`}>Go to Pricing Tiers</button>
+                  </div>
+
+                  <button onClick={handleSaveSettings} disabled={savingSettings}
+                    className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${settingsTheme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+                    {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+                    Save Settings
+                  </button>
+                </div>
+              )}
+              {settingsSection === 'site-config' && settingsDraft && (
+                <div className="space-y-4">
+                  <div className={`${settingsTheme.card} p-4`}>
+                    <AdminSectionHeader theme={settingsTheme} icon={Palette} title="Site Config" tagline="Brand, header, footer, banners, ads, pages and more. Use the search box and category pills inside the editor to find a section." />
+                  </div>
+                  <SiteConfigEditor draft={settingsDraft} setDraft={setSettingsDraft} />
+                  <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${settingsTheme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+                    {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save site config
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           {tab === 'overview' && (
         <div>
+          <div className={`rounded-2xl ${theme.hero} p-5 mb-6 relative overflow-hidden`} style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1px)', backgroundSize: '18px 18px' }}>
+            <h2 className="text-xl font-extrabold tracking-tight">Command center</h2>
+            <p className={`text-sm mt-0.5 ${theme.heroSub}`}>The whole platform at a glance — users, credits and earnings, live.</p>
+            <div className="flex flex-wrap gap-2 mt-3">
+              <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${theme.heroChip}`}>{stats.total} users · {stats.paid} paid</span>
+              <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${theme.heroChip}`}>{stats.totalGen} generations</span>
+              <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${theme.heroChip}`}>৳{stats.totalEarnBDT.toLocaleString()} earned</span>
+            </div>
+          </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6 stagger-children">
-            <StatCard label="Total Users" value={stats.total} icon={<UsersIcon size={16}/>} color="green" />
-            <StatCard label="Paid Users" value={stats.paid} icon={<Crown size={16}/>} color="yellow" sub={paidSub || 'No paid plans yet'} />
+            <StatCard label="Total Users" value={stats.total} icon={<UsersIcon size={16}/>} color="indigo" />
+            <StatCard label="Paid Users" value={stats.paid} icon={<Crown size={16}/>} color="violet" sub={paidSub || 'No paid plans yet'} />
             <StatCard label="Blocked" value={stats.blocked} icon={<Ban size={16}/>} color="red" />
-            <StatCard label="Generations" value={stats.totalGen} icon={<Sparkles size={16}/>} color="blue" />
+            <StatCard label="Generations" value={stats.totalGen} icon={<Sparkles size={16}/>} color="cyan" />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-8 stagger-children">
-            <StatCard label="Credits in Circulation" value={stats.totalCredits} icon={<Coins size={16}/>} color="green" />
-            <StatCard label="Credits Used (lifetime)" value={stats.totalUsed} icon={<Coins size={16}/>} color="purple" />
-            <StatCard label="Total Earn" value={`৳${stats.totalEarnBDT.toLocaleString()} / $${stats.totalEarnUSD.toLocaleString()}`} icon={<Wallet size={16}/>} color="yellow" sub={`${paymentReqs.filter((p) => p.status === 'approved').length} approved`} />
+            <StatCard label="Credits in Circulation" value={stats.totalCredits} icon={<Coins size={16}/>} color="indigo" />
+            <StatCard label="Credits Used (lifetime)" value={stats.totalUsed} icon={<Coins size={16}/>} color="violet" />
+            <StatCard label="Total Earn" value={`৳${stats.totalEarnBDT.toLocaleString()} / $${stats.totalEarnUSD.toLocaleString()}`} icon={<Wallet size={16}/>} color="cyan" sub={`${paymentReqs.filter((p) => p.status === 'approved').length} approved`} />
           </div>
 
           <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Recent signups</h2>
@@ -908,7 +1144,7 @@ export default function AdminPanel() {
               })
               .slice(0, 5)
               .map((u) => (
-                <div key={u.id} className="flex items-center justify-between p-3 rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 hover-lift">
+                <div key={u.id} className={`flex items-center justify-between p-3 ${theme.card} hover-lift`}>
                   <div>
                     <p className="text-sm font-medium">{u.displayName || u.email}</p>
                     <p className="text-xs text-gray-500">{u.email}</p>
@@ -928,17 +1164,17 @@ export default function AdminPanel() {
 
       {(tab === 'users' || tab.startsWith('users-')) && (
         <div>
-          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto mb-3">
+          <div className={`flex gap-1 ${theme.card} p-1 overflow-x-auto mb-3`}>
             {[['users', 'All', users.length], ...planBreakdown(users, allPlanIds).map(({ id, count }) => [`users-${id}`, id === 'free' ? 'Free' : (settingsDraft?.prices?.[id]?.name || id), count])].map(([id, label, count]) => (
-              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label} ({count})</button>
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? theme.pillActive : theme.pillIdle}`}>{label} ({count})</button>
             ))}
           </div>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
-            <div className="rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total</p><p className="text-lg font-extrabold">{users.length}</p></div>
+            <div className={`${theme.card} px-3 py-2`}><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total</p><p className="text-lg font-extrabold tabular-nums">{users.length}</p></div>
             {planBreakdown(users, allPlanIds).map(({ id, count }) => (
-              <div key={id} className="rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{id === 'free' ? 'Free' : (settingsDraft?.prices?.[id]?.name || id)}</p><p className="text-lg font-extrabold">{count}</p></div>
+              <div key={id} className={`${theme.card} px-3 py-2`}><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{id === 'free' ? 'Free' : (settingsDraft?.prices?.[id]?.name || id)}</p><p className="text-lg font-extrabold tabular-nums">{count}</p></div>
             ))}
-            <div className="rounded-lg bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Blocked</p><p className="text-lg font-extrabold">{users.filter((u) => u.blocked).length}</p></div>
+            <div className={`${theme.card} px-3 py-2`}><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Blocked</p><p className="text-lg font-extrabold tabular-nums">{users.filter((u) => u.blocked).length}</p></div>
           </div>
           <div className="flex items-center gap-2 mb-4 flex-wrap">
             <div className="relative flex-1 min-w-[200px]">
@@ -948,12 +1184,12 @@ export default function AdminPanel() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by name or email…"
-                className="w-full pl-9 pr-4 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:border-green-500 transition-all"
+                className={`w-full pl-9 pr-4 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm placeholder-gray-400 focus:outline-none ${theme.focus} transition-all`}
               />
             </div>
             {tab === 'users' && (
             <select value={planFilter} onChange={(e) => setPlanFilter(e.target.value)}
-              className="px-3 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 focus:outline-none focus:border-green-500">
+              className={`px-3 py-2.5 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 focus:outline-none ${theme.focus}`}>
               <option value="all">All plans</option>
               <option value="free">Free</option>
               {sortedPriceEntries(settingsDraft?.prices || {}, DEFAULT_SETTINGS.prices).map(([id, plan]) => (
@@ -961,12 +1197,12 @@ export default function AdminPanel() {
               ))}
             </select>
             )}
-            <button onClick={() => { refreshUsers(); }} className="px-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold uppercase tracking-wider hover:border-green-500 hover:text-green-500 inline-flex items-center gap-1"><RefreshCw size={12} /> Reload</button>
+            <button onClick={() => { refreshUsers(); }} className={`px-3 py-2.5 rounded-xl ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1`}><RefreshCw size={12} /> Reload</button>
           </div>
 
           {usersLoading ? (
             <div className="flex items-center justify-center py-16">
-              <Loader2 size={24} className="text-green-500 animate-spin" />
+              <Loader2 size={24} className={`${theme.accentText} animate-spin`} />
             </div>
           ) : (
             <div className="space-y-2">
@@ -981,8 +1217,8 @@ export default function AdminPanel() {
                 return (
                   <div key={user.id} className={`rounded-xl border p-4 transition-all ${
                     isExpanded
-                      ? 'bg-green-50 dark:bg-green-900/10 border-green-200 dark:border-green-800 shadow-md'
-                      : 'bg-white dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 hover:border-green-300 dark:hover:border-green-700'
+                      ? theme.cardStrong + ' shadow-md'
+                      : theme.card + ' hover:border-gray-300 dark:hover:border-gray-600'
                   }`}>
                     <div className="flex items-center gap-3 flex-wrap">
                       {/* Avatar */}
@@ -1084,18 +1320,18 @@ export default function AdminPanel() {
                         </div>
                         {user.plan && user.plan !== 'free' && settingsDraft?.prices?.[user.plan]?.expiryDays > 0 && (
                           <button onClick={() => handleRenewPlan(user)}
-                            className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Renew plan">
+                            className={`p-1.5 rounded-lg ${theme.accentText} hover:bg-gray-100 dark:hover:bg-gray-800`} title="Renew plan">
                             <RefreshCw size={14} />
                           </button>
                         )}
                         {user.plan && user.plan !== 'free' && (
                           <button onClick={() => handleActivatePhotoroom(user)}
-                            className="p-1.5 rounded-lg text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20" title="Activate PhotoRoom AI license">
+                            className={`p-1.5 rounded-lg ${theme.accentText} hover:bg-gray-100 dark:hover:bg-gray-800`} title="Activate PhotoRoom AI license">
                             <Key size={14} />
                           </button>
                         )}
                         <button onClick={() => toggleBlock(user)}
-                          className={`p-1.5 rounded-lg transition-colors ${user.blocked ? 'text-green-500 hover:bg-green-50 dark:hover:bg-green-900/20' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                          className={`p-1.5 rounded-lg transition-colors ${user.blocked ? theme.accentText + ' hover:bg-gray-100 dark:hover:bg-gray-800' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
                           title={user.blocked ? 'Unblock' : 'Block'}>
                           {user.blocked ? <UserCheck size={14} /> : <UserX size={14} />}
                         </button>
@@ -1136,15 +1372,15 @@ export default function AdminPanel() {
 
       {(tab === 'payments' || tab === 'payment-methods') && (
         <div>
-          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto mb-4">
+          <div className={`flex gap-1 ${theme.card} p-1 overflow-x-auto mb-4`}>
             {[['payments', 'Requests'], ['payment-methods', 'Methods & Numbers']].map(([id, label]) => (
-              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? theme.pillActive : theme.pillIdle}`}>{label}</button>
             ))}
           </div>
           {tab === 'payment-methods' ? null : (
           <>
           {paymentsLoading ? (
-            <div className="flex items-center justify-center py-16"><Loader2 size={24} className="text-green-500 animate-spin" /></div>
+            <div className="flex items-center justify-center py-16"><Loader2 size={24} className={`${theme.accentText} animate-spin`} /></div>
           ) : paymentReqs.length === 0 ? (
             <p className="text-sm text-gray-500 text-center py-12">No payment requests yet.</p>
           ) : (
@@ -1157,7 +1393,7 @@ export default function AdminPanel() {
                     ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400'
                     : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400';
                 return (
-                  <div key={p.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+                  <div key={p.id} className={`${theme.card} p-4`}>
                     <div className="flex items-start justify-between gap-3 flex-wrap">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold">{p.planName || p.planId} · {p.methodLabel || p.method}</p>
@@ -1205,33 +1441,22 @@ export default function AdminPanel() {
                                 toast.error('Failed to approve.');
                               }
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1">
+                            className={`px-3 py-1.5 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1`}>
                             <Check size={11} /> Approve
                           </button>
                         )}
                         {p.status !== 'rejected' && (
                           <button
-                            onClick={async () => {
-                              const reason = window.prompt('Rejection reason (optional)') || '';
-                              try {
-                                await updatePaymentRequest(p.id, { status: 'rejected', adminNote: reason });
-                                toast.success('Rejected.');
-                                refreshPayments();
-                              } catch { toast.error('Failed to update.'); }
+                            onClick={() => {
+                              setRejectReason('');
+                              setConfirm({ kind: 'reject-payment', payment: p });
                             }}
                             className="px-3 py-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1">
                             <X size={11} /> Reject
                           </button>
                         )}
                         <button
-                          onClick={async () => {
-                            if (!window.confirm('Delete this request?')) return;
-                            try {
-                              await deletePaymentRequest(p.id);
-                              setPaymentReqs((prev) => prev.filter((x) => x.id !== p.id));
-                              toast.success('Deleted.');
-                            } catch { toast.error('Failed to delete.'); }
-                          }}
+                          onClick={() => setConfirm({ kind: 'delete-payment', payment: p })}
                           className="px-2 py-1 text-[10px] text-gray-400 hover:text-red-500 inline-flex items-center gap-1">
                           <Trash2 size={11} /> Delete
                         </button>
@@ -1251,49 +1476,48 @@ export default function AdminPanel() {
         <div className="space-y-4">
           {/* The Requests / Methods pills bar lives in the payments
               container above — it used to be duplicated here. */}
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Wallet size={16} className="text-green-500" /> Payment Gateways</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Manual (bKash/Nagad) + PipraPay online — on/off toggle. Users will see only enabled gateways at checkout.</p>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={Wallet} title="Payment Gateways" tagline="Manual (bKash/Nagad) + PipraPay online — on/off toggle. Users will see only enabled gateways at checkout." />
             <div className="grid sm:grid-cols-2 gap-3 mb-4">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+              <div className={`flex items-center justify-between p-3 ${theme.inner}`}>
                 <div>
                   <p className="text-sm font-bold">Manual (bKash / Nagad)</p>
                   <p className="text-[11px] text-gray-500">Send Money + TRX submit</p>
                 </div>
-                <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), gateways: { ...((settingsDraft.payments || {}).gateways || {}), manual: ((settingsDraft.payments || {}).gateways || {}).manual === false } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${((settingsDraft.payments || {}).gateways || {}).manual !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+                <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), gateways: { ...((settingsDraft.payments || {}).gateways || {}), manual: ((settingsDraft.payments || {}).gateways || {}).manual === false } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${((settingsDraft.payments || {}).gateways || {}).manual !== false ? theme.toggleOn + ' justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
               </div>
-              <div className="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+              <div className={`flex items-center justify-between p-3 ${theme.inner}`}>
                 <div>
                   <p className="text-sm font-bold">PipraPay Online ⚡</p>
                   <p className="text-[11px] text-gray-500">Auto checkout + auto activate</p>
                 </div>
-                <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), gateways: { ...((settingsDraft.payments || {}).gateways || {}), piprapay: !((settingsDraft.payments || {}).gateways || {}).piprapay } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${((settingsDraft.payments || {}).gateways || {}).piprapay === true ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+                <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), gateways: { ...((settingsDraft.payments || {}).gateways || {}), piprapay: !((settingsDraft.payments || {}).gateways || {}).piprapay } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${((settingsDraft.payments || {}).gateways || {}).piprapay === true ? theme.toggleOn + ' justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
               </div>
             </div>
-            <div className="mb-4 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+            <div className={`mb-4 p-3 ${theme.inner}`}>
               <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">PipraPay Base URL (self-hosted panel)</label>
-              <input type="text" value={((settingsDraft.payments || {}).piprapay || {}).baseUrl || 'https://paybyplickify.freedev.app'} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), piprapay: { ...((settingsDraft.payments || {}).piprapay || {}), baseUrl: e.target.value } } })} placeholder="https://paybyplickify.freedev.app" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+              <input type="text" value={((settingsDraft.payments || {}).piprapay || {}).baseUrl || 'https://paybyplickify.freedev.app'} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), piprapay: { ...((settingsDraft.payments || {}).piprapay || {}), baseUrl: e.target.value } } })} placeholder="https://paybyplickify.freedev.app" className={`w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} />
               <p className="text-[11px] text-gray-500 mt-1">API key Vercel env (<span className="font-mono">PIPRAPAY_API_KEY</span>) e thakbe — ekhane kokhono key bosabe na (public document).</p>
             </div>
             <h3 className="text-sm font-bold mb-2">Manual Methods & Numbers</h3>
             <div className="grid md:grid-cols-2 gap-3 mb-4">
-              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Currency</label><input type="text" value={settingsDraft.payments?.currency || 'BDT'} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), currency: e.target.value } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
-              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">USD → BDT rate</label><input type="number" value={settingsDraft.payments?.fxRate || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), fxRate: Number(e.target.value) || 0 } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
-              <div className="md:col-span-2"><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Instructions</label><textarea value={settingsDraft.payments?.instructions || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), instructions: e.target.value } })} rows={3} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Currency</label><input type="text" value={settingsDraft.payments?.currency || 'BDT'} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), currency: e.target.value } })} className={`w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} /></div>
+              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">USD → BDT rate</label><input type="number" value={settingsDraft.payments?.fxRate || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), fxRate: Number(e.target.value) || 0 } })} className={`w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} /></div>
+              <div className="md:col-span-2"><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Instructions</label><textarea value={settingsDraft.payments?.instructions || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), instructions: e.target.value } })} rows={3} className={`w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} /></div>
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
               {Object.entries(settingsDraft.payments?.methods || {}).map(([key, cfg]) => (
-                <div key={key} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <div key={key} className={`p-3 ${theme.inner} space-y-2`}>
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-bold capitalize">{key}</span>
-                    <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...settingsDraft.payments, methods: { ...settingsDraft.payments.methods, [key]: { ...(cfg || {}), enabled: !cfg.enabled } } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${cfg.enabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+                    <button onClick={() => setSettingsDraft({ ...settingsDraft, payments: { ...settingsDraft.payments, methods: { ...settingsDraft.payments.methods, [key]: { ...(cfg || {}), enabled: !cfg.enabled } } } })} className={`w-10 h-5 rounded-full flex items-center transition-colors ${cfg.enabled !== false ? theme.toggleOn + ' justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
                   </div>
-                  <div><label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Receiver number</label><input type="text" value={cfg.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...settingsDraft.payments, methods: { ...settingsDraft.payments.methods, [key]: { ...(cfg || {}), number: e.target.value } } } })} placeholder="01XXXXXXXXX" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+                  <div><label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Receiver number</label><input type="text" value={cfg.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...settingsDraft.payments, methods: { ...settingsDraft.payments.methods, [key]: { ...(cfg || {}), number: e.target.value } } } })} placeholder="01XXXXXXXXX" className={`w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} /></div>
                 </div>
               ))}
             </div>
           </div>
-          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
             {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
           </button>
         </div>
@@ -1301,9 +1525,8 @@ export default function AdminPanel() {
 
       {(tab === 'pricing-tiers') && settingsDraft && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Coins size={16} className="text-green-500" /> Pricing Tiers</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Manage all pricing plans here. This is the single source of truth for Free / Starter / Pro / Business tiers.</p>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={Coins} title="Pricing Tiers" tagline="Manage all pricing plans here. This is the single source of truth for Free / Starter / Pro / Business tiers." />
           </div>
           <PricingTiersEditor
             freePlan={settingsDraft.freePlan}
@@ -1311,7 +1534,7 @@ export default function AdminPanel() {
             onChangeFreePlan={(next) => setSettingsDraft({ ...settingsDraft, freePlan: next })}
             onChangePrices={(next) => setSettingsDraft({ ...settingsDraft, prices: next })}
           />
-          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
             {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save Pricing
           </button>
         </div>
@@ -1323,34 +1546,33 @@ export default function AdminPanel() {
 
       {(tab === 'tools' || tab === 'tools-all' || tab === 'tools-active' || tab === 'tools-inactive' || tab === 'tools-external') && settingsDraft && (
         <div className="space-y-4">
-          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
+          <div className={`flex gap-1 ${theme.card} p-1 overflow-x-auto`}>
             {[['tools', 'All'], ['tools-active', 'Active'], ['tools-inactive', 'Inactive'], ['tools-external', 'External']].map(([id, label]) => (
-              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id || (tab === 'tools-all' && id === 'tools') ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id || (tab === 'tools-all' && id === 'tools') ? theme.pillActive : theme.pillIdle}`}>{label}</button>
             ))}
           </div>
           <p className="text-[11px] text-gray-500 dark:text-gray-400">New tools are code-defined and ship with deploys — enable, price and order them here once they exist.</p>
           {tab === 'tools-external' ? (
-            <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
-              <h2 className="text-base font-bold flex items-center gap-2"><ExternalLink size={14} className="text-green-500" /> External Tools (site config theke ekhane)</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">PixelBoost (upscaler) + Stock Builder external links + position. Save korle Topbar/ToolNav e live hobe.</p>
+            <div className={`${theme.card} p-5 space-y-4`}>
+              <AdminSectionHeader theme={theme} icon={ExternalLink} title="External Tools (site config theke ekhane)" tagline="PixelBoost (upscaler) + Stock Builder external links + position. Save korle Topbar/ToolNav e live hobe." />
               <div className="grid md:grid-cols-2 gap-3">
-                <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <div className={`p-3 ${theme.inner} space-y-2`}>
                   <p className="text-sm font-bold">Image Upscaler (PixelBoost)</p>
                   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={settingsDraft.header?.upscaler?.enabled === true} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), enabled: e.target.checked } } })} className="accent-green-500" /> Enabled</label>
-                  <input type="text" value={settingsDraft.header?.upscaler?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), url: e.target.value } } })} placeholder="https://..." className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
-                  <input type="text" value={settingsDraft.header?.upscaler?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), label: e.target.value } } })} placeholder="Label" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                  <input type="text" value={settingsDraft.header?.upscaler?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), url: e.target.value } } })} placeholder="https://..." className={`w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} />
+                  <input type="text" value={settingsDraft.header?.upscaler?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), label: e.target.value } } })} placeholder="Label" className={`w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} />
                   <div><label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Position (order)</label><input type="number" value={Number(settingsDraft.header?.upscaler?.order) || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), order: Number(e.target.value) || 0 } } })} className="w-24 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" /></div>
                 </div>
-                <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+                <div className={`p-3 ${theme.inner} space-y-2`}>
                   <p className="text-sm font-bold">Stock Image Builder (separate directory)</p>
                   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={settingsDraft.header?.stockBuilder?.enabled === true} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), enabled: e.target.checked } } })} className="accent-green-500" /> Enabled (external link)</label>
-                  <input type="text" value={settingsDraft.header?.stockBuilder?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), url: e.target.value } } })} placeholder="https://stock.csvtree.pro.bd" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
-                  <input type="text" value={settingsDraft.header?.stockBuilder?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), label: e.target.value } } })} placeholder="Label" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" />
+                  <input type="text" value={settingsDraft.header?.stockBuilder?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), url: e.target.value } } })} placeholder="https://stock.csvtree.pro.bd" className={`w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} />
+                  <input type="text" value={settingsDraft.header?.stockBuilder?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), label: e.target.value } } })} placeholder="Label" className={`w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} />
                   <div><label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Position (order)</label><input type="number" value={Number(settingsDraft.header?.stockBuilder?.order) || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), order: Number(e.target.value) || 0 } } })} className="w-24 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" /></div>
                   <p className="text-[11px] text-gray-500">Main site e sudhu link thakbe — full control (free/pro/disabled) Tools gating thekei hobe.</p>
                 </div>
               </div>
-              <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40">{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save external links</button>
+              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save external links</button>
             </div>
           ) : (
             <ToolsConfigTab
@@ -1366,30 +1588,28 @@ export default function AdminPanel() {
 
       {tab === 'credits-alignment' && settingsDraft && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Coins size={16} className="text-green-500" /> Credits &amp; Costs — Credit Rules</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Default credits for new users, what one generation costs, and how monthly credit resets behave. Save korle live. Per-tool access and cost live in the Tools tab — this page no longer duplicates them.</p>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={Coins} title="Credits & Costs — Credit Rules" tagline="Default credits for new users, what one generation costs, and how monthly credit resets behave. Save korle live. Per-tool access and cost live in the Tools tab — this page no longer duplicates them." />
             <div className="grid md:grid-cols-3 gap-3">
-              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Default credits (new user)</label><input type="number" value={settingsDraft.defaultCredits ?? 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, defaultCredits: Number(e.target.value) || 0 })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
-              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Credits per generation</label><input type="number" value={settingsDraft.generationCost ?? 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, generationCost: Number(e.target.value) || 0 })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500" /></div>
+              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Default credits (new user)</label><input type="number" value={settingsDraft.defaultCredits ?? 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, defaultCredits: Number(e.target.value) || 0 })} className={`w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} /></div>
+              <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Credits per generation</label><input type="number" value={settingsDraft.generationCost ?? 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, generationCost: Number(e.target.value) || 0 })} className={`w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`} /></div>
               <div><label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Reset mode</label><select value={settingsDraft.creditReset?.mode || 'off'} onChange={(e) => setSettingsDraft({ ...settingsDraft, creditReset: { ...(settingsDraft.creditReset || {}), mode: e.target.value } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm"><option value="off">Off</option><option value="daily">Daily</option><option value="monthly">Monthly</option></select></div>
             </div>
             <p className="text-[11px] text-gray-500 mt-3">Per-plan credit resets (amount / strategy) are configured per plan in the Pricing Tiers editor.</p>
           </div>
-          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40">{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save credits</button>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save credits</button>
         </div>
       )}
 
       {(tab === 'ai-providers' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-default-provider' || tab === 'ai-api-mode' || tab === 'ai-onboarding') && settingsDraft && (
         <div className="space-y-4">
-          <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
+          <div className={`flex gap-1 ${theme.card} p-1 overflow-x-auto`}>
             {[['ai-providers', 'Providers'], ['ai-api-mode', 'API Mode'], ['ai-api-config', 'API Configuration'], ['ai-models', 'Models'], ['ai-default-provider', 'Default Provider'], ['ai-onboarding', 'API Onboarding']].map(([id, label]) => (
-              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
+              <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? theme.pillActive : theme.pillIdle}`}>{label}</button>
             ))}
           </div>
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Cpu size={16} className="text-green-500" /> AI Providers — {tab === 'ai-api-mode' ? 'API Mode' : tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : tab === 'ai-onboarding' ? 'API Onboarding' : 'Providers'}</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">AI Providers are separate from System Settings so tool configuration stays logically clean.</p>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={Cpu} title={`AI Providers — ${tab === 'ai-api-mode' ? 'API Mode' : tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : tab === 'ai-onboarding' ? 'API Onboarding' : 'Providers'}`} tagline="AI Providers are separate from System Settings so tool configuration stays logically clean." />
             {tab === 'ai-api-mode' ? (
               <ApiModeSelector
                 value={settingsDraft.apiMode}
@@ -1400,8 +1620,8 @@ export default function AdminPanel() {
             ) : tab === 'ai-models' ? (
               <div className="space-y-2">
                 {PROVIDERS.map((p) => (
-                  <div key={p.id} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-center justify-between">
-                    <div><p className="text-sm font-bold">{p.name}</p><p className="text-xs text-gray-500">{p.model}</p></div>
+                  <div key={p.id} className={`p-3 ${theme.inner} flex items-center justify-between`}>
+                    <div><p className="text-sm font-bold">{p.name}</p><p className="text-xs text-gray-500 font-mono">{p.model}</p></div>
                     <span className={`text-[10px] px-2 py-1 rounded-full font-bold uppercase ${settingsDraft.aiProviders?.[p.id] !== false ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>{settingsDraft.aiProviders?.[p.id] !== false ? 'On' : 'Off'}</span>
                   </div>
                 ))}
@@ -1435,13 +1655,13 @@ export default function AdminPanel() {
                   const enabled = settingsDraft.aiProviders?.[p.id] !== false;
                   const tier = settingsDraft.providerAccess?.[p.id] === 'pro' ? 'pro' : 'free';
                   return (
-                    <div key={p.id} className={`p-3 rounded-lg border ${enabled ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700' : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 opacity-60'}`}>
+                    <div key={p.id} className={`p-3 rounded-lg border ${enabled ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700' : theme.inner + ' opacity-60'}`}>
                       <div className="flex items-start justify-between gap-2">
-                        <div><p className="text-sm font-bold">{p.name}</p><p className="text-xs text-gray-500">{p.model}</p></div>
-                        <button onClick={() => setSettingsDraft({ ...settingsDraft, aiProviders: { ...(settingsDraft.aiProviders || {}), [p.id]: !enabled } })} className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded ${enabled ? 'bg-green-500 text-white' : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}`}>{enabled ? 'On' : 'Off'}</button>
+                        <div><p className="text-sm font-bold">{p.name}</p><p className="text-xs text-gray-500 font-mono">{p.model}</p></div>
+                        <button onClick={() => setSettingsDraft({ ...settingsDraft, aiProviders: { ...(settingsDraft.aiProviders || {}), [p.id]: !enabled } })} className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded ${enabled ? theme.pillActive : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}`}>{enabled ? 'On' : 'Off'}</button>
                       </div>
                       <div className="flex items-center gap-1 mt-2">
-                        <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'free' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'free' ? 'bg-green-500 text-white' : 'bg-white dark:bg-gray-800 text-gray-500 border border-gray-200 dark:border-gray-700'}`}>Free</button>
+                        <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'free' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'free' ? theme.pillActive : 'bg-white dark:bg-gray-800 text-gray-500 border border-gray-200 dark:border-gray-700'}`}>Free</button>
                         <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'pro' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'pro' ? 'bg-purple-500 text-white' : 'bg-white dark:bg-gray-800 text-gray-500 border border-gray-200 dark:border-gray-700'}`}>Pro</button>
                       </div>
                     </div>
@@ -1454,34 +1674,23 @@ export default function AdminPanel() {
               saves each key immediately (same pattern as the Adobe
               Tracker pool card in the Tools tab). */}
           {tab !== 'ai-api-config' && (
-            <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40">{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save providers</button>
+            <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save providers</button>
           )}
         </div>
       )}
 
-      {tab === 'site-config' && settingsDraft && (
-        <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
-            <h2 className="text-base font-bold flex items-center gap-2"><Palette size={16} className="text-green-500" /> Site Config</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Brand, header, footer, banners, ads, pages and more. Use the search box and category pills inside the editor to find a section.</p>
-          </div>
-          <SiteConfigEditor draft={settingsDraft} setDraft={setSettingsDraft} />
-          <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
-            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save site config
-          </button>
-        </div>
-      )}
+
 
       {(tab === 'system-status') && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Monitor size={16} className="text-green-500" /> System Status</h2>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={Monitor} title="System Status" />
             <div className="grid md:grid-cols-3 gap-3">
               <StatCard label="Users" value={stats.total} icon={<UsersIcon size={16}/>} color="green" />
               <StatCard label="Paid" value={stats.paid} icon={<Crown size={16}/>} color="yellow" />
               <StatCard label="Blocked" value={stats.blocked} icon={<Ban size={16}/>} color="red" />
             </div>
-            <div className="mt-4 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+            <div className={`mt-4 p-3 ${theme.inner}`}>
               <p className="text-xs font-mono">Build: {typeof window !== 'undefined' ? window.location.hostname : 'csvtree'} · Env: {process.env.NODE_ENV} · Firebase: csvtree</p>
             </div>
           </div>
@@ -1518,9 +1727,8 @@ export default function AdminPanel() {
 
       {tab === 'embed' && settingsDraft && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h3 className="text-sm font-bold flex items-center gap-2"><FileImage size={14} className="text-green-500" /> Embed Metadata</h3>
-            <p className="text-[11px] text-gray-500 mt-1">Control who can use Embed + ZIP download and which file types support metadata embedding.</p>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={FileImage} title="Embed Metadata" tagline="Control who can use Embed + ZIP download and which file types support metadata embedding." />
             <div className="mt-4 space-y-4">
               <div>
                 <label className="text-xs font-bold text-gray-700 dark:text-gray-300">Allowed tiers
@@ -1551,10 +1759,10 @@ export default function AdminPanel() {
                       <button key={key} type="button" onClick={() => {
                         const newTypes = { ...(types), [key]: !checked };
                         setSettingsDraft({ ...settingsDraft, embedConfig: { ...(settingsDraft.embedConfig || {}), types: newTypes } });
-                      }} className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-lg border text-xs font-bold transition-all ${checked ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700 text-green-700 dark:text-green-300' : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500'}`}>
+                      }} className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-lg border text-xs font-bold transition-all ${checked ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300' : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500'}`}>
                         <span>{label}</span>
                         <span className="text-[9px] font-normal opacity-60">{ext}</span>
-                        <span className={`mt-0.5 w-6 h-3.5 rounded-full relative transition-colors ${checked ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
+                        <span className={`mt-0.5 w-6 h-3.5 rounded-full relative transition-colors ${checked ? theme.toggleOn : 'bg-gray-300 dark:bg-gray-600'}`}>
                           <span className={`absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white shadow transition-transform ${checked ? 'left-3' : 'left-0.5'}`} />
                         </span>
                       </button>
@@ -1565,7 +1773,7 @@ export default function AdminPanel() {
               <p className="text-[11px] text-gray-500">CSV export is always available. Embed writes Title/Description/Keywords into file metadata (EXIF for JPG, tEXt for PNG, XMP for SVG/EPS/AI, pdf-lib for PDF).</p>
             </div>
             <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
-              <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
                 {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save embed settings
               </button>
             </div>
@@ -1575,14 +1783,13 @@ export default function AdminPanel() {
 
       {tab === 'chatbot' && settingsDraft && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h3 className="text-sm font-bold flex items-center gap-2"><MessageCircle size={14} className="text-indigo-500" /> AI Chatbot</h3>
-            <p className="text-[11px] text-gray-500 mt-1">Floating AI assistant widget on marketing pages. Uses OpenAI-compatible API (OpenAI, Groq, Mistral, etc.).</p>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={MessageCircle} title="AI Chatbot" tagline="Floating AI assistant widget on marketing pages. Uses OpenAI-compatible API (OpenAI, Groq, Mistral, etc.)." />
             <div className="mt-4 space-y-4">
               <div className="flex items-center gap-3">
                 <label className="text-xs font-bold text-gray-700 dark:text-gray-300">Enabled</label>
                 <button type="button" onClick={() => setSettingsDraft({ ...settingsDraft, chatbot: { ...(settingsDraft.chatbot || {}), enabled: !(settingsDraft.chatbot?.enabled) } })}
-                  className={`relative w-10 h-5 rounded-full transition-colors ${settingsDraft.chatbot?.enabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`}>
+                  className={`relative w-10 h-5 rounded-full transition-colors ${settingsDraft.chatbot?.enabled ? theme.toggleOn : 'bg-gray-300 dark:bg-gray-600'}`}>
                   <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${settingsDraft.chatbot?.enabled ? 'left-5' : 'left-0.5'}`} />
                 </button>
               </div>
@@ -1638,7 +1845,7 @@ export default function AdminPanel() {
               </div>
             </div>
             <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
-              <button onClick={handleSaveSettings} disabled={savingSettings} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
                 {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save chatbot settings
               </button>
             </div>
@@ -1648,11 +1855,10 @@ export default function AdminPanel() {
 
       {tab === 'reports' && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Activity size={14} className="text-green-500" /> Per-user credit spend</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Kon user koto credit spend korse — top spenders first. Live users list theke.</p>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={Activity} title="Per-user credit spend" tagline="Kon user koto credit spend korse — top spenders first. Live users list theke." />
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm tabular-nums">
                 <thead className="text-left text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                   <tr><th className="px-2 py-2">User</th><th className="px-2 py-2">Plan</th><th className="px-2 py-2 text-right">Used</th><th className="px-2 py-2 text-right">Balance</th><th className="px-2 py-2 text-right">Gens</th></tr>
                 </thead>
@@ -1677,18 +1883,17 @@ export default function AdminPanel() {
 
       {tab === 'announcements' && settingsDraft && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Megaphone size={14} className="text-green-500" /> Site banner</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Shown at the top of the dashboard for everyone. Leave empty to hide.</p>
+          <div className={`${theme.card} p-5`}>
+            <AdminSectionHeader theme={theme} icon={Megaphone} title="Site banner" tagline="Shown at the top of the dashboard for everyone. Leave empty to hide." />
             <textarea
               value={settingsDraft.announcement || ''}
               onChange={(e) => setSettingsDraft({ ...settingsDraft, announcement: e.target.value })}
               placeholder="e.g. New: Image-to-Prompt is now 30% faster. Top-up credits at 20% off this week."
               rows={4}
-              className="w-full px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 transition-all resize-none"
+              className={`w-full px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus} transition-all resize-none`}
             />
             <button onClick={handleSaveSettings} disabled={savingSettings}
-              className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
+              className={`mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
               {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
               Save
             </button>
@@ -1696,88 +1901,20 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {tab === 'settings' && settingsDraft && (
-        <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Sliders size={14} className="text-green-500" /> Platform configuration</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Credit numbers (default credits, cost per generation) live in AI &amp; API → Credits &amp; Costs — this card no longer duplicates them.</p>
-            <div className="grid md:grid-cols-2 gap-4">
-              <BoolField label="Allow new sign ups" value={settingsDraft.signupEnabled}
-                onChange={(v) => setSettingsDraft({ ...settingsDraft, signupEnabled: v })} />
-              <BoolField
-                label="Maintenance mode"
-                value={settingsDraft.maintenanceMode}
-                onChange={(v) => {
-                  // Confirm before turning ON — turning it on locks every
-                  // non-admin user out of the workbench.
-                  if (v && !settingsDraft.maintenanceMode) {
-                    if (!window.confirm('Turn on maintenance mode? All non-admin users will be locked out of the dashboard until you turn it off.')) {
-                      return;
-                    }
-                  }
-                  setSettingsDraft({ ...settingsDraft, maintenanceMode: v });
-                }}
-              />
-            </div>
-          </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><KeyRound size={14} className="text-green-500" /> Sign-in methods</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              Google sign-in is always available. Toggle <strong>Email + password</strong> off to force every user
-              through Google OAuth — the email / password form disappears from the auth modal site-wide.
-              Existing email accounts keep working (you can flip this back on at any time without losing data).
-            </p>
-            <div className="grid md:grid-cols-2 gap-4">
-              <BoolField
-                label="Email + password sign-in"
-                value={settingsDraft.auth?.passwordEnabled !== false}
-                onChange={(v) => setSettingsDraft({
-                  ...settingsDraft,
-                  auth: { ...(settingsDraft.auth || {}), passwordEnabled: v },
-                })}
-              />
-              <div className="flex flex-col gap-1 px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg opacity-80">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-400">Google sign-in</span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">Always on — managed in Firebase Console.</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Cpu size={14} className="text-green-500" /> AI Providers — moved</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              AI Providers ekhon <strong>Content & Tools → AI Providers</strong> e — ekhane ar nei. Oikhanei On/Off + Free/Pro + Models + Default sob manage koro.
-            </p>
-            <button onClick={() => setTab('ai-providers')} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider">Go to AI Providers</button>
-          </div>
-
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-1 flex items-center gap-2"><Coins size={14} className="text-green-500" /> Pricing Tiers — moved</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Pricing ekhon <strong>Users & Money → Pricing Tiers</strong> e — ekhane ar nei.</p>
-            <button onClick={() => setTab('pricing-tiers')} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider">Go to Pricing Tiers</button>
-          </div>
-
-          <button onClick={handleSaveSettings} disabled={savingSettings}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40">
-            {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
-            Save Settings
-          </button>
-        </div>
-      )}
 
       {tab === 'messages' && (
         <div>
           {messagesLoading ? (
             <div className="flex items-center justify-center py-16">
-              <Loader2 size={24} className="text-green-500 animate-spin" />
+              <Loader2 size={24} className={`${theme.accentText} animate-spin`} />
             </div>
           ) : messages.length === 0 ? (
             <p className="text-sm text-gray-500 text-center py-12">No contact messages yet.</p>
           ) : (
             <div className="space-y-3">
               {messages.map((m) => (
-                <div key={m.id} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+                <div key={m.id} className={`${theme.card} p-4`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold">{m.subject || '(no subject)'}</p>
@@ -1797,10 +1934,41 @@ export default function AdminPanel() {
         </div>
       )}
 
+            </>
+          )}
           </ErrorBoundary>
         </div>
       </div>
 
+      <ConfirmDialog
+        open={confirm !== null}
+        title={dialogProps.title}
+        message={dialogProps.message}
+        danger={dialogProps.danger}
+        confirmLabel={dialogProps.confirmLabel}
+        confirmClassName={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${theme.primaryBtn}`}
+        onConfirm={handleConfirmDialog}
+        onCancel={handleCancelDialog}
+      >
+        {confirm?.kind === 'set-credits' && (
+          <input
+            type="number"
+            min={0}
+            value={creditsInput}
+            onChange={(e) => setCreditsInput(e.target.value)}
+            className={`w-full mt-3 px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm ${theme.focus}`}
+          />
+        )}
+        {confirm?.kind === 'reject-payment' && (
+          <input
+            type="text"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Rejection reason (optional)"
+            className={`w-full mt-3 px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm ${theme.focus}`}
+          />
+        )}
+      </ConfirmDialog>
     </PageLayout>
   );
 }
@@ -1878,6 +2046,7 @@ function ApiModeSelector({ value, onChange }) {
 // per provider) plus a per-key disable action; pool key VALUES are never
 // fetched into a rendered field — see the poolStats loader above.
 function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolError, onDisablePoolKey, dailyStats, dailyStatsLoading, dailyStatsError, backfillResult, backfillRunning, onRunBackfill }) {
+  const theme = themeForTab('ai-onboarding');
   const [showKeys, setShowKeys] = useState(false);
   const onboarding = draft?.apiOnboarding || {};
   const api = draft?.api || {};
@@ -1914,12 +2083,12 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
         Users must add API keys for every enabled provider before the AI tools unlock. Existing saved keys count toward the requirement, and completing the task grants the bonus once (server-verified — the bonus can never be minted from the browser).
       </p>
       <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+        <div className={`flex items-center justify-between gap-3 p-3 ${theme.inner}`}>
           <div>
             <p className="text-sm font-bold">Onboarding task enabled</p>
             <p className="text-[11px] text-gray-500 dark:text-gray-400">Turn off to lift the lock for everyone (previously completed users stay complete).</p>
           </div>
-          <button type="button" onClick={() => setOnboarding({ enabled: !(onboarding.enabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${onboarding.enabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+          <button type="button" onClick={() => setOnboarding({ enabled: !(onboarding.enabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${onboarding.enabled !== false ? theme.toggleOn + ' justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
@@ -1942,23 +2111,23 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
           <input type="text" value={onboarding.tutorialVideoUrl || ''} onChange={(e) => setOnboarding({ tutorialVideoUrl: e.target.value })} placeholder="https://www.youtube.com/watch?v=…" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
           <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Shown at the top of the onboarding task (YouTube embeds, other links open as a card). Empty hides the video.</p>
         </div>
-        <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+        <div className={`flex items-center justify-between gap-3 p-3 ${theme.inner}`}>
           <div>
             <p className="text-sm font-bold">Auto-fallback (admin only)</p>
             <p className="text-[11px] text-gray-500 dark:text-gray-400">Fallback is permanent for users — they have no switch for it. This is the only control: when ON, generation falls back across providers and keys when a user&apos;s own key fails or hits its limit.</p>
           </div>
-          <button type="button" onClick={() => setApi({ fallbackEnabled: !(api.fallbackEnabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${api.fallbackEnabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+          <button type="button" onClick={() => setApi({ fallbackEnabled: !(api.fallbackEnabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${api.fallbackEnabled !== false ? theme.toggleOn + ' justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
         </div>
-        <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+        <div className={`flex items-center justify-between gap-3 p-3 ${theme.inner}`}>
           <div>
             <p className="text-sm font-bold">Shared pool enabled</p>
             <p className="text-[11px] text-gray-500 dark:text-gray-400">When OFF, no generation uses pool keys and the server refuses pool calls — users fall back to their own keys, then admin keys. Key contribution and the vault backfill are also refused while off.</p>
           </div>
-          <button type="button" onClick={() => setApi({ poolEnabled: !(api.poolEnabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${api.poolEnabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+          <button type="button" onClick={() => setApi({ poolEnabled: !(api.poolEnabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${api.poolEnabled !== false ? theme.toggleOn + ' justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
         </div>
         <p className="text-[11px] text-gray-500 dark:text-gray-400">Note: when API Mode is &ldquo;Admin keys only&rdquo;, onboarding is void — users never add keys.</p>
       </div>
-      <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
+      <div className={`${theme.inner} p-4`}>
         <h3 className="text-sm font-bold flex items-center gap-2"><KeyRound size={14} className="text-green-500" /> API Pool</h3>
         <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Encrypted copies of users&apos; keys, served server-side only when a member&apos;s own key hits its limit. Key values are never shown here.</p>
         {poolLoading ? (
@@ -1966,9 +2135,9 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
         ) : (
           <>
             <div className="grid grid-cols-3 gap-2 mt-3">
-              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{totalKeys}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Pool keys</p></div>
-              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{healthyKeys}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Healthy</p></div>
-              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{totalUses}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total uses</p></div>
+              <div className={`p-2 ${theme.card} text-center`}><p className="text-lg font-extrabold tabular-nums">{totalKeys}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Pool keys</p></div>
+              <div className={`p-2 ${theme.card} text-center`}><p className="text-lg font-extrabold tabular-nums">{healthyKeys}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Healthy</p></div>
+              <div className={`p-2 ${theme.card} text-center`}><p className="text-lg font-extrabold tabular-nums">{totalUses}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total uses</p></div>
             </div>
             {poolError && <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-2">{poolError}</p>}
             {providerIds.length === 0 ? (
@@ -1976,7 +2145,7 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
             ) : (
               <div className="mt-3 space-y-1.5">
                 {providerRows.filter((r) => r.poolTotal > 0).map((r) => (
-                  <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
+                  <div key={r.id} className={`flex items-center justify-between gap-2 px-3 py-2 ${theme.card} text-xs`}>
                     <span className="font-bold">{r.name}</span>
                     <span className="text-gray-500">{r.poolHealthy} / {r.poolTotal} healthy · {r.poolUses} uses · today {r.todayRequests} req ({r.todaySuccess} ok / {r.todayFail} failed)</span>
                   </div>
@@ -1985,11 +2154,11 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
             )}
             {(poolStats?.keys || []).length > 0 && (
               <div className="mt-3">
-                <button type="button" onClick={() => setShowKeys((v) => !v)} className="text-xs font-bold text-green-600 dark:text-green-400">{showKeys ? 'Hide individual keys' : `Show individual keys (${(poolStats.keys || []).length}${(poolStats.keys || []).length >= 500 ? '+' : ''})`}</button>
+                <button type="button" onClick={() => setShowKeys((v) => !v)} className={`text-xs font-bold ${theme.accentText}`}>{showKeys ? 'Hide individual keys' : `Show individual keys (${(poolStats.keys || []).length}${(poolStats.keys || []).length >= 500 ? '+' : ''})`}</button>
                 {showKeys && (
                   <div className="mt-2 space-y-1.5 max-h-64 overflow-y-auto">
                     {visibleKeys.map((k) => (
-                      <div key={k.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
+                      <div key={k.id} className={`flex items-center justify-between gap-2 px-3 py-2 ${theme.card} text-xs`}>
                         <span className="font-bold">{k.providerId}</span>
                         <span className="text-gray-500">{k.status} · {k.uses} uses · {k.successes} ok / {k.failures} failed</span>
                         <button type="button" disabled={k.status === 'disabled'} onClick={() => onDisablePoolKey(k.id)} className="px-2 py-1 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-[10px] font-bold uppercase disabled:opacity-40">{k.status === 'disabled' ? 'Disabled' : 'Disable'}</button>
@@ -2002,7 +2171,7 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
           </>
         )}
       </div>
-      <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
+      <div className={`${theme.inner} p-4`}>
         <h3 className="text-sm font-bold flex items-center gap-2"><BarChart3 size={14} className="text-green-500" /> API Analytics — pool executions</h3>
         <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Daily pool requests, successes and failures (UTC days). Pool executions only — generations that run straight from a user&apos;s browser never reach the server, so they cannot be counted here.</p>
         {dailyStatsLoading ? (
@@ -2010,10 +2179,10 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
         ) : (
           <>
             <div className="grid grid-cols-4 gap-2 mt-3">
-              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{latestDay ? (latestDay.totalRequests || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today&apos;s req</p></div>
-              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{latestDay ? (latestDay.totalSuccess || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today ok</p></div>
-              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{latestDay ? (latestDay.totalFail || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today failed</p></div>
-              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{latestDay ? (latestDay.totalNoKey || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">No key</p></div>
+              <div className={`p-2 ${theme.card} text-center`}><p className="text-lg font-extrabold tabular-nums">{latestDay ? (latestDay.totalRequests || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today&apos;s req</p></div>
+              <div className={`p-2 ${theme.card} text-center`}><p className="text-lg font-extrabold tabular-nums">{latestDay ? (latestDay.totalSuccess || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today ok</p></div>
+              <div className={`p-2 ${theme.card} text-center`}><p className="text-lg font-extrabold tabular-nums">{latestDay ? (latestDay.totalFail || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today failed</p></div>
+              <div className={`p-2 ${theme.card} text-center`}><p className="text-lg font-extrabold tabular-nums">{latestDay ? (latestDay.totalNoKey || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">No key</p></div>
             </div>
             <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-2">Latest day: {latestDay ? latestDay.date : '—'} · Last 14 days: {periodTotals.requests} requests, {periodTotals.success} ok, {periodTotals.fail} failed{periodTotals.successRate !== null ? `, ${periodTotals.successRate}% success` : ''}.</p>
             {dailyStatsError && <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-2">{dailyStatsError}</p>}
@@ -2045,7 +2214,7 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
             )}
             <div className="mt-3 space-y-1.5">
               {providerRows.map((r) => (
-                <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
+                <div key={r.id} className={`flex items-center justify-between gap-2 px-3 py-2 ${theme.card} text-xs`}>
                   <span className="font-bold">{r.name}</span>
                   <span className="flex items-center gap-1.5">
                     <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase ${r.enabled ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>{r.enabled ? 'On' : 'Off'}</span>
@@ -2058,10 +2227,10 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
           </>
         )}
       </div>
-      <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
+      <div className={`${theme.inner} p-4`}>
         <h3 className="text-sm font-bold flex items-center gap-2"><Database size={14} className="text-green-500" /> Vault backfill</h3>
         <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Copy every key stored in the database (users&apos; saved-key mirrors) into the shared pool vault. Safe to run again any time — keys already in the vault are skipped, and a key&apos;s health, cooldowns and counters are never reset. Keys that can&apos;t be read (wrong shape or unreadable value) are skipped and counted as invalid.</p>
-        <button type="button" onClick={onRunBackfill} disabled={backfillRunning} className="mt-3 px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider">
+        <button type="button" onClick={onRunBackfill} disabled={backfillRunning} className={`mt-3 px-4 py-2 rounded-lg ${theme.primaryBtn} disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider`}>
           {backfillRunning ? 'Backfilling…' : 'Backfill vault from database'}
         </button>
         {backfillResult && (
@@ -2093,6 +2262,9 @@ function StatCard({ label, value, icon, color = 'green', sub }) {
     red: 'bg-red-100 dark:bg-red-900/30 text-red-500',
     blue: 'bg-blue-100 dark:bg-blue-900/30 text-blue-500',
     purple: 'bg-purple-100 dark:bg-purple-900/30 text-purple-500',
+    indigo: 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300',
+    violet: 'bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300',
+    cyan: 'bg-cyan-100 dark:bg-cyan-900/40 text-cyan-600 dark:text-cyan-300',
   };
   return (
     <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 hover-lift">
@@ -2100,19 +2272,20 @@ function StatCard({ label, value, icon, color = 'green', sub }) {
         <div className={`p-1.5 rounded-lg ${colors[color]}`}>{icon}</div>
         <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{label}</span>
       </div>
-      <p className="text-2xl font-extrabold">{value}</p>
+      <p className="text-2xl font-extrabold tabular-nums">{value}</p>
       {sub && <p className="text-[10px] text-gray-400 mt-0.5">{sub}</p>}
     </div>
   );
 }
 
 function BoolField({ label, value, onChange }) {
+  const theme = themeForTab('settings');
   return (
     <div className="flex items-center justify-between py-2">
       <span className="text-xs font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider">{label}</span>
       <button
         onClick={() => onChange(!value)}
-        className={`w-10 h-5 rounded-full flex items-center transition-colors ${value ? 'bg-green-500 justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}
+        className={`w-10 h-5 rounded-full flex items-center transition-colors ${value ? theme.toggleOn + ' justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}
       >
         <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
       </button>
@@ -2132,6 +2305,9 @@ const CATEGORY_OPTIONS = [
 ];
 
 function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAdminKeyNote }) {
+  const theme = themeForTab('users');
+  // Provider whose admin key is pending removal (ConfirmDialog below).
+  const [removeKey, setRemoveKey] = useState(null);
   const [note, setNote] = useState(user.adminNote || '');
   const [category, setCategory] = useState(user.category || '');
   const [keyInputs, setKeyInputs] = useState({});
@@ -2158,13 +2334,13 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAd
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g. lifetime user, my student, refunded..."
-              className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+              className={`flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`}
             />
             <button
               type="button"
               onClick={() => onSaveNote(note)}
               disabled={(note || '') === (user.adminNote || '')}
-              className="px-3 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+              className={`px-3 py-2 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
             >
               <Save size={11} /> Save
             </button>
@@ -2178,7 +2354,7 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAd
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+              className={`flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`}
             >
               {CATEGORY_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>{opt || '— none —'}</option>
@@ -2189,13 +2365,13 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAd
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               placeholder="custom..."
-              className="w-28 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500"
+              className={`w-28 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none ${theme.focus}`}
             />
             <button
               type="button"
               onClick={() => onSaveCategory(category)}
               disabled={(category || '') === (user.category || '')}
-              className="px-3 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+              className={`px-3 py-2 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
             >
               <Save size={11} /> Save
             </button>
@@ -2234,7 +2410,7 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAd
                     value={inputValue}
                     onChange={(e) => setKeyInputs((prev) => ({ ...prev, [p.id]: e.target.value }))}
                     placeholder={existing ? 'Replace key…' : (p.keyHint ? `Format: ${p.keyHint}` : `Paste ${p.keyPrefix || p.name} key`)}
-                    className="flex-1 min-w-[140px] px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
+                    className={`flex-1 min-w-[140px] px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none ${theme.focus}`}
                   />
                   <button
                     type="button"
@@ -2244,18 +2420,14 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAd
                       setKeyInputs((prev) => ({ ...prev, [p.id]: '' }));
                     }}
                     disabled={!inputValue}
-                    className="px-2.5 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                    className={`px-2.5 py-1.5 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
                   >
                     <Save size={10} />
                   </button>
                   {existing && (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`Remove the admin-provided ${p.name} key for ${user.email}?`)) {
-                          onSaveAdminKey(p.id, '');
-                        }
-                      }}
+                      onClick={() => setRemoveKey(p)}
                       className="px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"
                       title="Remove key"
                     >
@@ -2273,13 +2445,13 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAd
                     onChange={(e) => setKeyNoteDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))}
                     placeholder='Visible to user — e.g. "Validity: 30 days" or "Premium account"'
                     maxLength={280}
-                    className="flex-1 px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500"
+                    className={`flex-1 px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none ${theme.focus}`}
                   />
                   <button
                     type="button"
                     onClick={() => onSaveAdminKeyNote(p.id, draftNote.trim())}
                     disabled={!noteDirty}
-                    className="px-2.5 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                    className={`px-2.5 py-1.5 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
                     title="Save note"
                   >
                     <Save size={10} />
@@ -2290,6 +2462,18 @@ function UserExtras({ user, onSaveNote, onSaveCategory, onSaveAdminKey, onSaveAd
           })}
         </div>
       </div>
+      <ConfirmDialog
+        open={removeKey !== null}
+        title="Remove admin key?"
+        message={removeKey ? `Remove the admin-provided ${removeKey.name} key for ${user.email}?` : ''}
+        danger
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (removeKey) onSaveAdminKey(removeKey.id, '');
+          setRemoveKey(null);
+        }}
+        onCancel={() => setRemoveKey(null)}
+      />
     </div>
   );
 }

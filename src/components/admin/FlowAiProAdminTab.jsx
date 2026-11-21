@@ -2,6 +2,8 @@
 import React, { useEffect, useState } from 'react';
 import { Pencil, Trash2, Save, Loader2, Star, Crown, Puzzle, ExternalLink, ShoppingCart, Users, Settings } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
+import ConfirmDialog from './ConfirmDialog';
+import { ADMIN_THEMES } from './adminTheme';
 import { getFlowAiConfig, saveFlowAiConfig, uploadFlowAiImage } from '../../services/flowAiProService';
 import { collection, getDocs, query, orderBy, limit, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../../firebase/config';
@@ -23,6 +25,7 @@ function parseList(text) { return text.split('\n').map((s) => s.trim()).filter(B
 function stringifyList(arr) { return Array.isArray(arr) ? arr.join('\n') : ''; }
 
 export default function FlowAiProAdminTab() {
+  const THEME = ADMIN_THEMES.content;
   const toast = useToast();
   const [active, setActive] = useState('subscriptions');
   const [config, setConfig] = useState(null);
@@ -39,6 +42,8 @@ export default function FlowAiProAdminTab() {
   const [editingExt, setEditingExt] = useState(null);
   const [toolForm, setToolForm] = useState(EMPTY_TOOL);
   const [editingTool, setEditingTool] = useState(null);
+  // Pending delete awaiting confirmation: { type: 'sub' | 'ext' | 'tool', id } or null.
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   const load = async () => {
     setLoading(true);
@@ -136,10 +141,39 @@ export default function FlowAiProAdminTab() {
   };
 
   const deleteSub = async (id) => {
-    if (!window.confirm('Delete this subscription?')) return;
-    const list = (config.subscriptions || []).filter((s) => s.id !== id);
-    await save({ subscriptions: list });
+    setConfirmDelete({ type: 'sub', id });
   };
+
+  const deleteExt = async (id) => {
+    setConfirmDelete({ type: 'ext', id });
+  };
+
+  const deleteTool = async (id) => {
+    setConfirmDelete({ type: 'tool', id });
+  };
+
+  const confirmDeleteItem = async () => {
+    const pending = confirmDelete;
+    setConfirmDelete(null);
+    if (!pending) return;
+    if (pending.type === 'sub') {
+      const list = (config.subscriptions || []).filter((s) => s.id !== pending.id);
+      await save({ subscriptions: list });
+    } else if (pending.type === 'ext') {
+      const list = (config.extensions || []).filter((e) => e.id !== pending.id);
+      await save({ extensions: list });
+    } else {
+      const list = (config.externalTools || []).filter((t) => t.id !== pending.id);
+      await save({ externalTools: list });
+    }
+  };
+
+  const confirmDeleteMessage =
+    confirmDelete?.type === 'sub'
+      ? 'Delete this subscription?'
+      : confirmDelete?.type === 'ext'
+        ? 'Delete this extension?'
+        : 'Delete this tool?';
 
   // Extensions
   const handleExtSave = async () => {
@@ -173,12 +207,6 @@ export default function FlowAiProAdminTab() {
     setExtForm(EMPTY_EXT); setEditingExt(null);
   };
 
-  const deleteExt = async (id) => {
-    if (!window.confirm('Delete this extension?')) return;
-    const list = (config.extensions || []).filter((e) => e.id !== id);
-    await save({ extensions: list });
-  };
-
   // External Tools
   const handleToolSave = async () => {
     if (!toolForm.name.trim()) { toast.error('Name required'); return; }
@@ -210,12 +238,6 @@ export default function FlowAiProAdminTab() {
     setToolForm(EMPTY_TOOL); setEditingTool(null);
   };
 
-  const deleteTool = async (id) => {
-    if (!window.confirm('Delete this tool?')) return;
-    const list = (config.externalTools || []).filter((t) => t.id !== id);
-    await save({ externalTools: list });
-  };
-
   const updateOrderStatus = async (orderId, status) => {
     try {
       await updateDoc(doc(db, 'payment_requests', orderId), { status });
@@ -225,7 +247,7 @@ export default function FlowAiProAdminTab() {
   };
 
   if (loading || !config) {
-    return <div className="flex items-center justify-center py-16"><Loader2 size={24} className="animate-spin text-green-500" /></div>;
+    return <div className="flex items-center justify-center py-16"><Loader2 size={24} className="animate-spin text-amber-500" /></div>;
   }
 
   const customers = Object.values(
@@ -240,12 +262,12 @@ export default function FlowAiProAdminTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
+      <div className="flex gap-1 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
         {TABS.map((t) => {
           const Icon = t.icon;
           const activeTab = active === t.id;
           return (
-            <button key={t.id} onClick={() => setActive(t.id)} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors ${activeTab ? 'bg-violet-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200'}`}>
+            <button key={t.id} onClick={() => setActive(t.id)} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors ${activeTab ? THEME.pillActive : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200'}`}>
               <Icon size={12} />{t.label}
             </button>
           );
@@ -254,31 +276,31 @@ export default function FlowAiProAdminTab() {
 
       {active === 'subscriptions' && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
             <div>
               <h3 className="font-bold">Subscriptions Section</h3>
               <p className="text-xs text-gray-500">Show/hide the entire subscriptions block on the site</p>
             </div>
-            <button onClick={() => save({ sections: { ...config.sections, subscriptions: !config.sections?.subscriptions } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.subscriptions !== false ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
+            <button onClick={() => save({ sections: { ...config.sections, subscriptions: !config.sections?.subscriptions } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.subscriptions !== false ? 'bg-amber-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
               <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${config.sections?.subscriptions !== false ? 'translate-x-6' : 'translate-x-1'}`} />
             </button>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="font-bold mb-3">{editingSub ? 'Edit Subscription' : 'Add Subscription'}</h3>
             <div className="grid md:grid-cols-2 gap-3">
-              <input type="text" placeholder="ID (auto if empty)" value={subForm.id} onChange={(e) => setSubForm({ ...subForm, id: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Title *" value={subForm.title} onChange={(e) => setSubForm({ ...subForm, title: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="number" placeholder="Months" value={subForm.months} onChange={(e) => setSubForm({ ...subForm, months: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="number" placeholder="Price BDT *" value={subForm.price} onChange={(e) => setSubForm({ ...subForm, price: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="number" placeholder="Original Price (optional)" value={subForm.originalPrice} onChange={(e) => setSubForm({ ...subForm, originalPrice: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="number" placeholder="Discount Price" value={subForm.discountPrice} onChange={(e) => setSubForm({ ...subForm, discountPrice: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="number" placeholder="Price USD" value={subForm.priceUsd} onChange={(e) => setSubForm({ ...subForm, priceUsd: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="number" placeholder="Order" value={subForm.order} onChange={(e) => setSubForm({ ...subForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <input type="text" placeholder="ID (auto if empty)" value={subForm.id} onChange={(e) => setSubForm({ ...subForm, id: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="Title *" value={subForm.title} onChange={(e) => setSubForm({ ...subForm, title: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="number" placeholder="Months" value={subForm.months} onChange={(e) => setSubForm({ ...subForm, months: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="number" placeholder="Price BDT *" value={subForm.price} onChange={(e) => setSubForm({ ...subForm, price: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="number" placeholder="Original Price (optional)" value={subForm.originalPrice} onChange={(e) => setSubForm({ ...subForm, originalPrice: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="number" placeholder="Discount Price" value={subForm.discountPrice} onChange={(e) => setSubForm({ ...subForm, discountPrice: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="number" placeholder="Price USD" value={subForm.priceUsd} onChange={(e) => setSubForm({ ...subForm, priceUsd: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="number" placeholder="Order" value={subForm.order} onChange={(e) => setSubForm({ ...subForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
               <div className="md:col-span-2">
                 <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Logo</label>
                 <div className="flex gap-2">
-                  <input type="text" placeholder="Logo URL or upload" value={subForm.logoUrl || ''} onChange={(e) => setSubForm({ ...subForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                  <input type="text" placeholder="Logo URL or upload" value={subForm.logoUrl || ''} onChange={(e) => setSubForm({ ...subForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
                   <label className="px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-bold cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700">
                     {uploading ? 'Uploading...' : 'Upload'}
                     <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleLogoUpload(f, (url) => setSubForm({ ...subForm, logoUrl: url })); }} />
@@ -286,13 +308,13 @@ export default function FlowAiProAdminTab() {
                 </div>
                 {subForm.logoUrl && <img src={subForm.logoUrl} alt="Logo" className="mt-2 h-12 w-auto rounded border border-gray-200 dark:border-gray-700" />}
               </div>
-              <input type="text" placeholder="Video URL (YouTube embed)" value={subForm.videoUrl} onChange={(e) => setSubForm({ ...subForm, videoUrl: e.target.value })} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Description" value={subForm.description} onChange={(e) => setSubForm({ ...subForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Features (one per line)" value={subForm.featuresText} onChange={(e) => setSubForm({ ...subForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Benefits" value={subForm.benefits} onChange={(e) => setSubForm({ ...subForm, benefits: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Requirements" value={subForm.requirements} onChange={(e) => setSubForm({ ...subForm, requirements: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Terms & Conditions" value={subForm.terms} onChange={(e) => setSubForm({ ...subForm, terms: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="FAQ (one per line)" value={subForm.faqText} onChange={(e) => setSubForm({ ...subForm, faqText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <input type="text" placeholder="Video URL (YouTube embed)" value={subForm.videoUrl} onChange={(e) => setSubForm({ ...subForm, videoUrl: e.target.value })} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Description" value={subForm.description} onChange={(e) => setSubForm({ ...subForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Features (one per line)" value={subForm.featuresText} onChange={(e) => setSubForm({ ...subForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Benefits" value={subForm.benefits} onChange={(e) => setSubForm({ ...subForm, benefits: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Requirements" value={subForm.requirements} onChange={(e) => setSubForm({ ...subForm, requirements: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Terms & Conditions" value={subForm.terms} onChange={(e) => setSubForm({ ...subForm, terms: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="FAQ (one per line)" value={subForm.faqText} onChange={(e) => setSubForm({ ...subForm, faqText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
               <div className="flex items-center gap-4 md:col-span-2">
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={!!subForm.enabled} onChange={(e) => setSubForm({ ...subForm, enabled: e.target.checked })} /> Enabled</label>
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={!!subForm.featured} onChange={(e) => setSubForm({ ...subForm, featured: e.target.checked })} /> Featured</label>
@@ -300,12 +322,12 @@ export default function FlowAiProAdminTab() {
               </div>
             </div>
             <div className="mt-4 flex gap-2">
-              <button onClick={handleSubSave} disabled={saving} className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold inline-flex items-center gap-1"><Save size={12} /> {editingSub ? 'Update' : 'Add'}</button>
+              <button onClick={handleSubSave} disabled={saving} className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 ${THEME.primaryBtn}`}><Save size={12} /> {editingSub ? 'Update' : 'Add'}</button>
               {editingSub && <button onClick={() => { setEditingSub(null); setSubForm(EMPTY_SUB); }} className="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold">Cancel</button>}
             </div>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 dark:bg-gray-900 text-left text-xs uppercase tracking-wider text-gray-500">
@@ -332,55 +354,55 @@ export default function FlowAiProAdminTab() {
 
       {active === 'extensions' && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
             <div>
               <h3 className="font-bold">Extensions Section</h3>
               <p className="text-xs text-gray-500">Show/hide the entire extensions block</p>
             </div>
-            <button onClick={() => save({ sections: { ...config.sections, extensions: !config.sections?.extensions } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.extensions !== false ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
+            <button onClick={() => save({ sections: { ...config.sections, extensions: !config.sections?.extensions } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.extensions !== false ? 'bg-amber-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
               <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${config.sections?.extensions !== false ? 'translate-x-6' : 'translate-x-1'}`} />
             </button>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="font-bold mb-3">{editingExt ? 'Edit Extension' : 'Add Extension'}</h3>
             <div className="grid md:grid-cols-2 gap-3">
-              <input type="text" placeholder="ID" value={extForm.id} onChange={(e) => setExtForm({ ...extForm, id: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Name *" value={extForm.name} onChange={(e) => setExtForm({ ...extForm, name: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Price (0 for free)" value={extForm.price} onChange={(e) => setExtForm({ ...extForm, price: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Original Price" value={extForm.originalPrice} onChange={(e) => setExtForm({ ...extForm, originalPrice: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="External Link" value={extForm.externalLink} onChange={(e) => setExtForm({ ...extForm, externalLink: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Button Text" value={extForm.buttonText} onChange={(e) => setExtForm({ ...extForm, buttonText: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <input type="text" placeholder="ID" value={extForm.id} onChange={(e) => setExtForm({ ...extForm, id: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="Name *" value={extForm.name} onChange={(e) => setExtForm({ ...extForm, name: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="Price (0 for free)" value={extForm.price} onChange={(e) => setExtForm({ ...extForm, price: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="Original Price" value={extForm.originalPrice} onChange={(e) => setExtForm({ ...extForm, originalPrice: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="External Link" value={extForm.externalLink} onChange={(e) => setExtForm({ ...extForm, externalLink: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="Button Text" value={extForm.buttonText} onChange={(e) => setExtForm({ ...extForm, buttonText: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
               <div className="flex gap-2">
-                <input type="text" placeholder="Logo URL" value={extForm.logoUrl} onChange={(e) => setExtForm({ ...extForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                <input type="text" placeholder="Logo URL" value={extForm.logoUrl} onChange={(e) => setExtForm({ ...extForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
                 <label className="px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-bold cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700">
                   {uploading ? '...' : 'Upload'}
                   <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleLogoUpload(f, (url) => setExtForm({ ...extForm, logoUrl: url })); }} />
                 </label>
               </div>
               {extForm.logoUrl && <img src={extForm.logoUrl} alt="Logo" className="h-10 w-auto rounded border border-gray-200 dark:border-gray-700" />}
-              <input type="text" placeholder="Video URL" value={extForm.videoUrl} onChange={(e) => setExtForm({ ...extForm, videoUrl: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="number" placeholder="Order" value={extForm.order} onChange={(e) => setExtForm({ ...extForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Short Description" value={extForm.description} onChange={(e) => setExtForm({ ...extForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Full Description" value={extForm.fullDescription} onChange={(e) => setExtForm({ ...extForm, fullDescription: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Features (one per line)" value={extForm.featuresText} onChange={(e) => setExtForm({ ...extForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Benefits" value={extForm.benefits} onChange={(e) => setExtForm({ ...extForm, benefits: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="How to Use" value={extForm.howToUse} onChange={(e) => setExtForm({ ...extForm, howToUse: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Requirements" value={extForm.requirements} onChange={(e) => setExtForm({ ...extForm, requirements: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Screenshots (one URL per line)" value={extForm.screenshotsText} onChange={(e) => setExtForm({ ...extForm, screenshotsText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="FAQ (one per line)" value={extForm.faqText} onChange={(e) => setExtForm({ ...extForm, faqText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <input type="text" placeholder="Video URL" value={extForm.videoUrl} onChange={(e) => setExtForm({ ...extForm, videoUrl: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="number" placeholder="Order" value={extForm.order} onChange={(e) => setExtForm({ ...extForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Short Description" value={extForm.description} onChange={(e) => setExtForm({ ...extForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Full Description" value={extForm.fullDescription} onChange={(e) => setExtForm({ ...extForm, fullDescription: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Features (one per line)" value={extForm.featuresText} onChange={(e) => setExtForm({ ...extForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Benefits" value={extForm.benefits} onChange={(e) => setExtForm({ ...extForm, benefits: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="How to Use" value={extForm.howToUse} onChange={(e) => setExtForm({ ...extForm, howToUse: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Requirements" value={extForm.requirements} onChange={(e) => setExtForm({ ...extForm, requirements: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Screenshots (one URL per line)" value={extForm.screenshotsText} onChange={(e) => setExtForm({ ...extForm, screenshotsText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="FAQ (one per line)" value={extForm.faqText} onChange={(e) => setExtForm({ ...extForm, faqText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
               <div className="flex items-center gap-4 md:col-span-2">
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={!!extForm.enabled} onChange={(e) => setExtForm({ ...extForm, enabled: e.target.checked })} /> Enabled</label>
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={!!extForm.free} onChange={(e) => setExtForm({ ...extForm, free: e.target.checked })} /> Free</label>
               </div>
             </div>
             <div className="mt-4 flex gap-2">
-              <button onClick={handleExtSave} disabled={saving} className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold inline-flex items-center gap-1"><Save size={12} /> {editingExt ? 'Update' : 'Add'}</button>
+              <button onClick={handleExtSave} disabled={saving} className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 ${THEME.primaryBtn}`}><Save size={12} /> {editingExt ? 'Update' : 'Add'}</button>
               {editingExt && <button onClick={() => { setEditingExt(null); setExtForm(EMPTY_EXT); }} className="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold">Cancel</button>}
             </div>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 dark:bg-gray-900 text-left text-xs uppercase tracking-wider text-gray-500"><tr><th className="px-4 py-3">Extension</th><th className="px-4 py-3">Price</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Actions</th></tr></thead>
@@ -405,53 +427,53 @@ export default function FlowAiProAdminTab() {
 
       {active === 'external' && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between">
             <div>
               <h3 className="font-bold">External Tools Section</h3>
               <p className="text-xs text-gray-500">Show/hide the entire external tools block</p>
             </div>
-            <button onClick={() => save({ sections: { ...config.sections, externalTools: !config.sections?.externalTools } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.externalTools !== false ? 'bg-green-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
+            <button onClick={() => save({ sections: { ...config.sections, externalTools: !config.sections?.externalTools } })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${config.sections?.externalTools !== false ? 'bg-amber-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
               <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${config.sections?.externalTools !== false ? 'translate-x-6' : 'translate-x-1'}`} />
             </button>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="font-bold mb-3">{editingTool ? 'Edit External Tool' : 'Add External Tool'}</h3>
             <div className="grid md:grid-cols-2 gap-3">
-              <input type="text" placeholder="ID" value={toolForm.id} onChange={(e) => setToolForm({ ...toolForm, id: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Name *" value={toolForm.name} onChange={(e) => setToolForm({ ...toolForm, name: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="External URL *" value={toolForm.url} onChange={(e) => setToolForm({ ...toolForm, url: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Button Text" value={toolForm.buttonText} onChange={(e) => setToolForm({ ...toolForm, buttonText: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="text" placeholder="Price (0 for free)" value={toolForm.price} onChange={(e) => setToolForm({ ...toolForm, price: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <input type="text" placeholder="ID" value={toolForm.id} onChange={(e) => setToolForm({ ...toolForm, id: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="Name *" value={toolForm.name} onChange={(e) => setToolForm({ ...toolForm, name: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="External URL *" value={toolForm.url} onChange={(e) => setToolForm({ ...toolForm, url: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="Button Text" value={toolForm.buttonText} onChange={(e) => setToolForm({ ...toolForm, buttonText: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="text" placeholder="Price (0 for free)" value={toolForm.price} onChange={(e) => setToolForm({ ...toolForm, price: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
               <div className="flex gap-2">
-                <input type="text" placeholder="Logo URL" value={toolForm.logoUrl} onChange={(e) => setToolForm({ ...toolForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                <input type="text" placeholder="Logo URL" value={toolForm.logoUrl} onChange={(e) => setToolForm({ ...toolForm, logoUrl: e.target.value })} className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
                 <label className="px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs font-bold cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700">
                   {uploading ? '...' : 'Upload'}
                   <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleLogoUpload(f, (url) => setToolForm({ ...toolForm, logoUrl: url })); }} />
                 </label>
               </div>
               {toolForm.logoUrl && <img src={toolForm.logoUrl} alt="Logo" className="h-10 w-auto rounded border border-gray-200 dark:border-gray-700" />}
-              <input type="text" placeholder="Video URL" value={toolForm.videoUrl} onChange={(e) => setToolForm({ ...toolForm, videoUrl: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <input type="number" placeholder="Order" value={toolForm.order} onChange={(e) => setToolForm({ ...toolForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Short Description" value={toolForm.description} onChange={(e) => setToolForm({ ...toolForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Full Description" value={toolForm.fullDescription} onChange={(e) => setToolForm({ ...toolForm, fullDescription: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Features (one per line)" value={toolForm.featuresText} onChange={(e) => setToolForm({ ...toolForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="How to Use" value={toolForm.howToUse} onChange={(e) => setToolForm({ ...toolForm, howToUse: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Requirements" value={toolForm.requirements} onChange={(e) => setToolForm({ ...toolForm, requirements: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="Screenshots (one URL per line)" value={toolForm.screenshotsText} onChange={(e) => setToolForm({ ...toolForm, screenshotsText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
-              <textarea placeholder="FAQ (one per line)" value={toolForm.faqText} onChange={(e) => setToolForm({ ...toolForm, faqText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <input type="text" placeholder="Video URL" value={toolForm.videoUrl} onChange={(e) => setToolForm({ ...toolForm, videoUrl: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <input type="number" placeholder="Order" value={toolForm.order} onChange={(e) => setToolForm({ ...toolForm, order: e.target.value })} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Short Description" value={toolForm.description} onChange={(e) => setToolForm({ ...toolForm, description: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Full Description" value={toolForm.fullDescription} onChange={(e) => setToolForm({ ...toolForm, fullDescription: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Features (one per line)" value={toolForm.featuresText} onChange={(e) => setToolForm({ ...toolForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="How to Use" value={toolForm.howToUse} onChange={(e) => setToolForm({ ...toolForm, howToUse: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Requirements" value={toolForm.requirements} onChange={(e) => setToolForm({ ...toolForm, requirements: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="Screenshots (one URL per line)" value={toolForm.screenshotsText} onChange={(e) => setToolForm({ ...toolForm, screenshotsText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
+              <textarea placeholder="FAQ (one per line)" value={toolForm.faqText} onChange={(e) => setToolForm({ ...toolForm, faqText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
               <div className="flex items-center gap-4 md:col-span-2">
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={!!toolForm.enabled} onChange={(e) => setToolForm({ ...toolForm, enabled: e.target.checked })} /> Enabled</label>
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={!!toolForm.free} onChange={(e) => setToolForm({ ...toolForm, free: e.target.checked })} /> Free</label>
               </div>
             </div>
             <div className="mt-4 flex gap-2">
-              <button onClick={handleToolSave} disabled={saving} className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold inline-flex items-center gap-1"><Save size={12} /> {editingTool ? 'Update' : 'Add'}</button>
+              <button onClick={handleToolSave} disabled={saving} className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 ${THEME.primaryBtn}`}><Save size={12} /> {editingTool ? 'Update' : 'Add'}</button>
               {editingTool && <button onClick={() => { setEditingTool(null); setToolForm(EMPTY_TOOL); }} className="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold">Cancel</button>}
             </div>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 dark:bg-gray-900 text-left text-xs uppercase tracking-wider text-gray-500"><tr><th className="px-4 py-3">Tool</th><th className="px-4 py-3">Price</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Actions</th></tr></thead>
@@ -475,14 +497,14 @@ export default function FlowAiProAdminTab() {
       )}
 
       {active === 'orders' && (
-        <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
+        <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
           <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
             <h3 className="font-bold">Flow AI Pro Orders</h3>
 <p className="text-[11px] text-gray-500 dark:text-gray-400">Changing an order&apos;s status here only records the payment — it does not grant Flow AI Pro access. Access is granted when the payment is approved from the Payments tab.</p>
                         <button onClick={loadOrders} className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold">Refresh</button>
           </div>
           {ordersLoading ? (
-            <div className="flex items-center justify-center py-16"><Loader2 size={24} className="animate-spin text-violet-500" /></div>
+            <div className="flex items-center justify-center py-16"><Loader2 size={24} className="animate-spin text-amber-500" /></div>
           ) : orders.length === 0 ? (
             <p className="text-sm text-gray-500 text-center py-12">No orders yet.</p>
           ) : (
@@ -517,12 +539,12 @@ export default function FlowAiProAdminTab() {
       )}
 
       {active === 'customers' && (
-        <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
+        <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
           <div className="p-4 border-b border-gray-200 dark:border-gray-700">
             <h3 className="font-bold">Customers</h3>
           </div>
           {ordersLoading ? (
-            <div className="flex items-center justify-center py-16"><Loader2 size={24} className="animate-spin text-violet-500" /></div>
+            <div className="flex items-center justify-center py-16"><Loader2 size={24} className="animate-spin text-amber-500" /></div>
           ) : customers.length === 0 ? (
             <p className="text-sm text-gray-500 text-center py-12">No customers yet.</p>
           ) : (
@@ -547,7 +569,7 @@ export default function FlowAiProAdminTab() {
 
       {active === 'settings' && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="font-bold mb-3">Flow AI Pro Settings</h3>
             <div className="space-y-3">
               <label className="flex items-center justify-between"><span className="text-sm font-medium">Enable Flow AI Pro</span><input type="checkbox" checked={settingsDraft?.enabled !== false} onChange={(e) => setSettingsDraft({ ...settingsDraft, enabled: e.target.checked })} className="w-5 h-5" /></label>
@@ -560,23 +582,33 @@ export default function FlowAiProAdminTab() {
               </label>
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Checkout Instructions</label>
-                <textarea value={settingsDraft?.checkoutConfig?.instructions || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, instructions: e.target.value } })} rows={3} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                <textarea value={settingsDraft?.checkoutConfig?.instructions || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, instructions: e.target.value } })} rows={3} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
               </div>
               <div className="grid md:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">bKash Number</label>
-                  <input type="text" value={settingsDraft?.checkoutConfig?.methods?.bkash?.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, methods: { ...settingsDraft?.checkoutConfig?.methods, bkash: { ...settingsDraft?.checkoutConfig?.methods?.bkash, number: e.target.value } } } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                  <input type="text" value={settingsDraft?.checkoutConfig?.methods?.bkash?.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, methods: { ...settingsDraft?.checkoutConfig?.methods, bkash: { ...settingsDraft?.checkoutConfig?.methods?.bkash, number: e.target.value } } } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Nagad Number</label>
-                  <input type="text" value={settingsDraft?.checkoutConfig?.methods?.nagad?.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, methods: { ...settingsDraft?.checkoutConfig?.methods, nagad: { ...settingsDraft?.checkoutConfig?.methods?.nagad, number: e.target.value } } } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                  <input type="text" value={settingsDraft?.checkoutConfig?.methods?.nagad?.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, methods: { ...settingsDraft?.checkoutConfig?.methods, nagad: { ...settingsDraft?.checkoutConfig?.methods?.nagad, number: e.target.value } } } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:border-amber-500 focus:outline-none" />
                 </div>
               </div>
-              <button onClick={() => save({ enabled: settingsDraft?.enabled, accessLevel: settingsDraft?.accessLevel, checkoutConfig: settingsDraft?.checkoutConfig })} disabled={saving || !settingsDraft} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 disabled:opacity-40 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1"><Save size={12} /> Save settings</button>
+              <button onClick={() => save({ enabled: settingsDraft?.enabled, accessLevel: settingsDraft?.accessLevel, checkoutConfig: settingsDraft?.checkoutConfig })} disabled={saving || !settingsDraft} className={`px-4 py-2 rounded-lg disabled:opacity-40 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 ${THEME.primaryBtn}`}><Save size={12} /> Save settings</button>
             </div>
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title="Delete?"
+        message={confirmDeleteMessage}
+        confirmLabel="Delete"
+        danger
+        onConfirm={confirmDeleteItem}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </div>
   );
 }

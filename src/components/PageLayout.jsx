@@ -12,6 +12,7 @@ export default function PageLayout({
   backLabel = 'Back to Dashboard',
   maxWidth = 'max-w-4xl',
   hideToolNav = false,
+  hideFooter = false,
 }) {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -32,7 +33,7 @@ export default function PageLayout({
           {children}
           <AdSlot slotId="site-bottom" />
         </div>
-        <Footer />
+        {!hideFooter && <Footer />}
       </main>
     </div>
   );

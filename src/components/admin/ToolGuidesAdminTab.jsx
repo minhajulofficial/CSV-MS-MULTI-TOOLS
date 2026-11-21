@@ -4,6 +4,10 @@ import {
 } from 'lucide-react';
 import { subscribeToolGuides, saveToolGuide, deleteToolGuide, ytEmbedUrl } from '../../services/toolGuideService';
 import TOOL_GUIDE_SEED, { SEED_GUIDE_ICONS } from '../../data/toolGuide';
+import { useToast } from '../../contexts/ToastContext';
+import ConfirmDialog from './ConfirmDialog';
+import { ADMIN_THEMES } from './adminTheme';
+import AdminSectionHeader from './AdminSectionHeader';
 
 const CATEGORY_OPTS = ['Metadata & AI', 'Image Editing', 'Vector & Art', 'Design', 'Research & Links', 'General'];
 const ICON_OPTS = ['Sparkles','Scissors','ImageMinus','FileSymlink','BadgeCheck','SquareStack','Palette','Hash','LayoutGrid','Wand2','Grid3x3','Dices','Link2','Eraser','Crown','BarChart3','Puzzle'];
@@ -23,6 +27,8 @@ function emptyGuide(order = 0) {
 }
 
 export default function ToolGuidesAdminTab() {
+  const THEME = ADMIN_THEMES.content;
+  const toast = useToast();
   const [guides, setGuides] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
@@ -30,6 +36,8 @@ export default function ToolGuidesAdminTab() {
   const [tab, setTab] = useState('en');
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [confirmSeed, setConfirmSeed] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   useEffect(() => {
     const unsub = subscribeToolGuides((list) => {
@@ -57,7 +65,11 @@ export default function ToolGuidesAdminTab() {
   }
 
   async function handleSeed() {
-    if (!window.confirm(`Seed ${TOOL_GUIDE_SEED.length} default guides from static data? Existing keys will be merged, not deleted.`)) return;
+    setConfirmSeed(true);
+  }
+
+  async function confirmSeedGuides() {
+    setConfirmSeed(false);
     setSeeding(true);
     try {
       for (let i = 0; i < TOOL_GUIDE_SEED.length; i++) {
@@ -70,10 +82,10 @@ export default function ToolGuidesAdminTab() {
           videoUrlEn: '', videoUrlBn: '',
         });
       }
-      window.alert(`Seeded ${TOOL_GUIDE_SEED.length} default guides.`);
+      toast.success(`Seeded ${TOOL_GUIDE_SEED.length} default guides.`);
     } catch (e) {
       console.error(e);
-      window.alert(e.message || 'Seeding failed — some guides may not have been created.');
+      toast.error(e.message || 'Seeding failed — some guides may not have been created.');
     } finally {
       setSeeding(false);
     }
@@ -103,39 +115,47 @@ export default function ToolGuidesAdminTab() {
       setForm(null);
     } catch (e) {
       console.error(e);
-      alert(e.message || 'Save failed');
+      toast.error(e.message || 'Save failed');
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Delete this guide?')) return;
+    setConfirmDeleteId(id);
+  }
+
+  async function confirmDeleteGuide() {
+    const id = confirmDeleteId;
+    setConfirmDeleteId(null);
+    if (!id) return;
     try {
       await deleteToolGuide(id);
       if (editing === id) { setEditing(null); setForm(null); }
     } catch (e) {
       console.error(e);
-      window.alert(e.message || 'Delete failed');
+      toast.error(e.message || 'Delete failed');
     }
   }
 
-  if (loading) return <div className="flex items-center justify-center py-12"><Loader2 size={18} className="animate-spin text-emerald-500" /><span className="ml-2 text-xs text-gray-500">Loading guides…</span></div>;
+  if (loading) return <div className="flex items-center justify-center py-12"><Loader2 size={18} className="animate-spin text-amber-500" /><span className="ml-2 text-xs text-gray-500">Loading guides…</span></div>;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-bold flex items-center gap-2"><BookOpen size={14} className="text-emerald-500" /> Tools Guide</h3>
-          <p className="text-[11px] text-gray-500 mt-0.5">Per-tool pages for <code className="px-1 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[10px]">/guide</code> — EN/BN, video, order, category. Bilingual toggle at top of the page.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {guides.length === 0 && (
-            <button type="button" onClick={handleSeed} disabled={seeding} className="px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-40">{seeding ? 'Seeding…' : 'Seed defaults'}</button>
-          )}
-          <button type="button" onClick={handleNew} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"><Plus size={12} /> Add guide</button>
-        </div>
-      </div>
+      <AdminSectionHeader
+        theme={THEME}
+        icon={BookOpen}
+        title="Tools Guide"
+        tagline="Per-tool pages for /guide — EN/BN, video, order, category. Bilingual toggle at top of the page."
+        actions={(
+          <>
+            {guides.length === 0 && (
+              <button type="button" onClick={handleSeed} disabled={seeding} className="px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-40">{seeding ? 'Seeding…' : 'Seed defaults'}</button>
+            )}
+            <button type="button" onClick={handleNew} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold ${THEME.primaryBtn}`}><Plus size={12} /> Add guide</button>
+          </>
+        )}
+      />
 
       {editing && form && (
         <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 space-y-4">
@@ -177,8 +197,8 @@ export default function ToolGuidesAdminTab() {
           </div>
 
           <div className="flex items-center gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800 w-fit">
-            <button type="button" onClick={() => setTab('en')} className={`px-4 py-1.5 rounded-lg text-xs font-bold ${tab === 'en' ? 'bg-white dark:bg-gray-700 shadow-sm text-emerald-700 dark:text-emerald-300' : 'text-gray-500'}`}>EN</button>
-            <button type="button" onClick={() => setTab('bn')} className={`px-4 py-1.5 rounded-lg text-xs font-bold ${tab === 'bn' ? 'bg-white dark:bg-gray-700 shadow-sm text-emerald-700 dark:text-emerald-300' : 'text-gray-500'}`}>BN (Bangla)</button>
+            <button type="button" onClick={() => setTab('en')} className={`px-4 py-1.5 rounded-lg text-xs font-bold ${tab === 'en' ? 'bg-white dark:bg-gray-700 shadow-sm text-amber-700 dark:text-amber-300' : 'text-gray-500'}`}>EN</button>
+            <button type="button" onClick={() => setTab('bn')} className={`px-4 py-1.5 rounded-lg text-xs font-bold ${tab === 'bn' ? 'bg-white dark:bg-gray-700 shadow-sm text-amber-700 dark:text-amber-300' : 'text-gray-500'}`}>BN (Bangla)</button>
           </div>
 
           {['en','bn'].map((lng) => (
@@ -190,12 +210,12 @@ export default function ToolGuidesAdminTab() {
                 <p className="text-[11px] font-bold text-gray-600 dark:text-gray-300 mb-1">How to use (steps)</p>
                 {form[lng].how.map((s, i) => (
                   <div key={i} className="flex items-center gap-2 mb-1.5">
-                    <span className="w-6 h-6 rounded-full bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
+                    <span className="w-6 h-6 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[10px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
                     <input value={s} onChange={(e) => { const h = [...form[lng].how]; h[i] = e.target.value; setForm({ ...form, [lng]: { ...form[lng], how: h } }); }} className="flex-1 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs" />
                     <button type="button" onClick={() => { const h = form[lng].how.filter((_, j) => j !== i); setForm({ ...form, [lng]: { ...form[lng], how: h.length ? h : [''] } }); }} className="p-1.5 text-gray-400 hover:text-red-500"><Trash2 size={12} /></button>
                   </div>
                 ))}
-                <button type="button" onClick={() => setForm({ ...form, [lng]: { ...form[lng], how: [...form[lng].how, ''] } })} className="text-[11px] font-bold text-emerald-600 hover:underline">+ Add step</button>
+                <button type="button" onClick={() => setForm({ ...form, [lng]: { ...form[lng], how: [...form[lng].how, ''] } })} className="text-[11px] font-bold text-amber-600 hover:underline">+ Add step</button>
               </div>
               <div>
                 <p className="text-[11px] font-bold text-gray-600 dark:text-gray-300 mb-1">Options explained</p>
@@ -206,7 +226,7 @@ export default function ToolGuidesAdminTab() {
                     <button type="button" onClick={() => { const a = form[lng].options.filter((_, j) => j !== i); setForm({ ...form, [lng]: { ...form[lng], options: a.length ? a : [{ label: '', desc: '' }] } }); }} className="p-1.5 text-gray-400 hover:text-red-500"><Trash2 size={12} /></button>
                   </div>
                 ))}
-                <button type="button" onClick={() => setForm({ ...form, [lng]: { ...form[lng], options: [...form[lng].options, { label: '', desc: '' }] } })} className="text-[11px] font-bold text-emerald-600 hover:underline">+ Add option</button>
+                <button type="button" onClick={() => setForm({ ...form, [lng]: { ...form[lng], options: [...form[lng].options, { label: '', desc: '' }] } })} className="text-[11px] font-bold text-amber-600 hover:underline">+ Add option</button>
               </div>
             </div>
           ))}
@@ -226,7 +246,7 @@ export default function ToolGuidesAdminTab() {
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => { setEditing(null); setForm(null); }} className="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300">Cancel</button>
-            <button type="button" onClick={handleSave} disabled={saving || !form.key.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold">
+            <button type="button" onClick={handleSave} disabled={saving || !form.key.trim()} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg disabled:opacity-50 text-xs font-bold ${THEME.primaryBtn}`}>
               {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
             </button>
           </div>
@@ -235,20 +255,39 @@ export default function ToolGuidesAdminTab() {
 
       <div className="space-y-2">
         {[...guides].sort((a,b) => (a.order||0)-(b.order||0)).map((g) => (
-          <div key={g.id || g.key} className="flex items-center gap-2 p-3 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+          <div key={g.id || g.key} className="flex items-center gap-2 p-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
             <GripVertical size={12} className="text-gray-300 shrink-0" />
             <div className="flex-1 min-w-0">
               <p className="text-xs font-bold text-gray-900 dark:text-white truncate">{g.en?.name || g.key} <span className="text-[10px] font-normal text-gray-400">· {g.category}</span> <span className="text-[9px] px-1 py-0.5 rounded bg-gray-100 dark:bg-gray-800">{g.access}</span></p>
               <p className="text-[11px] text-gray-500 truncate">{g.en?.tagline}</p>
               <p className="text-[10px] text-gray-400">EN {g.en ? '✓' : '—'} · BN {g.bn?.name ? '✓' : '—'} · Video {g.videoUrlEn ? '✓' : '—'}</p>
             </div>
-            <a href={g.route} target="_blank" rel="noreferrer" className="p-1.5 text-gray-400 hover:text-emerald-600"><ExternalLink size={12} /></a>
-            <button type="button" onClick={() => handleEdit(g)} className="p-1.5 text-gray-400 hover:text-emerald-600"><Edit3 size={12} /></button>
+            <a href={g.route} target="_blank" rel="noreferrer" className="p-1.5 text-gray-400 hover:text-amber-600"><ExternalLink size={12} /></a>
+            <button type="button" onClick={() => handleEdit(g)} className="p-1.5 text-gray-400 hover:text-amber-600"><Edit3 size={12} /></button>
             <button type="button" onClick={() => handleDelete(g.id || g.key)} className="p-1.5 text-gray-400 hover:text-red-500"><Trash2 size={12} /></button>
           </div>
         ))}
         {!guides.length && <p className="text-xs text-gray-400 text-center py-6">No guides yet — click “Seed defaults” or “Add guide”.</p>}
       </div>
+
+      <ConfirmDialog
+        open={confirmSeed}
+        title="Seed default guides?"
+        message={`Seed ${TOOL_GUIDE_SEED.length} default guides from static data? Existing keys will be merged, not deleted.`}
+        confirmLabel="Seed"
+        confirmClassName={THEME.primaryBtn}
+        onConfirm={confirmSeedGuides}
+        onCancel={() => setConfirmSeed(false)}
+      />
+      <ConfirmDialog
+        open={!!confirmDeleteId}
+        title="Delete guide?"
+        message="Delete this guide?"
+        confirmLabel="Delete"
+        danger
+        onConfirm={confirmDeleteGuide}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 }

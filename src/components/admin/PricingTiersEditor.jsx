@@ -7,6 +7,10 @@ import {
   X,
 } from 'lucide-react';
 import { PLAN_ICON_OPTIONS, planIconFor, isValidPlanId } from '../../utils/pricing';
+import { useToast } from '../../contexts/ToastContext';
+import { ADMIN_THEMES } from './adminTheme';
+
+const theme = ADMIN_THEMES.money;
 
 // Admin-facing editor for the public pricing tiers shown on /pricing,
 // /credits and the Landing teaser. Lets the admin add a new plan, remove
@@ -25,6 +29,7 @@ export default function PricingTiersEditor({
   onChangeFreePlan,
   onChangePrices,
 }) {
+  const toast = useToast();
   const [confirmRemoveId, setConfirmRemoveId] = useState(null);
   const [newIdDraft, setNewIdDraft] = useState('');
   const [showAdd, setShowAdd] = useState(false);
@@ -50,11 +55,11 @@ export default function PricingTiersEditor({
   function addPlan() {
     const id = newIdDraft.trim().toLowerCase();
     if (!isValidPlanId(id)) {
-      window.alert('Plan ID must be lowercase letters / numbers / dashes / underscores, 1–32 chars, starting with a letter or number.');
+      toast.error('Plan ID must be lowercase letters / numbers / dashes / underscores, 1–32 chars, starting with a letter or number.');
       return;
     }
     if (prices?.[id]) {
-      window.alert(`Plan "${id}" already exists.`);
+      toast.error(`Plan "${id}" already exists.`);
       return;
     }
     const nextOrder = Math.max(0, ...Object.values(prices || {}).map((p) => Number(p?.order) || 0)) + 1;
@@ -88,10 +93,10 @@ export default function PricingTiersEditor({
   }
 
   return (
-    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+    <div className={`${theme.cardStrong} p-5`}>
       <div className="flex items-start justify-between gap-3 mb-2 flex-wrap">
         <div>
-          <h2 className="text-base font-bold mb-1">Pricing tiers</h2>
+          <h2 className={theme.headerTitle}>Pricing tiers</h2>
           <p className="text-xs text-gray-500 dark:text-gray-400 max-w-xl">
             Add, remove and edit every plan that appears on <code className="px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">/pricing</code>,
             <code className="mx-1 px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">/credits</code>
@@ -103,14 +108,14 @@ export default function PricingTiersEditor({
         <button
           type="button"
           onClick={() => setShowAdd((v) => !v)}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider"
+          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg ${theme.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
         >
           <Plus size={12} /> Add plan
         </button>
       </div>
 
       {showAdd && (
-        <div className="mb-4 mt-3 p-3 rounded-lg border border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-900/20 flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
+        <div className={`mb-4 mt-3 p-3 ${theme.inner} flex flex-col sm:flex-row gap-2 items-stretch sm:items-end`}>
           <div className="flex-1 min-w-0">
             <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1">New plan ID</label>
             <input
@@ -118,7 +123,7 @@ export default function PricingTiersEditor({
               value={newIdDraft}
               onChange={(e) => setNewIdDraft(e.target.value)}
               placeholder="e.g. team, lifetime, agency"
-              className="w-full px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm font-mono focus:outline-none focus:border-green-500"
+              className={`w-full px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm font-mono focus:outline-none ${theme.focus}`}
             />
             <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
               Lowercase, alphanumeric, dash or underscore. This is permanent — pick carefully.
@@ -128,7 +133,7 @@ export default function PricingTiersEditor({
             <button
               type="button"
               onClick={addPlan}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider"
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg ${theme.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
             >
               Create
             </button>
@@ -444,11 +449,11 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
 function PlanShell({ titleBadge, title, subtitle, iconValue, onIconChange, onRequestRemove, children }) {
   const Icon = planIconFor(iconValue);
   return (
-    <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 p-4">
+    <div className={`${theme.inner} p-4`}>
       <div className="flex items-start justify-between gap-3 mb-3 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="p-2 rounded-md bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
-            <Icon size={16} className="text-green-500" />
+          <div className={`p-2 rounded-md ${theme.iconChip}`}>
+            <Icon size={16} />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -484,8 +489,8 @@ function PlanShell({ titleBadge, title, subtitle, iconValue, onIconChange, onReq
       </div>
       {children}
       <style>{`
-        .input { width: 100%; padding: 0.4rem 0.625rem; background: white; border: 1px solid rgb(229 231 235); border-radius: 0.5rem; font-size: 0.75rem; outline: none; }
-        .input:focus { border-color: rgb(34 197 94); }
+        .input { width: 100%; padding: 0.4rem 0.625rem; background: white; border: 1px solid rgb(229 231 235); border-radius: 0.5rem; font-size: 0.75rem; outline: none; font-variant-numeric: tabular-nums; }
+        .input:focus { border-color: rgb(5 150 105); }
         .dark .input { background: rgb(17 24 39); border-color: rgb(55 65 81); color: rgb(229 231 235); }
       `}</style>
     </div>
@@ -544,7 +549,7 @@ function FeaturesEditor({ features, onChange }) {
         <button
           type="button"
           onClick={addFeature}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-green-100 hover:bg-green-200 dark:bg-green-900/30 dark:hover:bg-green-900/60 text-green-700 dark:text-green-300 text-[10px] font-bold uppercase tracking-wider"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider"
         >
           <Plus size={10} /> Add
         </button>
@@ -583,7 +588,7 @@ function FeaturesEditor({ features, onChange }) {
                 value={feat}
                 onChange={(e) => updateAt(idx, e.target.value)}
                 placeholder="e.g. Priority generation queue"
-                className="flex-1 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none focus:border-green-500"
+                className={`flex-1 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none ${theme.focus}`}
               />
               <button
                 type="button"
@@ -604,7 +609,7 @@ function FeaturesEditor({ features, onChange }) {
 function ConfirmRemoveModal({ id, name, onConfirm, onCancel }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-md w-full p-5">
+      <div className={`${theme.cardStrong} shadow-2xl max-w-md w-full p-5`}>
         <h3 className="text-base font-bold mb-1.5 flex items-center gap-1.5">
           <Trash2 size={14} className="text-red-500" /> Remove plan "{name}"?
         </h3>

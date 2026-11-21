@@ -18,6 +18,10 @@ import { useToast } from '../../contexts/ToastContext';
 import { PROVIDERS } from '../../services/aiApi';
 import { getAllTierApiKeys, setTierApiKey, TIER_PLAN_IDS } from '../../services/userService';
 import { maskAdminKey } from '../../services/adminPanelHelpers';
+import ConfirmDialog from './ConfirmDialog';
+import { ADMIN_THEMES } from './adminTheme';
+
+const theme = ADMIN_THEMES.ai;
 
 const TIER_COPY = {
   free: {
@@ -37,6 +41,7 @@ export default function TierApiKeysCard() {
   const [loadError, setLoadError] = useState('');
   const [inputs, setInputs] = useState({});
   const [savingKey, setSavingKey] = useState('');
+  const [confirmRemove, setConfirmRemove] = useState(null); // { tier, provider } or null
 
   async function load() {
     setLoading(true);
@@ -75,7 +80,13 @@ export default function TierApiKeysCard() {
   }
 
   async function handleRemove(tier, provider) {
-    if (!window.confirm(`Remove the ${provider} key for the ${tier} tier? Users on that tier will fall back to their own keys.`)) return;
+    setConfirmRemove({ tier, provider });
+  }
+
+  async function confirmRemoveKey() {
+    const { tier, provider } = confirmRemove || {};
+    if (!tier || !provider) return;
+    setConfirmRemove(null);
     setSavingKey(`${tier}:${provider}`);
     try {
       await setTierApiKey(tier, provider, '');
@@ -95,18 +106,27 @@ export default function TierApiKeysCard() {
   if (loading) {
     return (
       <div className="flex items-center gap-2 py-6 text-sm text-gray-500">
-        <Loader2 size={16} className="animate-spin text-green-500" /> Loading tier keys…
+        <Loader2 size={16} className={`${theme.accentText} animate-spin`} /> Loading tier keys…
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      <div className={`flex items-center gap-2 px-4 py-2.5 rounded-xl ${theme.hero} font-mono text-xs`}>
+        <span className="flex gap-1.5 shrink-0">
+          <span className="w-2.5 h-2.5 rounded-full bg-red-400/80" />
+          <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
+          <span className="w-2.5 h-2.5 rounded-full bg-green-400/80" />
+        </span>
+        <span className="truncate">tier_api_keys — admin fallback</span>
+        <span className="ml-auto shrink-0 text-slate-500 dark:text-slate-400">{PROVIDERS.length} providers</span>
+      </div>
       <div>
         <p className="text-sm text-gray-600 dark:text-gray-300">
           Admin fallback keys, one per provider per tier. They are spent only when a user&apos;s own key
           fails or hits its limit (API Mode 2) or when API Mode is &ldquo;Admin keys only&rdquo; (mode 3).
-          Keys are stored in the admin-only <code className="text-[11px]">tier_api_keys</code> collection —
+          Keys are stored in the admin-only <code className={theme.keyChip}>tier_api_keys</code> collection —
           never in the public settings document.
         </p>
         {loadError && (
@@ -119,12 +139,12 @@ export default function TierApiKeysCard() {
       {TIER_PLAN_IDS.map((tier) => {
         const tierKeys = keys?.[tier] || {};
         return (
-          <div key={tier} className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
+          <div key={tier} className={`${theme.inner} p-4`}>
             <div className="flex items-center justify-between gap-2 mb-1">
               <h3 className="text-sm font-bold flex items-center gap-2">
-                <KeyRound size={14} className="text-green-500" /> {TIER_COPY[tier].label}
+                <KeyRound size={14} className={theme.accentText} /> {TIER_COPY[tier].label}
               </h3>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+              <span className="text-[10px] font-bold uppercase tracking-wider tabular-nums text-gray-500">
                 {Object.keys(tierKeys).length} / {PROVIDERS.length} providers
               </span>
             </div>
@@ -135,10 +155,10 @@ export default function TierApiKeysCard() {
                 const inputValue = inputs[`${tier}:${p.id}`] || '';
                 const busy = savingKey === `${tier}:${p.id}`;
                 return (
-                  <div key={p.id} className="flex items-center gap-2 flex-wrap rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 px-3 py-2">
-                    <span className="w-28 text-xs font-bold text-gray-600 dark:text-gray-300 truncate">{p.name}</span>
+                  <div key={p.id} className={`${theme.card} flex items-center gap-2 flex-wrap px-3 py-2`}>
+                    <span className="w-28 text-xs font-bold font-mono text-gray-600 dark:text-gray-300 truncate">{p.name}</span>
                     {existing ? (
-                      <span className="text-[10px] font-mono px-2 py-1 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">
+                      <span className={theme.keyChip}>
                         {maskAdminKey(existing)}
                       </span>
                     ) : (
@@ -150,13 +170,13 @@ export default function TierApiKeysCard() {
                       value={inputValue}
                       onChange={(e) => setInput(tier, p.id, e.target.value)}
                       placeholder={existing ? 'Replace key…' : (p.keyHint ? `Format: ${p.keyHint}` : `Paste ${p.keyPrefix || p.name} key`)}
-                      className="flex-1 min-w-[140px] px-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
+                      className={`flex-1 min-w-[140px] px-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none ${theme.focus}`}
                     />
                     <button
                       type="button"
                       onClick={() => handleSave(tier, p.id)}
                       disabled={!inputValue || busy}
-                      className="px-2.5 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                      className={`px-2.5 py-1.5 rounded-lg ${theme.primaryBtn} text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
                     >
                       {busy ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />} Save
                     </button>
@@ -178,9 +198,18 @@ export default function TierApiKeysCard() {
           </div>
         );
       })}
-      <button type="button" onClick={load} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold uppercase tracking-wider hover:border-green-500 hover:text-green-500">
+      <button type="button" onClick={load} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider`}>
         <RefreshCw size={12} /> Reload keys
       </button>
+      <ConfirmDialog
+        open={!!confirmRemove}
+        title="Remove tier key?"
+        message={confirmRemove ? `Remove the ${confirmRemove.provider} key for the ${confirmRemove.tier} tier? Users on that tier will fall back to their own keys.` : ''}
+        confirmLabel="Remove"
+        danger
+        onConfirm={confirmRemoveKey}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </div>
   );
 }

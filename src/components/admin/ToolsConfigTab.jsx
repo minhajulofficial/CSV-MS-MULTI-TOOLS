@@ -5,7 +5,11 @@ import {
 } from 'lucide-react';
 import { TOOL_META, DEFAULT_TOOLS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys } from '../../services/userService';
 import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
+import { ADMIN_THEMES } from './adminTheme';
+import AdminSectionHeader from './AdminSectionHeader';
 import { getSiteKeyPool, saveSiteKeyPool, testTrackerKey, listUserKeys, countUserSearches, maskKey, newPoolKey } from '../../services/adobeTrackerAdmin';
+
+const theme = ADMIN_THEMES.ai;
 
 const ICONS = {
   generator:  Sparkles,
@@ -80,13 +84,20 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
 
   return (
     <div className="space-y-5">
+      <div className={`flex items-center gap-2 px-4 py-2.5 rounded-xl ${theme.hero} font-mono text-xs`}>
+        <span className="flex gap-1.5 shrink-0">
+          <span className="w-2.5 h-2.5 rounded-full bg-red-400/80" />
+          <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
+          <span className="w-2.5 h-2.5 rounded-full bg-green-400/80" />
+        </span>
+        <span className="truncate">csvtree://tools — console</span>
+        <span className="ml-auto shrink-0 text-slate-500 dark:text-slate-400">{sortedKeys.length} tools</span>
+      </div>
       <AdobeTrackerLimitsCard settingsDraft={settingsDraft} setSettingsDraft={setSettingsDraft} />
       <SiteKeyPoolCard />
       <UserKeysCard />
-      <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-        <h2 className="text-base font-bold mb-1 flex items-center gap-2">
-          <Wrench size={14} className="text-green-500" /> Tool gating
-        </h2>
+      <div className={`${theme.card} p-5`}>
+        <AdminSectionHeader theme={theme} icon={Wrench} title="Tool gating" />
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
           Decide who gets each tool, how many credits a successful run costs, <em>where</em> it appears in the
           site navigation and whether it&apos;s highlighted as featured. Use <em>Position</em> (or the ▲ / ▼ arrows)
@@ -132,7 +143,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
             return (
               <div
                 key={key}
-                className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-3 grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto_auto] gap-3 items-center"
+                className={`${theme.inner} p-3 grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto_auto] gap-3 items-center`}
               >
                 <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-green-500 to-emerald-600 text-white flex items-center justify-center shadow-md shrink-0">
                   <Icon size={15} />
@@ -154,7 +165,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                       </span>
                     )}
                   </p>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{meta.route}</p>
+                  <p className="text-[11px] font-mono text-gray-500 dark:text-gray-400 truncate">{meta.route}</p>
                 </div>
 
                 <div className="col-span-2 sm:col-span-1 flex items-center gap-1">
@@ -166,7 +177,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                       className={`px-2.5 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all border ${
                         access === opt
                           ? ACCESS_TONES[opt]
-                          : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-green-400'
+                          : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-cyan-400'
                       }`}
                     >
                       {opt}
@@ -184,7 +195,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     step={1}
                     value={cost}
                     onChange={(e) => patchTool(key, { cost: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-20 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none focus:border-green-500 transition-all"
+                    className={`w-20 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs tabular-nums focus:outline-none ${theme.focus} transition-all`}
                   />
                   <button
                     type="button"
@@ -202,7 +213,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     type="button"
                     onClick={() => patchTool(key, { enabled: !enabled })}
                     title={enabled ? 'Turn tool off (hides it from non-admin users)' : 'Turn tool back on'}
-                    className={`w-10 h-5 rounded-full flex items-center transition-colors ${enabled ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}
+                    className={`w-10 h-5 rounded-full flex items-center transition-colors ${enabled ? `${theme.toggleOn} justify-end` : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}
                   >
                     <span className="block w-4 h-4 rounded-full bg-white shadow mx-0.5" />
                   </button>
@@ -217,7 +228,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     onClick={() => rank > 1 && swapOrder(key, sortedKeys[rank - 2])}
                     disabled={rank <= 1}
                     title="Move up in menus"
-                    className="p-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:text-green-600 hover:border-green-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className="p-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:text-cyan-600 hover:border-cyan-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                   >
                     <ArrowUp size={11} />
                   </button>
@@ -226,7 +237,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     onClick={() => rank < sortedKeys.length && swapOrder(key, sortedKeys[rank])}
                     disabled={rank >= sortedKeys.length}
                     title="Move down in menus"
-                    className="p-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:text-green-600 hover:border-green-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className="p-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:text-cyan-600 hover:border-cyan-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                   >
                     <ArrowDown size={11} />
                   </button>
@@ -245,7 +256,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                       }
                       patchTool(key, { order: Math.max(0, Math.floor(Number(v) || 0)) });
                     }}
-                    className="w-16 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none focus:border-green-500 transition-all"
+                    className={`w-16 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs tabular-nums focus:outline-none ${theme.focus} transition-all`}
                   />
                   <span className="text-[10px] text-gray-400 dark:text-gray-500">
                     #{rank} in menus
@@ -270,7 +281,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                   <select
                     value={cfg.section || 'others'}
                     onChange={(e) => patchTool(key, { section: e.target.value })}
-                    className="px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-[10px] font-bold uppercase tracking-wider focus:outline-none focus:border-green-500 transition-all"
+                    className={`px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-[10px] font-bold uppercase tracking-wider focus:outline-none ${theme.focus} transition-all`}
                   >
                     <option value="main">Main Menu</option>
                     <option value="others">Others Tools</option>
@@ -297,7 +308,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                         const n = Math.max(0, Math.floor(Number(v) || 0));
                         patchTool(key, { uploadLimit: n });
                       }}
-                      className="w-24 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none focus:border-green-500 transition-all"
+                      className={`w-24 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs tabular-nums focus:outline-none ${theme.focus} transition-all`}
                     />
                     <button
                       type="button"
@@ -324,10 +335,8 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         </div>
       </div>
 
-      <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-        <h2 className="text-base font-bold mb-1 flex items-center gap-2">
-          <RefreshCw size={14} className="text-green-500" /> Credit auto-reset
-        </h2>
+      <div className={`${theme.card} p-5`}>
+        <AdminSectionHeader theme={theme} icon={RefreshCw} title="Credit auto-reset" />
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
           Credit reset is now configured <strong>per plan</strong> in the Pricing tiers tab.
           Each plan has its own reset amount, strategy, and expiry settings. Edit any plan card to configure:
@@ -352,7 +361,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
       <button
         onClick={onSave}
         disabled={saving}
-        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40"
+        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}
       >
         {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
         Save settings
@@ -393,20 +402,18 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
   function patch(p) {
     setSettingsDraft({ ...settingsDraft, adTracker: { ...cfg, ...p } });
   }
-  const inputCls = 'w-24 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500';
-  const textCls = 'w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500';
+  const inputCls = `w-24 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm tabular-nums focus:outline-none ${theme.focus}`;
+  const textCls = `w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`;
   return (
-    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-      <h2 className="text-base font-bold mb-1 flex items-center gap-2">
-        <TrendingUp size={14} className="text-green-500" /> Adobe Tracker limits
-      </h2>
+    <div className={`${theme.card} p-5`}>
+      <AdminSectionHeader theme={theme} icon={TrendingUp} title="Adobe Tracker limits" />
       <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
         Who may search, how many searches per day and how many results each search returns — enforced
         server-side. Daily searches <strong>-1</strong> means unlimited. After the quota runs out, users
         are asked for their own Apify key (if enabled below).
       </p>
       <div className="grid md:grid-cols-2 gap-4">
-        <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2.5">
+        <div className={`${theme.inner} p-3 space-y-2.5`}>
           <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Free plan</p>
           <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
             <input type="checkbox" checked={cfg.freeEnabled !== false} onChange={(e) => patch({ freeEnabled: e.target.checked })} className="accent-green-500" />
@@ -421,7 +428,7 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
             <input type="number" min={1} max={50} value={cfg.freeResultsPerSearch} onChange={(e) => patch({ freeResultsPerSearch: numOr(e.target.value, 20, 1, 50) })} className={inputCls} />
           </div>
         </div>
-        <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2.5">
+        <div className={`${theme.inner} p-3 space-y-2.5`}>
           <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Paid plans</p>
           <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
             <span className="flex-1">Daily searches (-1 = unlimited)</span>
@@ -433,12 +440,12 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
           </div>
         </div>
       </div>
-      <div className="mt-4 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2.5">
+      <div className={`mt-4 ${theme.inner} p-3 space-y-2.5`}>
         <div className="grid md:grid-cols-2 gap-3">
           <label className="block text-xs text-gray-600 dark:text-gray-300">
             <span className="block mb-1 font-semibold">Which key serves searches</span>
             <select value={['admin', 'user'].includes(cfg.apiSource) ? cfg.apiSource : 'auto'} onChange={(e) => patch({ apiSource: e.target.value })}
-              className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
+              className={textCls}>
               <option value="auto">Auto — site quota first, own key after</option>
               <option value="admin">Site keys only (ignore user keys)</option>
               <option value="user">Own key only (required)</option>
@@ -450,7 +457,7 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
           </label>
         </div>
         <div className="grid md:grid-cols-2 gap-3">
-          <div className="p-2.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-1.5">
+          <div className={`${theme.card} p-2.5 space-y-1.5`}>
             <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300">Free plan</p>
             <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
               <input type="checkbox" checked={cfg.byoFree === true} onChange={(e) => patch({ byoFree: e.target.checked })} className="accent-green-500" />
@@ -461,7 +468,7 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
               Contributor search allowed
             </label>
           </div>
-          <div className="p-2.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-1.5">
+          <div className={`${theme.card} p-2.5 space-y-1.5`}>
             <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300">Paid plans</p>
             <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
               <input type="checkbox" checked={cfg.byoPro !== false} onChange={(e) => patch({ byoPro: e.target.checked })} className="accent-green-500" />
@@ -498,7 +505,7 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
 
 function SmallBtn({ children, onClick, disabled, tone = 'default' }) {
   const tones = {
-    default: 'border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500',
+    default: 'border-gray-200 dark:border-gray-700 hover:border-cyan-400 hover:text-cyan-600 dark:hover:text-cyan-400',
     danger: 'border-gray-200 dark:border-gray-700 hover:border-red-500 hover:text-red-500',
     primary: 'bg-green-500 hover:bg-green-600 text-white border-green-500',
   };
@@ -567,10 +574,8 @@ function SiteKeyPoolCard() {
   }
 
   return (
-    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-      <h2 className="text-base font-bold mb-1 flex items-center gap-2">
-        <Key size={14} className="text-green-500" /> Adobe Tracker — site API pool
-      </h2>
+    <div className={`${theme.card} p-5`}>
+      <AdminSectionHeader theme={theme} icon={Key} title="Adobe Tracker — site API pool" />
       <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
         Add one or more tracker API keys. Requests rotate with automatic failover — a dead key is
         skipped. Keys live in the admin-only <code>app_config</code> doc, never in public settings.
@@ -584,7 +589,7 @@ function SiteKeyPoolCard() {
           {(keys || []).map((k) => {
             const tr = testResult[k.id];
             return (
-              <div key={k.id} className="p-2.5 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+              <div key={k.id} className={`${theme.inner} p-2.5`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
@@ -592,7 +597,7 @@ function SiteKeyPoolCard() {
                     onChange={(e) => setKeys((keys || []).map((x) => (x.id === k.id ? { ...x, label: e.target.value } : x)))}
                     onBlur={() => persist(keys)}
                     placeholder="Label (e.g. Main)"
-                    className="w-28 px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500"
+                    className={`w-28 px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none ${theme.focus}`}
                   />
                   <input
                     type="password"
@@ -600,7 +605,7 @@ function SiteKeyPoolCard() {
                     onChange={(e) => setKeys((keys || []).map((x) => (x.id === k.id ? { ...x, key: e.target.value } : x)))}
                     onBlur={() => persist(keys)}
                     placeholder="Paste key…"
-                    className="flex-1 min-w-[140px] px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
+                    className={`flex-1 min-w-[140px] px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none ${theme.focus}`}
                   />
                   <label className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
                     <input type="checkbox" checked={k.active !== false} onChange={(e) => update(k.id, { active: e.target.checked })} className="accent-green-500" />
@@ -669,10 +674,8 @@ function UserKeysCard() {
   }
 
   return (
-    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-      <h2 className="text-base font-bold mb-1 flex items-center gap-2">
-        <Users size={14} className="text-green-500" /> User-submitted API keys
-      </h2>
+    <div className={`${theme.card} p-5`}>
+      <AdminSectionHeader theme={theme} icon={Users} title="User-submitted API keys" />
       <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
         Every key users add inside the tracker is stored on their own account and listed here for
         oversight — email, key, added date and all-time search count.
@@ -685,21 +688,21 @@ function UserKeysCard() {
       {err && <p className="text-[11px] text-red-500 mt-2">{err}</p>}
       {rows && (
         <>
-          <p className="text-[11px] text-gray-400 mb-2">{rows.length} user(s) with a saved key. <button onClick={load} className="text-green-600 dark:text-green-400 font-bold hover:underline">Reload</button></p>
+          <p className="text-[11px] text-gray-400 mb-2">{rows.length} user(s) with a saved key. <button onClick={load} className={`${theme.accentText} font-bold hover:underline`}>Reload</button></p>
           {rows.length === 0 ? (
             <p className="text-xs text-gray-400 py-3 text-center">No user keys yet.</p>
           ) : (
             <div className="space-y-1.5 max-h-72 overflow-y-auto">
               {rows.map((r) => (
-                <div key={r.uid} className="flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs">
+                <div key={r.uid} className={`${theme.inner} flex flex-wrap items-center gap-2 px-2.5 py-2 text-xs`}>
                   <span className="font-semibold text-gray-700 dark:text-gray-200 truncate max-w-[180px]">{r.email || r.uid.slice(0, 8)}</span>
                   <code className="font-mono text-[11px] text-gray-500 dark:text-gray-400">
                     {revealed[r.uid] ? r.key : maskKey(r.key)}
                   </code>
-                  <button onClick={() => setRevealed((p) => ({ ...p, [r.uid]: !p[r.uid] }))} className="p-1 rounded text-gray-400 hover:text-green-500" title="Reveal / hide">
+                  <button onClick={() => setRevealed((p) => ({ ...p, [r.uid]: !p[r.uid] }))} className="p-1 rounded text-gray-400 hover:text-cyan-500" title="Reveal / hide">
                     <Eye size={12} />
                   </button>
-                  <button onClick={() => copy(r.key)} className="p-1 rounded text-gray-400 hover:text-green-500" title="Copy">
+                  <button onClick={() => copy(r.key)} className="p-1 rounded text-gray-400 hover:text-cyan-500" title="Copy">
                     <Copy size={12} />
                   </button>
                   <span className="ml-auto text-[10px] text-gray-400">

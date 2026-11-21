@@ -45,7 +45,10 @@ import {
 import { getAppSettings, updateAppSettings, listAllUsers } from '../../services/userService';
 import { isPremium } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
+import ConfirmDialog from './ConfirmDialog';
 import ReportBanner from '../reports/ReportBanner';
+import { ADMIN_THEMES } from './adminTheme';
+import AdminSectionHeader from './AdminSectionHeader';
 
 function Field({ label, children, hint }) {
   return (
@@ -57,9 +60,9 @@ function Field({ label, children, hint }) {
   );
 }
 
-const inputCls = 'w-full px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-sm focus:outline-none focus:border-green-500 transition-colors';
+const inputCls = 'w-full px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-sm focus:outline-none focus:border-amber-500 transition-colors';
 const btnGhost = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[11px] font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-40 transition-colors';
-const btnGreen = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold disabled:opacity-40 transition-colors';
+const btnGreen = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold disabled:opacity-40 transition-colors';
 const btnRed = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-300 bg-white dark:bg-gray-800 text-[11px] font-bold hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40 transition-colors';
 
 const emptyLicense = (key) => ({
@@ -76,6 +79,7 @@ const emptyLicense = (key) => ({
 });
 
 export default function PhotoroomAdminTab() {
+  const THEME = ADMIN_THEMES.content;
   const toast = useToast();
   const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState(false);
@@ -85,6 +89,7 @@ export default function PhotoroomAdminTab() {
   const [selKey, setSelKey] = useState('');
   const [licDraft, setLicDraft] = useState(null);
   const [licDirty, setLicDirty] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   const [cfgDraft, setCfgDraft] = useState(null);
   const [cfgDirty, setCfgDirty] = useState(false);
@@ -175,7 +180,12 @@ export default function PhotoroomAdminTab() {
 
   async function revokeLicense() {
     if (!selLicense) return;
-    if (!window.confirm(`Delete license ${selLicense.id}? The extension will stop working for it.`)) return;
+    setConfirmRevoke(true);
+  }
+
+  async function confirmRevokeLicense() {
+    setConfirmRevoke(false);
+    if (!selLicense) return;
     setBusy(true); setErr(null);
     try {
       await deletePhotoroomLicense(selLicense.id);
@@ -288,7 +298,7 @@ export default function PhotoroomAdminTab() {
       onClick={() => setTab(id)}
       className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
         tab === id
-          ? 'bg-green-500 text-white'
+          ? THEME.pillActive
           : 'border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
       }`}
     >
@@ -318,24 +328,22 @@ export default function PhotoroomAdminTab() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-        <h2 className="text-base font-bold mb-1 flex items-center gap-2">
-          <Sparkles size={14} className="text-green-500" /> Photoroom extension control
-        </h2>
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Full remote control of the &quot;CSV Tree - Photoroom&quot; extension. Licenses, credit
-          balance, buy URLs, promo flags and update gating are all served to
-          every install from here (via the Vercel <code className="font-mono">/api</code> functions).
-        </p>
-        <div className="flex flex-wrap items-center gap-2 mt-4">
-          {navBtn('overview', 'Overview')}
-          {navBtn('licenses', 'Licenses')}
-          {navBtn('settings', 'Settings')}
-          {navBtn('content', 'Tool Page Content')}
-          <button onClick={() => { setErr(null); refreshAll(); }} className={`ml-auto ${btnGhost}`}>
+      <AdminSectionHeader
+        theme={THEME}
+        icon={Sparkles}
+        title="Photoroom extension control"
+        tagline="Full remote control of the &quot;CSV Tree - Photoroom&quot; extension. Licenses, credit balance, buy URLs, promo flags and update gating are all served to every install from here (via the Vercel /api functions)."
+        actions={(
+          <button onClick={() => { setErr(null); refreshAll(); }} className={btnGhost}>
             <RefreshCw size={11} /> Refresh
           </button>
-        </div>
+        )}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        {navBtn('overview', 'Overview')}
+        {navBtn('licenses', 'Licenses')}
+        {navBtn('settings', 'Settings')}
+        {navBtn('content', 'Tool Page Content')}
       </div>
 
       {err && (
@@ -346,9 +354,9 @@ export default function PhotoroomAdminTab() {
 
       {tab === 'overview' && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center shadow-md shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-md shrink-0">
                 <Sparkles size={20} />
               </div>
               <div className="min-w-0">
@@ -361,7 +369,7 @@ export default function PhotoroomAdminTab() {
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 stagger-children">
               {overviewCards.map((c) => (
-                <div key={c.label} className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4">
+                <div key={c.label} className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4">
                   <div className="flex items-center gap-2 mb-2">
                     <div className={`p-1.5 rounded-lg ${c.tone}`}>{c.icon}</div>
                     <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{c.label}</span>
@@ -374,9 +382,9 @@ export default function PhotoroomAdminTab() {
           </div>
 
           <div className="grid lg:grid-cols-2 gap-4">
-            <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
               <h4 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-                <Link2 size={13} className="text-green-500" /> Buy links served to the extension
+                <Link2 size={13} className="text-amber-600 dark:text-amber-400" /> Buy links served to the extension
               </h4>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
                 Shown inside the side panel when a user runs out of credits or needs a license. Update these from
@@ -389,7 +397,7 @@ export default function PhotoroomAdminTab() {
                     href={cfgDraft?.settings?.buy_license_url || ''}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-green-600 dark:text-green-400 hover:underline font-mono text-[10px] truncate"
+                    className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline font-mono text-[10px] truncate"
                   >
                     {cfgDraft?.settings?.buy_license_url || '—'} <ExternalLink size={9} />
                   </a>
@@ -400,7 +408,7 @@ export default function PhotoroomAdminTab() {
                     href={cfgDraft?.settings?.buy_credit_url || ''}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-green-600 dark:text-green-400 hover:underline font-mono text-[10px] truncate"
+                    className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline font-mono text-[10px] truncate"
                   >
                     {cfgDraft?.settings?.buy_credit_url || '—'} <ExternalLink size={9} />
                   </a>
@@ -408,9 +416,9 @@ export default function PhotoroomAdminTab() {
               </div>
             </div>
 
-            <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+            <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
               <h4 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-                <BarChart3 size={13} className="text-green-500" /> Quick actions
+                <BarChart3 size={13} className="text-amber-600 dark:text-amber-400" /> Quick actions
               </h4>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
                 Jump straight into the most common maintenance tasks.
@@ -439,10 +447,10 @@ export default function PhotoroomAdminTab() {
 
       {tab === 'licenses' && (
         <div className="grid lg:grid-cols-[280px_1fr] gap-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-bold flex items-center gap-1.5">
-                <KeyRound size={13} className="text-green-500" /> License keys
+                <KeyRound size={13} className="text-amber-600 dark:text-amber-400" /> License keys
               </h3>
               <button onClick={handleNewLicense} className={`${btnGreen} !px-2.5 !py-1`}>
                 <Plus size={11} /> New
@@ -460,7 +468,7 @@ export default function PhotoroomAdminTab() {
                     onClick={() => selectLicense(l.id)}
                     className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors ${
                       selKey === l.id
-                        ? 'border-green-500 bg-green-50 dark:bg-green-900/20'
+                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20'
                         : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-700'
                     }`}
                   >
@@ -483,7 +491,7 @@ export default function PhotoroomAdminTab() {
             </div>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
             {licDraft ? (
               <>
                 <div className="flex items-center justify-between flex-wrap gap-2">
@@ -592,7 +600,7 @@ export default function PhotoroomAdminTab() {
         <div className="max-w-3xl space-y-4">
           {cfgDraft ? (
             <>
-              <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+              <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold">Global settings</h3>
                   <button onClick={saveConfig} disabled={busy || !cfgDirty} className={btnGreen}>
@@ -628,14 +636,14 @@ export default function PhotoroomAdminTab() {
                       type="checkbox"
                       checked={!!cfgDraft.settings.hide_ai_tools_promo}
                       onChange={(e) => { setCfgDraft({ ...cfgDraft, settings: { ...cfgDraft.settings, hide_ai_tools_promo: e.target.checked } }); setCfgDirty(true); }}
-                      className="h-4 w-4 rounded border-gray-300 text-green-500 focus:ring-green-500"
+                      className="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
                     />
                     <span className="text-xs text-gray-600 dark:text-gray-300">Hide AI tools promo in the extension popup</span>
                   </label>
                 </div>
               </div>
 
-              <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+              <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
                 <h3 className="text-sm font-bold">Update gating &amp; kill switch</h3>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <label className="flex items-center gap-2 pt-5">
@@ -643,7 +651,7 @@ export default function PhotoroomAdminTab() {
                       type="checkbox"
                       checked={!!cfgDraft.update.enabled}
                       onChange={(e) => { setCfgDraft({ ...cfgDraft, update: { ...cfgDraft.update, enabled: e.target.checked } }); setCfgDirty(true); }}
-                      className="h-4 w-4 rounded border-gray-300 text-green-500 focus:ring-green-500"
+                      className="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
                     />
                     <span className="text-xs text-gray-600 dark:text-gray-300">
                       {cfgDraft.update.enabled ? 'Extension enabled' : 'KILL SWITCH ON — extension disabled'}
@@ -654,7 +662,7 @@ export default function PhotoroomAdminTab() {
                       type="checkbox"
                       checked={!!cfgDraft.update.updateAvailable}
                       onChange={(e) => { setCfgDraft({ ...cfgDraft, update: { ...cfgDraft.update, updateAvailable: e.target.checked } }); setCfgDirty(true); }}
-                      className="h-4 w-4 rounded border-gray-300 text-green-500 focus:ring-green-500"
+                      className="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
                     />
                     <span className="text-xs text-gray-600 dark:text-gray-300">Update available (prompt users)</span>
                   </label>
@@ -685,7 +693,7 @@ export default function PhotoroomAdminTab() {
 
       {tab === 'content' && (
         <div className="max-w-3xl space-y-4">
-          <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold">Tool Page Content</h3>
               <button onClick={saveContent} disabled={busy || !contentDirty} className={btnGreen}>
@@ -784,6 +792,16 @@ export default function PhotoroomAdminTab() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmRevoke}
+        title="Delete license?"
+        message={selLicense ? `Delete license ${selLicense.id}? The extension will stop working for it.` : ''}
+        confirmLabel="Delete"
+        danger
+        onConfirm={confirmRevokeLicense}
+        onCancel={() => setConfirmRevoke(false)}
+      />
     </div>
   );
 }

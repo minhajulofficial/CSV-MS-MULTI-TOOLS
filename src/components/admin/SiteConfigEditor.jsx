@@ -24,6 +24,7 @@ import {
 import { detectSecret } from '../../utils/secretGuard';
 import { uploadBrandImage } from '../../services/brandingUploads';
 import { AD_AUDIENCES } from '../AdSlot';
+import { ADMIN_THEMES } from './adminTheme';
 
 const SECTIONS = [
   { id: 'brand', label: 'Branding & logo', icon: Palette, keywords: 'logo name tagline favicon' },
@@ -103,7 +104,7 @@ function Text({ value, onChange, placeholder, type = 'text' }) {
         value={value ?? ''}
         onChange={(e) => onChange(type === 'number' ? Number(e.target.value) || 0 : e.target.value)}
         placeholder={placeholder}
-        className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+        className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500"
       />
       {isText && <SecretWarning value={value} />}
     </div>
@@ -118,7 +119,7 @@ function TextArea({ value, onChange, placeholder, rows = 3 }) {
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
-        className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500 resize-y"
+        className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500 resize-y"
       />
       <SecretWarning value={value} />
     </div>
@@ -158,13 +159,13 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...', slot =
           value={value ?? ''}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="flex-1 px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500"
+          className="flex-1 px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500"
         />
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={uploading}
-          className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-500 hover:text-green-500 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-40"
+          className="px-3 py-2 rounded-md border border-gray-200 dark:border-gray-700 hover:border-slate-500 hover:text-slate-700 dark:hover:text-slate-200 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-40"
         >
           {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
           {uploading ? 'Uploading…' : 'Upload'}
@@ -207,7 +208,7 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...', slot =
 function Toggle({ value, onChange, label }) {
   return (
     <label className="flex items-center gap-2 cursor-pointer">
-      <input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} className="accent-green-500 w-4 h-4" />
+      <input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} className="accent-slate-600 dark:accent-slate-400 w-4 h-4" />
       <span className="text-xs text-gray-700 dark:text-gray-300">{label}</span>
     </label>
   );
@@ -216,14 +217,14 @@ function Toggle({ value, onChange, label }) {
 function Section({ id, title, icon: Icon, open, setOpen, children, hidden, badge }) {
   if (hidden) return null;
   return (
-    <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+    <div className="rounded-md bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
       <button
         type="button"
         onClick={() => setOpen(open === id ? null : id)}
         className="w-full flex items-center justify-between px-5 py-3.5 text-left"
       >
         <span className="flex items-center gap-2.5 min-w-0">
-          <Icon size={14} className="text-green-500 flex-shrink-0" />
+          <Icon size={14} className="text-slate-500 dark:text-slate-400 flex-shrink-0" />
           <span className="text-sm font-bold truncate">{title}</span>
           {badge && (
             <span className="ml-1 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400">
@@ -259,7 +260,7 @@ function ListEditor({ items = [], onChange, renderItem, newItem, addLabel = 'Add
   return (
     <div className="space-y-3">
       {items.map((item, idx) => (
-        <div key={item.id || idx} className="rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-3">
+        <div key={item.id || idx} className="rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-3">
           {renderItem(item, idx, (patch) => update(idx, patch))}
           <div className="flex items-center justify-end gap-1 mt-2">
             <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0}
@@ -276,7 +277,7 @@ function ListEditor({ items = [], onChange, renderItem, newItem, addLabel = 'Add
       <button
         type="button"
         onClick={() => onChange([...items, { id: genId(), ...newItem }])}
-        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-700 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-green-500 hover:border-green-500 transition-colors"
+        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-700 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-slate-700 dark:hover:text-slate-200 hover:border-slate-500 transition-colors"
       >
         <Plus size={12} /> {addLabel}
       </button>
@@ -285,6 +286,7 @@ function ListEditor({ items = [], onChange, renderItem, newItem, addLabel = 'Add
 }
 
 export default function SiteConfigEditor({ draft, setDraft }) {
+  const THEME = ADMIN_THEMES.system;
   const [open, setOpen] = useState('brand');
   const [activeCategory, setActiveCategory] = useState('layout');
   const [searchQuery, setSearchQuery] = useState('');
@@ -388,7 +390,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                   onClick={() => { setActiveCategory(c.id); setSearchQuery(''); }}
                   className={`px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5 ${
                     isActive
-                      ? 'bg-green-500 text-white'
+                      ? THEME.pillActive
                       : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
                   }`}
                 >
@@ -405,7 +407,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search settings… (e.g. adsterra, slug, footer)"
-              className="w-full pl-7 pr-7 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-full text-xs focus:outline-none focus:border-green-500"
+              className="w-full pl-7 pr-7 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-full text-xs focus:outline-none focus:border-slate-500"
             />
             {searchQuery && (
               <button
@@ -455,26 +457,26 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Navigation Links</p>
             <div className="grid md:grid-cols-2 gap-4">
-              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
                 <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Tools Dropdown</p>
                 <Toggle value={header.showToolsDropdown !== false} onChange={(v) => patch('header', { showToolsDropdown: v })} label="Show in nav" />
               </div>
-              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
                 <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Generator</p>
                 <Toggle value={header.showGeneratorLink !== false} onChange={(v) => patch('header', { showGeneratorLink: v })} label="Show in nav" />
                 <Field label="URL path" hint="Internal path or external URL"><Text value={header.generatorUrl || '/tools/generator'} onChange={(v) => patch('header', { generatorUrl: v })} placeholder="/tools/generator" /></Field>
               </div>
-              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
                 <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Events</p>
                 <Toggle value={header.showEventsLink !== false} onChange={(v) => patch('header', { showEventsLink: v })} label="Show in nav" />
                 <Field label="URL path" hint="Internal path or external URL"><Text value={header.eventsUrl || '/events'} onChange={(v) => patch('header', { eventsUrl: v })} placeholder="/events" /></Field>
               </div>
-              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
                 <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Discord</p>
                 <Toggle value={header.showDiscordLink !== false} onChange={(v) => patch('header', { showDiscordLink: v })} label="Show in nav" />
                 <Field label="Discord URL"><Text value={header.discordUrl || ''} onChange={(v) => patch('header', { discordUrl: v })} placeholder="https://discord.gg/..." /></Field>
               </div>
-              <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
+              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
                 <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Pricing</p>
                 <Toggle value={header.showPricingLink !== false} onChange={(v) => patch('header', { showPricingLink: v })} label="Show in nav" />
                 <Field label="URL path"><Text value={header.pricingUrl || '/pricing'} onChange={(v) => patch('header', { pricingUrl: v })} placeholder="/pricing" /></Field>
@@ -592,7 +594,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <span className="font-mono">sidebar-bottom</span> ·{' '}
           <span className="font-mono">events-bottom</span>
         </p>
-        <div className="mb-3 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700/40 text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
+        <div className="mb-3 p-2.5 rounded-md bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
           <strong>Adsterra:</strong> use type <em>Raw HTML / ad network</em> and paste the <strong>Banner</strong> or <strong>Native Banner</strong> snippet
           here, then set its Height. Each slot renders isolated, so use a <strong>separate placement code per slot</strong> — never paste the same banner code twice.
           <strong>Popunder</strong> and <strong>Social Bar</strong> formats do <em>not</em> belong in slots — paste those
@@ -611,7 +613,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               </Field>
               <Field label="Type">
                 <select value={slot.type || 'card'} onChange={(e) => update({ type: e.target.value })}
-                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
+                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500">
                   <option value="card">Built-in card</option>
                   <option value="image">Image banner</option>
                   <option value="html">Raw HTML / ad network</option>
@@ -624,7 +626,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               </Field>
               <Field label="Audience" hint="Who sees this slot.">
                 <select value={slot.audience || 'all'} onChange={(e) => update({ audience: e.target.value })}
-                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
+                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500">
                   {AD_AUDIENCES.map((a) => (
                     <option key={a.id} value={a.id}>{a.label}</option>
                   ))}
@@ -931,7 +933,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             const summary = slot.title || slot.slug || `Empty slot #${idx + 1}`;
             const slug = (slot.slug || '').trim();
             return (
-              <details key={idx} className="rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+              <details key={idx} className="rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
                 <summary className="cursor-pointer flex items-center justify-between px-3 py-2.5 text-xs font-bold uppercase tracking-wider list-none">
                   <span className="flex items-center gap-2 truncate">
                     <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isEnabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
@@ -944,7 +946,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="ml-2 flex-shrink-0 inline-flex items-center gap-1 text-[10px] text-green-600 dark:text-green-400 hover:underline normal-case font-semibold"
+                      className="ml-2 flex-shrink-0 inline-flex items-center gap-1 text-[10px] text-slate-600 dark:text-slate-300 hover:underline normal-case font-semibold"
                       title={`Open /p/${slug}`}
                     >
                       <ExternalLink size={10} /> open

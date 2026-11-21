@@ -4,13 +4,18 @@ import {
 } from 'lucide-react';
 import { subscribeMasterPrompts, createMasterPrompt, updateMasterPrompt, deleteMasterPrompt } from '../../services/masterPromptService';
 import { useToast } from '../../contexts/ToastContext';
+import ConfirmDialog from './ConfirmDialog';
+import { ADMIN_THEMES } from './adminTheme';
+import AdminSectionHeader from './AdminSectionHeader';
 
 export default function MasterPromptsTab({ currentUser }) {
+  const THEME = ADMIN_THEMES.content;
   const [prompts, setPrompts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ title: '', description: '', systemPrompt: '', isActive: true });
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const toast = useToast();
 
   useEffect(() => {
@@ -63,7 +68,13 @@ export default function MasterPromptsTab({ currentUser }) {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Delete this master prompt?')) return;
+    setConfirmDeleteId(id);
+  }
+
+  async function confirmDeletePrompt() {
+    const id = confirmDeleteId;
+    setConfirmDeleteId(null);
+    if (!id) return;
     try {
       await deleteMasterPrompt(id);
       if (editing === id) handleCancel();
@@ -87,7 +98,7 @@ export default function MasterPromptsTab({ currentUser }) {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 size={20} className="animate-spin text-green-500" />
+        <Loader2 size={20} className="animate-spin text-amber-500" />
         <span className="ml-2 text-sm text-gray-500">Loading master prompts...</span>
       </div>
     );
@@ -95,34 +106,36 @@ export default function MasterPromptsTab({ currentUser }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-bold flex items-center gap-2"><Wand2 size={14} className="text-green-500" /> Master Prompts</h3>
-          <p className="text-[10px] text-gray-500 mt-0.5">Manage interactive prompt templates for the Auto Engine.</p>
-        </div>
-        <button type="button" onClick={handleNew} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-[10px] font-bold transition-colors">
-          <Plus size={12} /> Add Master Prompt
-        </button>
-      </div>
+      <AdminSectionHeader
+        theme={THEME}
+        icon={Wand2}
+        title="Master Prompts"
+        tagline="Manage interactive prompt templates for the Auto Engine."
+        actions={(
+          <button type="button" onClick={handleNew} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-bold transition-colors ${THEME.primaryBtn}`}>
+            <Plus size={12} /> Add Master Prompt
+          </button>
+        )}
+      />
 
       {editing && (
-        <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+        <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300">{editing === 'new' ? 'New Master Prompt' : 'Edit Master Prompt'}</span>
             <button type="button" onClick={handleCancel} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"><X size={14} /></button>
           </div>
-          <input type="text" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Title (e.g., Halloween Object Bundle)" className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-[11px] focus:outline-none focus:ring-2 focus:ring-green-500/50" />
-          <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Short description for users" rows={2} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-[11px] focus:outline-none focus:ring-2 focus:ring-green-500/50 resize-none" />
-          <textarea value={form.systemPrompt} onChange={(e) => setForm({ ...form, systemPrompt: e.target.value })} placeholder="System prompt (the master prompt that guides the AI)" rows={10} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-[11px] font-mono focus:outline-none focus:ring-2 focus:ring-green-500/50 resize-y" />
+          <input type="text" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Title (e.g., Halloween Object Bundle)" className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-[11px] focus:outline-none focus:ring-2 focus:ring-amber-500/50" />
+          <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Short description for users" rows={2} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-[11px] focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-none" />
+          <textarea value={form.systemPrompt} onChange={(e) => setForm({ ...form, systemPrompt: e.target.value })} placeholder="System prompt (the master prompt that guides the AI)" rows={10} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 text-[11px] font-mono focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-y" />
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} className="rounded border-gray-300 text-green-600 focus:ring-green-500" />
+              <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} className="rounded border-gray-300 text-amber-600 focus:ring-amber-500" />
               <span className="text-[10px] font-semibold text-gray-600 dark:text-gray-400">Active (visible to users)</span>
             </label>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={handleCancel} className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/50">Cancel</button>
-            <button type="button" onClick={handleSave} disabled={saving || !form.title.trim() || !form.systemPrompt.trim()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-[10px] font-bold transition-colors">
+            <button type="button" onClick={handleSave} disabled={saving || !form.title.trim() || !form.systemPrompt.trim()} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg disabled:opacity-50 text-[10px] font-bold transition-colors ${THEME.primaryBtn}`}>
               {saving ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
               {editing === 'new' ? 'Create' : 'Save'}
             </button>
@@ -132,10 +145,10 @@ export default function MasterPromptsTab({ currentUser }) {
 
       <div className="space-y-2">
         {prompts.map((mp) => (
-          <div key={mp.id} className="flex items-start gap-3 p-3 rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+          <div key={mp.id} className="flex items-start gap-3 p-3 rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
-                <Sparkles size={12} className="text-green-500 shrink-0" />
+                <Sparkles size={12} className="text-amber-600 dark:text-amber-400 shrink-0" />
                 <span className="text-[11px] font-bold text-gray-900 dark:text-white">{mp.title}</span>
                 <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase ${mp.isActive !== false ? 'bg-green-50 text-green-600 border border-green-200' : 'bg-gray-100 text-gray-500 border border-gray-200'}`}>
                   {mp.isActive !== false ? 'Active' : 'Inactive'}
@@ -159,6 +172,16 @@ export default function MasterPromptsTab({ currentUser }) {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={!!confirmDeleteId}
+        title="Delete master prompt?"
+        message="Delete this master prompt?"
+        confirmLabel="Delete"
+        danger
+        onConfirm={confirmDeletePrompt}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 }

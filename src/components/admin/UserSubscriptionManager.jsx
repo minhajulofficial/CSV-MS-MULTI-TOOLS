@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { listUserSubscriptions, createSubscription, getSubscriptionStatus } from '../../services/subscriptionService';
 import { sortedPriceEntries } from '../../utils/pricing';
 import { useSiteSettings } from '../../contexts/SettingsContext';
+import { ADMIN_THEMES } from './adminTheme';
+
+const theme = ADMIN_THEMES.money;
 
 export default function UserSubscriptionManager({ user }) {
   const { settings } = useSiteSettings();
@@ -34,18 +37,18 @@ export default function UserSubscriptionManager({ user }) {
   }
 
   return (
-    <div className="rounded-xl border bg-white dark:bg-gray-900 p-4">
+    <div className={`${theme.card} p-4`}>
       <h3 className="text-sm font-bold mb-2">Manage Subscription — {user?.email}</h3>
       <div className="grid md:grid-cols-4 gap-2 mb-3">
         <select value={planId} onChange={e=>setPlanId(e.target.value)} className="input text-xs">
           <option value="">Select plan</option>
           {tiers.map(([id, p]) => <option key={id} value={id}>{p.name} — ${p.price}</option>)}
         </select>
-        <input type="number" value={duration} onChange={e=>setDuration(e.target.value)} disabled={lifetime} placeholder="Days" className="input text-xs" />
+        <input type="number" value={duration} onChange={e=>setDuration(e.target.value)} disabled={lifetime} placeholder="Days" className="input text-xs tabular-nums" />
         <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={lifetime} onChange={e=>setLifetime(e.target.checked)} /> Lifetime</label>
-        <button onClick={handleAssign} className="px-3 py-1.5 rounded bg-green-500 text-white text-xs font-bold">Assign</button>
+        <button onClick={handleAssign} className={`px-3 py-1.5 rounded ${theme.primaryBtn} text-xs font-bold`}>Assign</button>
       </div>
-      <table className="w-full text-xs">
+      <table className="w-full text-xs tabular-nums">
         <thead className="bg-gray-50 dark:bg-gray-800"><tr><th className="p-2 text-left">Plan</th><th className="p-2">Period</th><th className="p-2">Status</th></tr></thead>
         <tbody>
           {subs.map(s => (

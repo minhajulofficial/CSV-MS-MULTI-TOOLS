@@ -22,6 +22,9 @@ import {
   Info,
 } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
+import ConfirmDialog from './ConfirmDialog';
+import { ADMIN_THEMES } from './adminTheme';
+import AdminSectionHeader from './AdminSectionHeader';
 import {
   listAllUsefulLinks,
   saveUsefulLink,
@@ -42,12 +45,14 @@ const EMPTY_FORM = {
 };
 
 export default function UsefulLinksTab() {
+  const THEME = ADMIN_THEMES.content;
   const toast = useToast();
   const [links, setLinks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // id of row being edited, or 'new'
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteLink, setConfirmDeleteLink] = useState(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -135,10 +140,13 @@ export default function UsefulLinksTab() {
   }
 
   async function handleDelete(link) {
-    if (link.seed && !window.confirm(
-      `"${link.name}" is a built-in seed link. Deleting only removes the Firestore overrides — the seed default will still show on /tools/useful-links. Continue?`
-    )) return;
-    if (!link.seed && !window.confirm(`Delete "${link.name}"? This removes the link. Cannot be undone.`)) return;
+    setConfirmDeleteLink(link);
+  }
+
+  async function confirmDeleteLinkItem() {
+    const link = confirmDeleteLink;
+    setConfirmDeleteLink(null);
+    if (!link) return;
     try {
       await deleteUsefulLink(link.id);
       toast.success('Link deleted.');
@@ -152,38 +160,33 @@ export default function UsefulLinksTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center">
-            <Link2 size={16} />
-          </div>
-          <div>
-            <h2 className="text-sm font-extrabold tracking-tight">Useful Links</h2>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">
-              Link cards visible at <code className="text-[10px]">/tools/useful-links</code>
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
-          </button>
-          {!isEditing && (
+      <AdminSectionHeader
+        theme={THEME}
+        icon={Link2}
+        title="Useful Links"
+        tagline="Link cards visible at /tools/useful-links"
+        actions={(
+          <>
             <button
               type="button"
-              onClick={startNew}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-500 hover:bg-green-600 transition-colors"
+              onClick={refresh}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
             >
-              <Plus size={12} /> New link
+              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>
-          )}
-        </div>
-      </div>
+            {!isEditing && (
+              <button
+                type="button"
+                onClick={startNew}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${THEME.primaryBtn} transition-colors`}
+              >
+                <Plus size={12} /> New link
+              </button>
+            )}
+          </>
+        )}
+      />
 
       {isEditing && (
         <LinkForm
@@ -201,6 +204,18 @@ export default function UsefulLinksTab() {
         loading={loading}
         onEdit={startEdit}
         onDelete={handleDelete}
+      />
+
+      <ConfirmDialog
+        open={!!confirmDeleteLink}
+        title="Delete link?"
+        message={confirmDeleteLink ? (confirmDeleteLink.seed
+          ? `"${confirmDeleteLink.name}" is a built-in seed link. Deleting only removes the Firestore overrides — the seed default will still show on /tools/useful-links. Continue?`
+          : `Delete "${confirmDeleteLink.name}"? This removes the link. Cannot be undone.`) : ''}
+        confirmLabel="Delete"
+        danger
+        onConfirm={confirmDeleteLinkItem}
+        onCancel={() => setConfirmDeleteLink(null)}
       />
     </div>
   );
@@ -223,7 +238,7 @@ function LinksTable({ links, loading, onEdit, onDelete }) {
     );
   }
   return (
-    <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900">
+    <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900">
       <table className="w-full text-sm">
         <thead className="bg-gray-50 dark:bg-gray-800/60 text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
           <tr>
@@ -274,7 +289,7 @@ function LinksTable({ links, loading, onEdit, onDelete }) {
                   href={link.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400 hover:underline max-w-[220px] truncate"
+                  className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 hover:underline max-w-[220px] truncate"
                 >
                   <ExternalLink size={10} />
                   <span className="truncate">{link.url}</span>
@@ -299,7 +314,7 @@ function LinksTable({ links, loading, onEdit, onDelete }) {
                   <button
                     type="button"
                     onClick={() => onEdit(link)}
-                    className="p-1.5 rounded text-gray-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors"
+                    className="p-1.5 rounded text-gray-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
                     title="Edit"
                   >
                     <Pencil size={13} />
@@ -324,7 +339,7 @@ function LinksTable({ links, loading, onEdit, onDelete }) {
 
 function LinkForm({ form, updateField, onSave, onCancel, saving, isNew }) {
   return (
-    <div className="rounded-xl border border-green-200 dark:border-green-900/40 bg-green-50/40 dark:bg-green-900/10 p-5">
+    <div className="rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-900/10 p-5">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-bold text-gray-900 dark:text-white">
           {isNew ? 'New link' : `Edit · ${form.name || form.id}`}
@@ -447,7 +462,7 @@ function LinkForm({ form, updateField, onSave, onCancel, saving, isNew }) {
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-500 hover:bg-green-600 transition-colors disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 transition-colors disabled:opacity-50"
         >
           {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
           {saving ? 'Saving…' : 'Save'}
@@ -472,7 +487,7 @@ function LinkForm({ form, updateField, onSave, onCancel, saving, isNew }) {
           border-color: rgb(55, 65, 81);
         }
         .input:focus {
-          border-color: rgb(34, 197, 94);
+          border-color: rgb(217, 119, 6);
         }
       `}</style>
     </div>
@@ -497,7 +512,7 @@ function ToggleField({ label, checked, onChange }) {
         type="button"
         onClick={() => onChange(!checked)}
         className={`w-9 h-5 rounded-full flex items-center transition-colors ${
-          checked ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'
+          checked ? 'bg-amber-600 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'
         }`}
         aria-pressed={checked}
       >

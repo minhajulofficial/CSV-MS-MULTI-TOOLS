@@ -24,6 +24,10 @@ import RecentActivityTable from '../reports/RecentActivityTable';
 import ReportBanner from '../reports/ReportBanner';
 import QueryErrorBanner from '../reports/QueryErrorBanner';
 import ExportCsvButton from '../reports/ExportCsvButton';
+import { ADMIN_THEMES } from './adminTheme';
+import AdminSectionHeader from './AdminSectionHeader';
+
+const theme = ADMIN_THEMES.overview;
 
 // Time-window presets the admin can flip between. `daysBack` of null
 // means all-time (no `since` filter). All bounds are UTC-midnight
@@ -190,42 +194,37 @@ function Header({
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-400 to-purple-600 text-white flex items-center justify-center">
-            <BarChart3 size={16} />
-          </div>
-          <div>
-            <h2 className="text-sm font-extrabold tracking-tight">Reports</h2>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">
-              Credits, neurons, and provider mix. Admin can reset history.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
-            <input
-              type="text"
-              value={userQ}
-              onChange={(e) => setUserQ(e.target.value)}
-              placeholder="Find user by email or UID…"
-              className="pl-7 pr-7 py-1.5 rounded-lg text-[11px] bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 w-48"
-            />
-            {userQ && (
-              <button
-                type="button"
-                onClick={() => setUserQ('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                aria-label="Clear search"
-              >
-                <X size={11} />
-              </button>
-            )}
-          </div>
-          <ExportCsvButton rows={rows} filename="usage-logs.csv" />
-        </div>
-      </div>
+      <AdminSectionHeader
+        theme={theme}
+        icon={BarChart3}
+        title="Reports"
+        tagline="Credits, neurons, and provider mix. Admin can reset history."
+        actions={(
+          <>
+            <div className="relative">
+              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+              <input
+                type="text"
+                value={userQ}
+                onChange={(e) => setUserQ(e.target.value)}
+                placeholder="Find user by email or UID…"
+                className={`pl-7 pr-7 py-1.5 rounded-lg text-[11px] bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 ${theme.focus} w-48`}
+              />
+              {userQ && (
+                <button
+                  type="button"
+                  onClick={() => setUserQ('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                  aria-label="Clear search"
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+            <ExportCsvButton rows={rows} filename="usage-logs.csv" />
+          </>
+        )}
+      />
 
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="inline-flex rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5">
@@ -236,8 +235,8 @@ function Header({
               onClick={() => setWindowId(w.id)}
               className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
                 windowId === w.id
-                  ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                  ? theme.pillActive
+                  : theme.pillIdle
               }`}
             >
               {w.label}
@@ -249,7 +248,7 @@ function Header({
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 ${theme.secondaryBtn} disabled:opacity-50 transition-colors`}
           >
             {loading ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
             {loading ? 'Loading…' : 'Refresh'}
@@ -308,9 +307,9 @@ function UserDrillDownModal({ uid, email, since, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 overflow-y-auto">
-      <div className="w-full max-w-4xl my-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl">
+      <div className={`w-full max-w-4xl my-4 ${theme.cardStrong} shadow-xl`}>
         <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-start gap-2">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-400 to-purple-600 text-white flex items-center justify-center shrink-0">
+          <div className={`w-9 h-9 rounded-xl ${theme.iconChip} flex items-center justify-center shrink-0`}>
             <UsersIcon size={16} />
           </div>
           <div className="flex-1 min-w-0">
@@ -323,7 +322,7 @@ function UserDrillDownModal({ uid, email, since, onClose }) {
           <button
             type="button"
             onClick={onClose}
-            className="shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 ${theme.secondaryBtn} transition-colors`}
           >
             Close
           </button>
@@ -332,7 +331,7 @@ function UserDrillDownModal({ uid, email, since, onClose }) {
         <div className="p-4 space-y-3 max-h-[70vh] overflow-y-auto">
           {loading && (
             <div className="flex items-center justify-center py-10">
-              <Loader2 size={20} className="text-green-500 animate-spin" />
+              <Loader2 size={20} className={`${theme.accentText} animate-spin`} />
             </div>
           )}
 
@@ -424,7 +423,7 @@ function ResetModal({ onClose, onDone }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl">
+      <div className={`w-full max-w-md ${theme.cardStrong} shadow-xl`}>
         <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-start gap-2">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-500 to-rose-600 text-white flex items-center justify-center shrink-0">
             <Trash2 size={16} />
@@ -469,7 +468,7 @@ function ResetModal({ onClose, onDone }) {
             type="button"
             onClick={onClose}
             disabled={busy}
-            className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 ${theme.secondaryBtn} disabled:opacity-50 transition-colors`}
           >
             Cancel
           </button>
@@ -490,7 +489,7 @@ function ResetModal({ onClose, onDone }) {
 
 function TopUsersTable({ rows, totalNeurons, onSelect, searchActive }) {
   return (
-    <div className="rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 overflow-hidden">
+    <div className={`${theme.card} overflow-hidden`}>
       <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <UsersIcon size={12} className="text-gray-500 dark:text-gray-400" />
