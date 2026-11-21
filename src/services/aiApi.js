@@ -460,6 +460,46 @@ async function contributeKeyToPool(providerId, keyValue) {
   }
 }
 
+// Client-side vault backfill: contribute every locally stored key to the
+// shared pool (covers keys added before the contribute wiring, or while
+// signed out and therefore never mirrored). Runs at most once per page
+// load; server dedup makes repeats no-ops. Signed-in only, sequential
+// and best-effort — a failure never surfaces to the user.
+let localPoolBackfillDone = false;
+export async function contributeAllLocalKeys() {
+  if (localPoolBackfillDone) return { contributed: 0 };
+  localPoolBackfillDone = true;
+  const idToken = await getPoolIdToken();
+  if (!idToken) return { contributed: 0 };
+  const store = readRawStore();
+  let contributed = 0;
+  for (const [provider, list] of Object.entries(store || {})) {
+    for (const entry of Array.isArray(list) ? list : []) {
+      const value = deobfuscate(entry?.value || '');
+      if (!value) continue;
+      try {
+        await timedFetch('/api/pool-contribute', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ providerId: provider, keyValue: value, idToken }),
+        });
+        contributed += 1;
+      } catch {
+        /* best-effort per key */
+      }
+    }
+  }
+  return { contributed };
+}
+
+// Test-only reset for the once-per-load guard.
+export function resetLocalPoolBackfill() {
+  localPoolBackfillDone = false;
+}
+
 export function removeKey(provider, keyId) {
   const store = readRawStore();
   const list = (store[provider] || []).filter((k) => k.id !== keyId);

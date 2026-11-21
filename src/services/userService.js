@@ -662,8 +662,12 @@ export const DEFAULT_SETTINGS = {
   // generation. Pushed into aiApi by SettingsContext (see
   // setAdminFallbackEnabled); until that setter exists the aiApi default
   // (fallback on) applies.
+  // `poolEnabled` (PLAN2): the shared-pool master switch. When false the
+  // client builds no pool attempts and the server refuses pool execute /
+  // contribute / backfill calls with 503 pool-disabled. Defaults to true.
   api: {
     fallbackEnabled: true,
+    poolEnabled: true,
   },
   // Embed Metadata configuration. Controls which file types support
   // metadata embedding and which user tiers can use the feature.

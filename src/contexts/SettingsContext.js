@@ -27,6 +27,11 @@ function pushProviderConfig(s) {
   if (typeof aiApi.setAdminFallbackEnabled === 'function') {
     aiApi.setAdminFallbackEnabled(s?.api?.fallbackEnabled);
   }
+  // Shared-pool master switch (settings/app.api.poolEnabled, default
+  // ON). Same guarded pattern: the setter normalises undefined to true.
+  if (typeof aiApi.setPoolEnabled === 'function') {
+    aiApi.setPoolEnabled(s?.api?.poolEnabled);
+  }
 }
 
 // Minimal full-screen splash shown while the first settings fetch is in

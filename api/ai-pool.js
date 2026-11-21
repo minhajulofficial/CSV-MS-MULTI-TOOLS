@@ -1,7 +1,7 @@
-// POST /api/ai-pool — server-side shared API pool (three ops, one function).
+// POST /api/ai-pool — server-side shared API pool (four ops, one function).
 //
 // The Hobby plan allows at most 12 Serverless Functions per deployment,
-// so the three pool endpoints live here behind one function and are
+// so the pool endpoints live here behind one function and are
 // routed by `?op=` (see vercel.json rewrites, which keep the public
 // URLs /api/pool-contribute and /api/onboarding-complete working):
 //   op=<none>      execute: pick a healthy pool key, call the provider
@@ -9,6 +9,8 @@
 //   op=contribute  store a user's own key (encrypted) in the pool.
 //   op=complete    verify API onboarding server-side, grant the
 //                  completion credit bonus exactly once.
+//   op=backfill    admin-only: copy every key in the users/{uid}.apiKeys
+//                  mirrors into the pool (vault backfill).
 //
 // The browser NEVER holds a pool key. It sends { providerId, prompt,
 // imageBase64?, mimeType?, maxTokens?, textMode? } with a Firebase ID
@@ -91,7 +93,7 @@ function countKeysPerProvider(apiKeys) {
 // `enabledProviders` = [providerId, ...] from settings/app.aiProviders
 // `keyCounts` = { [providerId]: n } from countKeysPerProvider()
 // `alreadyComplete` / `bonusGranted` = the user's stored flags.
-function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alreadyComplete, bonusGranted }) {
+function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alreadyComplete, bonusGranted, apifyRequired, apifyHave }) {
   const onboarding = (settings && settings.apiOnboarding) || {};
   const enabled = onboarding.enabled !== false && settings.apiMode !== 3;
   if (!enabled) {
@@ -104,6 +106,15 @@ function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alread
     const have = Number((keyCounts && keyCounts[providerId]) || 0);
     if (have < required) missing[providerId] = required - have;
   }
+  // Apify service step (PLAN2 §9.4): the Adobe Tracker token is a
+  // separate, non-pooled service token stored plaintext at
+  // users/{uid}.trackerKeys.apify. When BYO is allowed for this user's
+  // plan the step is required and counts exactly like a provider key
+  // (presence + length only — the server does NOT call Apify to
+  // validate the token, the same trust level as provider keys, which
+  // are not live-validated at claim time either). The value is never
+  // logged or returned — only the missing count.
+  if (apifyRequired && !apifyHave) missing.apify = 1;
   const complete = Object.keys(missing).length === 0;
   return { complete, missing, bonus, alreadyComplete: !!alreadyComplete, bonusGranted: !!bonusGranted };
 }
@@ -112,6 +123,116 @@ const MAX_POOL_KEYS_PER_REQUEST = 2;
 const TRANSIENT_COOLDOWN_MS = 5 * 60 * 1000; // same as client KEY_REHAB_MS
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000; // same as client QUOTA_REHAB_MS
 const MAX_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
+// ── Daily stats (apiDailyStats/{YYYY-MM-DD}) ─────────────────────────────
+// One doc per UTC day, written by the pool executor (executeHandler):
+// total + per-provider { requests, success, fail, noKey }. "requests"
+// counts provider calls made through the pool; "noKey" counts pool
+// requests that found no healthy key. Pool-disabled / 403 / 429 / 401 /
+// 400 responses are NOT counted (no provider call happened). Direct
+// browser calls never touch this server, so they cannot be counted here
+// — the Admin Panel labels the stats "pool executions only" for exactly
+// this reason. One aggregated write per execute call, best-effort.
+const STATS_COLLECTION = 'apiDailyStats';
+
+// UTC date id, e.g. '2026-11-21'. Pure + unit-tested.
+function dailyStatsDocId(nowMs) {
+  const d = nowMs ? new Date(nowMs) : new Date();
+  return d.toISOString().slice(0, 10);
+}
+
+// Best-effort: records one execute call's aggregated outcomes. Never
+// throws — stats must never break serving.
+async function recordDailyStats(db, FieldValue, providerId, stat, nowMs) {
+  try {
+    const dateId = dailyStatsDocId(nowMs);
+    const inc = (n) => FieldValue.increment(n || 0);
+    const s = stat || {};
+    await db.collection(STATS_COLLECTION).doc(dateId).set({
+      date: dateId,
+      totalRequests: inc(s.requests),
+      totalSuccess: inc(s.success),
+      totalFail: inc(s.fail),
+      totalNoKey: inc(s.noKey),
+      updatedAt: nowMs || Date.now(),
+      providers: {
+        [providerId]: {
+          requests: inc(s.requests),
+          success: inc(s.success),
+          fail: inc(s.fail),
+          noKey: inc(s.noKey),
+        },
+      },
+    }, { merge: true });
+  } catch { /* stats are best-effort only */ }
+}
+
+// ── Mirror obfuscation (server mirror of aiApi.js obfuscate/deobfuscate) ──
+// The Firestore key mirror (users/{uid}.apiKeys) stores values XORed
+// with this fixed salt, then base64. The server can reverse it with
+// plain Node Buffers — no browser APIs needed. Exact for ASCII keys
+// (every real API key). A stored value is only trusted when the round
+// trip holds: obfuscate(deobfuscate(v)) === v. Plaintext or foreign
+// values fail the round trip and are skipped by the backfill.
+const MIRROR_SALT = 'csvtree-2026-key-store';
+
+function deobfuscateMirrorValue(value) {
+  if (typeof value !== 'string' || !value) return '';
+  try {
+    const bytes = Buffer.from(value, 'base64');
+    const out = Buffer.alloc(bytes.length);
+    for (let i = 0; i < bytes.length; i++) {
+      out[i] = bytes[i] ^ MIRROR_SALT.charCodeAt(i % MIRROR_SALT.length);
+    }
+    return out.toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function obfuscateMirrorValue(text) {
+  if (typeof text !== 'string' || !text) return '';
+  const bytes = Buffer.from(text, 'utf8');
+  const out = Buffer.alloc(bytes.length);
+  for (let i = 0; i < bytes.length; i++) {
+    out[i] = bytes[i] ^ MIRROR_SALT.charCodeAt(i % MIRROR_SALT.length);
+  }
+  return out.toString('base64');
+}
+
+// ── Pool upsert (shared by contribute + backfill) ─────────────────────────
+// Encrypt + store one key, deduped by <provider>_<sha256(key)>.
+// An existing doc only refreshes static fields — status / cooldownUntil /
+// counters are NEVER reset (an admin-disabled key stays disabled).
+// Throws PoolDisabledError when POOL_KEY_SECRET is absent.
+async function upsertPoolKey(db, { providerId, keyValue, ownerUid }) {
+  const keyHash = hashPoolKey(keyValue);
+  const keyEnc = encryptPoolKey(keyValue);
+  const docId = poolDocId(providerId, keyHash);
+  const ref = db.collection(POOL_COLLECTION).doc(docId);
+  const snap = await ref.get();
+  const existed = !!snap.exists;
+  const payload = {
+    providerId,
+    keyHash,
+    keyEnc,
+    ownerUid,
+    addedAt: Date.now(),
+  };
+  if (!existed) {
+    Object.assign(payload, {
+      status: 'active',
+      cooldownUntil: null,
+      uses: 0,
+      successes: 0,
+      failures: 0,
+      lastUsedAt: null,
+      lastError: null,
+    });
+  }
+  await ref.set(payload, { merge: true });
+  return { added: !existed, docId };
+}
 
 // In-memory per-IP rate limit (same shape as api/ai-proxy.js): 30/min.
 const RATE_LIMIT_PER_MIN = 30;
@@ -546,14 +667,20 @@ async function executeHandler(req, res, deps) {
     throw e;
   }
 
-  // Best-effort guard: never serve a provider the admin disabled.
-  // A settings read failure fails open (the client already checked).
+  // Best-effort guard: never serve a provider the admin disabled, and
+  // never serve from a pool the admin turned off. A settings read
+  // failure fails open (the client already checked).
   try {
     const settingsSnap = await db.collection('settings').doc('app').get();
     if (settingsSnap.exists) {
-      const aiProviders = (settingsSnap.data() || {}).aiProviders;
+      const settings = settingsSnap.data() || {};
+      const aiProviders = settings.aiProviders;
       if (aiProviders && aiProviders[providerId] === false) {
         sendJson(res, 403, { ok: false, error: 'This provider is disabled by the admin.', code: 'provider-disabled' });
+        return;
+      }
+      if (settings.api && settings.api.poolEnabled === false) {
+        sendJson(res, 503, { ok: false, error: 'Shared pool is disabled by the admin.', code: 'pool-disabled' });
         return;
       }
     }
@@ -571,6 +698,9 @@ async function executeHandler(req, res, deps) {
   }
 
   const now = Date.now();
+  // Aggregated outcomes for this execute call (one stats write at the
+  // terminal points below — see recordDailyStats).
+  const stat = { requests: 0, success: 0, fail: 0, noKey: 0 };
   let lastErr = null;
   let tried = 0;
   // Work on a copy: each failed key is cooled down and removed from
@@ -584,6 +714,8 @@ async function executeHandler(req, res, deps) {
     try {
       keyValue = decryptPoolKey(String(keyDoc.keyEnc || ''));
     } catch {
+      stat.requests += 1;
+      stat.fail += 1;
       // Corrupt/undecryptable entry: park it so it is never retried.
       try {
         await keyDoc.ref.update({
@@ -618,9 +750,14 @@ async function executeHandler(req, res, deps) {
           lastError: null,
         });
       } catch { /* usage accounting is best-effort */ }
+      stat.requests += 1;
+      stat.success += 1;
+      await recordDailyStats(db, FieldValue, providerId, stat);
       sendJson(res, 200, { ok: true, text, provider: providerId, fallback: true });
       return;
     } catch (err) {
+      stat.requests += 1;
+      stat.fail += 1;
       lastErr = err;
       // Mark this key cooling down (same rules as the client) and try
       // the next pool key. `failures` counts attempts, not users.
@@ -636,6 +773,8 @@ async function executeHandler(req, res, deps) {
   }
 
   if (tried === 0) {
+    stat.noKey += 1;
+    await recordDailyStats(db, FieldValue, providerId, stat);
     sendJson(res, 503, {
       ok: false,
       error: 'No healthy pool key is available for this provider right now.',
@@ -643,6 +782,7 @@ async function executeHandler(req, res, deps) {
     });
     return;
   }
+  await recordDailyStats(db, FieldValue, providerId, stat);
   sendJson(res, 502, {
     ok: false,
     error: (lastErr && lastErr.message) || 'Pool provider failed.',
@@ -700,57 +840,32 @@ async function contributeHandler(req, res, deps) {
     return;
   }
 
-  let keyEnc;
-  let keyHash;
+  const db = (deps && deps.db) || getDb();
+  // Pool off? Refuse contributions (same 503 as execute). A settings
+  // read failure fails open.
   try {
-    keyHash = hashPoolKey(keyValue);
-    keyEnc = encryptPoolKey(keyValue);
+    const settingsSnap = await db.collection('settings').doc('app').get();
+    if (settingsSnap.exists && (settingsSnap.data() || {}).api?.poolEnabled === false) {
+      sendJson(res, 503, { ok: false, error: 'Shared pool is disabled by the admin.', code: 'pool-disabled' });
+      return;
+    }
+  } catch { /* fail open */ }
+
+  // The plaintext keyValue goes out of scope inside upsertPoolKey —
+  // only keyHash/keyEnc are stored or returned. Never log keyValue.
+  let result;
+  try {
+    result = await upsertPoolKey(db, { providerId, keyValue, ownerUid: uid });
   } catch (e) {
     if (e && e.code === 'POOL_DISABLED') {
       sendJson(res, 503, { ok: false, error: 'Shared pool is not configured.', code: 'pool-disabled' });
       return;
     }
-    throw e;
-  }
-  // The plaintext keyValue goes out of scope here — only keyHash/keyEnc
-  // are stored or returned. Never log keyValue.
-
-  const db = (deps && deps.db) || getDb();
-  const docId = poolDocId(providerId, keyHash);
-  const ref = db.collection(POOL_COLLECTION).doc(docId);
-  let existed = false;
-  try {
-    const snap = await ref.get();
-    existed = !!snap.exists;
-    // A re-contributed key must NOT reset live health: on an existing
-    // doc we only refresh the static fields and leave status /
-    // cooldownUntil / counters untouched (e.g. an admin-disabled key
-    // stays disabled). New docs get the full initial shape.
-    const payload = {
-      providerId,
-      keyHash,
-      keyEnc,
-      ownerUid: uid,
-      addedAt: Date.now(),
-    };
-    if (!existed) {
-      Object.assign(payload, {
-        status: 'active',
-        cooldownUntil: null,
-        uses: 0,
-        successes: 0,
-        failures: 0,
-        lastUsedAt: null,
-        lastError: null,
-      });
-    }
-    await ref.set(payload, { merge: true });
-  } catch (e) {
     sendJson(res, 503, { ok: false, error: 'Pool store unavailable. Try again shortly.', code: 'pool-unavailable' });
     return;
   }
 
-  sendJson(res, 200, { ok: true, added: !existed, providerId });
+  sendJson(res, 200, { ok: true, added: result.added, providerId });
 }
 
 // ── Onboarding complete (op=complete) ──────────────────────────────────────
@@ -758,7 +873,9 @@ async function contributeHandler(req, res, deps) {
 // Verifies API onboarding server-side and grants the completion credit
 // bonus exactly once. The client only calls this endpoint; it never
 // grants credits itself. Reads settings/app + users/{uid}.apiKeys
-// (COUNTS ONLY — values are never decrypted, logged, or read).
+// (COUNTS ONLY — values are never decrypted, logged, or read) and
+// users/{uid}.trackerKeys.apify (presence + length only, for the Apify
+// service step when BYO is allowed for the user's plan — PLAN2 §9.4).
 // The completion flag + bonus are written in ONE Firestore transaction
 // so a double-submit (or two tabs racing) can only grant once.
 async function completeHandler(req, res, deps) {
@@ -817,12 +934,26 @@ async function completeHandler(req, res, deps) {
   const aiProviders = settings.aiProviders || {};
   const enabledProviders = Object.keys(aiProviders).filter((id) => aiProviders[id] === true);
   const keyCounts = countKeysPerProvider(user.apiKeys);
+  // Apify step requirement (PLAN2 §9.4): same BYO rule as the tracker
+  // — admin-enabled AND allowed for this user's plan (paid unless
+  // byoPro is off; free only when byoFree is on). Token is plaintext at
+  // users/{uid}.trackerKeys.apify; presence + length only, never the
+  // value. When the step is not required for the plan it is skipped.
+  const adCfg = (settings && settings.adTracker) || {};
+  const userPlan = user.plan || 'free';
+  const apifyRequired =
+    adCfg.byoEnabled !== false &&
+    (userPlan !== 'free' ? adCfg.byoPro !== false : adCfg.byoFree === true);
+  const apifyToken = String((user.trackerKeys && user.trackerKeys.apify) || '').trim();
+  const apifyHave = apifyToken.length >= 10;
   const status = computeOnboardingStatus({
     settings,
     enabledProviders,
     keyCounts,
     alreadyComplete: user.apiOnboardingComplete === true,
     bonusGranted: user.apiOnboardingBonusGranted === true,
+    apifyRequired,
+    apifyHave,
   });
 
   if (!status.complete && status.reason === 'disabled') {
@@ -869,11 +1000,135 @@ async function completeHandler(req, res, deps) {
   }
 }
 
+// ── Vault backfill (op=backfill, admin-only) ─────────────────────────────
+// POST /api/ai-pool { op: 'backfill' } — copy EVERY key in the database
+// (users/{uid}.apiKeys mirrors) into the shared pool (apiPoolKeys).
+// Idempotent and never destructive: dedup by <provider>_<sha256(key)>,
+// an existing doc only refreshes static fields — status / cooldownUntil /
+// counters are NEVER reset (an admin-disabled key stays disabled).
+// Mirror values are XOR+base64 obfuscated (same salt as aiApi.js); a
+// value is only trusted when the round trip holds
+// (obfuscate(deobfuscate(v)) === v) and the shape check passes —
+// plaintext or foreign values are skipped and counted as invalid.
+// Response is counts only; no key material, ever.
+async function backfillHandler(req, res, deps) {
+  // Auth — Firebase ID token (same shape as api/adobe-tracker.js).
+  const header = String(req.headers.authorization || '');
+  const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const idToken = bearer || String(body.idToken || '') || String((req.query || {}).idToken || '');
+  if (!idToken) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+  let uid = '';
+  let email = '';
+  try {
+    const decoded = await verifyIdToken(idToken);
+    uid = decoded.uid || '';
+    email = String(decoded.email || '').toLowerCase();
+  } catch {
+    sendJson(res, 401, { ok: false, error: 'Invalid or expired session. Sign in again.', code: 'unauthenticated' });
+    return;
+  }
+  if (!uid) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+  if (!email || email !== ADMIN_EMAIL) {
+    sendJson(res, 403, { ok: false, error: 'Admin only.', code: 'forbidden' });
+    return;
+  }
+
+  const db = (deps && deps.db) || getDb();
+  // Pool off? Refuse the backfill (same 503 as execute/contribute).
+  // A settings read failure fails open.
+  try {
+    const settingsSnap = await db.collection('settings').doc('app').get();
+    if (settingsSnap.exists && (settingsSnap.data() || {}).api?.poolEnabled === false) {
+      sendJson(res, 503, { ok: false, error: 'Shared pool is disabled by the admin.', code: 'pool-disabled' });
+      return;
+    }
+  } catch { /* fail open */ }
+
+  let usersSnap;
+  try {
+    usersSnap = await db.collection('users').get();
+  } catch {
+    sendJson(res, 503, { ok: false, error: 'User store unavailable. Try again shortly.', code: 'store-unavailable' });
+    return;
+  }
+
+  const counts = {
+    usersScanned: 0,
+    usersWithKeys: 0,
+    keysFound: 0,
+    added: 0,
+    already: 0,
+    invalid: 0,
+    byProvider: {},
+  };
+  const bump = (providerId, field) => {
+    const e = counts.byProvider[providerId] || (counts.byProvider[providerId] = { added: 0, already: 0, invalid: 0 });
+    e[field] += 1;
+  };
+
+  for (const userDoc of (usersSnap.docs || [])) {
+    counts.usersScanned += 1;
+    const data = (typeof userDoc.data === 'function' ? userDoc.data() : {}) || {};
+    const apiKeys = data.apiKeys;
+    if (!apiKeys || typeof apiKeys !== 'object') continue;
+    let userHadKeys = false;
+    for (const [providerId, list] of Object.entries(apiKeys)) {
+      if (!Array.isArray(list)) continue;
+      if (!Object.prototype.hasOwnProperty.call(KNOWN_PROVIDERS, providerId)) {
+        counts.invalid += list.length;
+        bump(providerId, 'invalid');
+        continue;
+      }
+      for (const entry of list) {
+        const stored = entry && typeof entry.value === 'string' ? entry.value : '';
+        if (!stored) continue;
+        counts.keysFound += 1;
+        userHadKeys = true;
+        const plain = deobfuscateMirrorValue(stored);
+        if (!plain || obfuscateMirrorValue(plain) !== stored || !keyShapeOk(providerId, plain)) {
+          counts.invalid += 1;
+          bump(providerId, 'invalid');
+          continue;
+        }
+        try {
+          const r = await upsertPoolKey(db, { providerId, keyValue: plain, ownerUid: userDoc.id });
+          if (r.added) {
+            counts.added += 1;
+            bump(providerId, 'added');
+          } else {
+            counts.already += 1;
+            bump(providerId, 'already');
+          }
+        } catch (e) {
+          if (e && e.code === 'POOL_DISABLED') {
+            sendJson(res, 503, { ok: false, error: 'Shared pool is not configured.', code: 'pool-disabled' });
+            return;
+          }
+          counts.invalid += 1;
+          bump(providerId, 'invalid');
+        }
+      }
+    }
+    if (userHadKeys) counts.usersWithKeys += 1;
+  }
+
+  sendJson(res, 200, { ok: true, ...counts });
+}
+
 // ── Router ────────────────────────────────────────────────────────────────
-// One function, three ops (Hobby plan: max 12 Serverless Functions).
+// One function, four ops (Hobby plan: max 12 Serverless Functions).
 // vercel.json rewrites keep the public URLs working:
 //   /api/pool-contribute     -> /api/ai-pool?op=contribute
 //   /api/onboarding-complete -> /api/ai-pool?op=complete
+// Backfill needs no public URL: the Admin Panel posts to /api/ai-pool
+// with { op: 'backfill' } in the body.
 async function handler(req, res, deps) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -890,6 +1145,7 @@ async function handler(req, res, deps) {
   const op = String((req.query && req.query.op) || body.op || '').trim();
   if (op === 'contribute') return contributeHandler(req, res, deps);
   if (op === 'complete') return completeHandler(req, res, deps);
+  if (op === 'backfill') return backfillHandler(req, res, deps);
   return executeHandler(req, res, deps);
 }
 
@@ -897,6 +1153,7 @@ module.exports = handler;
 module.exports.executeHandler = executeHandler;
 module.exports.contributeHandler = contributeHandler;
 module.exports.completeHandler = completeHandler;
+module.exports.backfillHandler = backfillHandler;
 module.exports.callProvider = callProvider;
 module.exports.classifyPoolError = classifyPoolError;
 module.exports.selectHealthyPoolKey = selectHealthyPoolKey;
@@ -906,7 +1163,13 @@ module.exports.keyShapeOk = keyShapeOk;
 module.exports.poolDocId = poolDocId;
 module.exports.countKeysPerProvider = countKeysPerProvider;
 module.exports.computeOnboardingStatus = computeOnboardingStatus;
+module.exports.deobfuscateMirrorValue = deobfuscateMirrorValue;
+module.exports.obfuscateMirrorValue = obfuscateMirrorValue;
+module.exports.upsertPoolKey = upsertPoolKey;
+module.exports.dailyStatsDocId = dailyStatsDocId;
+module.exports.recordDailyStats = recordDailyStats;
 module.exports.KNOWN_PROVIDERS = KNOWN_PROVIDERS;
 module.exports.DEFAULT_REQUIRED_KEYS = DEFAULT_REQUIRED_KEYS;
 module.exports.PROVIDER_IDS = PROVIDER_IDS;
 module.exports.POOL_COLLECTION = POOL_COLLECTION;
+module.exports.STATS_COLLECTION = STATS_COLLECTION;

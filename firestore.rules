@@ -237,6 +237,17 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // API daily stats (PLAN2): one doc per UTC day
+    // (apiDailyStats/{YYYY-MM-DD}) with total + per-provider pool
+    // execution counters, written ONLY by the /api/ai-pool backend via
+    // the Firebase Admin SDK (which bypasses rules). Clients never
+    // write here. Only the admin reads them (analytics in the Admin
+    // Panel); non-admin clients get nothing.
+    match /apiDailyStats/{dateId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     // Contact form submissions — anyone (including signed-out) can create,
     // only admin can read/update/delete.
     match /contact_messages/{messageId} {

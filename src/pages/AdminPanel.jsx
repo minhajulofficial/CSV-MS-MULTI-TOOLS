@@ -12,6 +12,7 @@ import {
   UserX,
   Plus,
   BarChart3,
+  Database,
   Megaphone,
   Sliders,
   Mail,
@@ -81,6 +82,7 @@ import {
   sortedToolKeys,
 } from '../services/userService';
 import { PROVIDERS } from '../services/aiApi';
+import { buildProviderRows, summarizeDailyStats, getLatestDailyStats } from '../services/apiAnalytics';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
 import PricingTiersEditor from '../components/admin/PricingTiersEditor';
@@ -306,6 +308,18 @@ export default function AdminPanel() {
   const [poolStats, setPoolStats] = useState(null);
   const [poolLoading, setPoolLoading] = useState(false);
   const [poolError, setPoolError] = useState('');
+  // API daily stats (PLAN2): last 14 `apiDailyStats` docs (pool
+  // executions only — direct browser calls never reach the server).
+  // Null = not loaded yet.
+  const [dailyStats, setDailyStats] = useState(null);
+  const [dailyStatsLoading, setDailyStatsLoading] = useState(false);
+  const [dailyStatsError, setDailyStatsError] = useState('');
+  // Vault backfill (PLAN2): last run's server-reported counts, and
+  // whether a run is in flight. Counts only — never key material.
+  const [backfillResult, setBackfillResult] = useState(null);
+  const [backfillRunning, setBackfillRunning] = useState(false);
+  // Bumped after a backfill so the pool + daily-stats loaders re-run.
+  const [poolRefreshTick, setPoolRefreshTick] = useState(0);
   // Plan IDs the last loaded snapshot had — used at save-time so removed
   // plans are explicitly wiped from Firestore (setDoc merge: true keeps
   // old map keys otherwise).
@@ -378,15 +392,18 @@ export default function AdminPanel() {
     if (admin && tab === 'payments') refreshPayments();
   }, [admin, tab, refreshMessages, refreshPayments]);
 
-  // Load API pool stats lazily when the admin opens the API Onboarding
-  // sub-tab. If the `apiPoolKeys` collection does not exist yet (pool
-  // endpoints not deployed) the query returns an empty snapshot and the
-  // card shows zeros; a rules denial is caught and shown as a note.
+  // Load API pool stats + daily execution stats lazily when the admin
+  // opens the API Onboarding sub-tab. If the collections do not exist
+  // yet (pool endpoints not deployed) the queries return empty snapshots
+  // and the card shows zeros; a rules denial is caught and shown as a
+  // note. Re-runs when poolRefreshTick bumps (after a vault backfill).
   useEffect(() => {
     if (!admin || tab !== 'ai-onboarding') return;
     let cancelled = false;
     setPoolLoading(true);
     setPoolError('');
+    setDailyStatsLoading(true);
+    setDailyStatsError('');
     (async () => {
       try {
         const snap = await getDocs(query(collection(db, 'apiPoolKeys'), limit(500)));
@@ -425,9 +442,35 @@ export default function AdminPanel() {
       } finally {
         if (!cancelled) setPoolLoading(false);
       }
+      // Daily stats (PLAN2): last 14 days of pool executions, newest
+      // first. Same failure handling as the pool stats above.
+      try {
+        const dsnap = await getDocs(query(collection(db, 'apiDailyStats'), orderBy('date', 'desc'), limit(14)));
+        if (cancelled) return;
+        const days = [];
+        dsnap.forEach((d) => {
+          const data = d.data() || {};
+          days.push({
+            date: String(data.date || d.id),
+            totalRequests: Number(data.totalRequests) || 0,
+            totalSuccess: Number(data.totalSuccess) || 0,
+            totalFail: Number(data.totalFail) || 0,
+            totalNoKey: Number(data.totalNoKey) || 0,
+            providers: data.providers && typeof data.providers === 'object' ? data.providers : {},
+          });
+        });
+        setDailyStats(days);
+      } catch {
+        if (!cancelled) {
+          setDailyStatsError('Daily stats unavailable — the apiDailyStats collection does not exist yet or the read is blocked.');
+          setDailyStats([]);
+        }
+      } finally {
+        if (!cancelled) setDailyStatsLoading(false);
+      }
     })();
     return () => { cancelled = true; };
-  }, [admin, tab]);
+  }, [admin, tab, poolRefreshTick]);
 
   useEffect(() => {
     try {
@@ -695,6 +738,35 @@ export default function AdminPanel() {
     } catch {
       toast.error('Failed to disable pool key.');
     }
+  }
+
+  // Vault backfill (PLAN2): ask the server to copy every key in the
+  // users/{uid}.apiKeys mirrors into the shared pool. Admin-only on the
+  // server (email check); the response is counts only — never key
+  // material. On success the pool + daily-stats loaders re-run.
+  async function handleRunBackfill() {
+    if (backfillRunning) return;
+    setBackfillRunning(true);
+    setBackfillResult(null);
+    try {
+      const idToken = await currentUser?.getIdToken?.();
+      if (!idToken) throw new Error('Sign in again to run the backfill.');
+      const res = await fetch('/api/ai-pool', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ op: 'backfill', idToken }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || `Backfill failed (${res.status}).`);
+      }
+      setBackfillResult(data);
+      setPoolRefreshTick((t) => t + 1);
+      toast.success(`Vault backfill done — ${data.added || 0} new keys added, ${data.already || 0} already in the vault.`);
+    } catch (err) {
+      toast.error(err?.message || 'Backfill failed.');
+    }
+    setBackfillRunning(false);
   }
 
   async function handleDisableMaintenance() {
@@ -1548,6 +1620,12 @@ export default function AdminPanel() {
                 poolLoading={poolLoading}
                 poolError={poolError}
                 onDisablePoolKey={handleDisablePoolKey}
+                dailyStats={dailyStats}
+                dailyStatsLoading={dailyStatsLoading}
+                dailyStatsError={dailyStatsError}
+                backfillResult={backfillResult}
+                backfillRunning={backfillRunning}
+                onRunBackfill={handleRunBackfill}
               />
             ) : (
               <div className="grid sm:grid-cols-2 gap-2">
@@ -2134,7 +2212,7 @@ function ApiModeSelector({ value, onChange }) {
 // trips on this card. The pool block is read-only counts (healthy/total
 // per provider) plus a per-key disable action; pool key VALUES are never
 // fetched into a rendered field — see the poolStats loader above.
-function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolError, onDisablePoolKey }) {
+function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolError, onDisablePoolKey, dailyStats, dailyStatsLoading, dailyStatsError, backfillResult, backfillRunning, onRunBackfill }) {
   const [showKeys, setShowKeys] = useState(false);
   const onboarding = draft?.apiOnboarding || {};
   const api = draft?.api || {};
@@ -2152,6 +2230,19 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
   const healthyKeys = Object.values(byProvider).reduce((s, e) => s + (e.healthy || 0), 0);
   const totalUses = Object.values(byProvider).reduce((s, e) => s + (e.uses || 0), 0);
   const visibleKeys = (poolStats?.keys || []).slice(0, 50);
+  // Analytics (PLAN2): today's pool-execution stats + 14-day totals, and
+  // one row per provider (all 16, in PROVIDERS order) merging settings
+  // (enabled/tier), pool counts and today's stats.
+  const latestDay = getLatestDailyStats(dailyStats || []);
+  const todayByProvider = (latestDay && latestDay.providers) || {};
+  const periodTotals = summarizeDailyStats(dailyStats || []);
+  const providerRows = buildProviderRows({
+    providers: PROVIDERS,
+    aiProviders: draft?.aiProviders,
+    providerAccess: draft?.providerAccess,
+    poolByProvider: byProvider,
+    todayByProvider,
+  });
   return (
     <div className="space-y-4">
       <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -2193,6 +2284,13 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
           </div>
           <button type="button" onClick={() => setApi({ fallbackEnabled: !(api.fallbackEnabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${api.fallbackEnabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
         </div>
+        <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+          <div>
+            <p className="text-sm font-bold">Shared pool enabled</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">When OFF, no generation uses pool keys and the server refuses pool calls — users fall back to their own keys, then admin keys. Key contribution and the vault backfill are also refused while off.</p>
+          </div>
+          <button type="button" onClick={() => setApi({ poolEnabled: !(api.poolEnabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${api.poolEnabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+        </div>
         <p className="text-[11px] text-gray-500 dark:text-gray-400">Note: when API Mode is &ldquo;Admin keys only&rdquo;, onboarding is void — users never add keys.</p>
       </div>
       <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
@@ -2212,15 +2310,12 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
               <p className="text-xs text-gray-500 mt-3">No pool keys yet — the pool fills as users add keys through the onboarding task.</p>
             ) : (
               <div className="mt-3 space-y-1.5">
-                {providerIds.map((pid) => {
-                  const e = byProvider[pid];
-                  return (
-                    <div key={pid} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
-                      <span className="font-bold">{pid}</span>
-                      <span className="text-gray-500">{e.healthy} / {e.total} healthy · {e.uses} uses</span>
-                    </div>
-                  );
-                })}
+                {providerRows.filter((r) => r.poolTotal > 0).map((r) => (
+                  <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
+                    <span className="font-bold">{r.name}</span>
+                    <span className="text-gray-500">{r.poolHealthy} / {r.poolTotal} healthy · {r.poolUses} uses · today {r.todayRequests} req ({r.todaySuccess} ok / {r.todayFail} failed)</span>
+                  </div>
+                ))}
               </div>
             )}
             {(poolStats?.keys || []).length > 0 && (
@@ -2240,6 +2335,77 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
               </div>
             )}
           </>
+        )}
+      </div>
+      <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
+        <h3 className="text-sm font-bold flex items-center gap-2"><BarChart3 size={14} className="text-green-500" /> API Analytics — pool executions</h3>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Daily pool requests, successes and failures (UTC days). Pool executions only — generations that run straight from a user&apos;s browser never reach the server, so they cannot be counted here.</p>
+        {dailyStatsLoading ? (
+          <p className="text-xs text-gray-500 mt-3 flex items-center gap-2"><Loader2 size={12} className="animate-spin" /> Loading daily stats…</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-2 mt-3">
+              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{latestDay ? (latestDay.totalRequests || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today&apos;s req</p></div>
+              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{latestDay ? (latestDay.totalSuccess || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today ok</p></div>
+              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{latestDay ? (latestDay.totalFail || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Today failed</p></div>
+              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{latestDay ? (latestDay.totalNoKey || 0) : 0}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">No key</p></div>
+            </div>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-2">Latest day: {latestDay ? latestDay.date : '—'} · Last 14 days: {periodTotals.requests} requests, {periodTotals.success} ok, {periodTotals.fail} failed{periodTotals.successRate !== null ? `, ${periodTotals.successRate}% success` : ''}.</p>
+            {dailyStatsError && <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-2">{dailyStatsError}</p>}
+            {(dailyStats || []).length > 0 && (
+              <div className="mt-3 max-h-48 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-white dark:bg-gray-800 text-left text-gray-500">
+                      <th className="px-3 py-2 font-bold">Day (UTC)</th>
+                      <th className="px-3 py-2 font-bold text-right">Requests</th>
+                      <th className="px-3 py-2 font-bold text-right">OK</th>
+                      <th className="px-3 py-2 font-bold text-right">Failed</th>
+                      <th className="px-3 py-2 font-bold text-right">No key</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(dailyStats || []).map((d) => (
+                      <tr key={d.date} className="border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
+                        <td className="px-3 py-1.5 font-bold">{d.date}</td>
+                        <td className="px-3 py-1.5 text-right">{d.totalRequests}</td>
+                        <td className="px-3 py-1.5 text-right">{d.totalSuccess}</td>
+                        <td className="px-3 py-1.5 text-right">{d.totalFail}</td>
+                        <td className="px-3 py-1.5 text-right">{d.totalNoKey}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="mt-3 space-y-1.5">
+              {providerRows.map((r) => (
+                <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
+                  <span className="font-bold">{r.name}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase ${r.enabled ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400' : 'bg-gray-200 dark:bg-gray-700 text-gray-500'}`}>{r.enabled ? 'On' : 'Off'}</span>
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase ${r.tier === 'pro' ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400' : 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'}`}>{r.tier}</span>
+                    <span className="text-gray-500">pool {r.poolHealthy}/{r.poolTotal} · today {r.todayRequests} req ({r.todaySuccess} ok / {r.todayFail} failed{r.todayNoKey > 0 ? ` / ${r.todayNoKey} no key` : ''})</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+      <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
+        <h3 className="text-sm font-bold flex items-center gap-2"><Database size={14} className="text-green-500" /> Vault backfill</h3>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Copy every key stored in the database (users&apos; saved-key mirrors) into the shared pool vault. Safe to run again any time — keys already in the vault are skipped, and a key&apos;s health, cooldowns and counters are never reset. Keys that can&apos;t be read (wrong shape or unreadable value) are skipped and counted as invalid.</p>
+        <button type="button" onClick={onRunBackfill} disabled={backfillRunning} className="mt-3 px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider">
+          {backfillRunning ? 'Backfilling…' : 'Backfill vault from database'}
+        </button>
+        {backfillResult && (
+          <div className="mt-3 text-xs space-y-1">
+            <p><span className="font-bold">Last run:</span> {backfillResult.usersScanned || 0} users scanned ({backfillResult.usersWithKeys || 0} with keys) · {backfillResult.keysFound || 0} keys found · <span className="font-bold text-green-600 dark:text-green-400">{backfillResult.added || 0} added</span> · {backfillResult.already || 0} already in vault · {backfillResult.invalid || 0} invalid/skipped.</p>
+            {backfillResult.byProvider && Object.keys(backfillResult.byProvider).length > 0 && (
+              <p className="text-gray-500">{Object.entries(backfillResult.byProvider).map(([pid, c]) => `${pid}: +${c.added || 0} / ${c.already || 0} already / ${c.invalid || 0} invalid`).join(' · ')}</p>
+            )}
+          </div>
         )}
       </div>
     </div>
