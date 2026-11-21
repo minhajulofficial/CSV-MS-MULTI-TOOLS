@@ -867,7 +867,23 @@ export default function AdminPanel() {
   return (
     <PageLayout maxWidth="max-w-none" hideToolNav={globalNavHidden} hideFooter backTo={null}>
       <SiteMeta title="Admin panel" noindex />
-      <div className="flex gap-0 items-start min-h-[calc(100vh-56px)] -mx-4 -mt-8">
+      {/*
+        Sticky-range note (PLAN16 fix 1): the aside below is
+        `sticky top-0 h-screen`, and a sticky element may not extend past
+        its containing block — this row. The row ends at the bottom of the
+        admin content, but the document continues below it by the
+        container's `py-8` bottom padding (PageLayout) plus the
+        `site-bottom` AdSlot (null when unconfigured). Near max scroll the
+        aside used to unstick and scroll up by exactly that amount, taking
+        the HIDE MENU button out of view (round-11 + round-14 live
+        checks). `-mt-8` already cancels the top padding; `-mb-8` cancels
+        the bottom padding so the row's bottom edge meets the document
+        bottom and the aside's sticky range covers the whole scroll.
+        Caveat: if a site-bottom ad is ever enabled, the aside will
+        unstick by the ad's height — the durable fix then belongs in
+        PageLayout (out of scope here).
+      */}
+      <div className="flex gap-0 items-start min-h-[calc(100vh-56px)] -mx-4 -mt-8 -mb-8">
         <aside
           className={`shrink-0 transition-[width] duration-200 ease-out border-r border-[#E6EBE8] dark:border-[#1E3327] bg-white/95 dark:bg-[#0F1F16]/95 backdrop-blur flex flex-col ${
             sidebarCollapsed ? 'w-14' : 'w-64'
