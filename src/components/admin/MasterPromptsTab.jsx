@@ -24,7 +24,7 @@ export default function MasterPromptsTab({ currentUser }) {
       toast.error('Failed to load master prompts: ' + (err?.message || 'unknown error'));
     });
     return unsub;
-  }, []);
+  }, [toast]);
 
   function handleNew() {
     setEditing('new');
