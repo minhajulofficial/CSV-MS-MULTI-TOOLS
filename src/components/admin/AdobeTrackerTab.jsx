@@ -1,6 +1,6 @@
 import React from 'react';
 import { TrendingUp, Key, Plus, Trash2, Check, Users, Eye, Copy, Loader2, Save } from 'lucide-react';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 import { getSiteKeyPool, saveSiteKeyPool, testTrackerKey, listUserKeys, countUserSearches, maskKey, newPoolKey } from '../../services/adobeTrackerAdmin';
 
@@ -24,7 +24,7 @@ export default function AdobeTrackerTab({ settingsDraft, setSettingsDraft, onSav
       <button
         onClick={onSave}
         disabled={saving}
-        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-[12px] ${theme.primaryBtn} text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}
+        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-[12px] ${theme.primaryBtn} text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}
       >
         {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
         Save settings
@@ -177,7 +177,7 @@ function SmallBtn({ children, onClick, disabled, tone = 'default' }) {
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`px-2.5 py-1.5 rounded-[12px] border text-[11px] font-bold transition-all flex items-center gap-1 disabled:opacity-40 ${tones[tone] || tones.default}`}
+      className={`px-2.5 py-1.5 rounded-[12px] border text-[11px] font-bold transition-all flex items-center gap-1 ${ADMIN_DISABLED_BTN} ${tones[tone] || tones.default}`}
     >
       {children}
     </button>

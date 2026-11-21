@@ -18,14 +18,20 @@ import SiteMeta from '../components/SiteMeta';
 import TutorialModal from '../components/popups/TutorialModal';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
-import { DEFAULT_TOOLS, getUpscalerLink } from '../services/userService';
+import { DEFAULT_TOOLS, getUpscalerLink, isAdmin } from '../services/userService';
 
 export default function Landing() {
   const { settings } = useSiteSettings();
-  const { currentUser } = useAuth();
+  const { currentUser, userDoc } = useAuth();
   const navigate = useNavigate();
   const [showTutorial, setShowTutorial] = useState(false);
   const loggedIn = !!currentUser;
+  // Same viewer context as Pricing.jsx (PLAN14 fix 1): the landing tier
+  // list + CTA labels must match /pricing for the same signed-in viewer
+  // (students/admins see the Student tier; the own plan reads "Current plan").
+  const userPlan = currentUser ? (userDoc?.plan || 'free').toLowerCase() : null;
+  const isStudent = (userDoc?.category || '').toLowerCase() === 'student';
+  const isAdminUser = isAdmin(currentUser);
   const brand = settings?.brand || {};
   const prices = settings?.prices || {};
   const freePlan = normalizeFreePlan(settings?.freePlan);
@@ -130,7 +136,8 @@ export default function Landing() {
           <DualFeatures />
           <AdSlot slotId="dashboard-mid" />
           <PricingSection
-            tiers={buildPricingTiers({ prices, freePlan: settings?.freePlan, loggedIn })}
+            tiers={buildPricingTiers({ prices, freePlan: settings?.freePlan, isStudent, isAdmin: isAdminUser, currentPlanId: userPlan, loggedIn })}
+            currentPlanId={userPlan}
             onSelect={(planId) => {
               if (planId === 'free') navigate(loggedIn ? '/tools/generator' : '/signup');
               else navigate('/pricing');

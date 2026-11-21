@@ -26,7 +26,7 @@ import {
 import { updateAppSettings } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 
 const theme = ADMIN_THEMES.overview;
@@ -341,7 +341,7 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
                 <Save size={12} /> Save Config
               </button>
               <button onClick={handleTestEmail} disabled={saving || !emailConfig.serviceId}
-                className="px-4 py-2 rounded-[12px] bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-40 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1">
+                className={`px-4 py-2 rounded-[12px] bg-[#2563EB] hover:bg-[#1D4ED8] ${ADMIN_DISABLED_BTN} text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1`}>
                 <Send size={12} /> Test Email
               </button>
             </div>

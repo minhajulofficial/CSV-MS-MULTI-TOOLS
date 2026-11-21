@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Pencil, Trash2, Save, Loader2, Star, Crown, Puzzle, ExternalLink, ShoppingCart, Users, Settings } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import { getFlowAiConfig, saveFlowAiConfig, uploadFlowAiImage } from '../../services/flowAiProService';
 import { collection, getDocs, query, orderBy, limit, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../../firebase/config';
@@ -594,7 +594,7 @@ export default function FlowAiProAdminTab() {
                   <input type="text" value={settingsDraft?.checkoutConfig?.methods?.nagad?.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, methods: { ...settingsDraft?.checkoutConfig?.methods, nagad: { ...settingsDraft?.checkoutConfig?.methods?.nagad, number: e.target.value } } } })} className="w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)] focus:outline-none" />
                 </div>
               </div>
-              <button onClick={() => save({ enabled: settingsDraft?.enabled, accessLevel: settingsDraft?.accessLevel, checkoutConfig: settingsDraft?.checkoutConfig })} disabled={saving || !settingsDraft} className={`px-4 py-2 rounded-[12px] disabled:opacity-40 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 ${THEME.primaryBtn}`}><Save size={12} /> Save settings</button>
+              <button onClick={() => save({ enabled: settingsDraft?.enabled, accessLevel: settingsDraft?.accessLevel, checkoutConfig: settingsDraft?.checkoutConfig })} disabled={saving || !settingsDraft} className={`px-4 py-2 rounded-[12px] ${ADMIN_DISABLED_BTN} text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 ${THEME.primaryBtn}`}><Save size={12} /> Save settings</button>
             </div>
           </div>
         </div>

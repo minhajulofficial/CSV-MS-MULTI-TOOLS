@@ -6,7 +6,7 @@ import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToo
 import { useToast } from '../../contexts/ToastContext';
 import { listNavOthersTools, saveNavOthersTool, deleteNavOthersTool, seedDefaultOthersTools, planNavOthersSync } from '../../services/navOthersToolsService';
 import NavOthersToolsTab from './NavOthersToolsTab';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 
 const theme = ADMIN_THEMES.ai;
@@ -123,16 +123,23 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
     dirtyOrderRef.current = new Set();
   }
 
+  // Save first, sync second (PLAN14 fix 4): `onSave` writes settings and
+  // fires the "Settings saved." toast, so it must run BEFORE the
+  // placement sync (a chain of sequential Firestore writes that took
+  // seconds and delayed the toast). `onSave` never throws
+  // (`doSaveSettings` catches internally), so the sync still runs.
   async function handleSave() {
     setSyncing(true);
     try {
-      await syncNavOthersPlacement();
-    } catch (e) {
-      toast.error(e?.message || 'Others-box placement sync failed — settings were still saved. Save again to retry.');
+      await onSave();
+      try {
+        await syncNavOthersPlacement();
+      } catch (e) {
+        toast.error(e?.message || 'Others-box placement sync failed — settings were still saved. Save again to retry.');
+      }
     } finally {
       setSyncing(false);
     }
-    onSave();
   }
 
   // Swap the explicit `order` values of two adjacent tools. Tools that
@@ -298,7 +305,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     onClick={() => rank > 1 && swapOrder(key, sortedKeys[rank - 2])}
                     disabled={rank <= 1}
                     title="Move up in menus"
-                    className="p-1.5 rounded-md border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 hover:text-[#15803D] hover:border-[#86EFAC] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className={`p-1.5 rounded-md border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 hover:text-[#15803D] hover:border-[#86EFAC] ${ADMIN_DISABLED_BTN} transition-colors`}
                   >
                     <ArrowUp size={11} />
                   </button>
@@ -307,7 +314,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     onClick={() => rank < sortedKeys.length && swapOrder(key, sortedKeys[rank])}
                     disabled={rank >= sortedKeys.length}
                     title="Move down in menus"
-                    className="p-1.5 rounded-md border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 hover:text-[#15803D] hover:border-[#86EFAC] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className={`p-1.5 rounded-md border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 hover:text-[#15803D] hover:border-[#86EFAC] ${ADMIN_DISABLED_BTN} transition-colors`}
                   >
                     <ArrowDown size={11} />
                   </button>
@@ -430,7 +437,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
       <button
         onClick={handleSave}
         disabled={saving || syncing}
-        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-[12px] ${theme.primaryBtn} text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}
+        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-[12px] ${theme.primaryBtn} text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}
       >
         {saving || syncing ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
         Save settings

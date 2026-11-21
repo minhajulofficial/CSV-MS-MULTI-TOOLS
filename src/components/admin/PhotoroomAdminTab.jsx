@@ -47,7 +47,7 @@ import { isPremium } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
 import ReportBanner from '../reports/ReportBanner';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 
 function Field({ label, children, hint }) {
@@ -61,9 +61,9 @@ function Field({ label, children, hint }) {
 }
 
 const inputCls = 'w-full px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] text-sm text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)] transition-colors';
-const btnGhost = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16] disabled:opacity-40 transition-colors';
-const btnGreen = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] text-white text-[11px] font-bold uppercase tracking-wide shadow-sm disabled:opacity-40 transition-colors';
-const btnRed = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-300 bg-white dark:bg-[#101F17] text-[11px] font-bold hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40 transition-colors';
+const btnGhost = `inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16] ${ADMIN_DISABLED_BTN} transition-colors`;
+const btnGreen = `inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] text-white text-[11px] font-bold uppercase tracking-wide shadow-sm ${ADMIN_DISABLED_BTN} transition-colors`;
+const btnRed = `inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-300 bg-white dark:bg-[#101F17] text-[11px] font-bold hover:bg-red-50 dark:hover:bg-red-900/20 ${ADMIN_DISABLED_BTN} transition-colors`;
 
 const emptyLicense = (key) => ({
   key,

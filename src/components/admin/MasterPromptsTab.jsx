@@ -5,7 +5,7 @@ import {
 import { subscribeMasterPrompts, createMasterPrompt, updateMasterPrompt, deleteMasterPrompt } from '../../services/masterPromptService';
 import { useToast } from '../../contexts/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 
 export default function MasterPromptsTab({ currentUser }) {
@@ -135,7 +135,7 @@ export default function MasterPromptsTab({ currentUser }) {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={handleCancel} className="px-3 py-1.5 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] text-[10px] font-bold text-[#0B1F14] dark:text-gray-100 dark:text-gray-400 hover:bg-[#F8FDF9] dark:hover:bg-[#0F1F16]">Cancel</button>
-            <button type="button" onClick={handleSave} disabled={saving || !form.title.trim() || !form.systemPrompt.trim()} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] disabled:opacity-50 text-[10px] font-bold transition-colors ${THEME.primaryBtn}`}>
+            <button type="button" onClick={handleSave} disabled={saving || !form.title.trim() || !form.systemPrompt.trim()} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] ${ADMIN_DISABLED_BTN} text-[10px] font-bold transition-colors ${THEME.primaryBtn}`}>
               {saving ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
               {editing === 'new' ? 'Create' : 'Save'}
             </button>

@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { PLAN_ICON_OPTIONS, planIconFor, isValidPlanId } from '../../utils/pricing';
 import { useToast } from '../../contexts/ToastContext';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 
 const theme = ADMIN_THEMES.money;
 
@@ -580,7 +580,7 @@ function FeaturesEditor({ features, onChange }) {
                   type="button"
                   onClick={() => moveUp(idx)}
                   disabled={idx === 0}
-                  className="text-[#94A3B8] hover:text-[#0B1F14] dark:hover:text-gray-200 disabled:opacity-20 disabled:cursor-not-allowed text-[10px] leading-none px-1"
+                  className={`text-[#94A3B8] hover:text-[#0B1F14] dark:hover:text-gray-200 ${ADMIN_DISABLED_BTN} text-[10px] leading-none px-1`}
                   title="Move up"
                 >
                   ▲
@@ -589,7 +589,7 @@ function FeaturesEditor({ features, onChange }) {
                   type="button"
                   onClick={() => moveDown(idx)}
                   disabled={idx === list.length - 1}
-                  className="text-[#94A3B8] hover:text-[#0B1F14] dark:hover:text-gray-200 disabled:opacity-20 disabled:cursor-not-allowed text-[10px] leading-none px-1"
+                  className={`text-[#94A3B8] hover:text-[#0B1F14] dark:hover:text-gray-200 ${ADMIN_DISABLED_BTN} text-[10px] leading-none px-1`}
                   title="Move down"
                 >
                   ▼

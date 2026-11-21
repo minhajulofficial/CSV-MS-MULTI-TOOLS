@@ -95,7 +95,7 @@ import { findSecretInTree } from '../utils/secretGuard';
 import { sortedPriceEntries } from '../utils/pricing';
 import { countPaidUsers, planBreakdown, filterUsersByPlan } from '../services/adminPanelHelpers';
 import TierApiKeysCard from '../components/admin/TierApiKeysCard';
-import { ADMIN_THEMES, groupOfTab, themeForTab } from '../components/admin/adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN, groupOfTab, themeForTab } from '../components/admin/adminTheme';
 import AdminSectionHeader from '../components/admin/AdminSectionHeader';
 import ConfirmDialog from '../components/admin/ConfirmDialog';
 
@@ -873,7 +873,12 @@ export default function AdminPanel() {
             sidebarCollapsed ? 'w-14' : 'w-64'
           } sticky top-0 h-screen z-40 overflow-y-auto`}
         >
-          <div className="flex-1 p-2 space-y-0.5 overflow-y-auto">
+          {/* Pinned header row (PLAN14 fix 5): the Hide menu button lives
+              OUTSIDE the scrolling nav list, so it stays reachable while
+              the long nav scrolls. The bottom hairline replaces the
+              divider that used to sit under the button inside the scroll
+              container. Button handlers/labels/icons/aria unchanged. */}
+          <div className="flex-none p-2 border-b border-[#E6EBE8] dark:border-[#1E3327]">
             <button
               type="button"
               onClick={() => setSidebarCollapsed((c) => !c)}
@@ -893,7 +898,8 @@ export default function AdminPanel() {
                 </>
               )}
             </button>
-            <div className="h-px bg-[#E6EBE8] dark:bg-[#1E3327] mx-1 my-1" />
+          </div>
+          <div className="flex-1 p-2 space-y-0.5 overflow-y-auto">
             {TAB_GROUPS.map((group, groupIdx) => (
               <React.Fragment key={group.label}>
                 {!sidebarCollapsed && (
@@ -981,7 +987,7 @@ export default function AdminPanel() {
             <button
               onClick={handleDisableMaintenance}
               disabled={savingSettings}
-              className="px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold uppercase tracking-wider transition-all disabled:opacity-40 inline-flex items-center gap-1.5 flex-shrink-0">
+              className={`px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN} inline-flex items-center gap-1.5 flex-shrink-0`}>
               {savingSettings ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
               Disable now
             </button>
@@ -1061,7 +1067,7 @@ export default function AdminPanel() {
                   </div>
 
                   <button onClick={handleSaveSettings} disabled={savingSettings}
-                    className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${settingsTheme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+                    className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${settingsTheme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}>
                     {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
                     Save Settings
                   </button>
@@ -1073,7 +1079,7 @@ export default function AdminPanel() {
                     <AdminSectionHeader theme={settingsTheme} icon={Palette} title="Site Config" tagline="Brand, header, footer, banners, ads, pages and more. Use the search box and category pills inside the editor to find a section." />
                   </div>
                   <SiteConfigEditor draft={settingsDraft} setDraft={setSettingsDraft} />
-                  <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${settingsTheme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+                  <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${settingsTheme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}>
                     {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save site config
                   </button>
                 </div>
@@ -1482,7 +1488,7 @@ export default function AdminPanel() {
               ))}
             </div>
           </div>
-          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}>
             {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
           </button>
         </div>
@@ -1507,7 +1513,7 @@ export default function AdminPanel() {
             onPricesSaved={(nextIds) => { setOriginalPlanIds(nextIds); refreshSettings(); }}
             refreshUsers={refreshUsers}
           />
-          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}>
             {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save Pricing
           </button>
         </div>
@@ -1545,7 +1551,7 @@ export default function AdminPanel() {
                   <p className="text-[11px] text-[#64748B] dark:text-gray-400">Main site e sudhu link thakbe — full control (free/pro/disabled) Tools gating thekei hobe.</p>
                 </div>
               </div>
-              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save external links</button>
+              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN}`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save external links</button>
             </div>
           ) : (
             <ToolsConfigTab
@@ -1583,7 +1589,7 @@ export default function AdminPanel() {
             </div>
             <p className="text-[11px] text-[#64748B] dark:text-gray-400 mt-3">Per-plan credit resets (amount / strategy) are configured per plan in the Pricing Tiers editor.</p>
           </div>
-          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save credits</button>
+          <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN}`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save credits</button>
         </div>
       )}
 
@@ -1647,8 +1653,8 @@ export default function AdminPanel() {
                         <button onClick={() => setSettingsDraft({ ...settingsDraft, aiProviders: { ...(settingsDraft.aiProviders || {}), [p.id]: !enabled } })} className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded ${enabled ? theme.pillActive : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}`}>{enabled ? 'On' : 'Off'}</button>
                       </div>
                       <div className="flex items-center gap-1 mt-2">
-                        <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'free' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'free' ? theme.pillActive : 'bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 border border-[#E6EBE8] dark:border-[#1E3327]'}`}>Free</button>
-                        <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'pro' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'pro' ? 'bg-purple-600 text-white' : 'bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 border border-[#E6EBE8] dark:border-[#1E3327]'}`}>Pro</button>
+                        <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'free' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'free' ? (enabled ? theme.pillActive : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300') : 'bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 border border-[#E6EBE8] dark:border-[#1E3327]'}`}>Free</button>
+                        <button onClick={() => setSettingsDraft({ ...settingsDraft, providerAccess: { ...(settingsDraft.providerAccess || {}), [p.id]: 'pro' } })} className={`flex-1 px-2 py-1 rounded text-[10px] font-bold uppercase ${tier === 'pro' ? (enabled ? 'bg-purple-600 text-white' : 'bg-gray-300 dark:bg-gray-700 text-gray-600 dark:text-gray-300') : 'bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 border border-[#E6EBE8] dark:border-[#1E3327]'}`}>Pro</button>
                       </div>
                     </div>
                   );
@@ -1660,7 +1666,7 @@ export default function AdminPanel() {
               saves each key immediately (same pattern as the Adobe
               Tracker pool card in the Tools tab). */}
           {tab !== 'ai-api-config' && (
-            <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider disabled:opacity-40`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save providers</button>
+            <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN}`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save providers</button>
           )}
         </div>
       )}
@@ -1756,7 +1762,7 @@ export default function AdminPanel() {
               <p className="text-[11px] text-[#64748B] dark:text-gray-400">CSV export is always available. Embed writes Title/Description/Keywords into file metadata (EXIF for JPG, tEXt for PNG, XMP for SVG/EPS/AI, pdf-lib for PDF).</p>
             </div>
             <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
-              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}>
                 {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save embed settings
               </button>
             </div>
@@ -1828,7 +1834,7 @@ export default function AdminPanel() {
               </div>
             </div>
             <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
-              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}>
                 {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save chatbot settings
               </button>
             </div>
@@ -1876,7 +1882,7 @@ export default function AdminPanel() {
               className={`w-full px-3 py-2.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm focus:outline-none ${theme.focus} transition-all resize-none`}
             />
             <button onClick={handleSaveSettings} disabled={savingSettings}
-              className={`mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}>
+              className={`mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}>
               {savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
               Save
             </button>
@@ -2145,7 +2151,7 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
                       <div key={k.id} className={`flex items-center justify-between gap-2 px-3 py-2 ${theme.card} text-xs`}>
                         <span className="font-bold">{k.providerId}</span>
                         <span className="text-[#64748B] dark:text-gray-400">{k.status} · {k.uses} uses · {k.successes} ok / {k.failures} failed</span>
-                        <button type="button" disabled={k.status === 'disabled'} onClick={() => onDisablePoolKey(k.id)} className="px-2 py-1 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-[10px] font-bold uppercase disabled:opacity-40">{k.status === 'disabled' ? 'Disabled' : 'Disable'}</button>
+                        <button type="button" disabled={k.status === 'disabled'} onClick={() => onDisablePoolKey(k.id)} className={`px-2 py-1 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-[10px] font-bold uppercase ${ADMIN_DISABLED_BTN}`}>{k.status === 'disabled' ? 'Disabled' : 'Disable'}</button>
                       </div>
                     ))}
                   </div>
@@ -2214,7 +2220,7 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
       <div className={`${theme.inner} p-4`}>
         <h3 className="text-sm font-bold flex items-center gap-2"><Database size={14} className="text-[#15803D] dark:text-green-400" /> Vault backfill</h3>
         <p className="text-[11px] text-[#64748B] dark:text-gray-400 mt-1">Copy every key stored in the database (users&apos; saved-key mirrors) into the shared pool vault. Safe to run again any time — keys already in the vault are skipped, and a key&apos;s health, cooldowns and counters are never reset. Keys that can&apos;t be read (wrong shape or unreadable value) are skipped and counted as invalid.</p>
-        <button type="button" onClick={onRunBackfill} disabled={backfillRunning} className={`mt-3 px-4 py-2 rounded-lg ${theme.primaryBtn} disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider`}>
+        <button type="button" onClick={onRunBackfill} disabled={backfillRunning} className={`mt-3 px-4 py-2 rounded-lg ${theme.primaryBtn} ${ADMIN_DISABLED_BTN} text-white text-xs font-bold uppercase tracking-wider`}>
           {backfillRunning ? 'Backfilling…' : 'Backfill vault from database'}
         </button>
         {backfillResult && (
@@ -2323,7 +2329,7 @@ function UserExtras({ user, onSaveNote, onSaveCategory }) {
               type="button"
               onClick={() => onSaveNote(note)}
               disabled={(note || '') === (user.adminNote || '')}
-              className={`px-3 py-2 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
+              className={`px-3 py-2 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN} inline-flex items-center gap-1`}
             >
               <Save size={11} /> Save
             </button>
@@ -2354,7 +2360,7 @@ function UserExtras({ user, onSaveNote, onSaveCategory }) {
               type="button"
               onClick={() => onSaveCategory(category)}
               disabled={(category || '') === (user.category || '')}
-              className={`px-3 py-2 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
+              className={`px-3 py-2 rounded-lg ${theme.primaryBtn} text-white text-[10px] font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN} inline-flex items-center gap-1`}
             >
               <Save size={11} /> Save
             </button>

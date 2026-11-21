@@ -24,7 +24,7 @@ import {
 import { detectSecret } from '../../utils/secretGuard';
 import { uploadBrandImage } from '../../services/brandingUploads';
 import { AD_AUDIENCES } from '../AdSlot';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 
 const SECTIONS = [
   { id: 'brand', label: 'Branding & logo', icon: Palette, keywords: 'logo name tagline favicon' },
@@ -165,7 +165,7 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...', slot =
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={uploading}
-          className="px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] hover:border-[#86EFAC] hover:text-[#15803D] dark:hover:text-green-400 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-40"
+          className={`px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] hover:border-[#86EFAC] hover:text-[#15803D] dark:hover:text-green-400 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 ${ADMIN_DISABLED_BTN}`}
         >
           {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
           {uploading ? 'Uploading…' : 'Upload'}
@@ -264,9 +264,9 @@ function ListEditor({ items = [], onChange, renderItem, newItem, addLabel = 'Add
           {renderItem(item, idx, (patch) => update(idx, patch))}
           <div className="flex items-center justify-end gap-1 mt-2">
             <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0}
-              className="text-[10px] px-2 py-1 rounded border border-[#E6EBE8] dark:border-[#1E3327] disabled:opacity-30">Up</button>
+              className={`text-[10px] px-2 py-1 rounded border border-[#E6EBE8] dark:border-[#1E3327] ${ADMIN_DISABLED_BTN}`}>Up</button>
             <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1}
-              className="text-[10px] px-2 py-1 rounded border border-[#E6EBE8] dark:border-[#1E3327] disabled:opacity-30">Down</button>
+              className={`text-[10px] px-2 py-1 rounded border border-[#E6EBE8] dark:border-[#1E3327] ${ADMIN_DISABLED_BTN}`}>Down</button>
             <button type="button" onClick={() => remove(idx)}
               className="text-[10px] px-2 py-1 rounded border border-red-200 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 inline-flex items-center gap-1">
               <Trash2 size={11} /> Remove

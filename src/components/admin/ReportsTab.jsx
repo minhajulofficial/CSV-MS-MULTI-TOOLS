@@ -24,7 +24,7 @@ import RecentActivityTable from '../reports/RecentActivityTable';
 import ReportBanner from '../reports/ReportBanner';
 import QueryErrorBanner from '../reports/QueryErrorBanner';
 import ExportCsvButton from '../reports/ExportCsvButton';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 
 const theme = ADMIN_THEMES.overview;
@@ -248,7 +248,7 @@ function Header({
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[12px] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] ${theme.secondaryBtn} disabled:opacity-50 transition-colors`}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[12px] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] ${theme.secondaryBtn} ${ADMIN_DISABLED_BTN} transition-colors`}
           >
             {loading ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
             {loading ? 'Loading…' : 'Refresh'}
@@ -257,7 +257,7 @@ function Header({
             type="button"
             onClick={onReset}
             disabled={loading}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[12px] text-[11px] font-bold text-[#DC2626] dark:text-red-300 bg-white dark:bg-[#101F17] border border-[#FECACA] dark:border-red-900/50 hover:bg-[#FEE2E2] dark:hover:bg-red-900/20 disabled:opacity-50 transition-colors"
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[12px] text-[11px] font-bold text-[#DC2626] dark:text-red-300 bg-white dark:bg-[#101F17] border border-[#FECACA] dark:border-red-900/50 hover:bg-[#FEE2E2] dark:hover:bg-red-900/20 ${ADMIN_DISABLED_BTN} transition-colors`}
             title="Permanently delete every usage_logs row"
           >
             <Trash2 size={11} />
@@ -468,7 +468,7 @@ function ResetModal({ onClose, onDone }) {
             type="button"
             onClick={onClose}
             disabled={busy}
-            className={`px-3 py-1.5 rounded-[12px] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] ${theme.secondaryBtn} disabled:opacity-50 transition-colors`}
+            className={`px-3 py-1.5 rounded-[12px] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] ${theme.secondaryBtn} ${ADMIN_DISABLED_BTN} transition-colors`}
           >
             Cancel
           </button>
@@ -476,7 +476,7 @@ function ResetModal({ onClose, onDone }) {
             type="button"
             onClick={handleConfirm}
             disabled={!armed || busy}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 ${ADMIN_DISABLED_BTN} transition-colors`}
           >
             {busy ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
             {busy ? 'Resetting…' : 'Delete everything'}

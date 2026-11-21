@@ -58,6 +58,17 @@ export const THEME_TOKEN_KEYS = [
   'statTop',
 ];
 
+// Shared disabled treatment for admin buttons/inputs (PLAN14 fix 2).
+// `disabled:opacity-*` fades text + background together — white text on a
+// washed-out gradient reads pale mint on pale mint. A solid muted bg +
+// muted text stays readable in both modes; `disabled:bg-none` kills the
+// brand gradient image so the solid bg shows, and the `:disabled`
+// variants outrank the plain `text-white` / `bg-*` classes. Every admin
+// button/input that can be disabled uses this token instead of
+// `disabled:opacity-*` (PlanMigrationCard.jsx is the one exception —
+// OFF LIMITS for this round, its 3 sites keep `disabled:opacity-40`).
+export const ADMIN_DISABLED_BTN = 'disabled:bg-none disabled:bg-[#E2E8F0] dark:disabled:bg-[#1E3327] disabled:text-[#64748B] dark:disabled:text-gray-400 disabled:shadow-none disabled:opacity-100 disabled:cursor-not-allowed';
+
 export const ADMIN_THEMES = {
 
   // Overview — green pastel tile.

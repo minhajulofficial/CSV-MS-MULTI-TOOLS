@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
 import {
@@ -286,7 +286,7 @@ export default function ExtensionsTab() {
               type="button"
               onClick={refresh}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-xs font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] hover:bg-[#F8FDF9] dark:hover:bg-[#0F1F16] transition-colors disabled:opacity-50"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-xs font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] hover:bg-[#F8FDF9] dark:hover:bg-[#0F1F16] transition-colors ${ADMIN_DISABLED_BTN}`}
             >
               <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>
@@ -515,7 +515,7 @@ function ExtensionForm({
             onChange={(e) => updateField('id', slugify(e.target.value))}
             disabled={!isNew}
             placeholder="flow-image-automation"
-            className="input font-mono disabled:opacity-60"
+            className={`input font-mono ${ADMIN_DISABLED_BTN}`}
           />
         </Field>
         <Field label="Version">
@@ -678,7 +678,7 @@ function ExtensionForm({
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-xs font-bold text-white bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] transition-colors disabled:opacity-50"
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-xs font-bold text-white bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] transition-colors ${ADMIN_DISABLED_BTN}`}
         >
           {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
           {saving ? 'Saving…' : 'Save'}

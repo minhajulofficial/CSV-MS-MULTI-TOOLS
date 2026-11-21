@@ -221,6 +221,45 @@ export function buildPricingTiers({ prices, freePlan, isStudent = false, isAdmin
   return tiers;
 }
 
+// Duration filter bar (PLAN14 fix 6): groups for the pill tabs above the
+// pricing cards. Every paid tier lands in exactly one group; Free has no
+// duration and is always shown, so it is never a tab. The Student tier is
+// 730 days but belongs to Special, not long-term — studentOnly takes
+// precedence over the day count. "3–6 Months" is deliberate: Growth is
+// 3 months and Scale 6 is 6 months, so a "3–5" label would leave Scale 6
+// homeless. Badges: POPULAR on Monthly (entry group), BEST VALUE on
+// 12–24 Months (lowest cost per credit); `badgeTone` drives the badge
+// pill colour (amber for BEST VALUE, green-tinted for POPULAR).
+export const PRICING_FILTER_GROUPS = [
+  { id: 'monthly', label: 'Monthly', sub: '1 month', badge: 'POPULAR', badgeTone: 'popular' },
+  { id: 'mid', label: '3–6 Months', sub: '3 – 6 months', badge: null, badgeTone: null },
+  { id: 'long', label: '12–24 Months', sub: '12 – 24 months', badge: 'BEST VALUE', badgeTone: 'best' },
+  { id: 'student', label: 'Special for Student', sub: '2 years + course', badge: null, badgeTone: null },
+];
+
+export function tierFilterGroup(tier) {
+  if (!tier || tier.id === 'free') return 'free';
+  if (tier.studentOnly) return 'student';
+  const days = Number(tier.billingDurationDays ?? tier.expiryDays ?? 0) || 0;
+  if (days <= 31) return 'monthly';
+  if (days <= 180) return 'mid';
+  return 'long';
+}
+
+// Free always + paid tiers whose group matches. Never an empty grid:
+// Free is shown for every tab.
+export function filterTiersByGroup(tiers, groupId) {
+  return (tiers || []).filter((t) => t.id === 'free' || tierFilterGroup(t) === groupId);
+}
+
+// Tabs derived from the tiers actually passed in, in group order — since
+// buildPricingTiers already hides the Student tier from non-students and
+// guests, the Student tab only exists for students + admins.
+export function visibleFilterGroups(tiers) {
+  const present = new Set((tiers || []).map((t) => tierFilterGroup(t)));
+  return PRICING_FILTER_GROUPS.filter((g) => present.has(g.id));
+}
+
 export function getActivePlanIds(prices, defaults) {
   return filterActiveTiers(prices, defaults).map(([id]) => id);
 }

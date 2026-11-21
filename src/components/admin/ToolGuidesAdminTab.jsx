@@ -6,7 +6,7 @@ import { subscribeToolGuides, saveToolGuide, deleteToolGuide, ytEmbedUrl } from 
 import TOOL_GUIDE_SEED, { SEED_GUIDE_ICONS } from '../../data/toolGuide';
 import { useToast } from '../../contexts/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 
 const CATEGORY_OPTS = ['Metadata & AI', 'Image Editing', 'Vector & Art', 'Design', 'Research & Links', 'General'];
@@ -150,7 +150,7 @@ export default function ToolGuidesAdminTab() {
         actions={(
           <>
             {guides.length === 0 && (
-              <button type="button" onClick={handleSeed} disabled={seeding} className="px-3 py-1.5 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] text-[#B45309] dark:text-amber-300 text-[11px] font-bold hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16] disabled:opacity-40">{seeding ? 'Seeding…' : 'Seed defaults'}</button>
+              <button type="button" onClick={handleSeed} disabled={seeding} className={`px-3 py-1.5 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] text-[#B45309] dark:text-amber-300 text-[11px] font-bold hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16] ${ADMIN_DISABLED_BTN}`}>{seeding ? 'Seeding…' : 'Seed defaults'}</button>
             )}
             <button type="button" onClick={handleNew} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-[11px] font-bold ${THEME.primaryBtn}`}><Plus size={12} /> Add guide</button>
           </>
@@ -166,7 +166,7 @@ export default function ToolGuidesAdminTab() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="text-[11px] font-bold text-[#0B1F14] dark:text-gray-100">Key (id)
-              <input value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} disabled={editing !== '_new'} placeholder="my-tool" className="mt-1 w-full px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-xs text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)] font-semibold disabled:opacity-60" />
+              <input value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} disabled={editing !== '_new'} placeholder="my-tool" className={`mt-1 w-full px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-xs text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)] font-semibold ${ADMIN_DISABLED_BTN}`} />
             </label>
             <label className="text-[11px] font-bold text-[#0B1F14] dark:text-gray-100">Route
               <input value={form.route} onChange={(e) => setForm({ ...form, route: e.target.value })} placeholder="/tools/my-tool" className="mt-1 w-full px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-xs text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)]" />
@@ -246,7 +246,7 @@ export default function ToolGuidesAdminTab() {
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => { setEditing(null); setForm(null); }} className="px-4 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] text-xs font-bold text-[#0B1F14] dark:text-gray-100">Cancel</button>
-            <button type="button" onClick={handleSave} disabled={saving || !form.key.trim()} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-[12px] disabled:opacity-50 text-xs font-bold ${THEME.primaryBtn}`}>
+            <button type="button" onClick={handleSave} disabled={saving || !form.key.trim()} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-[12px] ${ADMIN_DISABLED_BTN} text-xs font-bold ${THEME.primaryBtn}`}>
               {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save
             </button>
           </div>

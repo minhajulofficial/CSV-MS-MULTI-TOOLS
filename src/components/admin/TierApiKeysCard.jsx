@@ -19,7 +19,7 @@ import { PROVIDERS } from '../../services/aiApi';
 import { getAllTierApiKeys, setTierApiKey, TIER_PLAN_IDS } from '../../services/userService';
 import { maskAdminKey } from '../../services/adminPanelHelpers';
 import ConfirmDialog from './ConfirmDialog';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 
 const theme = ADMIN_THEMES.ai;
 
@@ -176,7 +176,7 @@ export default function TierApiKeysCard() {
                       type="button"
                       onClick={() => handleSave(tier, p.id)}
                       disabled={!inputValue || busy}
-                      className={`px-2.5 py-1.5 rounded-[12px] ${theme.primaryBtn} text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
+                      className={`px-2.5 py-1.5 rounded-[12px] ${theme.primaryBtn} text-[10px] font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN} inline-flex items-center gap-1`}
                     >
                       {busy ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />} Save
                     </button>
@@ -185,7 +185,7 @@ export default function TierApiKeysCard() {
                         type="button"
                         onClick={() => handleRemove(tier, p.id)}
                         disabled={busy}
-                        className="px-2.5 py-1.5 rounded-[12px] text-[#DC2626] hover:bg-[#FEE2E2] dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 inline-flex items-center gap-1"
+                        className={`px-2.5 py-1.5 rounded-[12px] text-[#DC2626] hover:bg-[#FEE2E2] dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN} inline-flex items-center gap-1`}
                         title="Remove key"
                       >
                         <Trash2 size={10} />

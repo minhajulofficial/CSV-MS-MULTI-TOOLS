@@ -4,7 +4,7 @@ import { subscribeNavOthersTools, saveNavOthersTool, deleteNavOthersTool, NAV_OT
 import { TOOL_KEYS } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
-import { ADMIN_THEMES } from './adminTheme';
+import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
 
 const ICON_OPTS = ['FileSymlink','Palette','Hash','LayoutGrid','Link2','BadgeCheck','Grid3x3','Dices','Sparkles','Scissors','ImageMinus','SquareStack','Wand2','Puzzle','Eraser','Crown','BarChart3','FileImage'];
@@ -96,7 +96,7 @@ export default function NavOthersToolsTab() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="text-[11px] font-bold text-[#0B1F14] dark:text-gray-100">Key
-              <input value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} disabled={editing !== '_new'} placeholder="myTool" className="mt-1 w-full px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-xs text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)] disabled:opacity-60" />
+              <input value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} disabled={editing !== '_new'} placeholder="myTool" className={`mt-1 w-full px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-xs text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)] ${ADMIN_DISABLED_BTN}`} />
             </label>
             <label className="text-[11px] font-bold text-[#0B1F14] dark:text-gray-100">Order
               <input type="number" value={form.order} onChange={(e) => setForm({ ...form, order: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-xs text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)]" />
@@ -118,7 +118,7 @@ export default function NavOthersToolsTab() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => { setEditing(null); setForm(null); }} className="px-4 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] text-xs font-bold text-[#0B1F14] dark:text-gray-100">Cancel</button>
-            <button type="button" onClick={handleSave} disabled={saving || !form.key.trim() || !form.label.trim()} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-[12px] disabled:opacity-50 text-xs font-bold ${THEME.primaryBtn}`}>{saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save</button>
+            <button type="button" onClick={handleSave} disabled={saving || !form.key.trim() || !form.label.trim()} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-[12px] ${ADMIN_DISABLED_BTN} text-xs font-bold ${THEME.primaryBtn}`}>{saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save</button>
           </div>
         </div>
       )}
