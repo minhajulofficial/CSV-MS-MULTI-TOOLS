@@ -97,18 +97,18 @@ export default function PricingTiersEditor({
       <div className="flex items-start justify-between gap-3 mb-2 flex-wrap">
         <div>
           <h2 className={theme.headerTitle}>Pricing tiers</h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 max-w-xl">
-            Add, remove and edit every plan that appears on <code className="px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">/pricing</code>,
-            <code className="mx-1 px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">/credits</code>
+          <p className="text-xs text-[#64748B] dark:text-gray-400 max-w-xl">
+            Add, remove and edit every plan that appears on <code className="px-1.5 py-0.5 rounded bg-[#052E22] text-[#A7F3C7] font-mono text-[10px]">/pricing</code>,
+            <code className="mx-1 px-1.5 py-0.5 rounded bg-[#052E22] text-[#A7F3C7] font-mono text-[10px]">/credits</code>
             and the homepage teaser. The plan <strong>ID</strong> is fixed once created (it lives on every user's
-            <code className="mx-1 px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">plan</code> field) — but
+            <code className="mx-1 px-1.5 py-0.5 rounded bg-[#052E22] text-[#A7F3C7] font-mono text-[10px]">plan</code> field) — but
             the display name, description, features, price, credits, icon and badge are all free to change.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setShowAdd((v) => !v)}
-          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg ${theme.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
+          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] ${theme.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
         >
           <Plus size={12} /> Add plan
         </button>
@@ -117,15 +117,15 @@ export default function PricingTiersEditor({
       {showAdd && (
         <div className={`mb-4 mt-3 p-3 ${theme.inner} flex flex-col sm:flex-row gap-2 items-stretch sm:items-end`}>
           <div className="flex-1 min-w-0">
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1">New plan ID</label>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">New plan ID</label>
             <input
               type="text"
               value={newIdDraft}
               onChange={(e) => setNewIdDraft(e.target.value)}
               placeholder="e.g. team, lifetime, agency"
-              className={`w-full px-3 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm font-mono focus:outline-none ${theme.focus}`}
+              className={`w-full px-3 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm font-mono text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
             />
-            <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
+            <p className="text-[10px] text-[#64748B] dark:text-gray-400 mt-1">
               Lowercase, alphanumeric, dash or underscore. This is permanent — pick carefully.
             </p>
           </div>
@@ -133,14 +133,14 @@ export default function PricingTiersEditor({
             <button
               type="button"
               onClick={addPlan}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg ${theme.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] ${theme.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
             >
               Create
             </button>
             <button
               type="button"
               onClick={() => { setShowAdd(false); setNewIdDraft(''); }}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] bg-[#F1F5F2] hover:bg-[#E6EBE8] dark:bg-white/5 dark:hover:bg-white/10 text-[#0B1F14] dark:text-gray-100 text-[11px] font-bold uppercase tracking-wider"
             >
               Cancel
             </button>
@@ -152,7 +152,7 @@ export default function PricingTiersEditor({
         <FreePlanCard plan={freePlan} onChange={updateFreePlan} />
 
         {orderedIds.length === 0 && (
-          <p className="text-xs text-gray-500 dark:text-gray-400 italic px-3 py-6 text-center border border-dashed border-gray-300 dark:border-gray-700 rounded-lg">
+          <p className="text-xs text-[#64748B] dark:text-gray-400 italic px-3 py-6 text-center border border-dashed border-[#DDE6DF] dark:border-[#1E3327] rounded-[12px]">
             No payable plans yet. Click <strong>Add plan</strong> to create the first one.
           </p>
         )}
@@ -184,7 +184,7 @@ function FreePlanCard({ plan, onChange }) {
   const safe = plan || {};
   return (
     <PlanShell
-      titleBadge={<span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">free</span>}
+      titleBadge={<span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-[#DBEAFE] dark:bg-blue-900/40 text-[#1D4ED8] dark:text-blue-300">free</span>}
       title={safe.name || 'Free'}
       subtitle="Sign-up tier — not payable. Shown on /pricing and the Landing teaser."
       iconValue={safe.icon || 'sparkles'}
@@ -230,13 +230,13 @@ function FreePlanCard({ plan, onChange }) {
         features={safe.features || []}
         onChange={(features) => onChange({ features })}
       />
-      <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Credit reset</p>
+      <div className="mt-3 pt-3 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-2">Credit reset</p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <Field label="Monthly credit reset">
-            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
               <input type="checkbox" checked={safe.creditResetEnabled !== false} onChange={(e) => onChange({ creditResetEnabled: e.target.checked })} className="rounded" />
-              <span className="text-xs">Enable monthly reset</span>
+              <span className="text-xs text-[#0B1F14] dark:text-gray-100">Enable monthly reset</span>
             </label>
           </Field>
           <Field label="Reset amount">
@@ -270,7 +270,7 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
   const safe = plan || {};
   return (
     <PlanShell
-      titleBadge={<span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-mono">{id}</span>}
+      titleBadge={<span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-[#EDE9FE] dark:bg-purple-900/40 text-[#6D28D9] dark:text-purple-300 font-mono">{id}</span>}
       title={safe.name || id}
       subtitle={`Payable plan. ID is permanent — referenced by every user with plan="${id}".`}
       iconValue={safe.icon || 'sparkles'}
@@ -349,9 +349,9 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
         <Field label="Active">
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
             <input type="checkbox" checked={safe.active !== false} onChange={(e) => onChange({ active: e.target.checked })} className="rounded" />
-            <span className="text-xs">Active (visible on Pricing)</span>
+            <span className="text-xs text-[#0B1F14] dark:text-gray-100">Active (visible on Pricing)</span>
           </label>
         </Field>
         <Field label="Custom CTA label" hint='Defaults to "Choose {name}"'>
@@ -364,15 +364,15 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
           />
         </Field>
         <Field label="Most popular badge">
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
             <input
               type="checkbox"
               checked={!!safe.highlight}
               onChange={(e) => onChange({ highlight: e.target.checked })}
               className="rounded"
             />
-            <span className="text-xs flex items-center gap-1">
-              <Crown size={11} className="text-amber-500" /> Show "Most popular"
+            <span className="text-xs text-[#0B1F14] dark:text-gray-100 flex items-center gap-1">
+              <Crown size={11} className="text-[#B45309] dark:text-amber-400" /> Show "Most popular"
             </span>
           </label>
         </Field>
@@ -391,13 +391,13 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
         features={safe.features || []}
         onChange={(features) => onChange({ features })}
       />
-      <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Credit reset &amp; expiry</p>
+      <div className="mt-3 pt-3 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-2">Credit reset &amp; expiry</p>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <Field label="Monthly credit reset">
-            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
               <input type="checkbox" checked={safe.creditResetEnabled !== false} onChange={(e) => onChange({ creditResetEnabled: e.target.checked })} className="rounded" />
-              <span className="text-xs">Enable monthly reset</span>
+              <span className="text-xs text-[#0B1F14] dark:text-gray-100">Enable monthly reset</span>
             </label>
           </Field>
           <Field label="Reset amount">
@@ -434,9 +434,9 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
         {safe.expiryDays > 0 && (
           <div className="mt-2">
             <Field label="Renewal">
-              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
                 <input type="checkbox" checked={!!safe.renewalRequired} onChange={(e) => onChange({ renewalRequired: e.target.checked })} className="rounded" />
-                <span className="text-xs">Show renew button after expiry</span>
+                <span className="text-xs text-[#0B1F14] dark:text-gray-100">Show renew button after expiry</span>
               </label>
             </Field>
           </div>
@@ -458,9 +458,9 @@ function PlanShell({ titleBadge, title, subtitle, iconValue, onIconChange, onReq
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               {titleBadge}
-              <p className="text-sm font-bold truncate">{title}</p>
+              <p className="text-sm font-bold font-display text-[#0B1F14] dark:text-gray-100 truncate">{title}</p>
             </div>
-            <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-tight mt-0.5">{subtitle}</p>
+            <p className="text-[10px] text-[#64748B] dark:text-gray-400 leading-tight mt-0.5">{subtitle}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -480,7 +480,7 @@ function PlanShell({ titleBadge, title, subtitle, iconValue, onIconChange, onReq
               type="button"
               onClick={onRequestRemove}
               title="Remove plan"
-              className="p-1.5 rounded-md text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+              className="p-1.5 rounded-md text-[#DC2626] hover:bg-[#FEE2E2] dark:hover:bg-red-900/30 transition-colors"
             >
               <Trash2 size={14} />
             </button>
@@ -489,9 +489,11 @@ function PlanShell({ titleBadge, title, subtitle, iconValue, onIconChange, onReq
       </div>
       {children}
       <style>{`
-        .input { width: 100%; padding: 0.4rem 0.625rem; background: white; border: 1px solid rgb(229 231 235); border-radius: 0.5rem; font-size: 0.75rem; outline: none; font-variant-numeric: tabular-nums; }
-        .input:focus { border-color: rgb(5 150 105); }
-        .dark .input { background: rgb(17 24 39); border-color: rgb(55 65 81); color: rgb(229 231 235); }
+        .input { width: 100%; padding: 0.4rem 0.625rem; background: white; border: 1px solid #E6EBE8; border-radius: 12px; font-size: 0.75rem; outline: none; font-variant-numeric: tabular-nums; color: #0B1F14; }
+        .input:focus { border-color: #86EFAC; box-shadow: 0 0 0 3px rgba(34,197,94,0.12); }
+        .input:disabled { opacity: 0.55; background: #F8FAF8; }
+        .dark .input { background: #0F1F16; border-color: #1E3327; color: rgb(229 231 235); }
+        .dark .input:disabled { background: #101F17; }
       `}</style>
     </div>
   );
@@ -501,9 +503,9 @@ function Field({ label, hint, children, className, hideLabel }) {
   return (
     <div className={className || ''}>
       {!hideLabel && (
-        <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+        <label className="block text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">
           {label}
-          {hint && <span className="ml-1 font-normal text-gray-400 normal-case">· {hint}</span>}
+          {hint && <span className="ml-1 font-normal text-[#64748B] dark:text-gray-400 normal-case">· {hint}</span>}
         </label>
       )}
       {children}
@@ -543,19 +545,19 @@ function FeaturesEditor({ features, onChange }) {
   return (
     <div className="mt-3">
       <div className="flex items-center justify-between mb-1.5">
-        <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-          Features <span className="ml-1 font-normal text-gray-400 normal-case">· bullet list shown under the price</span>
+        <label className="block text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400">
+          Features <span className="ml-1 font-normal text-[#64748B] dark:text-gray-400 normal-case">· bullet list shown under the price</span>
         </label>
         <button
           type="button"
           onClick={addFeature}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#DCFCE7] hover:bg-[#BBF7D0] dark:bg-emerald-900/30 dark:hover:bg-emerald-900/60 text-[#15803D] dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider"
         >
           <Plus size={10} /> Add
         </button>
       </div>
       {list.length === 0 ? (
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 italic px-3 py-3 text-center border border-dashed border-gray-300 dark:border-gray-700 rounded-md">
+        <p className="text-[11px] text-[#64748B] dark:text-gray-400 italic px-3 py-3 text-center border border-dashed border-[#DDE6DF] dark:border-[#1E3327] rounded-[12px]">
           No features yet. Click <strong>Add</strong> to create the first bullet.
         </p>
       ) : (
@@ -567,7 +569,7 @@ function FeaturesEditor({ features, onChange }) {
                   type="button"
                   onClick={() => moveUp(idx)}
                   disabled={idx === 0}
-                  className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-20 disabled:cursor-not-allowed text-[10px] leading-none px-1"
+                  className="text-[#94A3B8] hover:text-[#0B1F14] dark:hover:text-gray-200 disabled:opacity-20 disabled:cursor-not-allowed text-[10px] leading-none px-1"
                   title="Move up"
                 >
                   ▲
@@ -576,25 +578,25 @@ function FeaturesEditor({ features, onChange }) {
                   type="button"
                   onClick={() => moveDown(idx)}
                   disabled={idx === list.length - 1}
-                  className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-20 disabled:cursor-not-allowed text-[10px] leading-none px-1"
+                  className="text-[#94A3B8] hover:text-[#0B1F14] dark:hover:text-gray-200 disabled:opacity-20 disabled:cursor-not-allowed text-[10px] leading-none px-1"
                   title="Move down"
                 >
                   ▼
                 </button>
               </div>
-              <GripVertical size={12} className="text-gray-300 dark:text-gray-600 flex-shrink-0" />
+              <GripVertical size={12} className="text-[#94A3B8] dark:text-gray-500 flex-shrink-0" />
               <input
                 type="text"
                 value={feat}
                 onChange={(e) => updateAt(idx, e.target.value)}
                 placeholder="e.g. Priority generation queue"
-                className={`flex-1 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs focus:outline-none ${theme.focus}`}
+                className={`flex-1 px-2.5 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
               />
               <button
                 type="button"
                 onClick={() => removeAt(idx)}
                 title="Remove feature"
-                className="p-1 rounded-md text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30"
+                className="p-1 rounded-md text-[#DC2626] hover:bg-[#FEE2E2] dark:hover:bg-red-900/30"
               >
                 <X size={12} />
               </button>
@@ -610,29 +612,29 @@ function ConfirmRemoveModal({ id, name, onConfirm, onCancel }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className={`${theme.cardStrong} shadow-2xl max-w-md w-full p-5`}>
-        <h3 className="text-base font-bold mb-1.5 flex items-center gap-1.5">
-          <Trash2 size={14} className="text-red-500" /> Remove plan "{name}"?
+        <h3 className="text-base font-bold font-display text-[#0B1F14] dark:text-gray-100 mb-1.5 flex items-center gap-1.5">
+          <Trash2 size={14} className="text-[#DC2626]" /> Remove plan "{name}"?
         </h3>
-        <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mb-3">
-          This deletes plan <code className="px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">{id}</code> from <code className="px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">settings.prices</code>. Users
-          whose <code className="px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">plan</code> field
-          equals <code className="px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">{id}</code> will still keep their existing credits, but new payments referencing this plan ID will no longer work.
+        <p className="text-xs text-[#64748B] dark:text-gray-400 leading-relaxed mb-3">
+          This deletes plan <code className="px-1.5 py-0.5 rounded bg-[#052E22] text-[#A7F3C7] font-mono text-[10px]">{id}</code> from <code className="px-1.5 py-0.5 rounded bg-[#052E22] text-[#A7F3C7] font-mono text-[10px]">settings.prices</code>. Users
+          whose <code className="px-1.5 py-0.5 rounded bg-[#052E22] text-[#A7F3C7] font-mono text-[10px]">plan</code> field
+          equals <code className="px-1.5 py-0.5 rounded bg-[#052E22] text-[#A7F3C7] font-mono text-[10px]">{id}</code> will still keep their existing credits, but new payments referencing this plan ID will no longer work.
         </p>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
+        <p className="text-[11px] text-[#64748B] dark:text-gray-400 leading-relaxed mb-4">
           <strong>Tip:</strong> Press <em>Save Pricing</em> after this change to persist the removal.
         </p>
         <div className="flex justify-end gap-2">
           <button
             type="button"
             onClick={onCancel}
-            className="px-3 py-1.5 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider hover:bg-gray-300 dark:hover:bg-gray-600"
+            className="px-3 py-1.5 rounded-[12px] bg-[#F1F5F2] dark:bg-white/5 text-[#0B1F14] dark:text-gray-100 text-xs font-bold uppercase tracking-wider hover:bg-[#E6EBE8] dark:hover:bg-white/10"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="px-3 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1"
+            className="px-3 py-1.5 rounded-[12px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1"
           >
             <Trash2 size={11} /> Remove
           </button>

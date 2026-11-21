@@ -373,13 +373,10 @@ function ToolsDropdown() {
     }
   }
 
-  // Secondary tools grouped under a "More tools" divider in the dropdown,
-  // mirroring the sidebar's secondary rail.
-  const moreItems = []
-    .map((it) => ({ ...it, cfg: { ...tools[it.key] || {} }, order: getToolOrder(settings, it.key) }))
-    .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
-    .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
-
+  // NOTE (round 10 phase 2): the old secondary group mapped over a
+  // literal empty array, so its divider and the Tools Guide link inside
+  // it never rendered. Removed as dead code — the sidebar's live "More"
+  // section (Extensions link) lives in ToolNav's MORE_STATIC, not here.
   // Tools that live only inside the "Others Tools" flyout — mirrors the
   // sidebar popup. Falls back to hardcoded when Firestore not yet seeded.
   const OTHERS_FALLBACK = [
@@ -410,26 +407,6 @@ function ToolsDropdown() {
         <div className="absolute left-0 top-full pt-2 w-64 z-50">
           <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg max-h-[calc(100vh-88px)] overflow-y-auto">
             {items.map(renderRow)}
-            {moreItems.length > 0 && (
-              <>
-                <div className="mt-1 mb-1 flex items-center gap-2 px-3 pt-2 border-t border-gray-100 dark:border-gray-800">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">More tools</span>
-                  <span className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
-                </div>
-                {moreItems.map(renderRow)}
-                <Link
-                  to="/guide"
-                  onClick={() => setOpen(false)}
-                  className="flex items-center gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors w-full text-left"
-                >
-                  <BookOpen size={12} />
-                  <span className="font-semibold">Tools Guide</span>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider ml-auto">
-                    Free
-                  </span>
-                </Link>
-              </>
-            )}
             {othersItems.length > 0 && (
               <>
                 <div className="mt-1 mb-1 flex items-center gap-2 px-3 pt-2 border-t border-gray-100 dark:border-gray-800">
@@ -441,7 +418,7 @@ function ToolsDropdown() {
                 </div>
               </>
             )}
-            {items.length === 0 && moreItems.length === 0 && othersItems.length === 0 && (
+            {items.length === 0 && othersItems.length === 0 && (
               <div className="px-3 py-3 text-[11px] text-gray-500 dark:text-gray-400 text-center">
                 Tools temporarily off.
               </div>

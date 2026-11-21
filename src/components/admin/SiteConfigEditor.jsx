@@ -75,9 +75,9 @@ function genId() {
 function Field({ label, hint, children }) {
   return (
     <label className="block">
-      <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">{label}</span>
+      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">{label}</span>
       {children}
-      {hint && <span className="block text-[10px] text-gray-400 dark:text-gray-500 mt-1">{hint}</span>}
+      {hint && <span className="block text-[10px] text-[#64748B] dark:text-gray-400 mt-1">{hint}</span>}
     </label>
   );
 }
@@ -86,7 +86,7 @@ function SecretWarning({ value }) {
   const found = detectSecret(typeof value === 'string' ? value : '');
   if (!found) return null;
   return (
-    <div className="mt-1 flex items-start gap-1.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+    <div className="mt-1 flex items-start gap-1.5 text-[10px] font-semibold text-[#B45309] dark:text-amber-400">
       <AlertTriangle size={11} className="flex-shrink-0 mt-0.5" />
       <span>
         Looks like a secret ({found.label}). Site config is publicly readable — do <strong>not</strong> save secrets here.
@@ -104,7 +104,7 @@ function Text({ value, onChange, placeholder, type = 'text' }) {
         value={value ?? ''}
         onChange={(e) => onChange(type === 'number' ? Number(e.target.value) || 0 : e.target.value)}
         placeholder={placeholder}
-        className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500"
+        className="w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)]"
       />
       {isText && <SecretWarning value={value} />}
     </div>
@@ -119,7 +119,7 @@ function TextArea({ value, onChange, placeholder, rows = 3 }) {
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
-        className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500 resize-y"
+        className="w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)] resize-y"
       />
       <SecretWarning value={value} />
     </div>
@@ -159,13 +159,13 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...', slot =
           value={value ?? ''}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="flex-1 px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500"
+          className="flex-1 px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)]"
         />
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={uploading}
-          className="px-3 py-2 rounded-md border border-gray-200 dark:border-gray-700 hover:border-slate-500 hover:text-slate-700 dark:hover:text-slate-200 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-40"
+          className="px-3 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] hover:border-[#86EFAC] hover:text-[#15803D] dark:hover:text-green-400 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-40"
         >
           {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
           {uploading ? 'Uploading…' : 'Upload'}
@@ -179,7 +179,7 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...', slot =
         />
       </div>
       {uploadError && (
-        <p className="text-[11px] leading-relaxed text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-lg px-2.5 py-1.5">
+        <p className="text-[11px] leading-relaxed text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-[12px] px-2.5 py-1.5">
           {uploadError}
         </p>
       )}
@@ -188,7 +188,7 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...', slot =
           <img
             src={value}
             alt="Preview"
-            className="h-16 w-auto rounded-lg border border-gray-200 dark:border-gray-700 object-cover"
+            className="h-16 w-auto rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] object-cover"
             onError={(e) => { e.target.style.display = 'none'; }}
           />
           <button
@@ -208,8 +208,8 @@ function ImageUploadField({ value, onChange, placeholder = 'https://...', slot =
 function Toggle({ value, onChange, label }) {
   return (
     <label className="flex items-center gap-2 cursor-pointer">
-      <input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} className="accent-slate-600 dark:accent-slate-400 w-4 h-4" />
-      <span className="text-xs text-gray-700 dark:text-gray-300">{label}</span>
+      <input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} className="accent-[#22C55E] w-4 h-4" />
+      <span className="text-xs text-[#0B1F14] dark:text-gray-100">{label}</span>
     </label>
   );
 }
@@ -217,24 +217,24 @@ function Toggle({ value, onChange, label }) {
 function Section({ id, title, icon: Icon, open, setOpen, children, hidden, badge }) {
   if (hidden) return null;
   return (
-    <div className="rounded-md bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+    <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] shadow-sm">
       <button
         type="button"
         onClick={() => setOpen(open === id ? null : id)}
         className="w-full flex items-center justify-between px-5 py-3.5 text-left"
       >
         <span className="flex items-center gap-2.5 min-w-0">
-          <Icon size={14} className="text-slate-500 dark:text-slate-400 flex-shrink-0" />
-          <span className="text-sm font-bold truncate">{title}</span>
+          <span className="p-1.5 rounded-[12px] bg-gradient-to-br from-[#F1F5F9] to-[#E2E8F0] text-[#475569] dark:from-[#1E293B] dark:to-[#334155] dark:text-[#CBD5E1] flex-shrink-0 inline-flex"><Icon size={14} /></span>
+          <span className="text-sm font-display font-bold text-[#0B1F14] dark:text-gray-100 truncate">{title}</span>
           {badge && (
-            <span className="ml-1 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400">
+            <span className="ml-1 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-[#F1F5F2] dark:bg-[#1E3327] text-[#64748B] dark:text-gray-400">
               {badge}
             </span>
           )}
         </span>
         {open === id ? <ChevronDown size={14} className="flex-shrink-0" /> : <ChevronRight size={14} className="flex-shrink-0" />}
       </button>
-      {open === id && <div className="px-5 pb-5 border-t border-gray-100 dark:border-gray-800 pt-4">{children}</div>}
+      {open === id && <div className="px-5 pb-5 border-t border-[#E6EBE8] dark:border-[#1E3327] pt-4">{children}</div>}
     </div>
   );
 }
@@ -260,13 +260,13 @@ function ListEditor({ items = [], onChange, renderItem, newItem, addLabel = 'Add
   return (
     <div className="space-y-3">
       {items.map((item, idx) => (
-        <div key={item.id || idx} className="rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-3">
+        <div key={item.id || idx} className="rounded-[16px] bg-[#F8FAF8] dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] p-3">
           {renderItem(item, idx, (patch) => update(idx, patch))}
           <div className="flex items-center justify-end gap-1 mt-2">
             <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0}
-              className="text-[10px] px-2 py-1 rounded border border-gray-200 dark:border-gray-700 disabled:opacity-30">Up</button>
+              className="text-[10px] px-2 py-1 rounded border border-[#E6EBE8] dark:border-[#1E3327] disabled:opacity-30">Up</button>
             <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1}
-              className="text-[10px] px-2 py-1 rounded border border-gray-200 dark:border-gray-700 disabled:opacity-30">Down</button>
+              className="text-[10px] px-2 py-1 rounded border border-[#E6EBE8] dark:border-[#1E3327] disabled:opacity-30">Down</button>
             <button type="button" onClick={() => remove(idx)}
               className="text-[10px] px-2 py-1 rounded border border-red-200 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 inline-flex items-center gap-1">
               <Trash2 size={11} /> Remove
@@ -277,7 +277,7 @@ function ListEditor({ items = [], onChange, renderItem, newItem, addLabel = 'Add
       <button
         type="button"
         onClick={() => onChange([...items, { id: genId(), ...newItem }])}
-        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-700 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-slate-700 dark:hover:text-slate-200 hover:border-slate-500 transition-colors"
+        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[12px] border border-dashed border-[#DDE6DF] dark:border-[#1E3327] text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 hover:text-[#15803D] dark:hover:text-green-400 hover:border-[#86EFAC] transition-colors"
       >
         <Plus size={12} /> {addLabel}
       </button>
@@ -362,11 +362,11 @@ export default function SiteConfigEditor({ draft, setDraft }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        These settings live on <code className="text-[10px]">settings/app</code> and update everywhere on the site in real time.
+      <p className="text-xs text-[#64748B] dark:text-gray-400">
+        These settings live on <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">settings/app</code> and update everywhere on the site in real time.
       </p>
 
-      <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 text-[11px] text-amber-700 dark:text-amber-300">
+      <div className="flex items-start gap-2 p-3 rounded-[12px] bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 text-[11px] text-amber-700 dark:text-amber-300">
         <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
         <span>
           <strong>Public document.</strong> Everything you save here is readable by anyone visiting the site (including
@@ -391,29 +391,29 @@ export default function SiteConfigEditor({ draft, setDraft }) {
                   className={`px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5 ${
                     isActive
                       ? THEME.pillActive
-                      : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                      : 'bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] text-[#0B1F14] dark:text-gray-100 hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16]'
                   }`}
                 >
                   {c.label}
-                  <span className={`text-[9px] font-bold px-1 rounded ${isActive ? 'bg-white/25' : 'bg-white dark:bg-gray-900 text-gray-400 dark:text-gray-500'}`}>{count}</span>
+                  <span className={`text-[9px] font-bold px-1 rounded ${isActive ? 'bg-white/25' : 'bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400'}`}>{count}</span>
                 </button>
               );
             })}
           </div>
           <div className="relative sm:w-72">
-            <SearchIcon size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            <SearchIcon size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#64748B] dark:text-gray-400 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search settings… (e.g. adsterra, slug, footer)"
-              className="w-full pl-7 pr-7 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-full text-xs focus:outline-none focus:border-slate-500"
+              className="w-full pl-7 pr-7 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-full text-xs text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-[#64748B] dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
                 aria-label="Clear search"
               >
                 <XIcon size={12} />
@@ -423,12 +423,12 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
 
         {!normQuery && activeCategory !== 'all' && (
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 px-1">
+          <p className="text-[11px] text-[#64748B] dark:text-gray-400 px-1">
             {CATEGORIES.find((c) => c.id === activeCategory)?.description}
           </p>
         )}
         {normQuery && (
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 px-1">
+          <p className="text-[11px] text-[#64748B] dark:text-gray-400 px-1">
             {visibleCount === 0
               ? <>No settings match <span className="font-mono">&quot;{searchQuery}&quot;</span>.</>
               : <>{visibleCount} section{visibleCount === 1 ? '' : 's'} matching <span className="font-mono">&quot;{searchQuery}&quot;</span>.</>}
@@ -455,38 +455,38 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       <Section id="header" title="Header / Top bar" icon={PanelTop} open={open} setOpen={setOpen} hidden={!isSectionVisible('header')}>
         <div className="space-y-5">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Navigation Links</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-3">Navigation Links</p>
             <div className="grid md:grid-cols-2 gap-4">
-              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
-                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Tools Dropdown</p>
+              <div className="p-3 rounded-[16px] bg-[#F8FAF8] dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] space-y-2">
+                <p className="text-xs font-bold text-[#0B1F14] dark:text-gray-100">Tools Dropdown</p>
                 <Toggle value={header.showToolsDropdown !== false} onChange={(v) => patch('header', { showToolsDropdown: v })} label="Show in nav" />
               </div>
-              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
-                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Generator</p>
+              <div className="p-3 rounded-[16px] bg-[#F8FAF8] dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] space-y-2">
+                <p className="text-xs font-bold text-[#0B1F14] dark:text-gray-100">Generator</p>
                 <Toggle value={header.showGeneratorLink !== false} onChange={(v) => patch('header', { showGeneratorLink: v })} label="Show in nav" />
                 <Field label="URL path" hint="Internal path or external URL"><Text value={header.generatorUrl || '/tools/generator'} onChange={(v) => patch('header', { generatorUrl: v })} placeholder="/tools/generator" /></Field>
               </div>
-              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
-                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Events</p>
+              <div className="p-3 rounded-[16px] bg-[#F8FAF8] dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] space-y-2">
+                <p className="text-xs font-bold text-[#0B1F14] dark:text-gray-100">Events</p>
                 <Toggle value={header.showEventsLink !== false} onChange={(v) => patch('header', { showEventsLink: v })} label="Show in nav" />
                 <Field label="URL path" hint="Internal path or external URL"><Text value={header.eventsUrl || '/events'} onChange={(v) => patch('header', { eventsUrl: v })} placeholder="/events" /></Field>
               </div>
-              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
-                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Discord</p>
+              <div className="p-3 rounded-[16px] bg-[#F8FAF8] dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] space-y-2">
+                <p className="text-xs font-bold text-[#0B1F14] dark:text-gray-100">Discord</p>
                 <Toggle value={header.showDiscordLink !== false} onChange={(v) => patch('header', { showDiscordLink: v })} label="Show in nav" />
                 <Field label="Discord URL"><Text value={header.discordUrl || ''} onChange={(v) => patch('header', { discordUrl: v })} placeholder="https://discord.gg/..." /></Field>
               </div>
-              <div className="p-3 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 space-y-2">
-                <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Pricing</p>
+              <div className="p-3 rounded-[16px] bg-[#F8FAF8] dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] space-y-2">
+                <p className="text-xs font-bold text-[#0B1F14] dark:text-gray-100">Pricing</p>
                 <Toggle value={header.showPricingLink !== false} onChange={(v) => patch('header', { showPricingLink: v })} label="Show in nav" />
                 <Field label="URL path"><Text value={header.pricingUrl || '/pricing'} onChange={(v) => patch('header', { pricingUrl: v })} placeholder="/pricing" /></Field>
               </div>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-gray-100 dark:border-gray-800">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Custom Nav Links</p>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+          <div className="pt-4 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-3">Custom Nav Links</p>
+            <p className="text-[11px] text-[#64748B] dark:text-gray-400 mb-3">
               Additional links shown in the topbar after built-in ones. Use a site path (e.g. /about) for internal pages or
               a full https:// URL for external links (opens in a new tab).
             </p>
@@ -507,8 +507,8 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             />
           </div>
 
-          <div className="pt-4 border-t border-gray-100 dark:border-gray-800">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Right-Side Buttons</p>
+          <div className="pt-4 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-3">Right-Side Buttons</p>
             <div className="grid md:grid-cols-2 gap-3">
               <Toggle value={header.showCreditsBadge !== false} onChange={(v) => patch('header', { showCreditsBadge: v })} label="Show credits badge" />
               <Toggle value={header.showNotifications !== false} onChange={(v) => patch('header', { showNotifications: v })} label="Show notifications bell" />
@@ -521,8 +521,8 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             </div>
           </div>
 
-          <div className="pt-4 border-t border-gray-100 dark:border-gray-800">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Status & Source</p>
+          <div className="pt-4 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-3">Status & Source</p>
             <div className="grid md:grid-cols-2 gap-4">
               <Field label="Status label" hint="Tooltip on the green status dot"><Text value={header.statusLabel} onChange={(v) => patch('header', { statusLabel: v })} /></Field>
               <Field label="Source link label"><Text value={header.sourceLabel} onChange={(v) => patch('header', { sourceLabel: v })} /></Field>
@@ -543,7 +543,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Field label="Credit line" hint="Shown next to the © year"><Text value={footer.creditLine} onChange={(v) => patch('footer', { creditLine: v })} /></Field>
           <Field label="Version label"><Text value={footer.version} onChange={(v) => patch('footer', { version: v })} placeholder="v3.1.0" /></Field>
           <Toggle value={footer.showVersion !== false} onChange={(v) => patch('footer', { showVersion: v })} label="Show version line" />
-          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">Social links</h4>
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mt-2">Social links</h4>
           {['twitter', 'instagram', 'youtube', 'facebook', 'linkedin', 'github', 'website', 'email'].map((key) => (
             <Field key={key} label={key.charAt(0).toUpperCase() + key.slice(1)}>
               <Text
@@ -557,7 +557,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       </Section>
 
       <Section id="banners" title="Banner slides" icon={ImageIcon} open={open} setOpen={setOpen} hidden={!isSectionVisible('banners')}>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">Auto-rotating slides shown above the dashboard. Leave empty to show a default gradient.</p>
+        <p className="text-xs text-[#64748B] dark:text-gray-400 mb-3">Auto-rotating slides shown above the dashboard. Leave empty to show a default gradient.</p>
         <ListEditor
           items={banners}
           onChange={(list) => setList('banners', list)}
@@ -577,11 +577,11 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       </Section>
 
       <Section id="adSlots" title="Ad slots" icon={ImageIcon} open={open} setOpen={setOpen} hidden={!isSectionVisible('adSlots')}>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+        <p className="text-xs text-[#64748B] dark:text-gray-400 mb-1">
           Place reserved ad slots used across the site. Each slot is keyed by
           a fixed <code>slotId</code> referenced in code.
         </p>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
+        <p className="text-[11px] text-[#64748B] dark:text-gray-400 mb-2">
           Built-in positions:{' '}
           <span className="font-mono">site-top</span> ·{' '}
           <span className="font-mono">site-bottom</span> ·{' '}
@@ -594,7 +594,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <span className="font-mono">sidebar-bottom</span> ·{' '}
           <span className="font-mono">events-bottom</span>
         </p>
-        <div className="mb-3 p-2.5 rounded-md bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
+        <div className="mb-3 p-2.5 rounded-[12px] bg-[#F8FAF8] dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] text-[11px] text-[#0B1F14] dark:text-gray-100 leading-relaxed">
           <strong>Adsterra:</strong> use type <em>Raw HTML / ad network</em> and paste the <strong>Banner</strong> or <strong>Native Banner</strong> snippet
           here, then set its Height. Each slot renders isolated, so use a <strong>separate placement code per slot</strong> — never paste the same banner code twice.
           <strong>Popunder</strong> and <strong>Social Bar</strong> formats do <em>not</em> belong in slots — paste those
@@ -613,7 +613,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               </Field>
               <Field label="Type">
                 <select value={slot.type || 'card'} onChange={(e) => update({ type: e.target.value })}
-                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500">
+                  className="w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)]">
                   <option value="card">Built-in card</option>
                   <option value="image">Image banner</option>
                   <option value="html">Raw HTML / ad network</option>
@@ -626,7 +626,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               </Field>
               <Field label="Audience" hint="Who sees this slot.">
                 <select value={slot.audience || 'all'} onChange={(e) => update({ audience: e.target.value })}
-                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-sm focus:outline-none focus:border-slate-500">
+                  className="w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)]">
                   {AD_AUDIENCES.map((a) => (
                     <option key={a.id} value={a.id}>{a.label}</option>
                   ))}
@@ -701,14 +701,14 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       </Section>
 
       <Section id="globalScripts" title="Site-wide scripts" icon={Code2} open={open} setOpen={setOpen} hidden={!isSectionVisible('globalScripts')}>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+        <p className="text-xs text-[#64748B] dark:text-gray-400 mb-3">
           Snippets injected into every page exactly once. Use this for ad-network scripts that load themselves
           (Adsterra <strong>Popunder</strong> / <strong>Social Bar</strong>, AdSense{' '}
           <span className="font-mono">pagead.js</span>, GTM bootstrap, search-console verification
-          meta tags, etc.). Inline <code className="text-[10px]">&lt;script&gt;</code>{' '}
-          and external <code className="text-[10px]">&lt;script src="..."&gt;</code> tags both run.
+          meta tags, etc.). Inline <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">&lt;script&gt;</code>{' '}
+          and external <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">&lt;script src="..."&gt;</code> tags both run.
         </p>
-        <div className="mb-4 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+        <div className="mb-4 p-2.5 rounded-[12px] bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/40 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
           <strong>Public document.</strong> Anything pasted here runs on every visitor's browser. Paste
           embed snippets from trusted networks only — never API keys, server credentials, or any
           script that could compromise users.
@@ -741,7 +741,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
               placeholder={'<script type="text/javascript" src="//pl12345.profitablecpmrate.com/abc/invoke.js"></script>'}
             />
           </Field>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400">
+          <p className="text-[11px] text-[#64748B] dark:text-gray-400">
             Tip: enabling Adsterra Popunder / Social Bar typically takes a few minutes after saving — clear cache
             and visit the site in a private window if it doesn't show up immediately.
           </p>
@@ -773,7 +773,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       </Section>
 
       <Section id="successModal" title="Success popup (post-generation)" icon={PartyPopper} open={open} setOpen={setOpen} hidden={!isSectionVisible('successModal')}>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+        <p className="text-xs text-[#64748B] dark:text-gray-400 mb-3">
           Shown after a metadata or prompt batch finishes successfully. Toggle off to suppress entirely (downloads still work via the toolbar buttons). Use <code>{'{count}'}</code> in the subtitle templates — it's replaced with the number of generated rows.
         </p>
         <div className="grid md:grid-cols-2 gap-4">
@@ -798,7 +798,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             <Text value={successModal.promptSubtitleTemplate} onChange={(v) => patch('successModal', { promptSubtitleTemplate: v })} placeholder="Successfully generated {count} prompts." />
           </Field>
 
-          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">Social share</h4>
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mt-2">Social share</h4>
           <div className="md:col-span-2">
             <Toggle
               value={successModal.showSocialShare !== false}
@@ -818,7 +818,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             </Field>
           </div>
 
-          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">Copy-link block</h4>
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mt-2">Copy-link block</h4>
           <div className="md:col-span-2">
             <Toggle
               value={successModal.showShareLink !== false}
@@ -832,7 +832,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             </Field>
           </div>
 
-          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">More ways to engage</h4>
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mt-2">More ways to engage</h4>
           <div className="md:col-span-2">
             <Field label="Section title">
               <Text value={successModal.engageSectionTitle} onChange={(v) => patch('successModal', { engageSectionTitle: v })} placeholder="More ways to engage" />
@@ -888,7 +888,7 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Field label="Name"><Text value={developer.name} onChange={(v) => patch('developer', { name: v })} /></Field>
           <Field label="Role"><Text value={developer.role} onChange={(v) => patch('developer', { role: v })} /></Field>
           <div className="md:col-span-2"><Field label="Bio"><TextArea value={developer.bio} onChange={(v) => patch('developer', { bio: v })} /></Field></div>
-          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-2">Social & contact</h4>
+          <h4 className="md:col-span-2 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mt-2">Social & contact</h4>
           {['github', 'website', 'twitter', 'instagram', 'linkedin', 'youtube', 'facebook', 'email'].map((key) => (
             <Field key={key} label={key}>
               <Text
@@ -916,15 +916,15 @@ export default function SiteConfigEditor({ draft, setDraft }) {
       </Section>
 
       <Section id="pages" title="Pages (tutorials / events / offers)" icon={FileText} open={open} setOpen={setOpen} hidden={!isSectionVisible('pages')}>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+        <p className="text-xs text-[#64748B] dark:text-gray-400 mb-3">
           20 reusable content slots. Enable a slot, set a slug and write Markdown content — the page goes live at{' '}
-          <code className="text-[10px]">/p/&lt;slug&gt;</code>. <strong>Links are not auto-injected anywhere</strong>;
+          <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">/p/&lt;slug&gt;</code>. <strong>Links are not auto-injected anywhere</strong>;
           paste the URL into a banner, notification, footer, etc. as you want.
         </p>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-4">
-          Markdown quick-ref: <code className="text-[10px]"># H1</code>, <code className="text-[10px]">**bold**</code>,{' '}
-          <code className="text-[10px]">[link](https://...)</code>, <code className="text-[10px]">![alt](image-url)</code>,{' '}
-          <code className="text-[10px]">- list item</code>, <code className="text-[10px]">&gt; quote</code>.
+        <p className="text-[11px] text-[#64748B] dark:text-gray-400 mb-4">
+          Markdown quick-ref: <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5"># H1</code>, <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">**bold**</code>,{' '}
+          <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">[link](https://...)</code>, <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">![alt](image-url)</code>,{' '}
+          <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">- list item</code>, <code className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">&gt; quote</code>.
         </p>
         <div className="space-y-3">
           {pageItems.map((p, idx) => {
@@ -933,11 +933,11 @@ export default function SiteConfigEditor({ draft, setDraft }) {
             const summary = slot.title || slot.slug || `Empty slot #${idx + 1}`;
             const slug = (slot.slug || '').trim();
             return (
-              <details key={idx} className="rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+              <details key={idx} className="rounded-[16px] bg-[#F8FAF8] dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327]">
                 <summary className="cursor-pointer flex items-center justify-between px-3 py-2.5 text-xs font-bold uppercase tracking-wider list-none">
                   <span className="flex items-center gap-2 truncate">
                     <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${isEnabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
-                    <span className="text-gray-400 dark:text-gray-500 font-mono text-[10px]">#{idx + 1}</span>
+                    <span className="text-[#94A3B8] dark:text-gray-400 font-mono text-[10px]">#{idx + 1}</span>
                     <span className="truncate">{summary}</span>
                   </span>
                   {isEnabled && slug && (

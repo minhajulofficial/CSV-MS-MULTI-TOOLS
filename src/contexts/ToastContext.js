@@ -42,21 +42,23 @@ export function ToastProvider({ children }) {
 
 function ToastItem({ toast, onClose }) {
   const { type, message } = toast;
+  // Demo toast: one dark-green pill (#052E22, white text, rounded-full)
+  // in both modes; only the icon tint varies by type.
   let Icon = Info;
-  let cls = 'border-blue-300 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:border-blue-800 dark:text-blue-300';
+  let iconCls = 'text-[#93C5FD]';
   if (type === 'success') {
     Icon = CheckCircle2;
-    cls = 'border-green-300 bg-green-50 text-green-700 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300';
+    iconCls = 'text-[#86EFAC]';
   } else if (type === 'error') {
     Icon = XCircle;
-    cls = 'border-red-300 bg-red-50 text-red-700 dark:bg-red-900/30 dark:border-red-800 dark:text-red-300';
+    iconCls = 'text-[#FCA5A5]';
   } else if (type === 'warn') {
     Icon = AlertTriangle;
-    cls = 'border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:border-amber-800 dark:text-amber-300';
+    iconCls = 'text-[#FDE68A]';
   }
   return (
-    <div className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 shadow-lg ${cls}`}>
-      <Icon size={16} className="mt-0.5 flex-shrink-0" />
+    <div className="flex items-start gap-2 rounded-full border border-[#052E22] bg-[#052E22] px-4 py-2.5 text-white shadow-lg">
+      <Icon size={16} className={`mt-0.5 flex-shrink-0 ${iconCls}`} />
       <p className="text-xs flex-1 leading-relaxed break-words">{message}</p>
       <button onClick={onClose} className="opacity-60 hover:opacity-100 transition-opacity">
         <X size={14} />

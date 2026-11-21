@@ -202,19 +202,19 @@ function Header({
         actions={(
           <>
             <div className="relative">
-              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] dark:text-gray-500" />
               <input
                 type="text"
                 value={userQ}
                 onChange={(e) => setUserQ(e.target.value)}
                 placeholder="Find user by email or UID…"
-                className={`pl-7 pr-7 py-1.5 rounded-lg text-[11px] bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 ${theme.focus} w-48`}
+                className={`pl-7 pr-7 py-1.5 rounded-[12px] text-[11px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] dark:placeholder-gray-500 focus:outline-none focus:ring-2 ${theme.focus} w-48`}
               />
               {userQ && (
                 <button
                   type="button"
                   onClick={() => setUserQ('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0B1F14] dark:hover:text-gray-200"
                   aria-label="Clear search"
                 >
                   <X size={11} />
@@ -227,13 +227,13 @@ function Header({
       />
 
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="inline-flex rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5">
+        <div className="inline-flex rounded-full bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-0.5">
           {WINDOWS.map((w) => (
             <button
               key={w.id}
               type="button"
               onClick={() => setWindowId(w.id)}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
                 windowId === w.id
                   ? theme.pillActive
                   : theme.pillIdle
@@ -248,7 +248,7 @@ function Header({
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 ${theme.secondaryBtn} disabled:opacity-50 transition-colors`}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[12px] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] ${theme.secondaryBtn} disabled:opacity-50 transition-colors`}
           >
             {loading ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
             {loading ? 'Loading…' : 'Refresh'}
@@ -257,14 +257,14 @@ function Header({
             type="button"
             onClick={onReset}
             disabled={loading}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-red-600 dark:text-red-300 bg-white dark:bg-gray-800 border border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[12px] text-[11px] font-bold text-[#DC2626] dark:text-red-300 bg-white dark:bg-[#101F17] border border-[#FECACA] dark:border-red-900/50 hover:bg-[#FEE2E2] dark:hover:bg-red-900/20 disabled:opacity-50 transition-colors"
             title="Permanently delete every usage_logs row"
           >
             <Trash2 size={11} />
             Reset history
           </button>
           {fetchedAt && !loading && (
-            <span className="text-[10px] text-gray-400 dark:text-gray-500">
+            <span className="text-[10px] text-[#64748B] dark:text-gray-400">
               Updated {fetchedAt.toLocaleTimeString()}
             </span>
           )}
@@ -308,21 +308,21 @@ function UserDrillDownModal({ uid, email, since, onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 overflow-y-auto">
       <div className={`w-full max-w-4xl my-4 ${theme.cardStrong} shadow-xl`}>
-        <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-start gap-2">
+        <div className="p-4 border-b border-[#E6EBE8] dark:border-[#1E3327] flex items-start gap-2">
           <div className={`w-9 h-9 rounded-xl ${theme.iconChip} flex items-center justify-center shrink-0`}>
             <UsersIcon size={16} />
           </div>
           <div className="flex-1 min-w-0">
-            <h3 className="text-sm font-extrabold tracking-tight">User usage</h3>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 truncate">
+            <h3 className="text-sm font-extrabold tracking-tight font-display text-[#0B1F14] dark:text-gray-100">User usage</h3>
+            <p className="text-[11px] text-[#64748B] dark:text-gray-400 mt-0.5 truncate">
               {email || '(no email)'}
             </p>
-            <p className="text-[10px] font-mono text-gray-400 dark:text-gray-500 truncate">{uid}</p>
+            <p className="text-[10px] font-mono text-[#A7F3C7] bg-[#052E22] dark:bg-black rounded px-1.5 py-0.5 truncate inline-block max-w-full">{uid}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 ${theme.secondaryBtn} transition-colors`}
+            className={`shrink-0 px-3 py-1.5 rounded-[12px] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] ${theme.secondaryBtn} transition-colors`}
           >
             Close
           </button>
@@ -424,22 +424,22 @@ function ResetModal({ onClose, onDone }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
       <div className={`w-full max-w-md ${theme.cardStrong} shadow-xl`}>
-        <div className="p-4 border-b border-gray-100 dark:border-gray-800 flex items-start gap-2">
+        <div className="p-4 border-b border-[#E6EBE8] dark:border-[#1E3327] flex items-start gap-2">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-500 to-rose-600 text-white flex items-center justify-center shrink-0">
             <Trash2 size={16} />
           </div>
           <div className="flex-1">
-            <h3 className="text-sm font-extrabold tracking-tight">Reset usage history</h3>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-              Permanently deletes every row in <code className="font-mono">usage_logs</code>. KPI cards and the per-user history view drop to zero. This cannot be undone.
+            <h3 className="text-sm font-extrabold tracking-tight font-display text-[#0B1F14] dark:text-gray-100">Reset usage history</h3>
+            <p className="text-[11px] text-[#64748B] dark:text-gray-400 mt-0.5">
+              Permanently deletes every row in <code className="font-mono bg-[#052E22] text-[#A7F3C7] px-1 rounded text-[10px]">usage_logs</code>. KPI cards and the per-user history view drop to zero. This cannot be undone.
             </p>
           </div>
         </div>
 
         <div className="p-4 space-y-3">
           <label className="block">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              Type <span className="font-mono text-red-600 dark:text-red-300">RESET</span> to confirm
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400">
+              Type <span className="font-mono text-[#DC2626] dark:text-red-300">RESET</span> to confirm
             </span>
             <input
               type="text"
@@ -447,7 +447,7 @@ function ResetModal({ onClose, onDone }) {
               onChange={(e) => setConfirmText(e.target.value)}
               disabled={busy}
               placeholder="RESET"
-              className="mt-1 w-full px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-mono uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-red-400"
+              className="mt-1 w-full px-3 py-1.5 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#0B1F14] dark:text-gray-100 text-sm font-mono uppercase tracking-wider placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-red-400"
             />
           </label>
 
@@ -463,12 +463,12 @@ function ResetModal({ onClose, onDone }) {
           )}
         </div>
 
-        <div className="p-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-end gap-2">
+        <div className="p-3 border-t border-[#E6EBE8] dark:border-[#1E3327] flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
             disabled={busy}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 ${theme.secondaryBtn} disabled:opacity-50 transition-colors`}
+            className={`px-3 py-1.5 rounded-[12px] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] ${theme.secondaryBtn} disabled:opacity-50 transition-colors`}
           >
             Cancel
           </button>
@@ -476,7 +476,7 @@ function ResetModal({ onClose, onDone }) {
             type="button"
             onClick={handleConfirm}
             disabled={!armed || busy}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {busy ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
             {busy ? 'Resetting…' : 'Delete everything'}
@@ -490,25 +490,25 @@ function ResetModal({ onClose, onDone }) {
 function TopUsersTable({ rows, totalNeurons, onSelect, searchActive }) {
   return (
     <div className={`${theme.card} overflow-hidden`}>
-      <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-2">
+      <div className="px-3 py-2 border-b border-[#E6EBE8] dark:border-[#1E3327] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <UsersIcon size={12} className="text-gray-500 dark:text-gray-400" />
-          <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+          <UsersIcon size={12} className="text-[#64748B] dark:text-gray-400" />
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400">
             Top users by neurons
           </h3>
         </div>
         {searchActive && (
-          <span className="text-[10px] text-indigo-500 font-bold">filtered</span>
+          <span className="text-[10px] text-[#15803D] dark:text-green-400 font-bold">filtered</span>
         )}
       </div>
       {rows.length === 0 ? (
-        <p className="text-[11px] text-gray-400 dark:text-gray-500 italic p-3">
+        <p className="text-[11px] text-[#64748B] dark:text-gray-400 italic p-3">
           {searchActive ? 'No users match the search.' : 'No data.'}
         </p>
       ) : (
         <table className="w-full text-[11px]">
           <thead>
-            <tr className="text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-gray-50/60 dark:bg-gray-900/40">
+            <tr className="text-[10px] uppercase tracking-wider text-[#94A3B8] dark:text-gray-400 bg-[#F8FAF8] dark:bg-[#0F1F16]">
               <th className="px-3 py-1.5 text-left font-bold">User</th>
               <th className="px-2 py-1.5 text-right font-bold">Gens</th>
               <th className="px-2 py-1.5 text-right font-bold">Fail</th>
@@ -518,27 +518,27 @@ function TopUsersTable({ rows, totalNeurons, onSelect, searchActive }) {
               <th className="px-3 py-1.5 text-right font-bold"></th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+          <tbody className="divide-y divide-[#E6EBE8] dark:divide-[#1E3327]">
             {rows.slice(0, 15).map(([uid, b]) => {
               const share = totalNeurons > 0 ? Math.round((b.neurons / totalNeurons) * 100) : 0;
               return (
                 <tr
                   key={uid}
                   onClick={() => onSelect?.(uid, b.email)}
-                  className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors"
+                  className="cursor-pointer hover:bg-[#F8FDF9] dark:hover:bg-white/5 transition-colors"
                   title="View this user's usage"
                 >
-                  <td className="px-3 py-1.5 truncate max-w-[200px] text-gray-700 dark:text-gray-300">
+                  <td className="px-3 py-1.5 truncate max-w-[200px] text-[#0B1F14] dark:text-gray-100">
                     <div className="font-mono text-[10px] truncate">{b.email || '(no email)'}</div>
-                    <div className="font-mono text-[9px] text-gray-400 dark:text-gray-500 truncate">{uid}</div>
+                    <div className="font-mono text-[9px] text-[#64748B] dark:text-gray-400 truncate">{uid}</div>
                   </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums text-gray-700 dark:text-gray-300">{b.count.toLocaleString()}</td>
-                  <td className={`px-2 py-1.5 text-right tabular-nums ${b.fail > 0 ? 'text-red-500' : 'text-gray-400'}`}>{b.fail}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums text-gray-700 dark:text-gray-300">{b.credits.toLocaleString()}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums font-bold text-gray-900 dark:text-white">{b.neurons.toLocaleString()}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums text-gray-500 dark:text-gray-400">{share}%</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-[#0B1F14] dark:text-gray-100">{b.count.toLocaleString()}</td>
+                  <td className={`px-2 py-1.5 text-right tabular-nums ${b.fail > 0 ? 'text-[#DC2626] dark:text-red-400' : 'text-[#64748B] dark:text-gray-400'}`}>{b.fail}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-[#0B1F14] dark:text-gray-100">{b.credits.toLocaleString()}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums font-bold font-display text-[#0B1F14] dark:text-gray-100">{b.neurons.toLocaleString()}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-[#64748B] dark:text-gray-400">{share}%</td>
                   <td className="px-3 py-1.5 text-right">
-                    <ChevronRight size={12} className="inline text-gray-400 dark:text-gray-500" />
+                    <ChevronRight size={12} className="inline text-[#94A3B8] dark:text-gray-500" />
                   </td>
                 </tr>
               );

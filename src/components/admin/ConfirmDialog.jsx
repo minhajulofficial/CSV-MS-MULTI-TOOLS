@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 
-// Shared in-app confirm dialog for the admin (round 9).
+// Shared in-app confirm dialog for the admin (round 10 demo styling).
 // Replaces window.confirm / window.alert / window.prompt, which the
 // cloud browser auto-dismisses — so destructive admin actions silently
 // did nothing there (live check 2026-11-21: Tier Keys Remove,
@@ -13,8 +13,9 @@ import React, { useEffect } from 'react';
 // used for the prompt replacements (Set credits number input,
 // rejection-reason / test-email text inputs).
 // Optional `confirmClassName` overrides the confirm button styling
-// (e.g. the active group's primaryBtn); default is the site green,
-// danger is always red.
+// (e.g. the active group's primaryBtn); default is the demo brand
+// gradient, danger is always red. Behavior unchanged from round 9
+// (Escape + overlay cancel, z-[100]).
 export default function ConfirmDialog({
   open,
   title,
@@ -39,9 +40,9 @@ export default function ConfirmDialog({
   if (!open) return null;
 
   const confirmCls = danger
-    ? 'px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider transition-colors'
+    ? 'px-4 py-2 rounded-[12px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold uppercase tracking-wider transition-colors'
     : confirmClassName ||
-      'px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold uppercase tracking-wider transition-colors';
+      'px-4 py-2 rounded-[12px] bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] hover:opacity-90 text-white text-xs font-bold uppercase tracking-wider transition-opacity';
 
   return (
     <div
@@ -52,19 +53,19 @@ export default function ConfirmDialog({
       aria-label={title}
     >
       <div
-        className="w-full max-w-sm rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl p-5"
+        className="w-full max-w-sm rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] shadow-2xl p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-base font-bold text-gray-900 dark:text-white">{title}</h3>
+        <h3 className="text-base font-display font-bold text-[#0B1F14] dark:text-white">{title}</h3>
         {message && (
-          <p className="text-sm text-gray-600 dark:text-gray-300 mt-2 whitespace-pre-line">{message}</p>
+          <p className="text-sm text-[#64748B] dark:text-gray-300 mt-2 whitespace-pre-line">{message}</p>
         )}
         {children}
         <div className="flex justify-end gap-2 mt-5">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+            className="px-4 py-2 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] text-xs font-bold uppercase tracking-wider text-[#0B1F14] dark:text-gray-100 hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16] transition-colors"
           >
             {cancelLabel}
           </button>

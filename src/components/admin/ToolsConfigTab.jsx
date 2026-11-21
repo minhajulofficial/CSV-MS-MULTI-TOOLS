@@ -1,13 +1,13 @@
 import React from 'react';
 import {
   Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, Eraser, TrendingUp, FileImage,
-  Key, Plus, Trash2, Check, Users, Eye, Copy,
 } from 'lucide-react';
-import { TOOL_META, DEFAULT_TOOLS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys } from '../../services/userService';
-import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
+import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder } from '../../services/userService';
+import { useToast } from '../../contexts/ToastContext';
+import { listNavOthersTools, saveNavOthersTool, deleteNavOthersTool, seedDefaultOthersTools, planNavOthersSync } from '../../services/navOthersToolsService';
+import NavOthersToolsTab from './NavOthersToolsTab';
 import { ADMIN_THEMES } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
-import { getSiteKeyPool, saveSiteKeyPool, testTrackerKey, listUserKeys, countUserSearches, maskKey, newPoolKey } from '../../services/adobeTrackerAdmin';
 
 const theme = ADMIN_THEMES.ai;
 
@@ -30,9 +30,9 @@ const ICONS = {
 };
 
 const ACCESS_TONES = {
-  free:     'bg-green-50  text-green-700  border-green-200  dark:bg-green-900/20  dark:text-green-300  dark:border-green-800/60',
-  premium:  'bg-amber-50  text-amber-700  border-amber-200  dark:bg-amber-900/20  dark:text-amber-300  dark:border-amber-800/60',
-  disabled: 'bg-gray-100  text-gray-600   border-gray-200   dark:bg-gray-900/40   dark:text-gray-400    dark:border-gray-800',
+  free:     'bg-[#F0FDF4]  text-[#15803D]  border-[#BBF7D0]  dark:bg-green-900/20  dark:text-green-300  dark:border-green-800/60',
+  premium:  'bg-[#FFFBEB]  text-[#B45309]  border-[#FDE68A]  dark:bg-amber-900/20  dark:text-amber-300  dark:border-amber-800/60',
+  disabled: 'bg-[#F1F5F2]  text-[#64748B]   border-[#E6EBE8]   dark:bg-white/5   dark:text-gray-400    dark:border-[#1E3327]',
 };
 
 /**
@@ -59,15 +59,87 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
   }) : byFilter;
 
   function patchTool(key, patch) {
+    if (patch && patch.order !== undefined) dirtyOrderRef.current.add(key);
     setSettingsDraft({
       ...settingsDraft,
       tools: { ...tools, [key]: { ...tools[key], ...patch } },
     });
   }
 
+  // Icon names for the header dropdown's Others box (Topbar maps these
+  // strings to lucide icons). Needed when the sync below creates a
+  // navOthersTools doc for a tool moved into the Others box.
+  const ICON_NAMES = {
+    generator: 'Sparkles', bgRemover: 'ImageMinus', converter: 'FileSymlink',
+    bento: 'LayoutGrid', palette: 'Palette', ascii: 'Hash',
+    stockBuilder: 'SquareStack', promptGenerator: 'Wand2',
+    aiLabelRemover: 'BadgeCheck', ditherStudio: 'Grid3x3',
+    halftoneStudio: 'Dices', flowAiPro: 'Crown', adobeTracker: 'TrendingUp',
+    photoroomAi: 'Eraser', epsToJpg: 'FileImage',
+  };
+
+  // Order values the admin changed in this draft. Only these keys get
+  // an order write into the navOthersTools doc on Save — an unrelated
+  // save must never silently reorder the header box (doc order and
+  // settings order live on different scales).
+  const dirtyOrderRef = React.useRef(new Set());
+  const toast = useToast();
+  const [syncing, setSyncing] = React.useState(false);
+
+  // Reconcile the header dropdown's Others box (Firestore
+  // navOthersTools collection, or Topbar's OTHERS_FALLBACK when the
+  // collection is empty) with the placement just saved in
+  // settings.tools. The sidebar rail already reads getToolSection, so
+  // after this both surfaces agree. Membership is reconciled on every
+  // save (idempotent); order only for keys reordered in this draft.
+  async function syncNavOthersPlacement() {
+    const sections = {};
+    const orders = {};
+    for (const key of TOOL_KEYS) {
+      sections[key] = getToolSection(settingsDraft, key);
+      orders[key] = getToolOrder(settingsDraft, key);
+    }
+    const docs = await listNavOthersTools();
+    const docByKey = {};
+    for (const d of docs) docByKey[d.key || d.id] = { order: Number(d.order) || 0 };
+    const plan = planNavOthersSync({
+      sections, orders, docByKey,
+      dirtyOrderKeys: [...dirtyOrderRef.current],
+    });
+    if (plan.seedFirst) await seedDefaultOthersTools();
+    for (const key of plan.remove) await deleteNavOthersTool(key);
+    for (const { key, order } of plan.create) {
+      const meta = TOOL_META[key] || { label: key, route: `/tools/${key}` };
+      const cfg = { ...DEFAULT_TOOLS[key], ...tools[key] };
+      await saveNavOthersTool(key, {
+        key, label: meta.label, to: meta.route,
+        icon: ICON_NAMES[key] || 'FileSymlink', order,
+        enabled: cfg.enabled !== false,
+      });
+    }
+    for (const { key, order } of plan.updateOrder) {
+      await saveNavOthersTool(key, { key, order });
+    }
+    dirtyOrderRef.current = new Set();
+  }
+
+  async function handleSave() {
+    setSyncing(true);
+    try {
+      await syncNavOthersPlacement();
+    } catch (e) {
+      toast.error(e?.message || 'Others-box placement sync failed — settings were still saved. Save again to retry.');
+    } finally {
+      setSyncing(false);
+    }
+    onSave();
+  }
+
   // Swap the explicit `order` values of two adjacent tools. Tools that
   // still use a default get an explicit value written so the swap sticks.
   function swapOrder(a, b) {
+    dirtyOrderRef.current.add(a);
+    dirtyOrderRef.current.add(b);
     const cur = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
     const orderOf = (k) => (Number.isFinite(Number(cur[k]?.order)) ? Number(cur[k]?.order) : sortedToolKeys(settingsDraft).indexOf(k));
     const oa = orderOf(a);
@@ -91,16 +163,14 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
           <span className="w-2.5 h-2.5 rounded-full bg-green-400/80" />
         </span>
         <span className="truncate">csvtree://tools — console</span>
-        <span className="ml-auto shrink-0 text-slate-500 dark:text-slate-400">{sortedKeys.length} tools</span>
+        <span className="ml-auto shrink-0 text-[#C7DDD0]">{sortedKeys.length} tools</span>
       </div>
-      <AdobeTrackerLimitsCard settingsDraft={settingsDraft} setSettingsDraft={setSettingsDraft} />
-      <SiteKeyPoolCard />
-      <UserKeysCard />
       <div className={`${theme.card} p-5`}>
         <AdminSectionHeader theme={theme} icon={Wrench} title="Tool gating" />
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+        <p className="text-xs text-[#64748B] dark:text-gray-400 mb-4">
           Decide who gets each tool, how many credits a successful run costs, <em>where</em> it appears in the
-          site navigation and whether it&apos;s highlighted as featured. Use <em>Position</em> (or the ▲ / ▼ arrows)
+          site navigation and whether it&apos;s highlighted as featured. <em>Section</em> moves the tool between the main list and the
+          Others Tools box in the header dropdown and the sidebar popup — the header box follows on Save. Use <em>Position</em> (or the ▲ / ▼ arrows)
           to control which tools sit on top and which sink to the bottom — every menu reads this ordering. Changes
           apply live the moment you hit <em>Save settings</em>. Every tool requires login by default — flip the{' '}
           <em>Login</em> chip to <em>Public</em> if you want a tool reachable without signing in. Disabling a tool
@@ -108,10 +178,10 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         </p>
 
         <div className="flex items-center gap-2 mb-4">
-          <button onClick={() => setPreviewAsUser(!previewAsUser)} className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider border transition-colors ${previewAsUser ? 'bg-purple-500 text-white border-purple-500' : 'bg-white dark:bg-gray-800 text-gray-500 border-gray-200 dark:border-gray-700 hover:border-purple-400'}`}>
+          <button onClick={() => setPreviewAsUser(!previewAsUser)} className={`px-3 py-1.5 rounded-[12px] text-xs font-bold uppercase tracking-wider border transition-colors ${previewAsUser ? 'bg-[#6D28D9] text-white border-[#6D28D9]' : 'bg-white dark:bg-[#101F17] text-[#64748B] dark:text-gray-400 border-[#E6EBE8] dark:border-[#1E3327] hover:border-[#86EFAC]'}`}>
             {previewAsUser ? 'Preview: User view' : 'Preview: Admin view'}
           </button>
-          <span className="text-[11px] text-gray-400">
+          <span className="text-[11px] text-[#64748B] dark:text-gray-400">
             {previewAsUser
               ? `${visibleKeys.length} tools visible to users (disabled hidden)`
               : filter === 'all'
@@ -145,27 +215,27 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                 key={key}
                 className={`${theme.inner} p-3 grid grid-cols-[auto_1fr] sm:grid-cols-[auto_1fr_auto_auto] gap-3 items-center`}
               >
-                <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-green-500 to-emerald-600 text-white flex items-center justify-center shadow-md shrink-0">
+                <div className="w-9 h-9 rounded-[12px] bg-gradient-to-br from-[#CCFBF1] to-[#99F6E4] text-[#0F766E] dark:from-teal-900/40 dark:to-teal-800/40 dark:text-teal-300 flex items-center justify-center shadow-sm shrink-0">
                   <Icon size={15} />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-bold flex items-center gap-1.5 flex-wrap">
+                  <p className="text-sm font-bold font-display text-[#0B1F14] dark:text-gray-100 flex items-center gap-1.5 flex-wrap">
                     {meta.label}
                     <span className={`text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase tracking-wider ${ACCESS_TONES[access] || ACCESS_TONES.free}`}>
                       {access}
                     </span>
                     {requireLogin && (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-bold uppercase tracking-wider inline-flex items-center gap-0.5">
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#DBEAFE] dark:bg-blue-900/30 text-[#1D4ED8] dark:text-blue-300 font-bold uppercase tracking-wider inline-flex items-center gap-0.5">
                         <Lock size={9} /> login
                       </span>
                     )}
                     {!enabled && (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 font-bold uppercase tracking-wider">
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#FEE2E2] dark:bg-red-900/30 text-[#B91C1C] dark:text-red-300 font-bold uppercase tracking-wider">
                         off
                       </span>
                     )}
                   </p>
-                  <p className="text-[11px] font-mono text-gray-500 dark:text-gray-400 truncate">{meta.route}</p>
+                  <p className="text-[11px] font-mono text-[#64748B] dark:text-gray-400 bg-[#F1F5F2] dark:bg-white/5 px-1.5 py-0.5 rounded-md truncate inline-block">{meta.route}</p>
                 </div>
 
                 <div className="col-span-2 sm:col-span-1 flex items-center gap-1">
@@ -174,10 +244,10 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                       key={opt}
                       type="button"
                       onClick={() => patchTool(key, { accessLevel: opt })}
-                      className={`px-2.5 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all border ${
+                      className={`px-2.5 py-1.5 rounded-[12px] text-[10px] font-bold uppercase tracking-wider transition-all border ${
                         access === opt
                           ? ACCESS_TONES[opt]
-                          : 'bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-cyan-400'
+                          : 'bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 border-[#E6EBE8] dark:border-[#1E3327] hover:border-[#86EFAC]'
                       }`}
                     >
                       {opt}
@@ -186,7 +256,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                 </div>
 
                 <div className="col-span-2 sm:col-span-1 flex items-center gap-2 flex-wrap">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 flex items-center gap-1">
                     <Coins size={10} /> Cost
                   </label>
                   <input
@@ -195,7 +265,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     step={1}
                     value={cost}
                     onChange={(e) => patchTool(key, { cost: Math.max(0, Number(e.target.value) || 0) })}
-                    className={`w-20 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs tabular-nums focus:outline-none ${theme.focus} transition-all`}
+                    className={`w-20 px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs tabular-nums text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus} transition-all`}
                   />
                   <button
                     type="button"
@@ -203,8 +273,8 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     title={requireLogin ? 'Login required (click to make tool public)' : 'Tool is public (click to require login)'}
                     className={`px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider border transition-all inline-flex items-center gap-1 ${
                       requireLogin
-                        ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300 dark:border-blue-800/60'
-                        : 'bg-white text-gray-500 border-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-700'
+                        ? 'bg-[#DBEAFE] text-[#1D4ED8] border-[#BFDBFE] dark:bg-blue-900/20 dark:text-blue-300 dark:border-blue-800/60'
+                        : 'bg-white text-[#64748B] border-[#E6EBE8] dark:bg-[#0F1F16] dark:text-gray-400 dark:border-[#1E3327]'
                     }`}
                   >
                     <Lock size={9} /> {requireLogin ? 'login' : 'public'}
@@ -213,14 +283,14 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     type="button"
                     onClick={() => patchTool(key, { enabled: !enabled })}
                     title={enabled ? 'Turn tool off (hides it from non-admin users)' : 'Turn tool back on'}
-                    className={`w-10 h-5 rounded-full flex items-center transition-colors ${enabled ? `${theme.toggleOn} justify-end` : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}
+                    className={`w-10 h-5 rounded-full flex items-center transition-colors ${enabled ? `${theme.toggleOn} justify-end` : 'bg-[#DDE6DF] dark:bg-gray-700 justify-start'}`}
                   >
                     <span className="block w-4 h-4 rounded-full bg-white shadow mx-0.5" />
                   </button>
                 </div>
 
-                <div className="col-span-2 sm:col-span-4 flex items-center gap-2 flex-wrap pt-2 mt-1 border-t border-gray-200 dark:border-gray-700">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                <div className="col-span-2 sm:col-span-4 flex items-center gap-2 flex-wrap pt-2 mt-1 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 flex items-center gap-1">
                     <ArrowUp size={10} /> Position
                   </span>
                   <button
@@ -228,7 +298,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     onClick={() => rank > 1 && swapOrder(key, sortedKeys[rank - 2])}
                     disabled={rank <= 1}
                     title="Move up in menus"
-                    className="p-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:text-cyan-600 hover:border-cyan-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className="p-1.5 rounded-md border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 hover:text-[#15803D] hover:border-[#86EFAC] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                   >
                     <ArrowUp size={11} />
                   </button>
@@ -237,7 +307,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     onClick={() => rank < sortedKeys.length && swapOrder(key, sortedKeys[rank])}
                     disabled={rank >= sortedKeys.length}
                     title="Move down in menus"
-                    className="p-1.5 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:text-cyan-600 hover:border-cyan-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    className="p-1.5 rounded-md border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 hover:text-[#15803D] hover:border-[#86EFAC] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                   >
                     <ArrowDown size={11} />
                   </button>
@@ -256,32 +326,32 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                       }
                       patchTool(key, { order: Math.max(0, Math.floor(Number(v) || 0)) });
                     }}
-                    className={`w-16 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs tabular-nums focus:outline-none ${theme.focus} transition-all`}
+                    className={`w-16 px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs tabular-nums text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus} transition-all`}
                   />
-                  <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                  <span className="text-[10px] text-[#64748B] dark:text-gray-400">
                     #{rank} in menus
                   </span>
-                  <span className="mx-1 h-4 w-px bg-gray-200 dark:bg-gray-700" />
+                  <span className="mx-1 h-4 w-px bg-[#E6EBE8] dark:bg-[#1E3327]" />
                   <button
                     type="button"
                     onClick={() => patchTool(key, { featured: !featured })}
                     title={featured ? 'Remove highlight' : 'Highlight this tool as featured'}
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider border transition-all ${
                       featured
-                        ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800/60'
-                        : 'bg-white text-gray-500 border-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-700 hover:border-amber-400'
+                        ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A] dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800/60'
+                        : 'bg-white text-[#64748B] border-[#E6EBE8] dark:bg-[#0F1F16] dark:text-gray-400 dark:border-[#1E3327] hover:border-[#FDE68A]'
                     }`}
                   >
                     <Star size={9} className={featured ? 'fill-current' : ''} /> Highlight
                   </button>
-                  <span className="mx-1 h-4 w-px bg-gray-200 dark:bg-gray-700" />
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                  <span className="mx-1 h-4 w-px bg-[#E6EBE8] dark:bg-[#1E3327]" />
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 flex items-center gap-1">
                     Section
                   </label>
                   <select
                     value={cfg.section || 'others'}
                     onChange={(e) => patchTool(key, { section: e.target.value })}
-                    className={`px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-[10px] font-bold uppercase tracking-wider focus:outline-none ${theme.focus} transition-all`}
+                    className={`px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[10px] font-bold uppercase tracking-wider text-[#0B1F14] dark:text-gray-100 focus:outline-none ${theme.focus} transition-all`}
                   >
                     <option value="main">Main Menu</option>
                     <option value="others">Others Tools</option>
@@ -289,8 +359,8 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                 </div>
 
                 {supportsUploadLimit && (
-                  <div className="col-span-2 sm:col-span-4 flex items-center gap-2 flex-wrap pt-2 mt-1 border-t border-gray-200 dark:border-gray-700">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                  <div className="col-span-2 sm:col-span-4 flex items-center gap-2 flex-wrap pt-2 mt-1 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 flex items-center gap-1">
                       <Upload size={10} /> Upload limit
                     </label>
                     <input
@@ -308,7 +378,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                         const n = Math.max(0, Math.floor(Number(v) || 0));
                         patchTool(key, { uploadLimit: n });
                       }}
-                      className={`w-24 px-2 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-xs tabular-nums focus:outline-none ${theme.focus} transition-all`}
+                      className={`w-24 px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs tabular-nums text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus} transition-all`}
                     />
                     <button
                       type="button"
@@ -316,13 +386,13 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                       title="Set to unlimited (no cap on queue size)"
                       className={`px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider border transition-all inline-flex items-center gap-1 ${
                         uploadLimitUnlimited
-                          ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/20 dark:text-purple-300 dark:border-purple-800/60'
-                          : 'bg-white text-gray-500 border-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-700 hover:border-purple-400'
+                          ? 'bg-[#EDE9FE] text-[#6D28D9] border-[#DDD6FE] dark:bg-purple-900/20 dark:text-purple-300 dark:border-purple-800/60'
+                          : 'bg-white text-[#64748B] border-[#E6EBE8] dark:bg-[#0F1F16] dark:text-gray-400 dark:border-[#1E3327] hover:border-[#DDD6FE]'
                       }`}
                     >
                       <InfinityIcon size={10} /> Unlimited
                     </button>
-                    <span className="text-[10px] text-gray-400 dark:text-gray-500 leading-tight">
+                    <span className="text-[10px] text-[#64748B] dark:text-gray-400 leading-tight">
                       {uploadLimitUnlimited
                         ? 'No cap — users can queue as many files as they want.'
                         : `Users can queue up to ${uploadLimitRaw} files per batch in this tool.`}
@@ -335,13 +405,20 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         </div>
       </div>
 
+      {/* Others-box entries that are NOT registry tools (custom links the
+          admin added by hand). Registry tools are placed from the Tool
+          gating list above — their header-box docs are synced on Save. */}
+      <div className={`${theme.card} p-5`}>
+        <NavOthersToolsTab />
+      </div>
+
       <div className={`${theme.card} p-5`}>
         <AdminSectionHeader theme={theme} icon={RefreshCw} title="Credit auto-reset" />
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+        <p className="text-xs text-[#64748B] dark:text-gray-400 mb-4">
           Credit reset is now configured <strong>per plan</strong> in the Pricing tiers tab.
           Each plan has its own reset amount, strategy, and expiry settings. Edit any plan card to configure:
         </p>
-        <ul className="text-xs text-gray-500 dark:text-gray-400 mb-3 space-y-1 ml-4 list-disc">
+        <ul className="text-xs text-[#64748B] dark:text-gray-400 mb-3 space-y-1 ml-4 list-disc">
           <li><strong>Credit reset amount</strong> — how many credits to reset monthly</li>
           <li><strong>Reset strategy</strong> — set to amount or add to balance</li>
           <li><strong>Expiry days</strong> — 0 = never expires, 30 = expires after 30 days</li>
@@ -349,372 +426,15 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         </ul>
       </div>
 
-      {/* Remote credit policy for the Chrome extension. Lives at
-         settings/extension in Firestore and is consumed by the SW via
-         onSnapshot. Public read / admin write — see
-         src/services/extensionConfigService.js.
-
-         Lives in Tools & Credits because it controls how the extension
-         charges the same credit balance these tools spend. */}
-      <ExtensionCreditPolicyCard />
 
       <button
-        onClick={onSave}
-        disabled={saving}
-        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}
+        onClick={handleSave}
+        disabled={saving || syncing}
+        className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-[12px] ${theme.primaryBtn} text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-40`}
       >
-        {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+        {saving || syncing ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
         Save settings
       </button>
-    </div>
-  );
-}
-
-// Adobe Tracker daily quotas + bring-your-own-key system. Values live
-// on settings.adTracker and are enforced server-side in
-// /api/adobe-tracker (dailySearches -1 = unlimited).
-const AD_TRACKER_FALLBACK = {
-  freeEnabled: true,
-  freeDailySearches: 5,
-  freeResultsPerSearch: 20,
-  proDailySearches: -1,
-  proResultsPerSearch: 50,
-  byoEnabled: true,
-  apiPanelEnabled: true,
-  byoFree: false,
-  byoPro: true,
-  contributorFree: true,
-  contributorPro: true,
-  apiSource: 'auto',
-  byoTitle: 'Daily limit reached',
-  byoMessage: 'You have used all free searches for today. Add your own Apify API key to keep researching with your own quota — it stays private to your account.',
-  byoGuide: '1. Go to console.apify.com and create a free account.\n2. Open Settings → Integrations and copy your Personal API token (free $5 credits every month).\n3. Paste the token below and save. Your key is stored only on your own account and used solely for your tracker searches.',
-};
-
-function numOr(v, fallback, min, max) {
-  const n = parseInt(v, 10);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, n));
-}
-
-function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
-  const cfg = { ...AD_TRACKER_FALLBACK, ...(settingsDraft.adTracker || {}) };
-  function patch(p) {
-    setSettingsDraft({ ...settingsDraft, adTracker: { ...cfg, ...p } });
-  }
-  const inputCls = `w-24 px-2.5 py-1.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm tabular-nums focus:outline-none ${theme.focus}`;
-  const textCls = `w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none ${theme.focus}`;
-  return (
-    <div className={`${theme.card} p-5`}>
-      <AdminSectionHeader theme={theme} icon={TrendingUp} title="Adobe Tracker limits" />
-      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-        Who may search, how many searches per day and how many results each search returns — enforced
-        server-side. Daily searches <strong>-1</strong> means unlimited. After the quota runs out, users
-        are asked for their own Apify key (if enabled below).
-      </p>
-      <div className="grid md:grid-cols-2 gap-4">
-        <div className={`${theme.inner} p-3 space-y-2.5`}>
-          <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Free plan</p>
-          <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
-            <input type="checkbox" checked={cfg.freeEnabled !== false} onChange={(e) => patch({ freeEnabled: e.target.checked })} className="accent-green-500" />
-            Free users can use the tracker
-          </label>
-          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-            <span className="flex-1">Daily searches</span>
-            <input type="number" min={-1} value={cfg.freeDailySearches} onChange={(e) => patch({ freeDailySearches: numOr(e.target.value, 5, -1, 10000) })} className={inputCls} />
-          </div>
-          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-            <span className="flex-1">Results per search</span>
-            <input type="number" min={1} max={50} value={cfg.freeResultsPerSearch} onChange={(e) => patch({ freeResultsPerSearch: numOr(e.target.value, 20, 1, 50) })} className={inputCls} />
-          </div>
-        </div>
-        <div className={`${theme.inner} p-3 space-y-2.5`}>
-          <p className="text-xs font-bold text-gray-700 dark:text-gray-300">Paid plans</p>
-          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-            <span className="flex-1">Daily searches (-1 = unlimited)</span>
-            <input type="number" min={-1} value={cfg.proDailySearches} onChange={(e) => patch({ proDailySearches: numOr(e.target.value, -1, -1, 10000) })} className={inputCls} />
-          </div>
-          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-            <span className="flex-1">Results per search</span>
-            <input type="number" min={1} max={50} value={cfg.proResultsPerSearch} onChange={(e) => patch({ proResultsPerSearch: numOr(e.target.value, 50, 1, 50) })} className={inputCls} />
-          </div>
-        </div>
-      </div>
-      <div className={`mt-4 ${theme.inner} p-3 space-y-2.5`}>
-        <div className="grid md:grid-cols-2 gap-3">
-          <label className="block text-xs text-gray-600 dark:text-gray-300">
-            <span className="block mb-1 font-semibold">Which key serves searches</span>
-            <select value={['admin', 'user'].includes(cfg.apiSource) ? cfg.apiSource : 'auto'} onChange={(e) => patch({ apiSource: e.target.value })}
-              className={textCls}>
-              <option value="auto">Auto — site quota first, own key after</option>
-              <option value="admin">Site keys only (ignore user keys)</option>
-              <option value="user">Own key only (required)</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-xs font-bold text-gray-700 dark:text-gray-300 cursor-pointer">
-            <input type="checkbox" checked={cfg.apiPanelEnabled !== false} onChange={(e) => patch({ apiPanelEnabled: e.target.checked })} className="accent-green-500" />
-            In-tool API manager visible
-          </label>
-        </div>
-        <div className="grid md:grid-cols-2 gap-3">
-          <div className={`${theme.card} p-2.5 space-y-1.5`}>
-            <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300">Free plan</p>
-            <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
-              <input type="checkbox" checked={cfg.byoFree === true} onChange={(e) => patch({ byoFree: e.target.checked })} className="accent-green-500" />
-              Own-key system (popup + panel)
-            </label>
-            <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
-              <input type="checkbox" checked={cfg.contributorFree !== false} onChange={(e) => patch({ contributorFree: e.target.checked })} className="accent-green-500" />
-              Contributor search allowed
-            </label>
-          </div>
-          <div className={`${theme.card} p-2.5 space-y-1.5`}>
-            <p className="text-[11px] font-bold text-gray-700 dark:text-gray-300">Paid plans</p>
-            <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
-              <input type="checkbox" checked={cfg.byoPro !== false} onChange={(e) => patch({ byoPro: e.target.checked })} className="accent-green-500" />
-              Own-key system (popup + panel)
-            </label>
-            <label className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
-              <input type="checkbox" checked={cfg.contributorPro !== false} onChange={(e) => patch({ contributorPro: e.target.checked })} className="accent-green-500" />
-              Contributor search allowed
-            </label>
-          </div>
-        </div>
-        <label className="flex items-center gap-2 text-xs font-bold text-gray-700 dark:text-gray-300 cursor-pointer">
-          <input type="checkbox" checked={cfg.byoEnabled !== false} onChange={(e) => patch({ byoEnabled: e.target.checked })} className="accent-green-500" />
-          Quota popup enabled (master switch for the add-key popup)
-        </label>
-        <div className="grid md:grid-cols-2 gap-3">
-          <label className="block text-xs text-gray-600 dark:text-gray-300">
-            <span className="block mb-1 font-semibold">Popup title</span>
-            <input type="text" value={cfg.byoTitle} onChange={(e) => patch({ byoTitle: e.target.value })} className={textCls} />
-          </label>
-          <label className="block text-xs text-gray-600 dark:text-gray-300">
-            <span className="block mb-1 font-semibold">Popup message</span>
-            <textarea value={cfg.byoMessage} onChange={(e) => patch({ byoMessage: e.target.value })} rows={3} className={`${textCls} resize-y`} />
-          </label>
-        </div>
-        <label className="block text-xs text-gray-600 dark:text-gray-300">
-          <span className="block mb-1 font-semibold">Guide button URL (optional — hidden when empty)</span>
-          <input type="text" value={cfg.byoGuideUrl || ''} onChange={(e) => patch({ byoGuideUrl: e.target.value })} placeholder="https://…" className={textCls} />
-        </label>
-      </div>
-    </div>
-  );
-}
-
-function SmallBtn({ children, onClick, disabled, tone = 'default' }) {
-  const tones = {
-    default: 'border-gray-200 dark:border-gray-700 hover:border-cyan-400 hover:text-cyan-600 dark:hover:text-cyan-400',
-    danger: 'border-gray-200 dark:border-gray-700 hover:border-red-500 hover:text-red-500',
-    primary: 'bg-green-500 hover:bg-green-600 text-white border-green-500',
-  };
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-all flex items-center gap-1 disabled:opacity-40 ${tones[tone] || tones.default}`}
-    >
-      {children}
-    </button>
-  );
-}
-
-// Site API key pool (app_config/adobe_tracker — admin-only doc, never in
-// the public settings). Multiple keys with automatic failover: a dead
-// key is skipped and the next one serves the request.
-function SiteKeyPoolCard() {
-  const [keys, setKeys] = React.useState(null);
-  const [saving, setSaving] = React.useState(false);
-  const [testing, setTesting] = React.useState('');
-  const [testResult, setTestResult] = React.useState({});
-  const [err, setErr] = React.useState('');
-
-  React.useEffect(() => {
-    let alive = true;
-    getSiteKeyPool()
-      .then((k) => { if (alive) setKeys(k); })
-      .catch((e) => { if (alive) setErr(e.message || 'Could not load pool.'); });
-    return () => { alive = false; };
-  }, []);
-
-  async function persist(next) {
-    setSaving(true);
-    setErr('');
-    try {
-      const saved = await saveSiteKeyPool(next);
-      setKeys(saved);
-    } catch (e) {
-      setErr(e.message || 'Save failed.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function update(id, patch) {
-    persist((keys || []).map((k) => (k.id === id ? { ...k, ...patch } : k)));
-  }
-
-  function remove(id) {
-    persist((keys || []).filter((k) => k.id !== id));
-  }
-
-  async function test(id, key) {
-    setTesting(id);
-    setTestResult((p) => ({ ...p, [id]: null }));
-    try {
-      const r = await testTrackerKey(key);
-      setTestResult((p) => ({ ...p, [id]: r.valid ? { ok: true, label: `${r.username || 'key'}${r.planId ? ` · ${r.planId}` : ''}` } : { ok: false, label: 'Invalid' } }));
-    } catch (e) {
-      setTestResult((p) => ({ ...p, [id]: { ok: false, label: e.message || 'Failed' } }));
-    } finally {
-      setTesting('');
-    }
-  }
-
-  return (
-    <div className={`${theme.card} p-5`}>
-      <AdminSectionHeader theme={theme} icon={Key} title="Adobe Tracker — site API pool" />
-      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-        Add one or more tracker API keys. Requests rotate with automatic failover — a dead key is
-        skipped. Keys live in the admin-only <code>app_config</code> doc, never in public settings.
-        Saved immediately (no Save-settings click needed).
-      </p>
-      {err && <p className="text-[11px] text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-lg px-2.5 py-1.5 mb-3">{err}</p>}
-      {keys === null ? (
-        <p className="text-xs text-gray-400 py-4 text-center">Loading pool…</p>
-      ) : (
-        <div className="space-y-2">
-          {(keys || []).map((k) => {
-            const tr = testResult[k.id];
-            return (
-              <div key={k.id} className={`${theme.inner} p-2.5`}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    value={k.label}
-                    onChange={(e) => setKeys((keys || []).map((x) => (x.id === k.id ? { ...x, label: e.target.value } : x)))}
-                    onBlur={() => persist(keys)}
-                    placeholder="Label (e.g. Main)"
-                    className={`w-28 px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none ${theme.focus}`}
-                  />
-                  <input
-                    type="password"
-                    value={k.key}
-                    onChange={(e) => setKeys((keys || []).map((x) => (x.id === k.id ? { ...x, key: e.target.value } : x)))}
-                    onBlur={() => persist(keys)}
-                    placeholder="Paste key…"
-                    className={`flex-1 min-w-[140px] px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none ${theme.focus}`}
-                  />
-                  <label className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 cursor-pointer">
-                    <input type="checkbox" checked={k.active !== false} onChange={(e) => update(k.id, { active: e.target.checked })} className="accent-green-500" />
-                    Active
-                  </label>
-                  <SmallBtn onClick={() => test(k.id, k.key)} disabled={testing === k.id || !k.key}>
-                    {testing === k.id ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Test
-                  </SmallBtn>
-                  <SmallBtn onClick={() => remove(k.id)} tone="danger"><Trash2 size={11} /></SmallBtn>
-                </div>
-                {tr && (
-                  <p className={`text-[11px] mt-1.5 font-semibold ${tr.ok ? 'text-green-600 dark:text-green-400' : 'text-red-500'}`}>
-                    {tr.ok ? `✓ Connected — ${tr.label}` : `✗ ${tr.label}`}
-                  </p>
-                )}
-                {k.key && !tr && (
-                  <p className="text-[10px] text-gray-400 mt-1 font-mono">{maskKey(k.key)}</p>
-                )}
-              </div>
-            );
-          })}
-          <SmallBtn onClick={() => setKeys([...(keys || []), newPoolKey()])}><Plus size={11} /> Add key</SmallBtn>
-          {saving && <p className="text-[11px] text-gray-400">Saving…</p>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// Users who saved their own tracker key (oversight list).
-function UserKeysCard() {
-  const [rows, setRows] = React.useState(null);
-  const [err, setErr] = React.useState('');
-  const [loading, setLoading] = React.useState(false);
-  const [counts, setCounts] = React.useState({});
-  const [revealed, setRevealed] = React.useState({});
-
-  async function load() {
-    setLoading(true);
-    setErr('');
-    try {
-      const list = await listUserKeys(50);
-      setRows(list);
-      const c = {};
-      await Promise.all(list.map(async (r) => {
-        try {
-          c[r.uid] = await countUserSearches(r.uid);
-        } catch {
-          c[r.uid] = null;
-        }
-      }));
-      setCounts(c);
-    } catch (e) {
-      setErr(e.message || 'Could not load list.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function copy(text) {
-    try {
-      navigator.clipboard.writeText(text);
-    } catch {
-      /* ignore */
-    }
-  }
-
-  return (
-    <div className={`${theme.card} p-5`}>
-      <AdminSectionHeader theme={theme} icon={Users} title="User-submitted API keys" />
-      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-        Every key users add inside the tracker is stored on their own account and listed here for
-        oversight — email, key, added date and all-time search count.
-      </p>
-      {!rows && (
-        <SmallBtn onClick={load} disabled={loading}>
-          {loading ? <Loader2 size={11} className="animate-spin" /> : <Users size={11} />} {loading ? 'Loading…' : 'Load list'}
-        </SmallBtn>
-      )}
-      {err && <p className="text-[11px] text-red-500 mt-2">{err}</p>}
-      {rows && (
-        <>
-          <p className="text-[11px] text-gray-400 mb-2">{rows.length} user(s) with a saved key. <button onClick={load} className={`${theme.accentText} font-bold hover:underline`}>Reload</button></p>
-          {rows.length === 0 ? (
-            <p className="text-xs text-gray-400 py-3 text-center">No user keys yet.</p>
-          ) : (
-            <div className="space-y-1.5 max-h-72 overflow-y-auto">
-              {rows.map((r) => (
-                <div key={r.uid} className={`${theme.inner} flex flex-wrap items-center gap-2 px-2.5 py-2 text-xs`}>
-                  <span className="font-semibold text-gray-700 dark:text-gray-200 truncate max-w-[180px]">{r.email || r.uid.slice(0, 8)}</span>
-                  <code className="font-mono text-[11px] text-gray-500 dark:text-gray-400">
-                    {revealed[r.uid] ? r.key : maskKey(r.key)}
-                  </code>
-                  <button onClick={() => setRevealed((p) => ({ ...p, [r.uid]: !p[r.uid] }))} className="p-1 rounded text-gray-400 hover:text-cyan-500" title="Reveal / hide">
-                    <Eye size={12} />
-                  </button>
-                  <button onClick={() => copy(r.key)} className="p-1 rounded text-gray-400 hover:text-cyan-500" title="Copy">
-                    <Copy size={12} />
-                  </button>
-                  <span className="ml-auto text-[10px] text-gray-400">
-                    {counts[r.uid] == null ? '' : `${counts[r.uid]} searches · `}
-                    {r.addedAt ? new Date(r.addedAt.seconds ? r.addedAt.seconds * 1000 : r.addedAt).toLocaleDateString() : ''}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      )}
     </div>
   );
 }

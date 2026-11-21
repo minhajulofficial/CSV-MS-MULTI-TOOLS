@@ -53,17 +53,17 @@ import AdminSectionHeader from './AdminSectionHeader';
 function Field({ label, children, hint }) {
   return (
     <label className="block">
-      <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">{label}</span>
+      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">{label}</span>
       {children}
-      {hint && <span className="block text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">{hint}</span>}
+      {hint && <span className="block text-[10px] text-[#64748B] dark:text-gray-400 mt-0.5">{hint}</span>}
     </label>
   );
 }
 
-const inputCls = 'w-full px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-sm focus:outline-none focus:border-amber-500 transition-colors';
-const btnGhost = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[11px] font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-40 transition-colors';
-const btnGreen = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold disabled:opacity-40 transition-colors';
-const btnRed = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-300 bg-white dark:bg-gray-800 text-[11px] font-bold hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40 transition-colors';
+const inputCls = 'w-full px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] text-sm text-[#0B1F14] dark:text-gray-100 placeholder:text-[#94A3B8] focus:outline-none focus:border-[#86EFAC] focus:ring-2 focus:ring-[rgba(34,197,94,0.12)] transition-colors';
+const btnGhost = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] text-[11px] font-bold text-[#0B1F14] dark:text-gray-100 hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16] disabled:opacity-40 transition-colors';
+const btnGreen = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] text-white text-[11px] font-bold uppercase tracking-wide shadow-sm disabled:opacity-40 transition-colors';
+const btnRed = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-[12px] border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-300 bg-white dark:bg-[#101F17] text-[11px] font-bold hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40 transition-colors';
 
 const emptyLicense = (key) => ({
   key,
@@ -296,10 +296,10 @@ export default function PhotoroomAdminTab() {
     <button
       key={id}
       onClick={() => setTab(id)}
-      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+      className={`px-3 py-1.5 rounded-[12px] text-[11px] font-bold transition-colors ${
         tab === id
           ? THEME.pillActive
-          : 'border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
+          : 'border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] text-[#0B1F14] dark:text-gray-100 hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16]'
       }`}
     >
       {label}
@@ -321,7 +321,7 @@ export default function PhotoroomAdminTab() {
 
   const overviewCards = [
     { label: 'Licenses issued', value: licStats.total, icon: <KeyRound size={14} />, tone: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400', sub: `${licStats.active} active · ${licStats.revoked} revoked` },
-    { label: 'Credits remaining', value: licStats.credits.toLocaleString(), icon: <Coins size={14} />, tone: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400', sub: 'across all license keys' },
+    { label: 'Credits remaining', value: licStats.credits.toLocaleString(), icon: <Coins size={14} />, tone: 'bg-amber-100 dark:bg-amber-900/30 text-[#B45309] dark:text-amber-400', sub: 'across all license keys' },
     { label: 'Extension', value: cfgDraft?.update?.enabled === false ? 'KILLED' : (cfgDraft?.update?.version || '1.0.6'), icon: cfgDraft?.update?.enabled === false ? <ShieldOff size={14} /> : <ShieldCheck size={14} />, tone: cfgDraft?.update?.enabled === false ? 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' : 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400', sub: cfgDraft?.update?.enabled === false ? 'kill switch is ON' : 'running normally' },
     { label: 'Tool page', value: contentDraft?.downloadUrl ? 'Set' : 'Default', icon: <Sparkles size={14} />, tone: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400', sub: '/tools/photoroom-ai content' },
   ];
@@ -354,14 +354,14 @@ export default function PhotoroomAdminTab() {
 
       {tab === 'overview' && (
         <div className="space-y-4">
-          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
+          <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-5">
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-md shrink-0">
+              <div className="w-11 h-11 rounded-[20px] bg-gradient-to-br from-[#FFEDD5] to-[#FED7AA] text-[#C2410C] dark:from-[#431407] dark:to-[#7C2D12] dark:text-[#FDBA74] flex items-center justify-center shadow-sm shrink-0">
                 <Sparkles size={20} />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-extrabold tracking-tight">CSV Tree - Photoroom</h3>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                <h3 className="text-sm font-display font-extrabold tracking-tight text-[#0B1F14] dark:text-gray-100">CSV Tree - Photoroom</h3>
+                <p className="text-[11px] text-[#64748B] dark:text-gray-400">
                   v{cfgDraft?.update?.version || '1.0.6'} · photography · app.photoroom.com
                 </p>
               </div>
@@ -369,46 +369,46 @@ export default function PhotoroomAdminTab() {
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 stagger-children">
               {overviewCards.map((c) => (
-                <div key={c.label} className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4">
+                <div key={c.label} className="rounded-[20px] border border-[#E6EBE8] dark:border-[#1E3327] bg-[#F8FAF8] dark:bg-[#0F1F16] p-4">
                   <div className="flex items-center gap-2 mb-2">
-                    <div className={`p-1.5 rounded-lg ${c.tone}`}>{c.icon}</div>
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{c.label}</span>
+                    <div className={`p-1.5 rounded-[12px] ${c.tone}`}>{c.icon}</div>
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400">{c.label}</span>
                   </div>
-                  <p className="text-2xl font-extrabold tracking-tight">{c.value}</p>
-                  <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">{c.sub}</p>
+                  <p className="text-2xl font-display font-extrabold tracking-tight text-[#0B1F14] dark:text-gray-100">{c.value}</p>
+                  <p className="text-[10px] text-[#64748B] dark:text-gray-400 mt-0.5">{c.sub}</p>
                 </div>
               ))}
             </div>
           </div>
 
           <div className="grid lg:grid-cols-2 gap-4">
-            <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-              <h4 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-                <Link2 size={13} className="text-amber-600 dark:text-amber-400" /> Buy links served to the extension
+            <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-5">
+              <h4 className="text-sm font-display font-bold text-[#0B1F14] dark:text-gray-100 mb-1 flex items-center gap-1.5">
+                <Link2 size={13} className="text-[#B45309] dark:text-amber-400" /> Buy links served to the extension
               </h4>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+              <p className="text-[11px] text-[#64748B] dark:text-gray-400 mb-3">
                 Shown inside the side panel when a user runs out of credits or needs a license. Update these from
                 the Settings tab.
               </p>
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-gray-600 dark:text-gray-300">License</span>
+                  <span className="text-[#0B1F14] dark:text-gray-100">License</span>
                   <a
                     href={cfgDraft?.settings?.buy_license_url || ''}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline font-mono text-[10px] truncate"
+                    className="inline-flex items-center gap-1 text-[#B45309] dark:text-amber-400 hover:underline font-mono text-[10px] truncate"
                   >
                     {cfgDraft?.settings?.buy_license_url || '—'} <ExternalLink size={9} />
                   </a>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-gray-600 dark:text-gray-300">Credits</span>
+                  <span className="text-[#0B1F14] dark:text-gray-100">Credits</span>
                   <a
                     href={cfgDraft?.settings?.buy_credit_url || ''}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline font-mono text-[10px] truncate"
+                    className="inline-flex items-center gap-1 text-[#B45309] dark:text-amber-400 hover:underline font-mono text-[10px] truncate"
                   >
                     {cfgDraft?.settings?.buy_credit_url || '—'} <ExternalLink size={9} />
                   </a>
@@ -416,11 +416,11 @@ export default function PhotoroomAdminTab() {
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-              <h4 className="text-sm font-bold mb-1 flex items-center gap-1.5">
-                <BarChart3 size={13} className="text-amber-600 dark:text-amber-400" /> Quick actions
+            <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-5">
+              <h4 className="text-sm font-display font-bold text-[#0B1F14] dark:text-gray-100 mb-1 flex items-center gap-1.5">
+                <BarChart3 size={13} className="text-[#B45309] dark:text-amber-400" /> Quick actions
               </h4>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+              <p className="text-[11px] text-[#64748B] dark:text-gray-400 mb-3">
                 Jump straight into the most common maintenance tasks.
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -447,10 +447,10 @@ export default function PhotoroomAdminTab() {
 
       {tab === 'licenses' && (
         <div className="grid lg:grid-cols-[280px_1fr] gap-4">
-          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+          <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-4">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold flex items-center gap-1.5">
-                <KeyRound size={13} className="text-amber-600 dark:text-amber-400" /> License keys
+              <h3 className="text-sm font-display font-bold text-[#0B1F14] dark:text-gray-100 flex items-center gap-1.5">
+                <KeyRound size={13} className="text-[#B45309] dark:text-amber-400" /> License keys
               </h3>
               <button onClick={handleNewLicense} className={`${btnGreen} !px-2.5 !py-1`}>
                 <Plus size={11} /> New
@@ -458,22 +458,22 @@ export default function PhotoroomAdminTab() {
             </div>
             <div className="max-h-[60vh] overflow-y-auto space-y-1 pr-1">
               {licenses === null ? (
-                <div className="flex justify-center py-8 text-gray-400"><Loader2 size={16} className="animate-spin" /></div>
+                <div className="flex justify-center py-8 text-[#64748B] dark:text-gray-400"><Loader2 size={16} className="animate-spin" /></div>
               ) : licenses.length === 0 ? (
-                <p className="text-xs text-gray-400 py-6 text-center">No licenses yet — click &quot;New&quot;.</p>
+                <p className="text-xs text-[#64748B] dark:text-gray-400 py-6 text-center">No licenses yet — click &quot;New&quot;.</p>
               ) : (
                 licenses.map((l) => (
                   <button
                     key={l.id}
                     onClick={() => selectLicense(l.id)}
-                    className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors ${
+                    className={`w-full text-left px-3 py-2 rounded-[12px] border text-xs transition-colors ${
                       selKey === l.id
-                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20'
-                        : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-700'
+                        ? 'border-[#22C55E] bg-[#F0FDF4] dark:bg-green-900/20'
+                        : 'border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] hover:bg-[#F8FAF8] dark:hover:bg-[#0F1F16]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-[11px]">{l.id}</span>
+                      <span className="font-mono font-bold text-[11px] bg-[#052E22] dark:bg-black text-[#A7F3C7] rounded px-1.5 py-0.5">{l.id}</span>
                       <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase ${
                         l.status === 'active'
                           ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
@@ -482,7 +482,7 @@ export default function PhotoroomAdminTab() {
                         {l.status}
                       </span>
                     </div>
-                    <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
+                    <div className="text-[10px] text-[#64748B] dark:text-gray-400 mt-0.5">
                       {l.plan || '-'} · {(l.expiresOn || '').slice(0, 10) || 'no expiry'} · {Number(l.creditsRemaining) || 0} cr
                     </div>
                   </button>
@@ -491,11 +491,11 @@ export default function PhotoroomAdminTab() {
             </div>
           </div>
 
-          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+          <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-5 space-y-4">
             {licDraft ? (
               <>
                 <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h3 className="text-sm font-bold font-mono">{licDraft.key}</h3>
+                  <h3 className="text-sm font-mono bg-[#052E22] dark:bg-black text-[#A7F3C7] font-mono rounded-[14px] px-3 py-2">{licDraft.key}</h3>
                   <div className="flex items-center gap-2">
                     <button onClick={() => copy(licDraft.key)} className={btnGhost} title="Copy key">
                       <Copy size={11} /> Copy
@@ -581,14 +581,14 @@ export default function PhotoroomAdminTab() {
                   </Field>
                 </div>
 
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 leading-relaxed">
+                <p className="text-[10px] text-[#64748B] dark:text-gray-400 leading-relaxed">
                   Tip: to <b>top up</b> credits, raise &quot;Credits remaining&quot; and Save. Setting
                   status to <b>revoked</b> or choosing a past expiry instantly disables the key on its
                   next /api/validate or /api/credits/deduct call.
                 </p>
               </>
             ) : (
-              <div className="flex items-center justify-center py-16 text-gray-400 text-xs">
+              <div className="flex items-center justify-center py-16 text-[#64748B] dark:text-gray-400 text-xs">
                 Select a license on the left, or click &quot;New&quot; to issue a key.
               </div>
             )}
@@ -600,9 +600,9 @@ export default function PhotoroomAdminTab() {
         <div className="max-w-3xl space-y-4">
           {cfgDraft ? (
             <>
-              <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+              <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-5 space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold">Global settings</h3>
+                  <h3 className="text-sm font-display font-bold text-[#0B1F14] dark:text-gray-100">Global settings</h3>
                   <button onClick={saveConfig} disabled={busy || !cfgDirty} className={btnGreen}>
                     {busy ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />} Save
                   </button>
@@ -636,24 +636,24 @@ export default function PhotoroomAdminTab() {
                       type="checkbox"
                       checked={!!cfgDraft.settings.hide_ai_tools_promo}
                       onChange={(e) => { setCfgDraft({ ...cfgDraft, settings: { ...cfgDraft.settings, hide_ai_tools_promo: e.target.checked } }); setCfgDirty(true); }}
-                      className="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                      className="h-4 w-4 rounded border-[#DDE6DF] text-[#22C55E] focus:ring-[#86EFAC]"
                     />
-                    <span className="text-xs text-gray-600 dark:text-gray-300">Hide AI tools promo in the extension popup</span>
+                    <span className="text-xs text-[#0B1F14] dark:text-gray-100">Hide AI tools promo in the extension popup</span>
                   </label>
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
-                <h3 className="text-sm font-bold">Update gating &amp; kill switch</h3>
+              <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-5 space-y-4">
+                <h3 className="text-sm font-display font-bold text-[#0B1F14] dark:text-gray-100">Update gating &amp; kill switch</h3>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <label className="flex items-center gap-2 pt-5">
                     <input
                       type="checkbox"
                       checked={!!cfgDraft.update.enabled}
                       onChange={(e) => { setCfgDraft({ ...cfgDraft, update: { ...cfgDraft.update, enabled: e.target.checked } }); setCfgDirty(true); }}
-                      className="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                      className="h-4 w-4 rounded border-[#DDE6DF] text-[#22C55E] focus:ring-[#86EFAC]"
                     />
-                    <span className="text-xs text-gray-600 dark:text-gray-300">
+                    <span className="text-xs text-[#0B1F14] dark:text-gray-100">
                       {cfgDraft.update.enabled ? 'Extension enabled' : 'KILL SWITCH ON — extension disabled'}
                     </span>
                   </label>
@@ -662,9 +662,9 @@ export default function PhotoroomAdminTab() {
                       type="checkbox"
                       checked={!!cfgDraft.update.updateAvailable}
                       onChange={(e) => { setCfgDraft({ ...cfgDraft, update: { ...cfgDraft.update, updateAvailable: e.target.checked } }); setCfgDirty(true); }}
-                      className="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                      className="h-4 w-4 rounded border-[#DDE6DF] text-[#22C55E] focus:ring-[#86EFAC]"
                     />
-                    <span className="text-xs text-gray-600 dark:text-gray-300">Update available (prompt users)</span>
+                    <span className="text-xs text-[#0B1F14] dark:text-gray-100">Update available (prompt users)</span>
                   </label>
                   <Field label="Latest version">
                     <input
@@ -686,22 +686,22 @@ export default function PhotoroomAdminTab() {
               </div>
             </>
           ) : (
-            <div className="flex items-center justify-center py-16 text-gray-400 text-xs">Loading…</div>
+            <div className="flex items-center justify-center py-16 text-[#64748B] dark:text-gray-400 text-xs">Loading…</div>
           )}
         </div>
       )}
 
       {tab === 'content' && (
         <div className="max-w-3xl space-y-4">
-          <div className="rounded-2xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+          <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">Tool Page Content</h3>
+              <h3 className="text-sm font-display font-bold text-[#0B1F14] dark:text-gray-100">Tool Page Content</h3>
               <button onClick={saveContent} disabled={busy || !contentDirty} className={btnGreen}>
                 {busy ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />} Save
               </button>
             </div>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">
-              These settings control the <code className="font-mono">/tools/photoroom-ai</code> page content. Changes apply live.
+            <p className="text-[11px] text-[#64748B] dark:text-gray-400">
+              These settings control the <code className="font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1 py-0.5">/tools/photoroom-ai</code> page content. Changes apply live.
             </p>
             {contentDraft ? (
               <div className="space-y-4">
@@ -738,11 +738,11 @@ export default function PhotoroomAdminTab() {
                     placeholder="https://www.youtube.com/embed/..."
                   />
                 </Field>
-                <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">How to Use Steps</p>
+                <div className="pt-2 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-3">How to Use Steps</p>
                   {(contentDraft.howto || []).map((step, i) => (
                     <div key={i} className="grid grid-cols-[40px_1fr_1fr] gap-2 mb-2 items-start">
-                      <span className="text-xs font-bold text-gray-400 pt-2">#{step.step || i + 1}</span>
+                      <span className="text-xs font-bold text-[#64748B] dark:text-gray-400 pt-2">#{step.step || i + 1}</span>
                       <input
                         value={step.title || ''}
                         onChange={(e) => {
@@ -775,7 +775,7 @@ export default function PhotoroomAdminTab() {
                     <Plus size={11} /> Add step
                   </button>
                 </div>
-                <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
+                <div className="pt-2 border-t border-[#E6EBE8] dark:border-[#1E3327]">
                   <Field label="Custom HTML" hint="Additional content shown at the bottom of the tool page (optional)">
                     <textarea
                       value={contentDraft.customHtml || ''}
@@ -787,7 +787,7 @@ export default function PhotoroomAdminTab() {
                 </div>
               </div>
             ) : (
-              <div className="flex items-center justify-center py-16 text-gray-400 text-xs">Loading…</div>
+              <div className="flex items-center justify-center py-16 text-[#64748B] dark:text-gray-400 text-xs">Loading…</div>
             )}
           </div>
         </div>

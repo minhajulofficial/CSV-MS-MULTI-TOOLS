@@ -105,7 +105,7 @@ export default function TierApiKeysCard() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 py-6 text-sm text-gray-500">
+      <div className="flex items-center gap-2 py-6 text-sm text-[#64748B] dark:text-gray-400">
         <Loader2 size={16} className={`${theme.accentText} animate-spin`} /> Loading tier keys…
       </div>
     );
@@ -120,13 +120,13 @@ export default function TierApiKeysCard() {
           <span className="w-2.5 h-2.5 rounded-full bg-green-400/80" />
         </span>
         <span className="truncate">tier_api_keys — admin fallback</span>
-        <span className="ml-auto shrink-0 text-slate-500 dark:text-slate-400">{PROVIDERS.length} providers</span>
+        <span className="ml-auto shrink-0 text-[#C7DDD0]">{PROVIDERS.length} providers</span>
       </div>
       <div>
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm text-[#0B1F14] dark:text-gray-100">
           Admin fallback keys, one per provider per tier. They are spent only when a user&apos;s own key
           fails or hits its limit (API Mode 2) or when API Mode is &ldquo;Admin keys only&rdquo; (mode 3).
-          Keys are stored in the admin-only <code className={theme.keyChip}>tier_api_keys</code> collection —
+          Keys are stored in the admin-only <code className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#052E22] dark:bg-black text-[#A7F3C7]">tier_api_keys</code> collection —
           never in the public settings document.
         </p>
         {loadError && (
@@ -141,14 +141,14 @@ export default function TierApiKeysCard() {
         return (
           <div key={tier} className={`${theme.inner} p-4`}>
             <div className="flex items-center justify-between gap-2 mb-1">
-              <h3 className="text-sm font-bold flex items-center gap-2">
+              <h3 className="text-sm font-bold font-display text-[#0B1F14] dark:text-gray-100 flex items-center gap-2">
                 <KeyRound size={14} className={theme.accentText} /> {TIER_COPY[tier].label}
               </h3>
-              <span className="text-[10px] font-bold uppercase tracking-wider tabular-nums text-gray-500">
+              <span className="text-[10px] font-bold uppercase tracking-wider tabular-nums text-[#64748B] dark:text-gray-400">
                 {Object.keys(tierKeys).length} / {PROVIDERS.length} providers
               </span>
             </div>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">{TIER_COPY[tier].desc}</p>
+            <p className="text-[11px] text-[#64748B] dark:text-gray-400 mb-3">{TIER_COPY[tier].desc}</p>
             <div className="space-y-2">
               {PROVIDERS.map((p) => {
                 const existing = tierKeys[p.id] || '';
@@ -156,13 +156,13 @@ export default function TierApiKeysCard() {
                 const busy = savingKey === `${tier}:${p.id}`;
                 return (
                   <div key={p.id} className={`${theme.card} flex items-center gap-2 flex-wrap px-3 py-2`}>
-                    <span className="w-28 text-xs font-bold font-mono text-gray-600 dark:text-gray-300 truncate">{p.name}</span>
+                    <span className="w-28 text-xs font-bold font-mono text-[#0B1F14] dark:text-gray-100 truncate">{p.name}</span>
                     {existing ? (
-                      <span className={theme.keyChip}>
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#052E22] dark:bg-black text-[#A7F3C7] border border-[#052E22]">
                         {maskAdminKey(existing)}
                       </span>
                     ) : (
-                      <span className="text-[10px] px-2 py-1 rounded bg-gray-100 dark:bg-gray-700 text-gray-500 font-bold uppercase">No key</span>
+                      <span className="text-[10px] px-2 py-1 rounded bg-[#F1F5F2] dark:bg-white/5 text-[#64748B] dark:text-gray-400 font-bold uppercase">No key</span>
                     )}
                     <input
                       type="password"
@@ -170,13 +170,13 @@ export default function TierApiKeysCard() {
                       value={inputValue}
                       onChange={(e) => setInput(tier, p.id, e.target.value)}
                       placeholder={existing ? 'Replace key…' : (p.keyHint ? `Format: ${p.keyHint}` : `Paste ${p.keyPrefix || p.name} key`)}
-                      className={`flex-1 min-w-[140px] px-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none ${theme.focus}`}
+                      className={`flex-1 min-w-[140px] px-3 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs font-mono text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
                     />
                     <button
                       type="button"
                       onClick={() => handleSave(tier, p.id)}
                       disabled={!inputValue || busy}
-                      className={`px-2.5 py-1.5 rounded-lg ${theme.primaryBtn} text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
+                      className={`px-2.5 py-1.5 rounded-[12px] ${theme.primaryBtn} text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1`}
                     >
                       {busy ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />} Save
                     </button>
@@ -185,7 +185,7 @@ export default function TierApiKeysCard() {
                         type="button"
                         onClick={() => handleRemove(tier, p.id)}
                         disabled={busy}
-                        className="px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 inline-flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-[12px] text-[#DC2626] hover:bg-[#FEE2E2] dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 inline-flex items-center gap-1"
                         title="Remove key"
                       >
                         <Trash2 size={10} />
@@ -198,7 +198,7 @@ export default function TierApiKeysCard() {
           </div>
         );
       })}
-      <button type="button" onClick={load} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider`}>
+      <button type="button" onClick={load} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-[12px] ${theme.secondaryBtn} text-xs font-bold uppercase tracking-wider`}>
         <RefreshCw size={12} /> Reload keys
       </button>
       <ConfirmDialog

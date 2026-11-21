@@ -29,6 +29,7 @@ import { useToast } from '../../contexts/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
 import { ADMIN_THEMES } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
+import ExtensionCreditPolicyCard from './ExtensionCreditPolicyCard';
 import {
   listAllExtensions,
   saveExtension,
@@ -62,7 +63,7 @@ const EMPTY_FORM = {
 };
 
 export default function ExtensionsTab() {
-  const THEME = ADMIN_THEMES.content;
+  const THEME = ADMIN_THEMES.extensions;
   const toast = useToast();
   const [exts, setExts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -285,7 +286,7 @@ export default function ExtensionsTab() {
               type="button"
               onClick={refresh}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-xs font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] hover:bg-[#F8FDF9] dark:hover:bg-[#0F1F16] transition-colors disabled:opacity-50"
             >
               <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>
@@ -293,7 +294,7 @@ export default function ExtensionsTab() {
               <button
                 type="button"
                 onClick={startNew}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${THEME.primaryBtn} transition-colors`}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-xs font-bold ${THEME.primaryBtn} transition-colors`}
               >
                 <Plus size={12} /> New extension
               </button>
@@ -324,6 +325,13 @@ export default function ExtensionsTab() {
         onDelete={handleDelete}
       />
 
+      {/* Credit policy for these extensions (settings/extension in
+          Firestore, consumed by the Chrome extension service worker).
+          Moved here from Tools in round 10 phase 2 so the Extensions
+          section holds the extensions AND their credit-spending
+          control. */}
+      <ExtensionCreditPolicyCard />
+
       <ConfirmDialog
         open={!!confirmDeleteExt}
         title="Delete extension?"
@@ -343,22 +351,22 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
   const rows = useMemo(() => exts || [], [exts]);
   if (loading) {
     return (
-      <div className="py-10 flex items-center justify-center text-gray-400 dark:text-gray-500 text-sm">
+      <div className="py-10 flex items-center justify-center text-[#64748B] dark:text-gray-400 text-sm">
         <Loader2 size={16} className="animate-spin mr-2" /> Loading…
       </div>
     );
   }
   if (rows.length === 0) {
     return (
-      <div className="py-10 text-center text-gray-500 dark:text-gray-400 text-sm">
+      <div className="py-10 text-center text-[#64748B] dark:text-gray-400 text-sm">
         No extensions yet. Click "New extension" to add one.
       </div>
     );
   }
   return (
-    <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900">
+    <div className="overflow-x-auto rounded-[16px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#101F17] shadow-sm">
       <table className="w-full text-sm">
-        <thead className="bg-gray-50 dark:bg-gray-800/60 text-[10px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
+        <thead className="bg-[#F8FAF8] dark:bg-[#0F1F16] text-[10.5px] uppercase tracking-wider text-[#94A3B8] dark:text-gray-400">
           <tr>
             <th className="text-left px-3 py-2.5 font-bold">Extension</th>
             <th className="text-left px-3 py-2.5 font-bold">Version</th>
@@ -368,24 +376,24 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
             <th className="text-right px-3 py-2.5 font-bold">Actions</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+        <tbody className="divide-y divide-[#E6EBE8] dark:divide-[#1E3327]">
           {rows.map((ext) => (
             <tr
               key={ext.id}
-              className="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors"
+              className="hover:bg-[#F8FDF9] dark:hover:bg-[#0F1F16]/40 transition-colors"
             >
               <td className="px-3 py-2.5">
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-800 overflow-hidden flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-[12px] bg-gradient-to-br from-[#FFEDD5] to-[#FED7AA] text-[#C2410C] dark:from-[#431407] dark:to-[#7C2D12] dark:text-[#FDBA74] overflow-hidden flex items-center justify-center shrink-0">
                     {ext.iconUrl ? (
                       <img src={ext.iconUrl} alt="" className="w-full h-full object-contain" />
                     ) : (
-                      <Puzzle size={14} className="text-gray-400" />
+                      <Puzzle size={14} className="text-[#C2410C] dark:text-[#FDBA74]" />
                     )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-xs text-gray-900 dark:text-white truncate">
+                      <span className="font-bold text-xs text-[#0B1F14] dark:text-gray-100 truncate">
                         {ext.name}
                       </span>
                       {ext.featured && (
@@ -397,19 +405,19 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
                         </span>
                       )}
                     </div>
-                    <div className="text-[10px] text-gray-400 dark:text-gray-500 font-mono">
+                    <div className="text-[10px] font-mono bg-[#F0FDF4] dark:bg-[#0F1F16] text-[#15803D] dark:text-[#86EFAC] rounded px-1.5 py-0.5 inline-block">
                       {ext.id}
                     </div>
                   </div>
                 </div>
               </td>
-              <td className="px-3 py-2.5 text-xs text-gray-600 dark:text-gray-300 font-mono">
+              <td className="px-3 py-2.5 text-xs text-[#0B1F14] dark:text-gray-100 font-mono">
                 {ext.version || '—'}
               </td>
-              <td className="px-3 py-2.5 text-xs text-gray-600 dark:text-gray-300">
+              <td className="px-3 py-2.5 text-xs text-[#0B1F14] dark:text-gray-100">
                 {ext.fileSize ? formatExtSize(ext.fileSize) : '—'}
               </td>
-              <td className="px-3 py-2.5 text-xs text-gray-600 dark:text-gray-300 tabular-nums">
+              <td className="px-3 py-2.5 text-xs text-[#0B1F14] dark:text-gray-100 tabular-nums">
                 {ext.downloads || 0}
               </td>
               <td className="px-3 py-2.5">
@@ -418,7 +426,7 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
                     <Eye size={10} /> Published
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#F1F5F2] dark:bg-[#101F17] text-[#64748B] dark:text-gray-400">
                     <EyeOff size={10} /> Draft
                   </span>
                 )}
@@ -430,7 +438,7 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
                       href={`/extensions/${ext.id}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="p-1.5 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
+                      className="p-1.5 rounded text-[#64748B] dark:text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
                       title="View public page"
                     >
                       <ExternalLink size={13} />
@@ -439,7 +447,7 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
                   <button
                     type="button"
                     onClick={() => onEdit(ext)}
-                    className="p-1.5 rounded text-gray-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
+                    className="p-1.5 rounded text-[#64748B] dark:text-gray-400 hover:text-[#B45309] dark:hover:text-amber-400 hover:bg-[#F0FDF4] dark:hover:bg-green-900/20 transition-colors"
                     title="Edit"
                   >
                     <Pencil size={13} />
@@ -447,7 +455,7 @@ function ExtensionsTable({ exts, loading, onEdit, onDelete }) {
                   <button
                     type="button"
                     onClick={() => onDelete(ext)}
-                    className="p-1.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                    className="p-1.5 rounded text-[#64748B] dark:text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                     title="Delete"
                   >
                     <Trash2 size={13} />
@@ -475,15 +483,15 @@ function ExtensionForm({
   isNew,
 }) {
   return (
-    <div className="rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/40 dark:bg-amber-900/10 p-5">
+    <div className="rounded-[20px] bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] shadow-sm p-5">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+        <h3 className="text-sm font-display font-bold text-[#0B1F14] dark:text-gray-100">
           {isNew ? 'New extension' : `Edit · ${form.name || form.id}`}
         </h3>
         <button
           type="button"
           onClick={onCancel}
-          className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+          className="p-1 rounded text-[#64748B] dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
           aria-label="Close form"
         >
           <X size={16} />
@@ -586,7 +594,7 @@ function ExtensionForm({
           external URL (GitHub Releases, Drive direct link, etc.).
           Supabase is the default (free 1 GB tier). The paste-URL path
           is a fallback for hosts the admin already controls. */}
-      <div className="mt-4 rounded-lg border border-blue-200 dark:border-blue-900/40 bg-blue-50/30 dark:bg-blue-900/10 px-3 py-2 text-[11px] text-blue-700 dark:text-blue-300 inline-flex items-start gap-1.5">
+      <div className="mt-4 rounded-[12px] border border-blue-200 dark:border-blue-900/40 bg-blue-50/30 dark:bg-blue-900/10 px-3 py-2 text-[11px] text-blue-700 dark:text-blue-300 inline-flex items-start gap-1.5">
         <Info size={12} className="shrink-0 mt-0.5" />
         <span>
           Upload to Supabase Storage <strong>or</strong> paste an external URL
@@ -662,7 +670,7 @@ function ExtensionForm({
         <button
           type="button"
           onClick={onCancel}
-          className="px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+          className="px-3 py-1.5 rounded-[12px] text-xs font-bold text-[#0B1F14] dark:text-gray-100 bg-white dark:bg-[#101F17] border border-[#E6EBE8] dark:border-[#1E3327] hover:bg-[#F8FDF9] dark:hover:bg-[#0F1F16] transition-colors"
         >
           Cancel
         </button>
@@ -670,7 +678,7 @@ function ExtensionForm({
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 transition-colors disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-xs font-bold text-white bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] transition-colors disabled:opacity-50"
         >
           {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
           {saving ? 'Saving…' : 'Save'}
@@ -682,20 +690,21 @@ function ExtensionForm({
           width: 100%;
           padding: 0.5rem 0.75rem;
           font-size: 0.75rem;
-          color: rgb(17, 24, 39);
+          color: #0B1F14;
           background: white;
-          border: 1px solid rgb(229, 231, 235);
-          border-radius: 0.5rem;
+          border: 1px solid #E6EBE8;
+          border-radius: 12px;
           outline: none;
           transition: border-color 0.15s;
         }
         .dark .input {
-          color: white;
-          background: rgb(17, 24, 39);
-          border-color: rgb(55, 65, 81);
+          color: #F3F4F6;
+          background: #0F1F16;
+          border-color: #1E3327;
         }
         .input:focus {
-          border-color: rgb(217, 119, 6);
+          border-color: #86EFAC;
+          box-shadow: 0 0 0 2px rgba(34,197,94,0.12);
         }
       `}</style>
     </div>
@@ -705,7 +714,7 @@ function ExtensionForm({
 function Field({ label, required, children }) {
   return (
     <label className="block">
-      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1 block">
+      <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1 block">
         {label} {required && <span className="text-red-500">*</span>}
       </span>
       {children}
@@ -720,13 +729,13 @@ function ToggleField({ label, checked, onChange }) {
         type="button"
         onClick={() => onChange(!checked)}
         className={`w-9 h-5 rounded-full flex items-center transition-colors ${
-          checked ? 'bg-amber-600 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'
+          checked ? 'bg-[#22C55E] justify-end' : 'bg-gray-300 dark:bg-[#1E3327] justify-start'
         }`}
         aria-pressed={checked}
       >
         <span className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
       </button>
-      <span className="text-xs font-bold text-gray-600 dark:text-gray-300">{label}</span>
+      <span className="text-xs font-bold text-[#0B1F14] dark:text-gray-100">{label}</span>
     </label>
   );
 }
@@ -747,12 +756,12 @@ function UploadBlock({
   extraFields,
 }) {
   return (
-    <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 px-3 py-2.5">
+    <div className="rounded-[12px] border border-dashed border-[#DDE6DF] dark:border-[#1E3327] px-3 py-2.5">
       <div className="flex items-center justify-between mb-2">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 inline-flex items-center gap-1">
           {icon} {label}
         </span>
-        <label className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold text-white bg-amber-600 hover:bg-amber-700 cursor-pointer transition-colors">
+        <label className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold text-white bg-[linear-gradient(135deg,#052E22_0%,#0B5C3A_48%,#22C55E_125%)] cursor-pointer transition-colors">
           {uploading ? (
             <Loader2 size={10} className="animate-spin" />
           ) : (
@@ -773,7 +782,7 @@ function UploadBlock({
           (GitHub Releases, Drive, Dropbox, your own CDN, etc.). */}
       {typeof onUrlChange === 'function' && (
         <div className="mb-2">
-          <div className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-gray-500 flex items-center gap-1 mb-1">
+          <div className="text-[10px] uppercase tracking-wider text-[#64748B] dark:text-gray-400 flex items-center gap-1 mb-1">
             <Link2 size={10} /> or paste URL
           </div>
           <input
@@ -787,17 +796,17 @@ function UploadBlock({
         </div>
       )}
       {currentUrl ? (
-        <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400 pt-2 border-t border-gray-100 dark:border-gray-800">
+        <div className="flex items-center gap-2 text-[11px] text-[#64748B] dark:text-gray-400 pt-2 border-t border-[#E6EBE8] dark:border-[#1E3327]">
           {isImage ? (
             <img
               src={currentUrl}
               alt=""
-              className="w-8 h-8 rounded object-contain bg-gray-100 dark:bg-gray-800"
+              className="w-8 h-8 rounded object-contain bg-[#F1F5F2] dark:bg-[#101F17]"
             />
           ) : null}
           <div className="min-w-0 flex-1">
             {currentName && (
-              <div className="font-mono truncate text-gray-700 dark:text-gray-300">
+              <div className="font-mono truncate text-[#0B1F14] dark:text-gray-100">
                 {currentName}
               </div>
             )}
@@ -806,14 +815,14 @@ function UploadBlock({
               href={currentUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-amber-600 dark:text-amber-400 hover:underline inline-flex items-center gap-1 truncate"
+              className="text-[#B45309] dark:text-amber-400 hover:underline inline-flex items-center gap-1 truncate"
             >
               Preview <ExternalLink size={10} />
             </a>
           </div>
         </div>
       ) : (
-        <p className="text-[11px] text-gray-400 dark:text-gray-500 italic">
+        <p className="text-[11px] text-[#64748B] dark:text-gray-400 italic">
           No file set yet.
         </p>
       )}
