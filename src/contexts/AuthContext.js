@@ -20,7 +20,7 @@ import {
   subscribeToTierApiKeys,
   consumeCredits,
 } from '../services/userService';
-import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys, hydrateApiKeysFromCloud, setIdTokenProvider } from '../services/aiApi';
+import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys, hydrateApiKeysFromCloud, setIdTokenProvider, setCurrentUserUid } from '../services/aiApi';
 import { resetKeySyncCache } from '../services/keySync';
 import { DEFAULT_EXTENSION_CONFIG, subscribeToExtensionConfig } from '../services/extensionConfigService';
 
@@ -161,6 +161,10 @@ export function AuthProvider({ children }) {
         unsubscribeDoc = null;
       }
       if (user) {
+        // Wire the per-user key store (PLAN3) BEFORE hydration reads
+        // it: from here on the local store is this user's namespaced
+        // bucket, never the retired device-wide one.
+        setCurrentUserUid(user.uid);
         try {
           const data = await ensureUserDoc(user);
           setUserDoc(data);
@@ -170,7 +174,13 @@ export function AuthProvider({ children }) {
           // Pull any provider keys saved on another device (e.g. the
           // Chrome extension) into this tab's localStorage. Failures
           // are silent — local keys remain authoritative.
-          hydrateApiKeysFromCloud().catch(() => {});
+          hydrateApiKeysFromCloud()
+            .catch(() => {})
+            .finally(() => {
+              // Tell the API Hub quest (and any other key UI) to
+              // re-read the store now that hydration has landed.
+              try { window.dispatchEvent(new CustomEvent('csvtree:keys-hydrated')); } catch {}
+            });
         } catch (err) {
           const data = await getUserDoc(user.uid).catch(() => null);
           setUserDoc(data);
@@ -193,6 +203,9 @@ export function AuthProvider({ children }) {
         setAdminKeys({});
         setCurrentUserPlan('free');
         syncTierSubscription(null);
+        // No signed-in user: the per-user key store is empty from here
+        // on (PLAN3) — the retired device-wide bucket is never read.
+        setCurrentUserUid(null);
         // Drop the debounce snapshot so the next sign-in's first
         // mirror to Firestore isn't suppressed as a duplicate.
         resetKeySyncCache();
@@ -313,4 +326,5 @@ export function AuthProvider({ children }) {
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
+
 

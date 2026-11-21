@@ -86,7 +86,7 @@ function AppRoutes() {
                 <Route path="/tools" element={<PublicOnly><Tools /></PublicOnly>} />
                 <Route path="/welcome" element={<PublicOnly><Landing /></PublicOnly>} />
                 <Route path="/photoroom" element={<Photoroom />} />
-                <Route path="/api" element={<ApiSettings />} />
+                <Route path="/api" element={<ProtectedRoute redirectTo="/login"><ApiSettings /></ProtectedRoute>} />
                 <Route path="/settings" element={<Navigate to="/api" replace />} />
                 <Route path="/admin" element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminPanel /></Suspense></AdminRoute>} />
                 <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
@@ -299,3 +299,4 @@ function App() {
 }
 
 export default App;
+

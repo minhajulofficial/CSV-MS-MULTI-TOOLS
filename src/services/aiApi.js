@@ -30,7 +30,31 @@ import {
 } from './dreamstimeRules';
 
 const STORAGE_KEY = 'csvtree_api_keys_v2';
-const LEGACY_STORAGE_KEY = 'csvtree_api_keys';
+// Per-user key store (PLAN3). Every signed-in user's keys live under
+// their own localStorage key, so two accounts sharing one browser
+// never see each other's keys — the old device-wide store was the
+// root cause of the logged-out API Hub leak and the phantom quest
+// progress (a fresh user saw the previous user's keys as DONE).
+// The uid is wired in by AuthContext (same setter pattern as
+// setAdminKeys / setIdTokenProvider). Signed out there is no store:
+// reads return empty. Writes while signed out fall back to the
+// retired device-wide bucket (data preserved, never read back while
+// signed out — no UI path writes while signed out any more).
+let currentUserUid = null;
+
+export function setCurrentUserUid(uid) {
+  currentUserUid = uid ? String(uid) : null;
+}
+
+// The localStorage key the store currently uses, or null when signed
+// out. Exported for tests / debugging only.
+export function getCurrentStoreKey() {
+  return currentUserUid ? `${STORAGE_KEY}:uid:${currentUserUid}` : null;
+}
+
+function resolveStoreKey() {
+  return getCurrentStoreKey();
+}
 const PROVIDER_KEY = 'csvtree_ai_provider';
 const AUTO_FALLBACK_KEY = 'csvtree_auto_fallback';
 const OBFUSCATION_SALT = 'csvtree-2026-key-store';
@@ -339,38 +363,52 @@ function deobfuscate(text) {
 }
 
 function readRawStore() {
+  const key = resolveStoreKey();
+  // Signed out: no store, no keys, no data — the retired device-wide
+  // bucket is never read, so a signed-out visitor sees nothing.
+  if (!key) return {};
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (raw) return JSON.parse(raw);
   } catch {}
+  return {};
+}
 
-  // One-time migration from the legacy single-key-per-provider format.
+// Reads for mutating operations (add/remove/activate/mark): signed out
+// they see the retired device-wide bucket, so a write never clobbers
+// keys another signed-out session stored there. Display and usage
+// reads use readRawStore() and never see that bucket.
+function readRawStoreForWrite() {
+  const key = resolveStoreKey() || STORAGE_KEY;
   try {
-    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (legacy) {
-      const parsed = JSON.parse(legacy);
-      const migrated = {};
-      Object.entries(parsed || {}).forEach(([provider, value]) => {
-        if (value && typeof value === 'string') {
-          migrated[provider] = [makeKeyEntry(value, true)];
-        }
-      });
-      writeRawStore(migrated);
-      return migrated;
-    }
+    const raw = localStorage.getItem(key);
+    if (raw) return JSON.parse(raw);
   } catch {}
-
   return {};
 }
 
 function writeRawStore(store) {
+  const key = resolveStoreKey();
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    // Signed out: keep the data in the retired device-wide bucket
+    // instead of dropping it (defensive only — no UI path writes
+    // while signed out; it is never read back while signed out).
+    localStorage.setItem(key || STORAGE_KEY, JSON.stringify(store));
   } catch {}
   // Mirror to Firestore so the Chrome extension (and any other
   // signed-in device) can reuse the same keys. Fire-and-forget;
   // syncKeysToFirestore is debounced and silent on errors.
   try { syncKeysToFirestore(store); } catch {}
+}
+
+// Write the local store without mirroring back to Firestore (used by
+// hydration: the merged content already includes the mirror).
+function writeLocalOnly(store) {
+  const key = resolveStoreKey();
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(store));
+  } catch {}
 }
 
 /**
@@ -383,7 +421,7 @@ export async function hydrateApiKeysFromCloud() {
   const merged = await hydrateKeysFromFirestore(local);
   try {
     if (JSON.stringify(merged) !== JSON.stringify(local)) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      writeLocalOnly(merged);
     }
   } catch {}
   return merged;
@@ -423,7 +461,7 @@ export function maskKey(key) {
 export function addKey(provider, value) {
   const trimmed = (value || '').trim();
   if (!trimmed) throw new Error('API key is empty.');
-  const store = readRawStore();
+  const store = readRawStoreForWrite();
   const list = store[provider] || [];
   const exists = list.some((k) => deobfuscate(k.value) === trimmed);
   if (exists) throw new Error('This key is already saved.');
@@ -501,7 +539,7 @@ export function resetLocalPoolBackfill() {
 }
 
 export function removeKey(provider, keyId) {
-  const store = readRawStore();
+  const store = readRawStoreForWrite();
   const list = (store[provider] || []).filter((k) => k.id !== keyId);
   // If we removed the active key, promote the first remaining one.
   if (list.length && !list.some((k) => k.status === 'active')) {
@@ -512,7 +550,7 @@ export function removeKey(provider, keyId) {
 }
 
 export function setActiveKey(provider, keyId) {
-  const store = readRawStore();
+  const store = readRawStoreForWrite();
   const list = store[provider] || [];
   list.forEach((k) => {
     if (k.id === keyId) k.status = 'active';
@@ -545,7 +583,7 @@ export function isLegacyProvider(providerId) {
 }
 
 function markKeyUnhealthy(provider, keyValue, cooldownMs = KEY_REHAB_MS) {
-  const store = readRawStore();
+  const store = readRawStoreForWrite();
   const list = store[provider] || [];
   const cooldown = Math.min(MAX_REHAB_MS, Math.max(KEY_REHAB_MS, cooldownMs));
   list.forEach((k) => {
@@ -562,7 +600,7 @@ function markKeyUnhealthy(provider, keyValue, cooldownMs = KEY_REHAB_MS) {
 // When a provider hits daily quota, ALL its keys are useless — mark them
 // all unhealthy so the fallback chain skips the entire provider.
 function markAllProviderKeysUnhealthy(provider, cooldownMs = QUOTA_REHAB_MS) {
-  const store = readRawStore();
+  const store = readRawStoreForWrite();
   const list = store[provider] || [];
   const cooldown = Math.min(MAX_REHAB_MS, Math.max(KEY_REHAB_MS, cooldownMs));
   list.forEach((k) => {
@@ -575,7 +613,7 @@ function markAllProviderKeysUnhealthy(provider, cooldownMs = QUOTA_REHAB_MS) {
 }
 
 function markKeyUsed(provider, keyValue) {
-  const store = readRawStore();
+  const store = readRawStoreForWrite();
   const list = store[provider] || [];
   list.forEach((k) => {
     if (deobfuscate(k.value) === keyValue) {
@@ -2940,3 +2978,4 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   }
   return winner.value;
 }
+

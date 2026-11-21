@@ -111,6 +111,18 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  // Re-read keys once sign-in hydration lands (PLAN3): the mirror
+  // keys arrive in the per-user store asynchronously, after the first
+  // render — without this the quest can briefly show 0 for a returning
+  // user. AuthContext dispatches the event when
+  // hydrateApiKeysFromCloud() settles.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onHydrated = () => refresh();
+    window.addEventListener('csvtree:keys-hydrated', onHydrated);
+    return () => window.removeEventListener('csvtree:keys-hydrated', onHydrated);
+  }, [refresh]);
+
   useEffect(() => {
     setApifySaved(hasApifyToken(userDoc));
   }, [userDoc?.trackerKeys?.apify]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -626,3 +638,4 @@ function KeyHealthBadge({ entry }) {
     </span>
   );
 }
+
