@@ -50,7 +50,7 @@ import {
   Monitor,
   FileImage,
 } from 'lucide-react';
-import { collection, getDocs, orderBy, query, limit, deleteDoc, doc as fdoc } from 'firebase/firestore';
+import { collection, getDocs, orderBy, query, limit, deleteDoc, updateDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import PageLayout from '../components/PageLayout';
 import { useAuth } from '../contexts/AuthContext';
@@ -188,6 +188,11 @@ function mergeSettings(s) {
     })(),
     freePlan: { ...(DEFAULT_SETTINGS.freePlan || {}), ...(s?.freePlan || {}) },
     aiProviders: { ...DEFAULT_SETTINGS.aiProviders, ...(s?.aiProviders || {}) },
+    // API onboarding (API rebuild): deep-merge so a partially-saved
+    // apiOnboarding/api object still picks up the defaults for the
+    // fields the admin hasn't touched yet.
+    apiOnboarding: { ...DEFAULT_SETTINGS.apiOnboarding, ...(s?.apiOnboarding || {}) },
+    api: { ...DEFAULT_SETTINGS.api, ...(s?.api || {}) },
     chatbot: { ...DEFAULT_SETTINGS.chatbot, ...(s?.chatbot || {}) },
     adTracker: { ...DEFAULT_SETTINGS.adTracker, ...(s?.adTracker || {}) },
     tools,
@@ -294,6 +299,13 @@ export default function AdminPanel() {
   const [planFilter, setPlanFilter] = useState('all');
 
   const [settingsDraft, setSettingsDraft] = useState(null);
+  // API pool stats (API rebuild): per-provider healthy/total key counts
+  // + whitelisted per-key metadata from the `apiPoolKeys` collection.
+  // Key VALUES are never copied into state, rendered or logged — only
+  // providerId / status / usage counters. Null = not loaded yet.
+  const [poolStats, setPoolStats] = useState(null);
+  const [poolLoading, setPoolLoading] = useState(false);
+  const [poolError, setPoolError] = useState('');
   // Plan IDs the last loaded snapshot had — used at save-time so removed
   // plans are explicitly wiped from Firestore (setDoc merge: true keeps
   // old map keys otherwise).
@@ -365,6 +377,57 @@ export default function AdminPanel() {
     if (admin && tab === 'messages') refreshMessages();
     if (admin && tab === 'payments') refreshPayments();
   }, [admin, tab, refreshMessages, refreshPayments]);
+
+  // Load API pool stats lazily when the admin opens the API Onboarding
+  // sub-tab. If the `apiPoolKeys` collection does not exist yet (pool
+  // endpoints not deployed) the query returns an empty snapshot and the
+  // card shows zeros; a rules denial is caught and shown as a note.
+  useEffect(() => {
+    if (!admin || tab !== 'ai-onboarding') return;
+    let cancelled = false;
+    setPoolLoading(true);
+    setPoolError('');
+    (async () => {
+      try {
+        const snap = await getDocs(query(collection(db, 'apiPoolKeys'), limit(500)));
+        if (cancelled) return;
+        const byProvider = {};
+        const keys = [];
+        snap.forEach((d) => {
+          const data = d.data() || {};
+          const providerId = String(data.providerId || 'unknown');
+          const status = String(data.status || 'active');
+          const cooling = data.cooldownUntil && typeof data.cooldownUntil.toDate === 'function'
+            ? data.cooldownUntil.toDate() > new Date()
+            : false;
+          const healthy = status === 'active' && !cooling;
+          const entry = byProvider[providerId] || (byProvider[providerId] = { total: 0, healthy: 0, uses: 0 });
+          entry.total += 1;
+          if (healthy) entry.healthy += 1;
+          entry.uses += Number(data.uses) || 0;
+          // Whitelist only: never copy keyValue / encrypted key material
+          // into state (it must never reach the browser UI at all).
+          keys.push({
+            id: d.id,
+            providerId,
+            status: cooling && status === 'active' ? 'cooling' : status,
+            uses: Number(data.uses) || 0,
+            successes: Number(data.successes) || 0,
+            failures: Number(data.failures) || 0,
+          });
+        });
+        setPoolStats({ byProvider, keys });
+      } catch {
+        if (!cancelled) {
+          setPoolError('Pool stats unavailable — the pool collection does not exist yet or the read is blocked. Showing zeros.');
+          setPoolStats({ byProvider: {}, keys: [] });
+        }
+      } finally {
+        if (!cancelled) setPoolLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [admin, tab]);
 
   useEffect(() => {
     try {
@@ -606,6 +669,31 @@ export default function AdminPanel() {
       toast.error('Failed to save settings.');
     } finally {
       setSavingSettings(false);
+    }
+  }
+
+  // Disable one contributed pool key (API rebuild). Sets status =
+  // 'disabled' so the pool proxy stops serving it; the key row stays in
+  // the collection for audit. Updates the local stats optimistically.
+  async function handleDisablePoolKey(keyId) {
+    if (!keyId) return;
+    try {
+      await updateDoc(fdoc(db, 'apiPoolKeys', keyId), { status: 'disabled' });
+      setPoolStats((prev) => {
+        if (!prev) return prev;
+        const keys = prev.keys.map((k) => (k.id === keyId ? { ...k, status: 'disabled' } : k));
+        const byProvider = {};
+        keys.forEach((k) => {
+          const e = byProvider[k.providerId] || (byProvider[k.providerId] = { total: 0, healthy: 0, uses: 0 });
+          e.total += 1;
+          e.uses += k.uses;
+          if (k.status === 'active') e.healthy += 1;
+        });
+        return { byProvider, keys };
+      });
+      toast.success('Pool key disabled.');
+    } catch {
+      toast.error('Failed to disable pool key.');
     }
   }
 
@@ -1415,15 +1503,15 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {(tab === 'ai-providers' || tab === 'ai-providers-list' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-default-provider' || tab === 'ai-api-mode') && settingsDraft && (
+      {(tab === 'ai-providers' || tab === 'ai-providers-list' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-default-provider' || tab === 'ai-api-mode' || tab === 'ai-onboarding') && settingsDraft && (
         <div className="space-y-4">
           <div className="flex gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/50 p-1 overflow-x-auto">
-            {[['ai-providers', 'Providers'], ['ai-api-mode', 'API Mode'], ['ai-api-config', 'API Configuration'], ['ai-models', 'Models'], ['ai-default-provider', 'Default Provider']].map(([id, label]) => (
+            {[['ai-providers', 'Providers'], ['ai-api-mode', 'API Mode'], ['ai-api-config', 'API Configuration'], ['ai-models', 'Models'], ['ai-default-provider', 'Default Provider'], ['ai-onboarding', 'API Onboarding']].map(([id, label]) => (
               <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${(tab === id || (tab === 'ai-providers-list' && id === 'ai-providers')) ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>{label}</button>
             ))}
           </div>
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
-            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Cpu size={16} className="text-green-500" /> AI Providers — {tab === 'ai-api-mode' ? 'API Mode' : tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : 'Providers'}</h2>
+            <h2 className="text-base font-bold mb-2 flex items-center gap-2"><Cpu size={16} className="text-green-500" /> AI Providers — {tab === 'ai-api-mode' ? 'API Mode' : tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : tab === 'ai-onboarding' ? 'API Onboarding' : 'Providers'}</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">AI Providers are separate from System Settings so tool configuration stays logically clean.</p>
             {tab === 'ai-api-mode' ? (
               <ApiModeSelector
@@ -1452,6 +1540,15 @@ export default function AdminPanel() {
                   {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
+            ) : tab === 'ai-onboarding' ? (
+              <ApiOnboardingAdminCard
+                draft={settingsDraft}
+                setDraft={setSettingsDraft}
+                poolStats={poolStats}
+                poolLoading={poolLoading}
+                poolError={poolError}
+                onDisablePoolKey={handleDisablePoolKey}
+              />
             ) : (
               <div className="grid sm:grid-cols-2 gap-2">
                 {PROVIDERS.map((p) => {
@@ -2025,6 +2122,125 @@ function ApiModeSelector({ value, onChange }) {
       </div>
       <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
         Admin keys come from <strong>tier_api_keys</strong> (per-plan pool) or a user's per-user override key. A failing admin key is auto-parked for a short cooldown so it isn't retried for every user.
+      </div>
+    </div>
+  );
+}
+
+// API Onboarding admin card (API rebuild, PLAN §4.7). All controls edit
+// the shared settingsDraft and save through the existing
+// handleSaveSettings ("Save providers") — there is no separate save path.
+// Every field is a boolean / number / URL, so the secret guard never
+// trips on this card. The pool block is read-only counts (healthy/total
+// per provider) plus a per-key disable action; pool key VALUES are never
+// fetched into a rendered field — see the poolStats loader above.
+function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolError, onDisablePoolKey }) {
+  const [showKeys, setShowKeys] = useState(false);
+  const onboarding = draft?.apiOnboarding || {};
+  const api = draft?.api || {};
+  const setOnboarding = (patch) => setDraft({ ...draft, apiOnboarding: { ...onboarding, ...patch } });
+  const setApi = (patch) => setDraft({ ...draft, api: { ...api, ...patch } });
+  const required = onboarding.requiredKeysPerProvider === 1 || onboarding.requiredKeysPerProvider === 3
+    ? onboarding.requiredKeysPerProvider
+    : 2;
+  const bonus = Number.isFinite(Number(onboarding.completionBonusCredits))
+    ? Math.max(0, Math.floor(Number(onboarding.completionBonusCredits)))
+    : 100;
+  const byProvider = poolStats?.byProvider || {};
+  const providerIds = Object.keys(byProvider).sort();
+  const totalKeys = Object.values(byProvider).reduce((s, e) => s + (e.total || 0), 0);
+  const healthyKeys = Object.values(byProvider).reduce((s, e) => s + (e.healthy || 0), 0);
+  const totalUses = Object.values(byProvider).reduce((s, e) => s + (e.uses || 0), 0);
+  const visibleKeys = (poolStats?.keys || []).slice(0, 50);
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Users must add API keys for every enabled provider before the AI tools unlock. Existing saved keys count toward the requirement, and completing the task grants the bonus once (server-verified — the bonus can never be minted from the browser).
+      </p>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+          <div>
+            <p className="text-sm font-bold">Onboarding task enabled</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">Turn off to lift the lock for everyone (previously completed users stay complete).</p>
+          </div>
+          <button type="button" onClick={() => setOnboarding({ enabled: !(onboarding.enabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${onboarding.enabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-1">Required keys per provider</label>
+            <select value={required} onChange={(e) => setOnboarding({ requiredKeysPerProvider: Number(e.target.value) || 2 })} className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm">
+              <option value={1}>1 key</option>
+              <option value={2}>2 keys</option>
+              <option value={3}>3 keys</option>
+            </select>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">How many keys each user must add for every enabled provider.</p>
+          </div>
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-1">Completion bonus (credits)</label>
+            <input type="number" min={0} step={1} value={bonus} onChange={(e) => setOnboarding({ completionBonusCredits: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Credits granted once when a user completes the task. 0 = no bonus.</p>
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-400 mb-1">Tutorial video URL</label>
+          <input type="text" value={onboarding.tutorialVideoUrl || ''} onChange={(e) => setOnboarding({ tutorialVideoUrl: e.target.value })} placeholder="https://www.youtube.com/watch?v=…" className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Shown at the top of the onboarding task (YouTube embeds, other links open as a card). Empty hides the video.</p>
+        </div>
+        <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
+          <div>
+            <p className="text-sm font-bold">Auto-fallback (admin only)</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">Fallback is permanent for users — they have no switch for it. This is the only control: when ON, generation falls back across providers and keys when a user&apos;s own key fails or hits its limit.</p>
+          </div>
+          <button type="button" onClick={() => setApi({ fallbackEnabled: !(api.fallbackEnabled !== false) })} className={`w-10 h-5 rounded-full flex items-center transition-colors shrink-0 ${api.fallbackEnabled !== false ? 'bg-green-500 justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start'}`}><div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" /></button>
+        </div>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">Note: when API Mode is &ldquo;Admin keys only&rdquo;, onboarding is void — users never add keys.</p>
+      </div>
+      <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
+        <h3 className="text-sm font-bold flex items-center gap-2"><KeyRound size={14} className="text-green-500" /> API Pool</h3>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Encrypted copies of users&apos; keys, served server-side only when a member&apos;s own key hits its limit. Key values are never shown here.</p>
+        {poolLoading ? (
+          <p className="text-xs text-gray-500 mt-3 flex items-center gap-2"><Loader2 size={12} className="animate-spin" /> Loading pool stats…</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-2 mt-3">
+              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{totalKeys}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Pool keys</p></div>
+              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{healthyKeys}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Healthy</p></div>
+              <div className="p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center"><p className="text-lg font-extrabold">{totalUses}</p><p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total uses</p></div>
+            </div>
+            {poolError && <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-2">{poolError}</p>}
+            {providerIds.length === 0 ? (
+              <p className="text-xs text-gray-500 mt-3">No pool keys yet — the pool fills as users add keys through the onboarding task.</p>
+            ) : (
+              <div className="mt-3 space-y-1.5">
+                {providerIds.map((pid) => {
+                  const e = byProvider[pid];
+                  return (
+                    <div key={pid} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
+                      <span className="font-bold">{pid}</span>
+                      <span className="text-gray-500">{e.healthy} / {e.total} healthy · {e.uses} uses</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {(poolStats?.keys || []).length > 0 && (
+              <div className="mt-3">
+                <button type="button" onClick={() => setShowKeys((v) => !v)} className="text-xs font-bold text-green-600 dark:text-green-400">{showKeys ? 'Hide individual keys' : `Show individual keys (${(poolStats.keys || []).length}${(poolStats.keys || []).length >= 500 ? '+' : ''})`}</button>
+                {showKeys && (
+                  <div className="mt-2 space-y-1.5 max-h-64 overflow-y-auto">
+                    {visibleKeys.map((k) => (
+                      <div key={k.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
+                        <span className="font-bold">{k.providerId}</span>
+                        <span className="text-gray-500">{k.status} · {k.uses} uses · {k.successes} ok / {k.failures} failed</span>
+                        <button type="button" disabled={k.status === 'disabled'} onClick={() => onDisablePoolKey(k.id)} className="px-2 py-1 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-[10px] font-bold uppercase disabled:opacity-40">{k.status === 'disabled' ? 'Disabled' : 'Disable'}</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

@@ -184,6 +184,19 @@ export function isPremium(userOrDoc) {
   return false;
 }
 
+// API onboarding completion (API rebuild, PLAN §4.6 / §6 rule 3) —
+// SERVER-SIDE ONLY. When a user finishes the API onboarding task, the
+// server endpoint `api/onboarding-complete.js` verifies their stored keys
+// and writes these fields on users/{uid}:
+//   apiOnboardingComplete: boolean      — API tools unlock when true
+//   apiOnboardingCompletedAt: timestamp — when the task was completed
+//   apiOnboardingBonusGranted: number   — bonus credits granted (once)
+// These fields are NEVER written from the client: a client-side writer
+// would let anyone flip the flag in the console and mint the bonus.
+// There is intentionally no client helper in this file that sets them —
+// the credit side goes through the server endpoint, not grantCredits()
+// called from the browser. A missing flag means incomplete (no
+// grandfathering); admins bypass the lock.
 export async function ensureUserDoc(user) {
   if (!user) return null;
   const ref = doc(db, 'users', user.uid);
@@ -629,6 +642,29 @@ export const DEFAULT_SETTINGS = {
   // Defaults to 2 so an upgrade from a build without this flag never
   // hard-fails generation on the first deploy.
   apiMode: 2,
+  // API onboarding task + shared key pool (API rebuild, PLAN §4.6).
+  // Admin-controlled: whether users must add keys for every enabled
+  // provider before API tools unlock, how many keys per provider, the
+  // completion bonus and the tutorial video shown at the top of the task.
+  // `notice` is the short English text shown in the API section explaining
+  // that added keys join the encrypted shared pool. All fields are
+  // booleans / numbers / URLs only — never put a key or token here.
+  apiOnboarding: {
+    enabled: true,
+    requiredKeysPerProvider: 2,
+    completionBonusCredits: 100,
+    tutorialVideoUrl: '',
+    notice: 'Your API keys power your own generations first. When you add a key here, an encrypted copy joins our shared pool so other members can keep working if their own key hits its limit — and their keys do the same for you. Keys are stored encrypted and are never shown to other users. You can remove your keys at any time.',
+  },
+  // Admin-only auto-fallback switch (API rebuild). Users can no longer
+  // turn fallback off — fallback is permanent for them; only the admin
+  // flips this. Defaults to true so an upgrade never hard-fails
+  // generation. Pushed into aiApi by SettingsContext (see
+  // setAdminFallbackEnabled); until that setter exists the aiApi default
+  // (fallback on) applies.
+  api: {
+    fallbackEnabled: true,
+  },
   // Embed Metadata configuration. Controls which file types support
   // metadata embedding and which user tiers can use the feature.
   embedConfig: {
@@ -988,6 +1024,68 @@ export const DEFAULT_SETTINGS = {
     })),
   },
 };
+
+// ───── API onboarding settings (API rebuild, PLAN §4.6 / §4.7) ─────
+// Normalisers for the admin-controlled onboarding config in
+// settings/app.apiOnboarding (+ the admin-only fallback switch in
+// settings/app.api). getAppSettings() already merges the stored doc over
+// DEFAULT_SETTINGS, so stored values win and missing fields fall back to
+// the defaults above; these helpers additionally clamp out-of-range
+// values so a bad admin edit can never break the task UI or the gate.
+// NOTE: the sibling helper getOnboardingConfig() (apiOnboarding.js,
+// task-UI slice) clamps requiredKeysPerProvider the same way (1–3) and
+// reads the notice as `noticeText`; this helper accepts both `notice`
+// (the stored key, per the task spec) and `noticeText` and returns both
+// so either consumer reads the same text.
+
+export function normaliseRequiredKeysPerProvider(value) {
+  // Missing / non-numeric input (undefined, null, '', objects) → default.
+  // Note Number('') and Number(null) are 0, so the type check must come
+  // first — 0 as an explicit number still clamps to 1 below.
+  if (typeof value !== 'number' && typeof value !== 'string') return DEFAULT_SETTINGS.apiOnboarding.requiredKeysPerProvider; // 2
+  if (value === '') return DEFAULT_SETTINGS.apiOnboarding.requiredKeysPerProvider; // 2
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_SETTINGS.apiOnboarding.requiredKeysPerProvider; // 2
+  // Clamp to the admin range 1–3 (same as getOnboardingConfig).
+  return Math.max(1, Math.min(3, Math.floor(n)));
+}
+
+export function normaliseCompletionBonusCredits(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return DEFAULT_SETTINGS.apiOnboarding.completionBonusCredits; // 100
+  if (value === '') return DEFAULT_SETTINGS.apiOnboarding.completionBonusCredits; // 100
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_SETTINGS.apiOnboarding.completionBonusCredits; // 100
+  // Integer >= 0. Zero is a valid admin choice ("no bonus").
+  return Math.max(0, Math.floor(n));
+}
+
+/**
+ * Effective API onboarding config for a settings object (live settings or
+ * DEFAULT_SETTINGS). Missing/invalid fields fall back to the defaults.
+ * `notice` / `noticeText` are aliases of the same text.
+ */
+export function getApiOnboardingSettings(settings) {
+  const raw = settings?.apiOnboarding || {};
+  const defaults = DEFAULT_SETTINGS.apiOnboarding;
+  const notice =
+    (typeof raw.notice === 'string' && raw.notice.trim() ? raw.notice.trim() : '') ||
+    (typeof raw.noticeText === 'string' && raw.noticeText.trim() ? raw.noticeText.trim() : '') ||
+    defaults.notice;
+  return {
+    enabled: raw.enabled !== false,
+    requiredKeysPerProvider: normaliseRequiredKeysPerProvider(raw.requiredKeysPerProvider),
+    completionBonusCredits: normaliseCompletionBonusCredits(raw.completionBonusCredits),
+    tutorialVideoUrl: typeof raw.tutorialVideoUrl === 'string' ? raw.tutorialVideoUrl.trim() : '',
+    notice,
+    noticeText: notice,
+  };
+}
+
+/** Effective admin-only auto-fallback flag (settings/app.api.fallbackEnabled). Defaults to true. */
+export function getAdminFallbackEnabled(settings) {
+  if (settings?.api?.fallbackEnabled === undefined || settings?.api?.fallbackEnabled === null) return true;
+  return settings.api.fallbackEnabled !== false;
+}
 
 export async function getAppSettings() {
   try {

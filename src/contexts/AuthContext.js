@@ -20,7 +20,7 @@ import {
   subscribeToTierApiKeys,
   consumeCredits,
 } from '../services/userService';
-import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys, hydrateApiKeysFromCloud } from '../services/aiApi';
+import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys, hydrateApiKeysFromCloud, setIdTokenProvider } from '../services/aiApi';
 import { resetKeySyncCache } from '../services/keySync';
 import { DEFAULT_EXTENSION_CONFIG, subscribeToExtensionConfig } from '../services/extensionConfigService';
 
@@ -41,6 +41,14 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
   const [extConfig, setExtConfig] = useState(DEFAULT_EXTENSION_CONFIG);
+
+  // Wire the Firebase ID-token provider for server-side pool calls
+  // (POST /api/ai-pool). The token is fetched fresh on every pool call;
+  // when signed out `auth.currentUser` is null, so pool attempts fail
+  // fast and routing falls through to admin keys (aiApi.js).
+  useEffect(() => {
+    setIdTokenProvider(() => auth.currentUser?.getIdToken());
+  }, []);
 
   const refreshUserDoc = useCallback(async (user) => {
     const target = user || currentUser;
@@ -305,3 +313,4 @@ export function AuthProvider({ children }) {
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
+
