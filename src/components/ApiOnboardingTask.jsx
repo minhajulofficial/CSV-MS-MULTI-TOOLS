@@ -28,7 +28,13 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   const { currentUser, userDoc } = useAuth();
   const toast = useToast();
   const config = getOnboardingConfig(settings);
-  const providers = Array.isArray(enabledProviders) ? enabledProviders : [];
+  // Memoised so the reference is stable across renders: a fresh `[]`
+  // literal here would make the useCallback/useMemo deps below change
+  // on every render (react-hooks/exhaustive-deps, fatal under CI).
+  const providers = useMemo(
+    () => (Array.isArray(enabledProviders) ? enabledProviders : []),
+    [enabledProviders],
+  );
   const required = config.requiredKeysPerProvider;
   const bonus = config.completionBonusCredits;
 
