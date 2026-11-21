@@ -122,8 +122,9 @@ function stableStringify(value) {
 /** SHA-256 hex of a string or ArrayBuffer. Null when crypto.subtle is unavailable. */
 export async function sha256Hex(data) {
   try {
-    // eslint-disable-next-line no-undef -- globalThis is the portable way to reach
-    // WebCrypto in browsers and Node; the project's ESLint env does not declare it.
+    // globalThis is the portable way to reach WebCrypto in browsers and Node;
+    // the project's ESLint env does not declare it, so suppress no-undef here.
+    // eslint-disable-next-line no-undef
     const subtle = globalThis.crypto?.subtle;
     if (!subtle) return null;
     const buf = typeof data === 'string'
