@@ -139,6 +139,88 @@ export function visiblePriceEntries(prices, defaults, { isStudent = false, isAdm
   });
 }
 
+// Credits line for a tier card, driven by the plan's own reset config:
+// monthly-reset plans show the monthly allowance, one-shot plans show the
+// one-time grant, Free shows the signup grant.
+export function creditsLineFor(tier) {
+  if (tier.id === 'free') return `${Number(tier.credits || 0).toLocaleString()} credits to start`;
+  if (tier.creditResetEnabled && Number(tier.creditResetAmount) > 0) {
+    return `${Number(tier.creditResetAmount).toLocaleString()} credits / month · auto-resets monthly`;
+  }
+  return `${Number(tier.credits || 0).toLocaleString()} credits · one-time for ${planDurationLabel(tier)}`;
+}
+
+// Data-driven card tag, precedence order (no hardcoded plan names — the
+// tag must survive admin renames): free → highlight → student-only →
+// monthly-reset → long duration → one-time.
+export function eyebrowFor(tier) {
+  if (tier.id === 'free') return 'Free forever';
+  if (tier.highlight) return 'Most Popular';
+  if (tier.studentOnly) return 'Students only';
+  if (tier.creditResetEnabled) return 'Monthly credits';
+  if (Number(tier.billingDurationDays || 0) >= 180) return 'Long-term value';
+  return 'One-time credits';
+}
+
+// Shared tier-list builder (PLAN13 §4.1): Free first (from
+// `normalizeFreePlan`), then the paid tiers the viewer may buy, in admin
+// order. `cta` reproduces the old Pricing.jsx `labelFor` semantics:
+// "Current plan" for the viewer's own plan, Free is "Get started" for
+// guests and "Switch to Free" when logged in, otherwise the plan's own
+// `cta` or `Choose <name>`. Everything comes from settings — no
+// hardcoded plan names or prices.
+export function buildPricingTiers({ prices, freePlan, isStudent = false, isAdmin = false, currentPlanId = null, loggedIn = false } = {}) {
+  const free = normalizeFreePlan(freePlan);
+  const labelFor = (planId, defaultLabel) => (currentPlanId === planId ? 'Current plan' : defaultLabel);
+  const tiers = [
+    {
+      id: 'free',
+      name: free.name,
+      price: 0,
+      currency: 'BDT',
+      credits: free.credits,
+      perMonth: false,
+      billingType: 'lifetime',
+      billingDurationDays: 0,
+      expiryDays: 0,
+      creditResetEnabled: free.creditResetEnabled,
+      creditResetAmount: free.creditResetAmount,
+      creditResetStrategy: free.creditResetStrategy,
+      studentOnly: false,
+      active: true,
+      highlight: false,
+      icon: free.icon,
+      blurb: free.description,
+      features: free.features,
+      cta: labelFor('free', loggedIn ? 'Switch to Free' : 'Get started'),
+    },
+  ];
+  for (const [id, plan] of visiblePriceEntries(prices, undefined, { isStudent, isAdmin })) {
+    tiers.push({
+      id,
+      name: plan.name,
+      price: plan.price,
+      currency: plan.currency,
+      credits: plan.credits,
+      perMonth: plan.perMonth,
+      billingType: plan.billingType,
+      billingDurationDays: plan.billingDurationDays,
+      expiryDays: plan.expiryDays,
+      creditResetEnabled: plan.creditResetEnabled,
+      creditResetAmount: plan.creditResetAmount,
+      creditResetStrategy: plan.creditResetStrategy,
+      studentOnly: plan.studentOnly,
+      active: plan.active,
+      highlight: plan.highlight,
+      icon: plan.icon,
+      blurb: plan.description,
+      features: plan.features,
+      cta: labelFor(id, plan.cta || `Choose ${plan.name}`),
+    });
+  }
+  return tiers;
+}
+
 export function getActivePlanIds(prices, defaults) {
   return filterActiveTiers(prices, defaults).map(([id]) => id);
 }
