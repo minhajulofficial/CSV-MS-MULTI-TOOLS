@@ -13,7 +13,7 @@ export default function ApiSettings() {
 
  return (
   <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
-    <SiteMeta title="API Settings" noindex />
+    <SiteMeta title="API Hub" noindex />
     <Topbar />
     <main className="flex-1 pt-[56px]">
     <div className="max-w-3xl mx-auto px-4 py-10 space-y-6">
@@ -34,9 +34,9 @@ export default function ApiSettings() {
      ) : (
       <>
        <div>
-        <h1 className="text-2xl font-bold">API Settings</h1>
+        <h1 className="text-2xl font-bold">API Hub</h1>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-         Every API this site uses, in one place — your AI provider keys, the Adobe Tracker (Apify), and more to come.
+         Your API mission — every API this site uses, in one place. Connect your AI provider keys and the Adobe Tracker (Apify), claim your bonus, and unlock the tools.
         </p>
        </div>
        <ApiDashboard />

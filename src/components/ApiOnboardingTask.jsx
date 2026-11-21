@@ -1,33 +1,55 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Check, CheckCircle2, ExternalLink, Gift, Heart, Key, Loader2,
-  PlayCircle, Plus, ShieldCheck, Video,
+  BarChart3, Check, CheckCircle2, ExternalLink, Gift, Key, Loader2,
+  Lock, PlayCircle, Plus, ShieldCheck, Trash2, Trophy, Video,
 } from 'lucide-react';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from '../firebase/config';
 import {
-  listKeysMasked, setSelectedProvider,
+  listKeysMasked, addKey, removeKey, setActiveKey,
 } from '../services/aiApi';
 import {
-  getOnboardingConfig, isOnboardingComplete, onboardingProgress,
-  toYouTubeEmbedUrl,
+  getOnboardingConfig, toYouTubeEmbedUrl,
 } from '../services/apiOnboarding';
+import {
+  APIFY_TOKEN_MIN_LENGTH, GATED_TOOL_LABELS, buildTaskSteps,
+  hasApifyToken, isApifyStepRequired, taskProgress,
+} from '../services/apiRegistry';
+import { getTrackerApiStatus } from '../services/adobeTrackerService';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import ApiKeysModal from './ApiKeysModal';
+import { isAdmin } from '../services/userService';
 
-// API onboarding task (PLAN.md §4.6): one step card per admin-enabled
-// provider, a video tutorial on top, a progress bar, and a claim button
-// that unlocks once every provider has the required number of keys.
+// API quest (PLAN2 §§8–9): the API Hub page IS this task. One numbered
+// step per registry entry (AI providers + the Apify service step), each
+// showing its state — done / in-progress (current) / locked (upcoming) —
+// with a prominent progress indicator and the credit bonus displayed
+// as the prize. Step states are PRESENTATIONAL ONLY: every step stays
+// usable in any order, because a user blocked on one provider's key
+// must still be able to add keys for the others.
 //
-// Keys are added through the existing ApiKeysModal / aiApi addKey path,
-// so they land in localStorage + the Firestore mirror exactly as today.
-// This component only ever reads MASKED key status — never a key value.
-// The credit bonus is granted server-side only, via /api/onboarding-complete
-// (the endpoint verifies stored-key counts and grants once); the client
-// only calls it and reports the result.
+// Keys are added INLINE per step (no popup): the input calls the same
+// aiApi addKey path the old modal used, so keys land in localStorage +
+// the Firestore mirror exactly as before, and the pool contribution
+// still fires. This component only ever reads MASKED key status —
+// never a key value. The credit bonus is granted server-side only, via
+// /api/onboarding-complete (the endpoint verifies stored-key counts
+// and the Apify token, and grants once); the client only calls it.
+//
+// The Apify step writes the token to the SAME field the tracker reads
+// (users/{uid}.trackerKeys.apify, plaintext) so the tracker and the task
+// stay in sync. Service tokens are NOT pooled.
+//
+// After completion the same steps stay on the page as key management
+// (add/remove keys any time). When onboarding is disabled by the admin,
+// or for admins (who bypass the task), the component renders in
+// "manage" mode instead: same steps, no mission framing, no claim.
 export default function ApiOnboardingTask({ settings, enabledProviders, onComplete }) {
-  const { currentUser, userDoc } = useAuth();
+  const { currentUser, userDoc, refreshUserDoc } = useAuth();
   const toast = useToast();
   const config = getOnboardingConfig(settings);
+  const isAdminUser = isAdmin(currentUser);
+  const userPlan = userDoc?.plan || 'free';
   // Memoised so the reference is stable across renders: a fresh `[]`
   // literal here would make the useCallback/useMemo deps below change
   // on every render (react-hooks/exhaustive-deps, fatal under CI).
@@ -38,14 +60,29 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   const required = config.requiredKeysPerProvider;
   const bonus = config.completionBonusCredits;
 
+  // Quest mode only for non-admins while onboarding is enabled.
+  const isQuest = config.enabled && !isAdminUser;
+
   // Per-provider masked key entries only: { id, masked, status, health,
   // lastFailedAt }. The raw value is stripped here on purpose — this
   // component must never hold a key value in state.
   const [entriesByProvider, setEntriesByProvider] = useState({});
-  const [modalOpen, setModalOpen] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState('');
   const [claimed, setClaimed] = useState(null);
+  // Inline key/token drafts, keyed by step id. The value lives here
+  // only until the user submits (cleared on add, same as the old modal).
+  const [draftByStep, setDraftByStep] = useState({});
+  const [addingStep, setAddingStep] = useState(null);
+  // Apify token: optimistic flag synced from the user doc. The doc is
+  // the source of truth; this flag only covers the window before the
+  // doc refresh returns after a save.
+  const [apifySaved, setApifySaved] = useState(false);
+  const [apifySaving, setApifySaving] = useState(false);
+  const [trackerStatus, setTrackerStatus] = useState({ loading: false, status: null });
+
+  const apifyRequired = isApifyStepRequired(settings, userPlan);
+  const apifyHave = apifyRequired && (hasApifyToken(userDoc) || apifySaved);
 
   const refresh = useCallback(() => {
     const next = {};
@@ -67,28 +104,117 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  useEffect(() => {
+    setApifySaved(hasApifyToken(userDoc));
+  }, [userDoc?.trackerKeys?.apify]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const counts = useMemo(() => {
     const out = {};
     for (const p of providers) out[p.id] = (entriesByProvider[p.id] || []).length;
     return out;
   }, [entriesByProvider, providers]);
 
-  const progress = onboardingProgress(counts, required, providers);
-  const complete = isOnboardingComplete(counts, required, providers);
+  const steps = useMemo(() => buildTaskSteps({
+    providers,
+    counts,
+    requiredKeysPerProvider: required,
+    apifyRequired,
+    apifyHave,
+  }), [providers, counts, required, apifyRequired, apifyHave]);
+
+  const progress = taskProgress(steps);
+  const complete = progress.complete;
   const alreadyDone = userDoc?.apiOnboardingComplete === true || claimed !== null;
   const embedUrl = toYouTubeEmbedUrl(config.tutorialVideoUrl);
+  const gatedToolsText = GATED_TOOL_LABELS.join(', ');
 
-  function handleAddKey(providerId) {
-    setClaimError('');
-    setSelectedProvider(providerId);
-    setModalOpen(true);
+  // Live tracker connection check once the Apify token is saved.
+  // Best-effort: on any failure the step degrades to "Saved".
+  useEffect(() => {
+    let cancelled = false;
+    if (!apifyHave || !currentUser) {
+      setTrackerStatus({ loading: false, status: null });
+      return undefined;
+    }
+    setTrackerStatus((prev) => ({ ...prev, loading: true }));
+    currentUser.getIdToken()
+      .then((idToken) => getTrackerApiStatus(idToken))
+      .then((status) => { if (!cancelled) setTrackerStatus({ loading: false, status }); })
+      .catch(() => { if (!cancelled) setTrackerStatus({ loading: false, status: null }); });
+    return () => { cancelled = true; };
+  }, [apifyHave, currentUser?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function setDraft(stepId, value) {
+    setDraftByStep((d) => ({ ...d, [stepId]: value }));
   }
 
-  function handleModalClose() {
-    setModalOpen(false);
-    // The modal writes through the same aiApi store, so re-read counts
-    // the moment it closes.
+  function handleAddProviderKey(step) {
+    const value = String(draftByStep[step.id] || '').trim();
+    if (!value) return;
+    setClaimError('');
+    setAddingStep(step.id);
+    try {
+      addKey(step.id, value);
+      toast.success('Key added.');
+      setDraft(step.id, '');
+      refresh();
+    } catch (err) {
+      toast.error(err.message || 'Could not add key.');
+    } finally {
+      setAddingStep(null);
+    }
+  }
+
+  function handleRemoveProviderKey(step, keyId) {
+    removeKey(step.id, keyId);
     refresh();
+  }
+
+  function handleActivateProviderKey(step, keyId) {
+    setActiveKey(step.id, keyId);
+    refresh();
+  }
+
+  async function handleSaveApify() {
+    const token = String(draftByStep.apify || '').trim();
+    if (token.length < APIFY_TOKEN_MIN_LENGTH) {
+      toast.error('Paste your full Apify token.');
+      return;
+    }
+    if (!currentUser) { toast.error('Sign in to save your token.'); return; }
+    setClaimError('');
+    setApifySaving(true);
+    try {
+      // Same field the tracker reads (ToolAdobeTracker BYO modal) —
+      // plaintext, so both UIs stay in sync.
+      await updateDoc(doc(db, 'users', currentUser.uid), {
+        trackerKeys: { apify: token, addedAt: Date.now() },
+      });
+      setApifySaved(true);
+      setDraft('apify', '');
+      toast.success('Apify token saved.');
+      try { refreshUserDoc && refreshUserDoc(); } catch {}
+    } catch (err) {
+      toast.error(err.message || 'Could not save token.');
+    } finally {
+      setApifySaving(false);
+    }
+  }
+
+  async function handleRemoveApify() {
+    if (!currentUser) return;
+    setApifySaving(true);
+    try {
+      await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: '' } });
+      setApifySaved(false);
+      setTrackerStatus({ loading: false, status: null });
+      toast.success('Apify token removed.');
+      try { refreshUserDoc && refreshUserDoc(); } catch {}
+    } catch (err) {
+      toast.error(err.message || 'Could not remove token.');
+    } finally {
+      setApifySaving(false);
+    }
   }
 
   async function handleClaim() {
@@ -121,202 +247,314 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
     }
   }
 
-  if (alreadyDone) {
-    return (
-      <section className="rounded-2xl bg-white dark:bg-gray-900 border border-green-200 dark:border-green-800 p-6 text-center">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-green-100 dark:bg-green-900/30 mb-3">
-          <CheckCircle2 size={24} className="text-green-600 dark:text-green-400" />
-        </div>
-        <h2 className="text-lg font-bold">API setup complete</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-md mx-auto leading-relaxed">
-          {claimed
-            ? `You claimed ${claimed.bonusCredits} bonus credits. All API tools are unlocked — add more keys any time from the providers below.`
-            : 'All API tools are unlocked. Add more keys any time from the providers below.'}
-        </p>
-      </section>
-    );
-  }
-
   return (
     <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 overflow-hidden">
-      {/* Header + progress */}
-      <div className="p-5 sm:p-6 bg-gradient-to-br from-green-50 via-white to-emerald-50 dark:from-green-900/20 dark:via-gray-900 dark:to-emerald-900/10 border-b border-gray-100 dark:border-gray-800">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div>
-            <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-green-600 dark:text-green-400">
-              <ShieldCheck size={12} /> API setup task
-            </p>
-            <h2 className="text-xl font-bold mt-1">Connect your AI providers</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-lg leading-relaxed">
-              Add {required} {required === 1 ? 'key' : 'keys'} for each provider below to unlock the
-              Metadata Generator and Prompt Generator. Keys you already saved count toward this.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <ProgressRing percent={progress.percent} />
-            <div className="text-right">
-              <p className="text-lg font-bold leading-none">{progress.added}<span className="text-gray-400 text-sm"> / {progress.total}</span></p>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mt-1">keys added</p>
+      {/* ── Mission header (quest) / manage header ── */}
+      {isQuest && !alreadyDone ? (
+        <div className="p-5 sm:p-6 bg-gradient-to-br from-amber-50 via-white to-emerald-50 dark:from-amber-900/20 dark:via-gray-900 dark:to-emerald-900/10 border-b border-gray-100 dark:border-gray-800">
+          <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div className="flex-1 min-w-[220px]">
+              <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-amber-600 dark:text-amber-400">
+                <Trophy size={12} /> Your API mission
+              </p>
+              <h2 className="text-xl font-bold mt-1">Connect your APIs, unlock the tools</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-lg leading-relaxed">
+                Add {required} {required === 1 ? 'key' : 'keys'} for each step below to unlock the{' '}
+                {gatedToolsText}. Keys you already saved count toward this.
+              </p>
+            </div>
+            {/* Prize + progress */}
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="text-center rounded-xl bg-amber-100 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800/50 px-3 py-2">
+                <p className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  <Gift size={11} /> Reward
+                </p>
+                <p className="text-base font-extrabold leading-tight text-amber-700 dark:text-amber-300">+{bonus} credits</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <ProgressRing percent={progress.percent} />
+                <div className="text-right">
+                  <p className="text-lg font-bold leading-none">{progress.added}<span className="text-gray-400 text-sm"> / {progress.total}</span></p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mt-1">steps done</p>
+                </div>
+              </div>
             </div>
           </div>
+          <div className="mt-4 h-2.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden" role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full rounded-full bg-gradient-to-r from-amber-400 via-green-500 to-emerald-500 transition-all duration-500" style={{ width: `${progress.percent}%` }} />
+          </div>
+          <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mt-2">
+            {progress.percent}% complete — {progress.total - progress.added} {progress.total - progress.added === 1 ? 'step' : 'steps'} to go. Complete the steps in any order.
+          </p>
         </div>
-        <div className="mt-4 h-2 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden" role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full rounded-full bg-gradient-to-r from-green-500 to-emerald-500 transition-all duration-500" style={{ width: `${progress.percent}%` }} />
+      ) : isQuest && alreadyDone ? (
+        <div className="p-5 sm:p-6 bg-gradient-to-br from-green-50 via-white to-emerald-50 dark:from-green-900/20 dark:via-gray-900 dark:to-emerald-900/10 border-b border-green-100 dark:border-green-900/40 text-center">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-br from-amber-300 to-emerald-400 text-white mb-3 shadow-lg shadow-emerald-500/30">
+            <Trophy size={26} />
+          </div>
+          <h2 className="text-xl font-bold">Quest complete!</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-md mx-auto leading-relaxed">
+            {claimed
+              ? `You claimed ${claimed.bonusCredits} bonus credits. All API tools are unlocked — ${gatedToolsText}.`
+              : `All API tools are unlocked — ${gatedToolsText}.`}
+          </p>
+          <p className="text-xs text-gray-400 mt-2">Your keys stay here — add or remove them any time.</p>
         </div>
-      </div>
+      ) : (
+        <div className="p-5 sm:p-6 border-b border-gray-100 dark:border-gray-800">
+          <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400">
+            <ShieldCheck size={12} /> API Hub
+          </p>
+          <h2 className="text-xl font-bold mt-1">Your API keys</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-lg leading-relaxed">
+            Manage the keys this site uses — AI providers below, plus the Adobe Tracker (Apify) token.
+            {isAdminUser && ' You are an admin — the setup task is bypassed for you.'}
+          </p>
+        </div>
+      )}
 
-      {/* Video tutorial */}
-      <div className="px-5 sm:px-6 pt-5">
-        {embedUrl ? (
-          <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 bg-black">
-            <div className="relative w-full" style={{ paddingTop: '56.25%' }}>
-              <iframe
-                src={embedUrl}
-                title="API setup tutorial"
-                className="absolute inset-0 w-full h-full"
-                frameBorder="0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
+      {/* Video tutorial (quest mode, while incomplete) */}
+      {isQuest && !alreadyDone && (
+        <div className="px-5 sm:px-6 pt-5">
+          {embedUrl ? (
+            <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 bg-black">
+              <div className="relative w-full" style={{ paddingTop: '56.25%' }}>
+                <iframe
+                  src={embedUrl}
+                  title="API setup tutorial"
+                  className="absolute inset-0 w-full h-full"
+                  frameBorder="0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
             </div>
-          </div>
-        ) : config.tutorialVideoUrl ? (
-          <a
-            href={config.tutorialVideoUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 px-4 py-3 hover:border-green-400 transition-colors"
-          >
-            <span className="p-2 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400">
-              <PlayCircle size={18} />
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-sm font-bold truncate">Watch the API setup tutorial</span>
-              <span className="block text-[11px] text-gray-500 dark:text-gray-400 truncate">{config.tutorialVideoUrl}</span>
-            </span>
-            <ExternalLink size={14} className="text-gray-400 shrink-0" />
-          </a>
-        ) : (
-          <div className="flex items-center gap-3 rounded-xl border border-dashed border-gray-200 dark:border-gray-700 px-4 py-3">
-            <span className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-400">
-              <Video size={18} />
-            </span>
-            <span>
-              <span className="block text-sm font-bold">Video tutorial coming soon</span>
-              <span className="block text-[11px] text-gray-500 dark:text-gray-400">Follow the steps below — each provider links to its own key dashboard.</span>
-            </span>
-          </div>
-        )}
-      </div>
+          ) : config.tutorialVideoUrl ? (
+            <a
+              href={config.tutorialVideoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 px-4 py-3 hover:border-green-400 transition-colors"
+            >
+              <span className="p-2 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400">
+                <PlayCircle size={18} />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-bold truncate">Watch the API setup tutorial</span>
+                <span className="block text-[11px] text-gray-500 dark:text-gray-400 truncate">{config.tutorialVideoUrl}</span>
+              </span>
+              <ExternalLink size={14} className="text-gray-400 shrink-0" />
+            </a>
+          ) : (
+            <div className="flex items-center gap-3 rounded-xl border border-dashed border-gray-200 dark:border-gray-700 px-4 py-3">
+              <span className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-400">
+                <Video size={18} />
+              </span>
+              <span>
+                <span className="block text-sm font-bold">Video tutorial coming soon</span>
+                <span className="block text-[11px] text-gray-500 dark:text-gray-400">Follow the steps below — each one links to its own key dashboard.</span>
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
-      {/* Per-provider steps */}
+      {/* ── Quest steps ── */}
       <div className="p-5 sm:p-6 space-y-3">
-        {providers.length === 0 && (
+        {steps.length === 0 && (
           <p className="text-xs text-gray-400 italic py-4 text-center">No providers enabled. Contact admin.</p>
         )}
-        {providers.map((p, idx) => {
-          const entries = entriesByProvider[p.id] || [];
-          const have = entries.length;
-          const done = have >= required;
+        {steps.map((step, idx) => {
+          const isService = step.kind === 'service';
+          const entries = isService ? [] : (entriesByProvider[step.id] || []);
+          const done = step.done;
+          const draft = draftByStep[step.id] || '';
+          const busy = addingStep === step.id || (isService && apifySaving);
           return (
             <div
-              key={p.id}
+              key={step.id}
               className={`rounded-xl border p-4 transition-colors ${
                 done
                   ? 'border-green-200 dark:border-green-800 bg-green-50/50 dark:bg-green-900/10'
-                  : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/30'
+                  : step.state === 'current'
+                    ? 'border-emerald-300 dark:border-emerald-700 bg-white dark:bg-gray-800/30 shadow-sm'
+                    : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/30 opacity-90'
               }`}
             >
               <div className="flex items-start gap-3">
+                {/* State marker */}
                 <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${
-                  done ? 'bg-green-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                  done
+                    ? 'bg-green-500 text-white'
+                    : step.state === 'current'
+                      ? 'bg-emerald-500 text-white ring-4 ring-emerald-500/20'
+                      : 'bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-500'
                 }`}>
-                  {done ? <Check size={14} /> : idx + 1}
+                  {done ? <Check size={14} /> : step.state === 'current' ? idx + 1 : <Lock size={12} />}
                 </span>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-bold">{p.name}</h3>
-                    {p.free ? (
+                    <h3 className="text-sm font-bold">{step.name}</h3>
+                    {isService ? (
+                      <span className="inline-flex items-center gap-1 text-[9px] px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 font-bold uppercase tracking-wider">
+                        <BarChart3 size={9} /> Service
+                      </span>
+                    ) : step.free ? (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">Free</span>
                     ) : (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider">Paid</span>
                     )}
-                    <a href={p.docsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-600 dark:text-green-400 hover:underline">
-                      Get a key <ExternalLink size={10} />
+                    {done ? (
+                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-500 text-white font-bold uppercase tracking-wider">Done</span>
+                    ) : step.state === 'current' ? (
+                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-bold uppercase tracking-wider">In progress</span>
+                    ) : (
+                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 font-bold uppercase tracking-wider">Up next</span>
+                    )}
+                    <a href={step.docsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-600 dark:text-green-400 hover:underline">
+                      {step.docsLabel} <ExternalLink size={10} />
                     </a>
                   </div>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 truncate">{p.model}</p>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">{step.model}</p>
 
+                  {/* Per-step progress */}
                   <div className="flex items-center gap-2 mt-2.5">
                     <div className="flex-1 h-1.5 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all ${done ? 'bg-green-500' : 'bg-emerald-400'}`}
-                        style={{ width: `${Math.min(100, (have / required) * 100)}%` }}
+                        style={{ width: `${Math.min(100, (step.have / step.required) * 100)}%` }}
                       />
                     </div>
                     <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 whitespace-nowrap">
-                      {have} / {required} {have === 1 ? 'key' : 'keys'}
+                      {isService
+                        ? (step.have >= 1 ? 'token saved' : '1 token needed')
+                        : `${step.have} / ${step.required} ${step.have === 1 ? 'key' : 'keys'}`}
                     </span>
                   </div>
 
-                  {entries.length > 0 && (
+                  {/* Saved keys (providers) */}
+                  {!isService && entries.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 mt-2.5">
                       {entries.map((k) => (
                         <span key={k.id} className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-mono text-gray-600 dark:text-gray-300">
                           <Key size={10} className="text-gray-400 shrink-0" />
                           {k.masked}
                           <KeyHealthBadge entry={k} />
+                          <button
+                            type="button"
+                            onClick={() => handleActivateProviderKey(step, k.id)}
+                            title={k.status === 'active' ? 'Active key' : 'Set as active'}
+                            className={`p-0.5 rounded ${k.status === 'active' ? 'text-green-500' : 'text-gray-400 hover:text-green-500'}`}
+                          >
+                            <CheckCircle2 size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveProviderKey(step, k.id)}
+                            title="Remove key"
+                            className="p-0.5 rounded text-gray-400 hover:text-red-500"
+                          >
+                            <Trash2 size={12} />
+                          </button>
                         </span>
                       ))}
                     </div>
                   )}
+
+                  {/* Saved token (Apify service step) */}
+                  {isService && step.have >= 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] text-gray-600 dark:text-gray-300">
+                        <Key size={10} className="text-gray-400 shrink-0" />
+                        Apify token saved
+                        {trackerStatus.loading ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-gray-400"><Loader2 size={10} className="animate-spin" /> Checking…</span>
+                        ) : trackerStatus.status?.connected ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            <CheckCircle2 size={11} /> Connected{trackerStatus.status.planTier ? ` · ${trackerStatus.status.planTier}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-gray-400">Saved</span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRemoveApify}
+                        disabled={apifySaving}
+                        title="Remove token"
+                        className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-400 hover:text-red-500 disabled:opacity-40"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Inline add (providers: key; Apify: token) */}
+                  <div className="flex gap-1.5 mt-2.5">
+                    <input
+                      type="password"
+                      value={draft}
+                      onChange={(e) => setDraft(step.id, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter') return;
+                        if (isService) handleSaveApify();
+                        else handleAddProviderKey(step);
+                      }}
+                      placeholder={isService
+                        ? 'Paste your Apify Personal API token'
+                        : (step.keyHint ? `Format: ${step.keyHint}` : `Enter ${step.name} API key`)}
+                      autoComplete="off"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-mono focus:outline-none focus:border-green-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => (isService ? handleSaveApify() : handleAddProviderKey(step))}
+                      disabled={!draft.trim() || busy}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-green-500 hover:bg-green-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors shrink-0"
+                    >
+                      {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
+                      {isService ? 'Save token' : (done ? 'Add more' : 'Add key')}
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleAddKey(p.id)}
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shrink-0 ${
-                    done
-                      ? 'border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-green-400'
-                      : 'bg-green-500 hover:bg-green-600 text-white'
-                  }`}
-                >
-                  <Plus size={13} /> {done ? 'Add more' : 'Add key'}
-                </button>
               </div>
             </div>
           );
         })}
+        {steps.length > 0 && isQuest && !alreadyDone && (
+          <p className="text-[11px] text-gray-400 text-center pt-1">Complete the steps in any order — a locked step never blocks the others.</p>
+        )}
       </div>
 
-      {/* Claim */}
-      <div className="px-5 sm:px-6 pb-5 sm:pb-6">
-        {claimError && (
-          <p className="mb-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-600 dark:text-red-300">
-            {claimError}
+      {/* Claim (quest mode, while incomplete) */}
+      {isQuest && !alreadyDone && (
+        <div className="px-5 sm:px-6 pb-5 sm:pb-6">
+          {claimError && (
+            <p className="mb-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-600 dark:text-red-300">
+              {claimError}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={handleClaim}
+            disabled={!complete || claiming}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-bold transition-colors shadow-lg shadow-emerald-500/20"
+          >
+            {claiming ? <Loader2 size={16} className="animate-spin" /> : <Gift size={16} />}
+            {complete
+              ? `Complete mission & claim ${bonus} credits`
+              : `Add ${progress.total - progress.added} more ${(progress.total - progress.added) === 1 ? 'step' : 'steps'} to claim ${bonus} credits`}
+          </button>
+          <p className="text-[10px] text-gray-400 text-center mt-2">
+            The bonus is granted once, after the server verifies your saved keys and token.
           </p>
-        )}
-        <button
-          type="button"
-          onClick={handleClaim}
-          disabled={!complete || claiming}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-bold transition-colors shadow-lg shadow-green-500/20"
-        >
-          {claiming ? <Loader2 size={16} className="animate-spin" /> : <Gift size={16} />}
-          {complete
-            ? `Complete setup & claim ${bonus} credits`
-            : `Add ${progress.total - progress.added} more ${(progress.total - progress.added) === 1 ? 'key' : 'keys'} to claim ${bonus} credits`}
-        </button>
-        <p className="text-[10px] text-gray-400 text-center mt-2">
-          The bonus is granted once, after the server verifies your saved keys.
-        </p>
-      </div>
+        </div>
+      )}
 
       {/* English notice (PLAN §7) */}
       <div className="px-5 sm:px-6 py-3 bg-gray-50 dark:bg-gray-800/40 border-t border-gray-100 dark:border-gray-800">
         <p className="text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">{config.noticeText}</p>
       </div>
-
-      <ApiKeysModal open={modalOpen} onClose={handleModalClose} />
     </section>
   );
 }
@@ -359,7 +597,7 @@ function KeyHealthBadge({ entry }) {
   }
   return (
     <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-      <Heart size={11} /> Healthy
+      <CheckCircle2 size={11} /> Healthy
     </span>
   );
 }

@@ -322,7 +322,7 @@ export default function GeneratorWorkbench() {
     // here (Generate All, Regenerate, Retry Failed).
     if (shouldGateTool({ toolKey: 'generator', settings: siteSettings, userDoc, isAdmin: admin, apiMode: getApiMode() })) {
       toast.error('Finish your API setup first — add keys for every enabled provider to unlock AI generation.');
-      navigate('/settings');
+      navigate('/api');
       return false;
     }
     const provider = getSelectedProvider();

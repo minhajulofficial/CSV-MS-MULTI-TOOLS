@@ -17,7 +17,8 @@ export default function ToolGateBanner({ gate, onSignIn, toolLabel }) {
       case 'premium-required': return 'amber';
       case 'out-of-credits':   return 'amber';
       case 'sign-in-required': return 'green';
-      case 'blocked':          return 'red';
+      case 'api-onboarding-required': return 'green';
+    case 'blocked':          return 'red';
       case 'disabled':         return 'gray';
       default:                 return 'gray';
     }
@@ -72,6 +73,16 @@ export default function ToolGateBanner({ gate, onSignIn, toolLabel }) {
       actions = (
         <Link to="/pricing" className="px-3 py-1.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1">
           <Crown size={12} /> See plans
+        </Link>
+      );
+      break;
+    case 'api-onboarding-required':
+      icon = <Sparkles size={16} />;
+      title = 'Complete your API setup';
+      body = `${toolLabel || 'This tool'} is locked until you finish the API setup task — add your API keys on the API Hub and claim your bonus credits. It only takes a minute.`;
+      actions = (
+        <Link to="/api" className="px-3 py-1.5 rounded-full bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1">
+          <Sparkles size={12} /> Go to API Hub
         </Link>
       );
       break;

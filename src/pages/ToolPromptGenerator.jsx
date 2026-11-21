@@ -250,7 +250,7 @@ export default function ToolPromptGenerator() {
     const pre = gate.preflight();
     if (!pre.allowed && pre.reason === 'api-onboarding-required') {
       toast.error(REASON_TEXT['api-onboarding-required']);
-      navigate('/settings');
+      navigate('/api');
       return;
     }
     setAiBusy('keywords');
@@ -306,7 +306,7 @@ export default function ToolPromptGenerator() {
     const pre = gate.preflight();
     if (!pre.allowed && pre.reason === 'api-onboarding-required') {
       toast.error(REASON_TEXT['api-onboarding-required']);
-      navigate('/settings');
+      navigate('/api');
       return;
     }
     setAiBusy('image');
@@ -333,7 +333,7 @@ export default function ToolPromptGenerator() {
     const pre = gate.preflight();
     if (!pre.allowed && pre.reason === 'api-onboarding-required') {
       toast.error(REASON_TEXT['api-onboarding-required']);
-      navigate('/settings');
+      navigate('/api');
       return;
     }
     setAiBusy('ip');
@@ -354,7 +354,7 @@ export default function ToolPromptGenerator() {
       // task lives) instead of running — and never charge for a blocked run.
       if (pre.reason === 'api-onboarding-required') {
         toast.error(REASON_TEXT['api-onboarding-required']);
-        navigate('/settings');
+        navigate('/api');
         return;
       }
       toast.error(pre.reason === 'out-of-credits'
@@ -543,7 +543,7 @@ export default function ToolPromptGenerator() {
           {gate.cost > 0 && (
             <div className="flex items-start gap-2 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-900/10 px-3 py-2.5 mb-5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
               <Info size={13} className="shrink-0 mt-0.5" />
-              <span>Each run costs <b>{gate.cost} credit{gate.cost > 1 ? 's' : ''}</b>. AI polish uses providers from <Link to="/settings" className="underline">API Settings</Link>.</span>
+              <span>Each run costs <b>{gate.cost} credit{gate.cost > 1 ? 's' : ''}</b>. AI polish uses providers from <Link to="/api" className="underline">API Hub</Link>.</span>
             </div>
           )}
 
@@ -673,7 +673,7 @@ export default function ToolPromptGenerator() {
                     )}
                   </button>
                   <p className="text-[10px] text-gray-400 leading-relaxed">
-                    AI polish uses providers from <Link to="/settings" className="text-green-600 underline">API Settings</Link> and
+                    AI polish uses providers from <Link to="/api" className="text-green-600 underline">API Hub</Link> and
                     respects your min/max character bounds while keeping all filters intact.
                   </p>
                 </div>

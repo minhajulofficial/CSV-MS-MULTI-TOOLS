@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Wand2, Play, RotateCcw, Loader2, Copy, Check,
   FileDown, Sparkles, BookOpen, ChevronDown,
@@ -23,11 +23,18 @@ const REASON_TEXT = {
   'sign-in-required': 'Sign in to use the auto engine.',
   'out-of-credits': 'Not enough credits.',
   'premium-required': 'Requires a premium plan.',
+  'api-onboarding-required': 'Complete the API setup task first — add your keys on the API Hub.',
   disabled: 'This tool is currently disabled.',
   blocked: 'Your account is blocked.',
 };
 
-function gateError(toast, gate, pre) {
+function gateError(toast, gate, pre, navigate) {
+  // The onboarding lock must point the user at the task, not just toast.
+  if (pre.reason === 'api-onboarding-required') {
+    toast.error(REASON_TEXT['api-onboarding-required']);
+    if (navigate) navigate('/api');
+    return;
+  }
   toast.error(pre.reason === 'out-of-credits'
     ? `Not enough credits — each step costs ${gate.cost} credit${gate.cost > 1 ? 's' : ''}.`
     : (REASON_TEXT[pre.reason] || 'Cannot run this tool right now.'));
@@ -114,6 +121,7 @@ const AI_OPTS = { maxTokens: 4000, textMode: true };
 export default function ToolAutoEngine() {
   const { currentUser } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
   const gate = useToolGate('promptGenerator');
 
   const [masterPrompts, setMasterPrompts] = useState([]);
@@ -210,7 +218,7 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     if (!selected) { toast.error('Select a master prompt first.'); return; }
     if (!currentUser?.uid) { toast.error('Sign in to start.'); return; }
     const pre = gate.preflight();
-    if (!pre.allowed) { gateError(toast, gate, pre); return; }
+    if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     setStarted(true);
     setPhase('qa');
     setMessages([]);
@@ -235,7 +243,7 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
   async function handlePick(option) {
     if (thinking || generating || phase !== 'qa') return;
     const pre = gate.preflight();
-    if (!pre.allowed) { gateError(toast, gate, pre); return; }
+    if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     const history = [...messages, { role: 'user', content: option }];
     setMessages(history);
     setThinking(true);
@@ -263,7 +271,7 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     const history = failedHistoryRef.current;
     if (!history || thinking) return;
     const pre = gate.preflight();
-    if (!pre.allowed) { gateError(toast, gate, pre); return; }
+    if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     setThinking(true);
     try {
       const reply = await askAi(history.filter((m) => !m.isError));
@@ -318,7 +326,7 @@ ${priorPromptsText() || '(none yet)'}`;
     const n = Math.max(1, Math.min(50, Number(countNum) || 5));
     if (!summary) { toast.error('No topic context yet.'); return; }
     const pre = gate.preflight();
-    if (!pre.allowed) { gateError(toast, gate, pre); return; }
+    if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     setGenerating(true);
     const placeholders = Array.from({ length: n }, (_, i) => ({
       prompt: '', negativePrompt: '', processing: true, failed: false,
@@ -349,7 +357,7 @@ ${priorPromptsText() || '(none yet)'}`;
   async function handleRetryOne(ts) {
     if (generating) return;
     const pre = gate.preflight();
-    if (!pre.allowed) { gateError(toast, gate, pre); return; }
+    if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: true, failed: false } : g)));
     try {
       const total = genItems.filter((g) => !g.processing || g.ts === ts).length || 1;

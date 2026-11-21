@@ -2,11 +2,13 @@
 // No React, no browser APIs, no key material — safe to unit-test in Node.
 // Callers pass only counts / masked status, never key values.
 
-// Tools whose work calls generateMetadata / runVisionAi and therefore
-// need the user to have completed API onboarding. Non-AI tools
-// (bgRemover, converter, stockBuilder, …) are deliberately NOT here —
-// they do their work locally and must stay unlocked.
-export const API_KEYED_TOOLS = ['generator', 'promptGenerator'];
+// Tools whose work calls generateMetadata / runVisionAi / the Apify
+// tracker API and therefore need the user to have completed API
+// onboarding. Non-AI tools (bgRemover, converter, stockBuilder, …) are
+// deliberately NOT here — they do their work locally and must stay
+// unlocked. The chatbot is also NOT here: it runs on the admin's key
+// (settings.chatbot.apiKey), so no user key is ever needed for it.
+export const API_KEYED_TOOLS = ['generator', 'promptGenerator', 'adobeTracker'];
 
 // Default English notice for the API section (PLAN.md §7). The admin can
 // override it via settings.apiOnboarding.notice (canonical key; the older
