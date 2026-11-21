@@ -1,0 +1,186 @@
+// Admin editor for tier-scoped API keys (`tier_api_keys/{free,pro}`).
+//
+// These are the admin fallback keys the generator spends when API Mode
+// is "User keys, then admin fallback" (mode 2) or "Admin keys only"
+// (mode 3): free-tier keys serve free-plan users, pro-tier keys serve
+// every paid plan. They used to have NO admin UI at all — the old
+// "API Configuration" sub-tab was an info-only placeholder telling the
+// admin to use the Firebase Console.
+//
+// Key VALUES are loaded into component state (needed to render the
+// masked prefix) but are never logged or rendered in full — only
+// `maskAdminKey` prefixes are shown. Each key saves immediately via
+// `setTierApiKey` (empty value deletes the field); there is no draft
+// and no dependency on the page's "Save providers" button.
+import React, { useEffect, useState } from 'react';
+import { KeyRound, Save, Trash2, Loader2, RefreshCw } from 'lucide-react';
+import { useToast } from '../../contexts/ToastContext';
+import { PROVIDERS } from '../../services/aiApi';
+import { getAllTierApiKeys, setTierApiKey, TIER_PLAN_IDS } from '../../services/userService';
+import { maskAdminKey } from '../../services/adminPanelHelpers';
+
+const TIER_COPY = {
+  free: {
+    label: 'Free tier',
+    desc: 'Spent when a free-plan user has no working key of their own (API Modes 2 and 3).',
+  },
+  pro: {
+    label: 'Pro tier',
+    desc: 'Spent when a paid-plan user (starter / pro / plus / any non-free plan) has no working key of their own.',
+  },
+};
+
+export default function TierApiKeysCard() {
+  const toast = useToast();
+  const [keys, setKeys] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [inputs, setInputs] = useState({});
+  const [savingKey, setSavingKey] = useState('');
+
+  async function load() {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const all = await getAllTierApiKeys();
+      setKeys(all || {});
+    } catch (err) {
+      setLoadError(err?.message || 'Failed to load tier keys.');
+      setKeys({});
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { load(); }, []);
+
+  function setInput(tier, provider, value) {
+    setInputs((prev) => ({ ...prev, [`${tier}:${provider}`]: value }));
+  }
+
+  async function handleSave(tier, provider) {
+    const value = (inputs[`${tier}:${provider}`] || '').trim();
+    if (!value) return;
+    setSavingKey(`${tier}:${provider}`);
+    try {
+      await setTierApiKey(tier, provider, value);
+      setKeys((prev) => ({ ...prev, [tier]: { ...(prev?.[tier] || {}), [provider]: value } }));
+      setInput(tier, provider, '');
+      toast.success(`${provider} key saved for the ${tier} tier.`);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to save key.');
+    } finally {
+      setSavingKey('');
+    }
+  }
+
+  async function handleRemove(tier, provider) {
+    if (!window.confirm(`Remove the ${provider} key for the ${tier} tier? Users on that tier will fall back to their own keys.`)) return;
+    setSavingKey(`${tier}:${provider}`);
+    try {
+      await setTierApiKey(tier, provider, '');
+      setKeys((prev) => {
+        const next = { ...(prev?.[tier] || {}) };
+        delete next[provider];
+        return { ...prev, [tier]: next };
+      });
+      toast.success(`${provider} key removed from the ${tier} tier.`);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to remove key.');
+    } finally {
+      setSavingKey('');
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 py-6 text-sm text-gray-500">
+        <Loader2 size={16} className="animate-spin text-green-500" /> Loading tier keys…
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          Admin fallback keys, one per provider per tier. They are spent only when a user&apos;s own key
+          fails or hits its limit (API Mode 2) or when API Mode is &ldquo;Admin keys only&rdquo; (mode 3).
+          Keys are stored in the admin-only <code className="text-[11px]">tier_api_keys</code> collection —
+          never in the public settings document.
+        </p>
+        {loadError && (
+          <p className="text-xs text-amber-700 dark:text-amber-300 mt-2">
+            {loadError}{' '}
+            <button type="button" onClick={load} className="font-bold underline">Retry</button>
+          </p>
+        )}
+      </div>
+      {TIER_PLAN_IDS.map((tier) => {
+        const tierKeys = keys?.[tier] || {};
+        return (
+          <div key={tier} className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <KeyRound size={14} className="text-green-500" /> {TIER_COPY[tier].label}
+              </h3>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                {Object.keys(tierKeys).length} / {PROVIDERS.length} providers
+              </span>
+            </div>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">{TIER_COPY[tier].desc}</p>
+            <div className="space-y-2">
+              {PROVIDERS.map((p) => {
+                const existing = tierKeys[p.id] || '';
+                const inputValue = inputs[`${tier}:${p.id}`] || '';
+                const busy = savingKey === `${tier}:${p.id}`;
+                return (
+                  <div key={p.id} className="flex items-center gap-2 flex-wrap rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 px-3 py-2">
+                    <span className="w-28 text-xs font-bold text-gray-600 dark:text-gray-300 truncate">{p.name}</span>
+                    {existing ? (
+                      <span className="text-[10px] font-mono px-2 py-1 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">
+                        {maskAdminKey(existing)}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] px-2 py-1 rounded bg-gray-100 dark:bg-gray-700 text-gray-500 font-bold uppercase">No key</span>
+                    )}
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={inputValue}
+                      onChange={(e) => setInput(tier, p.id, e.target.value)}
+                      placeholder={existing ? 'Replace key…' : (p.keyHint ? `Format: ${p.keyHint}` : `Paste ${p.keyPrefix || p.name} key`)}
+                      className="flex-1 min-w-[140px] px-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:border-green-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSave(tier, p.id)}
+                      disabled={!inputValue || busy}
+                      className="px-2.5 py-1.5 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                    >
+                      {busy ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />} Save
+                    </button>
+                    {existing && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemove(tier, p.id)}
+                        disabled={busy}
+                        className="px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 text-[10px] font-bold uppercase tracking-wider disabled:opacity-30 inline-flex items-center gap-1"
+                        title="Remove key"
+                      >
+                        <Trash2 size={10} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+      <button type="button" onClick={load} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold uppercase tracking-wider hover:border-green-500 hover:text-green-500">
+        <RefreshCw size={12} /> Reload keys
+      </button>
+    </div>
+  );
+}

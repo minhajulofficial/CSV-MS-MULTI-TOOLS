@@ -8,7 +8,8 @@
 //     to every install via /api/extension/settings.
 //   * Updates — remote kill switch (enabled), updateAvailable flag and
 //     version info via /api/extension/update.
-//   * Products — the catalog shown inside the extension via /api/products.
+//   * Products — photoroom_products is read by /api/products, but
+//     there is currently no admin UI to manage the catalog (see G-9).
 //
 // All writes go to Firestore (photoroom_licenses, photoroom_config,
 // photoroom_products). firestore.rules keeps them admin-only; the Vercel
@@ -161,7 +162,7 @@ export default function PhotoroomAdminTab() {
         usedCredits: Math.max(0, Number(licDraft.usedCredits) || 0),
         creditPerImage: Math.max(0, Number(licDraft.creditPerImage) || 0),
       });
-      toast?.show?.('License saved', { variant: 'success', duration: 1500 });
+      toast.success('License saved');
       setLicDirty(false);
       await refreshAll();
       selectLicense(selKey);
@@ -205,7 +206,7 @@ export default function PhotoroomAdminTab() {
         version: (cfgDraft.update.version || '').trim(),
         minVersion: (cfgDraft.update.minVersion || '').trim(),
       });
-      toast?.show?.('Extension settings saved', { variant: 'success', duration: 1500 });
+      toast.success('Extension settings saved');
       setCfgDirty(false);
       await refreshAll();
     } catch (e) {
@@ -219,7 +220,7 @@ export default function PhotoroomAdminTab() {
     setBusy(true); setErr(null);
     try {
       await updateAppSettings({ photoroom: contentDraft });
-      toast?.show?.('Tool page content saved', { variant: 'success', duration: 1500 });
+      toast.success('Tool page content saved');
       setContentDirty(false);
     } catch (e) {
       setErr(`Save failed: ${e?.message || String(e)}`);
@@ -242,7 +243,7 @@ export default function PhotoroomAdminTab() {
       );
       const proUsers = allUsers.filter((u) => isPremium(u) && !existingEmails.has((u.email || '').toLowerCase()));
       if (proUsers.length === 0) {
-        toast?.show?.('All pro users already have licenses', { variant: 'success', duration: 2000 });
+        toast.success('All pro users already have licenses');
         setBusy(false);
         return;
       }
@@ -268,7 +269,7 @@ export default function PhotoroomAdminTab() {
         });
         created++;
       }
-      toast?.show?.(`Created ${created} license(s) for pro users`, { variant: 'success', duration: 3000 });
+      toast.success(`Created ${created} license(s) for pro users`);
       await refreshAll();
     } catch (e) {
       setErr(`Batch assign failed: ${e?.message || String(e)}`);
@@ -278,7 +279,7 @@ export default function PhotoroomAdminTab() {
   }
 
   function copy(text) {
-    navigator.clipboard?.writeText(text).then(() => toast?.show?.('Copied', { variant: 'success', duration: 1200 }));
+    navigator.clipboard?.writeText(text).then(() => toast.success('Copied'));
   }
 
   const navBtn = (id, label) => (
@@ -323,7 +324,7 @@ export default function PhotoroomAdminTab() {
         </h2>
         <p className="text-xs text-gray-500 dark:text-gray-400">
           Full remote control of the &quot;CSV Tree - Photoroom&quot; extension. Licenses, credit
-          balance, buy URLs, promo flags, update gating and the product catalog are all served to
+          balance, buy URLs, promo flags and update gating are all served to
           every install from here (via the Vercel <code className="font-mono">/api</code> functions).
         </p>
         <div className="flex flex-wrap items-center gap-2 mt-4">
@@ -619,15 +620,6 @@ export default function PhotoroomAdminTab() {
                       min="0"
                       value={cfgDraft.settings.expiry_warning_days}
                       onChange={(e) => { setCfgDraft({ ...cfgDraft, settings: { ...cfgDraft.settings, expiry_warning_days: e.target.value } }); setCfgDirty(true); }}
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Default credits for new pro licenses">
-                    <input
-                      type="number"
-                      min="0"
-                      value={cfgDraft.settings.default_credits ?? 500}
-                      onChange={(e) => { setCfgDraft({ ...cfgDraft, settings: { ...cfgDraft.settings, default_credits: Math.max(0, Number(e.target.value) || 0) } }); setCfgDirty(true); }}
                       className={inputCls}
                     />
                   </Field>

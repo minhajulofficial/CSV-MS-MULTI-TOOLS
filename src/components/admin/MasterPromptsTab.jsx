@@ -3,6 +3,7 @@ import {
   Sparkles, Plus, Trash2, Save, Loader2, Edit3, X, Check, Wand2,
 } from 'lucide-react';
 import { subscribeMasterPrompts, createMasterPrompt, updateMasterPrompt, deleteMasterPrompt } from '../../services/masterPromptService';
+import { useToast } from '../../contexts/ToastContext';
 
 export default function MasterPromptsTab({ currentUser }) {
   const [prompts, setPrompts] = useState([]);
@@ -10,11 +11,17 @@ export default function MasterPromptsTab({ currentUser }) {
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ title: '', description: '', systemPrompt: '', isActive: true });
+  const toast = useToast();
 
   useEffect(() => {
     const unsub = subscribeMasterPrompts((data) => {
       setPrompts(data);
       setLoading(false);
+    }, (err) => {
+      // Keep the last-good list (the service only wipes it when no
+      // onError is given) and surface the failure instead of going blank.
+      setLoading(false);
+      toast.error('Failed to load master prompts: ' + (err?.message || 'unknown error'));
     });
     return unsub;
   }, []);
@@ -46,8 +53,10 @@ export default function MasterPromptsTab({ currentUser }) {
         await updateMasterPrompt(editing, form);
       }
       handleCancel();
+      toast.success('Master prompt saved');
     } catch (err) {
       console.error('Failed to save master prompt:', err);
+      toast.error('Failed to save master prompt: ' + (err?.message || 'unknown error'));
     } finally {
       setSaving(false);
     }
@@ -58,16 +67,20 @@ export default function MasterPromptsTab({ currentUser }) {
     try {
       await deleteMasterPrompt(id);
       if (editing === id) handleCancel();
+      toast.success('Master prompt deleted');
     } catch (err) {
       console.error('Failed to delete master prompt:', err);
+      toast.error('Failed to delete master prompt: ' + (err?.message || 'unknown error'));
     }
   }
 
   async function handleToggleActive(mp) {
     try {
       await updateMasterPrompt(mp.id, { isActive: mp.isActive === false });
+      toast.success(mp.isActive === false ? 'Master prompt activated' : 'Master prompt deactivated');
     } catch (err) {
       console.error('Failed to toggle active:', err);
+      toast.error('Failed to update master prompt: ' + (err?.message || 'unknown error'));
     }
   }
 

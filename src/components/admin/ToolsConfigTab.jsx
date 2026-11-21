@@ -101,12 +101,16 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
             {previewAsUser ? 'Preview: User view' : 'Preview: Admin view'}
           </button>
           <span className="text-[11px] text-gray-400">
-            {previewAsUser ? `${visibleKeys.length} tools visible to users (disabled hidden)` : `${sortedKeys.length} tools total (admin sees all)`}
+            {previewAsUser
+              ? `${visibleKeys.length} tools visible to users (disabled hidden)`
+              : filter === 'all'
+                ? `${sortedKeys.length} tools total (admin sees all)`
+                : `${visibleKeys.length} of ${sortedKeys.length} tools (${filter})`}
           </span>
         </div>
 
         <div className="grid gap-3">
-          {(previewAsUser ? visibleKeys : sortedKeys).map((key) => {
+          {visibleKeys.map((key) => {
             const cfg = { ...DEFAULT_TOOLS[key], ...tools[key] };
             const Icon = ICONS[key] || Wrench;
             const meta = TOOL_META[key] || { label: key };
@@ -325,7 +329,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
           <RefreshCw size={14} className="text-green-500" /> Credit auto-reset
         </h2>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-          Credit reset is now configured <strong>per plan</strong> in the Pricing tiers editor above.
+          Credit reset is now configured <strong>per plan</strong> in the Pricing tiers tab.
           Each plan has its own reset amount, strategy, and expiry settings. Edit any plan card to configure:
         </p>
         <ul className="text-xs text-gray-500 dark:text-gray-400 mb-3 space-y-1 ml-4 list-disc">

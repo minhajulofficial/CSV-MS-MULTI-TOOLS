@@ -18,7 +18,7 @@ import { PLAN_ICON_OPTIONS, planIconFor, isValidPlanId } from '../../utils/prici
 // at them. Display copy is fully editable.
 //
 // State is lifted to the parent (`AdminPanel.jsx`) so the existing
-// "Save Settings" button persists the whole settings doc in one batch.
+// "Save Pricing" button persists the whole settings doc in one batch.
 export default function PricingTiersEditor({
   freePlan,
   prices,
@@ -614,7 +614,7 @@ function ConfirmRemoveModal({ id, name, onConfirm, onCancel }) {
           equals <code className="px-1 rounded bg-gray-100 dark:bg-gray-800 font-mono text-[10px]">{id}</code> will still keep their existing credits, but new payments referencing this plan ID will no longer work.
         </p>
         <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
-          <strong>Tip:</strong> Press <em>Save Settings</em> after this change to persist the removal.
+          <strong>Tip:</strong> Press <em>Save Pricing</em> after this change to persist the removal.
         </p>
         <div className="flex justify-end gap-2">
           <button

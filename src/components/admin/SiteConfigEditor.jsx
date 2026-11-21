@@ -4,10 +4,8 @@ import {
   PanelTop,
   PanelBottom,
   Image as ImageIcon,
-  Megaphone,
   BookOpen,
   UserCircle,
-  Wallet,
   Globe,
   Plus,
   Trash2,
@@ -22,7 +20,6 @@ import {
   FileText,
   ExternalLink,
   Code2,
-  Wrench,
 } from 'lucide-react';
 import { detectSecret } from '../../utils/secretGuard';
 import { uploadBrandImage } from '../../services/brandingUploads';
@@ -35,13 +32,10 @@ const SECTIONS = [
   { id: 'banners', label: 'Banner slides', icon: ImageIcon, keywords: 'hero slider carousel slide' },
   { id: 'adSlots', label: 'Ad slots', icon: ImageIcon, keywords: 'ads adsterra adsense banner native html embed' },
   { id: 'globalScripts', label: 'Site-wide scripts', icon: Code2, keywords: 'adsterra popunder social bar gtm analytics verification' },
-  { id: 'notifications', label: 'Notifications', icon: Megaphone, keywords: 'announcements alerts updates' },
   { id: 'tutorial', label: 'Tutorial / Guide', icon: BookOpen, keywords: 'onboarding steps how-to' },
   { id: 'successModal', label: 'Success popup (post-generation)', icon: PartyPopper, keywords: 'confirmation share download whatsapp' },
   { id: 'developer', label: 'Developer bio', icon: UserCircle, keywords: 'author about credit me' },
-  { id: 'payments', label: 'Payments (bKash / Nagad)', icon: Wallet, keywords: 'bkash nagad mfs payment numbers' },
   { id: 'seo', label: 'SEO', icon: Globe, keywords: 'meta description keywords twitter og search' },
-  { id: 'tools', label: 'Tools', icon: Wrench, keywords: 'upscaler upscale external link pixelboost' },
   { id: 'pages', label: 'Pages (tutorials / events / offers)', icon: FileText, keywords: 'custom pages markdown slug url events offers' },
 ];
 
@@ -58,14 +52,14 @@ const CATEGORIES = [
   {
     id: 'content',
     label: 'Content & Pages',
-    description: 'Banners, custom pages, tutorial, notifications, popups and bio.',
-    sections: ['banners', 'pages', 'notifications', 'tutorial', 'successModal', 'developer', 'tools'],
+    description: 'Banners, custom pages, tutorial, popups and bio.',
+    sections: ['banners', 'pages', 'tutorial', 'successModal', 'developer'],
   },
   {
     id: 'monetization',
     label: 'Monetization & Ads',
-    description: 'Payment methods, ad slots and site-wide ad scripts.',
-    sections: ['payments', 'adSlots', 'globalScripts'],
+    description: 'Ad slots and site-wide ad scripts.',
+    sections: ['adSlots', 'globalScripts'],
   },
 ];
 
@@ -348,11 +342,9 @@ export default function SiteConfigEditor({ draft, setDraft }) {
     });
     setDraft({ ...draft, adSlots: obj });
   }
-  const notifications = draft.notifications || [];
   const tutorial = draft.tutorial || { steps: [] };
   const successModal = draft.successModal || {};
   const developer = draft.developer || { links: {} };
-  const payments = draft.payments || { methods: {} };
   const seo = draft.seo || {};
   const globalScripts = draft.globalScripts || {};
   // 20 fixed page slots. mergeSettings() in AdminPanel guarantees the
@@ -754,32 +746,6 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="notifications" title="Notifications (moved to Overview → Notifications)" icon={Megaphone} open={open} setOpen={setOpen} hidden={true}>
-        <ListEditor
-          items={notifications}
-          onChange={(list) => setList('notifications', list)}
-          newItem={{ title: 'New update', body: '', href: '', kind: 'info', createdAt: Date.now() }}
-          addLabel="Add notification"
-          renderItem={(n, idx, update) => (
-            <div className="grid md:grid-cols-2 gap-3">
-              <Field label="Title"><Text value={n.title} onChange={(v) => update({ title: v })} /></Field>
-              <Field label="Kind">
-                <select value={n.kind || 'info'} onChange={(e) => update({ kind: e.target.value })}
-                  className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
-                  <option value="info">Info</option>
-                  <option value="success">Success</option>
-                  <option value="warning">Warning</option>
-                  <option value="error">Critical</option>
-                </select>
-              </Field>
-              <div className="md:col-span-2"><Field label="Body"><TextArea value={n.body} onChange={(v) => update({ body: v })} /></Field></div>
-              <Field label="Link (optional)"><Text value={n.href} onChange={(v) => update({ href: v })} /></Field>
-              <Field label="Created at (ms)"><Text type="number" value={n.createdAt} onChange={(v) => update({ createdAt: v })} /></Field>
-            </div>
-          )}
-        />
-      </Section>
-
       <Section id="tutorial" title="Tutorial / Guide" icon={BookOpen} open={open} setOpen={setOpen} hidden={!isSectionVisible('tutorial')}>
         <div className="grid md:grid-cols-2 gap-3 mb-4">
           <div className="md:col-span-2">
@@ -933,44 +899,6 @@ export default function SiteConfigEditor({ draft, setDraft }) {
         </div>
       </Section>
 
-      <Section id="payments" title="Payments (moved to Users & Money → Payments)" icon={Wallet} open={open} setOpen={setOpen} hidden={true}>
-        <div className="grid md:grid-cols-2 gap-3 mb-4">
-          <Field label="Currency"><Text value={payments.currency} onChange={(v) => patch('payments', { currency: v })} placeholder="BDT" /></Field>
-          <Field label="USD → BDT rate"><Text type="number" value={payments.fxRate} onChange={(v) => patch('payments', { fxRate: v })} placeholder="120" /></Field>
-          <div className="md:col-span-2">
-            <Field label="Instructions shown to user">
-              <TextArea rows={4} value={payments.instructions} onChange={(v) => patch('payments', { instructions: v })} />
-            </Field>
-          </div>
-        </div>
-        {['bkash', 'nagad'].map((m) => {
-          const meth = (payments.methods || {})[m] || {};
-          return (
-            <div key={m} className="rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-3 mb-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider mb-2">{m === 'bkash' ? 'bKash' : 'Nagad'}</h4>
-              <div className="grid md:grid-cols-2 gap-3">
-                <Toggle value={meth.enabled !== false} onChange={(v) => patch('payments', { methods: { ...(payments.methods || {}), [m]: { ...meth, enabled: v } } })} label="Enabled" />
-                <Field label="Receiver number">
-                  <Text value={meth.number} onChange={(v) => patch('payments', { methods: { ...(payments.methods || {}), [m]: { ...meth, number: v } } })} placeholder="01XXXXXXXXX" />
-                </Field>
-                <Field label="Account type">
-                  <select value={meth.accountType || 'personal'}
-                    onChange={(e) => patch('payments', { methods: { ...(payments.methods || {}), [m]: { ...meth, accountType: e.target.value } } })}
-                    className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:border-green-500">
-                    <option value="personal">Personal (Send Money)</option>
-                    <option value="agent">Agent</option>
-                    <option value="merchant">Merchant (Payment)</option>
-                  </select>
-                </Field>
-                <Field label="Action label">
-                  <Text value={meth.action} onChange={(v) => patch('payments', { methods: { ...(payments.methods || {}), [m]: { ...meth, action: v } } })} placeholder="Send Money" />
-                </Field>
-              </div>
-            </div>
-          );
-        })}
-      </Section>
-
       <Section id="seo" title="SEO" icon={SearchIcon} open={open} setOpen={setOpen} hidden={!isSectionVisible('seo')}>
         <div className="grid md:grid-cols-2 gap-4">
           <Field label="Default title"><Text value={seo.title} onChange={(v) => patch('seo', { title: v })} /></Field>
@@ -982,32 +910,6 @@ export default function SiteConfigEditor({ draft, setDraft }) {
           <Field label="Canonical site URL"><Text value={seo.siteUrl} onChange={(v) => patch('seo', { siteUrl: v })} placeholder="https://..." /></Field>
           <Field label="OG image" hint="Upload or paste URL. Shown when links are shared."><ImageUploadField slot="og-image" value={seo.ogImage} onChange={(v) => patch('seo', { ogImage: v })} placeholder="https://..." /></Field>
           <Field label="Twitter handle"><Text value={seo.twitter} onChange={(v) => patch('seo', { twitter: v })} placeholder="@yourhandle" /></Field>
-        </div>
-      </Section>
-
-      <Section id="tools" title="Tools" icon={Wrench} open={open} setOpen={setOpen} hidden={!isSectionVisible('tools')}>
-        <div className="mt-1 mb-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Image Upscaler (external link)</p>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
-            The internal upscaler has been removed. When enabled, every upscaler entry ("Open tool") links out to the
-            external URL below in a new tab. Leave disabled to hide upscaler entries entirely.
-          </p>
-          <div className="grid md:grid-cols-2 gap-4">
-            <Toggle value={header.upscaler?.enabled === true} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), enabled: v } })} label="Enable upscaler external link" />
-            <Field label="Upscaler URL"><Text value={header.upscaler?.url || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), url: v } })} placeholder="https://pixelboost.vercel.app" /></Field>
-            <Field label="Label"><Text value={header.upscaler?.label || ''} onChange={(v) => patch('header', { upscaler: { ...(header.upscaler || {}), label: v } })} placeholder="Image Upscaler" /></Field>
-          </div>
-        </div>
-        <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Stock Image Builder (external link)</p>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
-            When enabled, Stock Builder entries link out to the separate Stock Builder site. Same DB — admin free/pro controls apply to the external site. Leave disabled to keep it as internal tool.
-          </p>
-          <div className="grid md:grid-cols-2 gap-4">
-            <Toggle value={header.stockBuilder?.enabled === true} onChange={(v) => patch('header', { stockBuilder: { ...(header.stockBuilder || {}), enabled: v } })} label="Enable Stock Builder external link" />
-            <Field label="Stock Builder URL"><Text value={header.stockBuilder?.url || ''} onChange={(v) => patch('header', { stockBuilder: { ...(header.stockBuilder || {}), url: v } })} placeholder="https://stock.csvtree.pro.bd" /></Field>
-            <Field label="Label"><Text value={header.stockBuilder?.label || ''} onChange={(v) => patch('header', { stockBuilder: { ...(header.stockBuilder || {}), label: v } })} placeholder="Stock Image Builder" /></Field>
-          </div>
         </div>
       </Section>
 

@@ -15,6 +15,34 @@ import { db } from '../firebase/config';
 const NOTIF_COLLECTION = 'notifications';
 const USER_NOTIF_COLLECTION = 'user_notifications';
 
+/**
+ * Normalise a stored notification date to a Date (or null).
+ * `createdAt` is a ms number on docs written by createNotification, but
+ * older docs may hold a Firestore Timestamp or an ISO string — and
+ * `new Date(timestampObject)` renders as "Invalid Date". Pure helper.
+ */
+export function toNotificationDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value.toDate === 'function') {
+    try {
+      const d = value.toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value === 'number') {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof value === 'string') {
+    const t = Date.parse(value);
+    return Number.isFinite(t) ? new Date(t) : null;
+  }
+  return null;
+}
+
 // ─── Admin: Global Notifications ────────────────────────────────────
 
 /**

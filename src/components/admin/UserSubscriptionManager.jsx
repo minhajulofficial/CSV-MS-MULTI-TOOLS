@@ -16,17 +16,21 @@ export default function UserSubscriptionManager({ user }) {
 
   async function handleAssign() {
     if (!planId) return alert('Select a plan');
-    const plan = settings.prices[planId];
+    const plan = settings?.prices?.[planId];
     if (!plan) return alert('Plan not found');
-    await createSubscription({
-      userId: user.uid,
-      planId,
-      planSnapshot: { name: plan.name, price: plan.price, currency: plan.currency || 'USD', billingType: lifetime ? 'lifetime' : 'monthly' },
-      billingDurationDays: lifetime ? 0 : Number(duration) || 30,
-      isLifetime: lifetime,
-    });
-    alert('Subscription assigned');
-    listUserSubscriptions(user.uid).then(setSubs);
+    try {
+      await createSubscription({
+        userId: user.uid,
+        planId,
+        planSnapshot: { name: plan.name, price: plan.price, currency: plan.currency || 'USD', billingType: lifetime ? 'lifetime' : 'monthly' },
+        billingDurationDays: lifetime ? 0 : Number(duration) || 30,
+        isLifetime: lifetime,
+      });
+      alert('Subscription assigned');
+      listUserSubscriptions(user.uid).then(setSubs);
+    } catch (err) {
+      alert(err?.message || 'Failed to assign subscription.');
+    }
   }
 
   return (

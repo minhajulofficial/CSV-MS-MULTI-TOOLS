@@ -7,6 +7,7 @@ import {
   addDoc,
   getDocs,
   query,
+  where,
   orderBy,
   limit,
   deleteDoc,
@@ -201,7 +202,16 @@ export async function ensureUserDoc(user) {
   if (!user) return null;
   const ref = doc(db, 'users', user.uid);
   const snap = await getDoc(ref);
-  const settings = await getAppSettings();
+  // Sign-in must never break on a transient settings-read failure, so
+  // a failed read falls back to defaults HERE (and only here). Admin
+  // paths use getAppSettings() directly, where a read error throws
+  // instead of silently loading defaults as an editable draft.
+  let settings;
+  try {
+    settings = await getAppSettings();
+  } catch {
+    settings = DEFAULT_SETTINGS;
+  }
   if (!snap.exists()) {
     const initialCredits = settings.defaultCredits ?? DEFAULT_NEW_USER_CREDITS;
     const data = {
@@ -385,10 +395,14 @@ export async function consumeCredits(uid, amount = DEFAULT_GENERATION_COST, opts
 }
 
 export async function grantCredits(uid, amount) {
+  const n = Number(amount);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error('grantCredits requires a non-negative finite amount.');
+  }
   const ref = doc(db, 'users', uid);
   await updateDoc(ref, {
-    credits: increment(amount),
-    creditsLifetime: increment(Math.max(0, amount)),
+    credits: increment(n),
+    creditsLifetime: increment(n),
     updatedAt: serverTimestamp(),
   });
 }
@@ -402,29 +416,33 @@ export async function setUserCredits(uid, credits) {
 
 export async function setUserPlan(uid, plan) {
   const patch = { plan, updatedAt: serverTimestamp() };
-  let credits = 0;
   if (plan && plan !== 'free') {
     patch.planStartedAt = serverTimestamp();
-    // Look up expiryDays and credits from settings
-    try {
-      const settings = await getAppSettings();
-      const planDef = settings?.prices?.[plan] || {};
-      const expiryDays = Number(planDef.expiryDays) || 0;
-      credits = Number(planDef.credits) || 0;
-      if (expiryDays > 0) {
-        const expires = new Date();
-        expires.setDate(expires.getDate() + expiryDays);
-        patch.planExpiresAt = expires.toISOString();
-      } else {
-        patch.planExpiresAt = null;
-      }
-      // Auto notification: plan activated
-      const userSnap = await getDoc(doc(db, 'users', uid));
-      const userData = userSnap.exists() ? userSnap.data() : {};
-      notifyPlanActivated(uid, userData.email || '', plan, credits, settings).catch(() => {});
-    } catch {
+    // Look up expiryDays and credits from settings. A failed read
+    // throws — the plan must never be written half-configured (no
+    // expiry, no credits) because a settings lookup silently failed.
+    const settings = await getAppSettings();
+    const planDef = settings?.prices?.[plan] || {};
+    const expiryDays = Number(planDef.expiryDays) || 0;
+    const credits = Number(planDef.credits) || 0;
+    if (expiryDays > 0) {
+      const expires = new Date();
+      expires.setDate(expires.getDate() + expiryDays);
+      patch.planExpiresAt = expires.toISOString();
+    } else {
       patch.planExpiresAt = null;
     }
+    // Grant the plan's credits — top up, never drain: a user who
+    // already holds more than the plan amount keeps their balance
+    // (same 'set' semantics as computeCreditResetPatch).
+    const userSnap = await getDoc(doc(db, 'users', uid));
+    const userData = userSnap.exists() ? userSnap.data() : {};
+    const currentCredits = Number(userData.credits) || 0;
+    if (credits > 0) {
+      patch.credits = Math.max(currentCredits, credits);
+    }
+    // Auto notification: plan activated (fire-and-forget).
+    notifyPlanActivated(uid, userData.email || '', plan, credits, settings).catch(() => {});
     patch.planRenewalReminderSent = false;
   } else {
     patch.planExpiresAt = null;
@@ -439,7 +457,13 @@ export async function setUserPlan(uid, plan) {
  */
 export async function renewUserPlan(uid, planId) {
   const settings = await getAppSettings();
-  const planDef = settings?.prices?.[planId] || settings?.freePlan || {};
+  // An unknown paid plan id must fail loudly — silently renewing as
+  // Free (the old fallback) granted the wrong plan and wrong credits.
+  // 'free' itself still resolves via freePlan.
+  const planDef = planId === 'free'
+    ? (settings?.freePlan || {})
+    : settings?.prices?.[planId];
+  if (!planDef) throw new Error(`Unknown plan: ${planId}`);
   const expiryDays = Number(planDef.expiryDays) || 0;
   const creditResetAmount = Number(planDef.creditResetAmount) || Number(planDef.credits) || 0;
   const patch = {
@@ -454,9 +478,13 @@ export async function renewUserPlan(uid, planId) {
   } else {
     patch.planExpiresAt = null;
   }
-  // Re-grant credits
+  // Re-grant credits — top up, never drain (same 'set' semantics as
+  // computeCreditResetPatch): a user holding more than the reset
+  // amount keeps their balance.
   if (creditResetAmount > 0) {
-    patch.credits = creditResetAmount;
+    const userSnap = await getDoc(doc(db, 'users', uid));
+    const currentCredits = Number(userSnap.exists() ? userSnap.data()?.credits : 0) || 0;
+    patch.credits = Math.max(currentCredits, creditResetAmount);
   }
   patch.planStartedAt = serverTimestamp();
   await updateDoc(doc(db, 'users', uid), patch);
@@ -494,12 +522,11 @@ export async function setUserAdminApiKey(uid, provider, keyValue) {
   if (!provider) throw new Error('provider is required');
   const ref = doc(db, 'users', uid);
   if (!keyValue) {
-    // Empty value → remove the entry.
-    const snap = await getDoc(ref);
-    const existing = snap.exists() ? (snap.data().adminApiKeys || {}) : {};
-    const { [provider]: _removed, ...rest } = existing;
+    // Empty value → remove the entry. A dotted deleteField() update
+    // is atomic: the old read-modify-write of the whole map could
+    // clobber a concurrent edit for a different provider.
     await updateDoc(ref, {
-      adminApiKeys: rest,
+      [`adminApiKeys.${provider}`]: deleteField(),
       updatedAt: serverTimestamp(),
     });
     return;
@@ -524,11 +551,9 @@ export async function setUserAdminApiKeyNote(uid, provider, note) {
   const ref = doc(db, 'users', uid);
   const trimmed = String(note || '').slice(0, 280);
   if (!trimmed) {
-    const snap = await getDoc(ref);
-    const existing = snap.exists() ? (snap.data().adminApiKeyNotes || {}) : {};
-    const { [provider]: _removed, ...rest } = existing;
+    // Atomic dotted delete — see setUserAdminApiKey above.
     await updateDoc(ref, {
-      adminApiKeyNotes: rest,
+      [`adminApiKeyNotes.${provider}`]: deleteField(),
       updatedAt: serverTimestamp(),
     });
     return;
@@ -1100,13 +1125,14 @@ export function getAdminFallbackEnabled(settings) {
 }
 
 export async function getAppSettings() {
-  try {
-    const snap = await getDoc(SETTINGS_DOC);
-    if (!snap.exists()) return DEFAULT_SETTINGS;
-    return mergeSettings(DEFAULT_SETTINGS, snap.data());
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
+  // A missing doc means "never configured" → defaults. But a READ
+  // ERROR must throw: the old silent fallback returned defaults as if
+  // they were the live doc, so an admin editing after a failed read
+  // could save the defaults over the real settings. Callers that must
+  // survive a failed read (ensureUserDoc on sign-in) catch locally.
+  const snap = await getDoc(SETTINGS_DOC);
+  if (!snap.exists()) return DEFAULT_SETTINGS;
+  return mergeSettings(DEFAULT_SETTINGS, snap.data());
 }
 
 /** Subscribe to live settings updates. Returns the unsubscribe fn. */
@@ -1140,6 +1166,13 @@ export async function updateAppSettings(patch) {
  * — typically `Object.keys(originalSettings.prices || {})`.
  */
 export async function saveAppSettingsWithPricingDiff(patch, prevPlanIds = []) {
+  // A patch without `prices` (partial update) must leave prices alone:
+  // the old code treated "no prices" as "zero plans" and deleteField()ed
+  // every previously-saved plan.
+  if (patch?.prices === undefined) {
+    await setDoc(SETTINGS_DOC, { ...patch, updatedAt: serverTimestamp() }, { merge: true });
+    return;
+  }
   const nextPlanIds = new Set(Object.keys(patch?.prices || {}));
   const removedPlanIds = (prevPlanIds || []).filter((id) => !nextPlanIds.has(id));
   const pricesPatch = { ...(patch?.prices || {}) };
@@ -1290,13 +1323,22 @@ export async function listPaymentRequests(max = 200) {
 
 export async function listMyPaymentRequests(uid, max = 50) {
   if (!uid) return [];
-  const q = query(collection(db, 'payment_requests'), orderBy('createdAt', 'desc'), limit(max));
+  // Query by uid on the server — the old version downloaded the 50
+  // newest requests of ALL users and filtered client-side (missed the
+  // user's own older requests and exposed other users' payment data).
+  // Sorted client-side so no composite index is needed.
+  const q = query(collection(db, 'payment_requests'), where('uid', '==', uid), limit(max));
   const snap = await getDocs(q);
   const out = [];
-  snap.forEach((d) => {
-    const data = d.data();
-    if (data.uid === uid) out.push({ id: d.id, ...data });
-  });
+  snap.forEach((d) => out.push({ id: d.id, ...d.data() }));
+  const ts = (v) => {
+    if (!v) return 0;
+    if (typeof v.toDate === 'function') return v.toDate().getTime();
+    if (typeof v === 'number') return v;
+    const t = Date.parse(v);
+    return Number.isFinite(t) ? t : 0;
+  };
+  out.sort((a, b) => ts(b.createdAt) - ts(a.createdAt));
   return out;
 }
 

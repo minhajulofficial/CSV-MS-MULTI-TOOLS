@@ -1,6 +1,6 @@
 /* eslint-disable no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, Save, X, Loader2, Star, Eye, EyeOff, Crown, Puzzle, ExternalLink, ShoppingCart, Users, CreditCard, Settings } from 'lucide-react';
+import { Pencil, Trash2, Save, Loader2, Star, Crown, Puzzle, ExternalLink, ShoppingCart, Users, Settings } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
 import { getFlowAiConfig, saveFlowAiConfig, uploadFlowAiImage } from '../../services/flowAiProService';
 import { collection, getDocs, query, orderBy, limit, doc, updateDoc, deleteDoc } from 'firebase/firestore';
@@ -26,6 +26,7 @@ export default function FlowAiProAdminTab() {
   const toast = useToast();
   const [active, setActive] = useState('subscriptions');
   const [config, setConfig] = useState(null);
+  const [settingsDraft, setSettingsDraft] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [orders, setOrders] = useState([]);
@@ -49,6 +50,10 @@ export default function FlowAiProAdminTab() {
   };
 
   useEffect(() => { load(); }, []);
+  // Initialise the Settings draft once the config loads; the Save
+  // button below merges only the settings-owned keys back, so edits
+  // made in other tabs are never clobbered by a stale draft.
+  useEffect(() => { if (config && !settingsDraft) setSettingsDraft(config); }, [config]);
 
   const loadOrders = async () => {
     setOrdersLoading(true);
@@ -61,7 +66,7 @@ export default function FlowAiProAdminTab() {
         if (String(data.planId || '').startsWith('flowai-')) list.push({ id: d.id, ...data });
       });
       setOrders(list);
-    } catch {}
+    } catch (e) { toast.error('Failed to load orders: ' + (e?.message || 'unknown error')); }
     setOrdersLoading(false);
   };
 
@@ -361,6 +366,7 @@ export default function FlowAiProAdminTab() {
               <textarea placeholder="Features (one per line)" value={extForm.featuresText} onChange={(e) => setExtForm({ ...extForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="Benefits" value={extForm.benefits} onChange={(e) => setExtForm({ ...extForm, benefits: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="How to Use" value={extForm.howToUse} onChange={(e) => setExtForm({ ...extForm, howToUse: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <textarea placeholder="Requirements" value={extForm.requirements} onChange={(e) => setExtForm({ ...extForm, requirements: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="Screenshots (one URL per line)" value={extForm.screenshotsText} onChange={(e) => setExtForm({ ...extForm, screenshotsText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="FAQ (one per line)" value={extForm.faqText} onChange={(e) => setExtForm({ ...extForm, faqText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <div className="flex items-center gap-4 md:col-span-2">
@@ -431,6 +437,7 @@ export default function FlowAiProAdminTab() {
               <textarea placeholder="Full Description" value={toolForm.fullDescription} onChange={(e) => setToolForm({ ...toolForm, fullDescription: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="Features (one per line)" value={toolForm.featuresText} onChange={(e) => setToolForm({ ...toolForm, featuresText: e.target.value })} rows={3} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="How to Use" value={toolForm.howToUse} onChange={(e) => setToolForm({ ...toolForm, howToUse: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+              <textarea placeholder="Requirements" value={toolForm.requirements} onChange={(e) => setToolForm({ ...toolForm, requirements: e.target.value })} rows={2} className="md:col-span-2 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="Screenshots (one URL per line)" value={toolForm.screenshotsText} onChange={(e) => setToolForm({ ...toolForm, screenshotsText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <textarea placeholder="FAQ (one per line)" value={toolForm.faqText} onChange={(e) => setToolForm({ ...toolForm, faqText: e.target.value })} rows={2} className="px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               <div className="flex items-center gap-4 md:col-span-2">
@@ -471,7 +478,8 @@ export default function FlowAiProAdminTab() {
         <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 overflow-hidden">
           <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
             <h3 className="font-bold">Flow AI Pro Orders</h3>
-            <button onClick={loadOrders} className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold">Refresh</button>
+<p className="text-[11px] text-gray-500 dark:text-gray-400">Changing an order&apos;s status here only records the payment — it does not grant Flow AI Pro access. Access is granted when the payment is approved from the Payments tab.</p>
+                        <button onClick={loadOrders} className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold">Refresh</button>
           </div>
           {ordersLoading ? (
             <div className="flex items-center justify-center py-16"><Loader2 size={24} className="animate-spin text-violet-500" /></div>
@@ -542,9 +550,9 @@ export default function FlowAiProAdminTab() {
           <div className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-5">
             <h3 className="font-bold mb-3">Flow AI Pro Settings</h3>
             <div className="space-y-3">
-              <label className="flex items-center justify-between"><span className="text-sm font-medium">Enable Flow AI Pro</span><input type="checkbox" checked={config.enabled !== false} onChange={(e) => save({ enabled: e.target.checked })} className="w-5 h-5" /></label>
+              <label className="flex items-center justify-between"><span className="text-sm font-medium">Enable Flow AI Pro</span><input type="checkbox" checked={settingsDraft?.enabled !== false} onChange={(e) => setSettingsDraft({ ...settingsDraft, enabled: e.target.checked })} className="w-5 h-5" /></label>
               <label className="flex items-center justify-between"><span className="text-sm font-medium">Access Level (free/premium)</span>
-                <select value={config.accessLevel || 'free'} onChange={(e) => save({ accessLevel: e.target.value })} className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm">
+                <select value={settingsDraft?.accessLevel || 'free'} onChange={(e) => setSettingsDraft({ ...settingsDraft, accessLevel: e.target.value })} className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm">
                   <option value="free">Free</option>
                   <option value="premium">Premium</option>
                   <option value="disabled">Disabled</option>
@@ -552,18 +560,19 @@ export default function FlowAiProAdminTab() {
               </label>
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Checkout Instructions</label>
-                <textarea value={config.checkoutConfig?.instructions || ''} onChange={(e) => save({ checkoutConfig: { ...config.checkoutConfig, instructions: e.target.value } })} rows={3} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                <textarea value={settingsDraft?.checkoutConfig?.instructions || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, instructions: e.target.value } })} rows={3} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
               </div>
               <div className="grid md:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">bKash Number</label>
-                  <input type="text" value={config.checkoutConfig?.methods?.bkash?.number || ''} onChange={(e) => save({ checkoutConfig: { ...config.checkoutConfig, methods: { ...config.checkoutConfig.methods, bkash: { ...config.checkoutConfig.methods.bkash, number: e.target.value } } } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                  <input type="text" value={settingsDraft?.checkoutConfig?.methods?.bkash?.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, methods: { ...settingsDraft?.checkoutConfig?.methods, bkash: { ...settingsDraft?.checkoutConfig?.methods?.bkash, number: e.target.value } } } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Nagad Number</label>
-                  <input type="text" value={config.checkoutConfig?.methods?.nagad?.number || ''} onChange={(e) => save({ checkoutConfig: { ...config.checkoutConfig, methods: { ...config.checkoutConfig.methods, nagad: { ...config.checkoutConfig.methods.nagad, number: e.target.value } } } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
+                  <input type="text" value={settingsDraft?.checkoutConfig?.methods?.nagad?.number || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, checkoutConfig: { ...settingsDraft?.checkoutConfig, methods: { ...settingsDraft?.checkoutConfig?.methods, nagad: { ...settingsDraft?.checkoutConfig?.methods?.nagad, number: e.target.value } } } })} className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm" />
                 </div>
               </div>
+              <button onClick={() => save({ enabled: settingsDraft?.enabled, accessLevel: settingsDraft?.accessLevel, checkoutConfig: settingsDraft?.checkoutConfig })} disabled={saving || !settingsDraft} className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 disabled:opacity-40 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1"><Save size={12} /> Save settings</button>
             </div>
           </div>
         </div>

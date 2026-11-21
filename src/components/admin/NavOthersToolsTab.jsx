@@ -28,11 +28,11 @@ export default function NavOthersToolsTab() {
   }
 
   async function handleSave() {
-    if (!form.key.trim() || !form.label.trim() || !form.to.trim()) return;
+    if (!form.key.trim() || !form.label.trim() || !form.to.trim()) { window.alert('Key, label and link are all required.'); return; }
     setSaving(true);
     try {
       const id = form.key.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-      await saveNavOthersTool(id, { ...form, key: id });
+      await saveNavOthersTool(id, { ...form, key: id, order: Number(form.order) || 0 });
       setEditing(null); setForm(null);
     } catch (e) { alert(e.message); }
     finally { setSaving(false); }
@@ -40,12 +40,16 @@ export default function NavOthersToolsTab() {
 
   async function handleDelete(id) {
     if (!window.confirm('Delete this tool from Others Tools?')) return;
-    await deleteNavOthersTool(id);
-    if (editing === id) { setEditing(null); setForm(null); }
+    try {
+      await deleteNavOthersTool(id);
+      if (editing === id) { setEditing(null); setForm(null); }
+    } catch (e) { window.alert(e.message || 'Delete failed'); }
   }
 
   async function toggleEnabled(t) {
-    await saveNavOthersTool(t.id, { ...t, enabled: t.enabled === false ? true : false });
+    try {
+      await saveNavOthersTool(t.id, { ...t, enabled: t.enabled === false ? true : false });
+    } catch (e) { window.alert(e.message || 'Update failed'); }
   }
 
   async function handleSeed() {
@@ -105,7 +109,7 @@ export default function NavOthersToolsTab() {
       )}
 
       <div className="space-y-2">
-        {tools.sort((a,b) => (a.order||0)-(b.order||0)).map((t) => (
+        {[...tools].sort((a,b) => (a.order||0)-(b.order||0)).map((t) => (
           <div key={t.id} className={`flex items-center gap-3 p-3 rounded-xl border ${t.enabled === false ? 'bg-gray-50 dark:bg-gray-900/50 border-gray-200 dark:border-gray-800 opacity-60' : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700'}`}>
             <span className="text-[11px] font-bold text-gray-400 w-6 text-center">{t.order}</span>
             <div className="flex-1 min-w-0">

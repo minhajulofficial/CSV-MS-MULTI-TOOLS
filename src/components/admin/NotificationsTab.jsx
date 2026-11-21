@@ -21,6 +21,7 @@ import {
   deleteNotification,
   subscribeToNotifications,
   sendEmailNotification,
+  toNotificationDate,
 } from '../../services/notificationService';
 import { updateAppSettings } from '../../services/userService';
 
@@ -46,7 +47,7 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
   const [saving, setSaving] = useState(false);
 
   // Add form state
-  const [form, setForm] = useState({ title: '', body: '', href: '', tier: 'all', type: 'info', sendEmail: false });
+  const [form, setForm] = useState({ title: '', body: '', href: '', tier: 'all', type: 'info' });
 
   // Email config state
   const [emailConfig, setEmailConfig] = useState({
@@ -76,8 +77,9 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
     if (!form.title.trim()) { window.alert('Title required'); return; }
     try {
       await createNotification(form);
-      setForm({ title: '', body: '', href: '', tier: 'all', type: 'info', sendEmail: false });
+      setForm({ title: '', body: '', href: '', tier: 'all', type: 'info' });
       setInnerTab('list');
+      window.alert('Notification published');
     } catch (err) {
       console.error(err);
       window.alert('Failed to add notification');
@@ -90,6 +92,7 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
       await deleteNotification(id);
     } catch (err) {
       console.error(err);
+      window.alert('Failed to delete notification');
     }
   }
 
@@ -105,6 +108,7 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
       };
       await updateAppSettings(patch);
       setSettingsDraft((prev) => ({ ...prev, ...patch }));
+      window.alert('Email config saved');
     } catch (err) {
       console.error(err);
       window.alert('Failed to save email config');
@@ -138,6 +142,10 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
     const opt = TYPE_OPTIONS.find((t) => t.id === type);
     return opt?.icon || Info;
   };
+  const typeColor = (type) => {
+    const opt = TYPE_OPTIONS.find((t) => t.id === type);
+    return opt?.color || 'text-gray-500';
+  };
 
   return (
     <div className="space-y-4">
@@ -168,11 +176,11 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
             <div className="space-y-2">
               {notifications.map((n) => {
                 const Icon = typeIcon(n.type);
-                const dt = n.createdAt ? new Date(n.createdAt) : null;
+                const dt = toNotificationDate(n.createdAt);
                 return (
                   <div key={n.id} className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-start justify-between gap-3">
                     <div className="flex items-start gap-2 flex-1 min-w-0">
-                      <Icon size={14} className={`${tierColor(n.tier)} mt-0.5 flex-shrink-0`} />
+                      <Icon size={14} className={`${typeColor(n.type)} mt-0.5 flex-shrink-0`} />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-medium">{n.title}</p>
@@ -255,10 +263,7 @@ export default function NotificationsTab({ settingsDraft, setSettingsDraft }) {
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 cursor-pointer">
-              <input type="checkbox" checked={form.sendEmail} onChange={(e) => setForm({ ...form, sendEmail: e.target.checked })} className="rounded" />
-              <span className="text-xs">Send email to target users</span>
-            </label>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">Publish posts the in-app notification only — no email is sent. Email delivery needs a server sender (see Email Config to test the EmailJS setup).</p>
 
             <button onClick={handleAdd}
               className="px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1">

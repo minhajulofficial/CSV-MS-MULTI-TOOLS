@@ -74,7 +74,7 @@ export default function ReportsTab() {
   }, [fetchLogs]);
 
   const agg = useMemo(() => aggregateUsage(rows), [rows]);
-  const successRate = agg.totals.count > 0
+  const successRate = (agg.totals.success + agg.totals.fail) > 0
     ? Math.round((agg.totals.success / (agg.totals.success + agg.totals.fail)) * 100)
     : 0;
 
@@ -302,7 +302,7 @@ function UserDrillDownModal({ uid, email, since, onClose }) {
   }, [uid, since]);
 
   const agg = useMemo(() => aggregateUsage(rows), [rows]);
-  const successRate = agg.totals.count > 0
+  const successRate = (agg.totals.success + agg.totals.fail) > 0
     ? Math.round((agg.totals.success / (agg.totals.success + agg.totals.fail)) * 100)
     : 0;
 

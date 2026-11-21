@@ -3,7 +3,7 @@ import {
   BookOpen, Plus, Trash2, Save, Loader2, Edit3, X, GripVertical, ExternalLink,
 } from 'lucide-react';
 import { subscribeToolGuides, saveToolGuide, deleteToolGuide, ytEmbedUrl } from '../../services/toolGuideService';
-import TOOL_GUIDE_SEED from '../../data/toolGuide';
+import TOOL_GUIDE_SEED, { SEED_GUIDE_ICONS } from '../../data/toolGuide';
 
 const CATEGORY_OPTS = ['Metadata & AI', 'Image Editing', 'Vector & Art', 'Design', 'Research & Links', 'General'];
 const ICON_OPTS = ['Sparkles','Scissors','ImageMinus','FileSymlink','BadgeCheck','SquareStack','Palette','Hash','LayoutGrid','Wand2','Grid3x3','Dices','Link2','Eraser','Crown','BarChart3','Puzzle'];
@@ -29,6 +29,7 @@ export default function ToolGuidesAdminTab() {
   const [form, setForm] = useState(null);
   const [tab, setTab] = useState('en');
   const [saving, setSaving] = useState(false);
+  const [seeding, setSeeding] = useState(false);
 
   useEffect(() => {
     const unsub = subscribeToolGuides((list) => {
@@ -55,20 +56,27 @@ export default function ToolGuidesAdminTab() {
     setTab('en');
   }
 
-  function handleSeed() {
-    if (!window.confirm('Seed 13 default guides from static data? Existing keys will be merged, not deleted.')) return;
-    (async () => {
+  async function handleSeed() {
+    if (!window.confirm(`Seed ${TOOL_GUIDE_SEED.length} default guides from static data? Existing keys will be merged, not deleted.`)) return;
+    setSeeding(true);
+    try {
       for (let i = 0; i < TOOL_GUIDE_SEED.length; i++) {
         const t = TOOL_GUIDE_SEED[i];
         await saveToolGuide(t.key, {
-          key: t.key, category: t.category, icon: t.key, color: CATEGORY_OPTS.indexOf(t.category) === 0 ? COLOR_OPTS[0] : COLOR_OPTS[CATEGORY_OPTS.indexOf(t.category) % COLOR_OPTS.length],
+          key: t.key, category: t.category, icon: SEED_GUIDE_ICONS[t.key] || 'Sparkles', color: CATEGORY_OPTS.indexOf(t.category) === 0 ? COLOR_OPTS[0] : COLOR_OPTS[CATEGORY_OPTS.indexOf(t.category) % COLOR_OPTS.length],
           order: i, route: t.route, access: 'free',
           en: { name: t.name, tagline: t.tagline, what: t.what, how: t.how, options: t.options },
           bn: { name: t.name, tagline: t.tagline, what: t.what, how: t.how, options: t.options.map((o) => ({ ...o })) },
           videoUrlEn: '', videoUrlBn: '',
         });
       }
-    })();
+      window.alert(`Seeded ${TOOL_GUIDE_SEED.length} default guides.`);
+    } catch (e) {
+      console.error(e);
+      window.alert(e.message || 'Seeding failed — some guides may not have been created.');
+    } finally {
+      setSeeding(false);
+    }
   }
 
   async function handleSave() {
@@ -103,8 +111,13 @@ export default function ToolGuidesAdminTab() {
 
   async function handleDelete(id) {
     if (!window.confirm('Delete this guide?')) return;
-    await deleteToolGuide(id);
-    if (editing === id) { setEditing(null); setForm(null); }
+    try {
+      await deleteToolGuide(id);
+      if (editing === id) { setEditing(null); setForm(null); }
+    } catch (e) {
+      console.error(e);
+      window.alert(e.message || 'Delete failed');
+    }
   }
 
   if (loading) return <div className="flex items-center justify-center py-12"><Loader2 size={18} className="animate-spin text-emerald-500" /><span className="ml-2 text-xs text-gray-500">Loading guides…</span></div>;
@@ -118,7 +131,7 @@ export default function ToolGuidesAdminTab() {
         </div>
         <div className="flex items-center gap-2">
           {guides.length === 0 && (
-            <button type="button" onClick={handleSeed} className="px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 dark:hover:bg-amber-900/20">Seed defaults</button>
+            <button type="button" onClick={handleSeed} disabled={seeding} className="px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-40">{seeding ? 'Seeding…' : 'Seed defaults'}</button>
           )}
           <button type="button" onClick={handleNew} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"><Plus size={12} /> Add guide</button>
         </div>
@@ -221,7 +234,7 @@ export default function ToolGuidesAdminTab() {
       )}
 
       <div className="space-y-2">
-        {guides.sort((a,b) => (a.order||0)-(b.order||0)).map((g) => (
+        {[...guides].sort((a,b) => (a.order||0)-(b.order||0)).map((g) => (
           <div key={g.id || g.key} className="flex items-center gap-2 p-3 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
             <GripVertical size={12} className="text-gray-300 shrink-0" />
             <div className="flex-1 min-w-0">

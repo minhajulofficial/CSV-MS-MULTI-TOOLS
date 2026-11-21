@@ -259,3 +259,22 @@ const TOOL_GUIDE = [
 ];
 
 export default TOOL_GUIDE;
+
+// Icon per seed key, for the admin "Seed defaults" action. Every value
+// must be a name in ToolGuidesAdminTab's ICON_OPTS — the seed data
+// itself carries no icon field, and writing the tool key as the icon
+// (the old behaviour) produced names no icon component understands.
+export const SEED_GUIDE_ICONS = {
+  generator: 'Sparkles',
+  bgRemover: 'ImageMinus',
+  converter: 'FileSymlink',
+  aiLabelRemover: 'BadgeCheck',
+  stockBuilder: 'SquareStack',
+  palette: 'Palette',
+  ascii: 'Hash',
+  bento: 'LayoutGrid',
+  promptGenerator: 'Wand2',
+  ditherStudio: 'Grid3x3',
+  halftoneStudio: 'Dices',
+  usefulLinks: 'Link2',
+};

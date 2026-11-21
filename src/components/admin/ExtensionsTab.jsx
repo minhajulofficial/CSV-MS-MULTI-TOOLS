@@ -2,7 +2,7 @@
 //
 // Renders a table of all known extensions (seed + Firestore) with edit /
 // delete actions, plus an inline form for creating new ones. Uploads
-// the bundle zip and icon to Firebase Storage and persists metadata
+// the bundle zip and icon to Supabase Storage and persists metadata
 // in the Firestore `extensions` collection.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
