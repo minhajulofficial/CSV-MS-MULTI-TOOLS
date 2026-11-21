@@ -1,9 +1,11 @@
 // Bilingual (English + Bengali) "How to get the API key" tutorials shown
-// in the API Keys modal. Each entry is keyed by the provider id used in
-// `src/services/aiApi.js`. Steps are written from A to Z so a brand-new
-// user can copy/paste an API key without prior context.
+// in the inline "How to get" panel on each API Hub step (no popup).
+// Each entry is keyed by the provider id used in `src/services/aiApi.js`;
+// the `apify` entry is keyed by the service id in `src/services/apiRegistry.js`.
+// Steps are written from A to Z so a brand-new user can copy/paste an API
+// key without prior context.
 //
-// `description` is a one-line tagline rendered below the modal title.
+// `description` is a one-line tagline rendered at the top of the panel.
 // `notes` (optional) is a short bullet list of warnings / limits.
 // `dashUrl` is the canonical dashboard link the "Open dashboard" CTA
 // points to. The `external` URL on each step is optional and renders
@@ -13,6 +15,87 @@
 // the longest and most thorough — that's intentional.
 
 export const PROVIDER_TUTORIALS = {
+  apify: {
+    name: 'Apify',
+    dashUrl: 'https://console.apify.com/',
+    docsUrl: 'https://docs.apify.com/platform/integrations/api',
+    en: {
+      tagline: 'Your own Apify token keeps the Adobe Tracker running on your own quota.',
+      keyHint: 'apify_api_…',
+      summary:
+        'The Adobe Tracker checks your Adobe Stock stats through Apify, and it runs on your own Apify account — so you need one Personal API token. About two minutes, free to start.',
+      steps: [
+        {
+          title: 'Create a free Apify account',
+          body: 'Open console.apify.com and sign up with your email, Google or GitHub. The free plan includes monthly platform credit — no credit card needed to start.',
+          external: { label: 'console.apify.com', url: 'https://console.apify.com/' },
+        },
+        {
+          title: 'Open Settings → Integrations',
+          body: 'In the left sidebar click "Settings", then the "Integrations" tab — or go directly to console.apify.com/settings/integrations.',
+          external: { label: 'console.apify.com/settings/integrations', url: 'https://console.apify.com/settings/integrations' },
+        },
+        {
+          title: 'Find Personal API tokens',
+          body: 'Scroll to the "Personal API tokens" section on the Integrations page.',
+        },
+        {
+          title: 'Create a new token',
+          body: 'Click "Create new token", give it a name you will recognise later — for example "CSV Tree" — and confirm.',
+        },
+        {
+          title: 'Copy the token now',
+          body: 'Apify shows the token only once. Copy it immediately — it starts with apify_api_. If you lose it, delete it and create a new one.',
+        },
+        {
+          title: 'Paste it in the Apify step above',
+          body: 'Paste the token into the input on this page and press "Save token". The tracker checks the connection right away.',
+        },
+      ],
+      notes: [
+        'The token is personal — never share it or post it publicly.',
+        'The tracker uses your own Apify quota. You can revoke the token any time from the same Integrations page.',
+      ],
+    },
+    bn: {
+      tagline: 'আপনার নিজের Apify টোকেনে Adobe Tracker আপনার নিজের কোটায় চলবে।',
+      keyHint: 'apify_api_…',
+      summary:
+        'Adobe Tracker আপনার Adobe Stock পরিসংখ্যান Apify দিয়ে দেখে, আর এটি চলে আপনার নিজের Apify অ্যাকাউন্টে — তাই একটি Personal API টোকেন লাগবে। প্রায় দুই মিনিটের কাজ, শুরু করতে ফ্রি।',
+      steps: [
+        {
+          title: 'ফ্রি Apify অ্যাকাউন্ট খুলুন',
+          body: 'console.apify.com খুলে ইমেইল, গুগল বা গিটহাব দিয়ে সাইন আপ করুন। ফ্রি প্ল্যানে মাসিক প্ল্যাটফর্ম ক্রেডিট থাকে — শুরুতে ক্রেডিট কার্ড লাগে না।',
+          external: { label: 'console.apify.com', url: 'https://console.apify.com/' },
+        },
+        {
+          title: 'Settings → Integrations খুলুন',
+          body: 'বামদিকের মেনুতে "Settings"-এ ক্লিক করে "Integrations" ট্যাব খুলুন — অথবা সরাসরি console.apify.com/settings/integrations-এ যান।',
+          external: { label: 'console.apify.com/settings/integrations', url: 'https://console.apify.com/settings/integrations' },
+        },
+        {
+          title: '"Personal API tokens" খুঁজুন',
+          body: 'Integrations পেজে নিচে স্ক্রল করে "Personal API tokens" সেকশনটি খুঁজুন।',
+        },
+        {
+          title: 'নতুন টোকেন তৈরি করুন',
+          body: '"Create new token"-এ ক্লিক করে একটা নাম দিন — যেমন "CSV Tree" — তারপর নিশ্চিত করুন।',
+        },
+        {
+          title: 'এখনই টোকেনটি কপি করুন',
+          body: 'Apify টোকেনটি শুধু একবারই দেখায়। সাথে সাথে কপি করুন — এটি apify_api_ দিয়ে শুরু হয়। হারিয়ে গেলে ডিলিট করে নতুন একটা বানান।',
+        },
+        {
+          title: 'উপরের Apify ধাপে পেস্ট করুন',
+          body: 'এই পেজের ইনপুটে টোকেনটি পেস্ট করে "Save token" চাপুন। ট্র্যাকার সাথে সাথে সংযোগ যাচাই করবে।',
+        },
+      ],
+      notes: [
+        'টোকেনটি ব্যক্তিগত — কখনো কারো সাথে শেয়ার করবেন না বা প্রকাশ্যে পোস্ট করবেন না।',
+        'ট্র্যাকার আপনার নিজের Apify কোটা ব্যবহার করে। একই Integrations পেজ থেকে যেকোনো সময় টোকেনটি বাতিল করতে পারবেন।',
+      ],
+    },
+  },
   cloudflare: {
     name: 'Cloudflare Workers AI',
     dashUrl: 'https://dash.cloudflare.com/',
@@ -72,7 +155,7 @@ export const PROVIDER_TUTORIALS = {
         },
         {
           title: 'Combine the two values',
-          body: 'In CSV Tree\'s API Keys modal, paste the value as: ACCOUNT_ID:API_TOKEN. Example: a1b2c3d4e5f6...:abcdef1234ABCDEF... — note the single colon between them, no spaces.',
+          body: 'In the step above, paste the value as: ACCOUNT_ID:API_TOKEN. Example: a1b2c3d4e5f6...:abcdef1234ABCDEF... — note the single colon between them, no spaces.',
         },
         {
           title: 'Press Add and you\'re done',
@@ -185,7 +268,7 @@ export const PROVIDER_TUTORIALS = {
         },
         {
           title: 'Paste it into CSV Tree',
-          body: 'In CSV Tree\'s API Keys modal, select Groq, paste the value, and press Add.',
+          body: 'In the Groq step above, paste the value and press "Add key".',
         },
       ],
       notes: [

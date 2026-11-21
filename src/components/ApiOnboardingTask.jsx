@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart3, Check, CheckCircle2, ExternalLink, Gift, Key, Loader2,
+  BarChart3, BookOpen, Check, CheckCircle2, ExternalLink, Gift, Key, Loader2,
   Lock, PlayCircle, Plus, ShieldCheck, Trash2, Trophy, Video,
 } from 'lucide-react';
 import { doc, updateDoc } from 'firebase/firestore';
@@ -8,6 +8,8 @@ import { db } from '../firebase/config';
 import {
   listKeysMasked, addKey, removeKey, setActiveKey,
 } from '../services/aiApi';
+import { getProviderTutorial } from '../data/providerTutorials';
+import ApiTutorialPanel from './ApiTutorialPanel';
 import {
   getOnboardingConfig, toYouTubeEmbedUrl,
 } from '../services/apiOnboarding';
@@ -74,6 +76,11 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   // only until the user submits (cleared on add, same as the old modal).
   const [draftByStep, setDraftByStep] = useState({});
   const [addingStep, setAddingStep] = useState(null);
+  // Inline "How to get" tutorial: which step's panel is open (one at a
+  // time) + its language. The tutorial used to be a popup (deleted);
+  // now it expands inside the step, for every API.
+  const [openTutorial, setOpenTutorial] = useState(null);
+  const [tutorialLang, setTutorialLang] = useState('en');
   // Apify token: optimistic flag synced from the user doc. The doc is
   // the source of truth; this flag only covers the window before the
   // doc refresh returns after a save.
@@ -414,6 +421,13 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                     <a href={step.docsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-600 dark:text-green-400 hover:underline">
                       {step.docsLabel} <ExternalLink size={10} />
                     </a>
+                    <button
+                      type="button"
+                      onClick={() => setOpenTutorial(openTutorial === step.id ? null : step.id)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                    >
+                      <BookOpen size={10} /> How to get
+                    </button>
                   </div>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">{step.model}</p>
 
@@ -487,6 +501,17 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                         <Trash2 size={12} />
                       </button>
                     </div>
+                  )}
+
+                  {/* Inline "How to get" tutorial for this API (no popup) */}
+                  {openTutorial === step.id && (
+                    <ApiTutorialPanel
+                      tutorial={getProviderTutorial(step.id)}
+                      docsUrl={step.docsUrl}
+                      docsLabel={step.docsLabel}
+                      lang={tutorialLang}
+                      onLangChange={setTutorialLang}
+                    />
                   )}
 
                   {/* Inline add (providers: key; Apify: token) */}
