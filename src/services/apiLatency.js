@@ -5,6 +5,14 @@
 // No key material, no PII, no prompt/image data is stored here — only
 // timings and success/failure counters per provider id.
 //
+// Stats are per CAPABILITY ('vision' | 'text'): a provider that answers
+// short text fast but vision slowly (or vice versa) must not be ranked
+// for vision by its text timings. Entries are stored under
+// `${providerId}:${capability}`; entries stored by older versions under
+// the bare provider id are kept as a fallback when no fresh scoped stats
+// exist, so ranking does not degrade to "unknown" on day one (they age
+// out after the stale window).
+//
 // Persistence: localStorage (`csvtree_api_latency_v1`) so a ranking
 // survives reloads; an in-memory mirror serves the hot path. Stats
 // older than STALE_AFTER_MS are treated as unknown (a provider that
@@ -61,20 +69,34 @@ function isFresh(stats) {
   return Date.now() - (stats.updatedAt || 0) < LATENCY_STALE_AFTER_MS;
 }
 
+// Scoped stats first; fall back to a legacy unscoped entry (written by
+// older versions, which mixed capabilities) when no fresh scoped stats
+// exist. Returns null when neither is fresh.
+function lookupStats(stats, providerId, capability) {
+  const scoped = stats[`${providerId}:${capability}`];
+  if (isFresh(scoped)) return scoped;
+  const legacy = stats[providerId];
+  if (isFresh(legacy)) return legacy;
+  return null;
+}
+
 /**
  * Record one attempt outcome for a provider.
  * @param {string} providerId
  * @param {number} ms - wall-clock duration of the attempt
  * @param {boolean} ok - whether the attempt succeeded
+ * @param {string} [capability='vision'] - 'vision' (image in) or 'text'
  */
-export function record(providerId, ms, ok = true) {
+export function record(providerId, ms, ok = true, capability = 'vision') {
   if (!providerId || !Number.isFinite(ms) || ms < 0) return;
+  const cap = capability === 'text' ? 'text' : 'vision';
+  const key = `${providerId}:${cap}`;
   const stats = load();
-  const prev = stats[providerId];
+  const prev = stats[key];
   const emaMs = prev && Number.isFinite(prev.emaMs)
     ? prev.emaMs + EMA_ALPHA * (ms - prev.emaMs)
     : ms;
-  stats[providerId] = {
+  stats[key] = {
     emaMs,
     samples: (prev?.samples || 0) + 1,
     successes: (prev?.successes || 0) + (ok ? 1 : 0),
@@ -87,9 +109,9 @@ export function record(providerId, ms, ok = true) {
 }
 
 /** Read-only snapshot of one provider's stats, or null when unknown/stale. */
-export function getStats(providerId) {
-  const stats = load()[providerId];
-  if (!isFresh(stats)) return null;
+export function getStats(providerId, capability = 'vision') {
+  const stats = lookupStats(load(), providerId, capability);
+  if (!stats) return null;
   return { ...stats };
 }
 
@@ -103,7 +125,7 @@ export function getAllStats() {
 }
 
 /**
- * Rank provider ids fastest-first by EMA latency.
+ * Rank provider ids fastest-first by EMA latency for one capability.
  *
  * - Providers with fresh success history come first, sorted by EMA.
  * - Unknown providers (no fresh stats) sort AFTER every known-healthy
@@ -112,10 +134,10 @@ export function getAllStats() {
  * - Providers that have only ever failed sort last.
  * - Ties / unknowns keep their input order (stable).
  */
-export function rankProviders(ids) {
+export function rankProviders(ids, capability = 'vision') {
   const stats = load();
   const scored = (ids || []).map((id, idx) => {
-    const s = stats[id];
+    const s = lookupStats(stats, id, capability);
     const fresh = isFresh(s);
     let tier;
     if (fresh && s.successes > 0) tier = 0; // known healthy

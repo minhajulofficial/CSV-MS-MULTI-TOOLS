@@ -1093,11 +1093,13 @@ function providerHasHealthyAttempt(providerId) {
   return false;
 }
 
-export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
+export function buildAttemptPlan(selectedProvider = getSelectedProvider(), capability = 'vision') {
   const includeFallback = getAutoFallback();
   const mode = apiMode;
-  // Latency-ranked provider order; selected leads only if healthy.
-  const ranked = rankProviders(PROVIDERS.map((p) => p.id));
+  // Latency-ranked provider order for this capability (vision and text
+  // timings are tracked separately — a provider fast at text may be slow
+  // at vision); selected leads only if healthy.
+  const ranked = rankProviders(PROVIDERS.map((p) => p.id), capability);
   const providerOrder = providerHasHealthyAttempt(selectedProvider)
     ? [selectedProvider, ...ranked.filter((id) => id !== selectedProvider)]
     : ranked;
@@ -1453,7 +1455,7 @@ async function timedFetch(url, options, externalSignal) {
 }
 
 // Hedge delay for the attempt race (ms). Tunable for tests / admin
-// tuning; default is HEDGE_DELAY_MS (8s) from apiHedge.js.
+// tuning; default is HEDGE_DELAY_MS (4s) from apiHedge.js.
 export { HEDGE_DELAY_MS };
 let hedgeDelayMs = HEDGE_DELAY_MS;
 
@@ -2385,7 +2387,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
         responseText = await withRetry(providerId, (sig) =>
           callProvider(providerId, keyValue, prompt, imageBase64, mimeType, undefined, sig), signal);
       }
-      recordLatency(providerId, nowMs() - startedAt, true);
+      recordLatency(providerId, nowMs() - startedAt, true, 'vision');
       if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
       else if (source !== 'pool') markKeyUsed(providerId, keyValue);
       return { responseText, providerId, keyValue, adminProvided, source };
@@ -2393,7 +2395,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
       // Hedge loser aborted: not a failure — no health marking, no
       // latency record, no error entry.
       if (isAbortError(err) || signal?.aborted) throw err;
-      recordLatency(providerId, nowMs() - startedAt, false);
+      recordLatency(providerId, nowMs() - startedAt, false, 'vision');
       const isAuth = isKeyAuthError(err);
       const isRate = isRateLimitError(err);
       const isQuota = isDailyQuotaError(err);
@@ -2896,12 +2898,15 @@ export { ADMIN_EMAIL };
 // @param {object} [callbacks] - onFallback({ from, to, reason })
 export async function runVisionAi(instructionText, imageBase64 = null, mimeType = 'image/png', callbacks = {}) {
   const selected = getSelectedProvider();
-  const plan = buildAttemptPlan(selected);
+  // Text-mode calls (short text in/out) and vision calls (image in)
+  // have very different latency profiles — rank providers by the
+  // capability actually being used (see apiLatency.js).
+  const textMode = !!(callbacks && callbacks.textMode);
+  const plan = buildAttemptPlan(selected, textMode ? 'text' : 'vision');
   if (!plan.length) {
     throw new Error(noKeyMessage(selected));
   }
   const maxTokens = Number(callbacks && callbacks.maxTokens) || undefined;
-  const textMode = !!(callbacks && callbacks.textMode);
   const callOpts = (maxTokens || textMode) ? { ...(maxTokens ? { maxTokens } : {}), ...(textMode ? { textMode: true } : {}) } : undefined;
   const errors = [];
   const tokenRetryDone = new Set();
@@ -2927,7 +2932,7 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
     };
     try {
       const out = await attemptFn(callOpts);
-      recordLatency(providerId, nowMs() - startedAt, true);
+      recordLatency(providerId, nowMs() - startedAt, true, textMode ? 'text' : 'vision');
       return out;
     } catch (err) {
       if (isAbortError(err) || signal?.aborted) throw err;
@@ -2943,13 +2948,13 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
         const next = Math.max(256, Math.floor(cur / 2));
         try {
           const out = await attemptFn({ ...(callOpts || {}), maxTokens: next });
-          recordLatency(providerId, nowMs() - startedAt, true);
+          recordLatency(providerId, nowMs() - startedAt, true, textMode ? 'text' : 'vision');
           return out;
         } catch (err2) {
           curErr = err2;
         }
       }
-      recordLatency(providerId, nowMs() - startedAt, false);
+      recordLatency(providerId, nowMs() - startedAt, false, textMode ? 'text' : 'vision');
       const isAuth = isKeyAuthError(curErr);
       const isRate = isRateLimitError(curErr);
       const isQuota = isDailyQuotaError(curErr);

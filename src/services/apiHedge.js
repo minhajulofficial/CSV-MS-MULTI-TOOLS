@@ -13,11 +13,20 @@
 // timedFetch into the underlying fetch) so a losing in-flight request
 // is actually cancelled instead of burning provider quota.
 //
+// The default delay is 4s: vision calls typically take 5-30s, so an 8s
+// hedge left a stalled first attempt unchallenged for too long, while
+// racing from t=0 would burn a second provider call on EVERY
+// generation (2x quota/RPM burn). 4s only spends the second call when
+// the first is actually slow, and still lets sub-4s first attempts win
+// alone. The RPM gate sleeps inside the job, so a first attempt stuck
+// in its provider's RPM window is also rescued by the hedge — the
+// timer keeps running while the job waits.
+//
 // Returns `{ value, index }` for the winning job. If every job fails,
 // rejects with an Error whose `.errors` array holds each job's error
 // in job order. Aborted losers never surface as errors.
 
-export const HEDGE_DELAY_MS = 8000;
+export const HEDGE_DELAY_MS = 4000;
 
 export function isAbortError(err) {
   return !!err && (err.name === 'AbortError' || err.code === 20 || /aborted/i.test(String(err.message || '')));

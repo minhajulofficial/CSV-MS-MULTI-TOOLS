@@ -10,6 +10,7 @@ import {
   getSelectedProvider, getProvider, listKeysMasked,
 } from '../services/aiApi';
 import { shouldGateTool } from '../services/apiOnboarding';
+import { getBatchConcurrency } from '../services/generationConcurrency';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -380,7 +381,7 @@ export default function GeneratorWorkbench() {
       const passPending = pending; // captured for closures
 
       const plan = (userDoc?.plan || 'free').toLowerCase();
-      const concurrency = admin ? 5 : plan === 'plus' ? 5 : plan === 'pro' ? 3 : 1;
+      const concurrency = getBatchConcurrency({ isAdmin: admin, plan });
       const { results } = await generateBulk(inputFiles, options, {
         burst: true,
         concurrency,
@@ -636,7 +637,7 @@ export default function GeneratorWorkbench() {
     const fileObjects = failedEntries.map((e) => e.file);
 
     const { results } = await generateBulk(fileObjects, options, {
-      concurrency: 5,
+      concurrency: getBatchConcurrency({ isAdmin: admin, plan: userDoc?.plan || 'free' }),
       shouldAbort: () => abortRef.current.aborted,
       onCompressed: (idx, info) => {
         const targetId = targetIds[idx];
