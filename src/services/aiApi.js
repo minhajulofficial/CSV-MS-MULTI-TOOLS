@@ -17,6 +17,9 @@
 
 import { ADMIN_EMAIL } from './userService';
 import { syncKeysToFirestore, hydrateKeysFromFirestore } from './keySync';
+import { record as recordLatency, rankProviders } from './apiLatency.js';
+import { raceWithHedge, HEDGE_DELAY_MS, isAbortError } from './apiHedge.js';
+import { getCached, putCached, computeMetadataCacheKey } from './apiCache.js';
 import {
   DREAMSTIME_CATEGORIES,
   AI_CATEGORY_ID,
@@ -547,6 +550,11 @@ export function setSelectedProvider(provider) {
 }
 
 export function getAutoFallback() {
+  // Permanent auto-fallback: the admin flag is the only switch. The
+  // user localStorage toggle is read ONLY when the admin flag was
+  // never set (e.g. before SettingsContext pushes settings) so old
+  // browsers keep the previous default-ON behaviour.
+  if (adminFallbackEnabled !== null) return adminFallbackEnabled;
   try {
     const v = localStorage.getItem(AUTO_FALLBACK_KEY);
     if (v === null) return true;
@@ -556,7 +564,25 @@ export function getAutoFallback() {
   }
 }
 
+// Admin-only fallback switch, pushed from SettingsContext (Builder D:
+// `settings.api?.fallbackEnabled`, default true). `null` = never set.
+let adminFallbackEnabled = null;
+
+export function setAdminFallbackEnabled(enabled) {
+  // `null`/`undefined` clears the flag (localStorage fallback applies
+  // again); any other value coerces to boolean, defaulting to true.
+  adminFallbackEnabled = enabled == null ? null : enabled !== false;
+}
+
+export function getAdminFallbackEnabled() {
+  return adminFallbackEnabled;
+}
+
 export function setAutoFallback(enabled) {
+  // No-op compat: the user toggle no longer controls routing (see
+  // getAutoFallback / setAdminFallbackEnabled). Kept so old callers
+  // (ApiKeysModal) don't break; the stored value is only honoured
+  // while the admin flag was never set.
   try { localStorage.setItem(AUTO_FALLBACK_KEY, enabled ? '1' : '0'); } catch {}
 }
 
@@ -661,6 +687,78 @@ export function isAdminApiIncluded() {
 // True when users are allowed to add/use their own keys (modes 1 & 2).
 export function canUsersAddOwnKeys() {
   return apiMode !== API_MODES.ADMIN_ONLY;
+}
+
+// ---------------------------------------------------------------------------
+// Shared API pool (client side).
+//
+// Pool keys are NEVER sent to the browser. A pool attempt is
+// represented in the attempt plan as { source: 'pool', keyValue: null }
+// and executed via POST /api/ai-pool, which picks a healthy pooled
+// key server-side (Builder B). The call is authenticated with the
+// signed-in user's Firebase ID token — the same pattern the Adobe
+// Tracker uses (`currentUser.getIdToken()` in ToolAdobeTracker.jsx).
+// The token provider is wired from AuthContext (Builder D); until it
+// is registered, pool attempts are not built at all, and if no token
+// is available at call time the pool attempt fails fast so the
+// generation falls through to admin keys instead of failing.
+// ---------------------------------------------------------------------------
+
+// () => Promise<string|null> — wired by AuthContext to
+// `auth.currentUser?.getIdToken()`. Null = signed out / not wired.
+let idTokenProvider = null;
+let poolEnabled = true;
+
+export function setIdTokenProvider(fn) {
+  idTokenProvider = typeof fn === 'function' ? fn : null;
+}
+
+export function setPoolEnabled(enabled) {
+  poolEnabled = enabled !== false;
+}
+
+export function isPoolAvailable() {
+  return poolEnabled && !!idTokenProvider;
+}
+
+async function getPoolIdToken() {
+  if (!idTokenProvider) return null;
+  try {
+    const token = await idTokenProvider();
+    return typeof token === 'string' && token ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Call one provider through the server-side shared pool.
+ * The pool key is picked server-side; the browser never sees it.
+ * @returns {Promise<string>} the provider's raw response text
+ */
+export async function callPoolProvider(providerId, prompt, imageBase64, mimeType, opts, signal) {
+  const idToken = await getPoolIdToken();
+  if (!idToken) {
+    throw new Error('Shared pool unavailable: sign in to use pooled keys.');
+  }
+  const body = { providerId, prompt, imageBase64, mimeType };
+  if (opts && Number(opts.maxTokens)) body.maxTokens = Number(opts.maxTokens);
+  if (opts && opts.textMode) body.textMode = true;
+  const response = await timedFetch('/api/ai-pool', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(body),
+  }, signal);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false) {
+    throw new Error(data.message || `Pool request failed (${response.status}).`);
+  }
+  const text = data.text ?? data.response ?? '';
+  if (!text) throw new Error('Pool returned an empty response.');
+  return text;
 }
 
 // ---------------------------------------------------------------------------
@@ -849,11 +947,20 @@ export function canUseProviderOnPlan(providerId, plan = currentUserPlan) {
 //
 //   MODE 2 (user → admin fallback):
 //     0. Selected provider's active + other USER keys (least-recently-used)
-//     1. Selected provider's ADMIN key (fallback when user keys fail)
-//     2. (auto-fallback) other providers: user keys, then admin key
+//     1. (auto-fallback) other providers: user keys, then admin key
 //     This is the key difference from the old behaviour: the user's own
 //     key is always tried FIRST; the admin key only kicks in once the
 //     user's key is exhausted or failing. Admin keys in cooldown skipped.
+//
+// Attempt-source order (routing slice): own keys → pool keys → admin
+// keys. Pool attempts are a single slot for the leading provider (the
+// server tries its pooled keys for that provider); admin keys are the
+// final safety net. The whole plan is capped at MAX_ATTEMPTS.
+//
+// Provider order is latency-ranked (apiLatency): the selected provider
+// leads ONLY when it is healthy (has an eligible key / admin key /
+// pool access). When the selected provider is cooling down or has no
+// usable key, the fastest healthy provider leads instead.
 //
 //   MODE 3 (admin only):
 //     0. Admin key for selected provider (skip if cooling down)
@@ -866,24 +973,31 @@ export function canUseProviderOnPlan(providerId, plan = currentUserPlan) {
 // key shouldn't be retried across every user while it's known-bad.
 // The plan is also capped at MAX_ATTEMPTS so one generation can no
 // longer walk every keyed provider in sequence.
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
+
+// True when the provider can lead a generation right now: it has at
+// least one eligible own key, a non-cooling admin key, or pool access.
+function providerHasHealthyAttempt(providerId) {
+  if (!isProviderEnabled(providerId)) return false;
+  if (!canUseProviderOnPlan(providerId)) return false;
+  if (listKeys(providerId).some((k) => isKeyEligible(k))) return true;
+  if (apiMode !== API_MODES.USER_ONLY) {
+    const adminKey = getEffectiveAdminKey(providerId);
+    if (adminKey && !isAdminKeyCoolingDown(providerId, adminKey)) return true;
+  }
+  if (apiMode !== API_MODES.ADMIN_ONLY && isPoolAvailable()) return true;
+  return false;
+}
+
 export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
   const includeFallback = getAutoFallback();
   const mode = apiMode;
-  const providerOrder = [
-    selectedProvider,
-    ...PROVIDERS.map((p) => p.id).filter((id) => id !== selectedProvider),
-  ];
+  // Latency-ranked provider order; selected leads only if healthy.
+  const ranked = rankProviders(PROVIDERS.map((p) => p.id));
+  const providerOrder = providerHasHealthyAttempt(selectedProvider)
+    ? [selectedProvider, ...ranked.filter((id) => id !== selectedProvider)]
+    : ranked;
   const attempts = [];
-
-  // Decide, per provider, whether its admin key goes before or after the
-  // provider's user keys. In MODE 3 there are no user keys and admin is
-  // first. In MODE 2 the user's own keys must win, so admin is a fallback
-  // that comes AFTER that provider's user attempts — but still before we
-  // move on to other providers. Admin-provisioned *paid* tiers historically
-  // burned admin first; this new contract makes user-first the rule so a
-  // user's key is never wasted behind shared quota.
-  const adminBeforeUser = false;
 
   function pushAdmin(providerId) {
     if (mode === API_MODES.USER_ONLY) return;
@@ -914,24 +1028,40 @@ export function buildAttemptPlan(selectedProvider = getSelectedProvider()) {
     });
   }
 
-  providerOrder.forEach((providerId) => {
-    if (providerId !== selectedProvider && !includeFallback) return;
-    if (!isProviderEnabled(providerId)) return;
-    if (!canUseProviderOnPlan(providerId)) return;
+  // Pool attempts carry NO key value: the server picks a healthy pooled
+  // key for the provider. One pool slot per plan (for the leading
+  // provider) so the admin safety net still fits inside MAX_ATTEMPTS.
+  let poolPushed = false;
+  function pushPool(providerId) {
+    if (poolPushed) return;
+    if (mode === API_MODES.ADMIN_ONLY) return;
+    if (!isPoolAvailable()) return;
+    poolPushed = true;
+    attempts.push({
+      providerId,
+      keyValue: null,
+      keyMasked: 'pool',
+      adminProvided: false,
+      source: 'pool',
+    });
+  }
 
-    if (adminBeforeUser) {
-      pushAdmin(providerId);
-      pushUserKeys(providerId);
-    } else {
-      // User-first: try the provider's own keys, then the admin key as a
-      // fallback for that same provider, before moving to the next one.
-      pushUserKeys(providerId);
-      pushAdmin(providerId);
-    }
-  });
+  // Source order is fixed: ALL own keys first (provider order), then
+  // the pool slot, then admin keys. Each phase walks the providers in
+  // latency-ranked order.
+  function consider(fn) {
+    providerOrder.forEach((providerId) => {
+      if (providerId !== selectedProvider && !includeFallback) return;
+      if (!isProviderEnabled(providerId)) return;
+      if (!canUseProviderOnPlan(providerId)) return;
+      fn(providerId);
+    });
+  }
+  consider(pushUserKeys);
+  consider(pushPool);
+  consider(pushAdmin);
 
-  // Cap the chain: selected provider first, then the next best keyed
-  // providers, at most MAX_ATTEMPTS in total.
+  // Cap the chain: at most MAX_ATTEMPTS in total.
   return attempts.slice(0, MAX_ATTEMPTS);
 }
 
@@ -1071,7 +1201,8 @@ function blobToBase64(blob) {
 
 const rpmTimestamps = {};
 
-async function rpmGate(providerId) {
+async function rpmGate(providerId, signal) {
+  if (signal?.aborted) throw abortError();
   const provider = getProvider(providerId);
   const limit = provider.rpm || 30;
   const window = 60_000;
@@ -1080,14 +1211,47 @@ async function rpmGate(providerId) {
   if (rpmTimestamps[providerId].length >= limit) {
     const oldest = rpmTimestamps[providerId][0];
     const waitMs = window - (now - oldest) + 50;
-    await sleep(waitMs);
-    return rpmGate(providerId);
+    await abortableSleep(waitMs, signal);
+    return rpmGate(providerId, signal);
   }
   rpmTimestamps[providerId].push(Date.now());
 }
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function abortError() {
+  if (typeof DOMException === 'function') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+// Sleep that rejects promptly when the hedge loser is aborted, so a
+// cancelled attempt does not sit in the RPM queue for up to 60s.
+function abortableSleep(ms, signal) {
+  if (!signal) return sleep(ms);
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function nowMs() {
+  return typeof performance !== 'undefined' && performance.now
+    ? performance.now()
+    : Date.now();
 }
 
 // ---------------------------------------------------------------------------
@@ -1103,14 +1267,16 @@ function sleep(ms) {
 const RETRY_DELAYS = [500];
 const REQUEST_TIMEOUT = 60_000;
 
-async function withRetry(providerId, fn) {
+async function withRetry(providerId, fn, externalSignal) {
   let lastErr;
   for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
     try {
-      await rpmGate(providerId);
-      return await fn();
+      await rpmGate(providerId, externalSignal);
+      return await fn(externalSignal);
     } catch (err) {
       lastErr = err;
+      // Hedge loser aborted: never retry a cancelled attempt.
+      if (externalSignal?.aborted) throw err;
       if (!isRetryable(err) || attempt === RETRY_DELAYS.length) throw err;
       await sleep(RETRY_DELAYS[attempt]);
     }
@@ -1162,14 +1328,48 @@ function cooldownForError(err) {
   return KEY_REHAB_MS;
 }
 
-async function timedFetch(url, options) {
+async function timedFetch(url, options, externalSignal) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT);
+  let onExternalAbort = null;
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      throw abortError();
+    }
+    onExternalAbort = () => ctrl.abort();
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   try {
     return await fetch(url, { ...options, signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
+    if (onExternalAbort) externalSignal.removeEventListener('abort', onExternalAbort);
   }
+}
+
+// Hedge delay for the attempt race (ms). Tunable for tests / admin
+// tuning; default is HEDGE_DELAY_MS (8s) from apiHedge.js.
+export { HEDGE_DELAY_MS };
+let hedgeDelayMs = HEDGE_DELAY_MS;
+
+export function setHedgeDelayMs(ms) {
+  const n = Number(ms);
+  if (Number.isFinite(n) && n >= 0) hedgeDelayMs = n;
+}
+
+export function getHedgeDelayMs() {
+  return hedgeDelayMs;
+}
+
+/**
+ * Run the attempt plan with hedged racing (see apiHedge.js).
+ * `jobs` is one `(signal) => Promise<value>` per plan entry; the
+ * first success wins and losers are aborted. Returns the winner as
+ * `{ value, index }`; throws the race error when every job fails.
+ */
+async function runAttemptsHedged(plan, jobs) {
+  return raceWithHedge(jobs, { hedgeMs: hedgeDelayMs });
 }
 
 // ---------------------------------------------------------------------------
@@ -1470,7 +1670,7 @@ async function callOpenAICompatible(endpoint, headers, modelId, prompt, imageBas
       temperature: 0.3,
       max_tokens: (opts && Number(opts.maxTokens)) || 1024,
     }),
-  });
+  }, opts?.signal);
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
@@ -1549,7 +1749,7 @@ async function callOpenRouter(apiKey, prompt, imageBase64, mimeType, opts) {
   );
 }
 
-async function callCloudflare(apiKey, prompt, imageBase64, mimeType) {
+async function callCloudflare(apiKey, prompt, imageBase64, mimeType, opts) {
   // The user provides the key as "ACCOUNT_ID:API_TOKEN" because the URL
   // requires the account id. Either order of identifier vs token would
   // require parsing — colon-separated is the simplest format that doesn't
@@ -1594,7 +1794,7 @@ async function callCloudflare(apiKey, prompt, imageBase64, mimeType) {
       max_tokens: 1024,
       temperature: 0.3,
     }),
-  });
+  }, opts?.signal);
 
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}));
@@ -1693,7 +1893,7 @@ async function callDeepInfra(apiKey, prompt, imageBase64, mimeType, opts) {
   );
 }
 
-async function callCerebras(apiKey, prompt, imageBase64, mimeType) {
+async function callCerebras(apiKey, prompt, imageBase64, mimeType, opts) {
   // Cerebras hosts text-only models on the free tier — drop the image
   // payload but keep the prompt. The deterministic post-processing in
   // enforceUserSettings() still applies whatever the LLM returns.
@@ -1712,7 +1912,7 @@ async function callCerebras(apiKey, prompt, imageBase64, mimeType) {
       temperature: 0.3,
       max_tokens: 1024,
     }),
-  });
+  }, opts?.signal);
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
     throw new Error(err.error?.message || err.message || `Cerebras error: ${response.status}`);
@@ -1723,7 +1923,7 @@ async function callCerebras(apiKey, prompt, imageBase64, mimeType) {
   return text;
 }
 
-async function callCohere(apiKey, prompt, imageBase64, mimeType) {
+async function callCohere(apiKey, prompt, imageBase64, mimeType, opts) {
   // Cohere v2 chat API has its own schema, but it accepts the same
   // multipart user content shape used by OpenAI: { type: "text" } and
   // { type: "image_url", image_url: { url: data-uri } }.
@@ -1746,7 +1946,7 @@ async function callCohere(apiKey, prompt, imageBase64, mimeType) {
       ],
       temperature: 0.3,
     }),
-  });
+  }, opts?.signal);
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
     throw new Error(err.message || err.error || `Cohere error: ${response.status}`);
@@ -1805,8 +2005,7 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType, opts) {
             ...jsonMime,
           },
         }),
-      }
-    );
+      }, opts?.signal);
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
@@ -1845,8 +2044,7 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType, opts) {
                 ],
                 generationConfig: { temperature: 0.3, maxOutputTokens: outTokens, ...jsonMime },
               }),
-            }
-          );
+            }, opts?.signal);
           if (retry.ok) {
             const data = await retry.json();
             const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -1947,7 +2145,7 @@ async function callClaude(apiKey, prompt, imageBase64, mimeType, opts) {
       max_tokens: (opts && Number(opts.maxTokens)) || 1024,
       messages: [{ role: 'user', content }],
     }),
-  });
+  }, opts?.signal);
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
     throw new Error(err.error?.message || err.message || `Anthropic error: ${response.status}`);
@@ -1959,24 +2157,27 @@ async function callClaude(apiKey, prompt, imageBase64, mimeType, opts) {
   return text;
 }
 
-async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType, opts) {
+async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType, opts, signal) {
+  // The hedge signal rides inside opts so every provider fn receives
+  // it without a signature change at each call site.
+  const callOpts = signal ? { ...(opts || {}), signal } : opts;
   switch (providerId) {
-    case 'groq':       return callGroq(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'gemini':     return callGemini(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'mistral':    return callMistral(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'openai':     return callOpenAI(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'openrouter': return callOpenRouter(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'cloudflare': return callCloudflare(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'nvidia':     return callNvidia(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'cohere':     return callCohere(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'together':   return callTogether(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'sambanova':  return callSambaNova(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'deepinfra':  return callDeepInfra(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'cerebras':   return callCerebras(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'xai':        return callXAI(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'anthropic':  return callClaude(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'huggingface': return callHuggingFace(apiKey, prompt, imageBase64, mimeType, opts);
-    case 'deepseek':   return callDeepSeek(apiKey, prompt, imageBase64, mimeType, opts);
+    case 'groq':       return callGroq(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'gemini':     return callGemini(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'mistral':    return callMistral(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'openai':     return callOpenAI(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'openrouter': return callOpenRouter(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'cloudflare': return callCloudflare(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'nvidia':     return callNvidia(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'cohere':     return callCohere(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'together':   return callTogether(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'sambanova':  return callSambaNova(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'deepinfra':  return callDeepInfra(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'cerebras':   return callCerebras(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'xai':        return callXAI(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'anthropic':  return callClaude(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'huggingface': return callHuggingFace(apiKey, prompt, imageBase64, mimeType, callOpts);
+    case 'deepseek':   return callDeepSeek(apiKey, prompt, imageBase64, mimeType, callOpts);
     default: throw new Error(`Unknown provider: ${providerId}`);
   }
 }
@@ -2033,26 +2234,62 @@ export async function generateMetadata(file, options, callbacks = {}) {
   }
 
   const selected = getSelectedProvider();
+  const selectedProvider = getProvider(selected);
+  // Result cache (metadata mode only): same original file bytes +
+  // same output-affecting options + same selected provider/model.
+  // A hit returns immediately — no LLM call, no credit charge.
+  let cacheKey = null;
+  if (options.mode !== 'img2prompt') {
+    cacheKey = await computeMetadataCacheKey({
+      file,
+      options,
+      providerId: selected,
+      modelId: selectedProvider ? selectedProvider.modelId : '',
+    });
+    if (cacheKey) {
+      const cached = getCached(cacheKey);
+      if (cached) {
+        return { ...cached, _meta: { ...(cached._meta || {}), cached: true } };
+      }
+    }
+  }
+
   const plan = buildAttemptPlan(selected);
   if (!plan.length) {
     throw new Error(noKeyMessage(selected));
   }
 
   const errors = [];
-  let lastSuccessfulProvider = null;
-  let lastSuccessfulKey = null;
-  for (let i = 0; i < plan.length; i++) {
-    const { providerId, keyValue, keyMasked, adminProvided } = plan[i];
+  // Hedged race over the attempt plan (see apiHedge.js): attempt 1
+  // starts at once; if it stalls past the hedge delay, attempt 2
+  // starts in parallel; a fast failure starts the next attempt
+  // immediately. First success wins; losers are aborted.
+  const jobs = plan.map((attempt, i) => async (signal) => {
+    const { providerId, keyValue, keyMasked, adminProvided, source } = attempt;
     const providerName = getProvider(providerId).name;
     if (callbacks.onAttempt) {
       try { callbacks.onAttempt({ providerId, providerName, keyMasked, attempt: i + 1, total: plan.length, adminProvided: !!adminProvided }); } catch {}
     }
-    let responseText;
+    const startedAt = nowMs();
     try {
-      responseText = await withRetry(providerId, () =>
-        callProvider(providerId, keyValue, prompt, imageBase64, mimeType)
-      );
+      let responseText;
+      if (source === 'pool') {
+        // Pool attempts carry no key value — the server picks a
+        // healthy pooled key for this provider.
+        responseText = await callPoolProvider(providerId, prompt, imageBase64, mimeType, undefined, signal);
+      } else {
+        responseText = await withRetry(providerId, (sig) =>
+          callProvider(providerId, keyValue, prompt, imageBase64, mimeType, undefined, sig), signal);
+      }
+      recordLatency(providerId, nowMs() - startedAt, true);
+      if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
+      else if (source !== 'pool') markKeyUsed(providerId, keyValue);
+      return { responseText, providerId, keyValue, adminProvided, source };
     } catch (err) {
+      // Hedge loser aborted: not a failure — no health marking, no
+      // latency record, no error entry.
+      if (isAbortError(err) || signal?.aborted) throw err;
+      recordLatency(providerId, nowMs() - startedAt, false);
       const isAuth = isKeyAuthError(err);
       const isRate = isRateLimitError(err);
       const isQuota = isDailyQuotaError(err);
@@ -2070,7 +2307,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
         markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
       }
       errors.push({ providerId, providerName, keyMasked, message: err.message || String(err) });
-      // Fallback callback fires only when we *will* try another attempt.
+      // Fallback callback fires only when another attempt exists.
       if (i + 1 < plan.length && callbacks.onFallback) {
         const next = plan[i + 1];
         try {
@@ -2081,128 +2318,131 @@ export async function generateMetadata(file, options, callbacks = {}) {
           });
         } catch {}
       }
-      continue;
+      throw err;
     }
-    lastSuccessfulProvider = providerId;
-    lastSuccessfulKey = keyValue;
-    if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
-    else markKeyUsed(providerId, keyValue);
+  });
 
-    const meta = {
-      originalSize: compressed.originalSize,
-      compressedSize: compressed.compressedSize,
-      provider: lastSuccessfulProvider,
-      fallback: lastSuccessfulProvider !== selected,
-    };
-    if (options.mode === 'img2prompt') {
-      let result = enforceUserSettings(
-        { prompt: extractImg2PromptText(responseText), _meta: meta },
-        options,
-      );
-      // The LLM frequently undershoots the requested minimum length on
-      // the first pass. Re-prompt the same key once asking it to expand
-      // the response, then keep whichever attempt is closer to the
-      // requested range. We only retry on undershoot (not overshoot —
-      // that's already truncated to max in enforceUserSettings).
-      if (result.prompt && result.promptBoundsOk === false
-          && result.prompt.length < result.promptBoundsMin) {
-        try {
-          const extendPrompt = buildExtendPrompt(result.prompt, result.promptBoundsMin, result.promptBoundsMax);
-          const retryText = await withRetry(providerId, () =>
-            callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
-          );
-          const retried = enforceUserSettings(
-            { prompt: extractImg2PromptText(retryText), _meta: { ...meta, extended: true } },
-            options,
-          );
-          if (retried.prompt && retried.prompt.length > result.prompt.length) {
-            result = retried;
-          }
-        } catch {
-          // Best-effort retry — keep the original short result rather
-          // than failing the whole generation.
-        }
-      }
-      return result;
-    }
-    const parsed = parseMetadataResponse(responseText);
-    let result = enforceUserSettings({ ...parsed, _meta: meta }, options);
-    // Title-length undershoot retry: vision LLMs habitually return
-    // 40-70 char titles and ignore the schema's STRICT instruction.
-    // When the post-enforcement title is below the configured min,
-    // feed it back asking for a longer rewrite, then run the response
-    // through enforceUserSettings again so banned-words / prefix /
-    // suffix / max-truncation all stay consistent. Best-effort — if
-    // the retry fails we keep the original short title + amber badge.
-    if (typeof result?.title === 'string'
-        && result.titleBoundsOk === false
-        && result.titleLength < result.titleBoundsMin) {
+  let winner;
+  try {
+    winner = await runAttemptsHedged(plan, jobs);
+  } catch (err) {
+    // Every (provider, key) attempt failed.
+    const summary = errors.map((e) => `${e.providerName} (${e.keyMasked}): ${e.message}`).join(' · ');
+    throw new Error(buildFriendlyFailureMessage(errors, summary));
+  }
+  const { responseText, providerId, keyValue } = winner.value;
+  const lastSuccessfulProvider = providerId;
+
+  const meta = {
+    originalSize: compressed.originalSize,
+    compressedSize: compressed.compressedSize,
+    provider: lastSuccessfulProvider,
+    fallback: lastSuccessfulProvider !== selected,
+  };
+  if (options.mode === 'img2prompt') {
+    let result = enforceUserSettings(
+      { prompt: extractImg2PromptText(responseText), _meta: meta },
+      options,
+    );
+    // The LLM frequently undershoots the requested minimum length on
+    // the first pass. Re-prompt the same key once asking it to expand
+    // the response, then keep whichever attempt is closer to the
+    // requested range. We only retry on undershoot (not overshoot —
+    // that's already truncated to max in enforceUserSettings).
+    if (result.prompt && result.promptBoundsOk === false
+        && result.prompt.length < result.promptBoundsMin) {
       try {
-        const extendPrompt = buildTitleExtendPrompt(
-          result.title,
-          result.titleBoundsMin,
-          result.titleBoundsMax,
-          options.negativeTitleWords,
-        );
+        const extendPrompt = buildExtendPrompt(result.prompt, result.promptBoundsMin, result.promptBoundsMax);
         const retryText = await withRetry(providerId, () =>
           callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
         );
-        const extended = extractTitleText(retryText);
-        if (extended && extended.length > result.title.length) {
-          // The extension prompt asks the LLM to honour the same
-          // negative-word list, but we still run it through
-          // enforceUserSettings so the banned-word filter + max
-          // truncation + prefix/suffix re-application + fresh
-          // bounds-ok flag all stay deterministic. Keep the
-          // original keywords + description untouched.
-          result = enforceUserSettings(
-            { ...result, title: extended, _meta: { ...meta, titleExtended: true } },
-            options,
-          );
+        const retried = enforceUserSettings(
+          { prompt: extractImg2PromptText(retryText), _meta: { ...meta, extended: true } },
+          options,
+        );
+        if (retried.prompt && retried.prompt.length > result.prompt.length) {
+          result = retried;
         }
       } catch {
-        // Keep the original short title if the retry path fails.
-      }
-    }
-    // Keyword-count undershoot retry: mirror the prompt-extension path
-    // for img2prompt. When the model returns fewer than the configured
-    // min, ask it for ONLY the deficit (with the existing list visible
-    // so it doesn't repeat) and merge dedup'd. Best-effort — if the
-    // retry fails or returns junk, we keep the original short list.
-    if (Array.isArray(result?.keywords)
-        && result.keywordsBoundsOk === false
-        && result.keywords.length < result.keywordsBoundsMin) {
-      try {
-        const extendPrompt = buildKeywordsExtendPrompt(
-          result.keywords,
-          result.keywordsBoundsMin,
-          result.keywordsBoundsMax,
-          options.negativeKeywords,
-        );
-        const retryText = await withRetry(providerId, () =>
-          callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
-        );
-        const extra = parseKeywordExtension(retryText);
-        if (extra.length) {
-          const merged = [...result.keywords, ...extra];
-          // Run merged list back through enforceUserSettings so it gets
-          // banned-word filter + dedup + max-slice + fresh badge flags.
-          result = enforceUserSettings(
-            { ...result, keywords: merged, _meta: { ...meta, extended: true } },
-            options,
-          );
-        }
-      } catch {
-        // Keep the original short result if the retry path fails.
+        // Best-effort retry — keep the original short result rather
+        // than failing the whole generation.
       }
     }
     return result;
   }
-
-  // Every (provider, key) attempt failed.
-  void lastSuccessfulKey;
-  const summary = errors.map((e) => `${e.providerName} (${e.keyMasked}): ${e.message}`).join(' · ');
-  throw new Error(buildFriendlyFailureMessage(errors, summary));
+  const parsed = parseMetadataResponse(responseText);
+  let result = enforceUserSettings({ ...parsed, _meta: meta }, options);
+  // Title-length undershoot retry: vision LLMs habitually return
+  // 40-70 char titles and ignore the schema's STRICT instruction.
+  // When the post-enforcement title is below the configured min,
+  // feed it back asking for a longer rewrite, then run the response
+  // through enforceUserSettings again so banned-words / prefix /
+  // suffix / max-truncation all stay consistent. Best-effort — if
+  // the retry fails we keep the original short title + amber badge.
+  if (typeof result?.title === 'string'
+      && result.titleBoundsOk === false
+      && result.titleLength < result.titleBoundsMin) {
+    try {
+      const extendPrompt = buildTitleExtendPrompt(
+        result.title,
+        result.titleBoundsMin,
+        result.titleBoundsMax,
+        options.negativeTitleWords,
+      );
+      const retryText = await withRetry(providerId, () =>
+        callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
+      );
+      const extended = extractTitleText(retryText);
+      if (extended && extended.length > result.title.length) {
+        // The extension prompt asks the LLM to honour the same
+        // negative-word list, but we still run it through
+        // enforceUserSettings so the banned-word filter + max
+        // truncation + prefix/suffix re-application + fresh
+        // bounds-ok flag all stay deterministic. Keep the
+        // original keywords + description untouched.
+        result = enforceUserSettings(
+          { ...result, title: extended, _meta: { ...meta, titleExtended: true } },
+          options,
+        );
+      }
+    } catch {
+      // Keep the original short title if the retry path fails.
+    }
+  }
+  // Keyword-count undershoot retry: mirror the prompt-extension path
+  // for img2prompt. When the model returns fewer than the configured
+  // min, ask it for ONLY the deficit (with the existing list visible
+  // so it doesn't repeat) and merge dedup'd. Best-effort — if the
+  // retry fails or returns junk, we keep the original short list.
+  if (Array.isArray(result?.keywords)
+      && result.keywordsBoundsOk === false
+      && result.keywords.length < result.keywordsBoundsMin) {
+    try {
+      const extendPrompt = buildKeywordsExtendPrompt(
+        result.keywords,
+        result.keywordsBoundsMin,
+        result.keywordsBoundsMax,
+        options.negativeKeywords,
+      );
+      const retryText = await withRetry(providerId, () =>
+        callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
+      );
+      const extra = parseKeywordExtension(retryText);
+      if (extra.length) {
+        const merged = [...result.keywords, ...extra];
+        // Run merged list back through enforceUserSettings so it gets
+        // banned-word filter + dedup + max-slice + fresh badge flags.
+        result = enforceUserSettings(
+          { ...result, keywords: merged, _meta: { ...meta, extended: true } },
+          options,
+        );
+      }
+    } catch {
+      // Keep the original short result if the retry path fails.
+    }
+  }
+  if (cacheKey) putCached(cacheKey, result);
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -2560,56 +2800,77 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   const textMode = !!(callbacks && callbacks.textMode);
   const callOpts = (maxTokens || textMode) ? { ...(maxTokens ? { maxTokens } : {}), ...(textMode ? { textMode: true } : {}) } : undefined;
   const errors = [];
-  let lastProvider = null;
   const tokenRetryDone = new Set();
-  for (let i = 0; i < plan.length; i++) {
-    const { providerId, keyValue, adminProvided } = plan[i];
+  // Hedged race over the attempt plan (see apiHedge.js): same rules
+  // as generateMetadata — first success wins, losers aborted, fast
+  // failures start the next attempt immediately. NOTE: prompt
+  // outputs are never cached (fresh variety expected).
+  const jobs = plan.map((attempt, i) => async (signal) => {
+    const { providerId, keyValue, adminProvided, source } = attempt;
+    const startedAt = nowMs();
     // eslint-disable-next-line no-loop-func
-    const attempt = async (opts) => {
-      const text = await withRetry(providerId, () =>
-        callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, opts)
-      );
-      lastProvider = providerId;
+    const attemptFn = async (opts) => {
+      let text;
+      if (source === 'pool') {
+        text = await callPoolProvider(providerId, instructionText, imageBase64, mimeType, opts, signal);
+      } else {
+        text = await withRetry(providerId, (sig) =>
+          callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, opts, sig), signal);
+      }
       if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
-      else markKeyUsed(providerId, keyValue);
-      return { text, provider: lastProvider, fallback: lastProvider !== selected };
+      else if (source !== 'pool') markKeyUsed(providerId, keyValue);
+      return { text, provider: providerId, fallback: providerId !== selected };
     };
     try {
-      return await attempt(callOpts);
+      const out = await attemptFn(callOpts);
+      recordLatency(providerId, nowMs() - startedAt, true);
+      return out;
     } catch (err) {
+      if (isAbortError(err) || signal?.aborted) throw err;
       // Provider says our max_tokens is too large for its tier (e.g. Groq
       // free OTPM 1000) — retry SAME key once with a halved budget before
       // rotating. Never park the key for this: the key is fine, only the
       // requested size was wrong.
-      const tokenKey = `${providerId}|${keyValue}`;
+      const tokenKey = `${providerId}|${keyValue || 'pool'}`;
       let curErr = err;
       if (!tokenRetryDone.has(tokenKey) && /reduce max_tokens|output tokens|expected output|maximum .*tokens|too large|completion_tokens/i.test(String(curErr?.message || ''))) {
         tokenRetryDone.add(tokenKey);
         const cur = Number((callOpts && callOpts.maxTokens) || 1024);
         const next = Math.max(256, Math.floor(cur / 2));
         try {
-          return await attempt({ ...(callOpts || {}), maxTokens: next });
+          const out = await attemptFn({ ...(callOpts || {}), maxTokens: next });
+          recordLatency(providerId, nowMs() - startedAt, true);
+          return out;
         } catch (err2) {
           curErr = err2;
         }
       }
+      recordLatency(providerId, nowMs() - startedAt, false);
       const isAuth = isKeyAuthError(curErr);
       const isRate = isRateLimitError(curErr);
       const isQuota = isDailyQuotaError(curErr);
       if (adminProvided) {
         markAdminKeyCooldown(providerId, keyValue, curErr);
-      } else if (isQuota) {
+      } else if (source === 'user' && isQuota) {
         markAllProviderKeysUnhealthy(providerId);
-      } else if (isAuth || isRate) {
+      } else if (source === 'user' && (isAuth || isRate)) {
         markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr));
       }
+      // Pool failures are tracked server-side; nothing to park locally.
       errors.push({ providerId, message: curErr.message || String(curErr) });
       if (i + 1 < plan.length && callbacks.onFallback) {
         try {
           callbacks.onFallback({ from: providerId, to: plan[i + 1].providerId, reason: curErr.message || String(curErr) });
         } catch {}
       }
+      throw curErr;
     }
+  });
+  let winner;
+  try {
+    winner = await runAttemptsHedged(plan, jobs);
+  } catch (err) {
+    throw new Error(`All AI providers failed: ${errors.map((e) => e.message).join(' | ')}`);
   }
-  throw new Error(`All AI providers failed: ${errors.map((e) => e.message).join(' | ')}`);
+  return winner.value;
 }

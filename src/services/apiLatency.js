@@ -1,0 +1,145 @@
+// Per-provider latency / health stats (client-side, lightweight).
+//
+// Used by buildAttemptPlan in aiApi.js to order candidate providers
+// fastest-first instead of the static PROVIDERS declaration order.
+// No key material, no PII, no prompt/image data is stored here — only
+// timings and success/failure counters per provider id.
+//
+// Persistence: localStorage (`csvtree_api_latency_v1`) so a ranking
+// survives reloads; an in-memory mirror serves the hot path. Stats
+// older than STALE_AFTER_MS are treated as unknown (a provider that
+// was slow during an outage should not stay deprioritised forever).
+
+const STORAGE_KEY = 'csvtree_api_latency_v1';
+
+// Weight of the newest sample in the exponential moving average.
+const EMA_ALPHA = 0.3;
+
+// Stats not updated within this window are treated as unknown.
+export const LATENCY_STALE_AFTER_MS = 60 * 60 * 1000; // 1h
+
+let memory = null; // { [providerId]: { emaMs, samples, successes, failures, lastMs, lastErrorAt, updatedAt } }
+
+function load() {
+  if (memory) return memory;
+  memory = {};
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([id, s]) => {
+          if (!s || typeof s !== 'object') return;
+          const emaMs = Number(s.emaMs);
+          if (!Number.isFinite(emaMs) || emaMs < 0) return;
+          memory[id] = {
+            emaMs,
+            samples: Math.max(0, Number(s.samples) || 0),
+            successes: Math.max(0, Number(s.successes) || 0),
+            failures: Math.max(0, Number(s.failures) || 0),
+            lastMs: Number.isFinite(Number(s.lastMs)) ? Number(s.lastMs) : null,
+            lastErrorAt: Number.isFinite(Number(s.lastErrorAt)) ? Number(s.lastErrorAt) : null,
+            updatedAt: Number.isFinite(Number(s.updatedAt)) ? Number(s.updatedAt) : 0,
+          };
+        });
+      }
+    }
+  } catch {}
+  return memory;
+}
+
+function persist() {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(memory || {}));
+  } catch {}
+}
+
+function isFresh(stats) {
+  if (!stats) return false;
+  if (!Number.isFinite(stats.emaMs)) return false;
+  return Date.now() - (stats.updatedAt || 0) < LATENCY_STALE_AFTER_MS;
+}
+
+/**
+ * Record one attempt outcome for a provider.
+ * @param {string} providerId
+ * @param {number} ms - wall-clock duration of the attempt
+ * @param {boolean} ok - whether the attempt succeeded
+ */
+export function record(providerId, ms, ok = true) {
+  if (!providerId || !Number.isFinite(ms) || ms < 0) return;
+  const stats = load();
+  const prev = stats[providerId];
+  const emaMs = prev && Number.isFinite(prev.emaMs)
+    ? prev.emaMs + EMA_ALPHA * (ms - prev.emaMs)
+    : ms;
+  stats[providerId] = {
+    emaMs,
+    samples: (prev?.samples || 0) + 1,
+    successes: (prev?.successes || 0) + (ok ? 1 : 0),
+    failures: (prev?.failures || 0) + (ok ? 0 : 1),
+    lastMs: ms,
+    lastErrorAt: ok ? (prev?.lastErrorAt ?? null) : Date.now(),
+    updatedAt: Date.now(),
+  };
+  persist();
+}
+
+/** Read-only snapshot of one provider's stats, or null when unknown/stale. */
+export function getStats(providerId) {
+  const stats = load()[providerId];
+  if (!isFresh(stats)) return null;
+  return { ...stats };
+}
+
+/** All fresh stats (copy). */
+export function getAllStats() {
+  const out = {};
+  Object.entries(load()).forEach(([id, s]) => {
+    if (isFresh(s)) out[id] = { ...s };
+  });
+  return out;
+}
+
+/**
+ * Rank provider ids fastest-first by EMA latency.
+ *
+ * - Providers with fresh success history come first, sorted by EMA.
+ * - Unknown providers (no fresh stats) sort AFTER every known-healthy
+ *   provider — an unknown provider never jumps ahead of a provider
+ *   that is known to answer quickly.
+ * - Providers that have only ever failed sort last.
+ * - Ties / unknowns keep their input order (stable).
+ */
+export function rankProviders(ids) {
+  const stats = load();
+  const scored = (ids || []).map((id, idx) => {
+    const s = stats[id];
+    const fresh = isFresh(s);
+    let tier;
+    if (fresh && s.successes > 0) tier = 0; // known healthy
+    else if (fresh) tier = 2; // known, but never succeeded
+    else tier = 1; // unknown / stale
+    return {
+      id,
+      idx,
+      tier,
+      emaMs: fresh && Number.isFinite(s?.emaMs) ? s.emaMs : Infinity,
+    };
+  });
+  scored.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    if (a.emaMs !== b.emaMs) return a.emaMs - b.emaMs;
+    return a.idx - b.idx;
+  });
+  return scored.map((s) => s.id);
+}
+
+/** Clear all latency stats (memory + storage). Used by tests / reset. */
+export function resetLatencyStats() {
+  memory = {};
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
+  } catch {}
+}
