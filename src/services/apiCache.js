@@ -100,6 +100,19 @@ export function putCached(key, value, opts = {}) {
   persist();
 }
 
+/** Remove one entry by key (no-op when absent). Used to evict entries
+ * that fail validation on read — e.g. an empty result stored before the
+ * callers started validating completeness. */
+export function removeCached(key) {
+  if (!key) return;
+  const entries = load();
+  const idx = entries.findIndex((e) => e.key === key);
+  if (idx !== -1) {
+    entries.splice(idx, 1);
+    persist();
+  }
+}
+
 /** Clear the whole cache (memory + storage). */
 export function clearApiCache() {
   memory = [];

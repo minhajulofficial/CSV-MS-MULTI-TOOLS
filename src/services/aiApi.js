@@ -19,7 +19,7 @@ import { ADMIN_EMAIL } from './userService';
 import { syncKeysToFirestore, hydrateKeysFromFirestore } from './keySync';
 import { record as recordLatency, rankProviders } from './apiLatency.js';
 import { raceWithHedge, HEDGE_DELAY_MS, isAbortError } from './apiHedge.js';
-import { getCached, putCached, computeMetadataCacheKey } from './apiCache.js';
+import { getCached, putCached, removeCached, computeMetadataCacheKey } from './apiCache.js';
 import {
   DREAMSTIME_CATEGORIES,
   AI_CATEGORY_ID,
@@ -2355,7 +2355,13 @@ export async function generateMetadata(file, options, callbacks = {}) {
     if (cacheKey) {
       const cached = getCached(cacheKey);
       if (cached) {
-        return { ...cached, _meta: { ...(cached._meta || {}), cached: true } };
+        if (isCompleteMetadataResult(cached)) {
+          return { ...cached, _meta: { ...(cached._meta || {}), cached: true } };
+        }
+        // Poisoned entry (stored before the empty-result gate existed):
+        // drop it so this image is regenerated instead of returning the
+        // empty result instantly for the rest of the 24h TTL.
+        removeCached(cacheKey);
       }
     }
   }
@@ -2386,6 +2392,27 @@ export async function generateMetadata(file, options, callbacks = {}) {
       } else {
         responseText = await withRetry(providerId, (sig) =>
           callProvider(providerId, keyValue, prompt, imageBase64, mimeType, undefined, sig), signal);
+      }
+      // Per-attempt completeness check (metadata mode only): a response
+      // with no title or no keywords array has no post-race rescue path
+      // (both extension retries require the field to exist), so fail the
+      // ATTEMPT here — the hedged race moves on to the next provider/key
+      // instead of the whole generation failing. An unparseable response
+      // fails the attempt the same way (previously it escaped after the
+      // race with no fallback at all). An EMPTY array is deliberately
+      // allowed through: the post-race keyword-extension retry can still
+      // rescue it, and the final gate below is the last word.
+      // Throwing before the success record also keeps the failure out of
+      // the provider's success EMA (the catch below records it as a
+      // failure instead).
+      if (options.mode !== 'img2prompt') {
+        const attempt = enforceUserSettings(parseMetadataResponse(responseText), options);
+        if (typeof attempt?.title !== 'string' || !attempt.title.trim()) {
+          throw new Error('Provider returned a result with no title.');
+        }
+        if (!Array.isArray(attempt?.keywords)) {
+          throw new Error('Provider returned a result with no keywords.');
+        }
       }
       recordLatency(providerId, nowMs() - startedAt, true, 'vision');
       if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
@@ -2547,6 +2574,15 @@ export async function generateMetadata(file, options, callbacks = {}) {
       // Keep the original short result if the retry path fails.
     }
   }
+  // Final completeness gate: the extension retries above have had their
+  // best-effort chance. A result that is STILL missing its title or has
+  // an empty keywords list is not a usable generation — fail it so the
+  // workbench's retry passes retry the file and, if they all fail, it
+  // shows as FAILED (never as success, never charged). Short-but-nonempty
+  // lists pass: the amber undershoot badge covers those.
+  if (!isCompleteMetadataResult(result)) {
+    throw new Error('The AI returned an incomplete result (missing title or keywords). Please try again.');
+  }
   if (cacheKey) putCached(cacheKey, result);
   return result;
 }
@@ -2638,6 +2674,21 @@ function applyAffix(text, prefix, suffix) {
   return out.replace(/\s{2,}/g, ' ').trim();
 }
 
+/**
+ * A metadata result is usable only when it has a non-empty title AND a
+ * non-empty keywords list. Short-but-nonempty lists are usable (the amber
+ * undershoot badge covers them); only truly empty/missing fields fail.
+ * Used by the post-retry gate and the cache-hit validation in
+ * generateMetadata. Exported for tests.
+ */
+export function isCompleteMetadataResult(result) {
+  return !!result
+    && typeof result.title === 'string'
+    && result.title.trim().length > 0
+    && Array.isArray(result.keywords)
+    && result.keywords.length > 0;
+}
+
 function enforceUserSettings(result, options) {
   if (!result) return result;
   const { mode, prefix, suffix, negativeTitleWords, negativeKeywords, negativePromptWords } = options;
@@ -2677,6 +2728,14 @@ function enforceUserSettings(result, options) {
   // Keywords: strip banned, dedupe case-insensitively (vision LLMs love
   // to repeat themselves), then slice to max. Record count + bounds-ok
   // so the badge surfaces under the keywords field.
+  // Models sometimes return keywords as one comma-separated string
+  // instead of an array — normalise it so the array logic below (and the
+  // undershoot retry, which requires an array) can see it. A missing or
+  // null field stays non-array and is caught by the completeness checks
+  // in generateMetadata.
+  if (typeof result.keywords === 'string') {
+    result.keywords = result.keywords.split(/[,\n]+/).map((k) => k.trim()).filter(Boolean);
+  }
   if (Array.isArray(result.keywords)) {
     let kws = filterBannedKeywords(result.keywords, negativeKeywords);
     const seen = new Set();
