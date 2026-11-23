@@ -9,6 +9,7 @@ import {
 } from '../services/userService';
 import { getApiMode } from '../services/aiApi';
 import { shouldGateTool } from '../services/apiOnboarding';
+import { planHasIncludedApi } from '../utils/pricing';
 import { getCurrentSubscription, getSubscriptionStatus } from '../services/subscriptionService';
 
 /**
@@ -74,9 +75,10 @@ export function useToolGate(toolKey) {
       else if (cost > 0 && !currentUser) reason = 'sign-in-required';
       // API onboarding lock (PLAN §4.6): API-keyed tools only, admins
       // bypass, apiMode 3 (admin-only) voids it, and it lifts entirely
-      // when the admin turns onboarding off. Placed after sign-in /
+      // when the admin turns onboarding off. A per-plan Included API
+      // flag voids it for that plan's users. Placed after sign-in /
       // premium checks so the user sees the setup task, not a credit error.
-      else if (shouldGateTool({ toolKey, settings, userDoc, isAdmin: admin, apiMode: getApiMode() })) reason = 'api-onboarding-required';
+      else if (shouldGateTool({ toolKey, settings, userDoc, isAdmin: admin, apiMode: getApiMode(), includedApi: planHasIncludedApi(settings, plan) })) reason = 'api-onboarding-required';
       else if (cost > 0 && credits < cost) reason = 'out-of-credits';
     }
     const allowed = reason === null;

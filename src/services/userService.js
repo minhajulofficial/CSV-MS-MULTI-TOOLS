@@ -827,6 +827,7 @@ export const DEFAULT_SETTINGS = {
   // copy, features and icon from the Pricing editor.
   freePlan: {
     name: 'Free',
+    includedApi: false,
     credits: 50,
     description: 'Try every feature, no card required.',
     icon: 'sparkles',
@@ -868,6 +869,7 @@ export const DEFAULT_SETTINGS = {
   prices: {
     starter: {
       name: 'Starter',
+      includedApi: false,
       price: 60,
       currency: 'BDT',
       credits: 2000,
@@ -895,6 +897,7 @@ export const DEFAULT_SETTINGS = {
     },
     pro: {
       name: 'Pro',
+      includedApi: false,
       price: 200,
       currency: 'BDT',
       credits: 5000,
@@ -923,6 +926,7 @@ export const DEFAULT_SETTINGS = {
     },
     growth: {
       name: 'Growth',
+      includedApi: false,
       price: 400,
       currency: 'BDT',
       credits: 12000,
@@ -951,6 +955,7 @@ export const DEFAULT_SETTINGS = {
     },
     'scale-6': {
       name: 'Scale 6',
+      includedApi: false,
       price: 1000,
       currency: 'BDT',
       credits: 5000,
@@ -979,6 +984,7 @@ export const DEFAULT_SETTINGS = {
     },
     'scale-12': {
       name: 'Scale 12',
+      includedApi: false,
       price: 1800,
       currency: 'BDT',
       credits: 5000,
@@ -1007,6 +1013,7 @@ export const DEFAULT_SETTINGS = {
     },
     'scale-18': {
       name: 'Scale 18',
+      includedApi: false,
       price: 2500,
       currency: 'BDT',
       credits: 5000,
@@ -1035,6 +1042,7 @@ export const DEFAULT_SETTINGS = {
     },
     'scale-24': {
       name: 'Scale 24',
+      includedApi: false,
       price: 3400,
       currency: 'BDT',
       credits: 5000,
@@ -1063,6 +1071,7 @@ export const DEFAULT_SETTINGS = {
     },
     student: {
       name: 'Student',
+      includedApi: false,
       price: 4500,
       currency: 'BDT',
       credits: 5000,

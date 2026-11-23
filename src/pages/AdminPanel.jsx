@@ -89,7 +89,7 @@ import AdobeTrackerTab from '../components/admin/AdobeTrackerTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
-import { sortedPriceEntries } from '../utils/pricing';
+import { sortedPriceEntries, planHasIncludedApi } from '../utils/pricing';
 import { countPaidUsers, planBreakdown, filterUsersByPlan } from '../services/adminPanelHelpers';
 import TierApiKeysCard from '../components/admin/TierApiKeysCard';
 import { ADMIN_THEMES, ADMIN_DISABLED_BTN, groupOfTab, themeForTab } from '../components/admin/adminTheme';
@@ -1558,15 +1558,15 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {(tab === 'ai-providers' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-default-provider' || tab === 'ai-api-mode' || tab === 'ai-onboarding') && settingsDraft && (
+      {(tab === 'ai-providers' || tab === 'ai-api-config' || tab === 'ai-models' || tab === 'ai-api-mode' || tab === 'ai-onboarding') && settingsDraft && (
         <div className="space-y-4">
           <div className={`flex gap-1 ${theme.card} p-1 overflow-x-auto`}>
-            {[['ai-providers', 'Providers'], ['ai-api-mode', 'API Mode'], ['ai-api-config', 'API Configuration'], ['ai-models', 'Models'], ['ai-default-provider', 'Default Provider'], ['ai-onboarding', 'API Onboarding']].map(([id, label]) => (
+            {[['ai-providers', 'Providers'], ['ai-api-mode', 'API Mode'], ['ai-api-config', 'API Configuration'], ['ai-models', 'Models'], ['ai-onboarding', 'API Onboarding']].map(([id, label]) => (
               <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id ? theme.pillActive : theme.pillIdle}`}>{label}</button>
             ))}
           </div>
           <div className={`${theme.card} p-5`}>
-            <AdminSectionHeader theme={theme} icon={Cpu} title={`AI Providers — ${tab === 'ai-api-mode' ? 'API Mode' : tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-default-provider' ? 'Default Provider' : tab === 'ai-onboarding' ? 'API Onboarding' : 'Providers'}`} tagline="AI Providers are separate from System Settings so tool configuration stays logically clean." />
+            <AdminSectionHeader theme={theme} icon={Cpu} title={`AI Providers — ${tab === 'ai-api-mode' ? 'API Mode' : tab === 'ai-api-config' ? 'API Configuration' : tab === 'ai-models' ? 'Models' : tab === 'ai-onboarding' ? 'API Onboarding' : 'Providers'}`} tagline="AI Providers are separate from System Settings so tool configuration stays logically clean." />
             {tab === 'ai-api-mode' ? (
               <ApiModeSelector
                 value={settingsDraft.apiMode}
@@ -1582,14 +1582,6 @@ export default function AdminPanel() {
                     <span className={`text-[10px] px-2 py-1 rounded-full font-bold uppercase ${settingsDraft.aiProviders?.[p.id] !== false ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' : 'bg-gray-200 dark:bg-gray-700 text-[#64748B] dark:text-gray-400'}`}>{settingsDraft.aiProviders?.[p.id] !== false ? 'On' : 'Off'}</span>
                   </div>
                 ))}
-              </div>
-            ) : tab === 'ai-default-provider' ? (
-              <div className="space-y-3">
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#0B1F14] dark:text-gray-100">Default Provider</label>
-                <select value={settingsDraft.aiProviders?.defaultProvider || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, aiProviders: { ...(settingsDraft.aiProviders || {}), defaultProvider: e.target.value } })} className="w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm">
-                  <option value="">— Auto —</option>
-                  {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
               </div>
             ) : tab === 'ai-onboarding' ? (
               <ApiOnboardingAdminCard
@@ -2028,6 +2020,18 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
     poolByProvider: byProvider,
     todayByProvider,
   });
+  // Included API (per-plan): which plans let members use AI without
+  // their own keys, served from the pool. Display names, in plan order.
+  const includedApiPlans = useMemo(() => {
+    const names = [];
+    if (planHasIncludedApi(draft, 'free')) names.push(draft?.freePlan?.name || 'Free');
+    Object.entries(draft?.prices || {})
+      .sort(([, a], [, b]) => (Number(a?.order) || 99) - (Number(b?.order) || 99))
+      .forEach(([id, plan]) => {
+        if (planHasIncludedApi(draft, id)) names.push(plan?.name || id);
+      });
+    return names;
+  }, [draft]);
   return (
     <div className="space-y-4">
       <p className="text-xs text-[#64748B] dark:text-gray-400">
@@ -2081,6 +2085,11 @@ function ApiOnboardingAdminCard({ draft, setDraft, poolStats, poolLoading, poolE
       <div className={`${theme.inner} p-4`}>
         <h3 className="text-sm font-bold flex items-center gap-2"><KeyRound size={14} className="text-[#15803D] dark:text-green-400" /> API Pool</h3>
         <p className="text-[11px] text-[#64748B] dark:text-gray-400 mt-1">Encrypted copies of users&apos; keys, served server-side only when a member&apos;s own key hits its limit. Key values are never shown here.</p>
+        <p className="text-xs text-[#64748B] dark:text-gray-400 mt-2">
+          {includedApiPlans.length > 0
+            ? `Included API is ON for: ${includedApiPlans.join(', ')}`
+            : 'Included API is OFF for all plans.'}
+        </p>
         {poolLoading ? (
           <p className="text-xs text-[#64748B] dark:text-gray-400 mt-3 flex items-center gap-2"><Loader2 size={12} className="animate-spin" /> Loading pool stats…</p>
         ) : (

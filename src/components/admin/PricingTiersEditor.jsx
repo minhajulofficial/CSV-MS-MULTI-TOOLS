@@ -77,6 +77,7 @@ export default function PricingTiersEditor({
         studentOnly: false,
         description: '',
         highlight: false,
+        includedApi: false,
         icon: 'sparkles',
         order: nextOrder,
         features: [],
@@ -231,6 +232,14 @@ function FreePlanCard({ plan, onChange }) {
         features={safe.features || []}
         onChange={(features) => onChange({ features })}
       />
+      <div className="mt-3">
+        <Field label="Included API">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
+            <input type="checkbox" checked={!!safe.includedApi} onChange={(e) => onChange({ includedApi: e.target.checked })} className="rounded" />
+            <span className="text-xs text-[#0B1F14] dark:text-gray-100">Users on this plan use AI without adding their own keys (served from the shared pool).</span>
+          </label>
+        </Field>
+      </div>
       <div className="mt-3 pt-3 border-t border-[#E6EBE8] dark:border-[#1E3327]">
         <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-2">Credit reset</p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -384,6 +393,12 @@ function PlanCard({ id, plan, onChange, onRequestRemove }) {
           <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
             <input type="checkbox" checked={!!safe.studentOnly} onChange={(e) => onChange({ studentOnly: e.target.checked })} className="rounded" />
             <span className="text-xs text-[#0B1F14] dark:text-gray-100">Only for students (hidden from public pricing)</span>
+          </label>
+        </Field>
+        <Field label="Included API">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] cursor-pointer">
+            <input type="checkbox" checked={!!safe.includedApi} onChange={(e) => onChange({ includedApi: e.target.checked })} className="rounded" />
+            <span className="text-xs text-[#0B1F14] dark:text-gray-100">Users on this plan use AI without adding their own keys (served from the shared pool).</span>
           </label>
         </Field>
       </div>

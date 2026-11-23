@@ -17,7 +17,7 @@
 
 import { ADMIN_EMAIL } from './userService';
 import { syncKeysToFirestore, hydrateKeysFromFirestore } from './keySync';
-import { record as recordLatency, rankProviders, setLatencyUserUid } from './apiLatency.js';
+import { record as recordLatency, setLatencyUserUid } from './apiLatency.js';
 import { raceWithHedge, HEDGE_DELAY_MS, isAbortError } from './apiHedge.js';
 import { getCached, putCached, removeCached, computeMetadataCacheKey } from './apiCache.js';
 import {
@@ -110,6 +110,7 @@ export const PROVIDERS = [
     free: true,
     rpm: 30,
     keyPrefix: 'gsk_',
+    keyHint: 'gsk_…',
   },
   {
     id: 'gemini',
@@ -129,6 +130,7 @@ export const PROVIDERS = [
     // but the throttle here is still well below their cap.
     rpm: 10,
     keyPrefix: 'AIza',
+    keyHint: 'AIza…',
   },
   {
     id: 'mistral',
@@ -141,6 +143,7 @@ export const PROVIDERS = [
     free: true,
     rpm: 6,
     keyPrefix: '',
+    keyHint: '32–33 letters and numbers',
   },
   {
     id: 'openrouter',
@@ -153,6 +156,7 @@ export const PROVIDERS = [
     free: true,
     rpm: 20,
     keyPrefix: 'sk-or-',
+    keyHint: 'sk-or-…',
   },
   {
     id: 'sambanova',
@@ -197,6 +201,7 @@ export const PROVIDERS = [
     free: false,
     rpm: 60,
     keyPrefix: 'sk-',
+    keyHint: 'sk-…',
   },
   {
     id: 'nvidia',
@@ -264,6 +269,7 @@ export const PROVIDERS = [
     free: false,
     rpm: 60,
     keyPrefix: 'xai-',
+    keyHint: 'xai-…',
     proxied: true,
   },
   {
@@ -463,9 +469,56 @@ export function maskKey(key) {
   return `${key.slice(0, 4)}...${key.slice(-4)}`;
 }
 
+// Per-provider key format checks (idea: CSVNest provider storage —
+// adapted, not copied; CSV Tree's own provider ids and rules).
+// Only providers with a well-known key shape are checked. The rest
+// accept any non-empty value, so a future provider format never
+// blocks a valid key. A mistyped key is rejected HERE, before it is
+// saved locally or contributed to the shared pool — a bad key in the
+// pool would burn other members' attempts too.
+// (CSVNest rejects unknown providers outright; CSV Tree deliberately
+// does not — most of its 16 providers have no public key format.)
+const KEY_FORMAT_RULES = {
+  // Gemini keys start with AIza (or AQ. for the alternate issuance).
+  gemini: (v) => v.startsWith('AIza') || v.startsWith('AQ.'),
+  groq: (v) => v.startsWith('gsk_') && v.length >= 20,
+  // Mistral keys are 32–33 alphanumeric characters, nothing else.
+  mistral: (v) => /^[A-Za-z0-9]{32,33}$/.test(v),
+  openrouter: (v) => v.startsWith('sk-or-') && v.length >= 20,
+  openai: (v) => v.startsWith('sk-') && v.length >= 20,
+  xai: (v) => v.startsWith('xai-') && v.length >= 20,
+  // Cloudflare keys are "account-id:api-token" — callCloudflare splits
+  // on ':' and throws without both parts, so require the shape up front.
+  cloudflare: (v) => {
+    const i = v.indexOf(':');
+    return i > 0 && i < v.length - 1;
+  },
+};
+
+// Short format hint for the provider ("AIza…", "gsk_…"), shown in the
+// add-key input placeholder via the step's keyHint. '' when the
+// provider has no known shape.
+export function keyFormatHint(providerId) {
+  const p = PROVIDERS.find((x) => x.id === providerId);
+  return (p && p.keyHint) || '';
+}
+
+// True when `value` plausibly belongs to `providerId` (or the provider
+// has no known shape, in which case anything non-empty passes).
+export function isValidKeyFormat(providerId, value) {
+  const rule = KEY_FORMAT_RULES[providerId];
+  if (!rule) return true;
+  return rule(String(value || '').trim());
+}
+
 export function addKey(provider, value) {
   const trimmed = (value || '').trim();
   if (!trimmed) throw new Error('API key is empty.');
+  if (!isValidKeyFormat(provider, trimmed)) {
+    const hint = keyFormatHint(provider);
+    const name = (PROVIDERS.find((x) => x.id === provider) || {}).name || provider;
+    throw new Error(`Invalid ${name} key.${hint ? ` Expected format: ${hint}.` : ''}`);
+  }
   const store = readRawStoreForWrite();
   const list = store[provider] || [];
   const exists = list.some((k) => deobfuscate(k.value) === trimmed);
@@ -799,6 +852,29 @@ export function canUsersAddOwnKeys() {
 }
 
 // ---------------------------------------------------------------------------
+// Per-plan Included API (per-plan version of mode 3): plans whose users
+// use AI without adding their own keys. Pushed from SettingsContext
+// (pushProviderConfig) as a flat { free: bool, [planId]: bool } map.
+// `currentUserPlan` (set by AuthContext) decides whether the CURRENT
+// user is included. Used by noKeyMessage so an included user with an
+// empty plan hears "AI is not available right now" instead of being
+// told to "add a key".
+// ---------------------------------------------------------------------------
+let includedApiPlans = null; // null = never pushed (treat as none included)
+
+export function setIncludedApiPlans(map) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) { includedApiPlans = null; return; }
+  const out = {};
+  for (const [k, v] of Object.entries(map)) out[String(k).toLowerCase()] = v === true;
+  includedApiPlans = out;
+}
+
+export function isIncludedApiUser(plan = currentUserPlan) {
+  if (!includedApiPlans) return false;
+  return includedApiPlans[String(plan || 'free').toLowerCase()] === true;
+}
+
+// ---------------------------------------------------------------------------
 // Shared API pool (client side).
 //
 // Pool keys are NEVER sent to the browser. A pool attempt is
@@ -1043,48 +1119,83 @@ export function canUseProviderOnPlan(providerId, plan = currentUserPlan) {
   return Boolean(adminKeys[providerId]);
 }
 
-// Build the ordered list of (providerId, keyValue, keyMasked) attempts
-// for a single generation.
+// Build the ordered list of (provider, source) slots for a single
+// generation — one slot per (provider, source) pair, in sequence (B):
 //
-// The plan now depends on the site-wide `apiMode`:
+//   1. USER phase: one slot per provider that has >=1 eligible user
+//      key, in PROVIDER_PRIORITY_ORDER.
+//   2. VAULT phase: one slot per provider (pool access only — the
+//      server tries its pooled keys for that provider), same order.
+//   3. ADMIN phase: one slot per provider with an effective admin key,
+//      same order — the final safety net.
 //
-//   MODE 1 (user only):
-//     0. Selected provider's active key
-//     1. Selected provider's other eligible keys, least-recently-used first
-//     2. (auto-fallback) every other enabled provider's user keys
-//     Admin keys are never consulted.
+// A slot's job walks that provider's eligible keys in order (active
+// key first, then least-recently-used) until one succeeds or all fail,
+// so a quest-complete user (2 keys x 5 providers) no longer needs a
+// per-key cap to reach the vault. The whole plan is capped at
+// MAX_ATTEMPTS slots; the hedged race (apiHedge.js, 4s stagger) means
+// the cap is a worst-case bound, not typical cost — most generations
+// run 1-2 concurrent calls.
 //
-//   MODE 2 (user → admin fallback):
-//     0. Selected provider's active + other USER keys (least-recently-used)
-//     1. (auto-fallback) other providers: user keys, then admin key
-//     This is the key difference from the old behaviour: the user's own
-//     key is always tried FIRST; the admin key only kicks in once the
-//     user's key is exhausted or failing. Admin keys in cooldown skipped.
+// Modes (unchanged semantics, new order):
+//   MODE 1 (user only): user phase + vault phase, no admin slots.
+//   MODE 2 (user -> admin fallback): all three phases (default).
+//   MODE 3 (admin only): admin phase only; user keys and pool ignored.
 //
-// Attempt-source order (routing slice): own keys → pool keys → admin
-// keys — INTERLEAVED as [own₁, pool, own₂] (see buildAttemptPlan), so
-// the pool slot is reachable even when the user has many own keys.
-// The pool attempt is a single slot for the leading provider (the
-// server tries its pooled keys for that provider); admin keys are the
-// final safety net. The whole plan is capped at MAX_ATTEMPTS.
+// Auto-fallback OFF (admin-only switch, settings.api.fallbackEnabled)
+// restricts the plan to the FIRST provider in priority order (Gemini)
+// across all three phases — there is no "selected provider" any more,
+// so the old "selected provider only" meaning is gone. Fallback stays
+// fully admin-controlled, exactly as before (no user-facing toggle).
 //
-// Provider order is latency-ranked (apiLatency): the selected provider
-// leads ONLY when it is healthy (has an eligible key / admin key /
-// pool access). When the selected provider is cooling down or has no
-// usable key, the fastest healthy provider leads instead.
+// Provider order is the fixed PROVIDER_PRIORITY_ORDER — latency
+// ranking (apiLatency) no longer orders anything, though record()
+// keeps collecting stats for admin analytics. The selected provider
+// no longer leads; getSelectedProvider() stays exported for compat
+// (cache keys, pre-checks) but its value is vestigial for routing.
 //
-//   MODE 3 (admin only):
-//     0. Admin key for selected provider (skip if cooling down)
-//     1. (auto-fallback) admin keys for every other enabled provider
-//     User keys are ignored entirely.
-//
-// Unhealthy user keys still in cooldown are dropped from the plan
+// Unhealthy user keys still in cooldown are dropped from the slot
 // entirely (no last-resort tail): retrying a known-bad key only burns
-// timeout budget. Admin keys in cooldown are dropped outright — a shared
-// key shouldn't be retried across every user while it's known-bad.
-// The plan is also capped at MAX_ATTEMPTS so one generation can no
-// longer walk every keyed provider in sequence.
-export const MAX_ATTEMPTS = 3;
+// timeout budget. Admin keys in cooldown are dropped outright.
+export const MAX_ATTEMPTS = 15;
+
+// Fixed provider priority order (quality-first, user-decided
+// 2026-11-23): Gemini first, then Groq, Mistral, OpenRouter,
+// Cloudflare. Briefly changed to a limit-first order on 2026-11-23
+// 23:03 and reverted the same day at 23:05 ("age gemini deo") —
+// quality first, fallback covers the tight limits.
+export const PROVIDER_PRIORITY_ORDER = ['gemini', 'groq', 'mistral', 'openrouter', 'cloudflare'];
+
+// Priority order first, then any other enabled + plan-allowed
+// provider in PROVIDERS declaration order — so a provider the admin
+// re-enables later (e.g. OpenAI) slots in after the five instead of
+// never being tried.
+export function orderedProviders() {
+  const seen = new Set();
+  const out = [];
+  for (const id of PROVIDER_PRIORITY_ORDER) {
+    if (!seen.has(id) && PROVIDERS.some((p) => p.id === id) && isProviderEnabled(id) && canUseProviderOnPlan(id)) {
+      out.push(id);
+      seen.add(id);
+    }
+  }
+  for (const p of PROVIDERS) {
+    if (!seen.has(p.id) && isProviderEnabled(p.id) && canUseProviderOnPlan(p.id)) {
+      out.push(p.id);
+      seen.add(p.id);
+    }
+  }
+  return out;
+}
+
+// True when the stored key is still eligible RIGHT NOW (re-reads the
+// store). Used inside a slot's key walk: an earlier key in the same
+// slot may have parked the whole provider (quota failure), in which
+// case the remaining keys must be skipped, not retried.
+function isKeyCurrentlyEligible(providerId, keyValue) {
+  const found = listKeys(providerId).find((k) => k.value === keyValue);
+  return !!found && isKeyEligible(found);
+}
 
 // True when the provider can lead a generation right now: it has at
 // least one eligible own key, a non-cooling admin key, or pool access.
@@ -1100,100 +1211,61 @@ function providerHasHealthyAttempt(providerId) {
   return false;
 }
 
-export function buildAttemptPlan(selectedProvider = getSelectedProvider(), capability = 'vision') {
+export function buildAttemptPlan() {
   const includeFallback = getAutoFallback();
   const mode = apiMode;
-  // Latency-ranked provider order for this capability (vision and text
-  // timings are tracked separately — a provider fast at text may be slow
-  // at vision); selected leads only if healthy.
-  const ranked = rankProviders(PROVIDERS.map((p) => p.id), capability);
-  const providerOrder = providerHasHealthyAttempt(selectedProvider)
-    ? [selectedProvider, ...ranked.filter((id) => id !== selectedProvider)]
-    : ranked;
-  // Attempts are collected per source, then INTERLEAVED so the shared
-  // pool is actually reachable: [own₁, pool, own₂], filling any
-  // remaining slot with further own attempts first, then admin keys,
-  // capped at MAX_ATTEMPTS. The old fixed phase order (ALL own keys,
-  // then pool, then admin) sliced the pool slot away whenever the
-  // user had ≥3 own keys — a quest-complete user has ≥5, so the
-  // vault's 275 keys were never used (0 pool executions in admin
-  // analytics). The pool attempt only RUNS when own₁ fails fast or
-  // stalls past the 4s hedge, i.e. exactly "pool serves when the
-  // user's own key is slow/exhausted"; pool keys stay server-side
-  // only (see callPoolProvider / api/ai-pool.js).
-  const ownAttempts = [];
-  const adminAttempts = [];
-  let poolAttempt = null;
+  // Fallback OFF: Gemini only — the first provider in priority order,
+  // all three phases for that provider. (If Gemini is disabled live,
+  // the health gate below yields an empty plan instead.)
+  const providers = includeFallback ? orderedProviders() : [PROVIDER_PRIORITY_ORDER[0]];
 
-  function pushAdmin(providerId) {
-    if (mode === API_MODES.USER_ONLY) return;
-    const effectiveAdminKey = getEffectiveAdminKey(providerId);
-    if (!effectiveAdminKey) return;
-    if (isAdminKeyCoolingDown(providerId, effectiveAdminKey)) return;
-    adminAttempts.push({
-      providerId,
-      keyValue: effectiveAdminKey,
-      keyMasked: maskKey(effectiveAdminKey),
-      adminProvided: true,
-      source: 'admin',
-    });
-  }
+  const userSlots = [];
+  const poolSlots = [];
+  const adminSlots = [];
 
-  function pushUserKeys(providerId) {
+  function pushUserSlot(providerId) {
     if (mode === API_MODES.ADMIN_ONLY) return;
     const all = listKeys(providerId);
     if (!all.length) return;
     const active = all.find((k) => k.status === 'active');
     const others = all.filter((k) => k !== active).sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
     const ordered = active ? [active, ...others] : others;
-    ordered.forEach((k) => {
-      const entry = { providerId, keyValue: k.value, keyMasked: maskKey(k.value), source: 'user' };
-      if (isKeyEligible(k)) ownAttempts.push(entry);
-      // Ineligible (unhealthy / in-cooldown) keys are dropped, not kept
-      // as a tail — retrying a known-bad key only burns timeout budget.
-    });
+    const keys = [];
+    for (const k of ordered) {
+      if (!isKeyEligible(k)) continue;
+      keys.push({ keyValue: k.value, keyMasked: maskKey(k.value), adminProvided: false });
+    }
+    if (!keys.length) return;
+    // Top-level keyValue/keyMasked mirror the first key so existing
+    // readers (callbacks, tests) keep working; the job walks `keys`.
+    const first = keys[0];
+    userSlots.push({ providerId, source: 'user', keys, keyValue: first.keyValue, keyMasked: first.keyMasked, adminProvided: false });
   }
 
-  // Pool attempts carry NO key value: the server picks a healthy pooled
-  // key for the provider. One pool slot per plan, for the leading
-  // provider (first in latency-ranked order).
-  function pushPool(providerId) {
-    if (poolAttempt) return;
+  function pushPoolSlot(providerId) {
     if (mode === API_MODES.ADMIN_ONLY) return;
     if (!isPoolAvailable()) return;
-    poolAttempt = {
-      providerId,
-      keyValue: null,
-      keyMasked: 'pool',
-      adminProvided: false,
-      source: 'pool',
-    };
+    poolSlots.push({ providerId, source: 'pool', keys: [{ keyValue: null, keyMasked: 'pool', adminProvided: false }], keyValue: null, keyMasked: 'pool', adminProvided: false });
   }
 
-  // Each phase walks the providers in latency-ranked order.
-  function consider(fn) {
-    providerOrder.forEach((providerId) => {
-      if (providerId !== selectedProvider && !includeFallback) return;
-      if (!isProviderEnabled(providerId)) return;
-      if (!canUseProviderOnPlan(providerId)) return;
-      fn(providerId);
-    });
+  function pushAdminSlot(providerId) {
+    if (mode === API_MODES.USER_ONLY) return;
+    const effectiveAdminKey = getEffectiveAdminKey(providerId);
+    if (!effectiveAdminKey) return;
+    if (isAdminKeyCoolingDown(providerId, effectiveAdminKey)) return;
+    adminSlots.push({ providerId, source: 'admin', keys: [{ keyValue: effectiveAdminKey, keyMasked: maskKey(effectiveAdminKey), adminProvided: true }], keyValue: effectiveAdminKey, keyMasked: maskKey(effectiveAdminKey), adminProvided: true });
   }
-  consider(pushUserKeys);
-  consider(pushPool);
-  consider(pushAdmin);
 
-  // Interleave: own first, pool second, then own again. Remaining
-  // slots go to further own attempts first (preserves the old
-  // no-pool order [own₁, own₂, own₃]), then admin keys as the safety
-  // net. Cap the chain: at most MAX_ATTEMPTS in total.
-  const attempts = [];
-  if (ownAttempts.length) attempts.push(ownAttempts.shift());
-  if (poolAttempt) attempts.push(poolAttempt);
-  if (ownAttempts.length) attempts.push(ownAttempts.shift());
-  while (attempts.length < MAX_ATTEMPTS && ownAttempts.length) attempts.push(ownAttempts.shift());
-  while (attempts.length < MAX_ATTEMPTS && adminAttempts.length) attempts.push(adminAttempts.shift());
-  return attempts.slice(0, MAX_ATTEMPTS);
+  for (const providerId of providers) {
+    if (!providerHasHealthyAttempt(providerId)) continue;
+    pushUserSlot(providerId);
+    pushPoolSlot(providerId);
+    pushAdminSlot(providerId);
+  }
+
+  // Sequence (B): every user slot first, then every vault slot, then
+  // admin slots as the final safety net. Capped at MAX_ATTEMPTS.
+  return [...userSlots, ...poolSlots, ...adminSlots].slice(0, MAX_ATTEMPTS);
 }
 
 // ---------------------------------------------------------------------------
@@ -2391,7 +2463,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
     }
   }
 
-  const plan = buildAttemptPlan(selected);
+  const plan = buildAttemptPlan();
   if (!plan.length) {
     throw new Error(noKeyMessage(selected));
   }
@@ -2402,84 +2474,100 @@ export async function generateMetadata(file, options, callbacks = {}) {
   // starts in parallel; a fast failure starts the next attempt
   // immediately. First success wins; losers are aborted.
   const jobs = plan.map((attempt, i) => async (signal) => {
-    const { providerId, keyValue, keyMasked, adminProvided, source } = attempt;
+    const { providerId, source, keys } = attempt;
     const providerName = getProvider(providerId).name;
-    if (callbacks.onAttempt) {
-      try { callbacks.onAttempt({ providerId, providerName, keyMasked, attempt: i + 1, total: plan.length, adminProvided: !!adminProvided }); } catch {}
-    }
-    const startedAt = nowMs();
-    try {
-      let responseText;
-      if (source === 'pool') {
-        // Pool attempts carry no key value — the server picks a
-        // healthy pooled key for this provider.
-        responseText = await callPoolProvider(providerId, prompt, imageBase64, mimeType, undefined, signal);
-      } else {
-        responseText = await withRetry(providerId, (sig) =>
-          callProvider(providerId, keyValue, prompt, imageBase64, mimeType, undefined, sig), signal);
+    // A slot walks its keys in order (active first, then LRU) until one
+    // succeeds or all fail. The slot — not the key — is the unit the
+    // hedged race schedules.
+    const slotKeys = Array.isArray(keys) && keys.length ? keys : [];
+    let lastErr = null;
+    let lastTriedMasked = slotKeys.length ? slotKeys[0].keyMasked : source;
+    for (let ki = 0; ki < slotKeys.length; ki++) {
+      const { keyValue, keyMasked, adminProvided } = slotKeys[ki];
+      if (signal?.aborted) throw abortError();
+      // A key parked unhealthy by an earlier key in this slot (e.g. a
+      // quota failure parked the whole provider) is skipped, not retried.
+      if (source === 'user' && !isKeyCurrentlyEligible(providerId, keyValue)) continue;
+      lastTriedMasked = keyMasked;
+      if (callbacks.onAttempt) {
+        try { callbacks.onAttempt({ providerId, providerName, keyMasked, attempt: i + 1, total: plan.length, adminProvided: !!adminProvided }); } catch {}
       }
-      // Per-attempt completeness check (metadata mode only): a response
-      // with no title or no keywords array has no post-race rescue path
-      // (both extension retries require the field to exist), so fail the
-      // ATTEMPT here — the hedged race moves on to the next provider/key
-      // instead of the whole generation failing. An unparseable response
-      // fails the attempt the same way (previously it escaped after the
-      // race with no fallback at all). An EMPTY array is deliberately
-      // allowed through: the post-race keyword-extension retry can still
-      // rescue it, and the final gate below is the last word.
-      // Throwing before the success record also keeps the failure out of
-      // the provider's success EMA (the catch below records it as a
-      // failure instead).
-      if (options.mode !== 'img2prompt') {
-        const attempt = enforceUserSettings(parseMetadataResponse(responseText), options);
-        if (typeof attempt?.title !== 'string' || !attempt.title.trim()) {
-          throw new Error('Provider returned a result with no title.');
+      const startedAt = nowMs();
+      try {
+        let responseText;
+        if (source === 'pool') {
+          // Pool attempts carry no key value — the server picks a
+          // healthy pooled key for this provider.
+          responseText = await callPoolProvider(providerId, prompt, imageBase64, mimeType, undefined, signal);
+        } else {
+          responseText = await withRetry(providerId, (sig) =>
+            callProvider(providerId, keyValue, prompt, imageBase64, mimeType, undefined, sig), signal);
         }
-        if (!Array.isArray(attempt?.keywords)) {
-          throw new Error('Provider returned a result with no keywords.');
+        // Per-attempt completeness check (metadata mode only): a response
+        // with no title or no keywords array has no post-race rescue path
+        // (both extension retries require the field to exist), so fail the
+        // ATTEMPT here — the hedged race moves on to the next provider/key
+        // instead of the whole generation failing. An unparseable response
+        // fails the attempt the same way (previously it escaped after the
+        // race with no fallback at all). An EMPTY array is deliberately
+        // allowed through: the post-race keyword-extension retry can still
+        // rescue it, and the final gate below is the last word.
+        // Throwing before the success record also keeps the failure out of
+        // the provider's success EMA (the catch below records it as a
+        // failure instead).
+        if (options.mode !== 'img2prompt') {
+          const parsed = enforceUserSettings(parseMetadataResponse(responseText), options);
+          if (typeof parsed?.title !== 'string' || !parsed.title.trim()) {
+            throw new Error('Provider returned a result with no title.');
+          }
+          if (!Array.isArray(parsed?.keywords)) {
+            throw new Error('Provider returned a result with no keywords.');
+          }
         }
+        recordLatency(providerId, nowMs() - startedAt, true, 'vision');
+        if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
+        else if (source !== 'pool') markKeyUsed(providerId, keyValue);
+        return { responseText, providerId, keyValue, adminProvided, source };
+      } catch (err) {
+        // Hedge loser aborted: not a failure — no health marking, no
+        // latency record, no error entry.
+        if (isAbortError(err) || signal?.aborted) throw err;
+        recordLatency(providerId, nowMs() - startedAt, false, 'vision');
+        const isAuth = isKeyAuthError(err);
+        const isRate = isRateLimitError(err);
+        const isQuota = isDailyQuotaError(err);
+        if (adminProvided) {
+          // Shared admin key — park it so the next user (or the next file)
+          // doesn't hit the same dead key. Any error type qualifies: the
+          // admin key is out of our control, so we cool it down regardless
+          // and let other providers take over.
+          markAdminKeyCooldown(providerId, keyValue, err);
+        } else if (isQuota) {
+          // Daily quota exhausted — ALL keys for this provider are useless,
+          // mark them all unhealthy so fallback skips the entire provider.
+          markAllProviderKeysUnhealthy(providerId);
+        } else if (isAuth || isRate) {
+          markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
+        }
+        errors.push({ providerId, providerName, keyMasked, message: err.message || String(err) });
+        lastErr = err;
+        // Fall through to the next key in this slot.
       }
-      recordLatency(providerId, nowMs() - startedAt, true, 'vision');
-      if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
-      else if (source !== 'pool') markKeyUsed(providerId, keyValue);
-      return { responseText, providerId, keyValue, adminProvided, source };
-    } catch (err) {
-      // Hedge loser aborted: not a failure — no health marking, no
-      // latency record, no error entry.
-      if (isAbortError(err) || signal?.aborted) throw err;
-      recordLatency(providerId, nowMs() - startedAt, false, 'vision');
-      const isAuth = isKeyAuthError(err);
-      const isRate = isRateLimitError(err);
-      const isQuota = isDailyQuotaError(err);
-      if (adminProvided) {
-        // Shared admin key — park it so the next user (or the next file)
-        // doesn't hit the same dead key. Any error type qualifies: the
-        // admin key is out of our control, so we cool it down regardless
-        // and let other providers take over.
-        markAdminKeyCooldown(providerId, keyValue, err);
-      } else if (isQuota) {
-        // Daily quota exhausted — ALL keys for this provider are useless,
-        // mark them all unhealthy so fallback skips the entire provider.
-        markAllProviderKeysUnhealthy(providerId);
-      } else if (isAuth || isRate) {
-        markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
-      }
-      errors.push({ providerId, providerName, keyMasked, message: err.message || String(err) });
-      // Fallback callback fires only when another attempt exists.
-      if (i + 1 < plan.length && callbacks.onFallback) {
-        const next = plan[i + 1];
-        try {
-          callbacks.onFallback({
-            from: { providerId, providerName, keyMasked },
-            to: { providerId: next.providerId, providerName: getProvider(next.providerId).name, keyMasked: next.keyMasked },
-            reason: err.message || String(err),
-          });
-        } catch {}
-      }
-      throw err;
     }
+    // Every key in the slot failed (or the slot had no eligible key
+    // left). Fallback callback fires only when another slot exists.
+    if (i + 1 < plan.length && callbacks.onFallback) {
+      const next = plan[i + 1];
+      try {
+        callbacks.onFallback({
+          from: { providerId, providerName, keyMasked: lastTriedMasked },
+          to: { providerId: next.providerId, providerName: getProvider(next.providerId).name, keyMasked: next.keyMasked },
+          reason: lastErr ? (lastErr.message || String(lastErr)) : 'All keys for this provider failed.',
+        });
+      } catch {}
+    }
+    throw lastErr || new Error(`All keys failed for ${providerName}.`);
   });
-
   let winner;
   try {
     winner = await runAttemptsHedged(plan, jobs);
@@ -2871,9 +2959,11 @@ function buildFriendlyFailureMessage(errors, summary) {
 }
 
 // Mode-aware message for the "nothing to try" case (empty attempt plan).
-function noKeyMessage(selectedProvider) {
+export function noKeyMessage(selectedProvider) {
   const name = getProvider(selectedProvider).name;
-  if (apiMode === API_MODES.ADMIN_ONLY) {
+  // Included-API users were promised no key is needed — never tell
+  // them to "add a key" when the plan is empty; same text as mode 3.
+  if (isIncludedApiUser() || apiMode === API_MODES.ADMIN_ONLY) {
     return 'AI is not available right now. Please try again shortly or contact support.';
   }
   if (apiMode === API_MODES.USER_ONLY) {
@@ -2983,10 +3073,11 @@ export { ADMIN_EMAIL };
 export async function runVisionAi(instructionText, imageBase64 = null, mimeType = 'image/png', callbacks = {}) {
   const selected = getSelectedProvider();
   // Text-mode calls (short text in/out) and vision calls (image in)
-  // have very different latency profiles — rank providers by the
-  // capability actually being used (see apiLatency.js).
+  // run the same fixed priority order now — latency ranking no longer
+  // orders anything (see buildAttemptPlan). Text-mode stats are still
+  // recorded separately for analytics.
   const textMode = !!(callbacks && callbacks.textMode);
-  const plan = buildAttemptPlan(selected, textMode ? 'text' : 'vision');
+  const plan = buildAttemptPlan();
   if (!plan.length) {
     throw new Error(noKeyMessage(selected));
   }
@@ -2999,65 +3090,82 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   // failures start the next attempt immediately. NOTE: prompt
   // outputs are never cached (fresh variety expected).
   const jobs = plan.map((attempt, i) => async (signal) => {
-    const { providerId, keyValue, adminProvided, source } = attempt;
-    const startedAt = nowMs();
-    // eslint-disable-next-line no-loop-func
-    const attemptFn = async (opts) => {
-      let text;
-      if (source === 'pool') {
-        text = await callPoolProvider(providerId, instructionText, imageBase64, mimeType, opts, signal);
-      } else {
-        text = await withRetry(providerId, (sig) =>
-          callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, opts, sig), signal);
-      }
-      if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
-      else if (source !== 'pool') markKeyUsed(providerId, keyValue);
-      return { text, provider: providerId, fallback: providerId !== selected };
-    };
-    try {
-      const out = await attemptFn(callOpts);
-      recordLatency(providerId, nowMs() - startedAt, true, textMode ? 'text' : 'vision');
-      return out;
-    } catch (err) {
-      if (isAbortError(err) || signal?.aborted) throw err;
-      // Provider says our max_tokens is too large for its tier (e.g. Groq
-      // free OTPM 1000) — retry SAME key once with a halved budget before
-      // rotating. Never park the key for this: the key is fine, only the
-      // requested size was wrong.
-      const tokenKey = `${providerId}|${keyValue || 'pool'}`;
-      let curErr = err;
-      if (!tokenRetryDone.has(tokenKey) && /reduce max_tokens|output tokens|expected output|maximum .*tokens|too large|completion_tokens/i.test(String(curErr?.message || ''))) {
-        tokenRetryDone.add(tokenKey);
-        const cur = Number((callOpts && callOpts.maxTokens) || 1024);
-        const next = Math.max(256, Math.floor(cur / 2));
-        try {
-          const out = await attemptFn({ ...(callOpts || {}), maxTokens: next });
-          recordLatency(providerId, nowMs() - startedAt, true, textMode ? 'text' : 'vision');
-          return out;
-        } catch (err2) {
-          curErr = err2;
+    const { providerId, source, keys } = attempt;
+    const providerName = getProvider(providerId).name;
+    // A slot walks its keys in order (active first, then LRU) until one
+    // succeeds or all fail. The slot — not the key — is the unit the
+    // hedged race schedules.
+    const slotKeys = Array.isArray(keys) && keys.length ? keys : [];
+    let lastErr = null;
+    for (let ki = 0; ki < slotKeys.length; ki++) {
+      const { keyValue, adminProvided } = slotKeys[ki];
+      if (signal?.aborted) throw abortError();
+      // A key parked unhealthy by an earlier key in this slot (e.g. a
+      // quota failure parked the whole provider) is skipped, not retried.
+      if (source === 'user' && !isKeyCurrentlyEligible(providerId, keyValue)) continue;
+      const keyStartedAt = nowMs();
+      // eslint-disable-next-line no-loop-func
+      const attemptFn = async (opts) => {
+        let text;
+        if (source === 'pool') {
+          text = await callPoolProvider(providerId, instructionText, imageBase64, mimeType, opts, signal);
+        } else {
+          text = await withRetry(providerId, (sig) =>
+            callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, opts, sig), signal);
         }
+        if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
+        else if (source !== 'pool') markKeyUsed(providerId, keyValue);
+        return { text, provider: providerId, fallback: providerId !== selected };
+      };
+      try {
+        const out = await attemptFn(callOpts);
+        recordLatency(providerId, nowMs() - keyStartedAt, true, textMode ? 'text' : 'vision');
+        return out;
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) throw err;
+        // Provider says our max_tokens is too large for its tier (e.g. Groq
+        // free OTPM 1000) — retry SAME key once with a halved budget before
+        // rotating. Never park the key for this: the key is fine, only the
+        // requested size was wrong.
+        const tokenKey = `${providerId}|${keyValue || 'pool'}`;
+        let curErr = err;
+        if (!tokenRetryDone.has(tokenKey) && /reduce max_tokens|output tokens|expected output|maximum .*tokens|too large|completion_tokens/i.test(String(curErr?.message || ''))) {
+          tokenRetryDone.add(tokenKey);
+          const cur = Number((callOpts && callOpts.maxTokens) || 1024);
+          const next = Math.max(256, Math.floor(cur / 2));
+          try {
+            const out = await attemptFn({ ...(callOpts || {}), maxTokens: next });
+            recordLatency(providerId, nowMs() - keyStartedAt, true, textMode ? 'text' : 'vision');
+            return out;
+          } catch (err2) {
+            curErr = err2;
+          }
+        }
+        recordLatency(providerId, nowMs() - keyStartedAt, false, textMode ? 'text' : 'vision');
+        const isAuth = isKeyAuthError(curErr);
+        const isRate = isRateLimitError(curErr);
+        const isQuota = isDailyQuotaError(curErr);
+        if (adminProvided) {
+          markAdminKeyCooldown(providerId, keyValue, curErr);
+        } else if (source === 'user' && isQuota) {
+          markAllProviderKeysUnhealthy(providerId);
+        } else if (source === 'user' && (isAuth || isRate)) {
+          markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr));
+        }
+        // Pool failures are tracked server-side; nothing to park locally.
+        errors.push({ providerId, message: curErr.message || String(curErr) });
+        lastErr = curErr;
+        // Fall through to the next key in this slot.
       }
-      recordLatency(providerId, nowMs() - startedAt, false, textMode ? 'text' : 'vision');
-      const isAuth = isKeyAuthError(curErr);
-      const isRate = isRateLimitError(curErr);
-      const isQuota = isDailyQuotaError(curErr);
-      if (adminProvided) {
-        markAdminKeyCooldown(providerId, keyValue, curErr);
-      } else if (source === 'user' && isQuota) {
-        markAllProviderKeysUnhealthy(providerId);
-      } else if (source === 'user' && (isAuth || isRate)) {
-        markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr));
-      }
-      // Pool failures are tracked server-side; nothing to park locally.
-      errors.push({ providerId, message: curErr.message || String(curErr) });
-      if (i + 1 < plan.length && callbacks.onFallback) {
-        try {
-          callbacks.onFallback({ from: providerId, to: plan[i + 1].providerId, reason: curErr.message || String(curErr) });
-        } catch {}
-      }
-      throw curErr;
     }
+    // Every key in the slot failed (or the slot had no eligible key
+    // left). Fallback callback fires only when another slot exists.
+    if (i + 1 < plan.length && callbacks.onFallback) {
+      try {
+        callbacks.onFallback({ from: providerId, to: plan[i + 1].providerId, reason: lastErr ? (lastErr.message || String(lastErr)) : 'All keys for this provider failed.' });
+      } catch {}
+    }
+    throw lastErr || new Error(`All keys failed for ${providerName}.`);
   });
   let winner;
   try {

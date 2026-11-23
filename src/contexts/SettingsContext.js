@@ -32,6 +32,16 @@ function pushProviderConfig(s) {
   if (typeof aiApi.setPoolEnabled === 'function') {
     aiApi.setPoolEnabled(s?.api?.poolEnabled);
   }
+  // Per-plan Included API (settings/app freePlan/prices[].includedApi).
+  // Pushed as a flat map so aiApi's noKeyMessage can tell an included
+  // user "AI is not available right now" instead of "add a key".
+  if (typeof aiApi.setIncludedApiPlans === 'function') {
+    const map = { free: s?.freePlan?.includedApi === true };
+    for (const [id, plan] of Object.entries(s?.prices || {})) {
+      map[id] = plan?.includedApi === true;
+    }
+    aiApi.setIncludedApiPlans(map);
+  }
 }
 
 // Minimal full-screen splash shown while the first settings fetch is in

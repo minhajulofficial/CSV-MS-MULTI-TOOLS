@@ -94,7 +94,12 @@ export default function PricingSection({ tiers = [], currentPlanId = null, onSel
                   Most popular
                 </div>
               )}
-              <p className="text-[11px] font-bold uppercase tracking-wider text-green-600 dark:text-green-400 mb-2">{eyebrowFor(tier)}</p>
+              <div className="flex items-center gap-2 flex-wrap mb-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-green-600 dark:text-green-400">{eyebrowFor(tier)}</p>
+                {tier.includedApi && (
+                  <span className="px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 text-[9px] font-bold uppercase tracking-wider">API included</span>
+                )}
+              </div>
               <div className="flex items-center gap-2 mb-2">
                 <Icon size={16} className="text-green-500" />
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{tier.name}</span>

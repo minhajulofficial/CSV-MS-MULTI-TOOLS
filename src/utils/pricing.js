@@ -20,6 +20,17 @@ export function planIconFor(iconId) {
   return (found ? found.Icon : Sparkles);
 }
 
+// Per-plan Included API (raw-settings read — the gate path must not
+// depend on the normalisers, which rebuild fixed-shape objects).
+// planId 'free' reads settings.freePlan; anything else reads
+// settings.prices[planId]. Unknown ids → false. This is the single
+// source of truth for every gate call.
+export function planHasIncludedApi(settings, planId) {
+  const id = String(planId || 'free').toLowerCase();
+  if (id === 'free') return settings?.freePlan?.includedApi === true;
+  return settings?.prices?.[id]?.includedApi === true;
+}
+
 // Pull-through normaliser used by every consumer so a missing optional
 // field (description, features, icon …) doesn't fall through to "undefined"
 // rendering. The defaults parameter holds the matching entry from
@@ -48,6 +59,10 @@ export function normalizePricePlan(planId, plan, defaults) {
     // public pricing page, top-up packs and payment modal unless the
     // viewer is a student (userDoc.category === 'student') or an admin.
     studentOnly: Boolean(plan?.studentOnly ?? def.studentOnly ?? false),
+    // Included API: users on this plan use AI without adding their own
+    // keys (served from the shared pool). Admin-controlled per plan,
+    // default OFF.
+    includedApi: Boolean(plan?.includedApi ?? def.includedApi ?? false),
     // Per-plan credit reset
     creditResetEnabled: plan?.creditResetEnabled ?? def.creditResetEnabled ?? false,
     creditResetAmount: Number(plan?.creditResetAmount ?? def.creditResetAmount ?? 0),
@@ -69,6 +84,9 @@ export function normalizeFreePlan(plan, defaults) {
     features: Array.isArray(plan?.features) && plan.features.length > 0
       ? plan.features.filter((f) => typeof f === 'string' && f.trim().length > 0)
       : (Array.isArray(def.features) ? def.features : []),
+    // Included API: users on the Free plan use AI without adding their
+    // own keys when the admin turns this on (default OFF).
+    includedApi: Boolean(plan?.includedApi ?? def.includedApi ?? false),
     // Per-plan credit reset
     creditResetEnabled: plan?.creditResetEnabled ?? def.creditResetEnabled ?? true,
     creditResetAmount: Number(plan?.creditResetAmount ?? def.creditResetAmount ?? 50),
@@ -189,6 +207,7 @@ export function buildPricingTiers({ prices, freePlan, isStudent = false, isAdmin
       studentOnly: false,
       active: true,
       highlight: false,
+      includedApi: free.includedApi,
       icon: free.icon,
       blurb: free.description,
       features: free.features,
@@ -212,6 +231,7 @@ export function buildPricingTiers({ prices, freePlan, isStudent = false, isAdmin
       studentOnly: plan.studentOnly,
       active: plan.active,
       highlight: plan.highlight,
+      includedApi: plan.includedApi,
       icon: plan.icon,
       blurb: plan.description,
       features: plan.features,

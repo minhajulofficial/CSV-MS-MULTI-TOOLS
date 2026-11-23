@@ -83,15 +83,18 @@ export function onboardingProgress(counts, required, enabledProviders) {
 }
 
 // The gate decision used by useToolGate and by tool pages.
-// `apiMode` 3 (admin-only) voids onboarding entirely; a missing
-// completion flag means incomplete (PLAN §3.4 — no grandfathering).
+// `apiMode` 3 (admin-only) voids onboarding entirely; a per-plan
+// Included API flag (`includedApi`) voids it for that plan's users;
+// a missing completion flag means incomplete (PLAN §3.4 — no
+// grandfathering).
 // Counts are NOT consulted here: the live userDoc flag is the source of
 // truth for the lock, because key counts live in per-device localStorage
 // and only the flag is server-verified (see api/onboarding-complete.js).
-export function shouldGateTool({ toolKey, settings, userDoc, isAdmin, apiMode }) {
+export function shouldGateTool({ toolKey, settings, userDoc, isAdmin, apiMode, includedApi }) {
   if (!API_KEYED_TOOLS.includes(toolKey)) return false;
   if (isAdmin) return false;
   if (Number(apiMode) === 3) return false;
+  if (includedApi === true) return false;
   const cfg = getOnboardingConfig(settings);
   if (!cfg.enabled) return false;
   if (userDoc?.apiOnboardingComplete === true) return false;

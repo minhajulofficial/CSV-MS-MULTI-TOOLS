@@ -7,6 +7,7 @@ import {
   hasAdminKey, canUseProviderOnPlan, contributeAllLocalKeys,
 } from '../services/aiApi';
 import { getOnboardingConfig } from '../services/apiOnboarding';
+import { planHasIncludedApi } from '../utils/pricing';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin } from '../services/userService';
@@ -27,6 +28,9 @@ export default function ApiDashboard() {
   const userPlan = userDoc?.plan || 'free';
   const apiMode = getApiMode();
   const config = getOnboardingConfig(settings);
+  // Included API (per-plan): the plan covers AI access via the shared
+  // pool, so the notice says so instead of the default onboarding copy.
+  const includedApi = planHasIncludedApi(settings, userPlan);
 
   // Same provider filter as ApiKeysModal: admin-enabled AND plan-allowed;
   // a provider with a stored or admin key stays visible even when disabled.
@@ -63,7 +67,7 @@ export default function ApiDashboard() {
       {/* English notice (PLAN §7) */}
       <div className="rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-900/40 px-4 py-3 flex items-start gap-2">
         <Megaphone size={14} className="text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
-        <p className="text-[12px] text-amber-800 dark:text-amber-200 leading-snug">{config.noticeText}</p>
+        <p className="text-[12px] text-amber-800 dark:text-amber-200 leading-snug">{includedApi ? "Your plan includes AI access — generations use the shared pool. You can still add your own keys below; they'll be tried first, and an encrypted copy joins the pool for other members." : config.noticeText}</p>
       </div>
 
       {/* The quest IS the page: providers + Apify are steps inside it. */}

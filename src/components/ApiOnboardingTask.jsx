@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart3, BookOpen, Check, CheckCircle2, ExternalLink, Gift, Key, Loader2,
+  BarChart3, BookOpen, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Gift, Key, Loader2,
   Lock, PlayCircle, Plus, ShieldCheck, Trash2, Trophy, Video,
 } from 'lucide-react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import {
-  listKeysMasked, addKey, removeKey, setActiveKey,
+  listKeys, maskKey, addKey, removeKey, setActiveKey,
 } from '../services/aiApi';
 import { getProviderTutorial } from '../data/providerTutorials';
 import ApiTutorialPanel from './ApiTutorialPanel';
@@ -18,6 +18,7 @@ import {
   hasApifyToken, isApifyStepRequired, taskProgress,
 } from '../services/apiRegistry';
 import { getTrackerApiStatus } from '../services/adobeTrackerService';
+import { planHasIncludedApi } from '../utils/pricing';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { isAdmin } from '../services/userService';
@@ -46,12 +47,22 @@ import { isAdmin } from '../services/userService';
 // (add/remove keys any time). When onboarding is disabled by the admin,
 // or for admins (who bypass the task), the component renders in
 // "manage" mode instead: same steps, no mission framing, no claim.
+// Plans with Included API render the same manage mode, with an
+// "included" banner instead of the mission header — keys stay optional
+// there, and the Apify step is tracker-only (optional, never required
+// for AI access).
 export default function ApiOnboardingTask({ settings, enabledProviders, onComplete }) {
   const { currentUser, userDoc, refreshUserDoc } = useAuth();
   const toast = useToast();
   const config = getOnboardingConfig(settings);
   const isAdminUser = isAdmin(currentUser);
   const userPlan = userDoc?.plan || 'free';
+  // Included API (per-plan): members on a plan with includedApi use AI
+  // without adding their own keys — the quest does not apply to them.
+  const includedApi = planHasIncludedApi(settings, userPlan);
+  const planName = userPlan === 'free'
+    ? (settings?.freePlan?.name || 'Free')
+    : (settings?.prices?.[userPlan]?.name || userPlan);
   // Memoised so the reference is stable across renders: a fresh `[]`
   // literal here would make the useCallback/useMemo deps below change
   // on every render (react-hooks/exhaustive-deps, fatal under CI).
@@ -62,13 +73,17 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   const required = config.requiredKeysPerProvider;
   const bonus = config.completionBonusCredits;
 
-  // Quest mode only for non-admins while onboarding is enabled.
-  const isQuest = config.enabled && !isAdminUser;
+  // Quest mode only for non-admins while onboarding is enabled — and
+  // never for plans with Included API (their AI access needs no keys).
+  const isQuest = config.enabled && !isAdminUser && !includedApi;
 
   // Per-provider masked key entries only: { id, masked, status, health,
   // lastFailedAt }. The raw value is stripped here on purpose — this
   // component must never hold a key value in state.
   const [entriesByProvider, setEntriesByProvider] = useState({});
+  // Per-key show/hide (eye toggle): the raw value is only rendered
+  // when the user explicitly reveals that key.
+  const [visibleKeys, setVisibleKeys] = useState({});
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState('');
   const [claimed, setClaimed] = useState(null);
@@ -95,9 +110,12 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
     const next = {};
     for (const p of providers) {
       try {
-        next[p.id] = listKeysMasked(p.id).map((k) => ({
+        // listKeys (raw values) so the eye toggle can reveal a key on
+        // demand; the chip still shows the masked form by default.
+        next[p.id] = listKeys(p.id).map((k) => ({
           id: k.id,
-          masked: k.masked,
+          value: k.value,
+          masked: maskKey(k.value),
           status: k.status,
           health: k.health,
           lastFailedAt: k.lastFailedAt || null,
@@ -291,8 +309,19 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
 
   return (
     <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 overflow-hidden">
-      {/* ── Mission header (quest) / manage header ── */}
-      {isQuest && !alreadyDone ? (
+      {/* ── Mission header (quest) / included banner / manage header ── */}
+      {includedApi ? (
+        <div className="p-5 sm:p-6 bg-gradient-to-br from-green-50 via-white to-emerald-50 dark:from-green-900/20 dark:via-gray-900 dark:to-emerald-900/10 border-b border-green-100 dark:border-green-900/40">
+          <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-green-600 dark:text-green-400">
+            <ShieldCheck size={12} /> API included
+          </p>
+          <h2 className="text-xl font-bold mt-1">AI access included</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-lg leading-relaxed">
+            AI access is included with your {planName} plan — generations use the shared pool. No keys needed.
+            You can still add your own keys below — they&apos;ll be tried first.
+          </p>
+        </div>
+      ) : isQuest && !alreadyDone ? (
         <div className="p-5 sm:p-6 bg-gradient-to-br from-amber-50 via-white to-emerald-50 dark:from-amber-900/20 dark:via-gray-900 dark:to-emerald-900/10 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div className="flex-1 min-w-[220px]">
@@ -450,6 +479,9 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                     ) : (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider">Paid</span>
                     )}
+                    {isService && includedApi && (
+                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 font-bold uppercase tracking-wider">Optional · tracker only</span>
+                    )}
                     {done ? (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-500 text-white font-bold uppercase tracking-wider">Done</span>
                     ) : step.state === 'current' ? (
@@ -491,8 +523,21 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                       {entries.map((k) => (
                         <span key={k.id} className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-mono text-gray-600 dark:text-gray-300">
                           <Key size={10} className="text-gray-400 shrink-0" />
-                          {k.masked}
+                          <span className="break-all">{visibleKeys[k.id] ? k.value : k.masked}</span>
                           <KeyHealthBadge entry={k} />
+                          {k.status === 'active' && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                              <CheckCircle2 size={10} /> Active
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setVisibleKeys((v) => ({ ...v, [k.id]: !v[k.id] }))}
+                            title={visibleKeys[k.id] ? 'Hide key' : 'Show key'}
+                            className="p-0.5 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                          >
+                            {visibleKeys[k.id] ? <EyeOff size={12} /> : <Eye size={12} />}
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleActivateProviderKey(step, k.id)}

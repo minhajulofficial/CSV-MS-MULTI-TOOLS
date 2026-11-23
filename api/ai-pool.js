@@ -31,7 +31,6 @@
 // (same endpoints, models, payloads) — they were copied, not invented.
 // Server-side calls go direct (no CORS proxy needed on the server).
 
-const crypto = require('crypto');
 const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
 const { decryptPoolKey, encryptPoolKey, hashPoolKey, PoolDisabledError } = require('./_lib/poolCrypto');
 
@@ -95,9 +94,15 @@ function countKeysPerProvider(apiKeys) {
 // stale toggle for a removed provider must never reach this list.
 // `keyCounts` = { [providerId]: n } from countKeysPerProvider()
 // `alreadyComplete` / `bonusGranted` = the user's stored flags.
-function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alreadyComplete, bonusGranted, apifyRequired, apifyHave }) {
+function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alreadyComplete, bonusGranted, apifyRequired, apifyHave, included }) {
   const onboarding = (settings && settings.apiOnboarding) || {};
   const enabled = onboarding.enabled !== false && settings.apiMode !== 3;
+  // Per-plan Included API: the user's plan promises AI without keys,
+  // so the quest is complete by definition — no keys demanded, no
+  // bonus granted (the completion bonus is for the key-adding quest).
+  if (included === true) {
+    return { complete: true, missing: {}, bonus: 0, alreadyComplete: true, bonusGranted: true, included: true };
+  }
   if (!enabled) {
     return { complete: false, reason: 'disabled', missing: {}, bonus: 0 };
   }
@@ -954,6 +959,12 @@ async function completeHandler(req, res, deps) {
     (userPlan !== 'free' ? adCfg.byoPro !== false : adCfg.byoFree === true);
   const apifyToken = String((user.trackerKeys && user.trackerKeys.apify) || '').trim();
   const apifyHave = apifyToken.length >= 10;
+  // Per-plan Included API (settings/app freePlan/prices[].includedApi):
+  // users on such a plan never owe keys, so the quest is complete
+  // without a bonus. Read raw settings — same rule as the client gate.
+  const includedApi = userPlan === 'free'
+    ? settings?.freePlan?.includedApi === true
+    : settings?.prices?.[userPlan]?.includedApi === true;
   const status = computeOnboardingStatus({
     settings,
     enabledProviders,
@@ -962,8 +973,13 @@ async function completeHandler(req, res, deps) {
     bonusGranted: user.apiOnboardingBonusGranted === true,
     apifyRequired,
     apifyHave,
+    included: includedApi,
   });
 
+  if (status.included === true) {
+    sendJson(res, 200, { ok: true, complete: true, bonusGranted: 0, already: true, included: true });
+    return;
+  }
   if (!status.complete && status.reason === 'disabled') {
     sendJson(res, 200, { ok: true, complete: false, reason: 'disabled' });
     return;

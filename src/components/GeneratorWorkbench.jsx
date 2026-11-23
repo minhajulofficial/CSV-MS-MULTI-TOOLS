@@ -10,6 +10,7 @@ import {
   getSelectedProvider, getProvider, listKeysMasked,
 } from '../services/aiApi';
 import { shouldGateTool } from '../services/apiOnboarding';
+import { planHasIncludedApi } from '../utils/pricing';
 import { getBatchConcurrency } from '../services/generationConcurrency';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -316,14 +317,22 @@ export default function GeneratorWorkbench() {
     // API onboarding gate: an incomplete onboarding opens the API Hub
     // (where the task lives) instead of any keys popup — a single key
     // for the selected provider is not enough. Admins bypass, apiMode 3
-    // voids it, and it lifts when the admin turns onboarding off. All
+    // voids it, and it lifts when the admin turns onboarding off. A
+    // per-plan Included API flag voids it for that plan's users. All
     // generation entry points funnel through here (Generate All,
     // Regenerate, Retry Failed).
-    if (shouldGateTool({ toolKey: 'generator', settings: siteSettings, userDoc, isAdmin: admin, apiMode: getApiMode() })) {
+    const includedApi = planHasIncludedApi(siteSettings, userDoc?.plan || 'free');
+    if (shouldGateTool({ toolKey: 'generator', settings: siteSettings, userDoc, isAdmin: admin, apiMode: getApiMode(), includedApi })) {
       toast.error('Finish your API setup first — add keys for every enabled provider to unlock AI generation.');
       navigate('/api');
       return false;
     }
+    // Included-API users need no own key: the pool serves them. Skip
+    // the own-key check entirely — requiring a key for the (vestigial)
+    // selected provider would block them despite the open gate. Their
+    // own keys, if they add any later, are still tried first by the
+    // attempt plan (sequence B).
+    if (includedApi) return true;
     const provider = getSelectedProvider();
     const keys = listKeysMasked(provider);
     if (!keys.length) {
