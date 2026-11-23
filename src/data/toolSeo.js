@@ -139,9 +139,10 @@ export const TOOL_SEO = {
   bento: {
     title: 'Bento Grid Builder',
     description:
-      'Free in-browser bento grid composer. Drop your microstock images into a template, tweak gaps and corners, and export a single high-resolution PNG. No upload, no signup.',
+      'Free in-browser bento grid builder. Generate a grid in 10 styles — Bento, Mondrian, Fibonacci, Masonry and more — tweak spacing and corners, drop in your images, and export as PNG, JPG or SVG. No upload, no signup.',
     keywords: [
       'bento grid builder',
+      'bento grid generator',
       'image collage maker',
       'photo collage maker online',
       'picture grid maker',
@@ -150,9 +151,13 @@ export const TOOL_SEO = {
       'free bento grid generator',
       'instagram grid maker',
       'png collage builder',
+      'svg collage maker',
+      'masonry grid maker',
+      'mondrian grid maker',
+      'collage maker jpg',
     ],
     jsonLd: [
-      softwareLd({ name: 'Bento Builder', slug: '/tools/bento', description: 'Free in-browser bento grid composer.' }),
+      softwareLd({ name: 'Bento Builder', slug: '/tools/bento', description: 'Free in-browser bento grid builder with 10 generative styles.' }),
       breadcrumbLd('/tools/bento', 'Bento Builder'),
     ],
   },

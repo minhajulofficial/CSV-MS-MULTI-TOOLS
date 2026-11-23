@@ -1,16 +1,17 @@
-// Bento grid builder for portfolio collages.
+// Bento Grid Builder — generative bento grids for portfolio collages.
 //
-// Pure-canvas composer: pick a template (2x2, 3x3, asymmetric, hero
-// + sides), drop images into the slots, tweak gap / radius / bg, and
-// export a single PNG. No upload, no AI — just CSS-grid-style layout
-// math + Canvas2D.
+// Pick one of 10 generative grid styles, tweak layout / spacing /
+// corners, right-click a tile to recolor it, add an image, subdivide it
+// or hide it, drag a tile onto a neighbour to merge them, and export the
+// grid as PNG, JPG or SVG at 2x. No upload, no AI, no credits — the grid
+// is generated and rendered locally in your browser.
 
 import React, {
-  useCallback, useEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useRef, useState,
 } from 'react';
 import {
-  Upload, LayoutGrid, X, Download, Trash2,
-  Image as ImageIcon, Sparkles, Sliders, RefreshCw,
+  LayoutGrid, Sparkles, Download, ChevronDown, ImagePlus, Scissors,
+  EyeOff, RefreshCw,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -19,377 +20,660 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
+import {
+  GRID_STYLES,
+  CONTEXT_SWATCHES,
+  generateGrid,
+  subdivideTile,
+  isAdjacent,
+  mergeTiles,
+  loadSettings,
+  saveSettings,
+  downloadSvg,
+  downloadPng,
+  downloadJpg,
+  readImageAsDataURL,
+} from '../services/bentoEngine';
 
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
-
-// Each template is a list of cells expressed as fractional positions on
-// a 12-column / 8-row grid so we can render any output size from the
-// same definition.
-const TEMPLATES = [
-  {
-    id: 'square-4',
-    label: '2 × 2',
-    cells: [
-      { x: 0, y: 0, w: 6, h: 4 },
-      { x: 6, y: 0, w: 6, h: 4 },
-      { x: 0, y: 4, w: 6, h: 4 },
-      { x: 6, y: 4, w: 6, h: 4 },
-    ],
-  },
-  {
-    id: 'square-9',
-    label: '3 × 3',
-    cells: Array.from({ length: 9 }, (_, i) => ({
-      x: (i % 3) * 4,
-      y: Math.floor(i / 3) * (8 / 3),
-      w: 4,
-      h: 8 / 3,
-    })),
-  },
-  {
-    id: 'hero-left',
-    label: 'Hero + 4',
-    cells: [
-      { x: 0, y: 0, w: 8, h: 8 },
-      { x: 8, y: 0, w: 4, h: 2 },
-      { x: 8, y: 2, w: 4, h: 2 },
-      { x: 8, y: 4, w: 4, h: 2 },
-      { x: 8, y: 6, w: 4, h: 2 },
-    ],
-  },
-  {
-    id: 'asym-5',
-    label: 'Asym 5',
-    cells: [
-      { x: 0, y: 0, w: 6, h: 5 },
-      { x: 6, y: 0, w: 6, h: 3 },
-      { x: 6, y: 3, w: 3, h: 2 },
-      { x: 9, y: 3, w: 3, h: 2 },
-      { x: 0, y: 5, w: 12, h: 3 },
-    ],
-  },
-  {
-    id: 'strip-6',
-    label: 'Filmstrip',
-    cells: Array.from({ length: 6 }, (_, i) => ({
-      x: i * 2,
-      y: 1,
-      w: 2,
-      h: 6,
-    })),
-  },
-  {
-    id: 'mosaic-7',
-    label: 'Mosaic 7',
-    cells: [
-      { x: 0, y: 0, w: 4, h: 4 },
-      { x: 4, y: 0, w: 4, h: 4 },
-      { x: 8, y: 0, w: 4, h: 8 },
-      { x: 0, y: 4, w: 3, h: 4 },
-      { x: 3, y: 4, w: 5, h: 2 },
-      { x: 3, y: 6, w: 2, h: 2 },
-      { x: 5, y: 6, w: 3, h: 2 },
-    ],
-  },
-];
-
-const OUTPUT_SIZES = [
-  { id: 'sq', label: '1080 × 1080', w: 1080, h: 1080 },
-  { id: 'land', label: '1600 × 900',  w: 1600, h: 900 },
-  { id: 'port', label: '1080 × 1350', w: 1080, h: 1350 },
-  { id: 'wide', label: '1920 × 1080', w: 1920, h: 1080 },
-];
-
-const BG_OPTIONS = [
-  { id: 'white', label: 'White', color: '#ffffff' },
-  { id: 'black', label: 'Black', color: '#0a0a0a' },
-  { id: 'dark',  label: 'Brand', color: '#0a1a0f' },
-  { id: 'beige', label: 'Beige', color: '#f4ede1' },
-];
-
-function uid() {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function loadImageElement(src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-}
-
-// Round-rect helper: native roundRect was added in Chrome 99 / Safari
-// 16, so we shim a path for older browsers.
-function pathRoundedRect(ctx, x, y, w, h, r) {
-  const radius = Math.max(0, Math.min(r, Math.min(w, h) / 2));
-  if (typeof ctx.roundRect === 'function') {
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, radius);
-    return;
-  }
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + w - radius, y);
-  ctx.arcTo(x + w, y, x + w, y + radius, radius);
-  ctx.lineTo(x + w, y + h - radius);
-  ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
-  ctx.lineTo(x + radius, y + h);
-  ctx.arcTo(x, y + h, x, y + h - radius, radius);
-  ctx.lineTo(x, y + radius);
-  ctx.arcTo(x, y, x + radius, y, radius);
-  ctx.closePath();
-}
-
-// Compute pixel rects for a template at a given output size with gaps.
-function computeRects(template, outW, outH, gapPx) {
-  const cols = 12;
-  const rows = 8;
-  const cellW = outW / cols;
-  const cellH = outH / rows;
-  return template.cells.map((c) => {
-    const x = c.x * cellW + gapPx / 2;
-    const y = c.y * cellH + gapPx / 2;
-    const w = c.w * cellW - gapPx;
-    const h = c.h * cellH - gapPx;
-    return { x, y, w, h };
-  });
-}
-
-// Cover-fit an image into a rectangle.
-function drawImageCover(ctx, img, rect, radius) {
-  ctx.save();
-  pathRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
-  ctx.clip();
-
-  const ir = img.naturalWidth / img.naturalHeight;
-  const rr = rect.w / rect.h;
-  let sx;
-  let sy;
-  let sw;
-  let sh;
-  if (ir > rr) {
-    sh = img.naturalHeight;
-    sw = sh * rr;
-    sx = (img.naturalWidth - sw) / 2;
-    sy = 0;
-  } else {
-    sw = img.naturalWidth;
-    sh = sw / rr;
-    sx = 0;
-    sy = (img.naturalHeight - sh) / 2;
-  }
-  ctx.drawImage(img, sx, sy, sw, sh, rect.x, rect.y, rect.w, rect.h);
-  ctx.restore();
-}
-
-function drawPlaceholderRect(ctx, rect, radius, idx) {
-  ctx.save();
-  pathRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
-  ctx.fillStyle = 'rgba(180, 180, 180, 0.18)';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.setLineDash([8, 6]);
-  ctx.strokeStyle = 'rgba(120, 120, 120, 0.5)';
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(120, 120, 120, 0.7)';
-  ctx.font = `bold ${Math.max(14, Math.min(rect.w, rect.h) * 0.18)}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`+ ${idx + 1}`, rect.x + rect.w / 2, rect.y + rect.h / 2);
-  ctx.restore();
-}
-
-async function renderBento({
-  template, outW, outH, gapPx, radiusPx, background, images,
+// One slider row: label + range input + number input.
+function SliderRow({
+  label, value, min, max, step = 1, onChange,
 }) {
-  const canvas = document.createElement('canvas');
-  canvas.width = outW;
-  canvas.height = outH;
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, outW, outH);
+  function handleChange(next) {
+    const num = Number(next);
+    if (Number.isNaN(num)) return;
+    onChange(Math.min(max, Math.max(min, num)));
+  }
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-xs text-gray-500 dark:text-gray-400 w-20 shrink-0">
+        {label}
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => handleChange(e.target.value)}
+        className="flex-1"
+        aria-label={label}
+      />
+      <input
+        type="number"
+        value={value}
+        min={min}
+        max={max}
+        onChange={(e) => handleChange(e.target.value)}
+        className="w-16 h-8 text-xs text-center rounded-md border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100"
+        aria-label={`${label} value`}
+      />
+    </div>
+  );
+}
 
-  const rects = computeRects(template, outW, outH, gapPx);
-  for (let i = 0; i < rects.length; i += 1) {
-    const img = images[i];
-    if (img) {
-      drawImageCover(ctx, img, rects[i], radiusPx);
-    } else {
-      drawPlaceholderRect(ctx, rects[i], radiusPx, i);
+// Collapsible settings section.
+function Section({ title, defaultOpen = true, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="border-b border-gray-200 dark:border-gray-800">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center justify-between px-4 py-3 text-sm font-semibold text-gray-900 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors"
+      >
+        <span>{title}</span>
+        <ChevronDown
+          size={16}
+          className={`text-gray-400 transition-transform ${open ? '' : '-rotate-90'}`}
+        />
+      </button>
+      {open && <div className="px-4 pb-4 space-y-4">{children}</div>}
+    </div>
+  );
+}
+
+function ExportMenu({ tiles, settings }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const close = useCallback(() => setOpen(false), []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) close();
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open, close]);
+
+  async function run(kind) {
+    setOpen(false);
+    try {
+      if (kind === 'png') {
+        await downloadPng(tiles, settings);
+        toast.success('Bento grid exported as PNG.');
+      } else if (kind === 'jpg') {
+        await downloadJpg(tiles, settings);
+        toast.success('Bento grid exported as JPG.');
+      } else {
+        downloadSvg(tiles, settings);
+        toast.success('Bento grid exported as SVG.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Could not export the grid.');
     }
   }
-  return canvas;
+
+  const itemClass = 'block w-full text-left px-3 py-2 text-xs rounded-lg text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors';
+  return (
+    <div ref={ref} className="relative flex-shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-gray-900 text-white dark:bg-white dark:text-gray-900 hover:opacity-90 transition-opacity"
+      >
+        <Download size={14} />
+        Export
+        <ChevronDown size={12} />
+      </button>
+      {open && (
+        <div className="absolute right-0 mt-2 min-w-[168px] rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-lg p-1 z-[200]">
+          <button type="button" onClick={() => run('png')} className={itemClass}>
+            Export PNG
+          </button>
+          <button type="button" onClick={() => run('jpg')} className={itemClass}>
+            Export JPG
+          </button>
+          <button type="button" onClick={() => run('svg')} className={itemClass}>
+            Export SVG
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
-function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function BuilderHeader({ tiles, settings }) {
+  return (
+    <header className="sticky top-[56px] z-30 h-14 shrink-0 bg-white/95 dark:bg-gray-900/95 backdrop-blur border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-6 shadow-sm">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shadow-sm shrink-0">
+          <LayoutGrid size={16} aria-hidden />
+        </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <h1 className="text-sm font-display font-bold text-gray-900 dark:text-gray-100 truncate leading-tight">
+            Bento Grid Builder
+          </h1>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+            <Sparkles size={12} className="text-amber-400" />
+            Grid Engine
+          </span>
+        </div>
+      </div>
+      <ExportMenu tiles={tiles} settings={settings} />
+    </header>
+  );
+}
+
+function SettingsPanel({ settings, onSettingsChange, onRandomize }) {
+  function update(patch) {
+    onSettingsChange({ ...settings, ...patch });
+  }
+  return (
+    <div className="w-80 bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-gray-800 h-full overflow-y-auto flex flex-col shrink-0">
+      <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-800">
+        <h2 className="text-base font-bold text-gray-900 dark:text-white font-display">
+          Settings
+        </h2>
+        <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
+          Layout, spacing &amp; export from the header
+        </p>
+      </div>
+
+      <Section title="Grid style">
+        <div className="grid grid-cols-2 gap-1.5">
+          {GRID_STYLES.map((style) => (
+            <button
+              key={style.value}
+              type="button"
+              onClick={() => update({ style: style.value })}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
+                settings.style === style.value
+                  ? 'bg-amber-500 text-white shadow-sm'
+                  : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+              }`}
+            >
+              {style.label}
+            </button>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Dimensions">
+        <SliderRow label="Width" value={settings.width} min={100} max={1200} step={10} onChange={(width) => update({ width })} />
+        <SliderRow label="Height" value={settings.height} min={100} max={1200} step={10} onChange={(height) => update({ height })} />
+      </Section>
+
+      <Section title="Grid layout">
+        <SliderRow label="Columns" value={settings.columns} min={1} max={12} onChange={(columns) => update({ columns })} />
+        <SliderRow label="Rows" value={settings.rows} min={1} max={12} onChange={(rows) => update({ rows })} />
+        <button
+          type="button"
+          onClick={onRandomize}
+          className="w-full mt-2 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+        >
+          <RefreshCw size={14} />
+          Randomize grid
+        </button>
+      </Section>
+
+      <Section title="Spacing & corners">
+        <SliderRow label="Gap" value={settings.gap} min={0} max={32} onChange={(gap) => update({ gap })} />
+        <SliderRow label="Margins" value={settings.margins} min={0} max={60} onChange={(margins) => update({ margins })} />
+        <SliderRow label="Radius" value={settings.radius} min={0} max={32} onChange={(radius) => update({ radius })} />
+      </Section>
+
+      <Section title="Advanced">
+        <SliderRow label="Complexity" value={settings.complexity} min={0} max={100} onChange={(complexity) => update({ complexity })} />
+        <SliderRow label="Horizontal bias" value={settings.horizontalBias} min={0} max={100} onChange={(horizontalBias) => update({ horizontalBias })} />
+        <SliderRow label="Max col span" value={settings.maxColSpan} min={1} max={6} onChange={(maxColSpan) => update({ maxColSpan })} />
+        <SliderRow label="Max row span" value={settings.maxRowSpan} min={1} max={6} onChange={(maxRowSpan) => update({ maxRowSpan })} />
+      </Section>
+    </div>
+  );
+}
+
+function TileContextMenu({
+  x, y, tileId, canSubdivide,
+  onChangeColor, onAddImage, onSubdivide, onHide, onClose,
+}) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) onClose();
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [onClose]);
+
+  const actionClass = 'flex items-center gap-2 w-full px-3 py-2 text-xs text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors';
+  return (
+    <div
+      ref={ref}
+      className="absolute z-50 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl shadow-lg py-1 min-w-[180px]"
+      style={{ left: x, top: y }}
+    >
+      <div className="px-3 py-2">
+        <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">
+          Change color
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {CONTEXT_SWATCHES.map((swatch) => (
+            <button
+              key={swatch}
+              type="button"
+              onClick={() => onChangeColor(tileId, swatch)}
+              className="w-5 h-5 rounded-full border border-gray-200 dark:border-gray-700 hover:scale-110 transition-transform"
+              style={{ backgroundColor: `hsl(${swatch})` }}
+              aria-label={`Color ${swatch}`}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="h-px bg-gray-200 dark:bg-gray-800 mx-2" />
+      <button type="button" onClick={() => onAddImage(tileId)} className={actionClass}>
+        <ImagePlus size={14} />
+        Add image
+      </button>
+      {canSubdivide && (
+        <button type="button" onClick={() => onSubdivide(tileId)} className={actionClass}>
+          <Scissors size={14} />
+          Subdivide tile
+        </button>
+      )}
+      <button type="button" onClick={() => onHide(tileId)} className={actionClass}>
+        <EyeOff size={14} />
+        Hide tile
+      </button>
+    </div>
+  );
+}
+
+function Board({ tiles, settings, onTilesChange }) {
+  const toast = useToast();
+  const containerRef = useRef(null);
+  const boardRef = useRef(null);
+  const spaceRef = useRef(false);
+  const panStartRef = useRef({
+    x: 0, y: 0, panX: 0, panY: 0,
+  });
+
+  const [selectedId, setSelectedId] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const [drag, setDrag] = useState({
+    dragging: false, startTileId: null, hoverTileId: null,
+  });
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [panning, setPanning] = useState(false);
+
+  const {
+    width, height, columns, rows, gap, margins, radius,
+  } = settings;
+  const cellW = (width - margins * 2 - gap * (columns - 1)) / columns;
+  const cellH = (height - margins * 2 - gap * (rows - 1)) / rows;
+
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  // Wheel zoom, anchored at the cursor (0.2x - 5x).
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const cursorX = e.clientX - rect.left;
+      const cursorY = e.clientY - rect.top;
+      const worldX = (cursorX - pan.x) / zoom;
+      const worldY = (cursorY - pan.y) / zoom;
+      const nextZoom = Math.min(
+        5,
+        Math.max(0.2, zoom + (e.deltaY > 0 ? -0.1 : 0.1)),
+      );
+      setZoom(nextZoom);
+      setPan({
+        x: cursorX - worldX * nextZoom,
+        y: cursorY - worldY * nextZoom,
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [zoom, pan]);
+
+  // Space + drag pans; middle mouse pans too. Ignored inside inputs.
+  useEffect(() => {
+    const isEditable = (target) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT'
+        || tag === 'TEXTAREA'
+        || tag === 'SELECT'
+        || target.isContentEditable
+        || !!target.closest('input, textarea, select, [contenteditable=true]');
+    };
+    const onKeyDown = (e) => {
+      if ((e.code !== 'Space' && e.key !== ' ') || isEditable(e.target)) return;
+      e.preventDefault();
+      if (!e.repeat) {
+        spaceRef.current = true;
+        setSpaceHeld(true);
+      }
+    };
+    const onKeyUp = (e) => {
+      if (e.code === 'Space' || e.key === ' ') {
+        spaceRef.current = false;
+        setSpaceHeld(false);
+        setPanning(false);
+      }
+    };
+    const onBlur = () => {
+      spaceRef.current = false;
+      setSpaceHeld(false);
+      setPanning(false);
+    };
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    window.addEventListener('keyup', onKeyUp, { capture: true });
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, { capture: true });
+      window.removeEventListener('keyup', onKeyUp, { capture: true });
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!panning) return undefined;
+    const end = () => setPanning(false);
+    window.addEventListener('mouseup', end);
+    return () => window.removeEventListener('mouseup', end);
+  }, [panning]);
+
+  function startPan(clientX, clientY) {
+    setPanning(true);
+    panStartRef.current = {
+      x: clientX, y: clientY, panX: pan.x, panY: pan.y,
+    };
+  }
+
+  function onContainerMouseDown(e) {
+    if (e.button === 1 || (e.button === 0 && spaceRef.current)) {
+      e.preventDefault();
+      startPan(e.clientX, e.clientY);
+    }
+  }
+
+  function onContainerMouseMove(e) {
+    if (!panning) return;
+    setPan({
+      x: panStartRef.current.panX + (e.clientX - panStartRef.current.x),
+      y: panStartRef.current.panY + (e.clientY - panStartRef.current.y),
+    });
+  }
+
+  function onContainerMouseUp() {
+    setPanning(false);
+  }
+
+  function onTileMouseDown(e, tileId) {
+    if (e.button === 0 && spaceRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      startPan(e.clientX, e.clientY);
+      return;
+    }
+    if (e.button === 0) {
+      setSelectedId(tileId);
+      setDrag({ dragging: true, startTileId: tileId, hoverTileId: null });
+    }
+  }
+
+  function onTileMouseEnter(tileId) {
+    if (drag.dragging && drag.startTileId && drag.startTileId !== tileId) {
+      setDrag((curr) => ({ ...curr, hoverTileId: tileId }));
+    }
+  }
+
+  function endDrag() {
+    if (drag.dragging && drag.startTileId && drag.hoverTileId) {
+      const start = tiles.find((t) => t.id === drag.startTileId);
+      const hover = tiles.find((t) => t.id === drag.hoverTileId);
+      if (start && hover && isAdjacent(start, hover)) {
+        onTilesChange(mergeTiles(tiles, start, hover));
+        setSelectedId(start.id);
+      }
+    }
+    setDrag({ dragging: false, startTileId: null, hoverTileId: null });
+  }
+
+  function onTileContextMenu(e, tileId) {
+    e.preventDefault();
+    const board = boardRef.current;
+    if (!board) return;
+    const rect = board.getBoundingClientRect();
+    setMenu({
+      x: (e.clientX - rect.left) / zoom,
+      y: (e.clientY - rect.top) / zoom,
+      tileId,
+    });
+  }
+
+  function onChangeColor(tileId, color) {
+    onTilesChange(tiles.map((t) => (t.id === tileId ? { ...t, color } : t)));
+    setMenu(null);
+  }
+
+  function onHide(tileId) {
+    onTilesChange(tiles.map((t) => (t.id === tileId ? { ...t, hidden: true } : t)));
+    setMenu(null);
+  }
+
+  function onSubdivide(tileId) {
+    const tile = tiles.find((t) => t.id === tileId);
+    if (!tile) return;
+    const parts = subdivideTile(tile);
+    onTilesChange([...tiles.filter((t) => t.id !== tileId), ...parts]);
+    setMenu(null);
+  }
+
+  async function onAddImage(tileId) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await readImageAsDataURL(file);
+        onTilesChange(tiles.map((t) => (t.id === tileId
+          ? { ...t, imageUrl: dataUrl }
+          : t)));
+      } catch (err) {
+        toast.error(err?.message || 'Could not read the image file.');
+      }
+    };
+    input.click();
+    setMenu(null);
+  }
+
+  // Dashed preview of the merge box while dragging onto an adjacent tile.
+  let mergePreview = null;
+  if (drag.dragging && drag.startTileId && drag.hoverTileId) {
+    const start = tiles.find((t) => t.id === drag.startTileId);
+    const hover = tiles.find((t) => t.id === drag.hoverTileId);
+    if (start && hover && isAdjacent(start, hover)) {
+      const left = Math.min(start.col, hover.col);
+      const top = Math.min(start.row, hover.row);
+      const right = Math.max(start.col + start.colSpan, hover.col + hover.colSpan);
+      const bottom = Math.max(start.row + start.rowSpan, hover.row + hover.rowSpan);
+      mergePreview = {
+        x: margins + left * (cellW + gap),
+        y: margins + top * (cellH + gap),
+        w: (right - left) * cellW + (right - left - 1) * gap,
+        h: (bottom - top) * cellH + (bottom - top - 1) * gap,
+      };
+    }
+  }
+
+  const menuTile = menu ? tiles.find((t) => t.id === menu.tileId) : null;
+  const cursor = panning ? 'grabbing' : spaceHeld ? 'grab' : undefined;
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex-1 flex items-center justify-center bg-gray-100/60 dark:bg-gray-800/20 overflow-hidden p-8"
+      onMouseDown={onContainerMouseDown}
+      onMouseMove={onContainerMouseMove}
+      onMouseUp={onContainerMouseUp}
+      style={{ cursor }}
+    >
+      <div className="absolute bottom-4 left-4 z-30 bg-white/90 dark:bg-gray-900/90 backdrop-blur border border-gray-200 dark:border-gray-800 rounded-xl px-3 py-1.5 text-xs font-medium text-gray-500 dark:text-gray-400 select-none space-y-0.5">
+        <div>{`${Math.round(zoom * 100)}%`}</div>
+        <div className="text-[10px] text-gray-400 dark:text-gray-500 font-normal">
+          Space + drag to pan · MMB pan
+        </div>
+      </div>
+
+      <div
+        ref={boardRef}
+        className="relative bg-white dark:bg-gray-900 shadow-xl border border-gray-200 dark:border-gray-800 select-none"
+        style={{
+          width: `${width}px`,
+          height: `${height}px`,
+          borderRadius: `${radius + 4}px`,
+          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          transformOrigin: '0 0',
+        }}
+        onClick={() => { setMenu(null); setSelectedId(null); }}
+        onMouseUp={endDrag}
+        onMouseLeave={endDrag}
+      >
+        {tiles.filter((tile) => !tile.hidden).map((tile) => {
+          const left = margins + tile.col * (cellW + gap);
+          const top = margins + tile.row * (cellH + gap);
+          const w = tile.colSpan * cellW + (tile.colSpan - 1) * gap;
+          const h = tile.rowSpan * cellH + (tile.rowSpan - 1) * gap;
+          const isSelected = selectedId === tile.id;
+          const isHoverTarget = drag.hoverTileId === tile.id && drag.dragging;
+          return (
+            <div
+              key={tile.id}
+              className={`absolute transition-colors duration-150 cursor-grab active:cursor-grabbing ${isHoverTarget ? 'brightness-110' : 'hover:brightness-95'}`}
+              style={{
+                left: `${left}px`,
+                top: `${top}px`,
+                width: `${w}px`,
+                height: `${h}px`,
+                borderRadius: `${radius}px`,
+                backgroundColor: tile.imageUrl ? undefined : `hsl(${tile.color})`,
+                backgroundImage: tile.imageUrl ? `url(${tile.imageUrl})` : undefined,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                zIndex: isSelected ? 10 : 1,
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                onTileMouseDown(e, tile.id);
+              }}
+              onMouseEnter={() => onTileMouseEnter(tile.id)}
+              onContextMenu={(e) => onTileContextMenu(e, tile.id)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedId(tile.id);
+              }}
+            >
+              {isSelected && !drag.dragging && (
+                <>
+                  <div
+                    className="absolute inset-0 border-2 border-amber-500 pointer-events-none"
+                    style={{ borderRadius: `${radius}px` }}
+                  />
+                  {[
+                    { top: -4, left: -4 },
+                    { top: -4, right: -4 },
+                    { bottom: -4, left: -4 },
+                    { bottom: -4, right: -4 },
+                  ].map((pos, i) => (
+                    <div
+                      key={i}
+                      className="absolute w-2.5 h-2.5 bg-amber-500 border-2 border-white rounded-sm pointer-events-none"
+                      style={pos}
+                    />
+                  ))}
+                  {[
+                    { top: -4, left: '50%', transform: 'translateX(-50%)' },
+                    { bottom: -4, left: '50%', transform: 'translateX(-50%)' },
+                    { top: '50%', left: -4, transform: 'translateY(-50%)' },
+                    { top: '50%', right: -4, transform: 'translateY(-50%)' },
+                  ].map((pos, i) => (
+                    <div
+                      key={`mid-${i}`}
+                      className="absolute w-2.5 h-2.5 bg-amber-500 border-2 border-white rounded-sm pointer-events-none"
+                      style={pos}
+                    />
+                  ))}
+                </>
+              )}
+            </div>
+          );
+        })}
+
+        {mergePreview && (
+          <div
+            className="absolute border-2 border-dashed border-amber-500 bg-amber-500/10 pointer-events-none z-20 animate-pulse"
+            style={{
+              left: `${mergePreview.x}px`,
+              top: `${mergePreview.y}px`,
+              width: `${mergePreview.w}px`,
+              height: `${mergePreview.h}px`,
+              borderRadius: `${radius}px`,
+            }}
+          />
+        )}
+
+        {menu && menuTile && (
+          <TileContextMenu
+            x={menu.x}
+            y={menu.y}
+            tileId={menu.tileId}
+            canSubdivide={menuTile.colSpan > 1 || menuTile.rowSpan > 1}
+            onChangeColor={onChangeColor}
+            onAddImage={onAddImage}
+            onSubdivide={onSubdivide}
+            onHide={onHide}
+            onClose={closeMenu}
+          />
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default function ToolBento() {
-  const toast = useToast();
-  const fileInputRef = useRef();
-  const previewCanvasRef = useRef(null);
+  const [settings, setSettings] = useState(() => loadSettings());
+  const [tiles, setTiles] = useState(() => generateGrid(loadSettings()));
 
-  const [templateId, setTemplateId] = useState('square-4');
-  const [outputId, setOutputId] = useState('sq');
-  const [bgId, setBgId] = useState('white');
-  const [gap, setGap] = useState(16);
-  const [radius, setRadius] = useState(18);
-  const [items, setItems] = useState([]);
-  const [exporting, setExporting] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
-
-  const template = useMemo(
-    () => TEMPLATES.find((t) => t.id === templateId) || TEMPLATES[0],
-    [templateId],
-  );
-  const output = useMemo(
-    () => OUTPUT_SIZES.find((s) => s.id === outputId) || OUTPUT_SIZES[0],
-    [outputId],
-  );
-  const bg = useMemo(
-    () => BG_OPTIONS.find((b) => b.id === bgId) || BG_OPTIONS[0],
-    [bgId],
-  );
-  const slotCount = template.cells.length;
-
-  useEffect(() => () => {
-    setItems((curr) => {
-      curr.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
-      return [];
-    });
-  }, []);
-
-  const addFiles = useCallback(async (rawFiles) => {
-    const valid = [];
-    for (const f of rawFiles) {
-      if (!f.type.startsWith('image/')) continue;
-      if (f.size > MAX_FILE_BYTES) {
-        toast.error(`${f.name}: file too large (max 25 MB).`);
-        continue;
-      }
-      valid.push(f);
-    }
-    if (!valid.length) return;
-    const loaded = await Promise.all(valid.map(async (file) => {
-      const url = URL.createObjectURL(file);
-      try {
-        const img = await loadImageElement(url);
-        return { id: uid(), file, url, img };
-      } catch {
-        URL.revokeObjectURL(url);
-        toast.error(`${file.name}: could not read image.`);
-        return null;
-      }
-    }));
-    setItems((curr) => [...curr, ...loaded.filter(Boolean)]);
-  }, [toast]);
-
-  function onFileChange(e) {
-    const files = Array.from(e.target.files || []);
-    if (files.length) addFiles(files);
-    e.target.value = '';
+  function handleSettingsChange(next) {
+    setSettings(next);
+    setTiles(generateGrid(next));
+    saveSettings(next);
   }
 
-  function onDrop(e) {
-    e.preventDefault();
-    setDragOver(false);
-    const files = Array.from(e.dataTransfer.files || []);
-    if (files.length) addFiles(files);
-  }
-
-  function removeItem(id) {
-    setItems((curr) => curr.filter((it) => {
-      if (it.id !== id) return true;
-      if (it.url) URL.revokeObjectURL(it.url);
-      return false;
-    }));
-  }
-
-  function clearAll() {
-    setItems((curr) => {
-      curr.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
-      return [];
-    });
-  }
-
-  function shuffle() {
-    setItems((curr) => {
-      const copy = [...curr];
-      for (let i = copy.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
-      }
-      return copy;
-    });
-  }
-
-  // Render a low-res preview into the visible canvas whenever inputs
-  // change. We cap at ~720px on the longest side to keep the UI snappy
-  // while editing — the export path renders at full resolution.
-  useEffect(() => {
-    const cv = previewCanvasRef.current;
-    if (!cv) return;
-    const longest = 720;
-    const ratio = output.w / output.h;
-    const w = ratio >= 1 ? longest : Math.round(longest * ratio);
-    const h = ratio >= 1 ? Math.round(longest / ratio) : longest;
-    cv.width = w;
-    cv.height = h;
-    const scale = w / output.w;
-    const scaledGap = gap * scale;
-    const scaledRadius = radius * scale;
-    const ctx = cv.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.fillStyle = bg.color;
-    ctx.fillRect(0, 0, w, h);
-    const rects = computeRects(template, w, h, scaledGap);
-    for (let i = 0; i < rects.length; i += 1) {
-      const it = items[i];
-      if (it?.img) {
-        drawImageCover(ctx, it.img, rects[i], scaledRadius);
-      } else {
-        drawPlaceholderRect(ctx, rects[i], scaledRadius, i);
-      }
-    }
-  }, [template, output, gap, radius, bg, items]);
-
-  async function exportPng() {
-    if (exporting) return;
-    setExporting(true);
-    try {
-      const canvas = await renderBento({
-        template,
-        outW: output.w,
-        outH: output.h,
-        gapPx: gap,
-        radiusPx: radius,
-        background: bg.color,
-        images: items.map((it) => it.img),
-      });
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed.'))), 'image/png');
-      });
-      downloadBlob(blob, `bento-${template.id}-${output.w}x${output.h}.png`);
-    } catch (err) {
-      toast.error(err?.message || 'Could not export bento.');
-    } finally {
-      setExporting(false);
-    }
+  function handleRandomize() {
+    setTiles(generateGrid(settings));
   }
 
   return (
@@ -398,224 +682,17 @@ export default function ToolBento() {
       <ToolNav />
       <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)] flex flex-col">
         <AdSlot slotId="tools-top" />
-        <div className="max-w-[1100px] mx-auto px-3 md:px-5 py-6">
-          <header className="flex items-start gap-4 mb-6">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center shadow-lg shrink-0">
-              <LayoutGrid size={22} />
-            </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold">Bento Builder</h1>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Compose stunning bento grids from your stock library. Pick a template, drop in {slotCount} images, and export as PNG.
-              </p>
-            </div>
-          </header>
-
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
-              <div
-                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={onDrop}
-                className={`rounded-xl border-2 border-dashed flex items-center justify-center mb-4 transition-colors ${
-                  dragOver ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/10' : 'border-transparent'
-                }`}
-              >
-                <canvas
-                  ref={previewCanvasRef}
-                  className="block max-w-full h-auto rounded-lg shadow-sm"
-                  style={{ background: '#ddd' }}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <p className="text-xs font-bold">
-                  {items.length} / {slotCount} images
-                  {items.length > slotCount && (
-                    <span className="text-amber-600 dark:text-amber-400 font-normal ml-2">
-                      (extras ignored)
-                    </span>
-                  )}
-                </p>
-                <div className="flex gap-1.5">
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                  >
-                    <Upload size={11} /> Add Images
-                  </button>
-                  <button
-                    onClick={shuffle}
-                    disabled={items.length < 2}
-                    className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <RefreshCw size={11} /> Shuffle
-                  </button>
-                  <button
-                    onClick={clearAll}
-                    disabled={!items.length}
-                    className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <Trash2 size={11} /> Clear
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={onFileChange}
-                    className="hidden"
-                  />
-
-                </div>
-              </div>
-
-              {items.length > 0 ? (
-                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                  {items.map((it, idx) => (
-                    <div key={it.id} className="relative group rounded-lg overflow-hidden border border-gray-100 dark:border-gray-800">
-                      <img src={it.url} alt="" className="block w-full aspect-square object-cover" />
-                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-bold">
-                        {idx + 1}
-                      </span>
-                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between p-1 bg-gradient-to-t from-black/70 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
-                        <div className="flex gap-1">
-                          <button
-                            onClick={() => setItems((curr) => {
-                              if (idx === 0) return curr;
-                              const next = [...curr];
-                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                              return next;
-                            })}
-                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/90 text-gray-900 hover:bg-white"
-                          >
-                            ←
-                          </button>
-                          <button
-                            onClick={() => setItems((curr) => {
-                              if (idx >= curr.length - 1) return curr;
-                              const next = [...curr];
-                              [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                              return next;
-                            })}
-                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/90 text-gray-900 hover:bg-white"
-                          >
-                            →
-                          </button>
-                        </div>
-                        <button
-                          onClick={() => removeItem(it.id)}
-                          className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-500 text-white hover:bg-red-600"
-                        >
-                          <X size={10} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-6 text-xs text-gray-500 dark:text-gray-400 border border-dashed border-gray-200 dark:border-gray-800 rounded-xl flex flex-col items-center gap-2">
-                  <ImageIcon size={20} className="text-gray-400" />
-                  Drop images here or click <strong>Add Images</strong> to start filling slots.
-                </div>
-              )}
-            </div>
-
-            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px]">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
-                <Sliders size={11} /> Settings
-              </div>
-
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Template</p>
-              <div className="grid grid-cols-3 gap-1.5 mb-4">
-                {TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    onClick={() => setTemplateId(tpl.id)}
-                    className={`px-2 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border ${
-                      templateId === tpl.id
-                        ? 'bg-amber-500 border-amber-500 text-white'
-                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-amber-400'
-                    }`}
-                  >
-                    {tpl.label}
-                  </button>
-                ))}
-              </div>
-
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Output</p>
-              <div className="grid grid-cols-2 gap-1.5 mb-4">
-                {OUTPUT_SIZES.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setOutputId(s.id)}
-                    className={`px-2 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all border ${
-                      outputId === s.id
-                        ? 'bg-amber-500 border-amber-500 text-white'
-                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-amber-400'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Background</p>
-              <div className="grid grid-cols-2 gap-1.5 mb-4">
-                {BG_OPTIONS.map((b) => (
-                  <button
-                    key={b.id}
-                    onClick={() => setBgId(b.id)}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-all border ${
-                      bgId === b.id
-                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20 text-gray-900 dark:text-white'
-                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-amber-400'
-                    }`}
-                  >
-                    <span className="w-4 h-4 rounded border border-gray-200 dark:border-gray-700" style={{ backgroundColor: b.color }} />
-                    <span className="text-[10px] font-bold uppercase tracking-wider">{b.label}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="mb-3">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Gap</span>
-                  <span className="text-[11px] font-bold text-gray-900 dark:text-white">{gap}px</span>
-                </div>
-                <input type="range" min={0} max={64} step={2} value={gap} onChange={(e) => setGap(Number(e.target.value))} className="w-full" />
-              </div>
-
-              <div className="mb-4">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Corners</span>
-                  <span className="text-[11px] font-bold text-gray-900 dark:text-white">{radius}px</span>
-                </div>
-                <input type="range" min={0} max={48} step={1} value={radius} onChange={(e) => setRadius(Number(e.target.value))} className="w-full" />
-              </div>
-
-              <button
-                onClick={exportPng}
-                disabled={exporting || items.length === 0}
-                className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2"
-              >
-                {exporting ? <Sparkles size={14} className="animate-pulse" /> : <Download size={14} />}
-                {exporting ? 'Exporting…' : 'Export PNG'}
-              </button>
-
-              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                <p>
-                  <strong className="text-gray-700 dark:text-gray-300">100% local:</strong>{' '}
-                  Images are composed with Canvas2D in your browser — nothing is uploaded.
-                </p>
-                <p>
-                  <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
-                  Hover an image thumbnail to reorder or remove it. Hit <em>Shuffle</em> for a fresh arrangement.
-                </p>
-              </div>
-            </aside>
+        <div className="flex-1 flex flex-col min-h-[560px]">
+          <BuilderHeader tiles={tiles} settings={settings} />
+          <div className="flex flex-1 min-h-0 overflow-hidden">
+            <Board tiles={tiles} settings={settings} onTilesChange={setTiles} />
+            <SettingsPanel
+              settings={settings}
+              onSettingsChange={handleSettingsChange}
+              onRandomize={handleRandomize}
+            />
           </div>
         </div>
         <AdSlot slotId="tools-bottom" />
