@@ -55,19 +55,25 @@ export function hasApifyToken(userDoc) {
 
 // Build the ordered quest steps from the enabled providers + services.
 //   providers: [{ id, name, model, docsUrl, keyHint, free, ... }]
-//   counts: { [providerId]: number of saved user keys }
+//   counts: { [providerId]: number of VERIFIED user keys } — see
+//     verifiedKeyCounts() in apiOnboarding.js. An unverified key never
+//     counts toward `have` / `done`.
+//   unverifiedCounts: { [providerId]: number of saved-but-unverified
+//     keys } — steps with saved keys but no verified key get
+//     `hasUnverified`, so the UI can show "Added — not verified yet".
 //   apifyRequired / apifyHave: booleans for the Apify service step.
 // Each step: { kind, id, name, model, docsUrl, docsLabel, keyHint, free,
-//   required, have, done, state }.
+//   required, have, done, hasUnverified, state }.
 //   state: 'done' | 'current' (first incomplete step) | 'upcoming'
 //   (later incomplete steps). States are PRESENTATIONAL ONLY — every
 //   step stays usable in any order (a user blocked on one provider's key
 //   must still be able to add keys for the others).
-export function buildTaskSteps({ providers, counts, requiredKeysPerProvider, apifyRequired, apifyHave }) {
+export function buildTaskSteps({ providers, counts, unverifiedCounts, requiredKeysPerProvider, apifyRequired, apifyHave }) {
   const req = Math.max(1, Number(requiredKeysPerProvider) || 1);
   const list = Array.isArray(providers) ? providers : [];
   const steps = list.map((p) => {
     const have = Math.min(Number((counts && counts[p.id]) || 0), req);
+    const hasUnverified = Number((unverifiedCounts && unverifiedCounts[p.id]) || 0) > 0;
     return {
       kind: 'provider',
       id: p.id,
@@ -80,6 +86,7 @@ export function buildTaskSteps({ providers, counts, requiredKeysPerProvider, api
       required: req,
       have,
       done: have >= req,
+      hasUnverified,
     };
   });
   if (apifyRequired) {

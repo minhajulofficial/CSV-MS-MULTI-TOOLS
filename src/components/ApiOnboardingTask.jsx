@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3, BookOpen, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Gift, Key, Loader2,
-  Lock, PlayCircle, Plus, ShieldCheck, Trash2, Trophy, Video,
+  Lock, PlayCircle, Plus, RefreshCw, ShieldCheck, Trash2, Trophy, Video,
 } from 'lucide-react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import {
   listKeys, maskKey, addKey, removeKey, setActiveKey,
+  reverifyKey, verifyAllKeys, recheckStaleKeys,
 } from '../services/aiApi';
 import { getProviderTutorial } from '../data/providerTutorials';
 import ApiTutorialPanel from './ApiTutorialPanel';
+import KeyHealthBadge from './KeyHealthBadge';
 import {
   describeMissing, getOnboardingConfig, interpretClaimResponse, toYouTubeEmbedUrl,
+  verifiedKeyCounts,
 } from '../services/apiOnboarding';
 import {
   APIFY_TOKEN_MIN_LENGTH, GATED_TOOL_LABELS, buildTaskSteps,
@@ -91,6 +94,13 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   // only until the user submits (cleared on add, same as the old modal).
   const [draftByStep, setDraftByStep] = useState({});
   const [addingStep, setAddingStep] = useState(null);
+  // Inline add errors, keyed by step id: { message, docsUrl, kind }.
+  // A wrong key shows a red box (draft preserved); an unreachable
+  // provider shows an amber box with an "Add anyway" action.
+  const [addErrorByStep, setAddErrorByStep] = useState({});
+  // Per-key re-verification in flight (key id), and Verify-all progress.
+  const [verifyingKeyId, setVerifyingKeyId] = useState(null);
+  const [verifyAll, setVerifyAll] = useState(null); // { running, done, total } or null
   // Inline "How to get" tutorial: which step's panel is open (one at a
   // time) + its language. The tutorial used to be a popup (deleted);
   // now it expands inside the step, for every API.
@@ -119,6 +129,11 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
           status: k.status,
           health: k.health,
           lastFailedAt: k.lastFailedAt || null,
+          cooldownMs: k.cooldownMs || null,
+          verified: k.verified || 'unverified',
+          lastVerifiedAt: k.lastVerifiedAt || 0,
+          lastVerifyNote: k.lastVerifyNote || null,
+          limited: k.limited || null,
         }));
       } catch {
         next[p.id] = [];
@@ -136,28 +151,61 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   // hydrateApiKeysFromCloud() settles.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const onHydrated = () => refresh();
+    const onHydrated = () => {
+      refresh();
+      // Bounded /api-load re-check: once per page load, stale keys only
+      // (older than 24 h or never verified). Silent unless a verdict
+      // changed — then the badges re-render from the fresh store.
+      recheckStaleKeys().then((r) => { if (r.changed) refresh(); }).catch(() => {});
+    };
     window.addEventListener('csvtree:keys-hydrated', onHydrated);
     return () => window.removeEventListener('csvtree:keys-hydrated', onHydrated);
   }, [refresh]);
+
+  // Fallback for the re-check when hydration already settled before
+  // this component mounted (the hydrated event would have been missed
+  // — hydration runs on sign-in, not on /api open). recheckStaleKeys()
+  // is guarded to one pass per page load, so calling it from both
+  // places can never double-probe.
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(() => {
+      if (cancelled) return;
+      recheckStaleKeys().then((r) => { if (!cancelled && r.changed) refresh(); }).catch(() => {});
+    }, 2500);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [refresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setApifySaved(hasApifyToken(userDoc));
   }, [userDoc?.trackerKeys?.apify]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const counts = useMemo(() => {
-    const out = {};
-    for (const p of providers) out[p.id] = (entriesByProvider[p.id] || []).length;
-    return out;
-  }, [entriesByProvider, providers]);
+  // Quest counts are VERIFIED counts only: a key counts when a live
+  // probe passed it, or when it has a successful generation on record
+  // (lastUsed > 0 — legacy keys that work but were never probed).
+  // Unverified keys are counted separately so the step can show
+  // "Added — not verified yet" instead of silently counting them.
+  const { counts, unverifiedCounts } = useMemo(
+    () => verifiedKeyCounts(entriesByProvider),
+    [entriesByProvider],
+  );
+
+  const totalKeys = useMemo(
+    () => Object.values(entriesByProvider).reduce(
+      (n, list) => n + (Array.isArray(list) ? list.length : 0),
+      0,
+    ),
+    [entriesByProvider],
+  );
 
   const steps = useMemo(() => buildTaskSteps({
     providers,
     counts,
+    unverifiedCounts,
     requiredKeysPerProvider: required,
     apifyRequired,
     apifyHave,
-  }), [providers, counts, required, apifyRequired, apifyHave]);
+  }), [providers, counts, unverifiedCounts, required, apifyRequired, apifyHave]);
 
   const progress = taskProgress(steps);
   const complete = progress.complete;
@@ -185,20 +233,118 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
     setDraftByStep((d) => ({ ...d, [stepId]: value }));
   }
 
-  function handleAddProviderKey(step) {
+  // Add a provider key AFTER a live verification probe (addKey verifies
+  // first). A wrong key is blocked: nothing is saved, nothing is pooled,
+  // the draft stays so the user can fix a typo, and the error shows
+  // inline under the input — not just a toast, which disappears.
+  async function handleAddProviderKey(step) {
     const value = String(draftByStep[step.id] || '').trim();
     if (!value) return;
     setClaimError('');
+    setAddErrorByStep((prev) => {
+      const next = { ...prev };
+      delete next[step.id];
+      return next;
+    });
     setAddingStep(step.id);
     try {
-      addKey(step.id, value);
-      toast.success('Key added.');
+      const { verdict } = await addKey(step.id, value);
+      if (verdict.verdict === 'rate_limited') {
+        toast.success('Key verified and added — note: the key is rate-limited right now, it will work when the limit resets.');
+      } else if (verdict.verdict === 'quota_exhausted') {
+        toast.success('Key verified and added — note: the key is out of daily quota right now.');
+      } else {
+        toast.success('Key verified and added.');
+      }
       setDraft(step.id, '');
+      refresh();
+    } catch (err) {
+      if (err && err.code === 'key-invalid') {
+        setAddErrorByStep((prev) => ({
+          ...prev,
+          [step.id]: {
+            kind: 'invalid',
+            message: err.message || 'This key looks wrong.',
+            docsUrl: err.docsUrl || step.docsUrl,
+            showAddAnyway: false,
+          },
+        }));
+      } else if (err && err.code === 'key-unverifiable') {
+        setAddErrorByStep((prev) => ({
+          ...prev,
+          [step.id]: {
+            kind: 'unverifiable',
+            message: err.message || "Couldn't reach the provider.",
+            docsUrl: step.docsUrl,
+            showAddAnyway: true,
+          },
+        }));
+      } else {
+        toast.error(err.message || 'Could not add key.');
+      }
+    } finally {
+      setAddingStep(null);
+    }
+  }
+
+  // "Add anyway" after an unreachable provider: the key is stored as
+  // 'unverified' — it is never pooled and never counts toward the quest
+  // until it verifies (per-key Verify button, or the /api-load re-check).
+  async function handleAddAnyway(step) {
+    const value = String(draftByStep[step.id] || '').trim();
+    if (!value) return;
+    setAddingStep(step.id);
+    try {
+      await addKey(step.id, value, { allowUnverified: true });
+      toast.success('Key added unverified — it will not count toward the quest until it verifies.');
+      setDraft(step.id, '');
+      setAddErrorByStep((prev) => {
+        const next = { ...prev };
+        delete next[step.id];
+        return next;
+      });
       refresh();
     } catch (err) {
       toast.error(err.message || 'Could not add key.');
     } finally {
       setAddingStep(null);
+    }
+  }
+
+  // Per-key re-verification (Verify button on the key chip).
+  async function handleVerifyKey(step, keyId) {
+    if (verifyingKeyId) return;
+    setVerifyingKeyId(keyId);
+    try {
+      const verdict = await reverifyKey(step.id, keyId);
+      if (verdict.verdict === 'invalid') toast.error('This key is wrong — it was not verified.');
+      else if (verdict.verdict === 'unknown') toast.error("Couldn't reach the provider — the key is unchanged.");
+      else if (verdict.verdict === 'rate_limited') toast.success('Key verified — it is rate-limited right now.');
+      else if (verdict.verdict === 'quota_exhausted') toast.success('Key verified — it is out of daily quota right now.');
+      else toast.success('Key verified.');
+      refresh();
+    } catch (err) {
+      toast.error(err.message || 'Could not verify key.');
+    } finally {
+      setVerifyingKeyId(null);
+    }
+  }
+
+  // Verify-all: sequential (never parallel — provider RPM), skipping
+  // keys checked within the last hour, with a progress count.
+  async function handleVerifyAll() {
+    if (verifyAll && verifyAll.running) return;
+    setVerifyAll({ running: true, done: 0, total: 0 });
+    try {
+      const result = await verifyAllKeys((done, total) => setVerifyAll({ running: true, done, total }));
+      setVerifyAll({ running: false, done: result.checked, total: result.checked });
+      toast.success(result.checked > 0
+        ? `Checked ${result.checked} key${result.checked === 1 ? '' : 's'}.`
+        : 'All keys were checked recently.');
+      refresh();
+    } catch {
+      setVerifyAll(null);
+      toast.error('Could not verify keys.');
     }
   }
 
@@ -436,6 +582,25 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
 
       {/* ── Quest steps ── */}
       <div className="p-5 sm:p-6 space-y-3">
+        {totalKeys > 0 && (
+          <div className="flex items-center justify-between gap-2 pb-1">
+            <p className="text-[11px] text-gray-400">
+              {totalKeys} key{totalKeys === 1 ? '' : 's'} saved
+            </p>
+            <button
+              type="button"
+              onClick={handleVerifyAll}
+              disabled={verifyAll && verifyAll.running}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:border-emerald-400 disabled:opacity-40"
+            >
+              {verifyAll && verifyAll.running ? (
+                <><Loader2 size={12} className="animate-spin" /> Checking {verifyAll.done} of {verifyAll.total}…</>
+              ) : (
+                <><RefreshCw size={12} /> Verify all keys</>
+              )}
+            </button>
+          </div>
+        )}
         {steps.length === 0 && (
           <p className="text-xs text-gray-400 italic py-4 text-center">No providers enabled. Contact admin.</p>
         )}
@@ -444,6 +609,7 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
           const entries = isService ? [] : (entriesByProvider[step.id] || []);
           const done = step.done;
           const draft = draftByStep[step.id] || '';
+          const addError = addErrorByStep[step.id] || null;
           const busy = addingStep === step.id || (isService && apifySaving);
           return (
             <div
@@ -489,6 +655,9 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                     ) : (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 font-bold uppercase tracking-wider">Up next</span>
                     )}
+                    {!done && step.hasUnverified && (
+                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">Added — not verified yet</span>
+                    )}
                     <a href={step.docsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-600 dark:text-green-400 hover:underline">
                       {step.docsLabel} <ExternalLink size={10} />
                     </a>
@@ -524,7 +693,11 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                         <span key={k.id} className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[11px] font-mono text-gray-600 dark:text-gray-300">
                           <Key size={10} className="text-gray-400 shrink-0" />
                           <span className="break-all">{visibleKeys[k.id] ? k.value : k.masked}</span>
-                          <KeyHealthBadge entry={k} />
+                          <KeyHealthBadge
+                            entry={k}
+                            onVerify={() => handleVerifyKey(step, k.id)}
+                            verifying={verifyingKeyId === k.id}
+                          />
                           {k.status === 'active' && (
                             <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
                               <CheckCircle2 size={10} /> Active
@@ -613,7 +786,8 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                         ? 'Paste your Apify Personal API token'
                         : (step.keyHint ? `Format: ${step.keyHint}` : `Enter ${step.name} API key`)}
                       autoComplete="off"
-                      className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-mono focus:outline-none focus:border-green-500"
+                      disabled={busy}
+                      className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-mono focus:outline-none focus:border-green-500 disabled:opacity-60"
                     />
                     <button
                       type="button"
@@ -622,9 +796,39 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                       className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-green-500 hover:bg-green-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors shrink-0"
                     >
                       {busy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
-                      {isService ? 'Save token' : (done ? 'Add more' : 'Add key')}
+                      {busy && !isService ? 'Verifying…' : (isService ? 'Save token' : (done ? 'Add more' : 'Add key'))}
                     </button>
                   </div>
+                  {/* Inline add error: wrong key (red) or unreachable
+                      provider (amber + "Add anyway"). The draft stays
+                      so the user can fix a typo. */}
+                  {addError && (
+                    <div className="mt-2">
+                      <p className={`rounded-lg border px-3 py-2 text-xs ${
+                        addError.kind === 'invalid'
+                          ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-600 dark:text-red-300'
+                          : 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                      }`}>
+                        {addError.message}
+                        {addError.docsUrl && (
+                          <>
+                            {' '}
+                            <a href={addError.docsUrl} target="_blank" rel="noopener noreferrer" className="font-bold underline">Check the key</a>
+                          </>
+                        )}
+                      </p>
+                      {addError.showAddAnyway && (
+                        <button
+                          type="button"
+                          onClick={() => handleAddAnyway(step)}
+                          disabled={busy}
+                          className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-40"
+                        >
+                          Add anyway (unverified)
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -681,33 +885,3 @@ function ProgressRing({ percent }) {
     </svg>
   );
 }
-
-// Masked-only health badge, same visual language as ApiKeysModal's
-// KeyStatusBadges. Receives only { masked, status, health, lastFailedAt }
-// — never a key value.
-function KeyHealthBadge({ entry }) {
-  const isUnhealthy = entry.health === 'unhealthy' || entry.status === 'unhealthy';
-  const cooldownLeft = isUnhealthy && entry.lastFailedAt
-    ? Math.max(0, 5 * 60 * 1000 - (Date.now() - entry.lastFailedAt))
-    : 0;
-  if (cooldownLeft > 0) {
-    return (
-      <span title={`Cooling down, will retry in ~${Math.ceil(cooldownLeft / 60000)} min`} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400">
-        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Cooling down
-      </span>
-    );
-  }
-  if (isUnhealthy) {
-    return (
-      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400">
-        <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> Unhealthy
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-      <CheckCircle2 size={11} /> Healthy
-    </span>
-  );
-}
-

@@ -166,6 +166,9 @@ export const PROVIDERS = [
     // Text-only model: the image is dropped before the call (see
     // callSambaNova). Vision was retired on SambaNova. Paid: the free
     // tier now requires a payment method + credit purchase first.
+    // SambaNova blocks browser CORS — generation goes through the app
+    // proxy (callSambaNova passes proxy: true), so key verification
+    // does too (verifyKey routes on this flag).
     description: 'Fast Llama 3.3 70B on SambaNova RDU. Text only — vision retired, used as a text backup.',
     freeLimit: 'Paid · payment method + credits required · 10 RPM · text only',
     docsUrl: 'https://cloud.sambanova.ai/apis',
@@ -173,6 +176,7 @@ export const PROVIDERS = [
     rpm: 10,
     keyPrefix: '',
     textOnly: true,
+    proxied: true,
   },
   {
     id: 'cerebras',
@@ -445,6 +449,12 @@ function makeKeyEntry(value, makeActive = false) {
     status: makeActive ? 'active' : 'healthy',
     addedAt: Date.now(),
     lastUsed: 0,
+    // Live-verification state: 'unverified' until a probe proves the
+    // key works. Never trust a key that was never checked — the badge
+    // and the quest read these fields, not failure history.
+    verified: 'unverified',
+    lastVerifiedAt: 0,
+    lastVerifyNote: null,
   };
 }
 
@@ -511,7 +521,184 @@ export function isValidKeyFormat(providerId, value) {
   return rule(String(value || '').trim());
 }
 
-export function addKey(provider, value) {
+// ── Live key verification (verify-before-add) ───────────────────────────
+// Format checks (above) only prove a key is SHAPED right; a well-shaped
+// dead / revoked / wrong-account key still passes. verifyKey() probes
+// the provider's own metadata/auth endpoint — never a generation — and
+// returns exactly one verdict:
+//   valid            the key works (HTTP 200)
+//   invalid          401/403 or an auth-class error body — wrong/revoked key
+//   rate_limited     429 — the key is REAL (auth passed) but throttled now
+//   quota_exhausted  daily quota / billing — the key is real but spent
+//   unknown          network error, timeout, 5xx, CORS — says nothing
+//                    about the key, so it must never read as "wrong key"
+// Direct providers are probed from the browser (they already receive
+// browser POSTs with Authorization); the 5 proxied providers
+// (provider.proxied) go through the server op=verify on api/ai-pool.js,
+// the same route generation already uses. A probe costs 0 generations
+// and must feel instant: 10 s timeout, one retry on `unknown` only,
+// never a retry on `invalid`.
+const VERIFY_TIMEOUT_MS = 10_000;
+
+// Direct-probe URLs (GET). The key travels as a Bearer header, except
+// Gemini where it goes in the query string (same as generation).
+// OpenRouter: NEVER /api/v1/models — it is public and returns 200 for
+// any key or no key at all. /api/v1/auth/key is the real auth check
+// (and returns usage + limit as a bonus). Regression-pinned in tests.
+// Exported for the provider-drift tests: every non-proxied provider
+// must have an entry here, and OpenRouter's must be /auth/key.
+export const VERIFY_PROBE_URLS = {
+  gemini: (key) => `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`,
+  groq: 'https://api.groq.com/openai/v1/models',
+  mistral: 'https://api.mistral.ai/v1/models',
+  openrouter: 'https://openrouter.ai/api/v1/auth/key',
+  openai: 'https://api.openai.com/v1/models',
+  together: 'https://api.together.xyz/v1/models',
+  deepinfra: 'https://api.deepinfra.com/v1/openai/models',
+  cerebras: 'https://api.cerebras.ai/v1/models',
+  deepseek: 'https://api.deepseek.com/v1/models',
+  huggingface: 'https://router.huggingface.co/v1/models',
+  cohere: 'https://api.cohere.com/v1/models',
+};
+
+// Classify a probe response into a verdict. `status` is the HTTP status
+// (0 = no response: network/timeout/CORS), `bodyText` the response body
+// (may be ''). Pure + unit-tested. The server (api/ai-pool.js) mirrors
+// this logic in classifyVerifyProbe — keep the two in sync.
+export function classifyVerifyResult(status, bodyText) {
+  const body = String(bodyText || '').toLowerCase();
+  if (!status) return { verdict: 'unknown', note: 'network_error' };
+  // A 2xx is a pass regardless of body content — the body is only ever
+  // read to explain a failure, never to second-guess a success.
+  if (status >= 200 && status < 300) return { verdict: 'valid', note: '' };
+  if (status === 429 || /rate.?limit|too.?many.?requests/.test(body)) {
+    return { verdict: 'rate_limited', note: 'rate_limited' };
+  }
+  if (/insufficient_quota|quota.*exceeded|exceeded.*quota|billing|payment required|account.*disabled/.test(body)) {
+    return { verdict: 'quota_exhausted', note: 'quota_exceeded' };
+  }
+  if (
+    status === 401 || status === 403 ||
+    /invalid|incorrect|unauthorized|forbidden|not valid|authentication failed|api_key_invalid/.test(body)
+  ) {
+    return { verdict: 'invalid', note: 'invalid_api_key' };
+  }
+  if (status >= 500) return { verdict: 'unknown', note: 'server_error' };
+  return { verdict: 'unknown', note: 'unexpected_response' };
+}
+
+// Probe fetch with its own 10 s budget (timedFetch is 60 s — a
+// generation needs that, a metadata probe does not).
+async function probeFetch(url, options) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), VERIFY_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function probeDirect(providerId, keyValue) {
+  const spec = VERIFY_PROBE_URLS[providerId];
+  if (!spec) return { verdict: 'unknown', note: 'no_probe' };
+  const url = typeof spec === 'function' ? spec(keyValue) : spec;
+  const headers = providerId === 'gemini' ? {} : { Authorization: `Bearer ${keyValue}` };
+  let res;
+  try {
+    res = await probeFetch(url, { method: 'GET', headers });
+  } catch (e) {
+    // Network error / timeout / CORS failure — says nothing about the key.
+    return { verdict: 'unknown', note: e && e.name === 'AbortError' ? 'timeout' : 'network_error' };
+  }
+  let bodyText = '';
+  try {
+    if (typeof res.text === 'function') bodyText = await res.text();
+  } catch {
+    bodyText = '';
+  }
+  return classifyVerifyResult(res.status, String(bodyText || '').slice(0, 2000));
+}
+
+// Server-side probe for proxied providers (op=verify on api/ai-pool.js).
+// The server returns { ok, verdict, note, masked, providerId } and
+// never stores or logs the key (verify-and-discard).
+async function probeViaServer(providerId, keyValue) {
+  const idToken = await getPoolIdToken();
+  if (!idToken) return { verdict: 'unknown', note: 'not_signed_in' };
+  let res;
+  try {
+    res = await probeFetch('/api/ai-pool?op=verify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ providerId, keyValue, idToken }),
+    });
+  } catch {
+    return { verdict: 'unknown', note: 'network_error' };
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data || typeof data.verdict !== 'string') {
+    return { verdict: 'unknown', note: 'server_error' };
+  }
+  return { verdict: data.verdict, note: data.note || '' };
+}
+
+// Re-pasting the same wrong value must not burn another probe: a fresh
+// `invalid` verdict is cached in memory for 60 s (never persisted,
+// never logged — the cache key is a hash, so no key material is kept).
+// The TTL keeps the /api-load re-check honest: a key marked invalid
+// yesterday is re-probed, not served from the cache.
+const LAST_FAILED_VERIFY_TTL_MS = 60 * 1000;
+const lastFailedVerify = new Map(); // hash -> { verdict, note, at }
+
+function verifyCacheKey(providerId, keyValue) {
+  let h = 5381;
+  const s = `${providerId}:${keyValue}`;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return `${providerId}:${h.toString(36)}`;
+}
+
+// Live-verify one key against its provider. Returns
+// { verdict, note } — never throws for a probe outcome (only for an
+// unknown provider or an empty value). The key value is never logged;
+// failures carry status + provider only.
+export async function verifyKey(providerId, keyValue) {
+  const provider = getProvider(providerId);
+  if (!provider) throw new Error(`Unknown provider: ${providerId}`);
+  const value = String(keyValue || '').trim();
+  if (!value) throw new Error('API key is empty.');
+  const cacheKey = verifyCacheKey(providerId, value);
+  const cached = lastFailedVerify.get(cacheKey);
+  if (cached && Date.now() - cached.at <= LAST_FAILED_VERIFY_TTL_MS) {
+    return { verdict: cached.verdict, note: cached.note, cached: true };
+  }
+  let result;
+  if (provider.proxied) {
+    result = await probeViaServer(providerId, value);
+  } else {
+    // One retry on `unknown` only — a transient blip must not decide.
+    result = await probeDirect(providerId, value);
+    if (result.verdict === 'unknown') result = await probeDirect(providerId, value);
+  }
+  if (result.verdict === 'invalid') {
+    lastFailedVerify.set(cacheKey, { verdict: 'invalid', note: result.note, at: Date.now() });
+    if (lastFailedVerify.size > 20) {
+      lastFailedVerify.delete(lastFailedVerify.keys().next().value);
+    }
+  }
+  return { verdict: result.verdict, note: result.note || '' };
+}
+
+// Test-only reset for the verify cache + the once-per-load re-check guard.
+export function resetKeyVerificationState() {
+  lastFailedVerify.clear();
+  staleRecheckDone = false;
+}
+
+export async function addKey(provider, value, opts = {}) {
   const trimmed = (value || '').trim();
   if (!trimmed) throw new Error('API key is empty.');
   if (!isValidKeyFormat(provider, trimmed)) {
@@ -523,23 +710,65 @@ export function addKey(provider, value) {
   const list = store[provider] || [];
   const exists = list.some((k) => deobfuscate(k.value) === trimmed);
   if (exists) throw new Error('This key is already saved.');
+  // Live verification FIRST: a wrong key is blocked — nothing is saved,
+  // nothing is pooled, and the caller keeps the draft so the user can
+  // fix a typo. `opts.allowUnverified` saves an `unknown` verdict
+  // (provider unreachable) as 'unverified' instead of throwing; the key
+  // is never pooled and never counts toward the quest until it verifies.
+  const verdict = await verifyKey(provider, trimmed);
+  if (verdict.verdict === 'invalid') {
+    const found = PROVIDERS.find((x) => x.id === provider) || {};
+    const err = new Error(
+      `This key looks wrong — ${found.name || provider} said: invalid API key. ` +
+      'Check the key on the provider\'s dashboard and try again.',
+    );
+    err.code = 'key-invalid';
+    err.verdict = verdict;
+    err.docsUrl = found.docsUrl || '';
+    throw err;
+  }
+  if (verdict.verdict === 'unknown' && !opts.allowUnverified) {
+    const name = (PROVIDERS.find((x) => x.id === provider) || {}).name || provider;
+    const err = new Error(`Couldn't reach ${name}. Check your connection and try again.`);
+    err.code = 'key-unverifiable';
+    err.verdict = verdict;
+    throw err;
+  }
   const entry = makeKeyEntry(trimmed, list.length === 0);
+  if (verdict.verdict === 'unknown') {
+    entry.verified = 'unverified';
+    entry.lastVerifiedAt = 0;
+    entry.lastVerifyNote = verdict.note || 'network_error';
+  } else {
+    entry.verified = 'verified';
+    entry.lastVerifiedAt = Date.now();
+    entry.lastVerifyNote = verdict.note || null;
+    // A 429 / quota verdict proves the key is REAL — it is stored as
+    // verified, with a `limited` flag the badge reads as amber.
+    if (verdict.verdict === 'rate_limited') entry.limited = 'rate';
+    if (verdict.verdict === 'quota_exhausted') entry.limited = 'quota';
+  }
   list.push(entry);
   store[provider] = list;
   writeRawStore(store);
   // Best-effort: contribute the key to the shared pool (the server
   // encrypts and stores it; the pool copy is never downloaded). This
   // is what fills the pool — without it the pool would stay empty.
+  // Verified keys only: an unverified key must never pollute the pool.
   // Fire-and-forget: a failed contribution must never break saving.
-  contributeKeyToPool(provider, trimmed).catch(() => {});
-  return entry;
+  if (entry.verified === 'verified') {
+    contributeKeyToPool(provider, trimmed, entry.lastVerifiedAt || 0).catch(() => {});
+  }
+  return { entry, verdict };
 }
 
 // Contribute one user key to the shared pool (POST /api/pool-contribute,
 // rewritten to /api/ai-pool?op=contribute). Signed-in only; silent when
 // signed out. The key value travels once, over the authenticated call,
 // and is encrypted server-side — it is never stored or logged here.
-async function contributeKeyToPool(providerId, keyValue) {
+// `verifiedAt` is client-attested (when the key last passed a live
+// probe) and is stored on the pool doc for admin visibility.
+async function contributeKeyToPool(providerId, keyValue, verifiedAt = 0) {
   const idToken = await getPoolIdToken();
   if (!idToken) return;
   try {
@@ -549,7 +778,7 @@ async function contributeKeyToPool(providerId, keyValue) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ providerId, keyValue, idToken }),
+      body: JSON.stringify({ providerId, keyValue, idToken, verifiedAt: verifiedAt || 0 }),
     });
   } catch {
     /* best-effort only */
@@ -573,6 +802,12 @@ export async function contributeAllLocalKeys() {
     for (const entry of Array.isArray(list) ? list : []) {
       const value = deobfuscate(entry?.value || '');
       if (!value) continue;
+      // Pool gate: only keys with live proof may join the pool — verified
+      // by a probe, or proven by a successful generation (lastUsed > 0).
+      // Never-tried legacy keys and unverified keys stay out, so a dead
+      // key can no longer pollute the pool on page load.
+      const proven = entry?.verified === 'verified' || Number(entry?.lastUsed || 0) > 0;
+      if (!proven) continue;
       try {
         await timedFetch('/api/pool-contribute', {
           method: 'POST',
@@ -580,7 +815,7 @@ export async function contributeAllLocalKeys() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
           },
-          body: JSON.stringify({ providerId: provider, keyValue: value, idToken }),
+          body: JSON.stringify({ providerId: provider, keyValue: value, idToken, verifiedAt: entry?.lastVerifiedAt || 0 }),
         });
         contributed += 1;
       } catch {
@@ -625,6 +860,182 @@ function getActiveKeyValue(provider) {
   return active.value;
 }
 
+// ── Key health display (one definition, used by the shared badge) ──────
+// Healthy = the key passed a live check within the last 24 h (or
+// succeeded in a real generation since), AND it is not cooling down.
+// Everything else is a qualified state — never a bare "Healthy".
+// A key is "fresh" for 24 h after its last live check; older than that
+// it is due a re-check (the /api-load re-check, or the Verify button).
+export const KEY_VERIFY_FRESH_MS = 24 * 60 * 60 * 1000;
+const VERIFY_ALL_SKIP_MS = 60 * 60 * 1000; // Verify-all skips keys checked within the last hour
+
+// True auth errors only (wrong / revoked key) — NOT quota / billing,
+// which prove the key is real but spent. isKeyAuthError() lumps quota
+// in with auth for cooldown purposes; verification must not.
+function isKeyWrongKeyError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return /invalid|incorrect|unauthorized|forbidden|401|403|api_key_invalid/.test(msg);
+}
+
+// One shared status for a stored key entry. Pure + unit-tested.
+//   verified  Verified · Healthy (green)
+//   limited   Verified · Rate-limited / Verified · Quota used (amber)
+//   unverified Not verified (grey) — never probed, or "added anyway"
+//   cooling   Cooling down · ~Xm left (amber) — remaining time from
+//             entry.cooldownMs, NOT a hardcoded 5 minutes
+//   invalid   Wrong key (red) — a probe or a generation proved it wrong
+//   recheck   Check again (grey-amber) — cooldown expired but the stale
+//             unhealthy flag never cleared (the old badge showed
+//             "Unhealthy" forever; this ends that)
+export function getKeyDisplayStatus(entry) {
+  const e = entry || {};
+  const now = Date.now();
+  const isUnhealthy = e.health === 'unhealthy' || e.status === 'unhealthy';
+  const cooldownMs = Number(e.cooldownMs) || KEY_REHAB_MS;
+  const cooldownLeftMs = isUnhealthy && e.lastFailedAt
+    ? Math.max(0, Number(e.lastFailedAt) + cooldownMs - now)
+    : 0;
+  const base = {
+    cooldownLeftMs,
+    lastVerifiedAt: e.lastVerifiedAt || 0,
+    lastVerifyNote: e.lastVerifyNote || '',
+  };
+  if (cooldownLeftMs > 0) {
+    return { ...base, status: 'cooling', label: 'Cooling down', tone: 'amber' };
+  }
+  if (e.verified === 'invalid') {
+    return { ...base, status: 'invalid', label: 'Wrong key', tone: 'red' };
+  }
+  if (isUnhealthy) {
+    return { ...base, status: 'recheck', label: 'Check again', tone: 'amber' };
+  }
+  if (e.limited === 'rate') {
+    return { ...base, status: 'limited', label: 'Verified · Rate-limited', tone: 'amber' };
+  }
+  if (e.limited === 'quota') {
+    return { ...base, status: 'limited', label: 'Verified · Quota used', tone: 'amber' };
+  }
+  // Verified by a probe, or proven by a successful generation
+  // (lastUsed > 0 covers legacy keys that work but were never probed).
+  if (e.verified === 'verified' || Number(e.lastUsed) > 0) {
+    return { ...base, status: 'verified', label: 'Verified · Healthy', tone: 'green' };
+  }
+  return { ...base, status: 'unverified', label: 'Not verified', tone: 'grey' };
+}
+
+// Verified status for one provider (UI rollup): 'verified' (≥1
+// verified-healthy key), 'limited' (only limited / cooling keys),
+// 'wrong' (every key invalid), 'unverified' (keys but none verified),
+// 'empty' (no keys). Admin keys count as verified (admin-managed).
+export function getProviderVerifiedStatus(providerId) {
+  if (getEffectiveAdminKey(providerId)) return 'verified';
+  const all = listKeys(providerId);
+  if (!all.length) return 'empty';
+  const states = all.map((k) => getKeyDisplayStatus(k).status);
+  if (states.includes('verified')) return 'verified';
+  if (states.includes('limited') || states.includes('cooling')) return 'limited';
+  if (states.every((s) => s === 'invalid')) return 'wrong';
+  return 'unverified';
+}
+
+// Write a probe verdict onto a stored key entry (add flow, per-key
+// Verify, Verify-all, /api-load re-check). An `unknown` verdict carries
+// no evidence, so it leaves the entry untouched. Returns true when a
+// fresh verdict was written.
+export function updateKeyVerification(providerId, keyId, verdict) {
+  const v = verdict && verdict.verdict;
+  if (v === 'unknown' || !v) return false;
+  const store = readRawStoreForWrite();
+  const list = store[providerId] || [];
+  const entry = list.find((k) => k.id === keyId);
+  if (!entry) return false;
+  entry.verified = v === 'invalid' ? 'invalid' : 'verified';
+  entry.lastVerifiedAt = Date.now();
+  entry.lastVerifyNote = verdict.note || null;
+  if (v === 'rate_limited') entry.limited = 'rate';
+  else if (v === 'quota_exhausted') entry.limited = 'quota';
+  else delete entry.limited;
+  store[providerId] = list;
+  writeRawStore(store);
+  return true;
+}
+
+// Re-verify one stored key now (per-key Verify button). Returns the
+// fresh verdict; the stored entry is updated when the probe produced
+// evidence (`unknown` leaves it untouched).
+export async function reverifyKey(providerId, keyId) {
+  const entry = listKeys(providerId).find((k) => k.id === keyId);
+  if (!entry) throw new Error('Key not found.');
+  const verdict = await verifyKey(providerId, entry.value);
+  updateKeyVerification(providerId, keyId, verdict);
+  return verdict;
+}
+
+// Verify every stored key, sequentially (never parallel — provider RPM),
+// skipping keys checked within the last hour. `onProgress(done, total)`
+// is called after each key for the progress count. Returns
+// { checked, changed }.
+export async function verifyAllKeys(onProgress) {
+  const store = readRawStore();
+  const jobs = [];
+  for (const [provider, list] of Object.entries(store || {})) {
+    for (const entry of Array.isArray(list) ? list : []) {
+      if (!entry || !entry.id) continue;
+      if (entry.lastVerifiedAt && Date.now() - entry.lastVerifiedAt < VERIFY_ALL_SKIP_MS) continue;
+      jobs.push({ provider, entry });
+    }
+  }
+  let changed = 0;
+  let done = 0;
+  for (const job of jobs) {
+    const value = deobfuscate(job.entry.value || '');
+    if (value) {
+      try {
+        const verdict = await verifyKey(job.provider, value);
+        if (updateKeyVerification(job.provider, job.entry.id, verdict)) changed += 1;
+      } catch {
+        /* one bad key must never stop the rest */
+      }
+    }
+    done += 1;
+    if (typeof onProgress === 'function') {
+      try { onProgress(done, jobs.length); } catch {}
+    }
+  }
+  return { checked: jobs.length, changed };
+}
+
+// Bounded /api-load re-check: re-probe keys whose last live check is
+// older than 24 h, or that were never verified — only when the user
+// opens /api, max one pass per page load, sequential, silent unless a
+// verdict changed. Returns { checked, changed }.
+let staleRecheckDone = false;
+export async function recheckStaleKeys() {
+  if (staleRecheckDone) return { checked: 0, changed: 0 };
+  staleRecheckDone = true;
+  const store = readRawStore();
+  let checked = 0;
+  let changed = 0;
+  for (const [provider, list] of Object.entries(store || {})) {
+    for (const entry of Array.isArray(list) ? list : []) {
+      if (!entry || !entry.id) continue;
+      const age = Date.now() - (Number(entry.lastVerifiedAt) || 0);
+      const stale = entry.verified !== 'verified' || age > KEY_VERIFY_FRESH_MS;
+      if (!stale) continue;
+      const value = deobfuscate(entry.value || '');
+      if (!value) continue;
+      checked += 1;
+      try {
+        const verdict = await verifyKey(provider, value);
+        if (updateKeyVerification(provider, entry.id, verdict)) changed += 1;
+      } catch {
+        /* one bad key must never stop the rest */
+      }
+    }
+  }
+  return { checked, changed };
+}
+
 // Live status from real usage data: 'ready' (healthy key or admin key),
 // 'cooldown' (all keys parked after failures), 'empty' (no key saved).
 export function getProviderStatus(providerId) {
@@ -640,7 +1051,7 @@ export function isLegacyProvider(providerId) {
   return !!(p && p.legacy);
 }
 
-function markKeyUnhealthy(provider, keyValue, cooldownMs = KEY_REHAB_MS) {
+function markKeyUnhealthy(provider, keyValue, cooldownMs = KEY_REHAB_MS, err = null) {
   const store = readRawStoreForWrite();
   const list = store[provider] || [];
   const cooldown = Math.min(MAX_REHAB_MS, Math.max(KEY_REHAB_MS, cooldownMs));
@@ -649,6 +1060,19 @@ function markKeyUnhealthy(provider, keyValue, cooldownMs = KEY_REHAB_MS) {
       k.health = 'unhealthy';
       k.lastFailedAt = Date.now();
       k.cooldownMs = cooldown;
+      // An auth-class failure is evidence the key is WRONG — record it
+      // so the badge shows "Wrong key" instead of a bare cooldown.
+      // Quota / rate-limit failures are NOT wrong keys: the key is real
+      // but spent / throttled, so they only leave a note behind.
+      if (err && isKeyWrongKeyError(err)) {
+        k.verified = 'invalid';
+        k.lastVerifyNote = 'invalid_api_key';
+        k.lastVerifiedAt = Date.now();
+      } else if (err && isRateLimitError(err)) {
+        k.lastVerifyNote = 'rate_limited';
+      } else if (err && isDailyQuotaError(err)) {
+        k.lastVerifyNote = 'quota_exceeded';
+      }
     }
   });
   store[provider] = list;
@@ -680,6 +1104,11 @@ function markKeyUsed(provider, keyValue) {
       if (k.health === 'unhealthy') k.health = 'healthy';
       delete k.lastFailedAt;
       delete k.cooldownMs;
+      // A successful generation is itself a live check: the key works.
+      k.verified = 'verified';
+      k.lastVerifiedAt = Date.now();
+      k.lastVerifyNote = null;
+      delete k.limited;
     }
   });
   store[provider] = list;
@@ -1281,15 +1710,28 @@ export function getApiKeys() {
   return out;
 }
 
-export function saveApiKeys(keys) {
+export async function saveApiKeys(keys) {
   // Treat as "set the active key for this provider, replacing any prior key".
-  Object.entries(keys || {}).forEach(([provider, value]) => {
-    if (!value) return;
+  // Async now: every key goes through the verify flow, and failures are
+  // collected and thrown at the end — never swallowed silently the way
+  // the old try/catch did (a failed verify must be visible, not lost).
+  const failures = [];
+  for (const [provider, value] of Object.entries(keys || {})) {
+    if (!value) continue;
     const existing = listKeys(provider);
-    if (!existing.some((k) => k.value === value)) {
-      try { addKey(provider, value); } catch {}
+    if (existing.some((k) => k.value === value)) continue;
+    try {
+      await addKey(provider, value);
+    } catch (err) {
+      failures.push({ provider, message: err?.message || 'Could not add key.' });
     }
-  });
+  }
+  if (failures.length) {
+    const err = new Error(failures.map((f) => `${f.provider}: ${f.message}`).join('; '));
+    err.failures = failures;
+    throw err;
+  }
+  return { saved: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -2547,7 +2989,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
           // mark them all unhealthy so fallback skips the entire provider.
           markAllProviderKeysUnhealthy(providerId);
         } else if (isAuth || isRate) {
-          markKeyUnhealthy(providerId, keyValue, cooldownForError(err));
+          markKeyUnhealthy(providerId, keyValue, cooldownForError(err), err);
         }
         errors.push({ providerId, providerName, keyMasked, message: err.message || String(err) });
         lastErr = err;
@@ -3150,7 +3592,7 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
         } else if (source === 'user' && isQuota) {
           markAllProviderKeysUnhealthy(providerId);
         } else if (source === 'user' && (isAuth || isRate)) {
-          markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr));
+          markKeyUnhealthy(providerId, keyValue, cooldownForError(curErr), curErr);
         }
         // Pool failures are tracked server-side; nothing to park locally.
         errors.push({ providerId, message: curErr.message || String(curErr) });

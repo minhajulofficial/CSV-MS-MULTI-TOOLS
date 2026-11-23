@@ -15,7 +15,7 @@
 import React, { useEffect, useState } from 'react';
 import { KeyRound, Save, Trash2, Loader2, RefreshCw } from 'lucide-react';
 import { useToast } from '../../contexts/ToastContext';
-import { PROVIDERS } from '../../services/aiApi';
+import { PROVIDERS, verifyKey, isValidKeyFormat, keyFormatHint } from '../../services/aiApi';
 import { getAllTierApiKeys, setTierApiKey, TIER_PLAN_IDS } from '../../services/userService';
 import { maskAdminKey } from '../../services/adminPanelHelpers';
 import ConfirmDialog from './ConfirmDialog';
@@ -41,6 +41,9 @@ export default function TierApiKeysCard() {
   const [loadError, setLoadError] = useState('');
   const [inputs, setInputs] = useState({});
   const [savingKey, setSavingKey] = useState('');
+  const [verifyingKey, setVerifyingKey] = useState('');
+  // Per-row inline verify errors, keyed by `${tier}:${provider}`.
+  const [verifyError, setVerifyError] = useState({});
   const [confirmRemove, setConfirmRemove] = useState(null); // { tier, provider } or null
 
   async function load() {
@@ -63,18 +66,56 @@ export default function TierApiKeysCard() {
     setInputs((prev) => ({ ...prev, [`${tier}:${provider}`]: value }));
   }
 
+  // Save a tier key AFTER a live verification probe (same flow as user
+  // keys). A wrong tier key is blocked — it would burn every fallback
+  // attempt for that tier (API Modes 2/3). An unreachable provider
+  // still allows the save (the admin's call), but the key is flagged
+  // unverified in the toast, not silently trusted.
   async function handleSave(tier, provider) {
     const value = (inputs[`${tier}:${provider}`] || '').trim();
     if (!value) return;
-    setSavingKey(`${tier}:${provider}`);
+    const rowKey = `${tier}:${provider}`;
+    setVerifyError((prev) => {
+      const next = { ...prev };
+      delete next[rowKey];
+      return next;
+    });
+    // Format check first (instant, no network) — same rule as user keys.
+    if (!isValidKeyFormat(provider, value)) {
+      const hint = keyFormatHint(provider);
+      setVerifyError((prev) => ({
+        ...prev,
+        [rowKey]: `Invalid ${provider} key.${hint ? ` Expected format: ${hint}.` : ''}`,
+      }));
+      return;
+    }
+    setVerifyingKey(rowKey);
+    setSavingKey(rowKey);
     try {
+      const verdict = await verifyKey(provider, value);
+      if (verdict.verdict === 'invalid') {
+        setVerifyError((prev) => ({
+          ...prev,
+          [rowKey]: `This key looks wrong — ${provider} said: invalid API key. Check the key and try again.`,
+        }));
+        return;
+      }
       await setTierApiKey(tier, provider, value);
       setKeys((prev) => ({ ...prev, [tier]: { ...(prev?.[tier] || {}), [provider]: value } }));
       setInput(tier, provider, '');
-      toast.success(`${provider} key saved for the ${tier} tier.`);
+      if (verdict.verdict === 'rate_limited') {
+        toast.success(`${provider} key saved for the ${tier} tier — note: the key is rate-limited right now.`);
+      } else if (verdict.verdict === 'quota_exhausted') {
+        toast.success(`${provider} key saved for the ${tier} tier — note: the key is out of daily quota right now.`);
+      } else if (verdict.verdict === 'unknown') {
+        toast.success(`${provider} key saved for the ${tier} tier — warning: the provider could not be reached, so the key is unverified.`);
+      } else {
+        toast.success(`${provider} key saved for the ${tier} tier.`);
+      }
     } catch (err) {
       toast.error(err?.message || 'Failed to save key.');
     } finally {
+      setVerifyingKey('');
       setSavingKey('');
     }
   }
@@ -178,8 +219,11 @@ export default function TierApiKeysCard() {
                       disabled={!inputValue || busy}
                       className={`px-2.5 py-1.5 rounded-[12px] ${theme.primaryBtn} text-[10px] font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN} inline-flex items-center gap-1`}
                     >
-                      {busy ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />} Save
+                      {busy ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />} {verifyingKey === `${tier}:${p.id}` ? 'Verifying…' : 'Save'}
                     </button>
+                    {verifyError[`${tier}:${p.id}`] && (
+                      <p className="w-full text-[11px] text-red-600 dark:text-red-400 px-1">{verifyError[`${tier}:${p.id}`]}</p>
+                    )}
                     {existing && (
                       <button
                         type="button"

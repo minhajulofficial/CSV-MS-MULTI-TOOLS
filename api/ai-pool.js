@@ -1,4 +1,4 @@
-// POST /api/ai-pool — server-side shared API pool (four ops, one function).
+// POST /api/ai-pool — server-side shared API pool (five ops, one function).
 //
 // The Hobby plan allows at most 12 Serverless Functions per deployment,
 // so the pool endpoints live here behind one function and are
@@ -11,6 +11,10 @@
 //                  completion credit bonus exactly once.
 //   op=backfill    admin-only: copy every key in the users/{uid}.apiKeys
 //                  mirrors into the pool (vault backfill).
+//   op=verify      live-verify ONE key against its provider (used by
+//                  the client for proxied providers whose browser
+//                  calls are CORS-blocked). Verify-and-discard: the key
+//                  is never stored, never logged, never echoed back.
 //
 // The browser NEVER holds a pool key. It sends { providerId, prompt,
 // imageBase64?, mimeType?, maxTokens?, textMode? } with a Firebase ID
@@ -83,6 +87,28 @@ function countKeysPerProvider(apiKeys) {
   if (!apiKeys || typeof apiKeys !== 'object') return counts;
   for (const [providerId, list] of Object.entries(apiKeys)) {
     if (Array.isArray(list)) counts[providerId] = list.length;
+  }
+  return counts;
+}
+
+// Count VERIFIED keys per provider from the Firestore mirror.
+// Pure + unit-tested. Same rule as the client's verifiedKeyCounts()
+// (apiOnboarding.js): a key counts when a live probe passed it
+// (verified === 'verified') OR it has a successful generation on record
+// (lastUsed > 0 — legacy keys that work but were never probed). Only
+// entry fields are read — values are never touched. This is what the
+// quest claim counts, so a dead key can never earn the bonus.
+function countVerifiedKeysPerProvider(apiKeys) {
+  const counts = {};
+  if (!apiKeys || typeof apiKeys !== 'object') return counts;
+  for (const [providerId, list] of Object.entries(apiKeys)) {
+    if (!Array.isArray(list)) continue;
+    let n = 0;
+    for (const entry of list) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (entry.verified === 'verified' || Number(entry.lastUsed) > 0) n += 1;
+    }
+    counts[providerId] = n;
   }
   return counts;
 }
@@ -212,7 +238,7 @@ function obfuscateMirrorValue(text) {
 // An existing doc only refreshes static fields — status / cooldownUntil /
 // counters are NEVER reset (an admin-disabled key stays disabled).
 // Throws PoolDisabledError when POOL_KEY_SECRET is absent.
-async function upsertPoolKey(db, { providerId, keyValue, ownerUid }) {
+async function upsertPoolKey(db, { providerId, keyValue, ownerUid, verifiedAt = 0 }) {
   const keyHash = hashPoolKey(keyValue);
   const keyEnc = encryptPoolKey(keyValue);
   const docId = poolDocId(providerId, keyHash);
@@ -226,6 +252,9 @@ async function upsertPoolKey(db, { providerId, keyValue, ownerUid }) {
     ownerUid,
     addedAt: Date.now(),
   };
+  // Client-attested verifiedAt (when the key last passed a live probe),
+  // for admin visibility. Never a key value.
+  if (Number(verifiedAt) > 0) payload.verifiedAt = Number(verifiedAt);
   if (!existed) {
     Object.assign(payload, {
       status: 'active',
@@ -233,6 +262,7 @@ async function upsertPoolKey(db, { providerId, keyValue, ownerUid }) {
       uses: 0,
       successes: 0,
       failures: 0,
+      authFailures: 0,
       lastUsedAt: null,
       lastError: null,
     });
@@ -560,7 +590,11 @@ function classifyPoolError(err) {
     return { cooldownMs: QUOTA_COOLDOWN_MS, kind: 'quota' };
   }
   if (status === 401 || status === 403 || /invalid|incorrect|unauthorized|forbidden/.test(msg)) {
-    return { cooldownMs: TRANSIENT_COOLDOWN_MS, kind: 'auth' };
+    // Auth failures mean the key is dead: park it 6 h as `unhealthy`
+    // (not 5 min `cooling`) so it stops reviving 12 times an hour and
+    // burning attempts. After 3 auth failures the execute path disables
+    // it outright (see executeHandler).
+    return { cooldownMs: MAX_COOLDOWN_MS, kind: 'auth' };
   }
   if (status === 429 || /rate.?limit|too.?many.?requests/.test(msg)) {
     return { cooldownMs: TRANSIENT_COOLDOWN_MS, kind: 'rate' };
@@ -599,7 +633,7 @@ function cooldownPatchForError(err, now) {
   const { cooldownMs, kind } = classifyPoolError(err);
   const until = Math.min(now + cooldownMs, now + MAX_COOLDOWN_MS);
   return {
-    status: kind === 'quota' ? 'unhealthy' : 'cooling',
+    status: kind === 'quota' || kind === 'auth' ? 'unhealthy' : 'cooling',
     cooldownUntil: until,
     lastError: String((err && err.message) || 'Provider error').slice(0, 200),
     cooldownKind: kind,
@@ -766,14 +800,29 @@ async function executeHandler(req, res, deps) {
       stat.requests += 1;
       stat.fail += 1;
       lastErr = err;
-      // Mark this key cooling down (same rules as the client) and try
-      // the next pool key. `failures` counts attempts, not users.
+      // Mark this key down (same rules as the client) and try the next
+      // pool key. `failures` counts attempts, not users. Auth failures
+      // are counted separately: after 3 of them the key is dead, so it
+      // is disabled outright and never revives on its own (a corrected
+      // re-add is a different hash and a new doc). There is no admin
+      // revive UI yet; that is a follow-up.
       try {
-        await keyDoc.ref.update({
-          ...cooldownPatchForError(err, now),
+        const patch = cooldownPatchForError(err, now);
+        const isAuthFailure = patch.cooldownKind === 'auth';
+        const authFailures = (Number(keyDoc.authFailures) || 0) + (isAuthFailure ? 1 : 0);
+        const update = {
+          ...patch,
           failures: FieldValue.increment(1),
           lastUsedAt: now,
-        });
+        };
+        if (isAuthFailure) {
+          update.authFailures = FieldValue.increment(1);
+          if (authFailures >= 3) {
+            update.status = 'disabled';
+            update.cooldownUntil = null;
+          }
+        }
+        await keyDoc.ref.update(update);
       } catch { /* best-effort */ }
       candidates = candidates.filter((d) => d.id !== keyDoc.id);
     }
@@ -862,7 +911,12 @@ async function contributeHandler(req, res, deps) {
   // only keyHash/keyEnc are stored or returned. Never log keyValue.
   let result;
   try {
-    result = await upsertPoolKey(db, { providerId, keyValue, ownerUid: uid });
+    // Client-attested verifiedAt (when the key last passed a live
+    // probe), stored on the pool doc for admin visibility. The server
+    // does not re-verify on contribute — the execute path parks
+    // auth-failed keys (6 h, then disabled after 3 auth failures).
+    const verifiedAt = Number(body.verifiedAt) || 0;
+    result = await upsertPoolKey(db, { providerId, keyValue, ownerUid: uid, verifiedAt });
   } catch (e) {
     if (e && e.code === 'POOL_DISABLED') {
       sendJson(res, 503, { ok: false, error: 'Shared pool is not configured.', code: 'pool-disabled' });
@@ -873,6 +927,182 @@ async function contributeHandler(req, res, deps) {
   }
 
   sendJson(res, 200, { ok: true, added: result.added, providerId });
+}
+
+// ── Key verify (op=verify) ──────────────────────────────────────────────
+// POST /api/ai-pool?op=verify — live-verify ONE key against its provider.
+// The client calls this for proxied providers (Cloudflare, NVIDIA, xAI,
+// Anthropic, SambaNova) whose browser calls are CORS-blocked; it is also
+// the fallback if a direct probe ever proves CORS-blocked live, so the
+// table covers all 16 providers. The key is verified and discarded: it
+// is never stored, never logged, never echoed back — the response
+// carries only the verdict, a short note, and a masked prefix.
+// Auth + rate limit reuse the execute path's guards.
+//
+// Probes are metadata/auth endpoints only, never a generation.
+// OpenRouter: NEVER /api/v1/models — it is public and returns 200 for
+// any key or no key at all. /api/v1/auth/key is the real auth check.
+const VERIFY_TIMEOUT_MS = 10_000;
+
+const VERIFY_PROBE_URLS = {
+  gemini: null, // key in query string — see serverProbeRequest
+  groq: 'https://api.groq.com/openai/v1/models',
+  mistral: 'https://api.mistral.ai/v1/models',
+  openrouter: 'https://openrouter.ai/api/v1/auth/key',
+  openai: 'https://api.openai.com/v1/models',
+  together: 'https://api.together.xyz/v1/models',
+  deepinfra: 'https://api.deepinfra.com/v1/openai/models',
+  cerebras: 'https://api.cerebras.ai/v1/models',
+  deepseek: 'https://api.deepseek.com/v1/models',
+  huggingface: 'https://router.huggingface.co/v1/models',
+  cohere: 'https://api.cohere.com/v1/models',
+  cloudflare: null, // special: tokens/verify with the token part
+  nvidia: 'https://integrate.api.nvidia.com/v1/models',
+  xai: 'https://api.x.ai/v1/models',
+  anthropic: null, // special: x-api-key + anthropic-version
+  sambanova: 'https://api.sambanova.ai/v1/models',
+};
+
+function serverProbeRequest(providerId, keyValue) {
+  if (providerId === 'cloudflare') {
+    // Key format "ACCOUNT_ID:API_TOKEN" — verify with the token part.
+    const sep = keyValue.indexOf(':');
+    if (sep <= 0) return null;
+    const token = keyValue.slice(sep + 1).trim();
+    if (!token) return null;
+    return {
+      url: 'https://api.cloudflare.com/client/v4/user/tokens/verify',
+      headers: { Authorization: `Bearer ${token}` },
+    };
+  }
+  if (providerId === 'anthropic') {
+    return {
+      url: 'https://api.anthropic.com/v1/models',
+      headers: { 'x-api-key': keyValue, 'anthropic-version': '2023-06-01' },
+    };
+  }
+  if (providerId === 'gemini') {
+    return {
+      url: `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(keyValue)}`,
+      headers: {},
+    };
+  }
+  const url = VERIFY_PROBE_URLS[providerId];
+  if (!url || typeof url !== 'string') return null;
+  return { url, headers: { Authorization: `Bearer ${keyValue}` } };
+}
+
+// Mirrors aiApi.js classifyVerifyResult — keep the two in sync.
+function classifyVerifyProbe(status, bodyText) {
+  const body = String(bodyText || '').toLowerCase();
+  if (!status) return { verdict: 'unknown', note: 'network_error' };
+  if (status >= 200 && status < 300) return { verdict: 'valid', note: '' };
+  if (status === 429 || /rate.?limit|too.?many.?requests/.test(body)) {
+    return { verdict: 'rate_limited', note: 'rate_limited' };
+  }
+  if (/insufficient_quota|quota.*exceeded|exceeded.*quota|billing|payment required|account.*disabled/.test(body)) {
+    return { verdict: 'quota_exhausted', note: 'quota_exceeded' };
+  }
+  if (
+    status === 401 || status === 403 ||
+    /invalid|incorrect|unauthorized|forbidden|not valid|authentication failed|api_key_invalid/.test(body)
+  ) {
+    return { verdict: 'invalid', note: 'invalid_api_key' };
+  }
+  if (status >= 500) return { verdict: 'unknown', note: 'server_error' };
+  return { verdict: 'unknown', note: 'unexpected_response' };
+}
+
+async function probeProviderServerSide(providerId, keyValue, fetchImpl) {
+  const req = serverProbeRequest(providerId, keyValue);
+  if (!req) return { verdict: 'invalid', note: 'invalid_api_key' };
+  const doFetch = fetchImpl || fetch;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), VERIFY_TIMEOUT_MS);
+  let res;
+  try {
+    res = await doFetch(req.url, { method: 'GET', headers: req.headers, signal: ctrl.signal });
+  } catch {
+    clearTimeout(timer);
+    return { verdict: 'unknown', note: 'network_error' };
+  }
+  clearTimeout(timer);
+  let bodyText = '';
+  try {
+    if (typeof res.text === 'function') bodyText = await res.text();
+    else if (typeof res.json === 'function') bodyText = JSON.stringify(await res.json());
+  } catch {
+    bodyText = '';
+  }
+  return classifyVerifyProbe(res.status, String(bodyText || '').slice(0, 2000));
+}
+
+// Masked prefix only — never the full key, never in logs.
+function maskKeyForVerify(keyValue) {
+  const v = String(keyValue || '');
+  if (v.length < 12) return `${v.slice(0, 2)}...`;
+  return `${v.slice(0, 4)}...${v.slice(-4)}`;
+}
+
+async function verifyHandler(req, res, deps) {
+  const ip =
+    (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  if (!checkRateLimit(ip)) {
+    sendJson(res, 429, { ok: false, error: 'Rate limit exceeded. Try again in a minute.', code: 'rate-limited' });
+    return;
+  }
+
+  // Auth — Firebase ID token (same shape as api/adobe-tracker.js).
+  const header = String(req.headers.authorization || '');
+  const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const idToken = bearer || String(body.idToken || '') || String((req.query || {}).idToken || '');
+  if (!idToken) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+  let uid = '';
+  try {
+    const decoded = await verifyIdToken(idToken);
+    uid = decoded.uid || '';
+  } catch {
+    sendJson(res, 401, { ok: false, error: 'Invalid or expired session. Sign in again.', code: 'unauthenticated' });
+    return;
+  }
+  if (!uid) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+
+  const providerId = String(body.providerId || '').trim();
+  const keyValue = typeof body.keyValue === 'string' ? body.keyValue.trim() : '';
+  if (!Object.prototype.hasOwnProperty.call(KNOWN_PROVIDERS, providerId)) {
+    sendJson(res, 400, { ok: false, error: `Unknown provider: ${providerId || '(missing)'}`, code: 'unknown-provider' });
+    return;
+  }
+  if (!keyValue) {
+    sendJson(res, 400, { ok: false, error: 'keyValue must be a non-empty string.', code: 'bad-request' });
+    return;
+  }
+  // Shape check first (same as contribute): a malformed key is wrong
+  // without burning a probe. Returned as a 200 verdict, not a 400 —
+  // the client maps non-2xx to `unknown`, and a bad shape IS an
+  // `invalid` verdict, not a network failure.
+  if (!keyShapeOk(providerId, keyValue)) {
+    sendJson(res, 200, { ok: true, providerId, verdict: 'invalid', note: 'invalid_api_key', masked: maskKeyForVerify(keyValue) });
+    return;
+  }
+  const fetchImpl = (deps && deps.fetchImpl) || undefined;
+  const result = await probeProviderServerSide(providerId, keyValue, fetchImpl);
+  sendJson(res, 200, {
+    ok: true,
+    providerId,
+    verdict: result.verdict,
+    note: result.note || '',
+    masked: maskKeyForVerify(keyValue),
+  });
 }
 
 // ── Onboarding complete (op=complete) ──────────────────────────────────────
@@ -946,7 +1176,9 @@ async function completeHandler(req, res, deps) {
   const enabledProviders = Object.keys(aiProviders).filter(
     (id) => aiProviders[id] === true && Object.prototype.hasOwnProperty.call(KNOWN_PROVIDERS, id),
   );
-  const keyCounts = countKeysPerProvider(user.apiKeys);
+  // VERIFIED counts only: a dead key can never earn the bonus. Legacy
+  // keys with a successful generation on record (lastUsed > 0) count.
+  const keyCounts = countVerifiedKeysPerProvider(user.apiKeys);
   // Apify step requirement (PLAN2 §9.4): same BYO rule as the tracker
   // — admin-enabled AND allowed for this user's plan (paid unless
   // byoPro is off; free only when byoFree is on). Token is plaintext at
@@ -1170,6 +1402,7 @@ async function handler(req, res, deps) {
   if (op === 'contribute') return contributeHandler(req, res, deps);
   if (op === 'complete') return completeHandler(req, res, deps);
   if (op === 'backfill') return backfillHandler(req, res, deps);
+  if (op === 'verify') return verifyHandler(req, res, deps);
   return executeHandler(req, res, deps);
 }
 
@@ -1178,14 +1411,18 @@ module.exports.executeHandler = executeHandler;
 module.exports.contributeHandler = contributeHandler;
 module.exports.completeHandler = completeHandler;
 module.exports.backfillHandler = backfillHandler;
+module.exports.verifyHandler = verifyHandler;
 module.exports.callProvider = callProvider;
 module.exports.classifyPoolError = classifyPoolError;
 module.exports.selectHealthyPoolKey = selectHealthyPoolKey;
 module.exports.isPoolKeyHealthy = isPoolKeyHealthy;
 module.exports.cooldownPatchForError = cooldownPatchForError;
+module.exports.classifyVerifyProbe = classifyVerifyProbe;
+module.exports.probeProviderServerSide = probeProviderServerSide;
 module.exports.keyShapeOk = keyShapeOk;
 module.exports.poolDocId = poolDocId;
 module.exports.countKeysPerProvider = countKeysPerProvider;
+module.exports.countVerifiedKeysPerProvider = countVerifiedKeysPerProvider;
 module.exports.computeOnboardingStatus = computeOnboardingStatus;
 module.exports.deobfuscateMirrorValue = deobfuscateMirrorValue;
 module.exports.obfuscateMirrorValue = obfuscateMirrorValue;

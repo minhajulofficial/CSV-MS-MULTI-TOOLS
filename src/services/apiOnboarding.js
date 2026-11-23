@@ -46,6 +46,13 @@ export function getOnboardingConfig(settings) {
 // `enabledProviders`: array of provider objects (at least `{ id }`).
 // Complete when every enabled provider has >= `required` user keys.
 // With no enabled providers there is nothing to add, so it is complete.
+//
+// VERIFIED-COUNTS CONTRACT: `counts` must be VERIFIED counts (see
+// verifiedKeyCounts() below) — never raw saved-key counts. An
+// unverified key must not complete the quest or unlock the bonus; the
+// server (api/ai-pool.js completeHandler) enforces the same rule on
+// its own mirror copy, so a client that passed raw counts would be
+// contradicted by the server at claim time.
 export function isOnboardingComplete(counts, required, enabledProviders) {
   const list = Array.isArray(enabledProviders) ? enabledProviders : [];
   if (!list.length) return true;
@@ -80,6 +87,32 @@ export function onboardingProgress(counts, required, enabledProviders) {
     percent: total > 0 ? Math.round((added / total) * 100) : 100,
     complete: total === 0 || added >= total,
   };
+}
+
+// Split per-provider key entries into verified counts (quest-eligible)
+// and unverified counts (saved but not yet verified).
+// `entriesByProvider`: { [providerId]: [{ verified, lastUsed, ... }] }.
+// A key counts as verified when a live probe passed it
+// (verified === 'verified') OR it has a successful generation on record
+// (lastUsed > 0 — legacy keys that work but were never probed).
+// Anything else is unverified: it shows as "Added — not verified yet"
+// and never completes a quest step. Pure + unit-tested; callers pass
+// masked status only, never key values.
+export function verifiedKeyCounts(entriesByProvider) {
+  const counts = {};
+  const unverifiedCounts = {};
+  for (const [providerId, list] of Object.entries(entriesByProvider || {})) {
+    let verified = 0;
+    let unverified = 0;
+    for (const entry of Array.isArray(list) ? list : []) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (entry.verified === 'verified' || Number(entry.lastUsed) > 0) verified += 1;
+      else unverified += 1;
+    }
+    counts[providerId] = verified;
+    unverifiedCounts[providerId] = unverified;
+  }
+  return { counts, unverifiedCounts };
 }
 
 // The gate decision used by useToolGate and by tool pages.
