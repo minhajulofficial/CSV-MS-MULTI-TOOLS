@@ -354,25 +354,6 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/eps-to-jpg', 'AI / EPS to JPG Converter'),
     ],
   },
-  photoroomAi: {
-    title: 'PhotoRoom AI — Background Remover & Batch Upscaler Extension',
-    description:
-      'PhotoRoom AI Chrome extension for microstock contributors. Professional background removal and batch upscaling without leaving Photoroom — built for high-volume stock workflows.',
-    keywords: [
-      'photoroom background remover',
-      'photoroom ai',
-      'photoroom extension',
-      'chrome extension background remover',
-      'batch background remover',
-      'batch image upscaler',
-      'microstock chrome extension',
-      'product photo editor extension',
-    ],
-    jsonLd: [
-      softwareLd({ name: 'PhotoRoom AI', slug: '/tools/photoroom-ai', description: 'Professional background removal and batch upscaling inside Photoroom via Chrome extension.' }),
-      breadcrumbLd('/tools/photoroom-ai', 'PhotoRoom AI'),
-    ],
-  },
   adobeTracker: {
     title: 'Adobe Tracker — Real Download Stats & Portfolio Research',
     description:

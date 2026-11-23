@@ -28,7 +28,6 @@ import {
   BookOpen,
   AlertTriangle,
   KeyRound,
-  Key,
   StickyNote,
   Tag as TagIcon,
   ChevronDown,
@@ -82,9 +81,7 @@ import UserSubscriptionManager from '../components/admin/UserSubscriptionManager
 import ExtensionsTab from '../components/admin/ExtensionsTab';
 import ReportsTab from '../components/admin/ReportsTab';
 import UsefulLinksTab from '../components/admin/UsefulLinksTab';
-import PhotoroomAdminTab from '../components/admin/PhotoroomAdminTab';
 import NotificationsTab from '../components/admin/NotificationsTab';
-import { savePhotoroomLicense, makeLicenseKey, listPhotoroomLicenses } from '../services/photoroomAdminService';
 import FlowAiProAdminTab from '../components/admin/FlowAiProAdminTab';
 import MasterPromptsTab from '../components/admin/MasterPromptsTab';
 import ToolGuidesAdminTab from '../components/admin/ToolGuidesAdminTab';
@@ -145,7 +142,6 @@ const TAB_GROUPS = [
     icon: Wrench,
     items: [
       { id: 'usefullinks', label: 'Useful Links', icon: Link2 },
-      { id: 'photoroom', label: 'Photoroom', icon: Sparkles },
       { id: 'flow-ai-pro', label: 'Flow AI Pro', icon: Crown },
       { id: 'master-prompts', label: 'Master Prompts', icon: Wand2 },
       { id: 'tool-guides', label: 'Tools Guide', icon: BookOpen },
@@ -556,39 +552,6 @@ export default function AdminPanel() {
       toast.success(user.blocked ? 'User unblocked.' : 'User blocked.');
     } catch {
       toast.error('Failed to update block status.');
-    }
-  }
-
-  async function handleActivatePhotoroom(user) {
-    if (!user?.email) return;
-    try {
-      const existing = await listPhotoroomLicenses();
-      const found = existing.find((l) => l.issuedTo === user.email && l.status === 'active');
-      if (found) {
-        toast.success(`PhotoRoom license already exists for ${user.email}: ${found.key || found.id}`);
-        return;
-      }
-      const appSettings = await getAppSettings();
-      const defaultCredits = Number(appSettings?.photoroom?.defaultCredits) || 500;
-      const key = makeLicenseKey();
-      const now = new Date();
-      const expires = new Date(now);
-      expires.setMonth(expires.getMonth() + 1);
-      await savePhotoroomLicense(key, {
-        key,
-        status: 'active',
-        plan: user.plan || 'pro',
-        issuedTo: user.email,
-        expiresOn: expires.toISOString().slice(0, 10),
-        creditsTotal: defaultCredits,
-        creditsRemaining: defaultCredits,
-        creditPerImage: 1,
-        usedCredits: 0,
-        createdAt: new Date().toISOString(),
-      });
-      toast.success(`PhotoRoom license created for ${user.email}: ${key}`);
-    } catch (e) {
-      toast.error(`Failed: ${e?.message || String(e)}`);
     }
   }
 
@@ -1313,12 +1276,6 @@ export default function AdminPanel() {
                             <RefreshCw size={14} />
                           </button>
                         )}
-                        {user.plan && user.plan !== 'free' && (
-                          <button onClick={() => handleActivatePhotoroom(user)}
-                            className={`p-1.5 rounded-lg ${theme.accentText} hover:bg-[#F8FAF8] dark:hover:bg-white/5`} title="Activate PhotoRoom AI license">
-                            <Key size={14} />
-                          </button>
-                        )}
                         <button onClick={() => toggleBlock(user)}
                           className={`p-1.5 rounded-lg transition-colors ${user.blocked ? theme.accentText + ' hover:bg-[#F8FAF8] dark:hover:bg-white/5' : 'text-[#64748B] dark:text-gray-400 hover:bg-[#F8FAF8] dark:hover:bg-white/5'}`}
                           title={user.blocked ? 'Unblock' : 'Block'}>
@@ -1384,11 +1341,6 @@ export default function AdminPanel() {
                     <div className="flex items-start justify-between gap-3 flex-wrap">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold">{p.planName || p.planId} · {p.methodLabel || p.method}</p>
-                        {String(p.planId || '').startsWith('pr-') && (
-                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 text-[9px] font-bold uppercase tracking-wider">
-                            <Puzzle size={9} /> Photoroom
-                          </span>
-                        )}
                         <p className="text-xs text-[#64748B] dark:text-gray-400 mt-0.5">
                           {p.userEmail || p.uid} · {dt}
                         </p>
@@ -1407,21 +1359,18 @@ export default function AdminPanel() {
                           <button
                             onClick={async () => {
                               try {
-                                const isPhotoroom = String(p.planId || '').startsWith('pr-');
                                 const isFlowAi = String(p.planId || '').startsWith('flowai-');
                                 const credits = (settingsDraft?.prices || {})[p.planId]?.credits || 0;
                                 // Flow AI orders grant nothing automatically —
                                 // access is granted from the Flow AI Pro tab.
-                                if (!isPhotoroom && !isFlowAi && credits > 0) {
+                                if (!isFlowAi && credits > 0) {
                                   await grantCredits(p.uid, credits);
                                   await setUserPlan(p.uid, p.planId);
                                 }
                                 await updatePaymentRequest(p.id, { status: 'approved', approvedAt: Date.now(), approvedBy: currentUser?.email });
-                                toast.success(isPhotoroom
-                                  ? 'Approved — issue the Photoroom license to the buyer.'
-                                  : isFlowAi
-                                    ? 'Approved — grant the Flow AI Pro access from the Flow AI Pro tab.'
-                                    : 'Approved & credits granted.');
+                                toast.success(isFlowAi
+                                  ? 'Approved — grant the Flow AI Pro access from the Flow AI Pro tab.'
+                                  : 'Approved & credits granted.');
                                 refreshPayments();
                                 refreshUsers();
                               } catch {
@@ -1712,10 +1661,6 @@ export default function AdminPanel() {
 
       {tab === 'usefullinks' && (
         <UsefulLinksTab />
-      )}
-
-      {tab === 'photoroom' && (
-        <PhotoroomAdminTab />
       )}
 
       {tab === 'flow-ai-pro' && (

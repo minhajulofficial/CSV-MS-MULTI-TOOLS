@@ -165,44 +165,6 @@ export const SEED_EXTENSIONS = [
     downloads: 0,
     seed: true,
   },
-  {
-    id: 'photoroom',
-    name: 'CSV Tree - Photoroom',
-    shortDescription: 'Photoroom image editing tools right inside your browser, with licensed access.',
-    description:
-      'Bring Photoroom-style editing to your browser workflow. Remove backgrounds, clean up product photos and apply AI touches without bouncing between tabs — powered by the CSV Tree Photoroom license and credit system. Licenses, credit balance, featured product catalog and remote update control are managed from your CSV Tree account (csvtree.pro.bd) and synced to the extension automatically.',
-    howToUse: `## Quick start
-
-1. Install the extension (see Install guide below).
-2. Open csvtree.pro.bd and sign in — issue or buy a license key if you do not have one yet.
-3. Open app.photoroom.com and remove the background of an image (batch or single editor).
-4. Click the extension's Download Images button to save the finished images as a PNG ZIP (1 credit per image).
-
-## Licenses & credits
-
-- Every install validates against CSV Tree's license server (\`/api/activate\`, \`/api/validate\`).
-- Tool usage can deduct credits from your account — the current credit balance shows next to the Download button.
-- Trials may be hidden based on the admin's global promo settings.
-
-## Permissions explained
-
-- \`downloads\` — saves edited images to your computer.
-- \`storage\` — keeps your license and settings on this device.
-- \`https://app.photoroom.com/*\` — runs the extension inside Photoroom's batch and single-image editors. The extension automates Photoroom's own page; it calls no Photoroom API.`,
-    version: '1.0.9',
-    author: 'Robitech',
-    category: 'photography',
-    targetSites: ['app.photoroom.com', 'www.photoroom.com'],
-    iconUrl: '/extensions/csvtree-photoroom-icon.png',
-    screenshots: [],
-    downloadUrl: '/extensions/csvtree-photoroom-v1.0.9.zip',
-    fileName: 'csvtree-photoroom-v1.0.9.zip',
-    fileSize: 178087,
-    featured: true,
-    published: true,
-    downloads: 0,
-    seed: true,
-  },
 ];
 
 // Merge a built-in seed entry with any Firestore overrides. Firestore

@@ -43,7 +43,7 @@ export default function Landing() {
     'background remover', 'AI prompt generator',
     'PNG to JPG converter', 'image color palette', 'ASCII art generator',
     'stock photography tools', 'CSV Tree',
-    'microstock chrome extensions', 'photoroom extension',
+    'microstock chrome extensions',
   ];
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://csvtree.pro.bd';
   const siteName = brand.name || 'CSV Tree';
@@ -328,7 +328,6 @@ function ExtensionsPanel() {
   const exts = [
     { name: 'CSV Tree - AI Metadata', desc: 'Generate metadata directly from any website.', to: '/extensions', Icon: Globe, iconBg: 'bg-blue-500' },
     { name: 'Image Assistant', desc: 'Quick edit and download images in one click.', to: '/extensions', Icon: ImageMinus, iconBg: 'bg-sky-500' },
-    { name: 'Photroom Extension', desc: 'Background remover & quick editing tools for creators.', to: '/photoroom', Icon: Puzzle, iconBg: 'bg-purple-600' },
   ];
   return (
     <section className="my-10 rounded-2xl bg-green-50/70 dark:bg-green-950/20 border border-green-100 dark:border-green-900/40 p-5 md:p-7">

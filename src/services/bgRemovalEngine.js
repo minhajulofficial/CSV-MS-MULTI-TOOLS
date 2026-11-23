@@ -1,5 +1,5 @@
 // BiRefNet (RMBG-1.4) background removal via transformers.js — runs fully
-// in-browser (WebGPU preferred, WASM fallback). PhotoRoom-class edge
+// in-browser (WebGPU preferred, WASM fallback). Fine edge
 // quality for hair/fur/glass, vs the older IS-Net path.
 //
 // Model weights (~170 MB) download once from HuggingFace and are cached

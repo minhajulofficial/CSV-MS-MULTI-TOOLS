@@ -4,7 +4,7 @@ import {
   BookOpen, Search, ArrowRight, Play, ExternalLink,
   Sparkles, ImageMinus, FileSymlink, LayoutGrid,
   Palette, Hash, Wand2, BadgeCheck, Grid3x3, Dices,
-  SquareStack, Link2, Puzzle, Crown, TrendingUp, Eraser,
+  SquareStack, Link2, Puzzle, Crown, TrendingUp,
   Globe, Languages,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
@@ -20,7 +20,7 @@ const ICONS = {
   converter: FileSymlink, aiLabelRemover: BadgeCheck, stockBuilder: SquareStack,
   palette: Palette, ascii: Hash, bento: LayoutGrid, promptGenerator: Wand2,
   ditherStudio: Grid3x3, halftoneStudio: Dices, usefulLinks: Link2,
-  photoroomAi: Eraser, flowAiPro: Crown, adobeTracker: TrendingUp,
+  flowAiPro: Crown, adobeTracker: TrendingUp,
   extensions: Puzzle,
 };
 

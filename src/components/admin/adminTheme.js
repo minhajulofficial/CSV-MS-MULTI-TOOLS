@@ -330,7 +330,6 @@ export const GROUP_OF_TAB = {
   'adobe-tracker': 'tracker',
   extensions: 'extensions',
   usefullinks: 'content',
-  photoroom: 'content',
   'flow-ai-pro': 'content',
   'master-prompts': 'content',
   'tool-guides': 'content',

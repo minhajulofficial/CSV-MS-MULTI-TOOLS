@@ -32,7 +32,7 @@ export default function Extensions() {
       <SiteMeta
         title="Extensions — Browser tools for microstock contributors | CSV Tree"
         description="Chrome extensions for microstock contributors. Batch upload, auto-download, prompt automation and more."
-        keywords={['chrome extensions for contributors', 'microstock chrome extension', 'ai metadata extension', 'bulk upload extension', 'photoroom extension']}
+        keywords={['chrome extensions for contributors', 'microstock chrome extension', 'ai metadata extension', 'bulk upload extension']}
       />
 
       <div className="mb-8">

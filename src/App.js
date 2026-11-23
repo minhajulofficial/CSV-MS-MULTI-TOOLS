@@ -17,7 +17,6 @@ import FloatingWidgets from './components/FloatingWidgets';
 import Dashboard from './pages/Dashboard';
 import Landing from './pages/Landing';
 import Tools from './pages/Tools';
-import Photoroom from './pages/Photoroom';
 import ApiSettings from './pages/ApiSettings';
 import HistoryPage from './pages/HistoryPage';
 import Pricing from './pages/Pricing';
@@ -53,7 +52,6 @@ const ToolAiLabelRemover = React.lazy(() => import('./pages/ToolAiLabelRemover')
 const ToolDitherStudio = React.lazy(() => import('./pages/ToolDitherStudio'));
 const ToolHalftoneStudio = React.lazy(() => import('./pages/ToolHalftoneStudio'));
 const ToolFlowAiPro = React.lazy(() => import('./pages/ToolFlowAiPro'));
-const ToolPhotoroomAi = React.lazy(() => import('./pages/ToolPhotoroomAi'));
 const ToolEpsToJpg = React.lazy(() => import('./pages/ToolEpsToJpg'));
 const ToolAdobeTracker = React.lazy(() => import('./pages/ToolAdobeTracker'));
 const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
@@ -85,7 +83,6 @@ function AppRoutes() {
                 <Route path="/tools/generator" element={<Dashboard />} />
                 <Route path="/tools" element={<PublicOnly><Tools /></PublicOnly>} />
                 <Route path="/welcome" element={<PublicOnly><Landing /></PublicOnly>} />
-                <Route path="/photoroom" element={<Photoroom />} />
                 <Route path="/api" element={<ProtectedRoute redirectTo="/login"><ApiSettings /></ProtectedRoute>} />
                 <Route path="/settings" element={<Navigate to="/api" replace />} />
                 <Route path="/admin" element={<AdminRoute><Suspense fallback={<PageLoader />}><AdminPanel /></Suspense></AdminRoute>} />
@@ -232,16 +229,6 @@ function AppRoutes() {
                     <Suspense fallback={<ToolFallback />}>
                       <FlowAiProCheckout />
                     </Suspense>
-                  }
-                />
-                <Route
-                  path="/tools/photoroom-ai"
-                  element={
-                    <ToolGateGuard toolKey="photoroomAi">
-                      <Suspense fallback={<ToolFallback />}>
-                        <ToolPhotoroomAi />
-                      </Suspense>
-                    </ToolGateGuard>
                   }
                 />
                 <Route

@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, Eraser, TrendingUp, FileImage,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage,
 } from 'lucide-react';
 import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
@@ -25,7 +25,6 @@ const ICONS = {
   halftoneStudio: Dices,
   flowAiPro: Crown,
   adobeTracker: TrendingUp,
-  photoroomAi: Eraser,
   epsToJpg: FileImage,
 };
 
@@ -75,7 +74,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
     stockBuilder: 'SquareStack', promptGenerator: 'Wand2',
     aiLabelRemover: 'BadgeCheck', ditherStudio: 'Grid3x3',
     halftoneStudio: 'Dices', flowAiPro: 'Crown', adobeTracker: 'TrendingUp',
-    photoroomAi: 'Eraser', epsToJpg: 'FileImage',
+    epsToJpg: 'FileImage',
   };
 
   // Order values the admin changed in this draft. Only these keys get

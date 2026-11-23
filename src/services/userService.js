@@ -30,7 +30,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'photoroomAi', 'epsToJpg'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -46,7 +46,6 @@ export const TOOL_META = {
   halftoneStudio: { label: 'Halftone Studio', route: '/tools/halftone-studio', tagline: 'Professional halftone & stippling — amplitude-modulated dot grids and threshold matrices.' },
   flowAiPro:    { label: 'Flow AI Pro', route: '/tools/flow-ai-pro', tagline: 'Google AI Pro subscriptions, premium extensions & external tools — all in one flow.' },
   adobeTracker: { label: 'Adobe Tracker', route: '/tools/adobe-tracker', tagline: 'Track Adobe Stock downloads, keywords and competitor portfolios.' },
-  photoroomAi: { label: 'PhotoRoom AI', route: '/tools/photoroom-ai', tagline: 'Professional background removal & batch upscaling — Chrome extension for microstock contributors.' },
   epsToJpg: { label: 'AI/EPS to JPG', route: '/tools/eps-to-jpg', tagline: 'Batch convert AI, EPS, PS and PDF files to full-color JPG using Ghostscript WASM — 100% client-side.' },
 };
 
@@ -78,7 +77,6 @@ export const DEFAULT_TOOLS = {
   halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false, section: 'others' },
   flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true, section: 'main' },
   adobeTracker: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 130, featured: false, section: 'others' },
-  photoroomAi:      { enabled: true,  accessLevel: 'premium',  cost: 0, requireLogin: true,  order: 35,  featured: true, section: 'main' },
   epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false, section: 'others' },
 };
 

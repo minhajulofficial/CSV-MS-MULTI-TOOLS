@@ -164,34 +164,6 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Photoroom browser extension backend (CSV Tree - Photoroom).
-    //
-    //   photoroom_config/settings  → buy URLs, expiry-warning days,
-    //                                hide-promo flags (public read,
-    //                                admin write)
-    //   photoroom_config/update    → extension update gating:
-    //                                updateAvailable / enabled / version
-    //   photoroom_products/{id}    → product catalog shown in the
-    //                                extension (public read, admin write)
-    //   photoroom_licenses/{key}   → per-key license + credit state.
-    //                                License keys are sensitive so they
-    //                                are admin-only; the Vercel API
-    //                                functions read them via the Firebase
-    //                                Admin SDK (which bypasses rules).
-    match /photoroom_config/{docId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-    match /photoroom_products/{productId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-    match /photoroom_licenses/{licenseKey} {
-      allow read: if isSignedIn() || isAdmin();
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
-    }
-
     // Market Intelligence imported/override signal docs (Imported Dataset
     // Provider). Public read so every research view can enrich the curated
     // seed; only admin writes so provenance stays controlled.

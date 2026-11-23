@@ -44,7 +44,7 @@ const MODEL_OPTIONS = [
   {
     id: 'rmbg14',
     label: 'Pro',
-    blurb: 'BiRefNet (RMBG-1.4) — PhotoRoom-class hair/fur edges, ~170 MB first load',
+    blurb: 'BiRefNet (RMBG-1.4) — fine hair/fur edges, ~170 MB first load',
   },
   {
     id: 'isnet',
@@ -513,7 +513,7 @@ export default function ToolBgRemover() {
                 <CreditCostBadge cost={gate.cost} />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Drop a batch of images and AI will cut the subject out and give you a clean transparent PNG. Runs entirely in your browser — Balanced/Fast use IS-Net (ONNX), Pro uses BiRefNet (RMBG-1.4) for PhotoRoom-class hair and fur edges. Private, no upload to any server.
+                Drop a batch of images and AI will cut the subject out and give you a clean transparent PNG. Runs entirely in your browser — Balanced/Fast use IS-Net (ONNX), Pro uses BiRefNet (RMBG-1.4) for fine hair and fur edges. Private, no upload to any server.
               </p>
             </div>
           </header>

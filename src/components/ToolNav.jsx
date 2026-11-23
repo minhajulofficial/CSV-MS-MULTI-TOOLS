@@ -12,7 +12,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
   Palette, Hash, Lock, Crown, X, Calendar,
   Puzzle, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, Eraser, FileImage,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -28,7 +28,6 @@ const ALL_TOOLS_MAP = {
   bgRemover:       { to: '/tools/bg-remover',         label: 'BG Remover',        Icon: ImageMinus },
   stockBuilder:    { to: '/tools/stock-builder',      label: 'Stock Builder',     Icon: SquareStack },
   promptGenerator: { to: '/tools/prompt-generator',   label: 'Prompt Generator',  Icon: Wand2 },
-  photoroomAi:     { to: '/tools/photoroom-ai',       label: 'PhotoRoom AI',      Icon: Eraser },
   converter:       { to: '/tools/converter',          label: 'File Converter',    Icon: FileSymlink },
   palette:         { to: '/tools/palette',            label: 'Color Palette',     Icon: Palette },
   ascii:           { to: '/tools/ascii',              label: 'ASCII Vision',      Icon: Hash },

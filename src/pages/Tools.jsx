@@ -76,7 +76,6 @@ export default function Tools() {
             ['Halftone Studio', '/tools/halftone-studio'],
             ['AI EPS to JPG Converter', '/tools/eps-to-jpg'],
             ['Adobe Tracker', '/tools/adobe-tracker'],
-            ['PhotoRoom AI', '/tools/photoroom-ai'],
             ['Useful Links', '/tools/useful-links'],
           ].map(([name, path], i) => ({
             '@type': 'ListItem',
