@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Search, Download, RefreshCw, X, ExternalLink, TrendingUp,
   User, Tag, Calendar, Ruler, FolderOpen, Sparkles, ChevronDown,
@@ -16,7 +16,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner from '../components/ToolGateBanner';
 import { getToolSeo } from '../data/toolSeo';
-import { searchAdobeTracker, getTrackerApiStatus, getTrackerQuota, saveTrackerKey, removeTrackerKey, contributeTrackerBackfill, uncontributeTrackerKey, formatCount, ageFromDate, formatDate } from '../services/adobeTrackerService';
+import { searchAdobeTracker, getTrackerApiStatus, getTrackerQuota, saveTrackerKey, removeTrackerKey, contributeTrackerBackfill, uncontributeTrackerKey, formatCount, ageFromDate, formatDate, generateTrackerPrompt, buildTrackerCsv, buildTrackerZip, downloadBlob, MAX_CONTRIBUTOR_TABS, createKeywordTab, createEmptyContributorTab, openContributorTab, closeTrackerTab, closeOtherContributorTabs } from '../services/adobeTrackerService';
 
 const MOOD_KEY = 'adobeTrackerMoodboard';
 const TYPES = [
@@ -106,18 +106,41 @@ export default function ToolAdobeTracker() {
   const adCfg = settings?.adTracker || {};
   const byoEnabled = adCfg.byoEnabled !== false;
 
-  const [mode, setMode] = useState('search'); // search | contributor
-  const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState('downloads');
-  const [type, setType] = useState('all');
-  const [ai, setAi] = useState('all');
-  const [assets, setAssets] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [resp, setResp] = useState({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null, quota: null, byo: false });
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState('');
+  // U1: multi-search tabs. One `tabs[]` array whose items are shaped
+  // exactly like the old single-search state, so switching tabs restores
+  // each search instantly instead of wiping it. Keyword tab first
+  // (unclosable); one tab per contributor (max 8). Memory-only for V1 —
+  // a reload starts fresh, as before. The derived consts below (mode,
+  // input, query, assets, …) always describe the ACTIVE tab, so the
+  // rest of the page reads them unchanged.
+  const [tabs, setTabs] = useState(() => [createKeywordTab()]);
+  const [activeTabId, setActiveTabId] = useState('keyword');
+  const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+  const mode = activeTab.mode;
+  const input = activeTab.input;
+  const query = activeTab.query;
+  const sort = activeTab.sort;
+  const type = activeTab.type;
+  const ai = activeTab.ai;
+  const assets = activeTab.assets;
+  const total = activeTab.total;
+  const resp = activeTab.resp;
+  const loading = activeTab.loading;
+  const loadingMore = activeTab.loadingMore;
+  const error = activeTab.error;
+  const patchTab = useCallback((id, patch) => {
+    setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  }, []);
+  function setInput(v) {
+    patchTab(activeTabId, { input: v });
+  }
+  const [showTabsMenu, setShowTabsMenu] = useState(false);
+  const [zipBusy, setZipBusy] = useState(false);
+  // S2: per-asset prompt generation — one generation at a time; the
+  // loading asset shows its own spinner and its button is disabled.
+  const [promptingId, setPromptingId] = useState(null);
+  const [promptModal, setPromptModal] = useState(null);
+  const [promptCopied, setPromptCopied] = useState(false);
   const [selected, setSelected] = useState(null);
   const [showExport, setShowExport] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
@@ -161,16 +184,22 @@ export default function ToolAdobeTracker() {
     }
   }, [saved]);
 
-  // Deep-link compat: ?mode=&q= / ?creator=
+  // Deep-link compat: ?mode=&q= / ?creator= — opens the matching tab.
   useEffect(() => {
     try {
       const p = new URLSearchParams(window.location.search);
       const m = p.get('mode');
       const q = p.get('q') || p.get('creator') || '';
       if (q) {
-        if (m === 'contributor') setMode('contributor');
-        setInput(q);
-        runSearch(m === 'contributor' ? 'contributor' : 'search', q, 0, false, 'downloads', 'all', 'all');
+        if (m === 'contributor') {
+          const r = openContributorTab([createKeywordTab()], q);
+          setTabs(r.tabs);
+          setActiveTabId(r.activeTabId);
+          runSearch(r.activeTabId, 'contributor', q, 0, false, 'downloads', 'all', 'all');
+        } else {
+          patchTab('keyword', { input: q });
+          runSearch('keyword', 'search', q, 0, false, 'downloads', 'all', 'all');
+        }
       }
     } catch {
       /* ignore */
@@ -178,7 +207,11 @@ export default function ToolAdobeTracker() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const runSearch = useCallback(async (m, q, offset, refresh, s, t, a) => {
+  // U1: every search runs inside one tab — the tab keeps its own
+  // assets, page, totals, filters, loading and error state. A tab's
+  // FIRST search charges quota exactly as before (gate.charge on
+  // offset 0, after a successful response).
+  const runSearch = useCallback(async (tabId, m, q, offset, refresh, s, t, a) => {
     const value = String(q || '').trim();
     if (!value) {
       toast.error(m === 'contributor' ? 'Enter a creator ID.' : 'Enter a keyword.');
@@ -190,18 +223,33 @@ export default function ToolAdobeTracker() {
     }
     const first = offset === 0;
     if (first) {
-      setLoading(true);
-      setError('');
+      patchTab(tabId, { loading: true, error: '' });
     } else {
-      setLoadingMore(true);
+      patchTab(tabId, { loadingMore: true });
     }
     try {
       const idToken = await currentUser.getIdToken();
       const data = await searchAdobeTracker({ mode: m, query: value, limit: pageSize, offset, refresh, sort: s, type: t, ai: a, idToken });
-      setAssets((prev) => (first ? data.assets || [] : [...prev, ...(data.assets || [])]));
-      setTotal(Number(data.total) || 0);
-      setResp({ cached: !!data.cached, provider: data.provider || '', approximate: !!data.approximate, updatedAt: data.updatedAt || 0, stats: data.stats || null, quota: data.quota || null, byo: !!data.byo, hasMore: !!data.hasMore, totalExact: !!data.totalExact });
-      setQuery(value);
+      setTabs((prev) => prev.map((tab) => {
+        if (tab.id !== tabId) return tab;
+        const nextAssets = first ? (data.assets || []) : [...tab.assets, ...(data.assets || [])];
+        // Contributor tab title becomes the creator name from the first
+        // asset (the profile card already has it — reuse it).
+        const title = tab.mode === 'contributor' && first && data.assets?.[0]?.creator
+          ? data.assets[0].creator
+          : tab.title;
+        return {
+          ...tab,
+          assets: nextAssets,
+          total: Number(data.total) || 0,
+          resp: { cached: !!data.cached, provider: data.provider || '', approximate: !!data.approximate, updatedAt: data.updatedAt || 0, stats: data.stats || null, quota: data.quota || null, byo: !!data.byo, hasMore: !!data.hasMore, totalExact: !!data.totalExact },
+          query: value,
+          ...(first ? { input: value } : {}),
+          title,
+          loading: false,
+          loadingMore: false,
+        };
+      }));
       if (first && gate.charge) gate.charge({ mode: m, query: value }).catch(() => {});
       if (refresh) toast.success('Fresh data loaded.');
       if (data.byo) toast.success('Searching with your own API key.');
@@ -210,49 +258,88 @@ export default function ToolAdobeTracker() {
         if (e.byoRequired && byoEnabled) {
           setShowByo(true);
         }
-        setError(e.message || 'Tracker request failed.');
-        setAssets([]);
+        patchTab(tabId, { error: e.message || 'Tracker request failed.', assets: [], loading: false, loadingMore: false });
       } else {
+        patchTab(tabId, { loadingMore: false });
         toast.error(e.message || 'Could not load more.');
       }
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
     }
-  }, [currentUser, toast, gate, byoEnabled, pageSize]);
+  }, [currentUser, toast, gate, byoEnabled, pageSize, patchTab]);
 
   function handleSubmit(e) {
     e.preventDefault();
-    runSearch(mode, input, 0, false, sort, type, ai);
+    if (activeTab.mode === 'contributor') {
+      const cid = String(activeTab.input || '').trim();
+      if (!cid) {
+        toast.error('Enter a creator ID.');
+        return;
+      }
+      // A blank "+ Contributor" tab takes its canonical c-<id> on the
+      // first search; if that creator already has a tab, the search
+      // runs there and the blank tab is dropped.
+      const targetId = resolveContributorTabId(activeTab.id, cid);
+      const target = tabs.find((t) => t.id === targetId) || activeTab;
+      runSearch(targetId, 'contributor', cid, 0, false, target.sort, target.type, target.ai);
+    } else {
+      runSearch(activeTab.id, 'search', activeTab.input, 0, false, activeTab.sort, activeTab.type, activeTab.ai);
+    }
   }
 
   function handleRefresh() {
-    if (query) runSearch(mode, query, 0, true, sort, type, ai);
+    if (query) runSearch(activeTab.id, mode, query, 0, true, sort, type, ai);
   }
 
   function handleLoadMore() {
-    if (query) runSearch(mode, query, assets.length, false, sort, type, ai);
+    if (query) runSearch(activeTab.id, mode, query, assets.length, false, sort, type, ai);
   }
 
-  function handleModeChange(m) {
-    // Tab isolation: one section's results never show in the other.
-    setMode(m);
-    setInput('');
-    setQuery('');
-    setAssets([]);
-    setTotal(0);
-    setResp({ cached: false, provider: '', approximate: false, updatedAt: 0, stats: null, quota: null, byo: false, hasMore: false, totalExact: false });
-    setError('');
+  function resolveContributorTabId(tabId, creatorId) {
+    const targetId = `c-${String(creatorId).trim()}`;
+    if (tabId === targetId) return targetId;
+    const existing = tabs.find((t) => t.id === targetId);
+    if (existing) {
+      setTabs((prev) => prev.filter((t) => t.id !== tabId));
+      setActiveTabId(targetId);
+      return targetId;
+    }
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, id: targetId, title: String(creatorId).trim() } : t)));
+    setActiveTabId(targetId);
+    return targetId;
+  }
+
+  function handleAddContributorTab() {
+    if (tabs.filter((t) => t.mode === 'contributor').length >= MAX_CONTRIBUTOR_TABS) {
+      toast.error('Close a contributor tab to open another (max 8).');
+      return;
+    }
+    const tab = createEmptyContributorTab();
+    setTabs((prev) => [...prev, tab]);
+    setActiveTabId(tab.id);
+  }
+
+  function handleCloseTab(tabId) {
+    const r = closeTrackerTab(tabs, activeTabId, tabId);
+    setTabs(r.tabs);
+    setActiveTabId(r.activeTabId);
+  }
+
+  function handleCloseOthers() {
+    const r = closeOtherContributorTabs(tabs, activeTabId);
+    setTabs(r.tabs);
+    setActiveTabId(r.activeTabId);
+    setShowTabsMenu(false);
   }
 
   function refetchWith(patch) {
     const s = patch.sort !== undefined ? patch.sort : sort;
     const t = patch.type !== undefined ? patch.type : type;
     const a = patch.ai !== undefined ? patch.ai : ai;
-    if (patch.sort !== undefined) setSort(patch.sort);
-    if (patch.type !== undefined) setType(patch.type);
-    if (patch.ai !== undefined) setAi(patch.ai);
-    if (query) runSearch(mode, query, 0, false, s, t, a);
+    patchTab(activeTab.id, {
+      ...(patch.sort !== undefined ? { sort: patch.sort } : {}),
+      ...(patch.type !== undefined ? { type: patch.type } : {}),
+      ...(patch.ai !== undefined ? { ai: patch.ai } : {}),
+    });
+    if (query) runSearch(activeTab.id, mode, query, 0, false, s, t, a);
   }
 
   function toggleSave(asset) {
@@ -323,6 +410,32 @@ export default function ToolAdobeTracker() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
 
+  // S4: container-width grid — the column count follows the results
+  // grid's own width (≈350/540/750px → 1/2/3/4 columns) instead of
+  // fixed viewport breakpoints, so narrow containers get a sensible
+  // layout. A callback ref (not an effect) so the observer attaches
+  // whenever the grid mounts, even after the results first appear.
+  const gridObserverRef = useRef(null);
+  const [gridCols, setGridCols] = useState(4);
+  const observeGrid = useCallback((el) => {
+    if (gridObserverRef.current) {
+      gridObserverRef.current.disconnect();
+      gridObserverRef.current = null;
+    }
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const w = el.clientWidth || 0;
+      setGridCols(w < 350 ? 1 : w < 540 ? 2 : w < 750 ? 3 : 4);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    gridObserverRef.current = ro;
+  }, []);
+  useEffect(() => () => {
+    if (gridObserverRef.current) gridObserverRef.current.disconnect();
+  }, []);
+
   async function handleByoSave() {
     const key = byoKey.trim();
     if (!key) {
@@ -346,7 +459,7 @@ export default function ToolAdobeTracker() {
       setShowByo(false);
       setShowApi(false);
       const q = (query || input || '').trim();
-      if (q) runSearch(mode, q, 0, false, sort, type, ai);
+      if (q) runSearch(activeTab.id, mode, q, 0, false, sort, type, ai);
       loadApiStatus();
       loadQuota();
     } catch (e) {
@@ -391,9 +504,11 @@ export default function ToolAdobeTracker() {
   }
 
   function handleKeywordClick(kw) {
-    setMode('search');
-    setInput(kw);
-    runSearch('search', kw, 0, false, sort, type, ai);
+    // Keywords always run in the keyword tab (its own filters apply).
+    setActiveTabId('keyword');
+    patchTab('keyword', { input: kw });
+    const tab = tabs.find((t) => t.id === 'keyword');
+    runSearch('keyword', 'search', kw, 0, false, tab?.sort || 'downloads', tab?.type || 'all', tab?.ai || 'all');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -402,21 +517,22 @@ export default function ToolAdobeTracker() {
       toast.error('No creator ID on this asset.');
       return;
     }
-    setMode('contributor');
-    setInput(String(asset.creatorId));
-    runSearch('contributor', String(asset.creatorId), 0, false, sort, type, ai);
+    // U1: opening a contributor switches to its tab if it already
+    // exists (dedup) instead of re-searching; refuses past 8 tabs.
+    const r = openContributorTab(tabs, String(asset.creatorId));
+    if (r.status === 'refused') {
+      toast.error('Close a contributor tab to open another (max 8).');
+      return;
+    }
+    setTabs(r.tabs);
+    setActiveTabId(r.activeTabId);
+    runSearch(r.activeTabId, 'contributor', String(asset.creatorId), 0, false, r.tab.sort, r.tab.type, r.tab.ai);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  // U2: Excel-safe CSV — BOM + ="..." ID cells (see buildTrackerCsv).
   function exportCSV() {
-    const head = 'id,title,creator,creator_id,downloads,views,category,type,width,height,upload_date,ai,keywords,url';
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = assets.map((a) => [
-      a.id, a.title, a.creator, a.creatorId, a.downloads ?? '', a.views ?? '',
-      a.category, a.mediaType || '', a.width ?? '', a.height ?? '', a.creationDate || '',
-      a.isAI ? 'yes' : 'no', (a.keywords || []).join(' | '), a.detailsUrl,
-    ].map(esc).join(','));
-    downloadFile(`adobe-tracker-${query || 'results'}-${Date.now()}.csv`, [head, ...rows].join('\n'), 'text/csv');
+    downloadFile(`adobe-tracker-${query || 'results'}-${Date.now()}.csv`, buildTrackerCsv(assets), 'text/csv');
     toast.success('CSV downloaded.');
   }
 
@@ -427,6 +543,39 @@ export default function ToolAdobeTracker() {
       'text/plain'
     );
     toast.success('Titles downloaded.');
+  }
+
+  // S1: ZIP export of the loaded thumbnails (JSZip loads on demand).
+  async function exportZip() {
+    if (!assets.length || zipBusy) return;
+    setZipBusy(true);
+    try {
+      const { blob, count, skipped } = await buildTrackerZip(assets, query);
+      downloadBlob(`adobe-tracker-${query || 'results'}-${Date.now()}.zip`, blob);
+      toast.success(`Downloaded ${count} thumbnail${count === 1 ? '' : 's'} as a ZIP${skipped ? ` (${skipped} skipped)` : ''}.`);
+    } catch {
+      toast.error('Could not build the ZIP.');
+    } finally {
+      setZipBusy(false);
+    }
+  }
+
+  // S2: real per-asset prompt generation — 1 credit on success, the
+  // server refunds on failure, so a failed generation never costs a
+  // credit. One generation at a time (the button shows its own spinner).
+  async function handleGeneratePrompt(asset) {
+    if (promptingId || !currentUser) return;
+    setPromptingId(String(asset.id));
+    try {
+      const idToken = await currentUser.getIdToken();
+      const r = await generateTrackerPrompt({ title: asset.title, keywords: asset.keywords || [], category: asset.category || '', idToken });
+      setPromptModal({ asset, prompt: r.prompt, provider: r.provider, charged: r.charged });
+      setPromptCopied(false);
+    } catch (e) {
+      toast.error(e.message || 'Prompt generation failed.');
+    } finally {
+      setPromptingId(null);
+    }
   }
 
   const hasMore = query && !loading && !!resp.hasMore;
@@ -471,30 +620,91 @@ export default function ToolAdobeTracker() {
             </p>
           </div>
 
+          {/* U1: multi-search tabs — keyword tab first (unclosable), one
+              tab per contributor; switching tabs restores each search.
+              The "+" button opens a blank contributor tab to type an ID
+              into; creator clicks open (or switch to) that creator's tab. */}
+          <div className="flex flex-wrap items-start gap-1.5 mb-3">
+            <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+              {tabs.map((t) => (
+                <div
+                  key={t.id}
+                  className={`inline-flex items-center rounded-xl border text-xs font-bold transition-all ${
+                    t.id === activeTabId
+                      ? 'bg-green-500 border-green-500 text-white shadow'
+                      : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-green-500'
+                  }`}
+                >
+                  <button
+                    onClick={() => setActiveTabId(t.id)}
+                    className="px-3 py-1.5 whitespace-nowrap max-w-[170px] truncate"
+                    title={t.title}
+                  >
+                    {t.mode === 'contributor'
+                      ? <User size={11} className="inline mr-1 -mt-0.5" />
+                      : <Search size={11} className="inline mr-1 -mt-0.5" />}
+                    {t.title}
+                    {t.query && t.total > 0 ? ` (${formatCount(t.total)})` : ''}
+                  </button>
+                  {t.id !== 'keyword' && (
+                    <button
+                      onClick={() => handleCloseTab(t.id)}
+                      className="pr-2 pl-0.5 opacity-70 hover:opacity-100"
+                      title="Close tab"
+                      aria-label={`Close ${t.title}`}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button
+                onClick={handleAddContributorTab}
+                disabled={!contributorAllowed}
+                title={contributorAllowed ? 'Open a contributor tab' : 'Contributor search is not available on your plan'}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-dashed border-gray-300 dark:border-gray-600 text-xs font-bold text-gray-500 dark:text-gray-400 hover:border-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                + Contributor
+              </button>
+            </div>
+            {tabs.some((t) => t.mode === 'contributor') && (
+              <div className="relative">
+                <button
+                  onClick={() => setShowTabsMenu((v) => !v)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all"
+                >
+                  Tabs <ChevronDown size={12} />
+                </button>
+                {showTabsMenu && (
+                  <>
+                    <button aria-hidden tabIndex={-1} onClick={() => setShowTabsMenu(false)} className="fixed inset-0 z-10 cursor-default" />
+                    <div className="absolute right-0 z-20 mt-1 w-60 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl py-1">
+                      {tabs.map((t) => (
+                        <button
+                          key={t.id}
+                          onClick={() => { setActiveTabId(t.id); setShowTabsMenu(false); }}
+                          className="w-full text-left px-3.5 py-2 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate">{t.title}</span>
+                          <span className="text-gray-400 shrink-0">{t.query ? formatCount(t.total) : '—'}</span>
+                        </button>
+                      ))}
+                      <button
+                        onClick={handleCloseOthers}
+                        className="w-full text-left px-3.5 py-2 text-xs font-semibold text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                      >
+                        Close other contributor tabs
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Search panel */}
           <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 mb-4">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded-xl bg-gray-100 dark:bg-gray-800 p-1">
-                {[
-                  { id: 'search', label: 'Search by Keyword' },
-                  { id: 'contributor', label: 'Search by Contributor ID' },
-                ].map((t) => {
-                  const disabled = t.id === 'contributor' && !contributorAllowed;
-                  return (
-                    <button
-                      key={t.id}
-                      onClick={() => { if (!disabled) handleModeChange(t.id); }}
-                      disabled={disabled}
-                      title={disabled ? 'Contributor search is not available on your plan' : undefined}
-                      className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                        mode === t.id ? 'bg-green-500 text-white shadow' : 'text-gray-500 dark:text-gray-400'
-                      } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
-              </div>
               {apiPanelVisible && (
                 <button
                   onClick={openApiPanel}
@@ -552,6 +762,9 @@ export default function ToolAdobeTracker() {
                       <div className="absolute right-0 z-20 mt-1 w-44 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl py-1">
                         <button onClick={() => { exportCSV(); setShowExport(false); }} className="w-full text-left px-3.5 py-2 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                           Results (.csv)
+                        </button>
+                        <button onClick={() => { exportZip(); setShowExport(false); }} disabled={zipBusy} className="w-full text-left px-3.5 py-2 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-40">
+                          Thumbnails (.zip)
                         </button>
                         <button onClick={() => { exportTXT(); setShowExport(false); }} className="w-full text-left px-3.5 py-2 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                           Titles (.txt)
@@ -669,20 +882,21 @@ export default function ToolAdobeTracker() {
             </div>
           )}
 
-          {/* Cards */}
+          {/* Cards — S4: column count follows the grid's own width. */}
           {assets.length > 0 && (
             <>
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+              <div ref={observeGrid} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
                 {assets.map((a) => (
                   <AssetCard
                     key={a.id}
                     asset={a}
                     saved={isSaved(a.id)}
+                    prompting={promptingId === String(a.id)}
                     onToggleSave={() => toggleSave(a)}
                     onOpen={() => setSelected(a)}
                     onCreator={() => handleCreatorClick(a)}
                     onKeyword={handleKeywordClick}
-                    onCopyPrompt={() => copyText(a.title, 'Prompt', toast)}
+                    onGeneratePrompt={() => handleGeneratePrompt(a)}
                     toast={toast}
                   />
                 ))}
@@ -701,9 +915,23 @@ export default function ToolAdobeTracker() {
             </>
           )}
 
+          {/* S5: richer empty state — names the query, and offers to
+              clear the filters when any are active. */}
           {!loading && !error && query && assets.length === 0 && (
-            <div className="text-center py-14 text-sm text-gray-500 dark:text-gray-400">
-              No assets found. Try another keyword or creator ID.
+            <div className="text-center py-14 px-4">
+              <Search size={28} className="mx-auto mb-3 text-green-500" />
+              <p className="text-base font-extrabold">No assets found</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                Nothing matched &ldquo;{query}&rdquo;. Try another keyword or creator ID.
+              </p>
+              {(type !== 'all' || ai !== 'all') && (
+                <button
+                  onClick={() => refetchWith({ type: 'all', ai: 'all' })}
+                  className="mt-4 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-500 hover:text-green-600 dark:hover:text-green-400 transition-all"
+                >
+                  Clear type &amp; AI filters
+                </button>
+              )}
             </div>
           )}
           {!loading && !error && !query && (
@@ -763,6 +991,49 @@ export default function ToolAdobeTracker() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* S2: generated-prompt modal — read-only prompt + Copy + Close.
+          1 credit was charged for a successful generation (the server
+          refunds on failure, so a failed generation costs nothing). */}
+      {promptModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setPromptModal(null)} />
+          <div className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl p-5">
+            <div className="flex items-center gap-2 mb-2">
+              <Sparkles size={16} className="text-green-500 shrink-0" />
+              <h3 className="text-base font-extrabold">Image prompt</h3>
+              <button onClick={() => setPromptModal(null)} className="ml-auto p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors" aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3 truncate">{promptModal.asset.title}</p>
+            <textarea
+              readOnly
+              value={promptModal.prompt}
+              rows={6}
+              className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm leading-relaxed focus:outline-none resize-y"
+            />
+            <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-2">
+              Generated with {promptModal.provider || 'AI pool'}
+              {promptModal.charged ? ' · 1 credit used' : ' · no credit used'}.
+            </p>
+            <div className="flex gap-2 mt-4">
+              <button
+                onClick={() => { copyText(promptModal.prompt, 'Prompt', toast); setPromptCopied(true); }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all"
+              >
+                <Copy size={12} /> {promptCopied ? 'Copied!' : 'Copy prompt'}
+              </button>
+              <button
+                onClick={() => setPromptModal(null)}
+                className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-500 hover:text-green-500 transition-all"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1005,11 +1276,12 @@ export default function ToolAdobeTracker() {
   );
 }
 
-function AssetCard({ asset: a, saved, onToggleSave, onOpen, onCreator, onKeyword, onCopyPrompt, toast }) {
+function AssetCard({ asset: a, saved, prompting, onToggleSave, onOpen, onCreator, onKeyword, onGeneratePrompt, toast }) {
   const age = ageFromDate(a.creationDate);
   return (
     <div
       onClick={onOpen}
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '0 420px' }}
       className="group cursor-pointer rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden hover:border-green-400 hover:-translate-y-0.5 hover:shadow-lg transition-all"
     >
       <div className="relative aspect-[4/3] bg-gray-100 dark:bg-gray-800 overflow-hidden">
@@ -1045,11 +1317,15 @@ function AssetCard({ asset: a, saved, onToggleSave, onOpen, onCreator, onKeyword
       </div>
       <div className="p-3">
         <div className="mb-1.5 flex items-center justify-between gap-2">
+          {/* U3+S2: the old button copied the asset title (a lie) — this
+              one generates a real image prompt (1 credit, refunded on
+              failure) and shows its own loading state while it runs. */}
           <button
-            onClick={(e) => { e.stopPropagation(); onCopyPrompt(); }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[10px] font-bold hover:bg-green-600 dark:hover:bg-green-500 hover:text-white transition-colors"
+            onClick={(e) => { e.stopPropagation(); onGeneratePrompt(); }}
+            disabled={prompting}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[10px] font-bold hover:bg-green-600 dark:hover:bg-green-500 hover:text-white transition-colors disabled:opacity-50"
           >
-            <Sparkles size={10} /> Prompt
+            <Sparkles size={10} /> {prompting ? 'Generating…' : 'Prompt'}
           </button>
           {age && <span className="text-[10px] text-gray-400 dark:text-gray-500 whitespace-nowrap">{age}</span>}
         </div>

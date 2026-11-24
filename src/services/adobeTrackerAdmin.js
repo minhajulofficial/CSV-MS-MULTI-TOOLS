@@ -16,6 +16,16 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 
 const endpoint = '/api/adobe-tracker';
 
+// Honest cap coercion: a stored cap of 0 is real (it disables contributed-
+// key serving server-side), so only a missing/non-numeric cap falls back.
+// `Number(x) || 10` used to rewrite a stored 0 to 10, hiding a bad write
+// in the pool card's usesToday/cap denominator.
+export function coerceContributionCap(value, fallback = 10) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 async function postAction(action, body = {}) {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in required.');
@@ -59,7 +69,7 @@ export async function getVaultPool() {
     today: data.today || { totalRequests: 0, totalSuccess: 0, totalFail: 0, totalNoKey: 0 },
     legacyRemaining: Number(data.legacyRemaining) || 0,
     vaultAvailable: data.vaultAvailable !== false,
-    contributionCap: Number(data.contributionCap) || 10,
+    contributionCap: coerceContributionCap(data.contributionCap),
   };
 }
 

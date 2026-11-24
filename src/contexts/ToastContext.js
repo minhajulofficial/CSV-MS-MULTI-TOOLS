@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { CheckCircle2, XCircle, AlertTriangle, Info, X } from 'lucide-react';
 
 const ToastContext = createContext({ push: () => {} });
@@ -26,7 +26,13 @@ export function ToastProvider({ children }) {
     [remove]
   );
 
-  const api = { push, success: (m) => push(m, 'success'), error: (m) => push(m, 'error', 6000), info: (m) => push(m, 'info'), warn: (m) => push(m, 'warn') };
+  // Memoized: the api object's identity must stay stable across renders.
+  // It used to be a fresh object on every provider render, so every toast
+  // push/removal changed `toast` for every consumer — and AdminPanel's
+  // load-once effect (deps [admin, refreshUsers, refreshSettings], both
+  // callbacks depending on `toast`) re-ran, re-fetching settings and
+  // silently discarding unsaved draft edits mid-edit.
+  const api = useMemo(() => ({ push, success: (m) => push(m, 'success'), error: (m) => push(m, 'error', 6000), info: (m) => push(m, 'info'), warn: (m) => push(m, 'warn') }), [push]);
 
   return (
     <ToastContext.Provider value={api}>

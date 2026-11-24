@@ -71,6 +71,18 @@ const {
   trackerStatsDocId,
 } = require('./_lib/trackerVault');
 
+// Tracker upgrade (S2): real per-asset prompt generation reuses the AI
+// pool's own primitives — no new provider, no new keys. Only the pool
+// (vault) keys are used: the caller's own API keys stay client-side.
+// ai-pool.js requires only ./_lib/firebaseAdmin + ./_lib/poolCrypto, so
+// it loads under the same test stubs as this module.
+const {
+  callProvider: callAiPoolProvider,
+  selectHealthyPoolKey: selectHealthyAiPoolKey,
+  cooldownPatchForError: aiPoolCooldownPatch,
+  POOL_COLLECTION: AI_POOL_COLLECTION,
+} = require('./ai-pool');
+
 // FieldValue is required lazily (same pattern as api/ai-pool.js) so the
 // module loads in tests without the real firebase-admin package.
 function getFieldValue() {
@@ -311,6 +323,16 @@ async function getTrackerCfg() {
   } catch {
     return { ...DEFAULT_LIMITS };
   }
+}
+
+// Honest cap coercion (cap-field fix): a stored 0 is real — it disables
+// contributed-key serving — so only a missing/null/non-numeric cap falls
+// back to 10. `Number(x) || 10` used to rewrite a stored 0 to 10, hiding
+// a bad write in the pool card's usesToday/cap denominator.
+function coerceContributionCap(value, fallback = 10) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
 }
 
 // Vault internal rules as admin settings (V7 §16/§17): park hours,
@@ -874,6 +896,158 @@ async function grantContributionBonus(db, uid, amount) {
   }
 }
 
+// ── Per-asset AI prompt generation (tracker upgrade S2) ───────────────
+// A real image-generation prompt for one Adobe Stock asset, built by the
+// site's own AI pool. 1 credit per successful generation, refunded on
+// any failure (charge first, refund after — the server owns both sides
+// of the transaction, so a failed generation can never strand a charge).
+//
+// Why server-side charging: the page's gate.charge() deducts the tool's
+// configured cost, and DEFAULT_TOOLS.adobeTracker.cost is 0 — the gate
+// literally cannot charge 1 credit for this tool. The server deducts
+// exactly PROMPT_CREDIT_COST here instead (admins are never charged,
+// same as the client gate). No userService.js / useToolGate.js change
+// was needed, and no new refund helper was added anywhere else.
+//
+// Template (exact text sent to the pool — title + keywords + category
+// in, one image-generation prompt out):
+function buildTrackerPrompt({ title, keywords, category }) {
+  const kw = (Array.isArray(keywords) ? keywords : []).filter(Boolean).join(', ');
+  const cat = String(category || '').trim();
+  return (
+    'Write one detailed image-generation prompt for a stock asset based on this Adobe Stock listing. ' +
+    `Title: "${String(title || '').trim()}".` +
+    (cat ? ` Category: ${cat}.` : '') +
+    (kw ? ` Keywords: ${kw}.` : '') +
+    ' Return ONLY the prompt text — one or two sentences, no quotes, no preamble, no bullet points, no explanation.'
+  );
+}
+
+const PROMPT_CREDIT_COST = 1;
+// Default AI provider chain (API-order decision 2026-11-23): Gemini,
+// Groq, Mistral, OpenRouter, Cloudflare — the same order the client
+// attempt plan uses. Only providers the admin has enabled
+// (settings.aiProviders) are tried; the chain is vault (pool) keys
+// only, never the caller's own keys.
+const PROMPT_PROVIDER_CHAIN = ['gemini', 'groq', 'mistral', 'openrouter', 'cloudflare'];
+// Most vault keys tried per provider — same bound as the AI pool
+// (MAX_POOL_KEYS_PER_REQUEST in api/ai-pool.js).
+const PROMPT_MAX_KEYS_PER_PROVIDER = 2;
+
+// Deduct 1 credit for a prompt generation. Throws an error with code
+// 'out-of-credits' when the balance is short; the caller turns that
+// into a 402 and never touches the pool.
+async function chargePromptCredit(db, uid) {
+  const FieldValue = getFieldValue();
+  const userRef = db.collection('users').doc(uid);
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    const data = snap.exists ? snap.data() || {} : {};
+    if ((Number(data.credits) || 0) < PROMPT_CREDIT_COST) return { ok: false };
+    tx.set(userRef, { credits: FieldValue.increment(-PROMPT_CREDIT_COST) }, { merge: true });
+    return { ok: true };
+  });
+  if (!result || result.ok !== true) {
+    const err = new Error('Not enough credits — prompt generation costs 1 credit.');
+    err.code = 'out-of-credits';
+    throw err;
+  }
+}
+
+// Give the credit back after a failed generation. Best-effort: a
+// refund that cannot be written is still reported to the caller.
+async function refundPromptCredit(db, uid) {
+  try {
+    const FieldValue = getFieldValue();
+    await db.collection('users').doc(uid).update({ credits: FieldValue.increment(PROMPT_CREDIT_COST) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Walk the default provider chain over the AI pool's vault keys and
+// return the first generated prompt. Health bookkeeping mirrors
+// executeHandler in api/ai-pool.js exactly: a successful key is
+// rehabilitated (uses/successes++), a failed key is cooled down and
+// an auth failure counts toward disable-after-3. Throws when no
+// provider produced a prompt ('no-pool-key' when no healthy key
+// existed at all).
+async function runPromptWithPool(db, { promptText, enabledProviders, now }) {
+  let lastErr = null;
+  let sawKey = false;
+  for (const providerId of PROMPT_PROVIDER_CHAIN) {
+    if (enabledProviders && enabledProviders[providerId] === false) continue;
+    let poolDocs;
+    try {
+      const snap = await db.collection(AI_POOL_COLLECTION).where('providerId', '==', providerId).get();
+      poolDocs = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}), ref: d.ref }));
+    } catch {
+      continue;
+    }
+    let candidates = poolDocs.slice();
+    let triedKeys = 0;
+    while (triedKeys < PROMPT_MAX_KEYS_PER_PROVIDER) {
+      const keyDoc = selectHealthyAiPoolKey(candidates, now);
+      if (!keyDoc) break;
+      sawKey = true;
+      triedKeys += 1;
+      let keyValue;
+      try {
+        keyValue = decryptPoolKey(String(keyDoc.keyEnc || ''));
+      } catch {
+        // Corrupt/undecryptable entry: park it so it is never retried.
+        try {
+          await keyDoc.ref.update({ status: 'unhealthy', cooldownUntil: now + 60 * 60 * 1000, lastError: 'Stored key could not be decrypted.' });
+        } catch { /* best-effort */ }
+        candidates = candidates.filter((d) => d.id !== keyDoc.id);
+        lastErr = new Error('A pool key could not be decrypted.');
+        continue;
+      }
+      try {
+        const text = await callAiPoolProvider(providerId, keyValue, promptText, null, null, { maxTokens: 512, textMode: true });
+        const clean = String(text || '').trim();
+        if (!clean) throw new Error('Empty response from provider.');
+        try {
+          const FieldValue = getFieldValue();
+          await keyDoc.ref.update({
+            status: 'active',
+            cooldownUntil: null,
+            lastUsedAt: now,
+            uses: FieldValue.increment(1),
+            successes: FieldValue.increment(1),
+            lastError: null,
+          });
+        } catch { /* usage accounting is best-effort */ }
+        return { text: clean, provider: providerId };
+      } catch (err) {
+        lastErr = err;
+        try {
+          const patch = aiPoolCooldownPatch(err, now);
+          const isAuthFailure = patch.cooldownKind === 'auth';
+          const authFailures = (Number(keyDoc.authFailures) || 0) + (isAuthFailure ? 1 : 0);
+          const update = { ...patch, failures: getFieldValue().increment(1), lastUsedAt: now };
+          if (isAuthFailure) {
+            update.authFailures = getFieldValue().increment(1);
+            if (authFailures >= 3) {
+              update.status = 'disabled';
+              update.cooldownUntil = null;
+            }
+          }
+          await keyDoc.ref.update(update);
+        } catch { /* best-effort */ }
+        candidates = candidates.filter((d) => d.id !== keyDoc.id);
+      }
+    }
+  }
+  if (!sawKey) {
+    const err = new Error('No healthy AI pool key is available for this provider right now.');
+    err.code = 'no-pool-key';
+    throw err;
+  }
+  throw lastErr || new Error('Prompt generation failed.');
+}
+
 // Contribute the caller's own key to the vault. The caller must have
 // verified the key live already (probe passed) — this helper only
 // upserts, flags the user doc and grants the bonus. Returns
@@ -1352,6 +1526,61 @@ module.exports = async function handler(req, res) {
         sendJson(res, 200, { ok: true });
         return;
       }
+      case 'prompt': {
+        // S2 (tracker upgrade): real per-asset AI prompt generation.
+        // 1 credit per successful generation, refunded on any failure.
+        // The server charges (gate.charge cannot — this tool's cost is
+        // 0) and refunds, so a failed generation never costs a credit.
+        const title = String(body.title || '').trim().slice(0, 500);
+        const keywords = Array.isArray(body.keywords)
+          ? body.keywords.map((k) => String(k || '').trim()).filter(Boolean).slice(0, 30)
+          : [];
+        const category = String(body.category || '').trim().slice(0, 120);
+        if (!title) {
+          sendJson(res, 400, { ok: false, message: 'title is required.' });
+          return;
+        }
+        if (!process.env.POOL_KEY_SECRET) {
+          sendJson(res, 503, { ok: false, code: 'pool-disabled', message: 'Shared pool is not configured on the server. Try again later.' });
+          return;
+        }
+        let charged = false;
+        if (!isAdmin) {
+          try {
+            await chargePromptCredit(db, uid);
+            charged = true;
+          } catch (e) {
+            if (e && e.code === 'out-of-credits') {
+              sendJson(res, 402, { ok: false, code: 'out-of-credits', message: e.message });
+              return;
+            }
+            sendJson(res, 503, { ok: false, message: 'Could not charge the credit. Try again shortly.' });
+            return;
+          }
+        }
+        // Best-effort guard: never serve a provider the admin disabled
+        // (same fail-open shape as api/ai-pool.js executeHandler).
+        let enabledProviders = null;
+        try {
+          const sSnap = await db.collection('settings').doc('app').get();
+          if (sSnap.exists) enabledProviders = (sSnap.data() || {}).aiProviders || null;
+        } catch { /* fail open — try the whole chain */ }
+        let out;
+        try {
+          out = await runPromptWithPool(db, { promptText: buildTrackerPrompt({ title, keywords, category }), enabledProviders, now });
+        } catch (e) {
+          let refunded = false;
+          if (charged) refunded = await refundPromptCredit(db, uid);
+          if (e && e.code === 'no-pool-key') {
+            sendJson(res, 503, { ok: false, code: 'no-pool-key', message: e.message, refunded });
+            return;
+          }
+          sendJson(res, 502, { ok: false, message: (e && e.message) || 'Prompt generation failed.', refunded });
+          return;
+        }
+        sendJson(res, 200, { ok: true, prompt: out.text, provider: out.provider, charged });
+        return;
+      }
       case 'addKey': {
         if (!requireAdmin()) return;
         const keyValue = String(body.key || '').trim();
@@ -1672,7 +1901,7 @@ module.exports = async function handler(req, res) {
       today,
       legacyRemaining: loaded.legacyRemaining,
       vaultAvailable: loaded.vaultAvailable,
-      contributionCap: Number(cfg.contributionDailyCap) || 10,
+      contributionCap: coerceContributionCap(cfg.contributionDailyCap),
     });
     return;
   }

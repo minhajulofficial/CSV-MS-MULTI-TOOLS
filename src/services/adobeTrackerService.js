@@ -182,3 +182,171 @@ export function formatDate(dateStr) {
   if (!Number.isFinite(d.getTime())) return String(dateStr).slice(0, 10) || '—';
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
+
+// ── Multi-search tabs (tracker upgrade U1) ─────────────────────────────
+// Pure tab-list helpers — the page keeps one `tabs[]` array whose items
+// are shaped exactly like the old single-search state, so switching
+// tabs restores each search instantly instead of wiping it. Tab state
+// is memory-only for V1 (a reload starts fresh, as before).
+export const MAX_CONTRIBUTOR_TABS = 8;
+
+export function emptyTabSearchState() {
+  return {
+    input: '',
+    query: '',
+    sort: 'downloads',
+    type: 'all',
+    ai: 'all',
+    assets: [],
+    total: 0,
+    resp: { cached: false, provider: '', approximate: false, updatedAt: 0, stats: null, quota: null, byo: false, hasMore: false, totalExact: false },
+    loading: false,
+    loadingMore: false,
+    error: '',
+  };
+}
+
+// The keyword tab is always first and can never be closed.
+export function createKeywordTab() {
+  return { id: 'keyword', mode: 'search', title: 'Keyword search', ...emptyTabSearchState() };
+}
+
+export function createContributorTab(creatorId) {
+  const id = String(creatorId || '').trim();
+  return { id: `c-${id}`, mode: 'contributor', title: id || 'Contributor', ...emptyTabSearchState(), input: id };
+}
+
+// Blank contributor tab from the "+ Contributor" button — the user
+// types the creator ID and hits Analyze; the tab is renamed to its
+// canonical c-<id> on the first search (see the page).
+export function createEmptyContributorTab() {
+  return { id: `c-new-${Date.now()}`, mode: 'contributor', title: 'New contributor', ...emptyTabSearchState() };
+}
+
+// Open (or switch to) the contributor tab for a creator ID. Dedups:
+// an existing tab is activated, never duplicated. Refuses when 8
+// contributor tabs are already open — the caller toasts and keeps the
+// current tab (activeTabId is null on 'refused').
+export function openContributorTab(tabs, creatorId) {
+  const list = Array.isArray(tabs) ? tabs : [];
+  const id = `c-${String(creatorId || '').trim()}`;
+  const existing = list.find((t) => t.id === id);
+  if (existing) return { tabs: list.slice(), activeTabId: id, tab: existing, status: 'existing' };
+  const contributorCount = list.filter((t) => t.mode === 'contributor').length;
+  if (contributorCount >= MAX_CONTRIBUTOR_TABS) {
+    return { tabs: list.slice(), activeTabId: null, tab: null, status: 'refused' };
+  }
+  const tab = createContributorTab(creatorId);
+  return { tabs: [...list, tab], activeTabId: id, tab, status: 'created' };
+}
+
+// Close a contributor tab. The keyword tab is unclosable; closing the
+// active tab falls back to it.
+export function closeTrackerTab(tabs, activeTabId, tabId) {
+  if (tabId === 'keyword') return { tabs: (tabs || []).slice(), activeTabId };
+  const next = (tabs || []).filter((t) => t.id !== tabId);
+  return { tabs: next, activeTabId: activeTabId === tabId ? 'keyword' : activeTabId };
+}
+
+// Keep only the keyword tab and the active tab (from the tab dropdown's
+// "Close other contributor tabs" action).
+export function closeOtherContributorTabs(tabs, activeTabId) {
+  const kept = (tabs || []).filter((t) => t.id === 'keyword' || t.id === activeTabId);
+  return { tabs: kept, activeTabId };
+}
+
+// ── Excel-safe CSV export (tracker upgrade U2) ─────────────────────────
+// Columns are CSV Tree's own (unchanged). The file starts with a UTF-8
+// BOM and the two ID columns are written as ="<id>" cells, so Excel
+// keeps big numeric Creator/Asset IDs as text instead of mangling them
+// into scientific notation or dropping digits.
+const TRACKER_CSV_COLUMNS = ['id', 'title', 'creator', 'creator_id', 'downloads', 'views', 'category', 'type', 'width', 'height', 'upload_date', 'ai', 'keywords', 'url'];
+
+export function buildTrackerCsv(assets) {
+  const head = TRACKER_CSV_COLUMNS.join(',');
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const idCell = (v) => `"=""${String(v ?? '').replace(/"/g, '""')}"""`;
+  const rows = (assets || []).map((a) => [
+    idCell(a.id), esc(a.title), esc(a.creator), idCell(a.creatorId),
+    esc(a.downloads ?? ''), esc(a.views ?? ''), esc(a.category),
+    esc(a.mediaType || ''), esc(a.width ?? ''), esc(a.height ?? ''),
+    esc(a.creationDate || ''), esc(a.isAI ? 'yes' : 'no'),
+    esc((a.keywords || []).join(' | ')), esc(a.detailsUrl),
+  ].join(','));
+  return '\uFEFF' + [head, ...rows].join('\n');
+}
+
+// ── Real per-asset prompt generation (tracker upgrade S2) ─────────────
+// POST /api/adobe-tracker { action: 'prompt' } — the server charges 1
+// credit on success and refunds on failure; the client never charges
+// directly (gate.charge cannot — this tool's configured cost is 0).
+export async function generateTrackerPrompt({ title, keywords = [], category = '', idToken }) {
+  const res = await fetch('/api/adobe-tracker', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+    body: JSON.stringify({ action: 'prompt', title, keywords, category }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    const err = new Error(data.message || 'Prompt generation failed.');
+    err.code = data.code || '';
+    err.refunded = !!data.refunded;
+    throw err;
+  }
+  return { prompt: data.prompt || '', provider: data.provider || '', charged: !!data.charged };
+}
+
+// ── ZIP export of thumbnails (tracker upgrade S1) ─────────────────────
+// JSZip loads on demand (same pattern as GeneratorWorkbench) so the
+// main bundle stays light. Exports the currently loaded assets only;
+// a thumbnail that cannot be fetched is skipped silently.
+export function sanitizeZipName(value, fallback = 'asset') {
+  const clean = String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+  return clean || fallback;
+}
+
+export function trackerZipEntryName(asset) {
+  const rawExt = String(asset?.thumbnail || '').split('?')[0].split('.').pop();
+  const ext = /^[a-z0-9]{2,5}$/i.test(rawExt || '') ? rawExt.toLowerCase() : 'jpg';
+  return `${sanitizeZipName(asset?.title || 'asset')}_${sanitizeZipName(asset?.id, 'asset')}.${ext}`;
+}
+
+export async function buildTrackerZip(assets, query, deps = {}) {
+  const fetchImpl = deps.fetchImpl || fetch;
+  const createZip = deps.createZip || (async () => (await import('jszip')).default);
+  const ZipClass = await createZip();
+  const zip = new ZipClass();
+  const folder = sanitizeZipName(query || 'results', 'results');
+  let count = 0;
+  let skipped = 0;
+  for (const asset of assets || []) {
+    try {
+      if (!asset?.thumbnail) { skipped += 1; continue; }
+      const res = await fetchImpl(asset.thumbnail);
+      if (!res.ok) { skipped += 1; continue; }
+      const blob = await res.blob();
+      zip.file(`${folder}/${trackerZipEntryName(asset)}`, blob);
+      count += 1;
+    } catch {
+      skipped += 1;
+    }
+  }
+  const blob = await zip.generateAsync({ type: 'blob' });
+  return { blob, count, skipped };
+}
+
+export function downloadBlob(name, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

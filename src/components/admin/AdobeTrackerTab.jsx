@@ -86,7 +86,16 @@ function numOr(v, fallback, min, max) {
 function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
   const cfg = { ...AD_TRACKER_FALLBACK, ...(settingsDraft.adTracker || {}) };
   function patch(p) {
-    setSettingsDraft({ ...settingsDraft, adTracker: { ...cfg, ...p } });
+    // Functional updater: every patch applies to the LATEST draft, so two
+    // edits issued from the same render (rapid successive keystrokes, or
+    // one field's edit + another's before React re-renders) can no longer
+    // overwrite each other and silently drop the first edit. The old
+    // object form closed over the render-time `settingsDraft`/`cfg`, so
+    // the second patch of a burst rewrote the first one's value.
+    setSettingsDraft((prev) => {
+      const prevCfg = { ...AD_TRACKER_FALLBACK, ...((prev && prev.adTracker) || {}) };
+      return { ...prev, adTracker: { ...prevCfg, ...p } };
+    });
   }
   const inputCls = `w-24 px-2.5 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm tabular-nums text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`;
   const textCls = `w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-sm text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`;
@@ -159,7 +168,13 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
           </label>
           <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
             <span className="block mb-1 font-semibold">Daily cap per shared key</span>
-            <input type="number" min={0} max={1000} value={cfg.contributionDailyCap} onChange={(e) => patch({ contributionDailyCap: numOr(e.target.value, 10, 0, 1000) })} className={textCls} />
+            {/* onBlur re-patches the displayed value: if the field's value
+                was set without a processed `input` event (programmatic
+                value-set), the draft would otherwise still hold the old
+                value at save time while the field shows the typed one.
+                Blur always precedes a Save click, so the draft is synced
+                first. Idempotent — a normal edit re-patches the same value. */}
+            <input type="number" min={0} max={1000} value={cfg.contributionDailyCap} onChange={(e) => patch({ contributionDailyCap: numOr(e.target.value, 10, 0, 1000) })} onBlur={(e) => patch({ contributionDailyCap: numOr(e.target.value, 10, 0, 1000) })} className={textCls} />
           </label>
           <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
             <span className="block mb-1 font-semibold">Vault park (hours, on auth failure)</span>
@@ -210,6 +225,10 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
           <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
             <span className="block mb-1 font-semibold">Popup message</span>
             <textarea value={cfg.byoMessage} onChange={(e) => patch({ byoMessage: e.target.value })} rows={3} className={`${textCls} resize-y`} />
+          </label>
+          <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
+            <span className="block mb-1 font-semibold">Tutorial / beginner guide</span>
+            <textarea value={cfg.byoGuide} onChange={(e) => patch({ byoGuide: e.target.value })} rows={4} className={`${textCls} resize-y`} />
           </label>
         </div>
         <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
@@ -493,7 +512,7 @@ function SiteKeyPoolCard() {
                   <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${badge.cls}`}>{badge.text}</span>
                   {k.contributed && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[#DBEAFE] dark:bg-blue-900/20 text-[#1D4ED8] dark:text-blue-300">Contributed</span>}
                   {k.ownerEmail && <span className="text-[10px] text-[#64748B] dark:text-gray-400 truncate max-w-[180px]">{k.ownerEmail}</span>}
-                  {k.contributed && <span className="text-[10px] text-[#64748B] dark:text-gray-400">today {k.usesToday || 0}/{pool.contributionCap || 10}</span>}
+                  {k.contributed && <span className="text-[10px] text-[#64748B] dark:text-gray-400">today {k.usesToday || 0}/{pool.contributionCap ?? 10}</span>}
                   <span className="text-[10px] text-[#64748B] dark:text-gray-400">
                     {k.uses ? `${k.uses} uses · ${k.successes} ok · ${k.failures} fail` : 'never used'}
                     {k.verifiedAt ? ` · verified ${timeAgo(k.verifiedAt)}` : ' · not verified'}
