@@ -4,9 +4,11 @@ import { X, Copy, Check, Download, MessageCircle } from 'lucide-react';
 import { Twitter, Facebook, Linkedin } from './icons/SocialIcons';
 import useEscapeKey from '../hooks/useEscapeKey';
 import { useSiteSettings } from '../contexts/SettingsContext';
+import { isWhatsAppInviteUrl, shareTextForMode } from '../services/generatorUiHelpers';
 
-const DEFAULT_SHARE_URL = 'https://csvtree.app';
-const FALLBACK_SHARE_TEXT = 'I just generated metadata in seconds with CSV Tree — try it free:';
+// P15: the live site is csvtree.pro.bd — the old csvtree.app fallback was
+// wrong (harmless live, where window.location.origin wins, but wrong).
+const DEFAULT_SHARE_URL = 'https://csvtree.pro.bd';
 
 function interpolate(template, vars) {
   if (typeof template !== 'string') return '';
@@ -15,7 +17,7 @@ function interpolate(template, vars) {
   );
 }
 
-export default function SuccessModal({ open, mode = 'metadata', onClose, onDownload, count = 0 }) {
+export default function SuccessModal({ open, mode = 'metadata', onClose, onDownload, onDownloadZip, zipDisabledReason = null, count = 0 }) {
   const [copied, setCopied] = useState(false);
   const [hideForever, setHideForever] = useState(false);
   const { settings } = useSiteSettings();
@@ -32,7 +34,9 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
     (typeof window !== 'undefined' && window.location?.origin) ||
     DEFAULT_SHARE_URL;
   const shareUrl = encodeURIComponent(url);
-  const shareText = encodeURIComponent(cfg.shareText || FALLBACK_SHARE_TEXT);
+  // F5: the share text is mode-aware — prompt-mode shares no longer claim
+  // "generated metadata". An admin-set shareText still wins for both modes.
+  const shareText = encodeURIComponent(shareTextForMode(cfg.shareText, isPrompt));
 
   const title = isPrompt
     ? (cfg.promptTitle || 'Prompts Generated!')
@@ -47,12 +51,15 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
   const showWhatsApp = cfg.showWhatsApp !== false;
   const showDownload = cfg.showDownload !== false;
   const showDontShowAgain = cfg.showDontShowAgain !== false;
-  const showEngageSection = showWhatsApp || showDownload;
+  // F6: a bare https://chat.whatsapp.com/ root (the old shipped default)
+  // is not a real invite — hide the row unless the URL carries a code.
+  const whatsappUrl = cfg.whatsappUrl || '';
+  const hasWhatsAppInvite = isWhatsAppInviteUrl(whatsappUrl);
+  const showEngageSection = (showWhatsApp && hasWhatsAppInvite) || showDownload;
 
   const shareSectionTitle = cfg.shareSectionTitle || 'Share with your network';
   const shareLinkSectionTitle = cfg.shareLinkSectionTitle || 'Share CSV Tree';
   const engageSectionTitle = cfg.engageSectionTitle || 'More ways to engage';
-  const whatsappUrl = cfg.whatsappUrl || 'https://chat.whatsapp.com/';
   const whatsappTitle = cfg.whatsappTitle || 'Join our WhatsApp Group';
   const whatsappDescription = cfg.whatsappDescription || 'Get support, share tips, and connect with other users.';
   const downloadDescription = cfg.downloadDescription || 'Export your generated content.';
@@ -96,7 +103,7 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
           <div className="px-5 pb-3">
             <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{shareSectionTitle}</p>
             <div className="grid grid-cols-3 gap-2">
-              <ShareButton href={`https://twitter.com/intent/tweet?text=${shareText}&url=${shareUrl}`} label="Twitter" icon={<Twitter size={16} />} />
+              <ShareButton href={`https://twitter.com/intent/tweet?text=${shareText}&url=${shareUrl}`} label="X" icon={<Twitter size={16} />} />
               <ShareButton href={`https://www.facebook.com/sharer/sharer.php?u=${shareUrl}`} label="Facebook" icon={<Facebook size={16} />} />
               <ShareButton href={`https://www.linkedin.com/sharing/share-offsite/?url=${shareUrl}`} label="LinkedIn" icon={<Linkedin size={16} />} />
             </div>
@@ -118,7 +125,7 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
         {showEngageSection && (
           <div className="px-5 pb-3">
             <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{engageSectionTitle}</p>
-            {showWhatsApp && (
+            {showWhatsApp && hasWhatsAppInvite && (
               <a
                 href={whatsappUrl}
                 target="_blank"
@@ -146,8 +153,34 @@ export default function SuccessModal({ open, mode = 'metadata', onClose, onDownl
                 <div className="flex items-center gap-2">
                   <Download size={16} className="text-white" />
                   <div>
-                    <p className="text-sm font-bold">Download {isPrompt ? 'Prompts' : 'Metadata'} CSV</p>
+                    {/* F1: prompt mode exports prompts.txt, not a CSV. */}
+                    <p className="text-sm font-bold">Download {isPrompt ? 'Prompts TXT' : 'Metadata CSV'}</p>
                     <p className="text-[10px] text-green-100">{downloadDescription}</p>
+                  </div>
+                </div>
+              </button>
+            )}
+            {/* F2: embedded-files download, beside the CSV/TXT button.
+                Shown in metadata mode only (the workbench passes
+                onDownloadZip only then); disabled with the reason when
+                nothing in this batch can be embedded. */}
+            {showDownload && onDownloadZip && (
+              <button
+                type="button"
+                disabled={!!zipDisabledReason}
+                onClick={() => {
+                  if (zipDisabledReason) return;
+                  try { onDownloadZip?.(); } catch {}
+                  close();
+                }}
+                title={zipDisabledReason || 'Download the original files with metadata embedded'}
+                className="w-full px-4 py-3 mt-2 rounded-xl border border-green-500 dark:border-green-600 text-green-700 dark:text-green-300 hover:bg-green-50 dark:hover:bg-green-900/20 disabled:opacity-40 disabled:cursor-not-allowed transition-all text-left"
+              >
+                <div className="flex items-center gap-2">
+                  <Download size={16} />
+                  <div>
+                    <p className="text-sm font-bold">Download embedded ZIP</p>
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400">{zipDisabledReason || 'Original files with metadata embedded.'}</p>
                   </div>
                 </div>
               </button>

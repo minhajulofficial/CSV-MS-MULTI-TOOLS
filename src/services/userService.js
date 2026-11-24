@@ -1224,7 +1224,7 @@ export const DEFAULT_SETTINGS = {
     shareLinkSectionTitle: 'Share CSV Tree',
     engageSectionTitle: 'More ways to engage',
     showWhatsApp: true,
-    whatsappUrl: 'https://chat.whatsapp.com/',
+    whatsappUrl: '', // empty = no real invite configured; the success popup hides the WhatsApp row until the admin saves a real invite link (a bare chat.whatsapp.com/ root leads nowhere).
     whatsappTitle: 'Join our WhatsApp Group',
     whatsappDescription: 'Get support, share tips, and connect with other users.',
     showDownload: true,

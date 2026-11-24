@@ -19,6 +19,11 @@ import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToo
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
 import { embedMetadataWithReport, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
+import {
+  GENERATOR_FORMATS, GENERATOR_FORMATS_LABEL, GENERATOR_ACCEPT,
+  zipFileName, zipStartToast, zipDoneToast,
+  clearFileResults, isSuccessModalHidden, resetSuccessModalHidden,
+} from '../services/generatorUiHelpers';
 import { isSupportedGeneratorFile, chunkFilesForIntake, resolveGeneratorUploadCap } from '../services/generatorIntake';
 import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
@@ -99,11 +104,19 @@ export default function GeneratorWorkbench() {
   const [showSuccess, setShowSuccess] = useState(false);
   const [embedEnabled, setEmbedEnabled] = useState(true);
   const [previewEnabled, setPreviewEnabled] = useState(false);
+  // P6: whether the success popup is hidden ("Don't show again").
+  const [successModalHidden, setSuccessModalHidden] = useState(() => isSuccessModalHidden());
   const embedConfig = siteSettings?.embedConfig || {};
   const embedTier = embedConfig.tier || siteSettings?.embedTier || 'all';
   const embedTypes = embedConfig.types || {};
   const embedFeatureEnabled = embedTier !== 'none';
   const canEmbed = embedFeatureEnabled && (isEmbedAllowed(userDoc?.plan || 'free', embedTier) || isAdmin(currentUser));
+  // F3/F7: embedding actually applies only when the toggle is on AND the
+  // user may embed. The ZIP button stays visible without it (plain ZIP of
+  // the originals), so the embed decision has to be checked in the ZIP
+  // path itself — not just in the toolbar — or users who can't embed
+  // would silently get embedded files.
+  const willEmbed = embedEnabled && canEmbed;
   const fileInputRef = useRef();
   const abortRef = useRef({ aborted: false });
   const intakeCancelRef = useRef(false);
@@ -231,7 +244,7 @@ export default function GeneratorWorkbench() {
   async function addFiles(arr) {
     const accepted = (arr || []).filter(isSupportedGeneratorFile);
     if (!accepted.length) {
-      toast.error('No supported files. Use JPG, PNG, MP4, SVG, AI or EPS.');
+      toast.error(`No supported files. Use ${GENERATOR_FORMATS_LABEL}.`);
       return;
     }
     // Admin-configurable cap (settings.tools.generator.uploadLimit);
@@ -281,11 +294,33 @@ export default function GeneratorWorkbench() {
   }
 
   function clearAll() {
+    // P14: results don't persist after leaving the page, so wiping them is
+    // unrecoverable — confirm first when there is anything to lose.
+    if (files.some((f) => f.result) && !window.confirm('Clear all files and generated results? This cannot be undone.')) return;
     intakeCancelRef.current = true;
     setIntake(null);
     files.forEach((f) => { try { URL.revokeObjectURL(f.thumbnailUrl); } catch {} });
     setFiles([]);
     setStats({ done: 0, total: 0, success: 0, failed: 0, elapsedMs: 0 });
+  }
+
+  // P5: switching Metadata ↔ Prompt clears generated results (a metadata
+  // result shown in Prompt mode renders an empty prompt field, and Export
+  // TXT would silently export titles as prompts) but keeps the queued files.
+  function handleModeChange(next) {
+    if (next === mode) return;
+    setMode(next);
+    setFiles((prev) => clearFileResults(prev));
+    setStats({ done: 0, total: 0, success: 0, failed: 0, elapsedMs: 0 });
+    setShowResultBar(false);
+  }
+
+  // P6: reset for the success popup's "Don't show again" — offered in the
+  // controls header while the popup is hidden (there is no other UI that
+  // can reach it once it stops appearing).
+  function showSuccessModalAgain() {
+    resetSuccessModalHidden();
+    setSuccessModalHidden(false);
   }
 
   // When the export platform is Dreamstime, apply its contributor limits
@@ -543,7 +578,7 @@ export default function GeneratorWorkbench() {
     } else if (successCount > 0) {
       toast.info(`Generated ${successCount}/${totalCount}. ${totalCount - successCount} still failed after auto-retries.`);
     } else {
-      toast.error('All generations failed. Check API keys.');
+      toast.error('All generations failed. See the error on each file.');
     }
   }
 
@@ -609,20 +644,26 @@ export default function GeneratorWorkbench() {
     const valid = files.filter((f) => f.result && f.file);
     if (!valid.length) { toast.error('Nothing to embed. Generate first.'); return; }
     const includePreviews = previewEnabled && valid.some((e) => /\.e?ps$|\.ai$/i.test(e.file.name));
-    const embedCount = valid.filter((e) => isEmbedFileAllowed(e.file.name, embedTypes)).length;
-    toast.info(`Embedding ${embedCount} of ${valid.length} file${valid.length === 1 ? '' : 's'}${includePreviews ? ' + JPG previews' : ''}...`);
+    // F3: the toasts/filename must not claim embedding when it doesn't
+    // apply (toggle off, or the user can't embed) — the ZIP then holds
+    // untouched originals.
+    const embedCount = willEmbed ? valid.filter((e) => isEmbedFileAllowed(e.file.name, embedTypes)).length : 0;
+    toast.info(zipStartToast({ embedCount, total: valid.length, includePreviews, embedEnabled: willEmbed }));
     try {
       // jszip loads on demand so the main bundle stays light — it's
       // only needed when the user actually downloads a ZIP.
       const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const embedErrors = [];
+      let embeddedCount = 0;
       for (const entry of valid) {
         const meta = { title: entry.result.title || '', description: entry.result.description || '', keywords: entry.result.keywords || [] };
         const fileAllowed = isEmbedFileAllowed(entry.file.name, embedTypes);
-        if (embedEnabled && fileAllowed) {
+        if (willEmbed && fileAllowed) {
           const { blob, embedded, reason } = await embedMetadataWithReport(entry.file, meta);
-          if (!embedded && reason !== 'unsupported') {
+          if (embedded) {
+            embeddedCount += 1;
+          } else if (reason !== 'unsupported') {
             console.warn('Embed failed for', entry.file.name, reason);
             embedErrors.push(entry.file.name);
           }
@@ -634,7 +675,7 @@ export default function GeneratorWorkbench() {
           try {
             const { epsToJpgPreview } = await import('../services/epsConverter');
             const preview = await epsToJpgPreview(entry.file, settings.epsPpi || 200);
-            if (embedEnabled) {
+            if (willEmbed) {
               const { blob } = await embedMetadataWithReport(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
               zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), blob);
             } else {
@@ -649,7 +690,7 @@ export default function GeneratorWorkbench() {
       const url = URL.createObjectURL(content);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${platform}-embedded-${Date.now()}.zip`;
+      a.download = zipFileName(platform, willEmbed);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -657,7 +698,9 @@ export default function GeneratorWorkbench() {
       if (embedErrors.length) {
         toast.warning(`ZIP ready but embed failed for ${embedErrors.length} file(s): ${embedErrors.slice(0, 3).join(', ')}${embedErrors.length > 3 ? '...' : ''}`);
       } else {
-        toast.success(`Embedded ZIP ready (${valid.length} files).`);
+        // F3: the success toast counts files actually embedded, not all
+        // files in the ZIP (MP4/WebP have no embed path by design).
+        toast.success(zipDoneToast({ embeddedCount, total: valid.length, embedEnabled: willEmbed }));
       }
     } catch (e) {
       toast.error(e.message || 'Embed failed.');
@@ -768,19 +811,37 @@ export default function GeneratorWorkbench() {
   const failedCount = files.filter((f) => f.error).length;
   const canGenerate = files.length > 0 && !processing;
 
+  // F2: what the success popup's ZIP button may do. Metadata mode only;
+  // disabled with a reason when nothing in this batch can be embedded.
+  const modalEmbedCount = files.filter((f) => f.result && isEmbedFileAllowed(f.file.name, embedTypes)).length;
+  const modalZipDisabledReason = mode !== 'metadata'
+    ? null
+    : !embedFeatureEnabled
+      ? 'Embedding is turned off'
+      : !canEmbed
+        ? 'Embedding is not available on your plan'
+        : !embedEnabled
+          ? 'Turn on Embed to download embedded files'
+          : modalEmbedCount === 0
+            ? 'None of these files can be embedded'
+            : null;
+
   return (
     <div className="flex flex-col lg:flex-row gap-4">
       <GeneratorControls
         mode={mode}
-        setMode={setMode}
+        setMode={handleModeChange}
         platform={platform}
         setPlatform={setPlatform}
         settings={settings}
         updateSetting={updateSetting}
         onOpenApiKeys={() => navigate('/api')}
+        successModalHidden={successModalHidden}
+        onShowSuccessModalAgain={showSuccessModalAgain}
       />
 
-      <main className="flex-1 min-w-0 space-y-3">
+      {/* P10: upload zone first on phones; the controls sidebar leads on lg+. */}
+      <main className="flex-1 min-w-0 space-y-3 order-1 lg:order-2">
         {/* Upload zone */}
         <div
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -791,21 +852,21 @@ export default function GeneratorWorkbench() {
             dragOver ? 'border-green-400 bg-green-50/50 dark:bg-green-900/10' : 'border-gray-200 dark:border-gray-800'
           }`}
         >
-          <input ref={fileInputRef} type="file" multiple accept="image/*,video/*,.svg,.ai,.eps" className="hidden" onChange={onPickFiles} />
+          <input ref={fileInputRef} type="file" multiple accept={GENERATOR_ACCEPT} className="hidden" onChange={onPickFiles} />
           <div className="px-6 py-10 flex flex-col items-center text-center">
             <div className="flex items-center gap-2 mb-3">
               <Upload size={16} />
               <p className="text-sm font-bold uppercase tracking-wider">Upload Files</p>
             </div>
-            <div className="flex items-center gap-1.5 mb-4">
-              {['Images', 'Videos', 'SVG', 'AI', 'EPS'].map((tag) => (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4">
+              {GENERATOR_FORMATS.map((tag) => (
                 <span key={tag} className="px-2.5 py-0.5 rounded-full bg-gray-900 dark:bg-gray-800 text-white text-[10px] font-bold uppercase">
-                  <FormatIcon tag={tag} /> {tag}
+                  {tag}
                 </span>
               ))}
             </div>
             <p className="text-sm text-gray-700 dark:text-gray-200">Drag &amp; drop files here, or <span className="underline">browse</span></p>
-            <p className="text-[11px] text-gray-500 mt-1">Supports image, video, SVG, AI &amp; EPS</p>
+            <p className="text-[11px] text-gray-500 mt-1">Supports {GENERATOR_FORMATS_LABEL}</p>
           </div>
         </div>
 
@@ -863,6 +924,7 @@ export default function GeneratorWorkbench() {
             <button
               onClick={handleGenerateAll}
               disabled={!canGenerate}
+              title={files.length ? undefined : 'Add files to generate'}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
             >
               {processing ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
@@ -883,59 +945,57 @@ export default function GeneratorWorkbench() {
               onClick={exportNow}
               disabled={!successCount}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              title={mode === 'img2prompt' ? 'Download all prompts as a .txt file' : `Export CSV for ${platform}`}
+              title={successCount ? (mode === 'img2prompt' ? 'Download all prompts as a .txt file' : `Export CSV for ${platform}`) : 'Generate first to export'}
             >
               <Download size={13} />
               {mode === 'img2prompt' ? 'Export TXT' : 'Export CSV'}
             </button>
-            {mode === 'metadata' && embedFeatureEnabled && embedEnabled && canEmbed && (
+            {/* P4: one toolbar block — the old code had three near-identical
+                Embed / Preview / ZIP branches; only styling, title and the
+                upgrade hint vary now. F7: the ZIP button always renders in
+                metadata mode, even when embedding is off or unavailable —
+                it just downloads a plain ZIP of the originals then. */}
+            {mode === 'metadata' && (
               <>
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-[11px] font-bold uppercase tracking-wider text-green-700 dark:text-green-300 cursor-pointer select-none" title="Embed metadata into original files">
-                  <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
-                  Embed
-                </label>
-                {files.some((f) => /\.e?ps$|\.ai$/i.test(f.file?.name)) && (
+                {embedFeatureEnabled && canEmbed && (
+                  <label
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-bold uppercase tracking-wider cursor-pointer select-none ${
+                      embedEnabled
+                        ? 'border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300'
+                        : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                    }`}
+                    title="Embed metadata into original files"
+                  >
+                    <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
+                    Embed metadata
+                  </label>
+                )}
+                {embedFeatureEnabled && canEmbed && files.some((f) => /\.e?ps$|\.ai$/i.test(f.file?.name)) && (
                   <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 cursor-pointer select-none" title="Add JPG preview image to ZIP for AI/EPS files">
                     <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} className="accent-blue-500 w-3 h-3" />
-                    Preview
+                    JPG preview
                   </label>
                 )}
                 <button
                   onClick={downloadEmbeddedZip}
                   disabled={!successCount}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-green-600 text-white hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  title="Download ZIP with embedded metadata"
+                  title={successCount ? (willEmbed ? 'Download ZIP with embedded metadata' : 'Download ZIP (no embedding)') : 'Generate first to download the ZIP'}
                 >
                   <Download size={13} />
                   ZIP
                 </button>
-              </>
-            )}
-            {mode === 'metadata' && embedFeatureEnabled && !embedEnabled && canEmbed && (
-              <>
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Embed metadata into original files">
-                  <input type="checkbox" checked={embedEnabled} onChange={(e) => setEmbedEnabled(e.target.checked)} className="accent-green-500 w-3 h-3" />
-                  Embed
-                </label>
-                {files.some((f) => /\.e?ps$|\.ai$/i.test(f.file?.name)) && (
-                  <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 cursor-pointer select-none" title="Add JPG preview image to ZIP for AI/EPS files">
-                    <input type="checkbox" checked={previewEnabled} onChange={(e) => setPreviewEnabled(e.target.checked)} className="accent-blue-500 w-3 h-3" />
-                    Preview
-                  </label>
+                {embedFeatureEnabled && !canEmbed && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/pricing')}
+                    className="text-[11px] text-amber-600 dark:text-amber-400 font-bold px-2 py-1 rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-colors"
+                    title="See plans with embedded metadata"
+                  >
+                    Upgrade to embed
+                  </button>
                 )}
-                <button
-                  onClick={downloadEmbeddedZip}
-                  disabled={!successCount}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-green-600 text-white hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  title="Download ZIP (no embedding)"
-                >
-                  <Download size={13} />
-                  ZIP
-                </button>
               </>
-            )}
-            {mode === 'metadata' && embedFeatureEnabled && embedEnabled && !canEmbed && (
-              <span className="text-[11px] text-amber-600 dark:text-amber-400 font-bold px-2 py-1 rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">Upgrade to embed</span>
             )}
           </div>
         )}
@@ -977,8 +1037,10 @@ export default function GeneratorWorkbench() {
         open={showSuccess}
         mode={mode}
         count={successCount}
-        onClose={() => setShowSuccess(false)}
+        onClose={() => { setShowSuccess(false); setSuccessModalHidden(isSuccessModalHidden()); }}
         onDownload={exportNow}
+        onDownloadZip={mode === 'metadata' ? downloadEmbeddedZip : undefined}
+        zipDisabledReason={modalZipDisabledReason}
       />
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
     </div>
@@ -1043,7 +1105,7 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, onNaviga
           <p className="text-[10px] text-gray-500 dark:text-gray-400">
             Size: {formatBytes(entry.originalSize)}
             {entry.compressedSize != null && entry.compressedSize !== entry.originalSize && (
-              <> → <span className="text-green-600 dark:text-green-400 font-semibold">{formatBytes(entry.compressedSize)}</span></>
+              <> · sent to AI: <span className="text-green-600 dark:text-green-400 font-semibold" title="Downscaled image sent to the AI — the original file is unchanged">{formatBytes(entry.compressedSize)}</span></>
             )}
           </p>
           {entry.meta && (
@@ -1360,7 +1422,7 @@ function BoundsBadge({ current, unit, min, max, ok }) {
   );
 }
 
-function Field({ label, value, placeholder, rows = 2, onCopy, copied }) {
+function Field({ label, value, placeholder, rows = 2 }) {
   return (
     <div className="mb-3 last:mb-0">
       <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1 mb-1">
@@ -1375,11 +1437,6 @@ function Field({ label, value, placeholder, rows = 2, onCopy, copied }) {
       />
     </div>
   );
-}
-
-function FormatIcon({ tag }) {
-  // Mini visual prefix; returns nothing — we keep it lightweight.
-  return null;
 }
 
 function loadSettings() {

@@ -21,11 +21,13 @@ export default function GeneratorControls({
   platform, setPlatform,
   settings, updateSetting,
   onOpenApiKeys,
+  successModalHidden = false,
+  onShowSuccessModalAgain,
 }) {
   const provider = getProvider(getSelectedProvider());
   const isDream = platform === 'dreamstime';
   return (
-    <aside className="w-full lg:w-[300px] xl:w-[320px] flex-shrink-0 space-y-3">
+    <aside className="w-full lg:w-[300px] xl:w-[320px] flex-shrink-0 space-y-3 order-2 lg:order-1">
       {/* Header card */}
       <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-sm p-3">
         <div className="flex items-center justify-between mb-3">
@@ -35,7 +37,10 @@ export default function GeneratorControls({
             </div>
             <div>
               <p className="text-sm font-bold leading-tight">Controls</p>
-              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-tight">{provider.name}</p>
+              {/* P7: the selected provider is the default used for the
+                  result cache / first attempt — label it as such instead
+                  of a bare name that reads as "the provider used". */}
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-tight">Default provider: {provider.name}</p>
             </div>
           </div>
           <button
@@ -52,6 +57,17 @@ export default function GeneratorControls({
           <ModeButton active={mode === 'metadata'} onClick={() => setMode('metadata')} icon={<Sparkles size={13} />} label="Metadata" />
           <ModeButton active={mode === 'img2prompt'} onClick={() => setMode('img2prompt')} icon={<Type size={13} />} label="Prompt" />
         </div>
+        {/* P6: "Don't show again" has no reset anywhere else — while the
+            success popup is hidden, offer to bring it back from here. */}
+        {successModalHidden && (
+          <button
+            type="button"
+            onClick={() => onShowSuccessModalAgain?.()}
+            className="mt-2 text-[10px] font-bold text-gray-500 dark:text-gray-400 hover:text-green-600 dark:hover:text-green-400 underline underline-offset-2"
+          >
+            Success popup is hidden — show it again
+          </button>
+        )}
       </div>
 
       {/* Extension promo — only rendered in img2prompt mode so the
@@ -226,25 +242,6 @@ export default function GeneratorControls({
 
             <OptionalOptions settings={settings} updateSetting={updateSetting} />
 
-            <div>
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">EPS Preview Quality</p>
-              <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
-                <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200">Raster preview DPI</span>
-                <select
-                  value={settings.epsPpi || 200}
-                  onChange={(e) => updateSetting('epsPpi', Number(e.target.value))}
-                  className="bg-transparent focus:outline-none cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200"
-                  title="Resolution used when rasterizing EPS/AI previews"
-                >
-                  <option value={72}>72 DPI</option>
-                  <option value={150}>150 DPI</option>
-                  <option value={200}>200 DPI (default)</option>
-                  <option value={300}>300 DPI</option>
-                </select>
-              </label>
-              <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">Higher DPI = sharper EPS/AI previews (slower on large files).</p>
-            </div>
-
             {isDream && (
               <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-2">
                 <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
@@ -323,6 +320,28 @@ export default function GeneratorControls({
             <OptionalOptions settings={settings} updateSetting={updateSetting} />
           </div>
         )}
+
+        {/* P12: EPS/AI raster previews are also generated in prompt mode,
+            so the DPI control lives in the shared section now — prompt-mode
+            users can change it too. */}
+        <div className="px-4 pb-4">
+          <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">EPS Preview Quality</p>
+          <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+            <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200">Raster preview DPI</span>
+            <select
+              value={settings.epsPpi || 200}
+              onChange={(e) => updateSetting('epsPpi', Number(e.target.value))}
+              className="bg-transparent focus:outline-none cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200"
+              title="Resolution used when rasterizing EPS/AI previews"
+            >
+              <option value={72}>72 DPI</option>
+              <option value={150}>150 DPI</option>
+              <option value={200}>200 DPI (default)</option>
+              <option value={300}>300 DPI</option>
+            </select>
+          </label>
+          <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">Higher DPI = sharper EPS/AI previews (slower on large files).</p>
+        </div>
       </div>
     </aside>
   );
@@ -417,18 +436,21 @@ function RangeSlider({ label, min, max, step = 1, valueMin, valueMax, onChangeMi
   );
 }
 
-function Toggle({ label, icon, checked, onChange }) {
+function Toggle({ label, icon, checked, onChange, hint }) {
   return (
-    <div className="flex items-center justify-between py-2">
-      <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
-        {icon}{label}
-      </span>
-      <button
-        onClick={() => onChange(!checked)}
-        className={`w-9 h-5 rounded-full flex items-center transition-colors ${checked ? 'bg-green-500 justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}
-      >
-        <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
-      </button>
+    <div className="py-2">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">
+          {icon}{label}
+        </span>
+        <button
+          onClick={() => onChange(!checked)}
+          className={`w-9 h-5 rounded-full flex items-center transition-colors ${checked ? 'bg-green-500 justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}
+        >
+          <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
+        </button>
+      </div>
+      {hint && <p className="text-[10px] text-gray-400 mt-1 leading-snug">{hint}</p>}
     </div>
   );
 }
@@ -509,6 +531,7 @@ function OptionalOptions({ settings, updateSetting }) {
         label="Transparent Background"
         checked={settings.transparent}
         onChange={(v) => updateSetting('transparent', v)}
+        hint="Forces the wording for every file — otherwise it is added only when a PNG/WebP actually has transparency."
       />
       <ToggleWithInput
         label="Custom Prompt"

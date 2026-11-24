@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { X, Mail, Lock, User, LogIn, Loader2, KeyRound, ArrowLeft } from 'lucide-react';
+import { X, Mail, Lock, User, LogIn, Loader2, ArrowLeft } from 'lucide-react';
 import useEscapeKey from '../hooks/useEscapeKey';
 
 export default function AuthModal({ onClose, initialMode = 'login' }) {
@@ -89,7 +90,7 @@ export default function AuthModal({ onClose, initialMode = 'login' }) {
   }
 
   const titleByMode = {
-    login: 'Authentication',
+    login: 'Sign In',
     signup: 'Create Account',
     forgot: 'Reset Password',
   };
@@ -104,11 +105,17 @@ export default function AuthModal({ onClose, initialMode = 'login' }) {
     ? subtitleByMode[effectiveMode]
     : 'Continue with your Google account';
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  // F4: portal to document.body exactly like SuccessModal — the generator
+  // renders inside a `.page-enter` ancestor whose final keyframe leaves a
+  // transform on the parent, which would turn this `fixed` overlay into an
+  // `absolute`-positioned one far below the viewport on tall pages.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay" onClick={onClose}>
       <div className="absolute inset-0 bg-black/40 dark:bg-black/60" />
       <div
-        className="relative w-full max-w-md mx-4 rounded-2xl bg-white dark:bg-gray-900 shadow-2xl p-8 modal-content"
+        className="relative w-full max-w-md mx-4 rounded-2xl bg-white dark:bg-gray-900 shadow-2xl p-8 modal-content max-h-[calc(100vh-2rem)] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
@@ -116,10 +123,6 @@ export default function AuthModal({ onClose, initialMode = 'login' }) {
         </button>
 
         <div className="text-center mb-6">
-          <div className="flex items-center justify-center gap-1.5 text-green-500 text-xs font-bold uppercase tracking-[0.2em] mb-2">
-            <KeyRound size={14} />
-            Secure Gateway
-          </div>
           <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{title}</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{subtitle}</p>
         </div>
@@ -135,7 +138,7 @@ export default function AuthModal({ onClose, initialMode = 'login' }) {
               disabled={loading}
               className="w-full flex items-center justify-center gap-3 py-3 border border-gray-200 dark:border-gray-700 rounded-xl text-sm text-gray-700 dark:text-gray-300 font-semibold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-all"
             >
-              {loading && !passwordEnabled ? (
+              {loading ? (
                 <Loader2 size={14} className="animate-spin" />
               ) : (
                 <svg className="w-4 h-4" viewBox="0 0 24 24">
@@ -196,7 +199,7 @@ export default function AuthModal({ onClose, initialMode = 'login' }) {
             <button type="submit" disabled={loading}
               className="w-full flex items-center justify-center gap-2 py-3 bg-green-500 hover:bg-green-600 text-white rounded-xl font-bold text-sm uppercase tracking-wider disabled:opacity-40 transition-all">
               {loading ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
-              {effectiveMode === 'login' ? 'Authenticate' : effectiveMode === 'signup' ? 'Create Account' : 'Send Reset Email'}
+              {effectiveMode === 'login' ? 'Sign In' : effectiveMode === 'signup' ? 'Create Account' : 'Send Reset Email'}
             </button>
           </form>
         )}
@@ -204,7 +207,7 @@ export default function AuthModal({ onClose, initialMode = 'login' }) {
         {passwordEnabled ? (
           <p className="mt-5 text-center text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider font-semibold">
             {effectiveMode === 'login' && (
-              <>New operator? <button onClick={() => { setMode('signup'); setError(''); }} className="text-green-500 hover:text-green-600">Create Account</button></>
+              <>New here? <button onClick={() => { setMode('signup'); setError(''); }} className="text-green-500 hover:text-green-600">Create Account</button></>
             )}
             {effectiveMode === 'signup' && (
               <>Have an account? <button onClick={() => { setMode('login'); setError(''); }} className="text-green-500 hover:text-green-600">Sign In</button></>
@@ -220,6 +223,7 @@ export default function AuthModal({ onClose, initialMode = 'login' }) {
           </p>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
