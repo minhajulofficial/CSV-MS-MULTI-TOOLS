@@ -161,6 +161,34 @@ export function buildXmpPacket(meta, format = 'image/jpeg') {
   );
 }
 
+// Same RDF body as buildXmpRdf, but one element per line, Adobe-style.
+// Used for EPS, where the old single-line RDF (one ~1500-char line for a
+// 25-keyword packet) broke Illustrator's DSC parser. No line exceeds
+// ~200 chars for normal metadata.
+export function buildXmpRdfMultiline(meta, format = 'application/postscript') {
+  const title = meta?.title || '';
+  const description = meta?.description || '';
+  const keywords = (meta?.keywords || []).filter(Boolean);
+  const esc = meta?.asciiSafe ? escapeXmlAscii : escapeXml;
+  return [
+    '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">',
+    '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/">',
+    `<dc:format>${esc(format)}</dc:format>`,
+    '<dc:title><rdf:Alt>',
+    `<rdf:li xml:lang="x-default">${esc(title)}</rdf:li>`,
+    '</rdf:Alt></dc:title>',
+    '<dc:description><rdf:Alt>',
+    `<rdf:li xml:lang="x-default">${esc(description)}</rdf:li>`,
+    '</rdf:Alt></dc:description>',
+    '<dc:subject><rdf:Bag>',
+    ...keywords.map((k) => `<rdf:li>${esc(k)}</rdf:li>`),
+    '</rdf:Bag></dc:subject>',
+    `<photoshop:Headline>${esc(title)}</photoshop:Headline>`,
+    `<xmp:CreatorTool>${esc(SOFTWARE_NAME)}</xmp:CreatorTool>`,
+    '</rdf:Description></rdf:RDF>',
+  ];
+}
+
 // ---------------------------------------------------------------------------
 // JPEG: APP1 (XMP / EXIF) and APP13 (IPTC) segments
 // ---------------------------------------------------------------------------
@@ -544,24 +572,119 @@ export function hasBinaryEpsHeader(bytes) {
     bytes[0] === 0xc5 && bytes[1] === 0xd0 && bytes[2] === 0xd3 && bytes[3] === 0xc6;
 }
 
-function setDscLine(text, key, value) {
-  const re = new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*$`, 'm');
-  if (re.test(text)) return text.replace(re, value);
-  const firstNl = text.indexOf('\n');
-  if (firstNl === -1) return `${text}\n${value}\n`;
-  return text.slice(0, firstNl + 1) + value + '\n' + text.slice(firstNl + 1);
+// Split PostScript text into lines, keeping each line's ending. DSC work
+// must preserve the file's dominant line ending (real Illustrator EPS
+// files are CRLF); the old code always inserted LF-only lines.
+function splitPsLines(text) {
+  const out = [];
+  let start = 0;
+  while (start < text.length) {
+    const nl = text.indexOf('\n', start);
+    if (nl === -1) { out.push({ content: text.slice(start), ending: '' }); break; }
+    const hasCr = nl > start && text[nl - 1] === '\r';
+    out.push({ content: text.slice(start, hasCr ? nl - 1 : nl), ending: hasCr ? '\r\n' : '\n' });
+    start = nl + 1;
+  }
+  return out;
 }
 
-function epsXmpBlock(meta) {
-  const rdf = buildXmpRdf({ ...meta, asciiSafe: true }, 'application/postscript');
-  return (
-    '%BeginXMLPacket\n' +
-    `<?xpacket begin="\uFEFF" id="${XMP_PACKET_ID}"?>\n` +
-    '<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 4.4.0">\n' +
-    rdf +
-    '\n</x:xmpmeta>\n<?xpacket end="w"?>\n' +
-    '%EndXMLPacket\n'
-  );
+function joinPsLines(lines) {
+  return lines.map((l) => l.content + l.ending).join('');
+}
+
+// The line ending the file's header uses (CRLF for real Illustrator EPS).
+function detectPsEol(text) {
+  return text.slice(0, 4096).includes('\r\n') ? '\r\n' : '\n';
+}
+
+// Set (or insert) one DSC line. The replacement is done by line surgery,
+// not String.replace, so `$&` / `$'` / `` $` `` in the metadata cannot be
+// read as back-references and corrupt the line (the old regex version had
+// exactly that latent bug). The line ending is normalised to the file's own.
+function setDscLine(text, key, value, eol = '\n') {
+  const lines = splitPsLines(text);
+  const idx = lines.findIndex((l) => l.content.startsWith(key));
+  if (idx !== -1) {
+    // Replace in place, normalising the line ending to the file's own.
+    lines[idx] = { content: value, ending: lines[idx].ending ? eol : lines[idx].ending };
+    return joinPsLines(lines);
+  }
+  lines.splice(1, 0, { content: value, ending: eol });
+  return joinPsLines(lines);
+}
+
+// Wrap keywords into %%Keywords: + %%+ continuation lines, each at most
+// 200 chars (DSC lines should stay well under the 255-char limit — the old
+// code wrote all 25 keywords on ONE ~400-500 char line). A %%+ line is a
+// pure continuation (concatenated verbatim), so the ', ' separator is kept
+// at the END of the line being continued — otherwise the last keyword of
+// one line and the first of the next would merge into one.
+function wrapDscKeywords(keywords) {
+  const MAX = 200;
+  const clean = (keywords || [])
+    .filter(Boolean)
+    .map((k) => String(k).replace(/[\r\n]+/g, ' ').trim())
+    .filter(Boolean);
+  const joined = clean.join(', ');
+  const lines = [];
+  let prefix = '%%Keywords: ';
+  let rest = joined;
+  while (rest.length > 0) {
+    const avail = MAX - prefix.length;
+    if (rest.length <= avail) { lines.push(prefix + rest); rest = ''; break; }
+    // Break after a ', ' separator that still ends within the line.
+    const cut = rest.lastIndexOf(', ', avail - 2);
+    if (cut === -1) {
+      // One keyword alone exceeds the line: keep it whole, separator and
+      // all, on its own line.
+      const comma = rest.indexOf(', ');
+      if (comma === -1) { lines.push(prefix + rest); rest = ''; }
+      else { lines.push(prefix + rest.slice(0, comma + 2)); rest = rest.slice(comma + 2); }
+    } else {
+      lines.push(prefix + rest.slice(0, cut + 2));
+      rest = rest.slice(cut + 2);
+    }
+    prefix = '%%+ ';
+  }
+  if (!lines.length) lines.push('%%Keywords: ');
+  return lines;
+}
+
+// Replace the old %%Keywords line AND any %%+ lines immediately after it
+// (by DSC rules those belong to the Keywords comment), so re-embedding is
+// idempotent instead of accumulating continuation lines.
+function setDscKeywords(text, keywords, eol = '\n') {
+  const lines = splitPsLines(text);
+  const block = wrapDscKeywords(keywords).map((content) => ({ content, ending: eol }));
+  const idx = lines.findIndex((l) => l.content.startsWith('%%Keywords:'));
+  if (idx === -1) {
+    lines.splice(1, 0, ...block);
+  } else {
+    let end = idx + 1;
+    while (end < lines.length && lines[end].content.startsWith('%%+')) end++;
+    lines.splice(idx, end - idx, ...block);
+  }
+  return joinPsLines(lines);
+}
+
+// The XMP packet for EPS, Adobe-style: one RDF element per line (the old
+// code wrote the whole RDF on ONE ~1500-char line) and the real UTF-8 BOM
+// bytes in the xpacket begin attribute. In the latin1-encoded PS section
+// the BOM is the three characters U+00EF U+00BB U+00BF, which latin1()
+// encodes to exactly EF BB BF — the same bytes Illustrator writes. (The
+// old code used U+FEFF here, which latin1() replaced with a literal '?'.)
+function epsXmpBlock(meta, eol = '\n') {
+  const rdfLines = buildXmpRdfMultiline({ ...meta, asciiSafe: true }, 'application/postscript');
+  const lines = [
+    '%BeginXMLPacket',
+    `<?xpacket begin="\u00EF\u00BB\u00BF" id="${XMP_PACKET_ID}"?>`,
+    '<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 4.4.0">',
+    ...rdfLines,
+    '</x:xmpmeta>',
+    '<?xpacket end="w"?>',
+    '%EndXMLPacket',
+  ];
+  return lines.join(eol) + eol;
 }
 
 export function embedEpsBytes(arrayBuffer, meta) {
@@ -580,14 +703,18 @@ export function embedEpsBytes(arrayBuffer, meta) {
   let text = ascii(bytes, psStart, textEnd);
   if (!text.startsWith('%!PS-Adobe')) throw new Error('Not an EPS/AI PostScript file');
 
+  // Real Illustrator EPS files are CRLF; the old code always inserted
+  // LF-only DSC lines and XMP packets into them (mixed line endings).
+  const eol = detectPsEol(text);
   const keywords = (meta?.keywords || []).filter(Boolean);
-  const dsc = (v) => latin1(v).reduce((s, b) => s + String.fromCharCode(b), '');
-  text = setDscLine(text, '%%Title:', `%%Title: ${dsc(meta?.title || '')}`);
-  text = setDscLine(text, '%%Creator:', `%%Creator: ${SOFTWARE_NAME}`);
-  text = setDscLine(text, '%%Keywords:', `%%Keywords: ${dsc(keywords.join(', '))}`);
-  text = setDscLine(text, '%%Description:', `%%Description: ${dsc(meta?.description || '')}`);
+  // DSC values must stay on one line: strip CR/LF from the metadata.
+  const dsc = (v) => latin1(String(v || '').replace(/[\r\n]+/g, ' ')).reduce((s, b) => s + String.fromCharCode(b), '');
+  text = setDscLine(text, '%%Title:', `%%Title: ${dsc(meta?.title || '')}`, eol);
+  text = setDscLine(text, '%%Creator:', `%%Creator: ${SOFTWARE_NAME}`, eol);
+  text = setDscKeywords(text, keywords, eol);
+  text = setDscLine(text, '%%Description:', `%%Description: ${dsc(meta?.description || '')}`, eol);
 
-  const block = epsXmpBlock(meta);
+  const block = epsXmpBlock(meta, eol);
   const beginIdx = text.indexOf('%BeginXMLPacket');
   if (beginIdx !== -1) {
     const endIdx = text.indexOf('%EndXMLPacket', beginIdx);
@@ -604,7 +731,7 @@ export function embedEpsBytes(arrayBuffer, meta) {
       text = text.slice(0, at) + block + text.slice(at);
     } else {
       const firstNl = text.indexOf('\n');
-      text = firstNl === -1 ? text + '\n' + block : text.slice(0, firstNl + 1) + block + text.slice(firstNl + 1);
+      text = firstNl === -1 ? text + eol + block : text.slice(0, firstNl + 1) + block + text.slice(firstNl + 1);
     }
   }
 
@@ -691,10 +818,382 @@ export function embedPsdBytes(arrayBuffer, meta) {
 }
 
 // ---------------------------------------------------------------------------
-// PDF: pdf-lib path (unchanged behaviour)
+// PDF: byte-preserving XMP injection
 // ---------------------------------------------------------------------------
+// Illustrator .ai files (and most PDFs) already carry a /Metadata stream
+// with a full XMP packet. pdf-lib's load+save rewrites the whole file and
+// drops objects it does not model — notably the catalog's /PieceInfo
+// (Illustrator's private data) — and writes NO XMP stream at all, only the
+// legacy Info dict, which Illustrator's File Info does not read. So for
+// files that already have a Metadata stream we never rewrite the file: we
+// update the owned fields inside the existing XMP packet and either write
+// it back in place (padding the slack with spaces, Adobe's standard trick)
+// or, when it no longer fits, append a new Metadata stream via a PDF
+// incremental update (original bytes untouched, new xref stream).
+// Files with no Metadata stream keep the pdf-lib path below.
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function lastIndexOfBytes(haystack, needle) {
+  for (let i = haystack.length - needle.length; i >= 0; i--) {
+    let ok = true;
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) { ok = false; break; }
+    }
+    if (ok) return i;
+  }
+  return -1;
+}
+
+// Parse a PDF dict starting at `<<`. Returns the index just past the
+// matching `>>`, or -1. Handles nested dicts, literal strings, hex
+// strings and % comments.
+function scanPdfDict(s, start) {
+  let depth = 0;
+  let i = start;
+  while (i < s.length - 1) {
+    const ch = s[i];
+    if (ch === '%') {
+      const nl = s.indexOf('\n', i);
+      i = nl === -1 ? s.length : nl + 1;
+      continue;
+    }
+    if (ch === '(') {
+      let d = 1;
+      i++;
+      while (i < s.length && d > 0) {
+        if (s[i] === '\\') { i += 2; continue; }
+        if (s[i] === '(') d++;
+        else if (s[i] === ')') d--;
+        i++;
+      }
+      continue;
+    }
+    if (ch === '<') {
+      if (s[i + 1] === '<') { depth++; i += 2; continue; }
+      const gt = s.indexOf('>', i + 1);
+      i = gt === -1 ? s.length : gt + 1;
+      continue;
+    }
+    if (ch === '>' && s[i + 1] === '>') {
+      depth--;
+      i += 2;
+      if (depth === 0) return i;
+      continue;
+    }
+    i++;
+  }
+  return -1;
+}
+
+// Find the file's /Metadata stream object (if any). Returns
+// { num, streamStart, streamEnd, filter } or null. The stream object
+// header is plain text even in xref-stream files whose catalog lives in
+// a compressed object stream, so no xref parsing is needed here.
+export function findPdfMetadataStream(bytes) {
+  const s = ascii(bytes, 0, bytes.length);
+  const re = /(?:^|[\r\n])(\d+)\s+0\s+obj\s*<</g;
+  let m;
+  // Keep the LAST match: in an incrementally updated PDF the last
+  // definition of an object is the current one.
+  let last = null;
+  while ((m = re.exec(s))) {
+    const num = Number(m[1]);
+    const dictStart = s.indexOf('<<', m.index);
+    const dictEnd = scanPdfDict(s, dictStart);
+    if (dictEnd === -1) continue;
+    const dict = s.slice(dictStart, dictEnd);
+    if (!/\/Type\s*\/Metadata\b/.test(dict)) continue;
+    const after = s.slice(dictEnd);
+    const sm = /^\s*stream(\r\n|\n|\r)/.exec(after);
+    if (!sm) continue;
+    const streamStart = dictEnd + sm[0].length;
+    const lm = /\/Length\s+(\d+)/.exec(dict);
+    let streamEnd;
+    if (lm) streamEnd = streamStart + Number(lm[1]);
+    else {
+      const em = /\r?\nendstream/.exec(s.slice(streamStart));
+      if (!em) continue;
+      streamEnd = streamStart + em.index;
+    }
+    if (streamEnd > bytes.length) continue;
+    const fm = /\/Filter\s*(\/[A-Za-z0-9]+|\[[^\]]*\])/.exec(dict);
+    last = { num, dictStart, dictEnd, streamStart, streamEnd, filter: fm ? fm[1] : null };
+  }
+  return last;
+}
+
+// Replace-or-insert our owned fields inside an existing XMP packet,
+// preserving every other byte (thumbnails, history, producer, ...).
+// Returns the new packet text, or null when the packet has no
+// rdf:Description block to work on.
+export function updateXmpPacketFields(packet, meta) {
+  const title = String(meta?.title || '').replace(/[\r\n]+/g, ' ');
+  const description = String(meta?.description || '').replace(/[\r\n]+/g, ' ');
+  const keywords = (meta?.keywords || [])
+    .filter(Boolean)
+    .map((k) => String(k).replace(/[\r\n]+/g, ' ').trim())
+    .filter(Boolean);
+  const esc = escapeXml;
+  const descRe = /<rdf:Description\b[^>]*>[\s\S]*?<\/rdf:Description>/g;
+  let m;
+  let target = null;
+  while ((m = descRe.exec(packet))) {
+    if (!target) target = m;
+    if (m[0].includes('<dc:title')) { target = m; break; }
+  }
+  if (!target) return null;
+  let desc = target[0];
+  const openEnd = desc.indexOf('>');
+  let openTag = desc.slice(0, openEnd + 1);
+  const body = desc.slice(openEnd + 1, desc.length - '</rdf:Description>'.length);
+  const indent = ((/\n([ \t]*)</.exec(body) || [])[1]) || '   ';
+  // Make sure the namespaces our elements use are declared on the
+  // Description tag (reusing any prefix the file already declares).
+  const ensureNs = (preferred, uri) => {
+    const found = new RegExp(`xmlns:([A-Za-z0-9_.-]+)="${escapeRegExp(uri)}"`).exec(openTag);
+    if (found) return found[1];
+    openTag = openTag.slice(0, -1) + ` xmlns:${preferred}="${uri}">`;
+    return preferred;
+  };
+  const dcP = ensureNs('dc', 'http://purl.org/dc/elements/1.1/');
+  const xmpP = ensureNs('xmp', 'http://ns.adobe.com/xap/1.0/');
+  const psP = ensureNs('photoshop', 'http://ns.adobe.com/photoshop/1.0/');
+  const upsert = (text, tag, element, anchorClose) => {
+    const re = new RegExp(`<${escapeRegExp(tag)}>[\\s\\S]*?</${escapeRegExp(tag)}>`);
+    if (re.test(text)) return text.replace(re, () => element);
+    if (anchorClose) {
+      const idx = text.indexOf(anchorClose);
+      if (idx !== -1) {
+        const at = idx + anchorClose.length;
+        return text.slice(0, at) + '\n' + indent + element + text.slice(at);
+      }
+    }
+    return '\n' + indent + element + text;
+  };
+  let b = body;
+  b = upsert(b, `${dcP}:title`, `<${dcP}:title><rdf:Alt><rdf:li xml:lang="x-default">${esc(title)}</rdf:li></rdf:Alt></${dcP}:title>`, null);
+  b = upsert(b, `${dcP}:description`, `<${dcP}:description><rdf:Alt><rdf:li xml:lang="x-default">${esc(description)}</rdf:li></rdf:Alt></${dcP}:description>`, `</${dcP}:title>`);
+  b = upsert(b, `${dcP}:subject`, `<${dcP}:subject><rdf:Bag>${keywords.map((k) => `<rdf:li>${esc(k)}</rdf:li>`).join('')}</rdf:Bag></${dcP}:subject>`, `</${dcP}:description>`);
+  b = upsert(b, `${psP}:Headline`, `<${psP}:Headline>${esc(title)}</${psP}:Headline>`, `</${dcP}:subject>`);
+  b = upsert(b, `${xmpP}:CreatorTool`, `<${xmpP}:CreatorTool>${esc(SOFTWARE_NAME)}</${xmpP}:CreatorTool>`, `</${psP}:Headline>`);
+  desc = openTag + b + '</rdf:Description>';
+  return packet.slice(0, target.index) + desc + packet.slice(target.index + target[0].length);
+}
+
+// Collapse the whitespace padding between </x:xmpmeta> and the closing
+// xpacket PI to a single newline. Adobe packets carry generous trailing
+// space padding; trimming it before measuring is what lets an updated
+// packet fit back into its stream (the padding is re-added on write).
+function normalizeXmpPacketPadding(packet) {
+  return packet.replace(/(<\/x:xmpmeta>)[ \t\r\n]*(<\?xpacket end="w"\?>)/, '$1\n$2');
+}
+
+async function inflateBytes(bytes) {
+  // Bare global (not globalThis): the react-app lint env does not know
+  // `globalThis`; typeof on an undeclared global is lint-safe.
+  const DS = typeof DecompressionStream !== 'undefined' ? DecompressionStream : undefined;
+  if (typeof DS !== 'function') throw new Error('DecompressionStream unavailable');
+  const ds = new DS('deflate');
+  const out = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer();
+  return new Uint8Array(out);
+}
+
+// Encode a PDF string: literal (...) when printable ASCII (escaping
+// parens/backslash), else UTF-16BE hex <FEFF...>. Mirrors pdf-lib.
+function pdfString(value) {
+  const s = String(value || '');
+  if (/^[\x20-\x7e]*$/.test(s)) return `(${s.replace(/([()\\])/g, '\\$1')})`;
+  let hex = 'FEFF';
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (c <= 0xffff) hex += c.toString(16).padStart(4, '0');
+    else {
+      const v = c - 0x10000;
+      hex += (0xd800 + (v >> 10)).toString(16).padStart(4, '0');
+      hex += (0xdc00 + (v & 0x3ff)).toString(16).padStart(4, '0');
+    }
+  }
+  return `<${hex.toUpperCase()}>`;
+}
+
+function buildPdfInfoDict(meta) {
+  const now = new Date();
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const modDate = `D:${now.getUTCFullYear()}${pad2(now.getUTCMonth() + 1)}${pad2(now.getUTCDate())}${pad2(now.getUTCHours())}${pad2(now.getUTCMinutes())}${pad2(now.getUTCSeconds())}Z`;
+  const keywords = (meta?.keywords || []).filter(Boolean);
+  return (
+    '<< ' +
+    `/Title ${pdfString(meta?.title || '')} ` +
+    `/Author ${pdfString(SOFTWARE_NAME)} ` +
+    `/Subject ${pdfString(meta?.description || '')} ` +
+    `/Keywords ${pdfString(keywords.join(' '))} ` +
+    `/Creator ${pdfString(SOFTWARE_NAME)} ` +
+    `/Producer ${pdfString(SOFTWARE_NAME)} ` +
+    `/ModDate (${modDate}) ` +
+    '>>'
+  );
+}
+
+// Read the current xref stream's trailer info (startxref -> object).
+// Returns { prev, size, root, info, infoNum, id, encrypt } or null when the
+// file does not use an xref stream (classic xref tables are not supported
+// for incremental update; the caller falls back to pdf-lib then).
+function parsePdfXrefInfo(bytes) {
+  const tailStart = Math.max(0, bytes.length - 8192);
+  const s = ascii(bytes, tailStart, bytes.length);
+  const matches = [...s.matchAll(/startxref\s*(\d+)/g)];
+  if (!matches.length) return null;
+  const offset = Number(matches[matches.length - 1][1]);
+  const objText = ascii(bytes, offset, Math.min(bytes.length, offset + 4096));
+  const hm = /^(\d+)\s+0\s+obj\s*<</.exec(objText);
+  if (!hm) return null;
+  const dictStart = objText.indexOf('<<');
+  const dictEnd = scanPdfDict(objText, dictStart);
+  if (dictEnd === -1) return null;
+  const dict = objText.slice(dictStart, dictEnd);
+  if (!/\/Type\s*\/XRef\b/.test(dict)) return null;
+  const size = /\/Size\s+(\d+)/.exec(dict);
+  const root = /\/Root\s+(\d+)\s+0\s+R/.exec(dict);
+  const info = /\/Info\s+(\d+)\s+0\s+R/.exec(dict);
+  const id = /\/ID\s*(\[[^\]]*\])/.exec(dict);
+  if (!size || !root) return null;
+  return {
+    prev: offset,
+    size: Number(size[1]),
+    root: `${root[1]} 0 R`,
+    info: info ? `${info[1]} 0 R` : null,
+    infoNum: info ? Number(info[1]) : null,
+    id: id ? id[1] : null,
+    encrypt: /\/Encrypt\b/.test(dict),
+  };
+}
+
+// Append a PDF incremental update: new versions of the given objects plus
+// a new xref stream, leaving every original byte untouched. `objects` is
+// [{ num, body }] where body is the object content without `endobj`.
+function appendPdfIncrementalUpdate(bytes, objects, xrefInfo) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  let pos = bytes.length;
+  const push = (u8) => { chunks.push(u8); pos += u8.length; };
+  if (bytes[bytes.length - 1] !== 0x0a) push(enc.encode('\n'));
+  const offsets = [];
+  for (const obj of objects) {
+    offsets.push({ num: obj.num, offset: pos });
+    push(enc.encode(`${obj.num} 0 obj\n`));
+    push(obj.body instanceof Uint8Array ? obj.body : enc.encode(obj.body));
+    push(enc.encode('\nendobj\n'));
+  }
+  const xrefNum = Math.max(xrefInfo.size, ...offsets.map((o) => o.num + 1));
+  const xrefOffset = pos;
+  offsets.push({ num: xrefNum, offset: xrefOffset });
+  const entries = [];
+  for (const o of offsets) {
+    entries.push(1, (o.offset >> 24) & 0xff, (o.offset >> 16) & 0xff, (o.offset >> 8) & 0xff, o.offset & 0xff, 0, 0);
+  }
+  const indexParts = offsets.map((o) => `${o.num} 1`).join(' ');
+  const dict = [
+    '<<',
+    '/Type /XRef',
+    `/Size ${xrefNum + 1}`,
+    '/W [1 4 2]',
+    `/Index [${indexParts}]`,
+    `/Prev ${xrefInfo.prev}`,
+    `/Root ${xrefInfo.root}`,
+    ...(xrefInfo.info ? [`/Info ${xrefInfo.info}`] : []),
+    ...(xrefInfo.id ? [`/ID ${xrefInfo.id}`] : []),
+    `/Length ${entries.length}`,
+    '>>',
+  ].join('\n');
+  push(enc.encode(`${xrefNum} 0 obj\n${dict}\nstream\n`));
+  push(new Uint8Array(entries));
+  push(enc.encode('\nendstream\nendobj\n'));
+  push(enc.encode(`startxref\n${xrefOffset}\n%%EOF\n`));
+  const total = bytes.length + chunks.reduce((s, c) => s + c.length, 0);
+  const out = new Uint8Array(total);
+  out.set(bytes, 0);
+  let w = bytes.length;
+  for (const c of chunks) { out.set(c, w); w += c.length; }
+  return out;
+}
+
+// Byte-preserving PDF/XMP embed. Returns the new file bytes, or null when
+// this route does not apply (no Metadata stream) or cannot be done safely
+// (the caller falls back to the pdf-lib path). The in-place branch leaves
+// the Info dict untouched — it usually lives in a compressed object
+// stream, and the XMP is what Illustrator and stock sites read. The
+// incremental branch rewrites the Info dict fresh (CreationDate is not
+// preserved there).
+export async function embedPdfPreserving(file, meta) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const found = findPdfMetadataStream(bytes);
+  if (!found) return null;
+  let packet = null;
+  if (!found.filter) {
+    packet = new TextDecoder('utf-8').decode(bytes.subarray(found.streamStart, found.streamEnd));
+  } else if (found.filter === '/FlateDecode') {
+    try {
+      const raw = await inflateBytes(bytes.subarray(found.streamStart, found.streamEnd));
+      packet = new TextDecoder('utf-8').decode(raw);
+    } catch { packet = null; }
+  }
+  let newPacket = packet ? updateXmpPacketFields(packet, meta) : null;
+  if (!newPacket) newPacket = buildXmpPacket(meta, 'application/pdf');
+  newPacket = normalizeXmpPacketPadding(newPacket);
+  const newPacketBytes = new TextEncoder().encode(newPacket);
+  const streamLen = found.streamEnd - found.streamStart;
+  // In place when the stream is unfiltered and the new packet fits.
+  if (!found.filter && newPacketBytes.length <= streamLen) {
+    const out = new Uint8Array(bytes);
+    const endPi = new TextEncoder().encode('<?xpacket end="w"?>');
+    const endPos = lastIndexOfBytes(newPacketBytes, endPi);
+    if (endPos !== -1) {
+      // Pad with spaces BEFORE the closing xpacket PI (Adobe's convention),
+      // so the packet keeps its exact byte length and every offset stays valid.
+      out.set(newPacketBytes.subarray(0, endPos), found.streamStart);
+      const padStart = found.streamStart + endPos;
+      const padEnd = found.streamStart + streamLen - endPi.length;
+      out.fill(0x20, padStart, padEnd);
+      out.set(endPi, padEnd);
+    } else {
+      out.set(newPacketBytes, found.streamStart);
+      out.fill(0x20, found.streamStart + newPacketBytes.length, found.streamEnd);
+    }
+    return out;
+  }
+  // Otherwise: incremental update — new Metadata stream under the same
+  // object number (the catalog keeps pointing at it) + fresh Info dict +
+  // new xref stream. Every original byte stays untouched.
+  const xrefInfo = parsePdfXrefInfo(bytes);
+  if (!xrefInfo || xrefInfo.encrypt) return null;
+  const enc = new TextEncoder();
+  const metaDict = `<< /Type /Metadata /Subtype /XML /Length ${newPacketBytes.length} >>\nstream\n`;
+  const metaBody = new Uint8Array(enc.encode(metaDict).length + newPacketBytes.length + enc.encode('\nendstream').length);
+  metaBody.set(enc.encode(metaDict), 0);
+  metaBody.set(newPacketBytes, enc.encode(metaDict).length);
+  metaBody.set(enc.encode('\nendstream'), enc.encode(metaDict).length + newPacketBytes.length);
+  const objects = [{ num: found.num, body: metaBody }];
+  if (xrefInfo.infoNum) {
+    objects.push({ num: xrefInfo.infoNum, body: enc.encode(buildPdfInfoDict(meta)) });
+  } else {
+    objects.push({ num: xrefInfo.size, body: enc.encode(buildPdfInfoDict(meta)) });
+    xrefInfo.info = `${xrefInfo.size} 0 R`;
+  }
+  return appendPdfIncrementalUpdate(bytes, objects, xrefInfo);
+}
 
 async function embedPdfBytes(file, meta) {
+  // Byte-preserving XMP injection first: files that already carry a
+  // /Metadata stream keep every original byte (PieceInfo included).
+  try {
+    const preserving = await embedPdfPreserving(file, meta);
+    if (preserving) return preserving;
+  } catch (err) {
+    console.warn('[embed] byte-preserving PDF path failed, using pdf-lib:', err?.message);
+  }
   const { PDFDocument } = await import('pdf-lib');
   const bytes = await file.arrayBuffer();
   const doc = await PDFDocument.load(bytes);
