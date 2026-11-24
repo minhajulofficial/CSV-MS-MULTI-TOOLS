@@ -220,6 +220,28 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Shared Adobe Tracker pool keys (tracker vault): one doc per Apify
+    // key (trackerPoolKeys/apify_<sha256>); `keyEnc` holds the
+    // AES-256-GCM ciphertext — the plaintext key value never leaves the
+    // server. Clients must never read these docs: the pool is served
+    // only by /api/adobe-tracker via the Admin SDK (which bypasses
+    // rules). Only the admin reads them (pool stats in the Admin Panel)
+    // and writes (per-key disable / revive).
+    match /trackerPoolKeys/{keyId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Tracker daily stats (tracker vault): one doc per UTC day
+    // (trackerDailyStats/{YYYY-MM-DD}) with total + pool execution
+    // counters, written ONLY by the /api/adobe-tracker backend via the
+    // Firebase Admin SDK (which bypasses rules). Clients never write
+    // here. Only the admin reads them (pool stats in the Admin Panel);
+    // non-admin clients get nothing.
+    match /trackerDailyStats/{dateId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     // Contact form submissions — anyone (including signed-out) can create,
     // only admin can read/update/delete.
     match /contact_messages/{messageId} {

@@ -21,9 +21,54 @@
 // Auth: Firebase ID token required — Authorization: Bearer <token>,
 // ?idToken= or body.idToken. Same shape as the proven tracker sites:
 // auth-walled backend + cache, thin client on top.
+//
+// Key vault (tracker parity with the AI pool vault in api/ai-pool.js):
+// site pool keys live AES-256-GCM encrypted in `trackerPoolKeys` (one
+// doc per key, id `apify_<sha256(key)>`, shape mirroring `apiPoolKeys`)
+// with persistent health (verifiedAt / status / cooldownUntil /
+// counters), LRU healthy-key pick, 6h park on auth failure and disable
+// after the 3rd auth failure. Legacy plaintext keys in
+// app_config/adobe_tracker are migrated lazily into the vault on first
+// use (encrypted, then the plaintext copies are cleared); the env token
+// is imported the same way. Admin key management runs through POST
+// ?action=addKey|updateKey|deleteKey|testKey|testAll (admin-only) and
+// ?action=poolStatus (admin-only read). Users save their own key via
+// POST ?action=saveKey (verified live, stored encrypted as
+// users/{uid}.trackerKeys.apifyEnc); POST ?action=removeKey clears it.
+// Rate limit: 30/min/IP (same shape as api/ai-pool.js). Daily stats in
+// `trackerDailyStats/{YYYY-MM-DD}`. Quota is counted only on a cache
+// miss / actual provider run — a cached hit never burns quota.
 
 const crypto = require('crypto');
 const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
+const { decryptPoolKey, encryptPoolKey, hashPoolKey, PoolDisabledError } = require('./_lib/poolCrypto');
+const {
+  MAX_AUTH_FAILURES,
+  TRACKER_VAULT_COLLECTION,
+  TRACKER_STATS_COLLECTION,
+  vaultDocId,
+  maskVaultKey,
+  selectHealthyVaultKey,
+  classifyTrackerError,
+  cooldownPatchForError,
+  makeRateLimiter,
+  planLegacyMigration,
+  trackerStatsDocId,
+} = require('./_lib/trackerVault');
+
+// FieldValue is required lazily (same pattern as api/ai-pool.js) so the
+// module loads in tests without the real firebase-admin package.
+function getFieldValue() {
+  // eslint-disable-next-line global-require
+  return require('firebase-admin').firestore.FieldValue;
+}
+
+// In-memory per-IP rate limit (same shape as api/ai-pool.js): 30/min.
+const checkRateLimit = makeRateLimiter(30, 60 * 1000);
+// Max vault keys tried per search (was: every pool key). With health
+// parking a dead key is retried at most once per request after it dies;
+// the cap bounds the Apify cost of a single request.
+const MAX_VAULT_KEYS_PER_REQUEST = 3;
 
 const CACHE_COLLECTION = 'adobe_tracker_cache';
 const CACHE_TTL_SEC = Number(process.env.ADOBE_TRACKER_CACHE_TTL || 6 * 3600);
@@ -239,27 +284,203 @@ async function getTrackerCfg() {
   }
 }
 
-// Site key pool: app_config/adobe_tracker { keys: [{id,label,key,active}] }
-// with legacy env fallback. Never logged or returned to clients.
-// Always fetched fresh — admin pool edits take effect immediately.
-async function getSiteKeys() {
-  const keys = [];
+// ── Tracker vault (trackerPoolKeys) ───────────────────────────────────
+// One doc per Apify key, id `apify_<sha256(key)>`, AES-256-GCM encrypted
+// (POOL_KEY_SECRET, same as the AI pool vault). Doc shape mirrors
+// apiPoolKeys: providerId / keyHash / keyEnc / label / ownerUid /
+// addedAt / verifiedAt / status / cooldownUntil / uses / successes /
+// failures / authFailures / lastUsedAt / lastError.
+//
+// Legacy plaintext keys in app_config/adobe_tracker (plus the APIFY_TOKEN
+// env fallback) are migrated lazily on first use: each missing key is
+// encrypted into the vault, then the legacy array is cleared and the doc
+// is stamped migratedAt. The migration is idempotent (dedup by hash) —
+// a halfway failure retries cleanly on the next call because the legacy
+// array is cleared only after every upsert succeeds. If POOL_KEY_SECRET
+// is absent the vault cannot run, so the legacy plaintext pool is
+// served as before (the live site has the secret set — the AI pool
+// depends on it — so this is a no-secret-environment fallback only).
+async function migrateLegacyKeys(db) {
+  const out = { migrated: 0, legacyRemaining: 0 };
   try {
-    const snap = await getDb().collection(SITE_KEYS_DOC.collection).doc(SITE_KEYS_DOC.id).get();
-    if (snap.exists) {
-      for (const k of ((snap.data() || {}).keys || [])) {
-        if (k && k.key && k.active !== false) {
-          keys.push({ id: String(k.id || ''), label: String(k.label || ''), key: String(k.key) });
+    const snap = await db.collection(SITE_KEYS_DOC.collection).doc(SITE_KEYS_DOC.id).get();
+    const data = snap.exists ? (snap.data() || {}) : {};
+    const legacyKeys = Array.isArray(data.keys) ? data.keys : [];
+    // Only keys that were actually serving (active !== false) migrate;
+    // disabled legacy keys are dropped with the old pool.
+    const migratable = legacyKeys.filter((k) => k && k.key && k.active !== false);
+    out.legacyRemaining = migratable.length;
+    if (!out.legacyRemaining && !APIFY_TOKEN) return out;
+    if (data.migratedAt && !out.legacyRemaining) return out;
+    let existingHashes = [];
+    try {
+      const vsnap = await db.collection(TRACKER_VAULT_COLLECTION).where('providerId', '==', 'apify').get();
+      existingHashes = vsnap.docs.map((d) => (d.data() || {}).keyHash).filter(Boolean);
+    } catch {
+      existingHashes = [];
+    }
+    const plan = planLegacyMigration(migratable, existingHashes, APIFY_TOKEN);
+    for (const item of plan.toUpsert) {
+      const docId = vaultDocId(item.keyHash);
+      const ref = db.collection(TRACKER_VAULT_COLLECTION).doc(docId);
+      const existing = await ref.get();
+      if (!existing.exists) {
+        await ref.set({
+          providerId: 'apify',
+          keyHash: item.keyHash,
+          keyEnc: encryptPoolKey(item.keyValue),
+          label: item.label || (item.source === 'env' ? 'Server env' : ''),
+          ownerUid: item.source === 'env' ? 'env' : 'admin',
+          addedAt: Date.now(),
+          verifiedAt: null,
+          status: 'active',
+          cooldownUntil: null,
+          uses: 0,
+          successes: 0,
+          failures: 0,
+          authFailures: 0,
+          lastUsedAt: null,
+          lastError: null,
+        });
+      }
+      out.migrated += 1;
+    }
+    await db.collection(SITE_KEYS_DOC.collection).doc(SITE_KEYS_DOC.id).set(
+      { keys: [], migratedAt: Date.now() },
+      { merge: true }
+    );
+    out.legacyRemaining = 0;
+  } catch {
+    // Migration is best-effort: a failure leaves the legacy pool in
+    // place and the next call retries. Never break serving.
+  }
+  return out;
+}
+
+// Load the vault rows for serving. Each row carries its Firestore ref so
+// the run loop can record health/counters. Rows are sorted LRU by the
+// caller (selectHealthyVaultKey). When the vault cannot run (no secret),
+// the legacy plaintext pool is returned instead (rows without refs —
+// health is not tracked for them).
+async function loadVaultKeys(db) {
+  let vaultAvailable = true;
+  try {
+    if (!process.env.POOL_KEY_SECRET) throw new PoolDisabledError();
+  } catch {
+    vaultAvailable = false;
+  }
+  if (!vaultAvailable) {
+    const rows = [];
+    try {
+      const snap = await getDb().collection(SITE_KEYS_DOC.collection).doc(SITE_KEYS_DOC.id).get();
+      if (snap.exists) {
+        for (const k of ((snap.data() || {}).keys || [])) {
+          if (k && k.key && k.active !== false) {
+            rows.push({ id: String(k.id || ''), label: String(k.label || ''), key: String(k.key), status: 'active', ref: null, legacy: true });
+          }
         }
       }
+    } catch {
+      /* fall through to env */
+    }
+    if (APIFY_TOKEN && !rows.some((r) => r.key === APIFY_TOKEN)) {
+      rows.unshift({ id: 'env', label: 'Server env', key: APIFY_TOKEN, status: 'active', ref: null, legacy: true });
+    }
+    return { rows, migrated: 0, legacyRemaining: rows.length, vaultAvailable: false };
+  }
+
+  const migration = await migrateLegacyKeys(db);
+  const rows = [];
+  try {
+    const snap = await db.collection(TRACKER_VAULT_COLLECTION).where('providerId', '==', 'apify').get();
+    for (const d of snap.docs) {
+      const data = d.data() || {};
+      let keyValue = '';
+      try {
+        keyValue = decryptPoolKey(String(data.keyEnc || ''));
+      } catch {
+        // Corrupt/undecryptable entry: park it so it is never retried.
+        try {
+          await d.ref.update({ status: 'unhealthy', cooldownUntil: Date.now() + 60 * 60 * 1000, lastError: 'Stored key could not be decrypted.' });
+        } catch {
+          /* best-effort */
+        }
+        continue;
+      }
+      if (!keyValue) continue;
+      rows.push({
+        id: d.id,
+        label: String(data.label || ''),
+        key: keyValue,
+        status: String(data.status || 'active'),
+        cooldownUntil: Number(data.cooldownUntil) || 0,
+        uses: Number(data.uses) || 0,
+        successes: Number(data.successes) || 0,
+        failures: Number(data.failures) || 0,
+        authFailures: Number(data.authFailures) || 0,
+        lastUsedAt: Number(data.lastUsedAt) || 0,
+        lastError: data.lastError || null,
+        verifiedAt: Number(data.verifiedAt) || 0,
+        ref: d.ref,
+      });
     }
   } catch {
-    /* fall through to env */
+    /* vault read failure: serve nothing rather than a stale pool */
   }
-  if (APIFY_TOKEN && !keys.some((k) => k.key === APIFY_TOKEN)) {
-    keys.unshift({ id: 'env', label: 'Server env', key: APIFY_TOKEN });
+  return { rows, migrated: migration.migrated, legacyRemaining: migration.legacyRemaining, vaultAvailable: true };
+}
+
+// Masked vault rows for the admin pool card — never a key value.
+function maskVaultRow(row) {
+  return {
+    id: row.id,
+    label: row.label || '',
+    masked: maskVaultKey(row.key),
+    status: row.status || 'active',
+    verifiedAt: row.verifiedAt || 0,
+    uses: row.uses || 0,
+    successes: row.successes || 0,
+    failures: row.failures || 0,
+    authFailures: row.authFailures || 0,
+    lastUsedAt: row.lastUsedAt || 0,
+    lastError: row.lastError || null,
+    cooldownUntil: row.cooldownUntil || 0,
+  };
+}
+
+// ── BYO key (users/{uid}.trackerKeys) ──────────────────────────────────
+// New saves are AES-encrypted (trackerKeys.apifyEnc, server-side only).
+// Legacy plaintext (trackerKeys.apify) is still honoured: on first use
+// it is encrypted into apifyEnc and the plaintext field cleared, so old
+// keys keep working and stop being plaintext.
+async function loadUserKey(db, uid, userData) {
+  const tk = (userData && userData.trackerKeys) || {};
+  const enc = String(tk.apifyEnc || '').trim();
+  if (enc) {
+    try {
+      const v = decryptPoolKey(enc);
+      if (v) return { key: v, migrated: false };
+    } catch {
+      // Undecryptable (e.g. secret rotated): fall through to plaintext.
+    }
   }
-  return keys;
+  const plain = String(tk.apify || '').trim();
+  if (!plain) return { key: '', migrated: false };
+  // Lazy migration of a legacy plaintext BYO key.
+  try {
+    if (process.env.POOL_KEY_SECRET) {
+      const FieldValue = getFieldValue();
+      await db.collection('users').doc(uid).update({
+        'trackerKeys.apifyEnc': encryptPoolKey(plain),
+        'trackerKeys.apify': FieldValue.delete(),
+        'trackerKeys.addedAt': Date.now(),
+      });
+      return { key: plain, migrated: true };
+    }
+  } catch {
+    /* migration failure: keep serving the plaintext key */
+  }
+  return { key: plain, migrated: false };
 }
 
 function todayKey() {
@@ -277,12 +498,48 @@ async function getUsage(uid, day) {
 
 async function incUsage(uid, day) {
   try {
+    const FieldValue = getFieldValue();
     const ref = getDb().collection('users').doc(uid).collection(USAGE_COLLECTION).doc(day);
-    const snap = await ref.get();
-    const cur = snap.exists ? Number(snap.data().searches) || 0 : 0;
-    await ref.set({ searches: cur + 1, updatedAt: Date.now() }, { merge: true });
+    await ref.set({ searches: FieldValue.increment(1), updatedAt: Date.now() }, { merge: true });
+    // S7: running total on the user doc — the admin list reads this one
+    // number per user instead of scanning the whole tracker_usage
+    // subcollection on every Load click.
+    try {
+      await getDb().collection('users').doc(uid).update({
+        trackerTotalSearches: FieldValue.increment(1),
+      });
+    } catch {
+      try {
+        await getDb().collection('users').doc(uid).set({ trackerTotalSearches: 1 }, { merge: true });
+      } catch {
+        /* best-effort */
+      }
+    }
   } catch {
-    /* best-effort */
+    /* best-effort: quota counting must never break a search */
+  }
+}
+
+// Daily tracker stats (V4): one doc per UTC day in trackerDailyStats —
+// requests / success / fail / noKey for every provider run (cache hits
+// excluded, they cost nothing). One aggregated write per search request,
+// best-effort, mirroring api/ai-pool.js recordDailyStats.
+async function recordTrackerDailyStats(db, stat, nowMs) {
+  try {
+    const FieldValue = getFieldValue();
+    const dateId = trackerStatsDocId(nowMs);
+    const inc = (n) => FieldValue.increment(n || 0);
+    const s = stat || {};
+    await db.collection(TRACKER_STATS_COLLECTION).doc(dateId).set({
+      date: dateId,
+      totalRequests: inc(s.requests),
+      totalSuccess: inc(s.success),
+      totalFail: inc(s.fail),
+      totalNoKey: inc(s.noKey),
+      updatedAt: nowMs || Date.now(),
+    }, { merge: true });
+  } catch {
+    /* stats are best-effort only */
   }
 }
 
@@ -337,20 +594,118 @@ async function apifyRun(input, token) {
   return res.json().catch(() => []);
 }
 
-// Try each site key in order until one succeeds (failover pool).
-// A 400 means bad input — retrying other keys won't help, so it throws
-// immediately without burning the rest of the pool.
-async function apifyRunPool(input, pool) {
+// Vault-aware pool runner (V3): picks the least-recently-used healthy
+// key, parks a failed key (6h on auth failure, 5 min on rate/transient),
+// disables a key after its 3rd auth failure, and records per-key
+// counters on the vault doc. At most MAX_VAULT_KEYS_PER_REQUEST keys
+// are tried per search (was: every pool key) to bound the Apify cost of
+// one request. A 400 means bad input — retrying other keys cannot help,
+// so it throws immediately without marking any key. BYO rows (ref null)
+// are served but not health-tracked. ctx = { now, stat } where stat is
+// mutated with noKey when no healthy key exists.
+async function apifyRunPool(input, keyRows, ctx) {
+  const now = (ctx && ctx.now) || Date.now();
+  const stat = (ctx && ctx.stat) || {};
+  const candidates = (Array.isArray(keyRows) ? keyRows : [])
+    .filter((r) => r && String(r.key || '').trim())
+    .slice();
   let lastErr = null;
-  for (const token of pool) {
+  for (let attempt = 0; attempt < MAX_VAULT_KEYS_PER_REQUEST && candidates.length > 0; attempt += 1) {
+    const row = selectHealthyVaultKey(candidates, now);
+    if (!row) break;
+    candidates.splice(candidates.indexOf(row), 1);
     try {
-      return await apifyRun(input, token);
+      const items = await apifyRun(input, row.key);
+      if (row.ref) {
+        try {
+          await row.ref.update({
+            status: 'active',
+            cooldownUntil: null,
+            lastUsedAt: now,
+            uses: getFieldValue().increment(1),
+            successes: getFieldValue().increment(1),
+            lastError: null,
+          });
+        } catch {
+          /* best-effort: health writes never break a search */
+        }
+      }
+      return items;
     } catch (e) {
       lastErr = e;
-      if (e && e.status === 400) throw e;
+      const { kind } = classifyTrackerError(e);
+      if (kind === 'bad-input') throw e;
+      if (row.ref) {
+        try {
+          const patch = cooldownPatchForError(e, now);
+          const updates = {
+            status: patch.status,
+            cooldownUntil: patch.cooldownUntil,
+            lastError: patch.lastError,
+            lastUsedAt: now,
+            failures: getFieldValue().increment(1),
+          };
+          if (kind === 'auth') {
+            const authFailures = (Number(row.authFailures) || 0) + 1;
+            updates.authFailures = authFailures;
+            if (authFailures >= MAX_AUTH_FAILURES) {
+              updates.status = 'disabled';
+              updates.cooldownUntil = null;
+            }
+          }
+          await row.ref.update(updates);
+        } catch {
+          /* best-effort */
+        }
+      }
     }
   }
-  throw lastErr || new Error('Tracker provider failed.');
+  if (!lastErr) {
+    stat.noKey = (stat.noKey || 0) + 1;
+    const err = new Error('No working tracker API key. Add a key in the Admin Panel or your own key below.');
+    err.status = 503;
+    throw err;
+  }
+  throw lastErr;
+}
+
+// Probe one vault key and persist the outcome (admin Test / Test-all).
+// Success rehabilitates the key (verifiedAt + active). An auth failure
+// parks it (6h, disable after the 3rd); a rate/timeout failure only
+// records lastError — a probe is a check, not a serving failure.
+async function testVaultKey(ref, keyValue, data, now) {
+  const probe = await fetchApifyJson(keyValue, '/users/me');
+  if (!probe.error) {
+    try {
+      await ref.update({ verifiedAt: now, lastError: null, status: 'active', cooldownUntil: null });
+    } catch {
+      /* best-effort */
+    }
+    const me = (probe && probe.data) || {};
+    return { ok: true, username: me.username || '', planId: (me.plan && me.plan.id) || '' };
+  }
+  const err = new Error('Apify rejected the key.');
+  err.status = probe.error === 'timeout' ? 504 : Number(probe.error) || 502;
+  const { kind } = classifyTrackerError(err);
+  const updates = { lastError: 'Apify rejected this key.' };
+  if (kind === 'auth') {
+    const authFailures = (Number(data.authFailures) || 0) + 1;
+    updates.authFailures = authFailures;
+    if (authFailures >= MAX_AUTH_FAILURES) {
+      updates.status = 'disabled';
+      updates.cooldownUntil = null;
+    } else {
+      const patch = cooldownPatchForError(err, now);
+      updates.status = patch.status;
+      updates.cooldownUntil = patch.cooldownUntil;
+    }
+  }
+  try {
+    await ref.update(updates);
+  } catch {
+    /* best-effort */
+  }
+  return { ok: false, error: probe.error === 'timeout' ? 'timeout' : 'invalid' };
 }
 
 // Exact grand totals via the official Adobe Stock API (needs ADOBE_API_KEY).
@@ -403,9 +758,10 @@ async function fetchAdobeCounts({ words, creatorId }) {
   }
 }
 
-async function apifySearch(mode, query, limit, offset, opts = {}, tokens = []) {
-  const pool = (Array.isArray(tokens) ? tokens : [tokens]).map((t) => String(t || '').trim()).filter(Boolean);
-  if (!pool.length) {
+async function apifySearch(mode, query, limit, offset, opts = {}, keyRows = [], ctx = {}) {
+  const rows = (Array.isArray(keyRows) ? keyRows : [keyRows])
+    .filter((r) => r && String(r.key || '').trim());
+  if (!rows.length) {
     const err = new Error('Tracker service is not configured yet. Add your own API key to continue.');
     err.status = 503;
     throw err;
@@ -420,7 +776,7 @@ async function apifySearch(mode, query, limit, offset, opts = {}, tokens = []) {
   // creatorId, so run a keyword search and keep exact creator-name
   // matches — the same name-lookup pattern established trackers use.
   if (mode === 'contributor' && !/^\d+$/.test(query.trim())) {
-    const items = await apifyRunPool({ maxItems: 100, order: sort, ai: aiParam, query: query.trim(), ...typeFilter }, pool);
+    const items = await apifyRunPool({ maxItems: 100, order: sort, ai: aiParam, query: query.trim(), ...typeFilter }, rows, ctx);
     const q = query.trim().toLowerCase();
     const all = asArray(items)
       .map(normalizeAsset)
@@ -450,7 +806,7 @@ async function apifySearch(mode, query, limit, offset, opts = {}, tokens = []) {
     ...(mode === 'contributor' ? { creatorId: Number(query.trim()) } : { query: query.trim() }),
     ...typeFilter,
   };
-  const items = await apifyRunPool(input, pool);
+  const items = await apifyRunPool(input, rows, ctx);
   const all = asArray(items).map(normalizeAsset).filter(Boolean);
   const hasMore = all.length > offset + limit;
   const assets = all.slice(offset, offset + limit);
@@ -589,14 +945,22 @@ async function getTrackerStatus(token) {
 // ── Handler ───────────────────────────────────────────────────
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
   }
-  if (req.method !== 'GET') {
-    sendJson(res, 405, { ok: false, message: 'Method not allowed. Use GET.' });
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, message: 'Method not allowed. Use GET or POST.' });
+    return;
+  }
+
+  // Rate limit (V5): 30/min/IP, same shape as api/ai-pool.js. Checked
+  // before auth so an unauthenticated flood cannot burn quota reads.
+  const ip = String((req.headers['x-forwarded-for'] || '').split(',')[0] || (req.socket && req.socket.remoteAddress) || 'unknown').trim();
+  if (!checkRateLimit(ip)) {
+    sendJson(res, 429, { ok: false, code: 'rate-limited', message: 'Too many requests. Slow down and try again.' });
     return;
   }
 
@@ -636,10 +1000,213 @@ module.exports = async function handler(req, res) {
     if (usnap.exists) {
       const u = usnap.data() || {};
       plan = String(u.plan || 'free').toLowerCase();
-      userKey = String((u.trackerKeys && u.trackerKeys.apify) || '').trim();
+      // BYO keys are stored AES-encrypted (trackerKeys.apifyEnc); legacy
+      // plaintext (trackerKeys.apify) is decrypted and migrated lazily.
+      const loaded = await loadUserKey(getDb(), uid, u);
+      userKey = loaded.key;
     }
   } catch {
     /* treat as free without key */
+  }
+
+  // ── Key management (POST) ──────────────────────────────────────────
+  // Admin vault actions + the user's own key save/remove. All key
+  // values are verified live against Apify before they are stored, and
+  // stored encrypted — never plaintext, never echoed back.
+  if (req.method === 'POST') {
+    const body = (req.body && typeof req.body === 'object') ? req.body : {};
+    const action = String(body.action || (req.query || {}).action || '');
+    const db = getDb();
+    const now = Date.now();
+    const requireAdmin = () => {
+      if (!isAdmin) {
+        sendJson(res, 403, { ok: false, message: 'Admin only.' });
+        return false;
+      }
+      return true;
+    };
+    // Live probe: users/me must return identity, otherwise the key is
+    // rejected and nothing is stored (same verdict as the AI key
+    // verification — invalid keys never enter the pool).
+    const probeKey = async (keyValue) => {
+      const probe = await fetchApifyJson(keyValue, '/users/me');
+      if (probe.error) return { valid: false };
+      return { valid: true, username: ((probe.data || {}).username) || '', planId: (((probe.data || {}).plan) || {}).id || '' };
+    };
+    switch (action) {
+      case 'saveKey': {
+        const keyValue = String(body.key || '').trim();
+        if (!keyValue) {
+          sendJson(res, 400, { ok: false, message: 'Key is required.' });
+          return;
+        }
+        const probe = await probeKey(keyValue);
+        if (!probe.valid) {
+          sendJson(res, 400, { ok: false, code: 'invalid-key', message: 'Apify rejected this key. Check it and try again.' });
+          return;
+        }
+        let keyEnc;
+        try {
+          keyEnc = encryptPoolKey(keyValue);
+        } catch {
+          sendJson(res, 503, { ok: false, code: 'pool-disabled', message: 'Key vault is not configured on the server. Try again later.' });
+          return;
+        }
+        try {
+          const FieldValue = getFieldValue();
+          await db.collection('users').doc(uid).update({
+            'trackerKeys.apifyEnc': keyEnc,
+            'trackerKeys.apify': FieldValue.delete(),
+            'trackerKeys.addedAt': now,
+          });
+        } catch {
+          sendJson(res, 500, { ok: false, message: 'Could not save the key. Try again.' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, username: probe.username, planId: probe.planId });
+        return;
+      }
+      case 'removeKey': {
+        try {
+          const FieldValue = getFieldValue();
+          await db.collection('users').doc(uid).update({
+            'trackerKeys.apifyEnc': FieldValue.delete(),
+            'trackerKeys.apify': FieldValue.delete(),
+          });
+        } catch {
+          /* already gone */
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      case 'addKey': {
+        if (!requireAdmin()) return;
+        const keyValue = String(body.key || '').trim();
+        const label = String(body.label || '').trim();
+        if (!keyValue) {
+          sendJson(res, 400, { ok: false, message: 'Key is required.' });
+          return;
+        }
+        const probe = await probeKey(keyValue);
+        if (!probe.valid) {
+          sendJson(res, 400, { ok: false, code: 'invalid-key', message: 'Apify rejected this key. Check it and try again.' });
+          return;
+        }
+        let keyEnc;
+        let keyHash;
+        try {
+          keyEnc = encryptPoolKey(keyValue);
+          keyHash = hashPoolKey(keyValue);
+        } catch {
+          sendJson(res, 503, { ok: false, code: 'pool-disabled', message: 'Key vault is not configured on the server. Try again later.' });
+          return;
+        }
+        const docId = vaultDocId(keyHash);
+        const ref = db.collection(TRACKER_VAULT_COLLECTION).doc(docId);
+        const existing = await ref.get();
+        if (existing.exists) {
+          sendJson(res, 409, { ok: false, code: 'duplicate-key', message: 'This key is already in the pool.' });
+          return;
+        }
+        await ref.set({
+          providerId: 'apify',
+          keyHash,
+          keyEnc,
+          label,
+          ownerUid: 'admin',
+          addedAt: now,
+          verifiedAt: now,
+          status: 'active',
+          cooldownUntil: null,
+          uses: 0,
+          successes: 0,
+          failures: 0,
+          authFailures: 0,
+          lastUsedAt: null,
+          lastError: null,
+        });
+        sendJson(res, 200, { ok: true, id: docId, username: probe.username });
+        return;
+      }
+      case 'updateKey': {
+        if (!requireAdmin()) return;
+        const id = String(body.id || '').trim();
+        if (!id) {
+          sendJson(res, 400, { ok: false, message: 'id is required.' });
+          return;
+        }
+        const patch = {};
+        if (typeof body.label === 'string') patch.label = body.label.slice(0, 80);
+        if (body.status === 'disabled') patch.status = 'disabled';
+        if (body.status === 'active') {
+          patch.status = 'active';
+          patch.cooldownUntil = null;
+        }
+        if (!Object.keys(patch).length) {
+          sendJson(res, 400, { ok: false, message: 'Nothing to update.' });
+          return;
+        }
+        const ref = db.collection(TRACKER_VAULT_COLLECTION).doc(id);
+        const snap = await ref.get();
+        if (!snap.exists) {
+          sendJson(res, 404, { ok: false, message: 'Key not found.' });
+          return;
+        }
+        await ref.update(patch);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      case 'deleteKey': {
+        if (!requireAdmin()) return;
+        const id = String(body.id || '').trim();
+        if (!id) {
+          sendJson(res, 400, { ok: false, message: 'id is required.' });
+          return;
+        }
+        await db.collection(TRACKER_VAULT_COLLECTION).doc(id).delete();
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      case 'testKey': {
+        if (!requireAdmin()) return;
+        const id = String(body.id || '').trim();
+        if (!id) {
+          sendJson(res, 400, { ok: false, message: 'id is required.' });
+          return;
+        }
+        const ref = db.collection(TRACKER_VAULT_COLLECTION).doc(id);
+        const snap = await ref.get();
+        if (!snap.exists) {
+          sendJson(res, 404, { ok: false, message: 'Key not found.' });
+          return;
+        }
+        const data = snap.data() || {};
+        let keyValue = '';
+        try {
+          keyValue = decryptPoolKey(String(data.keyEnc || ''));
+        } catch {
+          sendJson(res, 400, { ok: false, code: 'invalid-key', message: 'Stored key could not be decrypted.' });
+          return;
+        }
+        const result = await testVaultKey(ref, keyValue, data, now);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+      case 'testAll': {
+        if (!requireAdmin()) return;
+        const loaded = await loadVaultKeys(db);
+        const results = [];
+        for (const row of loaded.rows.filter((r) => r.status !== 'disabled' && r.ref)) {
+          const r = await testVaultKey(row.ref, row.key, { authFailures: row.authFailures }, now);
+          results.push({ id: row.id, label: row.label, ...r });
+        }
+        sendJson(res, 200, { ok: true, results });
+        return;
+      }
+      default:
+        sendJson(res, 400, { ok: false, message: 'Unknown action.' });
+        return;
+    }
   }
 
   // In-tool API status (whose key + usage + spend). Auth only.
@@ -649,6 +1216,61 @@ module.exports = async function handler(req, res) {
     } else {
       sendJson(res, 200, { ok: true, status: await getTrackerStatus(userKey) });
     }
+    return;
+  }
+
+  // Lightweight quota read (S4): the quota chip renders before the
+  // first search without spending quota or touching any provider.
+  if (String(q.action || '') === 'quota') {
+    const day = todayKey();
+    const isPaid = isAdmin || plan !== 'free';
+    const numOr = (v, fb) => (Number.isFinite(Number(v)) ? Number(v) : fb);
+    const dailyLimit = isAdmin ? -1 : isPaid ? numOr(cfg.proDailySearches, -1) : numOr(cfg.freeDailySearches, 5);
+    const used = dailyLimit === -1 ? 0 : await getUsage(uid, day);
+    sendJson(res, 200, {
+      ok: true,
+      quota: {
+        plan: isAdmin ? 'admin' : plan,
+        limit: Number.isFinite(dailyLimit) ? dailyLimit : 5,
+        used,
+        remaining: dailyLimit === -1 ? null : Math.max(0, dailyLimit - used),
+        unlimited: dailyLimit === -1,
+      },
+      hasKey: !!userKey,
+    });
+    return;
+  }
+
+  // Admin pool overview (V4): masked vault keys with health/counters +
+  // today's daily stats. Key values never leave the server.
+  if (String(q.action || '') === 'poolStatus') {
+    if (!isAdmin) {
+      sendJson(res, 403, { ok: false, message: 'Admin only.' });
+      return;
+    }
+    const loaded = await loadVaultKeys(getDb());
+    let today = { totalRequests: 0, totalSuccess: 0, totalFail: 0, totalNoKey: 0 };
+    try {
+      const snap = await getDb().collection(TRACKER_STATS_COLLECTION).doc(trackerStatsDocId()).get();
+      if (snap.exists) {
+        const d = snap.data() || {};
+        today = {
+          totalRequests: Number(d.totalRequests) || 0,
+          totalSuccess: Number(d.totalSuccess) || 0,
+          totalFail: Number(d.totalFail) || 0,
+          totalNoKey: Number(d.totalNoKey) || 0,
+        };
+      }
+    } catch {
+      /* stats are best-effort */
+    }
+    sendJson(res, 200, {
+      ok: true,
+      keys: loaded.rows.map(maskVaultRow),
+      today,
+      legacyRemaining: loaded.legacyRemaining,
+      vaultAvailable: loaded.vaultAvailable,
+    });
     return;
   }
 
@@ -686,21 +1308,24 @@ module.exports = async function handler(req, res) {
 
   // Key source + daily quota.
   // - 'admin': site pool only (user keys ignored)
-  // - 'user':  own key only (required)
+  // - 'user':  own key only (required — except admins, who fall back to
+  //            the site pool when they have no own key; S5)
   // - 'auto':  site pool while quota lasts, own key after exhaustion
   // Free tier always counts — even with an own key. Paid own-key
   // searches bypass counting (their key, their bill). -1 = unlimited.
   const apiSource = ['admin', 'user'].includes(cfg.apiSource) ? cfg.apiSource : 'auto';
   const ownKeyAllowed = cfg.byoEnabled !== false && (paid ? cfg.byoPro !== false : cfg.byoFree === true);
-  // Admin pool (always fetched) — env key is included. No 60s cache so
-  // newly added keys take effect immediately.
-  let serveTokens = (await getSiteKeys()).map((k) => k.key);
+  // Site vault (always fetched) — newly added keys take effect
+  // immediately. Legacy plaintext keys are migrated into the vault here.
+  const vault = await loadVaultKeys(getDb());
+  let serveRows = vault.rows;
   // If admin has added pool keys but Vercel env is still mock, treat the
   // pool as the intended live source — otherwise pool keys would never run.
   let effectiveProvider = PROVIDER;
-  if (serveTokens.length && PROVIDER === 'mock') effectiveProvider = 'apify';
+  if (serveRows.length && PROVIDER === 'mock') effectiveProvider = 'apify';
+  const byoRow = userKey ? { id: 'byo', label: 'Own key', key: userKey, status: 'active', ref: null } : null;
   let useUserKey = false;
-  if (apiSource === 'user' && !userKey) {
+  if (apiSource === 'user' && !userKey && !isAdmin) {
     sendJson(res, 403, {
       ok: false,
       code: 'own-key-required',
@@ -710,7 +1335,7 @@ module.exports = async function handler(req, res) {
     });
     return;
   }
-  if (apiSource === 'user') useUserKey = true;
+  if (apiSource === 'user' && userKey) useUserKey = true;
 
   const day = todayKey();
   let quota = {
@@ -725,7 +1350,7 @@ module.exports = async function handler(req, res) {
     quota = { ...quota, used, remaining: Math.max(0, dailyLimit - used) };
     if (used >= dailyLimit) {
       if (apiSource !== 'admin' && ownKeyAllowed && userKey) {
-        serveTokens = [userKey];
+        serveRows = [byoRow];
         useUserKey = true;
       } else {
         sendJson(res, 429, {
@@ -739,20 +1364,20 @@ module.exports = async function handler(req, res) {
         });
         return;
       }
-    } else {
-      const mustCount = !paid || !useUserKey;
-      if (mustCount) {
-        await incUsage(uid, day);
-        quota = { ...quota, used: used + 1, remaining: Math.max(0, dailyLimit - used - 1) };
-      }
-      if (!serveTokens.length && userKey && apiSource === 'auto') {
-        // No site key configured at all — fall back to the user's own key.
-        serveTokens = [userKey];
-        useUserKey = true;
-      }
+    } else if (!serveRows.length && userKey && apiSource === 'auto' && ownKeyAllowed) {
+      // No site key configured at all — fall back to the user's own key
+      // (gated on ownKeyAllowed: free users may not burn their own key
+      // unless byoFree is on; S5).
+      serveRows = [byoRow];
+      useUserKey = true;
     }
+  } else if (!serveRows.length && userKey && apiSource === 'auto' && ownKeyAllowed) {
+    serveRows = [byoRow];
+    useUserKey = true;
   }
 
+  // S2: the cache read happens BEFORE any quota counting — a cached hit
+  // never burns quota. Counting happens only on a real provider run.
   const key = cacheKey(mode, query.toLowerCase(), effLimit, offset, sort, type, ai) + (useUserKey ? '|own' : '');
   if (!refresh) {
     const hit = await readCache(key);
@@ -762,13 +1387,44 @@ module.exports = async function handler(req, res) {
     }
   }
 
+  const runRows = useUserKey ? [byoRow] : serveRows;
+  if (effectiveProvider === 'apify' && !runRows.length) {
+    sendJson(res, 503, {
+      ok: false,
+      message: userKey && !ownKeyAllowed
+        ? 'The site pool is empty and own keys are not enabled on your plan. Try again later.'
+        : 'Tracker service is not configured yet. Add your own API key to continue.',
+      quota,
+    });
+    return;
+  }
+
+  // Quota is counted on the cache miss only (S2). Free tier always
+  // counts; paid own-key searches bypass counting (their key, their bill).
+  if (dailyLimit !== -1) {
+    const mustCount = !paid || !useUserKey;
+    if (mustCount) {
+      const used = quota.used;
+      await incUsage(uid, day);
+      quota = { ...quota, used: used + 1, remaining: Math.max(0, dailyLimit - used - 1) };
+    }
+  }
+
+  const runStat = { requests: 0, success: 0, fail: 0, noKey: 0 };
+  const runCtx = { now: Date.now(), stat: runStat };
   const run = useUserKey ? PROVIDERS.apify : (PROVIDERS[effectiveProvider] || PROVIDERS.mock);
   try {
-    const { assets, total, approximate, stats, hasMore, totalExact } = await run(mode, query, effLimit, offset, { sort, type, ai }, useUserKey ? [userKey] : serveTokens);
+    const { assets, total, approximate, stats, hasMore, totalExact } = await run(mode, query, effLimit, offset, { sort, type, ai }, runRows, runCtx);
     const payload = { assets, total, approximate: !!approximate, stats: stats || null, hasMore: !!hasMore, totalExact: !!totalExact, updatedAt: Date.now() };
     await writeCache(key, payload);
+    runStat.requests = 1;
+    runStat.success = 1;
+    await recordTrackerDailyStats(getDb(), runStat, Date.now());
     sendJson(res, 200, { ok: true, ...payload, cached: false, provider: useUserKey ? 'apify' : effectiveProvider, byo: useUserKey, quota });
   } catch (err) {
+    runStat.requests = 1;
+    if (!runStat.noKey) runStat.fail = 1;
+    await recordTrackerDailyStats(getDb(), runStat, Date.now());
     sendJson(res, err.status || 502, { ok: false, message: err.message || 'Tracker provider failed.', quota });
   }
 };

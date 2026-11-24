@@ -3,8 +3,6 @@ import {
   BarChart3, BookOpen, Check, CheckCircle2, ExternalLink, Eye, EyeOff, Gift, Key, Loader2,
   Lock, PlayCircle, Plus, RefreshCw, ShieldCheck, Trash2, Trophy, Video,
 } from 'lucide-react';
-import { doc, updateDoc } from 'firebase/firestore';
-import { db } from '../firebase/config';
 import {
   listKeys, maskKey, addKey, removeKey, setActiveKey,
   reverifyKey, verifyAllKeys, recheckStaleKeys,
@@ -20,7 +18,7 @@ import {
   APIFY_TOKEN_MIN_LENGTH, GATED_TOOL_LABELS, buildTaskSteps,
   hasApifyToken, isApifyStepRequired, taskProgress,
 } from '../services/apiRegistry';
-import { getTrackerApiStatus } from '../services/adobeTrackerService';
+import { getTrackerApiStatus, saveTrackerKey, removeTrackerKey } from '../services/adobeTrackerService';
 import { planHasIncludedApi } from '../utils/pricing';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -178,7 +176,7 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
 
   useEffect(() => {
     setApifySaved(hasApifyToken(userDoc));
-  }, [userDoc?.trackerKeys?.apify]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [userDoc?.trackerKeys?.apifyEnc, userDoc?.trackerKeys?.apify]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Quest counts are VERIFIED counts only: a key counts when a live
   // probe passed it, or when it has a successful generation on record
@@ -368,14 +366,13 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
     setClaimError('');
     setApifySaving(true);
     try {
-      // Same field the tracker reads (ToolAdobeTracker BYO modal) —
-      // plaintext, so both UIs stay in sync.
-      await updateDoc(doc(db, 'users', currentUser.uid), {
-        trackerKeys: { apify: token, addedAt: Date.now() },
-      });
+      // Server-side: verified live against Apify, then stored encrypted
+      // (trackerKeys.apifyEnc) — an invalid token is rejected, never saved.
+      const idToken = await currentUser.getIdToken();
+      const r = await saveTrackerKey(token, idToken);
       setApifySaved(true);
       setDraft('apify', '');
-      toast.success('Apify token saved.');
+      toast.success(`Apify token saved — connected as ${r.username || 'Apify user'}${r.planId ? ` · ${r.planId}` : ''}.`);
       try { refreshUserDoc && refreshUserDoc(); } catch {}
     } catch (err) {
       toast.error(err.message || 'Could not save token.');
@@ -388,7 +385,8 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
     if (!currentUser) return;
     setApifySaving(true);
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: '' } });
+      const idToken = await currentUser.getIdToken();
+      await removeTrackerKey(idToken);
       setApifySaved(false);
       setTrackerStatus({ loading: false, status: null });
       toast.success('Apify token removed.');

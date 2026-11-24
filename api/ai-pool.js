@@ -140,8 +140,9 @@ function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alread
     if (have < required) missing[providerId] = required - have;
   }
   // Apify service step (PLAN2 §9.4): the Adobe Tracker token is a
-  // separate, non-pooled service token stored plaintext at
-  // users/{uid}.trackerKeys.apify. When BYO is allowed for this user's
+  // separate, non-pooled service token stored AES-encrypted at
+  // users/{uid}.trackerKeys.apifyEnc (legacy plaintext trackerKeys.apify
+  // still honoured). When BYO is allowed for this user's
   // plan the step is required and counts exactly like a provider key
   // (presence + length only — the server does NOT call Apify to
   // validate the token, the same trust level as provider keys, which
@@ -1111,8 +1112,9 @@ async function verifyHandler(req, res, deps) {
 // bonus exactly once. The client only calls this endpoint; it never
 // grants credits itself. Reads settings/app + users/{uid}.apiKeys
 // (COUNTS ONLY — values are never decrypted, logged, or read) and
-// users/{uid}.trackerKeys.apify (presence + length only, for the Apify
-// service step when BYO is allowed for the user's plan — PLAN2 §9.4).
+// users/{uid}.trackerKeys.apifyEnc (presence + length only, for the Apify
+// service step when BYO is allowed for the user's plan — PLAN2 §9.4;
+// legacy plaintext trackerKeys.apify still honoured).
 // The completion flag + bonus are written in ONE Firestore transaction
 // so a double-submit (or two tabs racing) can only grant once.
 async function completeHandler(req, res, deps) {
@@ -1181,15 +1183,16 @@ async function completeHandler(req, res, deps) {
   const keyCounts = countVerifiedKeysPerProvider(user.apiKeys);
   // Apify step requirement (PLAN2 §9.4): same BYO rule as the tracker
   // — admin-enabled AND allowed for this user's plan (paid unless
-  // byoPro is off; free only when byoFree is on). Token is plaintext at
-  // users/{uid}.trackerKeys.apify; presence + length only, never the
+  // byoPro is off; free only when byoFree is on). Token is AES-encrypted
+  // at users/{uid}.trackerKeys.apifyEnc (legacy plaintext
+  // trackerKeys.apify still honoured); presence + length only, never the
   // value. When the step is not required for the plan it is skipped.
   const adCfg = (settings && settings.adTracker) || {};
   const userPlan = user.plan || 'free';
   const apifyRequired =
     adCfg.byoEnabled !== false &&
     (userPlan !== 'free' ? adCfg.byoPro !== false : adCfg.byoFree === true);
-  const apifyToken = String((user.trackerKeys && user.trackerKeys.apify) || '').trim();
+  const apifyToken = String((user.trackerKeys && (user.trackerKeys.apifyEnc || user.trackerKeys.apify)) || '').trim();
   const apifyHave = apifyToken.length >= 10;
   // Per-plan Included API (settings/app freePlan/prices[].includedApi):
   // users on such a plan never owe keys, so the quest is complete

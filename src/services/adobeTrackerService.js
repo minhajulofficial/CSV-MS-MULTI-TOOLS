@@ -40,6 +40,50 @@ export async function getTrackerApiStatus(idToken) {
   return data.status || { connected: false };
 }
 
+// Lightweight quota read (S4): renders the quota chip before the first
+// search — no provider call, no quota spent.
+export async function getTrackerQuota(idToken) {
+  const res = await fetch('/api/adobe-tracker?action=quota', {
+    headers: idToken ? { Authorization: `Bearer ${idToken}` } : {},
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    throw new Error(data.message || 'Quota check failed.');
+  }
+  return { quota: data.quota || null, hasKey: !!data.hasKey };
+}
+
+// Save the caller's own Apify key (S3). The server verifies it live
+// against Apify first and rejects invalid keys; the stored value is
+// AES-encrypted server-side — the client never writes the key itself.
+export async function saveTrackerKey(key, idToken) {
+  const res = await fetch('/api/adobe-tracker', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+    body: JSON.stringify({ action: 'saveKey', key }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    const err = new Error(data.message || 'Could not save the key.');
+    err.code = data.code || '';
+    throw err;
+  }
+  return data; // { ok, username, planId }
+}
+
+export async function removeTrackerKey(idToken) {
+  const res = await fetch('/api/adobe-tracker', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+    body: JSON.stringify({ action: 'removeKey' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    throw new Error(data.message || 'Could not remove the key.');
+  }
+  return data;
+}
+
 export function formatCount(n) {
   if (n == null) return '—';
   if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;

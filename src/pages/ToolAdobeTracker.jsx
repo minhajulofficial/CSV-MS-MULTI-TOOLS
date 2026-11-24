@@ -16,9 +16,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner from '../components/ToolGateBanner';
 import { getToolSeo } from '../data/toolSeo';
-import { searchAdobeTracker, getTrackerApiStatus, formatCount, ageFromDate, formatDate } from '../services/adobeTrackerService';
-import { doc, updateDoc } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { searchAdobeTracker, getTrackerApiStatus, getTrackerQuota, saveTrackerKey, removeTrackerKey, formatCount, ageFromDate, formatDate } from '../services/adobeTrackerService';
 
 const MOOD_KEY = 'adobeTrackerMoodboard';
 const TYPES = [
@@ -129,8 +127,13 @@ export default function ToolAdobeTracker() {
   const [apiStatusLoading, setApiStatusLoading] = useState(false);
   const [byoKey, setByoKey] = useState('');
   const [byoSaving, setByoSaving] = useState(false);
+  const [quotaData, setQuotaData] = useState(null);
+  const chipQuota = resp.quota || quotaData;
   const [saved, setSaved] = useState(loadSaved);
-  const ownKey = String(userDoc?.trackerKeys?.apify || '').trim();
+  // Own key presence only — the value is AES-encrypted server-side
+  // (trackerKeys.apifyEnc); legacy plaintext (trackerKeys.apify) is
+  // still honoured until the server migrates it on first use.
+  const ownKey = String(userDoc?.trackerKeys?.apifyEnc || userDoc?.trackerKeys?.apify || '').trim();
   const plan = String(userDoc?.plan || 'free').toLowerCase();
   const isPaidPlan = plan !== 'free';
   // Own-key system access (popup + in-tool panel) per plan.
@@ -281,6 +284,24 @@ export default function ToolAdobeTracker() {
     else setApiStatus({ connected: false });
   }
 
+  // S4: quota chip loads with the page — a lightweight status call,
+  // no provider call, no quota spent.
+  async function loadQuota() {
+    if (!currentUser) return;
+    try {
+      const idToken = await currentUser.getIdToken();
+      const r = await getTrackerQuota(idToken);
+      setQuotaData(r.quota);
+    } catch {
+      /* quota chip stays hidden */
+    }
+  }
+
+  useEffect(() => {
+    loadQuota();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser]);
+
   async function handleByoSave() {
     const key = byoKey.trim();
     if (!key) {
@@ -293,14 +314,18 @@ export default function ToolAdobeTracker() {
     }
     setByoSaving(true);
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: key, addedAt: Date.now() } });
-      toast.success('API key saved. Retrying search…');
+      // S3: the server verifies the key live against Apify and stores
+      // it encrypted — an invalid key is rejected, never saved.
+      const idToken = await currentUser.getIdToken();
+      const r = await saveTrackerKey(key, idToken);
+      toast.success(`API key saved — connected as ${r.username || 'Apify user'}${r.planId ? ` · ${r.planId}` : ''}. Retrying search…`);
       setByoKey('');
       setShowByo(false);
       setShowApi(false);
       const q = (query || input || '').trim();
       if (q) runSearch(mode, q, 0, false, sort, type, ai);
-      if (ownKey !== key) loadApiStatus();
+      loadApiStatus();
+      loadQuota();
     } catch (e) {
       toast.error(e.message || 'Could not save key.');
     } finally {
@@ -312,9 +337,11 @@ export default function ToolAdobeTracker() {
     if (!currentUser) return;
     setByoSaving(true);
     try {
-      await updateDoc(doc(db, 'users', currentUser.uid), { trackerKeys: { apify: '' } });
+      const idToken = await currentUser.getIdToken();
+      await removeTrackerKey(idToken);
       toast.success('API key removed.');
       setApiStatus({ connected: false });
+      loadQuota();
     } catch (e) {
       toast.error(e.message || 'Could not remove key.');
     } finally {
@@ -513,12 +540,13 @@ export default function ToolAdobeTracker() {
             </div>
           </div>
 
-          {/* Quota chips */}
-          {resp.updatedAt > 0 && !loading && (resp.quota || resp.byo || ownKey) && (
+          {/* Quota chips — visible before the first search (S4) via the
+              lightweight quota call on page load. */}
+          {!loading && (chipQuota || resp.byo || ownKey) && (
             <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-3 uppercase tracking-wider flex items-center gap-2 flex-wrap">
-              {resp.quota && (
+              {chipQuota && (
                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">
-                  {resp.quota.unlimited ? 'Unlimited' : `${resp.quota.remaining}/${resp.quota.limit} left`}
+                  {chipQuota.unlimited ? 'Unlimited' : `${chipQuota.remaining}/${chipQuota.limit} left`}
                 </span>
               )}
               {(resp.byo || ownKey) && (
@@ -553,6 +581,12 @@ export default function ToolAdobeTracker() {
                     {formatCount(aiTotal)}{totalExact ? '' : '+'} AI
                   </span>
                 )}
+                {/* S1: mock data is labelled, never presented as real. */}
+                {resp.provider === 'mock' && (
+                  <span className="px-2.5 py-1 rounded-full border border-amber-500 text-amber-600 dark:text-amber-400 text-[11px] font-bold">
+                    Demo data
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -583,6 +617,14 @@ export default function ToolAdobeTracker() {
                   <p className="text-[9px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">Total downloads</p>
                 </div>
               </div>
+              {/* S6: contributor name lookup is approximate — matched from
+                  the first 100 assets of a keyword search, not the full
+                  portfolio. */}
+              {resp.approximate && mode === 'contributor' && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-3">
+                  Name lookup is approximate — matched from the first 100 assets of a keyword search, not the full portfolio.
+                </p>
+              )}
             </div>
           )}
 

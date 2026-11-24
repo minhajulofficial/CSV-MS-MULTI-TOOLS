@@ -49,7 +49,9 @@ export function isApifyStepRequired(settings, userPlan) {
 // Token presence check — the tracker stores it plaintext at
 // userDoc.trackerKeys.apify, so the client reads the same field.
 export function hasApifyToken(userDoc) {
-  const token = String((userDoc && userDoc.trackerKeys && userDoc.trackerKeys.apify) || '').trim();
+  // Encrypted first (trackerKeys.apifyEnc), legacy plaintext second —
+  // presence only; the value is never read here.
+  const token = String((userDoc && userDoc.trackerKeys && (userDoc.trackerKeys.apifyEnc || userDoc.trackerKeys.apify)) || '').trim();
   return token.length >= APIFY_TOKEN_MIN_LENGTH;
 }
 

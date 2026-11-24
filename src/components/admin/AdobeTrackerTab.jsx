@@ -1,19 +1,32 @@
 import React from 'react';
-import { TrendingUp, Key, Plus, Trash2, Check, Users, Eye, Copy, Loader2, Save } from 'lucide-react';
+import { TrendingUp, Key, Plus, Trash2, Check, Users, Loader2, Save, ShieldCheck, ShieldOff, RefreshCw } from 'lucide-react';
 import { ADMIN_THEMES, ADMIN_DISABLED_BTN } from './adminTheme';
 import AdminSectionHeader from './AdminSectionHeader';
-import { getSiteKeyPool, saveSiteKeyPool, testTrackerKey, listUserKeys, countUserSearches, maskKey, newPoolKey } from '../../services/adobeTrackerAdmin';
+import {
+  getVaultPool,
+  addVaultKey,
+  updateVaultKey,
+  deleteVaultKey,
+  testVaultKey,
+  testAllVaultKeys,
+  listUserKeys,
+  newPoolKey,
+} from '../../services/adobeTrackerAdmin';
 
 const theme = ADMIN_THEMES.tracker;
 
 /**
  * Admin tab — Adobe Tracker, moved out of Tools (round 10 phase 2).
- * Three cards, moved verbatim from ToolsConfigTab: the limits editor
- * (settingsDraft.adTracker, saved by the page Save button below), the
- * site API key pool and the user-submitted keys list (both save
- * immediately via their own services). The `adobeTracker` ROW in the
- * Tool gating list stays in Tools — that is the tool config row, not
- * tracker content.
+ * Three cards: the limits editor (settingsDraft.adTracker, saved by
+ * the page Save button below), the site API key vault and the
+ * user-submitted keys list. The `adobeTracker` ROW in the Tool gating
+ * list stays in Tools — that is the tool config row, not tracker content.
+ *
+ * Vault (tracker parity with the AI pool vault): pool keys live
+ * AES-encrypted in `trackerPoolKeys` and are managed only through
+ * POST /api/adobe-tracker. The client never sees a key value — rows
+ * render the server-masked value, test results persist server-side
+ * (verifiedAt / lastError), and disable/revive is a status change.
  */
 export default function AdobeTrackerTab({ settingsDraft, setSettingsDraft, onSave, saving }) {
   return (
@@ -184,51 +197,108 @@ function SmallBtn({ children, onClick, disabled, tone = 'default' }) {
   );
 }
 
-// Site API key pool (app_config/adobe_tracker — admin-only doc, never in
-// the public settings). Multiple keys with automatic failover: a dead
-// key is skipped and the next one serves the request.
+function timeAgo(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return '';
+  const s = Math.max(0, Math.floor((Date.now() - n) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+function cooldownLeft(until) {
+  const ms = Number(until) - Date.now();
+  if (ms <= 0) return '';
+  const m = Math.ceil(ms / 60000);
+  if (m < 60) return `${m}m left`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ${m % 60}m left`;
+  return `${Math.floor(h / 24)}d left`;
+}
+
+function statusBadge(row) {
+  if (row.status === 'disabled') {
+    return { text: 'Disabled', cls: 'bg-[#FEE2E2] dark:bg-red-900/20 text-[#DC2626] dark:text-red-300' };
+  }
+  const left = cooldownLeft(row.cooldownUntil);
+  if (left) {
+    return { text: row.status === 'unhealthy' ? `Parked · ${left}` : `Cooling · ${left}`, cls: 'bg-[#FEF3C7] dark:bg-amber-900/20 text-[#B45309] dark:text-amber-300' };
+  }
+  if (row.status === 'unhealthy' || row.status === 'cooling') {
+    return { text: 'Cooling', cls: 'bg-[#FEF3C7] dark:bg-amber-900/20 text-[#B45309] dark:text-amber-300' };
+  }
+  return { text: 'Healthy', cls: 'bg-[#DCFCE7] dark:bg-green-900/20 text-[#15803D] dark:text-green-400' };
+}
+
+// Site API key vault (trackerPoolKeys, AES-encrypted — same vault shape
+// as the AI provider pool). Requests pick the least-recently-used
+// healthy key; a dead key is parked (6h on auth failure, disabled after
+// the 3rd) and the next one serves. The client never sees a key value —
+// rows render the server-masked value only. Test results persist
+// server-side, so they survive a reload.
 function SiteKeyPoolCard() {
-  const [keys, setKeys] = React.useState(null);
-  const [saving, setSaving] = React.useState(false);
-  const [testing, setTesting] = React.useState('');
-  const [testResult, setTestResult] = React.useState({});
+  const [pool, setPool] = React.useState(null);
   const [err, setErr] = React.useState('');
+  const [testing, setTesting] = React.useState('');
+  const [testingAll, setTestingAll] = React.useState(false);
+  const [testResult, setTestResult] = React.useState({});
+  const [busy, setBusy] = React.useState('');
+  const [newKey, setNewKey] = React.useState(newPoolKey());
+  const [adding, setAdding] = React.useState(false);
+  const [addErr, setAddErr] = React.useState('');
+  const labelTimers = React.useRef({});
+
+  const load = React.useCallback(async () => {
+    setErr('');
+    try {
+      setPool(await getVaultPool());
+    } catch (e) {
+      setErr(e.message || 'Could not load pool.');
+    }
+  }, []);
 
   React.useEffect(() => {
     let alive = true;
-    getSiteKeyPool()
-      .then((k) => { if (alive) setKeys(k); })
-      .catch((e) => { if (alive) setErr(e.message || 'Could not load pool.'); });
+    load().catch(() => { if (alive) setErr('Could not load pool.'); });
     return () => { alive = false; };
+  }, [load]);
+
+  React.useEffect(() => () => {
+    Object.values(labelTimers.current).forEach((t) => clearTimeout(t));
   }, []);
 
-  async function persist(next) {
-    setSaving(true);
-    setErr('');
+  async function saveLabel(id, label) {
     try {
-      const saved = await saveSiteKeyPool(next);
-      setKeys(saved);
+      await updateVaultKey(id, { label });
     } catch (e) {
-      setErr(e.message || 'Save failed.');
-    } finally {
-      setSaving(false);
+      setErr(e.message || 'Label save failed.');
     }
   }
 
-  function update(id, patch) {
-    persist((keys || []).map((k) => (k.id === id ? { ...k, ...patch } : k)));
+  function onLabelChange(id, label) {
+    setPool((p) => (p ? { ...p, keys: p.keys.map((k) => (k.id === id ? { ...k, label } : k)) } : p));
+    if (labelTimers.current[id]) clearTimeout(labelTimers.current[id]);
+    // Debounced save-on-change (800ms) so edits are never lost by
+    // navigating away before blur.
+    labelTimers.current[id] = setTimeout(() => saveLabel(id, label), 800);
   }
 
-  function remove(id) {
-    persist((keys || []).filter((k) => k.id !== id));
+  function onLabelBlur(id, label) {
+    if (labelTimers.current[id]) {
+      clearTimeout(labelTimers.current[id]);
+      delete labelTimers.current[id];
+    }
+    saveLabel(id, label);
   }
 
-  async function test(id, key) {
+  async function test(id) {
     setTesting(id);
     setTestResult((p) => ({ ...p, [id]: null }));
     try {
-      const r = await testTrackerKey(key);
-      setTestResult((p) => ({ ...p, [id]: r.valid ? { ok: true, label: `${r.username || 'key'}${r.planId ? ` · ${r.planId}` : ''}` } : { ok: false, label: 'Invalid' } }));
+      const r = await testVaultKey(id);
+      setTestResult((p) => ({ ...p, [id]: r.ok ? { ok: true, label: `${r.username || 'key'}${r.planId ? ` · ${r.planId}` : ''}` } : { ok: false, label: 'Invalid key' } }));
+      load();
     } catch (e) {
       setTestResult((p) => ({ ...p, [id]: { ok: false, label: e.message || 'Failed' } }));
     } finally {
@@ -236,91 +306,196 @@ function SiteKeyPoolCard() {
     }
   }
 
+  async function testAll() {
+    setTestingAll(true);
+    try {
+      const r = await testAllVaultKeys();
+      const m = {};
+      (r.results || []).forEach((x) => {
+        m[x.id] = x.ok ? { ok: true, label: `${x.username || 'key'}${x.planId ? ` · ${x.planId}` : ''}` } : { ok: false, label: 'Invalid key' };
+      });
+      setTestResult(m);
+      load();
+    } catch (e) {
+      setErr(e.message || 'Test-all failed.');
+    } finally {
+      setTestingAll(false);
+    }
+  }
+
+  async function toggleActive(row) {
+    setBusy(row.id);
+    try {
+      await updateVaultKey(row.id, { status: row.status === 'disabled' ? 'active' : 'disabled' });
+      load();
+    } catch (e) {
+      setErr(e.message || 'Update failed.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function remove(id) {
+    setBusy(id);
+    try {
+      await deleteVaultKey(id);
+      load();
+    } catch (e) {
+      setErr(e.message || 'Delete failed.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function add() {
+    if (!newKey.key.trim()) {
+      setAddErr('Paste a key first.');
+      return;
+    }
+    setAdding(true);
+    setAddErr('');
+    try {
+      await addVaultKey(newKey.label.trim(), newKey.key.trim());
+      setNewKey(newPoolKey());
+      load();
+    } catch (e) {
+      setAddErr(e.message || 'Add failed.');
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  const keys = (pool && pool.keys) || [];
+  const today = (pool && pool.today) || { totalRequests: 0, totalSuccess: 0, totalFail: 0, totalNoKey: 0 };
+  const healthy = keys.filter((k) => k.status !== 'disabled' && !cooldownLeft(k.cooldownUntil)).length;
+
   return (
     <div className={`${theme.card} p-5`}>
-      <AdminSectionHeader theme={theme} icon={Key} title="Adobe Tracker — site API pool" />
+      <AdminSectionHeader theme={theme} icon={Key} title="Adobe Tracker — site API pool (vault)" />
       <p className="text-xs text-[#64748B] dark:text-gray-400 mb-4">
-        Add one or more tracker API keys. Requests rotate with automatic failover — a dead key is
-        skipped. Keys live in the admin-only <code>app_config</code> doc, never in public settings.
-        Saved immediately (no Save-settings click needed).
+        Keys are stored AES-encrypted in the <code>trackerPoolKeys</code> vault (same shape as the AI
+        provider pool) and verified live before they are saved — invalid keys are rejected. Requests
+        pick the least-recently-used healthy key; a dead key is parked for 6 hours on an auth failure
+        and disabled after the 3rd. Key values are never shown — only the masked form.
       </p>
       {err && <p className="text-[11px] text-[#DC2626] dark:text-red-300 bg-[#FEE2E2] dark:bg-red-900/20 border border-[#FECACA] dark:border-red-900/40 rounded-lg px-2.5 py-1.5 mb-3">{err}</p>}
-      {keys === null ? (
+      {pool && !pool.vaultAvailable && (
+        <p className="text-[11px] text-[#B45309] dark:text-amber-300 bg-[#FEF3C7] dark:bg-amber-900/20 border border-[#FDE68A] dark:border-amber-900/40 rounded-lg px-2.5 py-1.5 mb-3">
+          Vault encryption is not configured on the server (POOL_KEY_SECRET missing) — the legacy
+          plaintext pool is being served. Set the secret in Vercel to enable the vault.
+        </p>
+      )}
+      {pool && pool.legacyRemaining > 0 && (
+        <p className="text-[11px] text-[#B45309] dark:text-amber-300 bg-[#FEF3C7] dark:bg-amber-900/20 border border-[#FDE68A] dark:border-amber-900/40 rounded-lg px-2.5 py-1.5 mb-3">
+          {pool.legacyRemaining} legacy plaintext key(s) could not be migrated into the vault yet —
+          they are still served. Check the server logs and reload.
+        </p>
+      )}
+      {pool === null ? (
         <p className="text-xs text-[#64748B] dark:text-gray-400 py-4 text-center">Loading pool…</p>
       ) : (
         <div className="space-y-2">
-          {(keys || []).map((k) => {
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#64748B] dark:text-gray-400 px-1">
+            <span><strong className="text-[#0B1F14] dark:text-gray-100">{healthy}/{keys.length}</strong> healthy</span>
+            <span>Today: <strong className="text-[#0B1F14] dark:text-gray-100">{today.totalRequests}</strong> requests</span>
+            <span><strong className="text-[#15803D] dark:text-green-400">{today.totalSuccess}</strong> success</span>
+            <span><strong className="text-[#DC2626] dark:text-red-400">{today.totalFail}</strong> failed</span>
+            <span><strong className="text-[#B45309] dark:text-amber-300">{today.totalNoKey}</strong> no-key</span>
+            <span className="ml-auto">
+              <SmallBtn onClick={testAll} disabled={testingAll || keys.length === 0}>
+                {testingAll ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} Test all
+              </SmallBtn>
+            </span>
+          </div>
+          {keys.map((k) => {
             const tr = testResult[k.id];
+            const badge = statusBadge(k);
             return (
               <div key={k.id} className={`${theme.inner} p-2.5`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
                     value={k.label}
-                    onChange={(e) => setKeys((keys || []).map((x) => (x.id === k.id ? { ...x, label: e.target.value } : x)))}
-                    onBlur={() => persist(keys)}
+                    onChange={(e) => onLabelChange(k.id, e.target.value)}
+                    onBlur={() => onLabelBlur(k.id, k.label)}
                     placeholder="Label (e.g. Main)"
                     className={`w-28 px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
                   />
-                  <input
-                    type="password"
-                    value={k.key}
-                    onChange={(e) => setKeys((keys || []).map((x) => (x.id === k.id ? { ...x, key: e.target.value } : x)))}
-                    onBlur={() => persist(keys)}
-                    placeholder="Paste key…"
-                    className={`flex-1 min-w-[140px] px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs font-mono text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
-                  />
-                  <label className="flex items-center gap-1 text-[11px] text-[#0B1F14] dark:text-gray-200 cursor-pointer">
-                    <input type="checkbox" checked={k.active !== false} onChange={(e) => update(k.id, { active: e.target.checked })} className="accent-[#22C55E]" />
-                    Active
-                  </label>
-                  <SmallBtn onClick={() => test(k.id, k.key)} disabled={testing === k.id || !k.key}>
-                    {testing === k.id ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Test
-                  </SmallBtn>
-                  <SmallBtn onClick={() => remove(k.id)} tone="danger"><Trash2 size={11} /></SmallBtn>
+                  <code className="font-mono text-[11px] text-[#A7F3C7] bg-[#052E22] dark:bg-black px-1.5 py-0.5 rounded">{k.masked}</code>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${badge.cls}`}>{badge.text}</span>
+                  <span className="text-[10px] text-[#64748B] dark:text-gray-400">
+                    {k.uses ? `${k.uses} uses · ${k.successes} ok · ${k.failures} fail` : 'never used'}
+                    {k.verifiedAt ? ` · verified ${timeAgo(k.verifiedAt)}` : ' · not verified'}
+                  </span>
+                  <span className="ml-auto flex items-center gap-1.5">
+                    <SmallBtn onClick={() => test(k.id)} disabled={testing === k.id}>
+                      {testing === k.id ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Test
+                    </SmallBtn>
+                    <SmallBtn onClick={() => toggleActive(k)} disabled={busy === k.id}>
+                      {k.status === 'disabled' ? <ShieldCheck size={11} /> : <ShieldOff size={11} />} {k.status === 'disabled' ? 'Revive' : 'Disable'}
+                    </SmallBtn>
+                    <SmallBtn onClick={() => remove(k.id)} disabled={busy === k.id} tone="danger"><Trash2 size={11} /></SmallBtn>
+                  </span>
                 </div>
                 {tr && (
                   <p className={`text-[11px] mt-1.5 font-semibold ${tr.ok ? 'text-[#15803D] dark:text-green-400' : 'text-[#DC2626] dark:text-red-400'}`}>
                     {tr.ok ? `✓ Connected — ${tr.label}` : `✗ ${tr.label}`}
                   </p>
                 )}
-                {k.key && !tr && (
-                  <p className="text-[10px] mt-1 font-mono text-[#A7F3C7] bg-[#052E22] dark:bg-black px-1.5 py-0.5 rounded inline-block">{maskKey(k.key)}</p>
+                {k.lastError && !tr && (
+                  <p className="text-[11px] mt-1.5 text-[#DC2626] dark:text-red-400">{k.lastError}</p>
                 )}
               </div>
             );
           })}
-          <SmallBtn onClick={() => setKeys([...(keys || []), newPoolKey()])}><Plus size={11} /> Add key</SmallBtn>
-          {saving && <p className="text-[11px] text-[#64748B] dark:text-gray-400">Saving…</p>}
+          {keys.length === 0 && (
+            <p className="text-xs text-[#64748B] dark:text-gray-400 py-3 text-center">No pool keys yet — add one below.</p>
+          )}
+          <div className={`${theme.inner} p-2.5`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={newKey.label}
+                onChange={(e) => setNewKey({ ...newKey, label: e.target.value })}
+                placeholder="Label (e.g. Main)"
+                className={`w-28 px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
+              />
+              <input
+                type="password"
+                value={newKey.key}
+                onChange={(e) => setNewKey({ ...newKey, key: e.target.value })}
+                placeholder="Paste Apify key…"
+                className={`flex-1 min-w-[140px] px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs font-mono text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
+              />
+              <SmallBtn onClick={add} disabled={adding} tone="primary">
+                {adding ? <Loader2 size={11} className="animate-spin" /> : <Plus size={11} />} Add key
+              </SmallBtn>
+            </div>
+            <p className="text-[11px] text-[#64748B] dark:text-gray-400 mt-1.5">
+              The key is verified live against Apify before it is saved — an invalid key is rejected.
+            </p>
+            {addErr && <p className="text-[11px] text-[#DC2626] dark:text-red-400 mt-1.5">{addErr}</p>}
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-// Users who saved their own tracker key (oversight list).
+// Users who saved their own tracker key (oversight list). Key values
+// are never shown — not even masked — an admin never needs a user's
+// Apify token. Search counts come from the running total on the user
+// doc (kept by the server), not a subcollection scan.
 function UserKeysCard() {
   const [rows, setRows] = React.useState(null);
   const [err, setErr] = React.useState('');
   const [loading, setLoading] = React.useState(false);
-  const [counts, setCounts] = React.useState({});
-  const [revealed, setRevealed] = React.useState({});
 
   async function load() {
     setLoading(true);
     setErr('');
     try {
-      const list = await listUserKeys(50);
-      setRows(list);
-      const c = {};
-      await Promise.all(list.map(async (r) => {
-        try {
-          c[r.uid] = await countUserSearches(r.uid);
-        } catch {
-          c[r.uid] = null;
-        }
-      }));
-      setCounts(c);
+      setRows(await listUserKeys(50));
     } catch (e) {
       setErr(e.message || 'Could not load list.');
     } finally {
@@ -328,20 +503,13 @@ function UserKeysCard() {
     }
   }
 
-  function copy(text) {
-    try {
-      navigator.clipboard.writeText(text);
-    } catch {
-      /* ignore */
-    }
-  }
-
   return (
     <div className={`${theme.card} p-5`}>
       <AdminSectionHeader theme={theme} icon={Users} title="User-submitted API keys" />
       <p className="text-xs text-[#64748B] dark:text-gray-400 mb-4">
-        Every key users add inside the tracker is stored on their own account and listed here for
-        oversight — email, key, added date and all-time search count.
+        Every key users add inside the tracker is stored encrypted on their own account and listed
+        here for oversight — email, plan, added date and all-time search count. Key values are never
+        shown to admins.
       </p>
       {!rows && (
         <SmallBtn onClick={load} disabled={loading}>
@@ -358,18 +526,11 @@ function UserKeysCard() {
             <div className="space-y-1.5 max-h-72 overflow-y-auto">
               {rows.map((r) => (
                 <div key={r.uid} className={`${theme.inner} flex flex-wrap items-center gap-2 px-2.5 py-2 text-xs`}>
-                  <span className="font-semibold text-[#0B1F14] dark:text-gray-100 truncate max-w-[180px]">{r.email || r.uid.slice(0, 8)}</span>
-                  <code className="font-mono text-[11px] text-[#A7F3C7] bg-[#052E22] dark:bg-black px-1.5 py-0.5 rounded">
-                    {revealed[r.uid] ? r.key : maskKey(r.key)}
-                  </code>
-                  <button onClick={() => setRevealed((p) => ({ ...p, [r.uid]: !p[r.uid] }))} className="p-1 rounded text-[#94A3B8] hover:text-[#15803D] dark:hover:text-green-400" title="Reveal / hide">
-                    <Eye size={12} />
-                  </button>
-                  <button onClick={() => copy(r.key)} className="p-1 rounded text-[#94A3B8] hover:text-[#15803D] dark:hover:text-green-400" title="Copy">
-                    <Copy size={12} />
-                  </button>
+                  <span className="font-semibold text-[#0B1F14] dark:text-gray-100 truncate max-w-[220px]">{r.email || r.uid.slice(0, 8)}</span>
+                  {r.name && <span className="text-[#64748B] dark:text-gray-400 truncate max-w-[140px]">{r.name}</span>}
+                  <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-[#DCFCE7] dark:bg-green-900/20 text-[#15803D] dark:text-green-400">{r.plan}</span>
                   <span className="ml-auto text-[10px] text-[#64748B] dark:text-gray-400">
-                    {counts[r.uid] == null ? '' : `${counts[r.uid]} searches · `}
+                    {`${r.searches} searches · `}
                     {r.addedAt ? new Date(r.addedAt.seconds ? r.addedAt.seconds * 1000 : r.addedAt).toLocaleDateString() : ''}
                   </span>
                 </div>
