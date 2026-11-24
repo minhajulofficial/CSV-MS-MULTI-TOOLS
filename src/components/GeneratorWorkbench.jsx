@@ -15,7 +15,7 @@ import { getBatchConcurrency } from '../services/generationConcurrency';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit } from '../services/userService';
+import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit, isFileExtDropdownEnabled } from '../services/userService';
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
 import { embedMetadataWithReport, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
@@ -29,6 +29,21 @@ import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRul
 import GeneratorControls from './GeneratorControls';
 import SuccessModal from './SuccessModal';
 import AuthModal from './AuthModal';
+
+// File ext selector (restored 2026-11-24, user-approved): the old toolbar
+// dropdown that rewrites every exported filename to the chosen extension.
+// Rename-only — the files themselves are never converted.
+const EXPORT_FORMATS = ['', 'eps', 'ai', 'svg', 'jpg', 'jpeg', 'png', 'psd'];
+const EXPORT_FORMAT_LABELS = {
+  '': 'Original extension',
+  eps: 'EPS',
+  ai: 'AI',
+  svg: 'SVG',
+  jpg: 'JPG',
+  jpeg: 'JPEG',
+  png: 'PNG',
+  psd: 'PSD',
+};
 
 const DEFAULT_SETTINGS = {
   // Metadata mode — strict bounds on title (chars) and keyword count.
@@ -102,12 +117,19 @@ export default function GeneratorWorkbench() {
   const [dragOver, setDragOver] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [exportExt, setExportExt] = useState(() => {
+    try { return localStorage.getItem('csvtree_export_ext') || ''; } catch { return ''; }
+  });
   const [embedEnabled, setEmbedEnabled] = useState(true);
   const [previewEnabled, setPreviewEnabled] = useState(false);
   // P6: whether the success popup is hidden ("Don't show again").
   const [successModalHidden, setSuccessModalHidden] = useState(() => isSuccessModalHidden());
   const embedConfig = siteSettings?.embedConfig || {};
   const embedTier = embedConfig.tier || siteSettings?.embedTier || 'all';
+  // Admin toggle (Admin → Tools → Metadata Generator): hides the "File ext"
+  // dropdown in the results header. Missing setting = ON (pre-removal
+  // behaviour) — see isFileExtDropdownEnabled in userService.
+  const fileExtDropdownEnabled = isFileExtDropdownEnabled(siteSettings);
   const embedTypes = embedConfig.types || {};
   const embedFeatureEnabled = embedTier !== 'none';
   const canEmbed = embedFeatureEnabled && (isEmbedAllowed(userDoc?.plan || 'free', embedTier) || isAdmin(currentUser));
@@ -132,6 +154,10 @@ export default function GeneratorWorkbench() {
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    try { localStorage.setItem('csvtree_export_ext', exportExt || ''); } catch {}
+  }, [exportExt]);
 
   // Admin master prompt: the live generator uses the active admin master
   // prompt (Firestore master_prompts, newest first); when none is active
@@ -636,8 +662,14 @@ export default function GeneratorWorkbench() {
       downloadFile(buildPromptTxt(valid), 'prompts.txt', 'text/plain;charset=utf-8');
       return;
     }
-    const csv = buildCSV(platform, valid, buildOptions());
-    downloadFile(csv, `${platform}-metadata.csv`, 'text/csv;charset=utf-8');
+    // OFF-edge fix (2026-11-24): when the admin toggle hides the dropdown,
+    // the stored choice must not keep renaming exports — OFF behaves
+    // exactly like Original. The stored value is NOT cleared, so turning
+    // the toggle back ON restores the user's previous selection.
+    const effectiveExt = fileExtDropdownEnabled ? exportExt : '';
+    const csv = buildCSV(platform, valid, { ...buildOptions(), exportExt: effectiveExt });
+    const suffix = effectiveExt ? `-${effectiveExt}` : '';
+    downloadFile(csv, `${platform}-metadata${suffix}.csv`, 'text/csv;charset=utf-8');
   }
 
   async function downloadEmbeddedZip() {
@@ -939,6 +971,33 @@ export default function GeneratorWorkbench() {
               >
                 <RefreshCw size={13} /> Retry Failed ({failedCount})
               </button>
+            )}
+
+            {mode === 'metadata' && fileExtDropdownEnabled && (
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                <FileText size={13} />
+                <span>File ext</span>
+                {/* Light-mode fix (same root cause as the DPI select in
+                    GeneratorControls): the site theme is class-based
+                    (tailwind darkMode: 'class') but index.html declares
+                    <meta name="color-scheme" content="light dark" />, so
+                    the browser renders this native <select>'s option popup
+                    from the OS scheme while the option text follows the
+                    SITE theme. color-scheme on the select ties the native
+                    popup to the site theme, and the explicit option classes
+                    cover browsers that style options from the element
+                    itself. Scoped to this one control. */}
+                <select
+                  value={exportExt}
+                  onChange={(e) => setExportExt(e.target.value)}
+                  className="bg-transparent focus:outline-none cursor-pointer uppercase tracking-wider [color-scheme:light] dark:[color-scheme:dark]"
+                  title="Rewrites every exported filename to this extension"
+                >
+                  {EXPORT_FORMATS.map((ext) => (
+                    <option key={ext || 'original'} value={ext} className="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">{EXPORT_FORMAT_LABELS[ext]}</option>
+                  ))}
+                </select>
+              </label>
             )}
 
             <button

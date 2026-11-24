@@ -57,6 +57,10 @@ export const TOOL_META = {
 // queue per session (0 = unlimited). Only the tools listed in
 // TOOLS_WITH_UPLOAD_LIMIT actually surface this in the admin UI — single-file
 // tools (palette, ascii, bento, analyzer…) ignore it.
+// fileExtDropdownEnabled (generator only) shows the "File ext" dropdown in
+// the generator results header. Default ON; only an explicit false hides
+// it — a settings doc written before this field existed keeps the dropdown.
+// Editable live from the admin panel (Tools tab, generator card).
 // order controls where the tool appears in the nav rail, the Topbar Tools
 // dropdown and the marketing /tools page (lower = higher up). featured
 // highlights the tool in those surfaces (star / ring). Both are editable
@@ -64,7 +68,7 @@ export const TOOL_META = {
 // Admin can override every value live from the admin panel.
 // section: 'main' = sidebar menu, 'others' = Others Tools popup
 export const DEFAULT_TOOLS = {
-  generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, order: 10, featured: true, section: 'main' },
+  generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, fileExtDropdownEnabled: true, order: 10, featured: true, section: 'main' },
   bgRemover:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 30, featured: false, section: 'main' },
   converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false, section: 'others' },
   bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false, section: 'others' },
@@ -135,6 +139,19 @@ export function getToolUploadLimit(settings, toolKey) {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return Infinity;
   return Math.floor(n);
+}
+
+// Whether the generator results header shows the "File ext" dropdown
+// (Admin → Tools → Metadata Generator card). Default ON: the stored
+// tools.generator is spread over DEFAULT_TOOLS, so a settings doc written
+// before this field existed still yields true and the dropdown keeps
+// showing — matching the pre-removal behaviour. Only an explicit false
+// hides it. The workbench reads this live via useSiteSettings, so the
+// toggle applies the moment the admin saves (no redeploy).
+export function isFileExtDropdownEnabled(settings) {
+  const def = DEFAULT_TOOLS.generator || {};
+  const cfg = { ...def, ...(settings?.tools?.generator || {}) };
+  return cfg.fileExtDropdownEnabled !== false;
 }
 
 // Effective external upscaler link, admin-managed from the Header settings.

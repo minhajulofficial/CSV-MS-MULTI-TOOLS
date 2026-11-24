@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, FileText, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage,
 } from 'lucide-react';
 import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
@@ -204,6 +204,9 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
             const access = cfg.accessLevel || 'free';
             const cost = Number(cfg.cost) || 0;
             const enabled = cfg.enabled !== false;
+            // "File ext" dropdown on the generator results header. Default
+            // ON (DEFAULT_TOOLS.generator) — only an explicit false hides it.
+            const fileExtDropdownEnabled = cfg.fileExtDropdownEnabled !== false;
             const requireLogin = cfg.requireLogin !== false;
             const featured = !!cfg.featured;
             const rank = sortedKeys.indexOf(key) + 1;
@@ -402,6 +405,27 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                       {uploadLimitUnlimited
                         ? 'No cap — users can queue as many files as they want.'
                         : `Users can queue up to ${uploadLimitRaw} files per batch in this tool.`}
+                    </span>
+                  </div>
+                )}
+
+                {key === 'generator' && (
+                  <div className="col-span-2 sm:col-span-4 flex items-center gap-2 flex-wrap pt-2 mt-1 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 flex items-center gap-1">
+                      <FileText size={10} /> File ext dropdown
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => patchTool(key, { fileExtDropdownEnabled: !fileExtDropdownEnabled })}
+                      title={fileExtDropdownEnabled ? 'Hide the File ext dropdown from the generator results header' : 'Show the File ext dropdown in the generator results header'}
+                      className={`w-10 h-5 rounded-full flex items-center transition-colors ${fileExtDropdownEnabled ? `${theme.toggleOn} justify-end` : 'bg-[#DDE6DF] dark:bg-gray-700 justify-start'}`}
+                    >
+                      <span className="block w-4 h-4 rounded-full bg-white shadow mx-0.5" />
+                    </button>
+                    <span className="text-[10px] text-[#64748B] dark:text-gray-400 leading-tight">
+                      {fileExtDropdownEnabled
+                        ? 'Shows the "File ext" dropdown in the generator results header (renames exported filenames in the CSV).'
+                        : 'Hidden — the generator results header shows no File ext dropdown.'}
                     </span>
                   </div>
                 )}
