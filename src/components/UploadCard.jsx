@@ -291,8 +291,12 @@ export default function UploadCard({ mode, settings, platform }) {
                             <button
                               key={p.id}
                               onClick={() => { setExportPlatform(p.id); setShowExportMenu(false); }}
-                              className={`w-full text-left px-3 py-2 text-[11px] hover:bg-green-50 dark:hover:bg-green-900/20 ${exportPlatform === p.id ? 'bg-green-50 dark:bg-green-900/20 font-bold text-green-600' : 'text-gray-700 dark:text-gray-300'}`}
+                              className={`w-full text-left px-3 py-2 text-[11px] hover:bg-green-50 dark:hover:bg-green-900/20 ${exportPlatform === p.id ? 'bg-green-50 dark:bg-green-900/20 font-bold text-green-800 dark:text-green-400' : 'text-gray-700 dark:text-gray-300'}`}
                             >
+                              {/* Selected item: green-600 on green-50 was
+                                  ~3:1 at 11px in light mode (washed out);
+                                  green-800 on green-50 is ~6.5:1, and
+                                  green-400 keeps the dark state readable. */}
                               <div className="font-semibold">{p.name}</div>
                               <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{p.description}</div>
                             </button>

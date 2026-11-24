@@ -328,16 +328,27 @@ export default function GeneratorControls({
           <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">EPS Preview Quality</p>
           <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
             <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200">Raster preview DPI</span>
+            {/* Light-mode fix: the site theme is class-based (tailwind
+                darkMode: 'class') but index.html declares
+                <meta name="color-scheme" content="light dark" />, so the
+                browser renders this native <select>'s option popup from
+                the OS scheme while the option text follows the SITE
+                theme — site-light + OS-dark (or the reverse) made the
+                options unreadable. color-scheme on the select ties the
+                native popup to the site theme, and the explicit option
+                classes cover browsers that style options from the
+                element itself. Scoped to this one control — no global
+                or dark-mode change. */}
             <select
               value={settings.epsPpi || 200}
               onChange={(e) => updateSetting('epsPpi', Number(e.target.value))}
-              className="bg-transparent focus:outline-none cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200"
+              className="bg-transparent focus:outline-none cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200 [color-scheme:light] dark:[color-scheme:dark]"
               title="Resolution used when rasterizing EPS/AI previews"
             >
-              <option value={72}>72 DPI</option>
-              <option value={150}>150 DPI</option>
-              <option value={200}>200 DPI (default)</option>
-              <option value={300}>300 DPI</option>
+              <option value={72} className="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">72 DPI</option>
+              <option value={150} className="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">150 DPI</option>
+              <option value={200} className="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">200 DPI (default)</option>
+              <option value={300} className="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">300 DPI</option>
             </select>
           </label>
           <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">Higher DPI = sharper EPS/AI previews (slower on large files).</p>
