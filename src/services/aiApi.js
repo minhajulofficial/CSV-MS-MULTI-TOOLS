@@ -146,7 +146,7 @@ export const PROVIDERS = [
     free: true,
     rpm: 6,
     keyPrefix: '',
-    keyHint: '32–33 letters and numbers',
+    keyHint: '32–33 letters and numbers, or mstrl_… keys',
   },
   {
     id: 'openrouter',
@@ -497,8 +497,14 @@ const KEY_FORMAT_RULES = {
   // Gemini keys start with AIza (or AQ. for the alternate issuance).
   gemini: (v) => v.startsWith('AIza') || v.startsWith('AQ.'),
   groq: (v) => v.startsWith('gsk_') && v.length >= 20,
-  // Mistral keys are 32–33 alphanumeric characters, nothing else.
-  mistral: (v) => /^[A-Za-z0-9]{32,33}$/.test(v),
+  // Mistral keys come in two shapes: the old bare 32–33 alphanumeric
+  // key, and the new `mstrl_<32 alnum>_<6 alnum>` key (45 chars).
+  // Mistral now issues the mstrl_ shape (live-proved 2026-11-24: a
+  // new-format key returned HTTP 200 from GET /v1/models); the bare
+  // shape still works for existing keys, so both must pass. The live
+  // probe remains the validity authority — this is only a shape
+  // pre-check, before any key is saved or pooled.
+  mistral: (v) => /^[A-Za-z0-9]{32,33}$/.test(v) || /^mstrl_[A-Za-z0-9]{32}_[A-Za-z0-9]{6}$/.test(v),
   openrouter: (v) => v.startsWith('sk-or-') && v.length >= 20,
   openai: (v) => v.startsWith('sk-') && v.length >= 20,
   xai: (v) => v.startsWith('xai-') && v.length >= 20,
