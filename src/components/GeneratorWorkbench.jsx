@@ -18,23 +18,12 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit } from '../services/userService';
 import { logUsage } from '../services/usageService';
 import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
-import { embedMetadata, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
+import { embedMetadataWithReport, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
+import { isSupportedGeneratorFile, chunkFilesForIntake, resolveGeneratorUploadCap } from '../services/generatorIntake';
 import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
 import SuccessModal from './SuccessModal';
 import AuthModal from './AuthModal';
-
-const EXPORT_FORMATS = ['', 'eps', 'ai', 'svg', 'jpg', 'jpeg', 'png', 'psd'];
-const EXPORT_FORMAT_LABELS = {
-  '': 'Original extension',
-  eps: 'EPS',
-  ai: 'AI',
-  svg: 'SVG',
-  jpg: 'JPG',
-  jpeg: 'JPEG',
-  png: 'PNG',
-  psd: 'PSD',
-};
 
 const DEFAULT_SETTINGS = {
   // Metadata mode — strict bounds on title (chars) and keyword count.
@@ -79,6 +68,11 @@ const DEFAULT_SETTINGS = {
   transparent: false,
   useProhibitedWords: false,
   prohibitedWords: '',
+  // Additional keywords (prepended to every file's keyword list).
+  useAdditionalKeywords: false,
+  additionalKeywords: '',
+  // EPS/AI raster preview quality (DPI). Default 200, as before.
+  epsPpi: 200,
 };
 
 export default function GeneratorWorkbench() {
@@ -103,9 +97,6 @@ export default function GeneratorWorkbench() {
   const [dragOver, setDragOver] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [exportExt, setExportExt] = useState(() => {
-    try { return localStorage.getItem('csvtree_export_ext') || ''; } catch { return ''; }
-  });
   const [embedEnabled, setEmbedEnabled] = useState(true);
   const [previewEnabled, setPreviewEnabled] = useState(false);
   const embedConfig = siteSettings?.embedConfig || {};
@@ -115,6 +106,9 @@ export default function GeneratorWorkbench() {
   const canEmbed = embedFeatureEnabled && (isEmbedAllowed(userDoc?.plan || 'free', embedTier) || isAdmin(currentUser));
   const fileInputRef = useRef();
   const abortRef = useRef({ aborted: false });
+  const intakeCancelRef = useRef(false);
+  const [intake, setIntake] = useState(null); // { done, total } while files are being added
+  const [masterPrompt, setMasterPrompt] = useState('');
   const processingStartRef = useRef(0);
 
   const admin = isAdmin(currentUser);
@@ -126,9 +120,21 @@ export default function GeneratorWorkbench() {
     saveSettings(settings);
   }, [settings]);
 
+  // Admin master prompt: the live generator uses the active admin master
+  // prompt (Firestore master_prompts, newest first); when none is active
+  // the hardcoded buildPrompt is the whole instruction (fallback).
   useEffect(() => {
-    try { localStorage.setItem('csvtree_export_ext', exportExt || ''); } catch {}
-  }, [exportExt]);
+    let unsub = null;
+    (async () => {
+      try {
+        const { subscribeActiveMasterPrompts } = await import('../services/masterPromptService');
+        unsub = subscribeActiveMasterPrompts((list) => {
+          setMasterPrompt(list?.[0]?.systemPrompt || '');
+        });
+      } catch { /* master prompts unavailable — hardcoded prompt stands */ }
+    })();
+    return () => { if (unsub) unsub(); };
+  }, []);
 
   // Cleanup thumbnail URLs on unmount.
   useEffect(() => {
@@ -151,72 +157,108 @@ export default function GeneratorWorkbench() {
   }
 
   function makeFileEntries(arr) {
-    return arr.map((file) => ({
-      id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      file,
-      originalSize: file.size,
-      compressedSize: null,
-      result: null,
-      error: null,
-      processing: false,
-      thumbnailUrl: file.type?.startsWith('image/') || /\.svg$/i.test(file.name) ? URL.createObjectURL(file) : null,
-      thumbLoading: /\.(ai|eps)$/i.test(file.name),
-    }));
+    return arr.map((file) => {
+      const lower = file.name.toLowerCase();
+      const isPsd = lower.endsWith('.psd') || file.type === 'image/vnd.adobe.photoshop';
+      const isVector = /\.(ai|eps)$/i.test(file.name);
+      const isVideo = file.type?.startsWith('video/');
+      // PSD must NOT get an object-URL thumbnail: <img> cannot decode
+      // PSD bytes, so the tile rendered as a broken image. It gets a
+      // rasterized preview from the thumbnail effect instead (or the
+      // file icon when no preview can be decoded).
+      const thumbLoading = isVector || isPsd || isVideo;
+      return {
+        id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        originalSize: file.size,
+        compressedSize: null,
+        result: null,
+        error: null,
+        errorInfo: null,
+        processing: false,
+        thumbnailUrl: !thumbLoading && (file.type?.startsWith('image/') || /\.svg$/i.test(file.name)) ? URL.createObjectURL(file) : null,
+        thumbLoading,
+        previewBlob: null,
+        meta: null, // { width, height, format, hasAlpha } — probed by the thumbnail effect
+      };
+    });
   }
 
-  // Generate thumbnails for AI/EPS via rasterize (MuPDF 150dpi) so preview shows actual vector
+  // Thumbnails + per-file meta. EPS/AI rasterize at the chosen PPI, PSD
+  // decodes (embedded thumbnail first, else raw/RLE planar decode — a
+  // failed decode keeps the file icon, never a hallucinated preview),
+  // video extracts its first frame. Every entry also gets meta
+  // (dimensions / format / alpha) for the row badges.
   useEffect(() => {
-    const pending = files.filter((f) => f.thumbLoading && !f.thumbnailUrl);
+    const pending = files.filter((f) => (f.thumbLoading && !f.thumbnailUrl) || !f.meta);
     if (!pending.length) return;
     let cancelled = false;
     (async () => {
+      const { probeFileMeta } = await import('../services/mediaPreview');
       for (const entry of pending) {
         try {
-          let out;
-          if (/\.(eps|ai)$/i.test(entry.file.name)) {
-            const { epsToJpgPreview } = await import('../services/epsConverter');
-            out = await epsToJpgPreview(entry.file, 200);
-          } else {
-            const { rasterizeVector } = await import('../services/vectorRasterizer');
-            out = await rasterizeVector(entry.file);
+          let blob = entry.previewBlob;
+          let url = entry.thumbnailUrl;
+          if (entry.thumbLoading && !entry.thumbnailUrl) {
+            const lower = entry.file.name.toLowerCase();
+            if (/\.(eps|ai)$/i.test(entry.file.name)) {
+              const { epsToJpgPreview } = await import('../services/epsConverter');
+              const out = await epsToJpgPreview(entry.file, settings.epsPpi || 200);
+              blob = out.blob;
+            } else if (lower.endsWith('.psd') || entry.file.type === 'image/vnd.adobe.photoshop') {
+              const { rasterizePsd } = await import('../services/psdPreview');
+              const out = await rasterizePsd(entry.file);
+              if (!out.placeholder) blob = out.blob;
+            } else if (entry.file.type?.startsWith('video/')) {
+              const { extractVideoFrame } = await import('../services/mediaPreview');
+              const out = await extractVideoFrame(entry.file);
+              blob = out.blob;
+            }
+            if (blob) url = URL.createObjectURL(blob);
           }
           if (cancelled) return;
-          const url = URL.createObjectURL(out.blob);
-          setFiles((prev) => prev.map((x) => (x.id === entry.id ? { ...x, thumbnailUrl: url, thumbLoading: false } : x)));
+          const meta = entry.meta || await probeFileMeta(entry.file, blob);
+          if (cancelled) return;
+          setFiles((prev) => prev.map((x) => (x.id === entry.id ? { ...x, thumbnailUrl: url, thumbLoading: false, previewBlob: blob, meta } : x)));
         } catch {
           if (!cancelled) setFiles((prev) => prev.map((x) => (x.id === entry.id ? { ...x, thumbLoading: false } : x)));
         }
       }
     })();
     return () => { cancelled = true; };
-  }, [files]);
+  }, [files, settings.epsPpi]);
 
-  function addFiles(arr) {
-    const accepted = arr.filter((f) =>
-      f.type?.startsWith('image/') || f.type?.startsWith('video/') || /\.(svg|ai|eps)$/i.test(f.name)
-    );
+  async function addFiles(arr) {
+    const accepted = (arr || []).filter(isSupportedGeneratorFile);
     if (!accepted.length) {
       toast.error('No supported files. Use JPG, PNG, MP4, SVG, AI or EPS.');
       return;
     }
-    // Admin-configurable cap (settings.tools.generator.uploadLimit). 0 /
-    // blank / unset → Infinity (no cap).
-    const cap = getToolUploadLimit(siteSettings, 'generator');
-    setFiles((prev) => {
-      if (!Number.isFinite(cap)) {
-        return [...prev, ...makeFileEntries(accepted)];
-      }
-      const remaining = Math.max(0, cap - prev.length);
-      if (remaining <= 0) {
-        toast.error(`Queue full (max ${cap}). Remove a file first.`);
-        return prev;
-      }
-      const slice = accepted.slice(0, remaining);
-      if (slice.length < accepted.length) {
-        toast.error(`Only ${slice.length} of ${accepted.length} files added (queue limit ${cap}).`);
-      }
-      return [...prev, ...makeFileEntries(slice)];
-    });
+    // Admin-configurable cap (settings.tools.generator.uploadLimit);
+    // the default is 1000 files/batch when no override is set.
+    const cap = resolveGeneratorUploadCap(getToolUploadLimit(siteSettings, 'generator'));
+    const remaining = Math.max(0, cap - files.length);
+    if (remaining <= 0) {
+      toast.error(`Queue full (max ${cap}). Remove a file first.`);
+      return;
+    }
+    const queue = accepted.slice(0, remaining);
+    if (queue.length < accepted.length) {
+      toast.error(`Only ${queue.length} of ${accepted.length} files added (queue limit ${cap}).`);
+    }
+    intakeCancelRef.current = false;
+    setIntake({ done: 0, total: queue.length });
+    let done = 0;
+    for (const chunk of chunkFilesForIntake(queue)) {
+      if (intakeCancelRef.current) break;
+      setFiles((prev) => [...prev, ...makeFileEntries(chunk)]);
+      done += chunk.length;
+      setIntake({ done, total: queue.length });
+      // Yield so progress renders and Cancel can interrupt between chunks.
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    setIntake(null);
+    if (intakeCancelRef.current) toast.info('Intake cancelled.');
   }
 
   function onDrop(e) {
@@ -239,6 +281,8 @@ export default function GeneratorWorkbench() {
   }
 
   function clearAll() {
+    intakeCancelRef.current = true;
+    setIntake(null);
     files.forEach((f) => { try { URL.revokeObjectURL(f.thumbnailUrl); } catch {} });
     setFiles([]);
     setStats({ done: 0, total: 0, success: 0, failed: 0, elapsedMs: 0 });
@@ -310,6 +354,10 @@ export default function GeneratorWorkbench() {
       descPrefix: settings.useDescPrefix ? settings.descPrefix : '',
       descSuffix: settings.useDescSuffix ? settings.descSuffix : '',
       isAIGenerated: settings.isAIGenerated || false,
+      additionalKeywords: settings.useAdditionalKeywords ? settings.additionalKeywords : '',
+      // Active admin master prompt (empty when none is active — the
+      // hardcoded buildPrompt is then the whole instruction).
+      masterPrompt,
     };
   }
 
@@ -408,7 +456,7 @@ export default function GeneratorWorkbench() {
           const targetId = passPending[index].id;
           setFiles((prev) => prev.map((f) =>
             f.id === targetId
-              ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null }
+              ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null, errorInfo: result?.errorInfo || null }
               : f,
           ));
         },
@@ -526,7 +574,7 @@ export default function GeneratorWorkbench() {
         status: 'success',
       });
     } catch (err) {
-      setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, processing: false, error: err.message } : f)));
+      setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, processing: false, error: err.message, errorInfo: err.info || null } : f)));
       toast.error(err.message);
       logUsage({
         uid: currentUser.uid,
@@ -553,9 +601,8 @@ export default function GeneratorWorkbench() {
       downloadFile(buildPromptTxt(valid), 'prompts.txt', 'text/plain;charset=utf-8');
       return;
     }
-    const csv = buildCSV(platform, valid, { exportExt });
-    const suffix = exportExt ? `-${exportExt}` : '';
-    downloadFile(csv, `${platform}-metadata${suffix}.csv`, 'text/csv;charset=utf-8');
+    const csv = buildCSV(platform, valid, buildOptions());
+    downloadFile(csv, `${platform}-metadata.csv`, 'text/csv;charset=utf-8');
   }
 
   async function downloadEmbeddedZip() {
@@ -574,28 +621,22 @@ export default function GeneratorWorkbench() {
         const meta = { title: entry.result.title || '', description: entry.result.description || '', keywords: entry.result.keywords || [] };
         const fileAllowed = isEmbedFileAllowed(entry.file.name, embedTypes);
         if (embedEnabled && fileAllowed) {
-          try {
-            const embeddedBlob = await embedMetadata(entry.file, meta);
-            zip.file(entry.file.name, embeddedBlob);
-          } catch (embedErr) {
-            console.warn('Embed failed for', entry.file.name, embedErr);
+          const { blob, embedded, reason } = await embedMetadataWithReport(entry.file, meta);
+          if (!embedded && reason !== 'unsupported') {
+            console.warn('Embed failed for', entry.file.name, reason);
             embedErrors.push(entry.file.name);
-            zip.file(entry.file.name, entry.file);
           }
+          zip.file(entry.file.name, blob);
         } else {
           zip.file(entry.file.name, entry.file);
         }
         if (includePreviews && /\.e?ps$|\.ai$/i.test(entry.file.name)) {
           try {
             const { epsToJpgPreview } = await import('../services/epsConverter');
-            const preview = await epsToJpgPreview(entry.file, 200);
+            const preview = await epsToJpgPreview(entry.file, settings.epsPpi || 200);
             if (embedEnabled) {
-              try {
-                const jpgWithMeta = await embedMetadata(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
-                zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), jpgWithMeta);
-              } catch {
-                zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), preview.blob);
-              }
+              const { blob } = await embedMetadataWithReport(new File([preview.blob], entry.file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }), meta);
+              zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), blob);
             } else {
               zip.file(entry.file.name.replace(/\.[^.]+$/, '.jpg'), preview.blob);
             }
@@ -659,7 +700,7 @@ export default function GeneratorWorkbench() {
         const targetId = targetIds[index];
         setFiles((prev) => prev.map((f) =>
           f.id === targetId
-            ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null }
+            ? { ...f, processing: false, result: result?.error ? null : result, error: result?.error || null, errorInfo: result?.errorInfo || null }
             : f,
         ));
       },
@@ -838,23 +879,6 @@ export default function GeneratorWorkbench() {
               </button>
             )}
 
-            {mode === 'metadata' && (
-              <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
-                <FileText size={13} />
-                <span>File ext</span>
-                <select
-                  value={exportExt}
-                  onChange={(e) => setExportExt(e.target.value)}
-                  className="bg-transparent focus:outline-none cursor-pointer uppercase tracking-wider"
-                  title="Rewrites every exported filename to this extension"
-                >
-                  {EXPORT_FORMATS.map((ext) => (
-                    <option key={ext || 'original'} value={ext}>{EXPORT_FORMAT_LABELS[ext]}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-
             <button
               onClick={exportNow}
               disabled={!successCount}
@@ -916,6 +940,21 @@ export default function GeneratorWorkbench() {
           </div>
         )}
 
+        {intake && (
+          <div className="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-3.5 py-2.5">
+            <Loader2 size={13} className="animate-spin text-green-500 shrink-0" />
+            <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300">
+              Adding files {intake.done}/{intake.total}…
+            </span>
+            <button
+              onClick={() => { intakeCancelRef.current = true; }}
+              className="ml-auto text-[11px] font-bold text-red-500 hover:underline shrink-0"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
         {/* File result list */}
         <div className="space-y-3">
           {files.map((entry) => (
@@ -927,6 +966,7 @@ export default function GeneratorWorkbench() {
               settings={settings}
               onRemove={() => removeFile(entry.id)}
               onRegenerate={() => handleRegenerate(entry.id)}
+              onNavigate={navigate}
               busy={processing}
             />
           ))}
@@ -945,7 +985,7 @@ export default function GeneratorWorkbench() {
   );
 }
 
-function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, settings }) {
+function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, onNavigate, busy, settings }) {
   const [copiedField, setCopiedField] = useState(null);
   const isPrompt = mode === 'img2prompt';
   const result = entry.result;
@@ -979,7 +1019,7 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, se
             {entry.thumbLoading ? (
               <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-gray-400">
                 <Loader2 size={18} className="animate-spin text-green-500" />
-                <span className="text-[10px] font-bold">Rendering EPS…</span>
+                <span className="text-[10px] font-bold">Rendering…</span>
               </div>
             ) : entry.thumbnailUrl ? (
               <img src={entry.thumbnailUrl} alt="" className="w-full h-full object-cover" />
@@ -1006,6 +1046,25 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, se
               <> → <span className="text-green-600 dark:text-green-400 font-semibold">{formatBytes(entry.compressedSize)}</span></>
             )}
           </p>
+          {entry.meta && (
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {entry.meta.width > 0 && (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+                  {entry.meta.width}×{entry.meta.height}
+                </span>
+              )}
+              {entry.meta.format && (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+                  {entry.meta.format}
+                </span>
+              )}
+              {entry.meta.hasAlpha && (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300">
+                  Alpha
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 min-w-0">
@@ -1028,11 +1087,30 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, busy, se
                   {copiedField === 'error' ? 'Copied!' : 'Copy error'}
                 </button>
               </div>
-              {/* Full error, never truncated: the multi-provider summary
-                  used to read as cut-off ("you have used up y…"). Long
-                  messages wrap; the copy button keeps the exact text
-                  reachable even for very long failures. */}
-              <p className="text-xs text-red-700 dark:text-red-300 leading-relaxed break-words whitespace-pre-wrap">{error}</p>
+              {entry.errorInfo ? (
+                <>
+                  <p className="text-xs font-bold text-red-700 dark:text-red-300">{entry.errorInfo.title}</p>
+                  <p className="text-xs text-red-700 dark:text-red-300 leading-relaxed break-words whitespace-pre-wrap mt-0.5">{entry.errorInfo.description}</p>
+                  {entry.errorInfo.hint && (
+                    <p className="text-xs text-red-600/80 dark:text-red-300/70 leading-relaxed mt-1">{entry.errorInfo.hint}</p>
+                  )}
+                  {entry.errorInfo.actionText && entry.errorInfo.actionHref && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate?.(entry.errorInfo.actionHref)}
+                      className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-red-700 dark:text-red-300 underline underline-offset-2"
+                    >
+                      {entry.errorInfo.actionText} →
+                    </button>
+                  )}
+                </>
+              ) : (
+                /* Full error, never truncated: the multi-provider summary
+                   used to read as cut-off ("you have used up y…"). Long
+                   messages wrap; the copy button keeps the exact text
+                   reachable even for very long failures. */
+                <p className="text-xs text-red-700 dark:text-red-300 leading-relaxed break-words whitespace-pre-wrap">{error}</p>
+              )}
             </div>
           ) : (
             <>

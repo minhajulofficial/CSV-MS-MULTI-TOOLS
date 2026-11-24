@@ -207,14 +207,43 @@ export default function GeneratorControls({
                 value={settings.negativeKeywords || ''}
                 onChange={(v) => updateSetting('negativeKeywords', v)}
               />
+              <ToggleWithInput
+                label="Additional Keywords"
+                icon={<Sparkles size={11} />}
+                placeholder="comma-separated, e.g. red car, vintage, street"
+                hint="Prepended to every file's keyword list (before the AI keywords)."
+                checked={settings.useAdditionalKeywords}
+                onToggle={(v) => updateSetting('useAdditionalKeywords', v)}
+                value={settings.additionalKeywords || ''}
+                onChange={(v) => updateSetting('additionalKeywords', v)}
+              />
             </div>
 
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/30 text-[10px] text-amber-700 dark:text-amber-300">
               <ImageIcon size={11} />
-              <span>"isolated on transparent background" is auto-added for PNGs.</span>
+              <span>Transparent-background wording is added automatically when a PNG/WebP actually has transparency.</span>
             </div>
 
             <OptionalOptions settings={settings} updateSetting={updateSetting} />
+
+            <div>
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-2">EPS Preview Quality</p>
+              <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700">
+                <span className="text-[11px] font-semibold text-gray-700 dark:text-gray-200">Raster preview DPI</span>
+                <select
+                  value={settings.epsPpi || 200}
+                  onChange={(e) => updateSetting('epsPpi', Number(e.target.value))}
+                  className="bg-transparent focus:outline-none cursor-pointer text-[11px] font-bold text-gray-700 dark:text-gray-200"
+                  title="Resolution used when rasterizing EPS/AI previews"
+                >
+                  <option value={72}>72 DPI</option>
+                  <option value={150}>150 DPI</option>
+                  <option value={200}>200 DPI (default)</option>
+                  <option value={300}>300 DPI</option>
+                </select>
+              </label>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">Higher DPI = sharper EPS/AI previews (slower on large files).</p>
+            </div>
 
             {isDream && (
               <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-2">

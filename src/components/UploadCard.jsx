@@ -9,18 +9,6 @@ import { logUsage } from '../services/usageService';
 import { PLATFORMS, buildCSV, buildPromptTxt, buildPromptCsv, downloadFile } from '../services/csvFormats';
 import AuthModal from './AuthModal';
 
-const EXPORT_FORMATS = ['', 'eps', 'ai', 'svg', 'jpg', 'jpeg', 'png', 'psd'];
-const EXPORT_FORMAT_LABELS = {
-  '': 'Original extension',
-  eps: 'EPS',
-  ai: 'AI',
-  svg: 'SVG',
-  jpg: 'JPG',
-  jpeg: 'JPEG',
-  png: 'PNG',
-  psd: 'PSD',
-};
-
 export default function UploadCard({ mode, settings, platform }) {
   const { currentUser, userDoc, refreshUserDoc } = useAuth();
   const toast = useToast();
@@ -32,7 +20,6 @@ export default function UploadCard({ mode, settings, platform }) {
   const [dragOver, setDragOver] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [exportPlatform, setExportPlatform] = useState('general');
-  const [exportExt, setExportExt] = useState('');
   const [showExportMenu, setShowExportMenu] = useState(false);
   const fileInputRef = useRef();
 
@@ -183,9 +170,8 @@ export default function UploadCard({ mode, settings, platform }) {
     const valid = results.filter((r) => !r.error);
     if (!valid.length) return;
     const platformId = platformOverride || exportPlatform;
-    const csv = buildCSV(platformId, valid, { exportExt });
-    const suffix = exportExt ? `-${exportExt}` : '';
-    downloadFile(csv, `${platformId}-metadata${suffix}.csv`, 'text/csv;charset=utf-8');
+    const csv = buildCSV(platformId, valid, {});
+    downloadFile(csv, `${platformId}-metadata.csv`, 'text/csv;charset=utf-8');
     setShowExportMenu(false);
   }
 
@@ -252,7 +238,7 @@ export default function UploadCard({ mode, settings, platform }) {
           <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 mb-3">
             {files.map((file, i) => (
               <div key={i} className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-                {file.type.startsWith('image/') || /\.svg$/i.test(file.name) ? (
+                {(file.type.startsWith('image/') && file.type !== 'image/vnd.adobe.photoshop' && !/\.psd$/i.test(file.name)) || /\.svg$/i.test(file.name) ? (
                   <img src={URL.createObjectURL(file)} alt="" className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
@@ -291,20 +277,6 @@ export default function UploadCard({ mode, settings, platform }) {
               <div className="flex items-center gap-2 flex-wrap">
                 {mode === 'metadata' && (
                   <>
-                    <label className="flex items-center gap-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 select-none">
-                      <FileText size={11} />
-                      File ext
-                      <select
-                        value={exportExt}
-                        onChange={(e) => setExportExt(e.target.value)}
-                        className="bg-transparent focus:outline-none cursor-pointer uppercase tracking-wider text-gray-700 dark:text-gray-200"
-                        title="Rewrites every exported filename to this extension"
-                      >
-                        {EXPORT_FORMATS.map((ext) => (
-                          <option key={ext || 'original'} value={ext}>{EXPORT_FORMAT_LABELS[ext]}</option>
-                        ))}
-                      </select>
-                    </label>
                     <div className="relative">
                       <button
                         onClick={() => setShowExportMenu((s) => !s)}

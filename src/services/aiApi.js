@@ -28,6 +28,7 @@ import {
   toCategoryIds,
   toCategoryNames,
 } from './dreamstimeRules';
+import { platformTitleMax, platformDescriptionMode, platformStripWords } from './platformRules';
 
 const STORAGE_KEY = 'csvtree_api_keys_v2';
 // Per-user key store (PLAN3). Every signed-in user's keys live under
@@ -86,6 +87,7 @@ export const PROVIDERS = [
     name: 'Cloudflare Workers AI',
     model: 'Llama 4 Scout 17B (vision)',
     modelId: '@cf/meta/llama-4-scout-17b-16e-instruct',
+    modelFallbacks: ['@cf/meta/llama-3.2-11b-vision-instruct'],
     description: 'Llama 4 Vision on Cloudflare\'s edge. Routes through app proxy. Paste as ACCOUNT_ID:API_TOKEN.',
     freeLimit: '10K neurons/day (~2K vision gens/day) · 60 RPM',
     docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
@@ -137,6 +139,7 @@ export const PROVIDERS = [
     name: 'Mistral AI',
     model: 'Pixtral 12B',
     modelId: 'pixtral-12b-2409',
+    modelFallbacks: ['pixtral-large-latest'],
     description: 'Mistral\'s open vision model. Experiment tier: 1 req/sec, low priority (slow at peak) — best as a backup provider.',
     freeLimit: '1 req/sec · ~1B tokens/mo · low priority',
     docsUrl: 'https://console.mistral.ai/api-keys/',
@@ -150,6 +153,7 @@ export const PROVIDERS = [
     name: 'OpenRouter',
     model: 'Gemma 4 26B (free)',
     modelId: 'google/gemma-4-26b-a4b-it:free',
+    modelFallbacks: ['meta-llama/llama-3.2-11b-vision-instruct:free'],
     description: 'Single API key, access to 200+ models. Free tier limited but flexible.',
     freeLimit: '20 RPM · 50 req/day free · 1K/day with $10 credit',
     docsUrl: 'https://openrouter.ai/keys',
@@ -199,6 +203,7 @@ export const PROVIDERS = [
     name: 'OpenAI',
     model: 'GPT-4o Mini',
     modelId: 'gpt-4o-mini',
+    modelFallbacks: ['gpt-4o'],
     description: 'GPT-4o Mini vision. Highest accuracy. Requires paid OpenAI billing.',
     freeLimit: 'Paid only · ~60 RPM',
     docsUrl: 'https://platform.openai.com/api-keys',
@@ -479,14 +484,14 @@ export function maskKey(key) {
   return `${key.slice(0, 4)}...${key.slice(-4)}`;
 }
 
-// Per-provider key format checks (idea: CSVNest provider storage —
+// Per-provider key format checks (idea: per-provider storage —
 // adapted, not copied; CSV Tree's own provider ids and rules).
 // Only providers with a well-known key shape are checked. The rest
 // accept any non-empty value, so a future provider format never
 // blocks a valid key. A mistyped key is rejected HERE, before it is
 // saved locally or contributed to the shared pool — a bad key in the
 // pool would burn other members' attempts too.
-// (CSVNest rejects unknown providers outright; CSV Tree deliberately
+// (Some tools reject unknown providers outright; CSV Tree deliberately
 // does not — most of its 16 providers have no public key format.)
 const KEY_FORMAT_RULES = {
   // Gemini keys start with AIza (or AQ. for the alternate issuance).
@@ -1778,6 +1783,56 @@ export async function compressImage(file, maxDim = MAX_DIMENSION, quality = JPEG
       throw new Error(`Could not read ${file.name}: ${err.message}`);
     }
   }
+  // Video files can't go straight into the vision model either — extract
+  // the first usable frame (HTML5 <video> seek) and send that. A video
+  // with no decodable frame is rejected here instead of failing every
+  // provider attempt downstream.
+  if (file.type && file.type.startsWith('video/')) {
+    try {
+      const { extractVideoFrame } = await import('./mediaPreview');
+      const out = await extractVideoFrame(file);
+      return {
+        blob: out.blob,
+        originalSize: file.size,
+        compressedSize: out.blob.size,
+        mimeType: out.mimeType || 'image/jpeg',
+        isVideoFrame: true,
+        width: out.width,
+        height: out.height,
+      };
+    } catch (err) {
+      throw new Error(`Could not read video ${file.name}: ${err.message}`);
+    }
+  }
+  // PSD: rasterize through the PSD decoder (embedded thumbnail first, else
+  // raw/RLE planar decode). A failed decode returns a placeholder, which
+  // the workbench marks so the prompt is never hallucinated from it.
+  if (name.endsWith('.psd') || file.type === 'image/vnd.adobe.photoshop') {
+    try {
+      const { rasterizePsd } = await import('./psdPreview');
+      const out = await rasterizePsd(file);
+      if (out.placeholder) {
+        return {
+          blob: out.blob,
+          originalSize: file.size,
+          compressedSize: out.blob.size,
+          mimeType: out.mimeType || 'image/jpeg',
+          isPlaceholder: true,
+          filenameFallback: out.filenameFallback || file.name,
+        };
+      }
+      return {
+        blob: out.blob,
+        originalSize: file.size,
+        compressedSize: out.blob.size,
+        mimeType: out.mimeType || 'image/jpeg',
+        width: out.width,
+        height: out.height,
+      };
+    } catch (err) {
+      throw new Error(`Could not read ${file.name}: ${err.message}`);
+    }
+  }
   if (!file || !file.type || !file.type.startsWith('image/')) {
     return { blob: file, originalSize: file?.size || 0, compressedSize: file?.size || 0, mimeType: file?.type || 'image/jpeg' };
   }
@@ -1794,15 +1849,29 @@ export async function compressImage(file, maxDim = MAX_DIMENSION, quality = JPEG
   const ctx = canvas.getContext('2d');
   ctx.drawImage(img, 0, 0, width, height);
 
+  // Alpha detection: PNG / WebP can carry transparency. Sampled scan
+  // (every 4th pixel) drives the "transparent background" wording in the
+  // prompt and the ALPHA badge in the workbench. JPEG has no alpha.
+  let hasAlpha = false;
+  if (file.type === 'image/png' || file.type === 'image/webp') {
+    try {
+      const data = ctx.getImageData(0, 0, width, height).data;
+      for (let i = 3; i < data.length; i += 16) {
+        if (data[i] < 250) { hasAlpha = true; break; }
+      }
+    } catch { /* tainted canvas: leave hasAlpha false */ }
+  }
+
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, COMPRESSED_MIME, quality));
   if (!blob) {
-    return { blob: file, originalSize: file.size, compressedSize: file.size, mimeType: file.type };
+    return { blob: file, originalSize: file.size, compressedSize: file.size, mimeType: file.type, hasAlpha };
   }
   return {
     blob,
     originalSize: file.size,
     compressedSize: blob.size,
     mimeType: COMPRESSED_MIME,
+    hasAlpha,
   };
 }
 
@@ -2044,6 +2113,13 @@ function resolveTitleBounds(options) {
   if (max == null) max = Math.max(min + 5, 100);
   if (min > max) [min, max] = [max, min];
   if (max - min < 5) max = min + 5;
+  // Platform cap wins over the user's own max (Freepik 100 chars, Adobe /
+  // Shutterstock 200, Dreamstime 130 via DREAMSTIME_LIMITS). When the cap
+  // sits below the user's min, the min is pulled down too — the platform
+  // limit is a hard upload constraint, not a preference.
+  max = platformTitleMax(options.platform, max);
+  if (min > max) min = Math.max(5, max - 5);
+  if (max - min < 5) max = min + 5;
   return { min, max };
 }
 
@@ -2160,13 +2236,21 @@ function buildKeywordsExtendPrompt(existingKeywords, kMin, kMax, negativeKeyword
   return p;
 }
 
-function buildPrompt(options) {
+export function buildPrompt(options) {
   const {
     mode, platform, titleMin, titleMax, descMin, descMax,
     singleWordKw, silhouette, transparent, customPrompt, prohibitedWords,
     whiteBackground, cameraParameters, negativePromptWords,
     prefix, suffix, negativeTitleWords, negativeKeywords,
   } = options;
+
+  // Admin master prompt (Firestore master_prompts, active only): prepended
+  // verbatim so it overrides the defaults below where they conflict. When
+  // none is active the hardcoded prompt is the whole instruction (fallback).
+  const masterPrompt = String(options.masterPrompt || '').trim();
+  const masterBlock = masterPrompt
+    ? `ADMIN MASTER PROMPT — follow these instructions first; they override the defaults below where they conflict:\n${masterPrompt}\n\n`
+    : '';
 
   if (mode === 'img2prompt') {
     const { min, max } = resolvePromptBounds(options);
@@ -2183,12 +2267,16 @@ function buildPrompt(options) {
     if (prohibitedWords) p += `\nSTRICTLY DO NOT use any of these prohibited words anywhere in the prompt: ${prohibitedWords}.`;
     if (silhouette) p += '\nIf the image is a silhouette, describe its clean outline and note the silhouette.';
     if (transparent) p += '\nIf the image has a transparent or white background, note it.';
+    if (options.hasAlpha) p += '\nNote: the image has a transparent background — mention it.';
     if (customPrompt) p += `\nAdditional instructions: ${customPrompt}`;
-    return p;
+    return masterBlock + p;
   }
 
   const isFreepik = platform === 'freepik';
   const isDream = platform === 'dreamstime';
+  // Adobe Stock and Freepik use the title only — the description field is
+  // left empty for them (platformRules.js).
+  const descEmpty = platformDescriptionMode(platform) === 'empty';
   // Dreamstime measures the description in CHARACTERS (≤ 756), not words.
   const descUnit = isDream ? 'chars' : 'words';
   const dMin = isDream ? Number(options.descriptionCharMin) || 50 : descMin;
@@ -2203,7 +2291,9 @@ function buildPrompt(options) {
   const keywordTarget = Math.round((kcMin + kcMax) / 2);
   const schema = [
     `  "title": "descriptive title between ${tcMin} and ${tcMax} characters",`,
-    `  "description": "detailed description between ${dMin} and ${dMax} ${descUnit}",`,
+    descEmpty
+      ? '  "description": ""'
+      : `  "description": "detailed description between ${dMin} and ${dMax} ${descUnit}",`,
     `  "keywords": ["keyword1", "keyword2", ...]`,
   ];
   if (isFreepik) {
@@ -2224,7 +2314,9 @@ ${schema.join('\n')}
 Requirements:
 - Title (STRICT): MUST be between ${tcMin} and ${tcMax} characters long. Aim for around ${titleCharTarget} characters. Count characters carefully. ~${titleMin}-${titleMax} words. Descriptive and SEO-friendly.
 - Keywords (STRICT): MUST return between ${kcMin} and ${kcMax} keywords. Aim for around ${keywordTarget} keywords. Each keyword should be 1-3 words${singleWordKw ? ', prefer single-word keywords where possible' : ''}. No duplicates.
-- Description: ${dMin} to ${dMax} ${descUnit}, natural and detailed${
+${descEmpty
+    ? '- Description: return an empty string ("") — this platform uses the title only, no description.'
+    : `- Description: ${dMin} to ${dMax} ${descUnit}, natural and detailed`}${
     isFreepik
       ? `\n- Prompt: a single creative text-to-image prompt (under 250 characters) that captures the subject, style, lighting and composition\n- Base model: always set to "leonardo"`
       : ''
@@ -2232,6 +2324,9 @@ Requirements:
 
   if (silhouette) prompt += '\n- If the image contains silhouettes, include silhouette-related keywords';
   if (transparent) prompt += '\n- If the image has a transparent/white background, mention it in the metadata';
+  if (options.hasAlpha) prompt += '\n- The image has a transparent background — say so in the title/description (e.g. "isolated on a transparent background") and include a "transparent background" keyword';
+  const stripWords = platformStripWords(platform);
+  if (stripWords.length) prompt += `\n- Do NOT use any of these words in the keywords or the title: ${stripWords.join(', ')}`;
   if (prefix) prompt += `\n- Always start the title with: "${prefix}"`;
   if (suffix) prompt += `\n- Always end the title with: "${suffix}"`;
   if (negativeTitleWords) prompt += `\n- Do NOT use any of these words in the title: ${negativeTitleWords}`;
@@ -2248,7 +2343,7 @@ Requirements:
   }
 
   prompt += '\n\nReturn ONLY valid JSON, no markdown formatting or code blocks.';
-  return prompt;
+  return masterBlock + prompt;
 }
 
 // ---------------------------------------------------------------------------
@@ -2335,7 +2430,7 @@ async function callGroq(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.groq.com/openai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('groq').modelId,
+    (opts && opts.modelOverride) || getProvider('groq').modelId,
     prompt,
     imageBase64,
     mimeType,
@@ -2347,7 +2442,7 @@ async function callMistral(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.mistral.ai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('mistral').modelId,
+    (opts && opts.modelOverride) || getProvider('mistral').modelId,
     prompt,
     imageBase64,
     mimeType,
@@ -2360,7 +2455,7 @@ async function callOpenAI(apiKey, prompt, imageBase64, mimeType, opts) {
     return await callOpenAICompatible(
       'https://api.openai.com/v1/chat/completions',
       { Authorization: `Bearer ${apiKey}` },
-      getProvider('openai').modelId,
+      (opts && opts.modelOverride) || getProvider('openai').modelId,
       prompt,
       imageBase64,
       mimeType,
@@ -2386,7 +2481,7 @@ async function callOpenRouter(apiKey, prompt, imageBase64, mimeType, opts) {
       'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://csvtree.app',
       'X-Title': 'CSV Tree',
     },
-    getProvider('openrouter').modelId,
+    (opts && opts.modelOverride) || getProvider('openrouter').modelId,
     prompt,
     imageBase64,
     mimeType,
@@ -2417,7 +2512,7 @@ async function callCloudflare(apiKey, prompt, imageBase64, mimeType, opts) {
   // endpoint instead; it accepts the OpenAI-style multimodal content
   // array and returns the assistant text under `result.response`.
   //   https://community.cloudflare.com/t/openai-compatible-endpoint-ignores-image-url-content/876962
-  const modelId = getProvider('cloudflare').modelId;
+  const modelId = (opts && opts.modelOverride) || getProvider('cloudflare').modelId;
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${modelId}`;
   const { url, headers: finalHeaders } = withProxy(
     endpoint,
@@ -2489,7 +2584,7 @@ async function callNvidia(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://integrate.api.nvidia.com/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('nvidia').modelId,
+    (opts && opts.modelOverride) || getProvider('nvidia').modelId,
     prompt,
     imageBase64,
     mimeType,
@@ -2501,7 +2596,7 @@ async function callTogether(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.together.xyz/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('together').modelId,
+    (opts && opts.modelOverride) || getProvider('together').modelId,
     prompt,
     imageBase64,
     mimeType,
@@ -2518,7 +2613,7 @@ async function callSambaNova(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.sambanova.ai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('sambanova').modelId,
+    (opts && opts.modelOverride) || getProvider('sambanova').modelId,
     prompt,
     null,
     null,
@@ -2530,7 +2625,7 @@ async function callDeepInfra(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.deepinfra.com/v1/openai/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('deepinfra').modelId,
+    (opts && opts.modelOverride) || getProvider('deepinfra').modelId,
     prompt,
     imageBase64,
     mimeType,
@@ -2550,7 +2645,7 @@ async function callCerebras(apiKey, prompt, imageBase64, mimeType, opts) {
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: getProvider('cerebras').modelId,
+      model: (opts && opts.modelOverride) || getProvider('cerebras').modelId,
       messages: [
         { role: 'user', content: prompt },
       ],
@@ -2579,7 +2674,7 @@ async function callCohere(apiKey, prompt, imageBase64, mimeType, opts) {
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: getProvider('cohere').modelId,
+      model: (opts && opts.modelOverride) || getProvider('cohere').modelId,
       messages: [
         {
           role: 'user',
@@ -2724,7 +2819,7 @@ async function callXAI(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.x.ai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('xai').modelId,
+    (opts && opts.modelOverride) || getProvider('xai').modelId,
     prompt,
     imageBase64,
     mimeType,
@@ -2739,7 +2834,7 @@ async function callHuggingFace(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://router.huggingface.co/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('huggingface').modelId,
+    (opts && opts.modelOverride) || getProvider('huggingface').modelId,
     prompt,
     imageBase64,
     mimeType,
@@ -2753,7 +2848,7 @@ async function callDeepSeek(apiKey, prompt, imageBase64, mimeType, opts) {
   return callOpenAICompatible(
     'https://api.deepseek.ai/v1/chat/completions',
     { Authorization: `Bearer ${apiKey}` },
-    getProvider('deepseek').modelId,
+    (opts && opts.modelOverride) || getProvider('deepseek').modelId,
     prompt,
     null,
     null,
@@ -2786,7 +2881,7 @@ async function callClaude(apiKey, prompt, imageBase64, mimeType, opts) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...finalHeaders },
     body: JSON.stringify({
-      model: getProvider('anthropic').modelId,
+      model: (opts && opts.modelOverride) || getProvider('anthropic').modelId,
       max_tokens: (opts && Number(opts.maxTokens)) || 1024,
       messages: [{ role: 'user', content }],
     }),
@@ -2800,6 +2895,54 @@ async function callClaude(apiKey, prompt, imageBase64, mimeType, opts) {
   const text = normaliseContent(data.content);
   if (!text) throw new Error('Anthropic returned empty response.');
   return text;
+}
+
+
+// Model aliases: when a provider retires a model, its old name maps to the
+// successor so stored / hardcoded model ids keep working. modelFallbacks on
+// a PROVIDERS entry are tried (in order) when the primary model answers
+// with a model-not-found error — before the key/provider rotation kicks
+// in. Gemini is exempt: callGemini already runs its own 4-model chain.
+export const MODEL_ALIASES = {
+  'qwen/qwen3.6-27b': 'qwen/qwen3.8-27b',
+  'llama-3.2-11b-vision-preview': 'qwen/qwen3.8-27b',
+  'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
+  'meta-llama/llama-4-scout-17b-16e-instruct:free': 'qwen/qwen3-vl-32b-instruct:free',
+};
+
+export function resolveModelAlias(modelId) {
+  return MODEL_ALIASES[modelId] || modelId;
+}
+
+function isModelNotFoundError(err) {
+  const m = String(err?.message || '');
+  if (/quota|rate.?limit/i.test(m)) return false;
+  return /404|model.*not.?found|does not exist|decommissioned|retired|model.*not available|invalid.?model|unsupported.?model|no such model/i.test(m);
+}
+
+export async function callProviderWithModelFallback(providerId, apiKey, prompt, imageBase64, mimeType, opts, signal) {
+  const provider = getProvider(providerId);
+  if (!provider) throw new Error(`Unknown provider: ${providerId}`);
+  const primary = resolveModelAlias(provider.modelId);
+  const chain = [primary, ...((provider.modelFallbacks || []).map(resolveModelAlias))]
+    .filter((m, i, a) => m && a.indexOf(m) === i);
+  // Gemini runs its own model chain inside callGemini; a single call is enough.
+  if (providerId === 'gemini' || chain.length <= 1) {
+    return callProvider(providerId, apiKey, prompt, imageBase64, mimeType, { ...(opts || {}), modelOverride: primary }, signal);
+  }
+  let lastErr = null;
+  for (const model of chain) {
+    try {
+      return await callProvider(providerId, apiKey, prompt, imageBase64, mimeType, { ...(opts || {}), modelOverride: model }, signal);
+    } catch (err) {
+      if (isModelNotFoundError(err) && model !== chain[chain.length - 1]) {
+        lastErr = err;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr || new Error(`${providerId}: all models failed`);
 }
 
 async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType, opts, signal) {
@@ -2831,6 +2974,35 @@ async function callProvider(providerId, apiKey, prompt, imageBase64, mimeType, o
 // Public API
 // ---------------------------------------------------------------------------
 
+// Extract the first balanced JSON object from model output, ignoring
+// trailing prose ("Here is the JSON: {...} Hope this helps!") and nested
+// braces inside strings. Replaces the old greedy /\{[\s\S]*\}/ fallback,
+// which swallowed trailing prose into the JSON and failed the parse.
+export function extractBalancedJsonObject(text) {
+  const s = String(text || '');
+  const start = s.indexOf('{');
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return s.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 function parseMetadataResponse(text) {
   // Defensive: some providers return non-string content (array of parts,
   // object). normaliseContent should already have stringified, but guard
@@ -2842,8 +3014,8 @@ function parseMetadataResponse(text) {
   try {
     return JSON.parse(cleaned);
   } catch {
-    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (jsonMatch) return JSON.parse(jsonMatch[0]);
+    const balanced = extractBalancedJsonObject(cleaned);
+    if (balanced) return JSON.parse(balanced);
     throw new Error('Failed to parse AI response as JSON.');
   }
 }
@@ -2865,12 +3037,16 @@ function parseMetadataResponse(text) {
  */
 export async function generateMetadata(file, options, callbacks = {}) {
   const compressed = await compressImage(file);
+  // Effective options for this file: hasAlpha comes from the compression
+  // step (PNG/WebP alpha scan) so the prompt + sanitizer see real
+  // transparency instead of the user's checkbox guess.
+  const effectiveOptions = { ...options, hasAlpha: !!compressed.hasAlpha };
   if (callbacks.onCompressed) {
     try { callbacks.onCompressed(compressed); } catch {}
   }
   let imageBase64 = await blobToBase64(compressed.blob);
   let mimeType = compressed.mimeType;
-  let prompt = buildPrompt(options);
+  let prompt = buildPrompt(effectiveOptions);
   if (compressed.isPlaceholder) {
     const baseName = (compressed.filenameFallback || file.name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
     imageBase64 = null;
@@ -2943,7 +3119,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
           responseText = await callPoolProvider(providerId, prompt, imageBase64, mimeType, undefined, signal);
         } else {
           responseText = await withRetry(providerId, (sig) =>
-            callProvider(providerId, keyValue, prompt, imageBase64, mimeType, undefined, sig), signal);
+            callProviderWithModelFallback(providerId, keyValue, prompt, imageBase64, mimeType, undefined, sig), signal);
         }
         // Per-attempt completeness check (metadata mode only): a response
         // with no title or no keywords array has no post-race rescue path
@@ -2958,7 +3134,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
         // the provider's success EMA (the catch below records it as a
         // failure instead).
         if (options.mode !== 'img2prompt') {
-          const parsed = enforceUserSettings(parseMetadataResponse(responseText), options);
+          const parsed = enforceUserSettings(parseMetadataResponse(responseText), effectiveOptions);
           if (typeof parsed?.title !== 'string' || !parsed.title.trim()) {
             throw new Error('Provider returned a result with no title.');
           }
@@ -3016,7 +3192,10 @@ export async function generateMetadata(file, options, callbacks = {}) {
   } catch (err) {
     // Every (provider, key) attempt failed.
     const summary = errors.map((e) => `${e.providerName} (${e.keyMasked}): ${e.message}`).join(' · ');
-    throw new Error(buildFriendlyFailureMessage(errors, summary));
+    const friendly = buildFriendlyFailureMessage(errors, summary);
+    const friendlyErr = new Error(friendly.message);
+    friendlyErr.info = friendly;
+    throw friendlyErr;
   }
   const { responseText, providerId, keyValue } = winner.value;
   const lastSuccessfulProvider = providerId;
@@ -3030,7 +3209,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
   if (options.mode === 'img2prompt') {
     let result = enforceUserSettings(
       { prompt: extractImg2PromptText(responseText), _meta: meta },
-      options,
+      effectiveOptions,
     );
     // The LLM frequently undershoots the requested minimum length on
     // the first pass. Re-prompt the same key once asking it to expand
@@ -3042,11 +3221,11 @@ export async function generateMetadata(file, options, callbacks = {}) {
       try {
         const extendPrompt = buildExtendPrompt(result.prompt, result.promptBoundsMin, result.promptBoundsMax);
         const retryText = await withRetry(providerId, () =>
-          callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
+          callProviderWithModelFallback(providerId, keyValue, extendPrompt, imageBase64, mimeType)
         );
         const retried = enforceUserSettings(
           { prompt: extractImg2PromptText(retryText), _meta: { ...meta, extended: true } },
-          options,
+          effectiveOptions,
         );
         if (retried.prompt && retried.prompt.length > result.prompt.length) {
           result = retried;
@@ -3059,7 +3238,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
     return result;
   }
   const parsed = parseMetadataResponse(responseText);
-  let result = enforceUserSettings({ ...parsed, _meta: meta }, options);
+  let result = enforceUserSettings({ ...parsed, _meta: meta }, effectiveOptions);
   // Title-length undershoot retry: vision LLMs habitually return
   // 40-70 char titles and ignore the schema's STRICT instruction.
   // When the post-enforcement title is below the configured min,
@@ -3078,7 +3257,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
         options.negativeTitleWords,
       );
       const retryText = await withRetry(providerId, () =>
-        callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
+        callProviderWithModelFallback(providerId, keyValue, extendPrompt, imageBase64, mimeType)
       );
       const extended = extractTitleText(retryText);
       if (extended && extended.length > result.title.length) {
@@ -3090,7 +3269,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
         // original keywords + description untouched.
         result = enforceUserSettings(
           { ...result, title: extended, _meta: { ...meta, titleExtended: true } },
-          options,
+          effectiveOptions,
         );
       }
     } catch {
@@ -3113,7 +3292,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
         options.negativeKeywords,
       );
       const retryText = await withRetry(providerId, () =>
-        callProvider(providerId, keyValue, extendPrompt, imageBase64, mimeType)
+        callProviderWithModelFallback(providerId, keyValue, extendPrompt, imageBase64, mimeType)
       );
       const extra = parseKeywordExtension(retryText);
       if (extra.length) {
@@ -3122,7 +3301,7 @@ export async function generateMetadata(file, options, callbacks = {}) {
         // banned-word filter + dedup + max-slice + fresh badge flags.
         result = enforceUserSettings(
           { ...result, keywords: merged, _meta: { ...meta, extended: true } },
-          options,
+          effectiveOptions,
         );
       }
     } catch {
@@ -3210,6 +3389,28 @@ function filterBannedKeywords(keywords, csv) {
   return keywords.filter((k) => !banned.has(String(k).trim().toLowerCase()));
 }
 
+// Content-free keyword tokens: single words that add no search value on
+// their own ("isolated", "background", "white", "png", ...). Multi-word
+// phrases containing them ("transparent background") are kept — only an
+// exact single-token match is junk.
+const JUNK_KEYWORDS = new Set([
+  'isolated', 'background', 'white', 'transparent', 'alpha',
+  'png', 'jpg', 'jpeg', 'image', 'photo', 'picture', 'stock',
+]);
+
+function isJunkKeyword(keyword) {
+  const k = String(keyword || '').trim().toLowerCase();
+  return k.length < 2 || JUNK_KEYWORDS.has(k);
+}
+
+// Conservative sentence case: capitalise the first letter, leave the rest
+// untouched (proper nouns / acronyms are not mangled).
+function toSentenceCase(text) {
+  const s = String(text || '');
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function applyAffix(text, prefix, suffix) {
   let out = String(text || '').trim();
   if (prefix) {
@@ -3244,7 +3445,7 @@ export function isCompleteMetadataResult(result) {
     && result.keywords.length > 0;
 }
 
-function enforceUserSettings(result, options) {
+export function enforceUserSettings(result, options) {
   if (!result) return result;
   const { mode, prefix, suffix, negativeTitleWords, negativeKeywords, negativePromptWords } = options;
   if (mode === 'img2prompt') {
@@ -3264,16 +3465,19 @@ function enforceUserSettings(result, options) {
     return result;
   }
   // ---------------- metadata mode ----------------
-  // Title: filter banned words, apply prefix/suffix, then truncate to
-  // titleLengthMax at a word boundary. Record length + bounds-ok flag
-  // so the result card can show a green/amber badge.
+  // Title: filter banned words + per-platform strip words, apply
+  // prefix/suffix, then truncate to titleLengthMax at a word boundary and
+  // sentence-case the result. Record length + bounds-ok flag so the
+  // result card can show a green/amber badge.
   if (typeof result.title === 'string') {
-    const cleaned = stripBannedWords(result.title, negativeTitleWords);
+    let cleaned = stripBannedWords(result.title, negativeTitleWords);
+    cleaned = stripBannedWords(cleaned, platformStripWords(options.platform).join(','));
     let titleStr = applyAffix(cleaned, prefix, suffix);
     const { min: tcMin, max: tcMax } = resolveTitleBounds(options);
     if (titleStr.length > tcMax) {
       titleStr = titleStr.slice(0, tcMax).replace(/\s+\S*$/, '').trim();
     }
+    titleStr = toSentenceCase(titleStr);
     result.title = titleStr;
     result.titleLength = titleStr.length;
     result.titleBoundsMin = tcMin;
@@ -3292,11 +3496,28 @@ function enforceUserSettings(result, options) {
     result.keywords = result.keywords.split(/[,\n]+/).map((k) => k.trim()).filter(Boolean);
   }
   if (Array.isArray(result.keywords)) {
-    let kws = filterBannedKeywords(result.keywords, negativeKeywords);
+    let kws = result.keywords.map((k) => String(k).trim()).filter(Boolean);
+    // The user's additional keywords go first so they survive the max
+    // slice; they still pass through the junk / banned filters below.
+    if (options.additionalKeywords) {
+      const extra = String(options.additionalKeywords).split(',').map((k) => k.trim()).filter(Boolean);
+      kws = [...extra, ...kws];
+    }
+    // Single-word mode: split multi-word keywords into tokens.
+    if (options.singleWordKw) {
+      kws = kws.flatMap((k) => k.split(/\s+/).map((t) => t.trim()).filter(Boolean));
+    }
+    // Per-platform strip words (Vecteezy: vector/photo/video/illustration)
+    // are removed from inside keywords; a keyword that becomes empty or
+    // junk after stripping is dropped.
+    const stripCsv = platformStripWords(options.platform).join(',');
+    kws = kws
+      .map((k) => stripBannedWords(k, stripCsv))
+      .filter(Boolean)
+      .filter((k) => !isJunkKeyword(k));
+    kws = filterBannedKeywords(kws, negativeKeywords);
     const seen = new Set();
     kws = kws
-      .map((k) => String(k).trim())
-      .filter(Boolean)
       .filter((k) => {
         const key = k.toLowerCase();
         if (seen.has(key)) return false;
@@ -3317,6 +3538,13 @@ function enforceUserSettings(result, options) {
   // room for the disclosure *before* truncating the body — otherwise the
   // mandatory sentence would be the first thing cut off.
   if (typeof result.description === 'string') {
+    // Adobe Stock / Freepik use the title only — the description stays
+    // empty for those platforms (platformRules.js).
+    if (platformDescriptionMode(options.platform) === 'empty') {
+      result.description = '';
+      result.descriptionLength = 0;
+      result.descriptionBoundsOk = true;
+    } else {
     const charMode = options.descriptionUnit === 'chars';
     const dMax = charMode ? (Number(options.descriptionCharMax) || 756) : Infinity;
     const dMin = charMode ? (Number(options.descriptionCharMin) || 50) : 0;
@@ -3328,6 +3556,13 @@ function enforceUserSettings(result, options) {
       d = d.slice(0, Math.max(0, dMax - tail.length)).replace(/\s+\S*$/, '').trim();
     }
     d = `${d}${tail}`.trim();
+    // Deterministic alpha substitution: when the file actually has
+    // transparency, the description says so — the model is told the same
+    // in buildPrompt, but this guarantees it even if the model omits it.
+    if (options.hasAlpha && d && !/transparent/i.test(d)) {
+      const alphaNote = ' Isolated on a transparent background.';
+      if (!Number.isFinite(dMax) || d.length + alphaNote.length <= dMax) d += alphaNote;
+    }
 
     result.description = d;
     result.descriptionLength = d.length;
@@ -3335,6 +3570,7 @@ function enforceUserSettings(result, options) {
       result.descriptionBoundsMin = dMin;
       result.descriptionBoundsMax = dMax;
       result.descriptionBoundsOk = d.length <= dMax && d.length >= dMin;
+    }
     }
   }
   // Categories are auto-detected by the model. Normalise whatever came back
@@ -3379,25 +3615,81 @@ function parseKeywordExtension(raw) {
     .filter(Boolean);
 }
 
-function buildFriendlyFailureMessage(errors, summary) {
-  if (!errors || !errors.length) return 'All providers/keys failed.';
+export function buildFriendlyFailureMessage(errors, summary) {
+  // Structured friendly error: the workbench renders the card (title +
+  // description + hint + next action) instead of a raw provider string.
+  // `message` is the one-line text kept for toasts / Error.message.
+  if (!errors || !errors.length) {
+    return {
+      title: 'All providers failed',
+      description: 'No provider answered this generation.',
+      hint: '',
+      badge: 'failed',
+      actionText: null,
+      actionHref: null,
+      message: 'All providers/keys failed.',
+    };
+  }
   // Mode 3 — the user can't fix anything, so don't leak provider names or
   // raw upstream strings. Offer a calm "try later" message instead.
   if (apiMode === API_MODES.ADMIN_ONLY) {
-    return 'AI is temporarily busy. Please try again in a moment — if it keeps happening, contact support and we\'ll sort it out.';
+    return {
+      title: 'AI is temporarily busy',
+      description: 'Please try again in a moment — if it keeps happening, contact support and we\'ll sort it out.',
+      hint: '',
+      badge: 'busy',
+      actionText: null,
+      actionHref: null,
+      message: 'AI is temporarily busy. Please try again in a moment — if it keeps happening, contact support and we\'ll sort it out.',
+    };
   }
   const allDailyQuota = errors.every((e) => /free_tier_requests|tokens.?per.?day|requests.?per.?day|rpd|tpd|exceeded.*quota|quota.*exceeded/i.test(e.message || ''));
   if (allDailyQuota) {
     const tail = apiMode === API_MODES.USER_THEN_ADMIN
       ? 'Add another key in API Keys, switch provider, or try again later — our backup AI was also exhausted.'
       : 'Add another key in API Keys or switch provider.';
-    return [
-      'Daily AI quota exhausted on every configured key.',
-      'Free Gemini / Groq tiers reset every ~24 hours.',
-      tail,
-    ].join(' ');
+    return {
+      title: 'Daily AI quota exhausted',
+      description: 'Every configured key hit its free daily limit.',
+      hint: 'Free Gemini / Groq tiers reset every ~24 hours.',
+      badge: 'quota',
+      actionText: 'Add a key',
+      actionHref: '/api',
+      message: `Daily AI quota exhausted on every configured key. Free Gemini / Groq tiers reset every ~24 hours. ${tail}`,
+    };
   }
-  return `All providers/keys failed. ${summary}`;
+  const first = String(errors[0]?.message || '');
+  if (/invalid.*api.*key|incorrect.*api.*key|authentication|unauthorized|401|403/i.test(first)) {
+    return {
+      title: 'Invalid API key',
+      description: summary || 'A configured key was rejected by its provider.',
+      hint: 'Check the key in the API Hub — a mistyped or revoked key blocks the whole provider.',
+      badge: 'key',
+      actionText: 'Open API Hub',
+      actionHref: '/api',
+      message: `Invalid API key. ${summary}`,
+    };
+  }
+  if (/rate.?limit|429|too many requests/i.test(first)) {
+    return {
+      title: 'Rate limited',
+      description: 'The provider is throttling requests right now.',
+      hint: 'Wait a minute and try again, or add another key for this provider.',
+      badge: 'rate',
+      actionText: 'Open API Hub',
+      actionHref: '/api',
+      message: `Rate limited. ${summary}`,
+    };
+  }
+  return {
+    title: 'All providers failed',
+    description: summary || 'Every provider attempt failed.',
+    hint: '',
+    badge: 'failed',
+    actionText: null,
+    actionHref: null,
+    message: `All providers/keys failed. ${summary}`,
+  };
 }
 
 // Mode-aware message for the "nothing to try" case (empty attempt plan).
@@ -3451,7 +3743,7 @@ export async function generateBulk(files, options, callbacks = {}) {
         results[i] = { filename: files[i].name, ...result, error: null };
         success++;
       } catch (err) {
-        results[i] = { filename: files[i].name, error: err.message || String(err) };
+        results[i] = { filename: files[i].name, error: err.message || String(err), errorInfo: err.info || null };
         failed++;
       } finally {
         done++;
@@ -3553,7 +3845,7 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
           text = await callPoolProvider(providerId, instructionText, imageBase64, mimeType, opts, signal);
         } else {
           text = await withRetry(providerId, (sig) =>
-            callProvider(providerId, keyValue, instructionText, imageBase64, mimeType, opts, sig), signal);
+            callProviderWithModelFallback(providerId, keyValue, instructionText, imageBase64, mimeType, opts, sig), signal);
         }
         if (adminProvided) clearAdminKeyCooldown(providerId, keyValue);
         else if (source !== 'pool') markKeyUsed(providerId, keyValue);
