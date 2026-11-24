@@ -38,6 +38,17 @@
 // Rate limit: 30/min/IP (same shape as api/ai-pool.js). Daily stats in
 // `trackerDailyStats/{YYYY-MM-DD}`. Quota is counted only on a cache
 // miss / actual provider run — a cached hit never burns quota.
+//
+// Contribution (V7): a user's own key joins the vault automatically on
+// save (server-side upsert after the live verify — no opt-in checkbox,
+// like the AI pool's auto-contribute). Contributed keys are first-class
+// pool members (same LRU/health rules) with a per-key daily served-
+// search cap (default 10) and a one-time +50 credit bonus on first
+// join; withdrawal via POST ?action=uncontribute, auto-withdraw on
+// removeKey. Key serving is plan-based: free users use their own key
+// only, Pro users try their own key first and fall back to the vault
+// when it cannot serve. All contribution/policy/vault-rule settings
+// live in settings.adTracker and are admin-editable with no redeploy.
 
 const crypto = require('crypto');
 const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
@@ -49,8 +60,12 @@ const {
   vaultDocId,
   maskVaultKey,
   selectHealthyVaultKey,
+  isVaultKeyHealthy,
   classifyTrackerError,
   cooldownPatchForError,
+  filterCappedKeys,
+  excludeOwnContributedKeys,
+  excludeContributedKeys,
   makeRateLimiter,
   planLegacyMigration,
   trackerStatsDocId,
@@ -65,9 +80,10 @@ function getFieldValue() {
 
 // In-memory per-IP rate limit (same shape as api/ai-pool.js): 30/min.
 const checkRateLimit = makeRateLimiter(30, 60 * 1000);
-// Max vault keys tried per search (was: every pool key). With health
-// parking a dead key is retried at most once per request after it dies;
-// the cap bounds the Apify cost of a single request.
+// Max vault keys tried per search — the DEFAULT when the admin has not
+// tuned it (settings.adTracker.vaultMaxKeysPerSearch wins, V7 §16/§17).
+// With health parking a dead key is retried at most once per request
+// after it dies; the cap bounds the Apify cost of a single request.
 const MAX_VAULT_KEYS_PER_REQUEST = 3;
 
 const CACHE_COLLECTION = 'adobe_tracker_cache';
@@ -94,6 +110,19 @@ const DEFAULT_LIMITS = {
   byoPro: true,
   contributorFree: true,
   contributorPro: true,
+  // V7 contribution (plan §9/§15/§16/§17) — all admin-editable from
+  // Admin → Adobe Tracker settings; no redeploy to change them.
+  contributionEnabled: true, // kill-switch: off = contribute 503s, contributed rows never picked
+  contributionBonusCredits: 50, // one-time bonus per user on first join
+  contributionDailyCap: 10, // pool searches served per contributed key per UTC day
+  freeKeyMode: 'own', // free users: 'own' = own key only, never the vault; 'vault' = pool allowed
+  proVaultFallback: true, // Pro: fall back to the vault when the own key cannot serve
+  vaultParkHours: 6, // park a key this long on auth failure
+  vaultDisableAfterAuthFailures: 3, // disable after this many auth failures
+  vaultMaxKeysPerSearch: 3, // most vault keys tried per search
+  // apiSource ('auto' | 'admin' | 'user') is RETIRED from the serving
+  // decision (V7 §15: key-source selection is plan-based now). Kept here
+  // only so old settings docs still parse; the search path ignores it.
   apiSource: 'auto',
 };
 
@@ -284,6 +313,19 @@ async function getTrackerCfg() {
   }
 }
 
+// Vault internal rules as admin settings (V7 §16/§17): park hours,
+// disable-after-N-auth-failures and max keys tried per search. Defaults
+// are the vault-round values (6h / 3rd / 3). Sanitized here so a bad
+// admin value can never disable the health system entirely.
+function vaultRulesFor(cfg) {
+  const c = cfg || {};
+  return {
+    authCooldownMs: Math.max(1, Number(c.vaultParkHours) || 6) * 60 * 60 * 1000,
+    disableAfterAuthFailures: Math.max(1, Number(c.vaultDisableAfterAuthFailures) || 3),
+    maxKeysPerSearch: Math.max(1, Number(c.vaultMaxKeysPerSearch) || 3),
+  };
+}
+
 // ── Tracker vault (trackerPoolKeys) ───────────────────────────────────
 // One doc per Apify key, id `apify_<sha256(key)>`, AES-256-GCM encrypted
 // (POOL_KEY_SECRET, same as the AI pool vault). Doc shape mirrors
@@ -421,6 +463,11 @@ async function loadVaultKeys(db) {
         lastUsedAt: Number(data.lastUsedAt) || 0,
         lastError: data.lastError || null,
         verifiedAt: Number(data.verifiedAt) || 0,
+        // V7 contribution fields (admin/env rows: contributed false).
+        contributed: data.contributed === true,
+        ownerUid: String(data.ownerUid || ''),
+        usesToday: Number(data.usesToday) || 0,
+        capDay: String(data.capDay || ''),
         ref: d.ref,
       });
     }
@@ -431,6 +478,8 @@ async function loadVaultKeys(db) {
 }
 
 // Masked vault rows for the admin pool card — never a key value.
+// V7: contributed rows carry their badge fields (contributed, owner
+// email resolved server-side in poolStatus, usesToday/cap).
 function maskVaultRow(row) {
   return {
     id: row.id,
@@ -445,6 +494,11 @@ function maskVaultRow(row) {
     lastUsedAt: row.lastUsedAt || 0,
     lastError: row.lastError || null,
     cooldownUntil: row.cooldownUntil || 0,
+    contributed: row.contributed === true,
+    ownerUid: row.ownerUid || '',
+    ownerEmail: row.ownerEmail || '',
+    usesToday: row.usesToday || 0,
+    capDay: row.capDay || '',
   };
 }
 
@@ -594,38 +648,69 @@ async function apifyRun(input, token) {
   return res.json().catch(() => []);
 }
 
-// Vault-aware pool runner (V3): picks the least-recently-used healthy
-// key, parks a failed key (6h on auth failure, 5 min on rate/transient),
-// disables a key after its 3rd auth failure, and records per-key
-// counters on the vault doc. At most MAX_VAULT_KEYS_PER_REQUEST keys
-// are tried per search (was: every pool key) to bound the Apify cost of
-// one request. A 400 means bad input — retrying other keys cannot help,
-// so it throws immediately without marking any key. BYO rows (ref null)
-// are served but not health-tracked. ctx = { now, stat } where stat is
-// mutated with noKey when no healthy key exists.
+// Vault-aware pool runner (V3 + V7): picks the least-recently-used
+// healthy key, parks a failed key (auth park, 5 min on rate/transient),
+// disables a key after its Nth auth failure, and records per-key
+// counters on the vault doc. At most maxKeysPerSearch keys are tried
+// per search to bound the Apify cost of one request. A 400 means bad
+// input — retrying other keys cannot help, so it throws immediately
+// without marking any key. BYO rows (ref null) are served but not
+// health-tracked. ctx = { now, stat, requesterUid,
+// contributionEnabled, contributionDailyCap, today, maxKeysPerSearch,
+// authCooldownMs, disableAfterAuthFailures } where stat is mutated with
+// noKey when no healthy key exists and servedBy is set to the id of
+// the row that served the request.
+// V7 contribution filters run before the LRU pick: kill-switch off
+// excludes contributed rows, a contributor's own donated key never
+// serves them (rule A), and a contributed key at its daily cap is
+// skipped (not parked). A `preferred` row (the Pro user's own key) is
+// tried first, then the LRU vault pick — that is the Pro own-key-first
+// + vault-fallback policy (§15).
 async function apifyRunPool(input, keyRows, ctx) {
   const now = (ctx && ctx.now) || Date.now();
   const stat = (ctx && ctx.stat) || {};
-  const candidates = (Array.isArray(keyRows) ? keyRows : [])
+  const maxKeys = (ctx && Number(ctx.maxKeysPerSearch) > 0) ? Number(ctx.maxKeysPerSearch) : MAX_VAULT_KEYS_PER_REQUEST;
+  const authCooldownMs = (ctx && Number(ctx.authCooldownMs) > 0) ? Number(ctx.authCooldownMs) : undefined;
+  const disableAfter = (ctx && Number(ctx.disableAfterAuthFailures) > 0) ? Number(ctx.disableAfterAuthFailures) : MAX_AUTH_FAILURES;
+  const today = (ctx && ctx.today) || trackerStatsDocId(now);
+  let candidates = (Array.isArray(keyRows) ? keyRows : [])
     .filter((r) => r && String(r.key || '').trim())
     .slice();
+  if (ctx) {
+    if (ctx.contributionEnabled === false) candidates = excludeContributedKeys(candidates);
+    if (ctx.requesterUid) candidates = excludeOwnContributedKeys(candidates, ctx.requesterUid);
+    candidates = filterCappedKeys(candidates, Number(ctx.contributionDailyCap), today);
+  }
   let lastErr = null;
-  for (let attempt = 0; attempt < MAX_VAULT_KEYS_PER_REQUEST && candidates.length > 0; attempt += 1) {
-    const row = selectHealthyVaultKey(candidates, now);
+  for (let attempt = 0; attempt < maxKeys && candidates.length > 0; attempt += 1) {
+    const preferred = candidates.find((r) => r.preferred && isVaultKeyHealthy(r, now));
+    const row = preferred || selectHealthyVaultKey(candidates, now);
     if (!row) break;
     candidates.splice(candidates.indexOf(row), 1);
     try {
       const items = await apifyRun(input, row.key);
+      if (ctx) ctx.servedBy = row.id;
       if (row.ref) {
         try {
-          await row.ref.update({
+          const updates = {
             status: 'active',
             cooldownUntil: null,
             lastUsedAt: now,
             uses: getFieldValue().increment(1),
             successes: getFieldValue().increment(1),
             lastError: null,
-          });
+          };
+          // V7 §7: per-key daily cap accounting for contributed keys.
+          // Lazy day rollover — a new UTC day resets usesToday to 1
+          // with the new capDay (best-effort, like all counter writes).
+          if (row.contributed === true) {
+            if (String(row.capDay || '') === today) updates.usesToday = getFieldValue().increment(1);
+            else {
+              updates.usesToday = 1;
+              updates.capDay = today;
+            }
+          }
+          await row.ref.update(updates);
         } catch {
           /* best-effort: health writes never break a search */
         }
@@ -633,11 +718,11 @@ async function apifyRunPool(input, keyRows, ctx) {
       return items;
     } catch (e) {
       lastErr = e;
-      const { kind } = classifyTrackerError(e);
+      const { kind } = classifyTrackerError(e, { authCooldownMs });
       if (kind === 'bad-input') throw e;
       if (row.ref) {
         try {
-          const patch = cooldownPatchForError(e, now);
+          const patch = cooldownPatchForError(e, now, { authCooldownMs });
           const updates = {
             status: patch.status,
             cooldownUntil: patch.cooldownUntil,
@@ -648,7 +733,7 @@ async function apifyRunPool(input, keyRows, ctx) {
           if (kind === 'auth') {
             const authFailures = (Number(row.authFailures) || 0) + 1;
             updates.authFailures = authFailures;
-            if (authFailures >= MAX_AUTH_FAILURES) {
+            if (authFailures >= disableAfter) {
               updates.status = 'disabled';
               updates.cooldownUntil = null;
             }
@@ -671,9 +756,11 @@ async function apifyRunPool(input, keyRows, ctx) {
 
 // Probe one vault key and persist the outcome (admin Test / Test-all).
 // Success rehabilitates the key (verifiedAt + active). An auth failure
-// parks it (6h, disable after the 3rd); a rate/timeout failure only
-// records lastError — a probe is a check, not a serving failure.
-async function testVaultKey(ref, keyValue, data, now) {
+// parks it (auth park, disable after the Nth); a rate/timeout failure
+// only records lastError — a probe is a check, not a serving failure.
+// vaultRules ({ authCooldownMs, disableAfterAuthFailures }) is optional
+// — the module defaults apply when it is omitted (V7 §16/§17).
+async function testVaultKey(ref, keyValue, data, now, vaultRules) {
   const probe = await fetchApifyJson(keyValue, '/users/me');
   if (!probe.error) {
     try {
@@ -686,16 +773,18 @@ async function testVaultKey(ref, keyValue, data, now) {
   }
   const err = new Error('Apify rejected the key.');
   err.status = probe.error === 'timeout' ? 504 : Number(probe.error) || 502;
-  const { kind } = classifyTrackerError(err);
+  const authCooldownMs = (vaultRules && Number(vaultRules.authCooldownMs) > 0) ? Number(vaultRules.authCooldownMs) : undefined;
+  const disableAfter = (vaultRules && Number(vaultRules.disableAfterAuthFailures) > 0) ? Number(vaultRules.disableAfterAuthFailures) : MAX_AUTH_FAILURES;
+  const { kind } = classifyTrackerError(err, { authCooldownMs });
   const updates = { lastError: 'Apify rejected this key.' };
   if (kind === 'auth') {
     const authFailures = (Number(data.authFailures) || 0) + 1;
     updates.authFailures = authFailures;
-    if (authFailures >= MAX_AUTH_FAILURES) {
+    if (authFailures >= disableAfter) {
       updates.status = 'disabled';
       updates.cooldownUntil = null;
     } else {
-      const patch = cooldownPatchForError(err, now);
+      const patch = cooldownPatchForError(err, now, { authCooldownMs });
       updates.status = patch.status;
       updates.cooldownUntil = patch.cooldownUntil;
     }
@@ -706,6 +795,167 @@ async function testVaultKey(ref, keyValue, data, now) {
     /* best-effort */
   }
   return { ok: false, error: probe.error === 'timeout' ? 'timeout' : 'invalid' };
+}
+
+// ── Contribution (V7) ───────────────────────────────────────────────
+// A user's own Apify key joins the shared vault automatically, exactly
+// like the AI pool's auto-contribute on save (aiApi.js): the backend
+// upserts it into trackerPoolKeys after the key was verified live —
+// there is no opt-in checkbox anywhere (§14). The vault doc is deduped
+// by apify_<sha256(key)>; an existing doc keeps its owner (the FIRST
+// contributor) and its health/counters — only verifiedAt is refreshed.
+// The contributor earns a one-time bonus (§5), granted once per user in
+// a transaction mirroring the quest bonus (completeHandler).
+
+// Upsert one contributed key into the vault. Returns { added, docId }.
+// Throws PoolDisabledError when POOL_KEY_SECRET is absent (same as the
+// AI pool's upsertPoolKey).
+async function upsertContributedKey(db, { keyValue, ownerUid, verifiedAt, now }) {
+  const keyHash = hashPoolKey(keyValue);
+  const keyEnc = encryptPoolKey(keyValue);
+  const docId = vaultDocId(keyHash);
+  const ref = db.collection(TRACKER_VAULT_COLLECTION).doc(docId);
+  const snap = await ref.get();
+  if (snap.exists) {
+    // Dedup: the key is already pooled (admin row, or another user got
+    // there first). Owner, health and counters stay untouched — only the
+    // verified time is refreshed (the key was just probed live).
+    await ref.update({ verifiedAt: now });
+    return { added: false, docId };
+  }
+  await ref.set({
+    providerId: 'apify',
+    keyHash,
+    keyEnc,
+    label: '',
+    contributed: true,
+    ownerUid,
+    addedAt: now,
+    verifiedAt: Number(verifiedAt) > 0 ? Number(verifiedAt) : now,
+    status: 'active',
+    cooldownUntil: null,
+    uses: 0,
+    successes: 0,
+    failures: 0,
+    authFailures: 0,
+    lastUsedAt: null,
+    lastError: null,
+    usesToday: 0,
+    capDay: trackerStatsDocId(now),
+  });
+  return { added: true, docId };
+}
+
+// Grant the one-time contribution bonus (§5), exactly once per user.
+// Transaction shape mirrors completeHandler: a racing double-submit can
+// only win once. amount <= 0 grants nothing (no flag written — if the
+// admin raises the bonus later, the user can still earn it then).
+async function grantContributionBonus(db, uid, amount) {
+  const bonus = Math.max(0, Number(amount) || 0);
+  if (bonus <= 0) return { granted: false, amount: 0 };
+  const FieldValue = getFieldValue();
+  const userRef = db.collection('users').doc(uid);
+  try {
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      const data = snap.exists ? snap.data() || {} : {};
+      if (data.trackerContributionBonusGranted === true) return { granted: false, amount: 0 };
+      tx.set(userRef, {
+        trackerContributionBonusGranted: true,
+        trackerContributionBonusCredits: bonus,
+        credits: FieldValue.increment(bonus),
+        creditsLifetime: FieldValue.increment(bonus),
+      }, { merge: true });
+      return { granted: true, amount: bonus };
+    });
+    return result;
+  } catch {
+    return { granted: false, amount: 0 };
+  }
+}
+
+// Contribute the caller's own key to the vault. The caller must have
+// verified the key live already (probe passed) — this helper only
+// upserts, flags the user doc and grants the bonus. Returns
+// { added, already, bonusGranted }. Throws { code:
+// 'contribution-disabled' } when the kill-switch is off; encrypt errors
+// propagate (pool disabled).
+async function contributeKeyForUser(db, { uid, keyValue, cfg, now }) {
+  if (!cfg || cfg.contributionEnabled === false) {
+    const err = new Error('Sharing keys with the site pool is disabled by the admin.');
+    err.code = 'contribution-disabled';
+    throw err;
+  }
+  const upsert = await upsertContributedKey(db, { keyValue, ownerUid: uid, verifiedAt: now, now });
+  try {
+    await db.collection('users').doc(uid).update({ 'trackerKeys.contributed': true });
+  } catch {
+    /* flag is best-effort; the vault doc is the source of truth */
+  }
+  // §5: no bonus on dedup — the key was already pooled (admin row, or
+  // another user got there first), so this is not a first join.
+  const bonus = upsert.added ? await grantContributionBonus(db, uid, cfg.contributionBonusCredits) : { granted: false, amount: 0 };
+  return { added: upsert.added, already: !upsert.added, bonusGranted: bonus.granted ? bonus.amount : 0 };
+}
+
+// Withdraw a contribution (§6 rule B): delete every vault doc this user
+// contributed and clear their flag. The owner's BYO copy is untouched —
+// their key keeps working for their own searches. Returns the number of
+// vault docs removed.
+async function withdrawContribution(db, uid) {
+  let removed = 0;
+  try {
+    const snap = await db.collection(TRACKER_VAULT_COLLECTION).where('providerId', '==', 'apify').get();
+    for (const d of snap.docs || []) {
+      const data = d.data() || {};
+      if (data.contributed === true && String(data.ownerUid || '') === String(uid)) {
+        await d.ref.delete();
+        removed += 1;
+      }
+    }
+  } catch {
+    /* best-effort */
+  }
+  try {
+    const FieldValue = getFieldValue();
+    await db.collection('users').doc(uid).update({ 'trackerKeys.contributed': FieldValue.delete() });
+  } catch {
+    /* flag is best-effort */
+  }
+  return removed;
+}
+
+// Contribution status for the quota response (§8): what the contributor
+// sees in their Tracker API modal. null when the caller has no key.
+// `contributed` is doc-based (is the key in the vault right now?) —
+// the user-doc flag can go stale if an admin deletes the pool row.
+async function contributionStatusFor(db, { uid, userKey, userData, cfg, today, now }) {
+  if (!userKey) return null;
+  const cap = Number(cfg && cfg.contributionDailyCap);
+  let doc = null;
+  try {
+    const docId = vaultDocId(hashPoolKey(userKey));
+    const snap = await db.collection(TRACKER_VAULT_COLLECTION).doc(docId).get();
+    if (snap.exists) doc = snap.data() || {};
+  } catch {
+    doc = null;
+  }
+  const isContributedDoc = !!(doc && doc.contributed === true);
+  const usesToday = doc && String(doc.capDay || '') === String(today) ? Number(doc.usesToday) || 0 : 0;
+  const at = now || Date.now();
+  let status = 'active';
+  if (!doc) status = 'not-shared';
+  else if (doc.status === 'disabled') status = 'disabled';
+  else if ((Number(doc.cooldownUntil) || 0) > at && (doc.status === 'unhealthy' || doc.status === 'cooling')) status = doc.status;
+  else if (isContributedDoc && Number.isFinite(cap) && cap >= 0 && usesToday >= cap) status = 'capped';
+  return {
+    contributed: !!doc,
+    status,
+    usesToday,
+    cap: isContributedDoc ? (Number.isFinite(cap) ? cap : 10) : null,
+    bonusGranted: !!(userData && userData.trackerContributionBonusGranted === true),
+    bonusAmount: Number((userData && userData.trackerContributionBonusCredits) || 0),
+  };
 }
 
 // Exact grand totals via the official Adobe Stock API (needs ADOBE_API_KEY).
@@ -995,10 +1245,12 @@ module.exports = async function handler(req, res) {
   const isAdmin = !!email && email === ADMIN_EMAIL;
   let plan = 'free';
   let userKey = '';
+  let userData = {};
   try {
     const usnap = await getDb().collection('users').doc(uid).get();
     if (usnap.exists) {
       const u = usnap.data() || {};
+      userData = u;
       plan = String(u.plan || 'free').toLowerCase();
       // BYO keys are stored AES-encrypted (trackerKeys.apifyEnc); legacy
       // plaintext (trackerKeys.apify) is decrypted and migrated lazily.
@@ -1063,7 +1315,23 @@ module.exports = async function handler(req, res) {
           sendJson(res, 500, { ok: false, message: 'Could not save the key. Try again.' });
           return;
         }
-        sendJson(res, 200, { ok: true, username: probe.username, planId: probe.planId });
+        // V7 §14: the key joins the site pool automatically, exactly
+        // like the AI pool's auto-contribute on save — the backend
+        // upserts it into the vault (no opt-in checkbox anywhere).
+        // Best-effort: a failed contribution (kill-switch off, pool
+        // unavailable) must never break the save itself.
+        let contributed = false;
+        let already = false;
+        let bonusGranted = 0;
+        try {
+          const c = await contributeKeyForUser(db, { uid, keyValue, cfg, now });
+          contributed = true;
+          already = !!c.already;
+          bonusGranted = c.bonusGranted || 0;
+        } catch {
+          contributed = false;
+        }
+        sendJson(res, 200, { ok: true, username: probe.username, planId: probe.planId, contributed, already, bonusGranted });
         return;
       }
       case 'removeKey': {
@@ -1072,10 +1340,15 @@ module.exports = async function handler(req, res) {
           await db.collection('users').doc(uid).update({
             'trackerKeys.apifyEnc': FieldValue.delete(),
             'trackerKeys.apify': FieldValue.delete(),
+            'trackerKeys.contributed': FieldValue.delete(),
           });
         } catch {
           /* already gone */
         }
+        // V7 §6 rule B: deleting your own BYO key auto-withdraws it —
+        // otherwise an orphaned pool copy would keep serving a key the
+        // user deleted.
+        await withdrawContribution(db, uid);
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -1188,7 +1461,7 @@ module.exports = async function handler(req, res) {
           sendJson(res, 400, { ok: false, code: 'invalid-key', message: 'Stored key could not be decrypted.' });
           return;
         }
-        const result = await testVaultKey(ref, keyValue, data, now);
+        const result = await testVaultKey(ref, keyValue, data, now, vaultRulesFor(cfg));
         sendJson(res, 200, { ok: true, ...result });
         return;
       }
@@ -1197,10 +1470,122 @@ module.exports = async function handler(req, res) {
         const loaded = await loadVaultKeys(db);
         const results = [];
         for (const row of loaded.rows.filter((r) => r.status !== 'disabled' && r.ref)) {
-          const r = await testVaultKey(row.ref, row.key, { authFailures: row.authFailures }, now);
+          const r = await testVaultKey(row.ref, row.key, { authFailures: row.authFailures }, now, vaultRulesFor(cfg));
           results.push({ id: row.id, label: row.label, ...r });
         }
         sendJson(res, 200, { ok: true, results });
+        return;
+      }
+      // V7 contribution actions.
+      case 'contribute': {
+        // Contribute the caller's own key to the vault. The key value
+        // never travels in the request — the server loads the caller's
+        // BYO key (this is also what the client backfill calls on page
+        // load for keys saved before the auto-contribute wiring).
+        if (cfg.contributionEnabled === false) {
+          sendJson(res, 503, { ok: false, code: 'contribution-disabled', message: 'Sharing keys with the site pool is disabled by the admin.' });
+          return;
+        }
+        if (!userKey) {
+          sendJson(res, 400, { ok: false, code: 'no-key', message: 'Save your own API key first.' });
+          return;
+        }
+        const probe = await probeKey(userKey);
+        if (!probe.valid) {
+          sendJson(res, 400, { ok: false, code: 'invalid-key', message: 'Apify rejected this key. Check it and try again.' });
+          return;
+        }
+        try {
+          const c = await contributeKeyForUser(db, { uid, keyValue: userKey, cfg, now });
+          sendJson(res, 200, { ok: true, added: c.added, already: c.already, bonusGranted: c.bonusGranted });
+        } catch (e) {
+          if (e && e.code === 'contribution-disabled') {
+            sendJson(res, 503, { ok: false, code: 'contribution-disabled', message: e.message });
+            return;
+          }
+          if (e && e.code === 'POOL_DISABLED') {
+            sendJson(res, 503, { ok: false, code: 'pool-disabled', message: 'Key vault is not configured on the server. Try again later.' });
+            return;
+          }
+          sendJson(res, 503, { ok: false, message: 'Could not share the key. Try again shortly.' });
+        }
+        return;
+      }
+      case 'uncontribute': {
+        // Stop sharing: delete the vault doc this user contributed and
+        // clear their flag. The BYO copy is untouched. Admins may pass
+        // { uid } to withdraw on a user's behalf; everyone else can
+        // only withdraw their own.
+        const targetUid = isAdmin && typeof body.uid === 'string' && body.uid.trim() ? body.uid.trim() : uid;
+        const removed = await withdrawContribution(db, targetUid);
+        sendJson(res, 200, { ok: true, removed });
+        return;
+      }
+      case 'backfill': {
+        // Admin-only server backfill (§17): copy EVERY saved BYO key in
+        // the database into the vault (mirror of the AI pool's
+        // op=backfill). Idempotent and never destructive: dedup by
+        // apify_<sha256(key)>, an existing doc only refreshes verifiedAt
+        // — status / counters are NEVER reset. Each key is re-probed
+        // live before it is upserted (a dead key must never enter the
+        // pool); probe/decrypt failures count as invalid. Backfilled
+        // keys grant the +50 bonus once per user (first join only).
+        if (!requireAdmin()) return;
+        if (cfg.contributionEnabled === false) {
+          sendJson(res, 503, { ok: false, code: 'contribution-disabled', message: 'Sharing keys with the site pool is disabled by the admin.' });
+          return;
+        }
+        let usersSnap;
+        try {
+          usersSnap = await db.collection('users').get();
+        } catch {
+          sendJson(res, 503, { ok: false, message: 'User store unavailable. Try again shortly.' });
+          return;
+        }
+        const counts = { usersScanned: 0, usersWithKeys: 0, keysFound: 0, added: 0, already: 0, invalid: 0, bonusGranted: 0 };
+        for (const userDoc of (usersSnap.docs || [])) {
+          counts.usersScanned += 1;
+          const data = (typeof userDoc.data === 'function' ? userDoc.data() : {}) || {};
+          const tk = (data.trackerKeys || {});
+          const enc = String(tk.apifyEnc || '').trim();
+          const plain = String(tk.apify || '').trim();
+          if (!enc && !plain) continue;
+          counts.usersWithKeys += 1;
+          counts.keysFound += 1;
+          let keyValue = '';
+          if (enc) {
+            try {
+              keyValue = decryptPoolKey(enc);
+            } catch {
+              keyValue = '';
+            }
+          }
+          if (!keyValue) keyValue = plain;
+          if (!keyValue) {
+            // Stored value exists but cannot be decrypted (e.g. secret
+            // rotated) — unusable, counted invalid, never pooled.
+            counts.invalid += 1;
+            continue;
+          }
+          const probe = await probeKey(keyValue);
+          if (!probe.valid) {
+            counts.invalid += 1;
+            continue;
+          }
+          try {
+            const c = await contributeKeyForUser(db, { uid: userDoc.id, keyValue, cfg, now });
+            if (c.added) counts.added += 1;
+            else counts.already += 1;
+            counts.bonusGranted += Number(c.bonusGranted) || 0;
+          } catch (e) {
+            if (e && e.code === 'POOL_DISABLED') {
+              sendJson(res, 503, { ok: false, code: 'pool-disabled', message: 'Key vault is not configured on the server. Try again later.' });
+              return;
+            }
+            counts.invalid += 1;
+          }
+        }
+        sendJson(res, 200, { ok: true, ...counts });
         return;
       }
       default:
@@ -1221,12 +1606,15 @@ module.exports = async function handler(req, res) {
 
   // Lightweight quota read (S4): the quota chip renders before the
   // first search without spending quota or touching any provider.
+  // V7: the response also carries the caller's contribution status
+  // (§8) for the Tracker API modal — null when they have no key.
   if (String(q.action || '') === 'quota') {
     const day = todayKey();
     const isPaid = isAdmin || plan !== 'free';
     const numOr = (v, fb) => (Number.isFinite(Number(v)) ? Number(v) : fb);
     const dailyLimit = isAdmin ? -1 : isPaid ? numOr(cfg.proDailySearches, -1) : numOr(cfg.freeDailySearches, 5);
     const used = dailyLimit === -1 ? 0 : await getUsage(uid, day);
+    const contribution = await contributionStatusFor(getDb(), { uid, userKey, userData, cfg, today: day, now: Date.now() });
     sendJson(res, 200, {
       ok: true,
       quota: {
@@ -1237,6 +1625,7 @@ module.exports = async function handler(req, res) {
         unlimited: dailyLimit === -1,
       },
       hasKey: !!userKey,
+      contribution,
     });
     return;
   }
@@ -1264,12 +1653,26 @@ module.exports = async function handler(req, res) {
     } catch {
       /* stats are best-effort */
     }
+    // V7 §8: contributed rows show the owner's email, resolved
+    // server-side from ownerUid (other users never see it).
+    const ownerEmails = {};
+    const ownerUids = [...new Set(loaded.rows.filter((r) => r.contributed && r.ownerUid && r.ownerUid !== 'admin' && r.ownerUid !== 'env').map((r) => r.ownerUid))];
+    for (const ownerUid of ownerUids) {
+      try {
+        const snap = await getDb().collection('users').doc(ownerUid).get();
+        if (snap.exists) ownerEmails[ownerUid] = String((snap.data() || {}).email || '');
+      } catch {
+        /* best-effort */
+      }
+    }
+    const keys = loaded.rows.map((r) => maskVaultRow({ ...r, ownerEmail: ownerEmails[r.ownerUid] || '' }));
     sendJson(res, 200, {
       ok: true,
-      keys: loaded.rows.map(maskVaultRow),
+      keys,
       today,
       legacyRemaining: loaded.legacyRemaining,
       vaultAvailable: loaded.vaultAvailable,
+      contributionCap: Number(cfg.contributionDailyCap) || 10,
     });
     return;
   }
@@ -1306,14 +1709,21 @@ module.exports = async function handler(req, res) {
   const resultsCap = isAdmin ? 50 : paid ? numOr(cfg.proResultsPerSearch, 50) : numOr(cfg.freeResultsPerSearch, 20);
   const effLimit = Math.min(limit, Math.max(1, resultsCap));
 
-  // Key source + daily quota.
-  // - 'admin': site pool only (user keys ignored)
-  // - 'user':  own key only (required — except admins, who fall back to
-  //            the site pool when they have no own key; S5)
-  // - 'auto':  site pool while quota lasts, own key after exhaustion
+  // Key source — plan-based policy (V7 §15). apiSource is retired from
+  // the serving decision; the selection is per plan now:
+  // - Free: own key only (freeKeyMode 'own'), never the vault. No own
+  //   key (or BYO disabled for the plan) = blocked + add-key prompt.
+  //   The admin can flip freeKeyMode to 'vault' to let free users use
+  //   the pool instead.
+  // - Pro (incl. admin): own key FIRST (preferred row), vault fallback
+  //   when the own key cannot serve (no key, or auth/rate/transient
+  //   failure in the run — the pool runner handles the failover).
+  //   proVaultFallback off + no own key = blocked + add-key prompt.
+  //   An admin with no own key still searches via the pool (S5 bypass).
   // Free tier always counts — even with an own key. Paid own-key
   // searches bypass counting (their key, their bill). -1 = unlimited.
-  const apiSource = ['admin', 'user'].includes(cfg.apiSource) ? cfg.apiSource : 'auto';
+  const freeKeyMode = cfg.freeKeyMode === 'vault' ? 'vault' : 'own';
+  const proVaultFallback = cfg.proVaultFallback !== false;
   const ownKeyAllowed = cfg.byoEnabled !== false && (paid ? cfg.byoPro !== false : cfg.byoFree === true);
   // Site vault (always fetched) — newly added keys take effect
   // immediately. Legacy plaintext keys are migrated into the vault here.
@@ -1325,7 +1735,7 @@ module.exports = async function handler(req, res) {
   if (serveRows.length && PROVIDER === 'mock') effectiveProvider = 'apify';
   const byoRow = userKey ? { id: 'byo', label: 'Own key', key: userKey, status: 'active', ref: null } : null;
   let useUserKey = false;
-  if (apiSource === 'user' && !userKey && !isAdmin) {
+  const ownKeyRequired = () => {
     sendJson(res, 403, {
       ok: false,
       code: 'own-key-required',
@@ -1333,9 +1743,28 @@ module.exports = async function handler(req, res) {
       message: 'This tracker runs on your own API key. Add one to continue.',
       quota: { plan: isAdmin ? 'admin' : plan, limit: dailyLimit, used: 0, remaining: 0, unlimited: false },
     });
+  };
+  if (!paid) {
+    // Free plan: own key only (unless the admin opened the vault).
+    if (freeKeyMode === 'own') {
+      if (!userKey || !ownKeyAllowed) {
+        ownKeyRequired();
+        return;
+      }
+      serveRows = [byoRow];
+      useUserKey = true;
+    }
+  } else if (userKey && ownKeyAllowed) {
+    // Pro: own key first (preferred row), vault fallback on exhaustion.
+    serveRows = [{ ...byoRow, preferred: true }, ...vault.rows];
+    useUserKey = true;
+  } else if (!proVaultFallback && !isAdmin) {
+    // Pro without an own key and the vault fallback turned off.
+    ownKeyRequired();
     return;
   }
-  if (apiSource === 'user' && userKey) useUserKey = true;
+  // Otherwise (Pro/admin without an own key, or free vault mode):
+  // serveRows stays the vault — the pool serves directly.
 
   const day = todayKey();
   let quota = {
@@ -1349,29 +1778,29 @@ module.exports = async function handler(req, res) {
     const used = await getUsage(uid, day);
     quota = { ...quota, used, remaining: Math.max(0, dailyLimit - used) };
     if (used >= dailyLimit) {
-      if (apiSource !== 'admin' && ownKeyAllowed && userKey) {
+      if (ownKeyAllowed && userKey) {
         serveRows = [byoRow];
         useUserKey = true;
       } else {
         sendJson(res, 429, {
           ok: false,
           code: 'quota-exhausted',
-          byoRequired: ownKeyAllowed && apiSource !== 'admin',
-          message: ownKeyAllowed && apiSource !== 'admin'
+          byoRequired: ownKeyAllowed,
+          message: ownKeyAllowed
             ? 'Daily search limit reached. Add your own API key to keep going.'
             : 'Daily search limit reached. Try again tomorrow.',
           quota,
         });
         return;
       }
-    } else if (!serveRows.length && userKey && apiSource === 'auto' && ownKeyAllowed) {
+    } else if (!serveRows.length && userKey && ownKeyAllowed) {
       // No site key configured at all — fall back to the user's own key
       // (gated on ownKeyAllowed: free users may not burn their own key
       // unless byoFree is on; S5).
       serveRows = [byoRow];
       useUserKey = true;
     }
-  } else if (!serveRows.length && userKey && apiSource === 'auto' && ownKeyAllowed) {
+  } else if (!serveRows.length && userKey && ownKeyAllowed) {
     serveRows = [byoRow];
     useUserKey = true;
   }
@@ -1387,7 +1816,10 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  const runRows = useUserKey ? [byoRow] : serveRows;
+  // serveRows already holds the ordered candidates: [byoRow] for free
+  // own-only, [preferred byoRow, ...vault] for Pro with a key (own key
+  // first, vault fallback), vault rows otherwise.
+  const runRows = serveRows;
   if (effectiveProvider === 'apify' && !runRows.length) {
     sendJson(res, 503, {
       ok: false,
@@ -1411,7 +1843,20 @@ module.exports = async function handler(req, res) {
   }
 
   const runStat = { requests: 0, success: 0, fail: 0, noKey: 0 };
-  const runCtx = { now: Date.now(), stat: runStat };
+  // V7: the pool runner needs the requester (own-key exclusion), the
+  // kill-switch + daily cap, and the admin-tuned vault rules.
+  const rules = vaultRulesFor(cfg);
+  const runCtx = {
+    now: Date.now(),
+    stat: runStat,
+    requesterUid: uid,
+    contributionEnabled: cfg.contributionEnabled !== false,
+    contributionDailyCap: Number(cfg.contributionDailyCap),
+    today: day,
+    maxKeysPerSearch: rules.maxKeysPerSearch,
+    authCooldownMs: rules.authCooldownMs,
+    disableAfterAuthFailures: rules.disableAfterAuthFailures,
+  };
   const run = useUserKey ? PROVIDERS.apify : (PROVIDERS[effectiveProvider] || PROVIDERS.mock);
   try {
     const { assets, total, approximate, stats, hasMore, totalExact } = await run(mode, query, effLimit, offset, { sort, type, ai }, runRows, runCtx);
@@ -1420,7 +1865,11 @@ module.exports = async function handler(req, res) {
     runStat.requests = 1;
     runStat.success = 1;
     await recordTrackerDailyStats(getDb(), runStat, Date.now());
-    sendJson(res, 200, { ok: true, ...payload, cached: false, provider: useUserKey ? 'apify' : effectiveProvider, byo: useUserKey, quota });
+    // byo reports what actually served the request: the pool runner
+    // records servedBy (the 'byo' row id) when the own key served; a
+    // Pro failover to the vault reports byo false.
+    const servedByOwn = runCtx.servedBy ? runCtx.servedBy === 'byo' : useUserKey;
+    sendJson(res, 200, { ok: true, ...payload, cached: false, provider: useUserKey ? 'apify' : effectiveProvider, byo: servedByOwn, quota });
   } catch (err) {
     runStat.requests = 1;
     if (!runStat.noKey) runStat.fail = 1;

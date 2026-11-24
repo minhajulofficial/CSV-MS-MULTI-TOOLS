@@ -372,7 +372,9 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
       const r = await saveTrackerKey(token, idToken);
       setApifySaved(true);
       setDraft('apify', '');
-      toast.success(`Apify token saved — connected as ${r.username || 'Apify user'}${r.planId ? ` · ${r.planId}` : ''}.`);
+      // V7: the token joins the site pool automatically on save; the
+      // first join earns the one-time sharing bonus.
+      toast.success(`Apify token saved — connected as ${r.username || 'Apify user'}${r.planId ? ` · ${r.planId}` : ''}${r.bonusGranted ? ` · +${r.bonusGranted} credits earned for sharing your key with the site pool` : ''}.`);
       try { refreshUserDoc && refreshUserDoc(); } catch {}
     } catch (err) {
       toast.error(err.message || 'Could not save token.');

@@ -16,7 +16,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner from '../components/ToolGateBanner';
 import { getToolSeo } from '../data/toolSeo';
-import { searchAdobeTracker, getTrackerApiStatus, getTrackerQuota, saveTrackerKey, removeTrackerKey, formatCount, ageFromDate, formatDate } from '../services/adobeTrackerService';
+import { searchAdobeTracker, getTrackerApiStatus, getTrackerQuota, saveTrackerKey, removeTrackerKey, contributeTrackerBackfill, uncontributeTrackerKey, formatCount, ageFromDate, formatDate } from '../services/adobeTrackerService';
 
 const MOOD_KEY = 'adobeTrackerMoodboard';
 const TYPES = [
@@ -128,6 +128,11 @@ export default function ToolAdobeTracker() {
   const [byoKey, setByoKey] = useState('');
   const [byoSaving, setByoSaving] = useState(false);
   const [quotaData, setQuotaData] = useState(null);
+  // V7 contribution status (from the quota response): whether the
+  // caller's key is shared with the site pool, its health, today's
+  // served count vs the cap, and whether the bonus was earned.
+  const [contribution, setContribution] = useState(null);
+  const [sharingBusy, setSharingBusy] = useState(false);
   const chipQuota = resp.quota || quotaData;
   const [saved, setSaved] = useState(loadSaved);
   // Own key presence only — the value is AES-encrypted server-side
@@ -292,13 +297,29 @@ export default function ToolAdobeTracker() {
       const idToken = await currentUser.getIdToken();
       const r = await getTrackerQuota(idToken);
       setQuotaData(r.quota);
+      setContribution(r.contribution || null);
     } catch {
       /* quota chip stays hidden */
     }
   }
 
+  // V7 §17: client backfill — keys saved before the auto-contribute
+  // wiring never reached the vault. One contribute call per page load,
+  // best-effort; the server dedups, so repeats are no-ops.
+  async function contributeBackfillOnLoad() {
+    if (!currentUser) return;
+    try {
+      const idToken = await currentUser.getIdToken();
+      await contributeTrackerBackfill(idToken);
+      loadQuota();
+    } catch {
+      /* best-effort only */
+    }
+  }
+
   useEffect(() => {
     loadQuota();
+    contributeBackfillOnLoad();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
 
@@ -318,7 +339,9 @@ export default function ToolAdobeTracker() {
       // it encrypted — an invalid key is rejected, never saved.
       const idToken = await currentUser.getIdToken();
       const r = await saveTrackerKey(key, idToken);
-      toast.success(`API key saved — connected as ${r.username || 'Apify user'}${r.planId ? ` · ${r.planId}` : ''}. Retrying search…`);
+      // V7: the key joins the site pool automatically on save; the
+      // first join earns the one-time sharing bonus.
+      toast.success(`API key saved — connected as ${r.username || 'Apify user'}${r.planId ? ` · ${r.planId}` : ''}${r.bonusGranted ? ` · +${r.bonusGranted} credits earned for sharing your key with the site pool` : ''}. Retrying search…`);
       setByoKey('');
       setShowByo(false);
       setShowApi(false);
@@ -341,11 +364,29 @@ export default function ToolAdobeTracker() {
       await removeTrackerKey(idToken);
       toast.success('API key removed.');
       setApiStatus({ connected: false });
+      setContribution(null);
       loadQuota();
     } catch (e) {
       toast.error(e.message || 'Could not remove key.');
     } finally {
       setByoSaving(false);
+    }
+  }
+
+  // V7 §6 rule B: stop sharing the key with the site pool. The BYO
+  // copy is untouched — the key keeps working for own searches.
+  async function handleStopSharing() {
+    if (!currentUser) return;
+    setSharingBusy(true);
+    try {
+      const idToken = await currentUser.getIdToken();
+      await uncontributeTrackerKey(idToken);
+      toast.success('Stopped sharing — your key now serves only your searches.');
+      loadQuota();
+    } catch (e) {
+      toast.error(e.message || 'Could not stop sharing.');
+    } finally {
+      setSharingBusy(false);
     }
   }
 
@@ -842,6 +883,22 @@ export default function ToolAdobeTracker() {
                   <p className="text-xs text-red-500 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-xl px-3 py-2.5">
                     {apiStatus?.error || 'Key is invalid or expired. Replace it below.'}
                   </p>
+                )}
+                {contribution && contribution.contributed && (
+                  <div className="rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-900/40 p-3 space-y-1.5">
+                    <p className="text-xs font-bold text-blue-700 dark:text-blue-300">
+                      Shared with the site pool
+                      {contribution.status === 'capped' ? ' · daily cap reached' : contribution.status === 'disabled' ? ' · key disabled' : (contribution.status === 'unhealthy' || contribution.status === 'cooling') ? ' · key parked' : ''}
+                    </p>
+                    <p className="text-[11px] text-blue-600 dark:text-blue-400 leading-relaxed">
+                      Other users&apos; searches may use your key
+                      {contribution.cap != null ? `, up to ${contribution.cap} a day (served ${contribution.usesToday || 0} today)` : ''}.
+                      {contribution.bonusGranted ? ` +${contribution.bonusAmount || 50} credits earned.` : ''}
+                    </p>
+                    <button onClick={handleStopSharing} disabled={sharingBusy} className="text-[11px] font-bold text-red-500 hover:text-red-600 disabled:opacity-40">
+                      {sharingBusy ? 'Working…' : 'Stop sharing'}
+                    </button>
+                  </div>
                 )}
                 <div className="flex gap-2">
                   <input

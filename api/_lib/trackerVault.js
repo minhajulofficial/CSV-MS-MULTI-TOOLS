@@ -56,13 +56,16 @@ function selectHealthyVaultKey(docs, now) {
 // Returns { cooldownMs, kind }. 'auth' = 6h park, 'rate'/'transient' =
 // 5 min cooling, 'bad-input' = 0 (a 400 means bad input — retrying
 // other keys cannot help, so the caller throws without marking).
-function classifyTrackerError(err) {
+function classifyTrackerError(err, opts) {
   const msg = String((err && err.message) || '').toLowerCase();
   const status = (err && err.upstreamStatus) || (err && err.status);
   // apifyRun maps an upstream 401/403 to a 502 with this message, so
   // match the message as well as the status.
   if (status === 401 || status === 403 || /invalid|incorrect|unauthorized|forbidden|rejected the key/.test(msg)) {
-    return { cooldownMs: MAX_COOLDOWN_MS, kind: 'auth' };
+    // Auth park: default 6h, or opts.authCooldownMs when the admin tuned
+    // the vault park (V7 §16/§17).
+    const authMs = (opts && Number(opts.authCooldownMs) > 0) ? Number(opts.authCooldownMs) : MAX_COOLDOWN_MS;
+    return { cooldownMs: authMs, kind: 'auth' };
   }
   if (status === 429 || /rate.?limit|too.?many.?requests/.test(msg)) {
     return { cooldownMs: TRANSIENT_COOLDOWN_MS, kind: 'rate' };
@@ -73,9 +76,10 @@ function classifyTrackerError(err) {
   return { cooldownMs: TRANSIENT_COOLDOWN_MS, kind: 'transient' };
 }
 
-function cooldownPatchForError(err, now) {
-  const { cooldownMs, kind } = classifyTrackerError(err);
-  const until = kind === 'bad-input' ? null : Math.min(now + cooldownMs, now + MAX_COOLDOWN_MS);
+function cooldownPatchForError(err, now, opts) {
+  const { cooldownMs, kind } = classifyTrackerError(err, opts);
+  const maxMs = (opts && Number(opts.authCooldownMs) > 0) ? Number(opts.authCooldownMs) : MAX_COOLDOWN_MS;
+  const until = kind === 'bad-input' ? null : Math.min(now + cooldownMs, now + maxMs);
   return {
     status: kind === 'auth' ? 'unhealthy' : kind === 'bad-input' ? null : 'cooling',
     cooldownUntil: until,
@@ -87,6 +91,39 @@ function cooldownPatchForError(err, now) {
 // ── Rate limit (same shape as ai-pool.js checkRateLimit) ────────────
 // In-memory per-IP buckets. `nowMs` is injectable so tests can move
 // time; production callers pass Date.now().
+// Per-key daily served-search cap (§7): each CONTRIBUTED key serves at
+// most `cap` pool searches per UTC day. Admin/env rows (contributed !==
+// true) are never capped. A row whose capDay is not today counts as 0
+// uses (lazy day rollover — the doc is rewritten on the next success).
+// cap < 0 or non-finite means "no cap"; cap === 0 skips every
+// contributed key (used < 0 is never true).
+function filterCappedKeys(rows, cap, today) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!Number.isFinite(cap) || cap < 0) return list;
+  return list.filter((r) => {
+    if (!r || r.contributed !== true) return true;
+    const used = String(r.capDay || '') === String(today) ? Number(r.usesToday) || 0 : 0;
+    return used < cap;
+  });
+}
+
+// Own-key exclusion (§6 rule A): a contributor's own searches are never
+// served by their own donated key — the pick skips vault docs where
+// ownerUid === requesterUid && contributed === true. The contributor's
+// own searches are served by their BYO key (or another pool key).
+function excludeOwnContributedKeys(rows, requesterUid) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!requesterUid) return list;
+  return list.filter((r) => !(r && r.contributed === true && String(r.ownerUid || '') === String(requesterUid)));
+}
+
+// Kill-switch (§9): when contributionEnabled is off, contributed rows
+// are excluded from the pick entirely — admin/env keys serve alone.
+function excludeContributedKeys(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list.filter((r) => !r || r.contributed !== true);
+}
+
 function makeRateLimiter(perMin, windowMs) {
   const buckets = new Map();
   const limit = perMin || RATE_LIMIT_PER_MIN;
@@ -158,6 +195,9 @@ module.exports = {
   selectHealthyVaultKey,
   classifyTrackerError,
   cooldownPatchForError,
+  filterCappedKeys,
+  excludeOwnContributedKeys,
+  excludeContributedKeys,
   makeRateLimiter,
   planLegacyMigration,
   trackerStatsDocId,

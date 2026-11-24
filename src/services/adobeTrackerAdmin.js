@@ -59,6 +59,7 @@ export async function getVaultPool() {
     today: data.today || { totalRequests: 0, totalSuccess: 0, totalFail: 0, totalNoKey: 0 },
     legacyRemaining: Number(data.legacyRemaining) || 0,
     vaultAvailable: data.vaultAvailable !== false,
+    contributionCap: Number(data.contributionCap) || 10,
   };
 }
 
@@ -85,6 +86,13 @@ export async function testVaultKey(id) {
 // Probe every non-disabled vault key, sequentially; results persisted.
 export async function testAllVaultKeys() {
   return postAction('testAll', {});
+}
+
+// Admin server backfill (V7 §17): copy every saved BYO key in the
+// database into the vault (each key re-probed live first). Returns
+// counts only — no key material, ever.
+export async function backfillTrackerKeys() {
+  return postAction('backfill', {});
 }
 
 // Users with their own Apify key: plan + running search total

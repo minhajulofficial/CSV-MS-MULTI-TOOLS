@@ -808,12 +808,29 @@ export const DEFAULT_SETTINGS = {
     // Contributor search access per plan.
     contributorFree: true,
     contributorPro: true,
+    // V7 contribution + plan-based key policy (all admin-editable from
+    // Admin → Adobe Tracker settings; no redeploy to change them).
+    // Keys join the site pool automatically on save (backend upsert,
+    // like the AI pool) — no opt-in checkbox anywhere.
+    contributionEnabled: true,
+    contributionBonusCredits: 50,
+    contributionDailyCap: 10,
+    // Free users: 'own' = own key only, never the vault; 'vault' = pool allowed.
+    freeKeyMode: 'own',
+    // Pro users: fall back to the vault when the own key cannot serve.
+    proVaultFallback: true,
+    // Vault internal rules (were hardcoded: 6h / 3rd / 3).
+    vaultParkHours: 6,
+    vaultDisableAfterAuthFailures: 3,
+    vaultMaxKeysPerSearch: 3,
     // Which key serves searches: 'auto' (site quota first, own key after),
     // 'admin' (site keys only), 'user' (own key required).
+    // RETIRED (V7 §15): key serving is plan-based now (freeKeyMode /
+    // proVaultFallback above); this value is ignored by the server.
     apiSource: 'auto',
     byoTitle: 'Daily limit reached',
-    byoMessage: 'You have used all free searches for today. Add your own tracker API key to keep researching with your own quota — it stays private to your account.',
-    byoGuide: '1. Create a free account at console.apify.com (free $5 credit every month).\n2. Open https://console.apify.com/settings/integrations and copy your Personal API token (starts with apify_api_…).\n3. Paste the token in the tracker API box and save. Your key stays private on your account and is used only for your searches.',
+    byoMessage: 'You have used all free searches for today. Add your own tracker API key to keep researching with your own quota. Your key also joins the site pool automatically (other users may use it, up to 10 searches a day) and you earn 50 credits once for sharing a working key — you can stop sharing anytime from the Tracker API panel.',
+    byoGuide: '1. Create a free account at console.apify.com (free $5 credit every month).\n2. Open https://console.apify.com/settings/integrations and copy your Personal API token (starts with apify_api_…).\n3. Paste the token in the tracker API box and save. Your key joins the site pool automatically once verified (up to 10 pool searches a day) and you earn 50 credits once — stop sharing anytime from the Tracker API panel.',
     byoGuideUrl: 'https://console.apify.com/settings/integrations',
   },
   // Site-wide notice rendered at the top of the API Keys modal for every

@@ -50,7 +50,7 @@ export async function getTrackerQuota(idToken) {
   if (!res.ok || !data.ok) {
     throw new Error(data.message || 'Quota check failed.');
   }
-  return { quota: data.quota || null, hasKey: !!data.hasKey };
+  return { quota: data.quota || null, hasKey: !!data.hasKey, contribution: data.contribution || null };
 }
 
 // Save the caller's own Apify key (S3). The server verifies it live
@@ -82,6 +82,62 @@ export async function removeTrackerKey(idToken) {
     throw new Error(data.message || 'Could not remove the key.');
   }
   return data;
+}
+
+// Contribute the caller's own key to the site pool (V7). The key value
+// never travels in the request — the server loads the caller's saved
+// BYO key, re-probes it live and upserts it into the vault. Returns
+// { ok, added, already, bonusGranted }.
+export async function contributeTrackerKey(idToken) {
+  const res = await fetch('/api/adobe-tracker', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+    body: JSON.stringify({ action: 'contribute' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    const err = new Error(data.message || 'Could not share the key.');
+    err.code = data.code || '';
+    throw err;
+  }
+  return data;
+}
+
+// Client-side contribution backfill (V7 §17): keys saved before the
+// auto-contribute wiring never reached the vault. One contribute call
+// per page load, best-effort — the server dedups, so repeats are
+// no-ops, and a failure never surfaces to the user.
+let trackerBackfillDone = false;
+export async function contributeTrackerBackfill(idToken) {
+  if (trackerBackfillDone) return { contributed: 0 };
+  trackerBackfillDone = true;
+  if (!idToken) return { contributed: 0 };
+  try {
+    const data = await contributeTrackerKey(idToken);
+    return { contributed: data.added ? 1 : 0, already: !!data.already, bonusGranted: Number(data.bonusGranted) || 0 };
+  } catch {
+    return { contributed: 0 };
+  }
+}
+
+// Test-only reset for the once-per-load guard.
+export function resetTrackerBackfill() {
+  trackerBackfillDone = false;
+}
+
+// Stop sharing the caller's key with the site pool (V7 §6 rule B).
+// The BYO copy is untouched — the key keeps working for own searches.
+export async function uncontributeTrackerKey(idToken) {
+  const res = await fetch('/api/adobe-tracker', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
+    body: JSON.stringify({ action: 'uncontribute' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    throw new Error(data.message || 'Could not stop sharing.');
+  }
+  return data; // { ok, removed }
 }
 
 export function formatCount(n) {

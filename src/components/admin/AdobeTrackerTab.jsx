@@ -9,6 +9,7 @@ import {
   deleteVaultKey,
   testVaultKey,
   testAllVaultKeys,
+  backfillTrackerKeys,
   listUserKeys,
   newPoolKey,
 } from '../../services/adobeTrackerAdmin';
@@ -61,6 +62,15 @@ const AD_TRACKER_FALLBACK = {
   byoPro: true,
   contributorFree: true,
   contributorPro: true,
+  // V7 contribution + plan-based key policy (server defaults mirror).
+  contributionEnabled: true,
+  contributionBonusCredits: 50,
+  contributionDailyCap: 10,
+  freeKeyMode: 'own',
+  proVaultFallback: true,
+  vaultParkHours: 6,
+  vaultDisableAfterAuthFailures: 3,
+  vaultMaxKeysPerSearch: 3,
   apiSource: 'auto',
   byoTitle: 'Daily limit reached',
   byoMessage: 'You have used all free searches for today. Add your own Apify API key to keep researching with your own quota — it stays private to your account.',
@@ -86,7 +96,8 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
       <p className="text-xs text-[#64748B] dark:text-gray-400 mb-4">
         Who may search, how many searches per day and how many results each search returns — enforced
         server-side. Daily searches <strong>-1</strong> means unlimited. After the quota runs out, users
-        are asked for their own Apify key (if enabled below).
+        are asked for their own Apify key (if enabled below). Key serving is per plan: free users use
+        their own key only, Pro users fall back to the site pool when their key cannot serve.
       </p>
       <div className="grid md:grid-cols-2 gap-4">
         <div className={`${theme.inner} p-3 space-y-2.5`}>
@@ -119,17 +130,48 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
       <div className={`mt-4 ${theme.inner} p-3 space-y-2.5`}>
         <div className="grid md:grid-cols-2 gap-3">
           <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
-            <span className="block mb-1 font-semibold">Which key serves searches</span>
-            <select value={['admin', 'user'].includes(cfg.apiSource) ? cfg.apiSource : 'auto'} onChange={(e) => patch({ apiSource: e.target.value })}
+            <span className="block mb-1 font-semibold">Free plan — which key serves searches</span>
+            <select value={cfg.freeKeyMode === 'vault' ? 'vault' : 'own'} onChange={(e) => patch({ freeKeyMode: e.target.value })}
               className={textCls}>
-              <option value="auto">Auto — site quota first, own key after</option>
-              <option value="admin">Site keys only (ignore user keys)</option>
-              <option value="user">Own key only (required)</option>
+              <option value="own">Own key only (never the site pool)</option>
+              <option value="vault">Site pool allowed</option>
             </select>
           </label>
           <label className="flex items-center gap-2 text-xs font-bold text-[#0B1F14] dark:text-gray-100 cursor-pointer">
             <input type="checkbox" checked={cfg.apiPanelEnabled !== false} onChange={(e) => patch({ apiPanelEnabled: e.target.checked })} className="accent-[#22C55E]" />
             In-tool API manager visible
+          </label>
+        </div>
+        <div className="grid md:grid-cols-2 gap-3">
+          <label className="flex items-center gap-2 text-xs font-bold text-[#0B1F14] dark:text-gray-100 cursor-pointer">
+            <input type="checkbox" checked={cfg.proVaultFallback !== false} onChange={(e) => patch({ proVaultFallback: e.target.checked })} className="accent-[#22C55E]" />
+            Pro: fall back to the site pool when the own key cannot serve
+          </label>
+          <label className="flex items-center gap-2 text-xs font-bold text-[#0B1F14] dark:text-gray-100 cursor-pointer">
+            <input type="checkbox" checked={cfg.contributionEnabled !== false} onChange={(e) => patch({ contributionEnabled: e.target.checked })} className="accent-[#22C55E]" />
+            Key sharing on (user keys join the site pool)
+          </label>
+        </div>
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
+            <span className="block mb-1 font-semibold">Sharing bonus (credits, once per user)</span>
+            <input type="number" min={0} max={1000} value={cfg.contributionBonusCredits} onChange={(e) => patch({ contributionBonusCredits: numOr(e.target.value, 50, 0, 1000) })} className={textCls} />
+          </label>
+          <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
+            <span className="block mb-1 font-semibold">Daily cap per shared key</span>
+            <input type="number" min={0} max={1000} value={cfg.contributionDailyCap} onChange={(e) => patch({ contributionDailyCap: numOr(e.target.value, 10, 0, 1000) })} className={textCls} />
+          </label>
+          <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
+            <span className="block mb-1 font-semibold">Vault park (hours, on auth failure)</span>
+            <input type="number" min={1} max={168} value={cfg.vaultParkHours} onChange={(e) => patch({ vaultParkHours: numOr(e.target.value, 6, 1, 168) })} className={textCls} />
+          </label>
+          <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
+            <span className="block mb-1 font-semibold">Disable after N auth failures</span>
+            <input type="number" min={1} max={10} value={cfg.vaultDisableAfterAuthFailures} onChange={(e) => patch({ vaultDisableAfterAuthFailures: numOr(e.target.value, 3, 1, 10) })} className={textCls} />
+          </label>
+          <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
+            <span className="block mb-1 font-semibold">Max keys tried per search</span>
+            <input type="number" min={1} max={10} value={cfg.vaultMaxKeysPerSearch} onChange={(e) => patch({ vaultMaxKeysPerSearch: numOr(e.target.value, 3, 1, 10) })} className={textCls} />
           </label>
         </div>
         <div className="grid md:grid-cols-2 gap-3">
@@ -247,6 +289,8 @@ function SiteKeyPoolCard() {
   const [newKey, setNewKey] = React.useState(newPoolKey());
   const [adding, setAdding] = React.useState(false);
   const [addErr, setAddErr] = React.useState('');
+  const [backfilling, setBackfilling] = React.useState(false);
+  const [backfillResult, setBackfillResult] = React.useState(null);
   const labelTimers = React.useRef({});
 
   const load = React.useCallback(async () => {
@@ -323,6 +367,22 @@ function SiteKeyPoolCard() {
     }
   }
 
+  // V7 §17: copy every saved BYO key into the vault (each re-probed
+  // live first). Idempotent — keys already pooled count as "already".
+  async function backfill() {
+    setBackfilling(true);
+    setBackfillResult(null);
+    try {
+      const r = await backfillTrackerKeys();
+      setBackfillResult(r);
+      load();
+    } catch (e) {
+      setErr(e.message || 'Backfill failed.');
+    } finally {
+      setBackfilling(false);
+    }
+  }
+
   async function toggleActive(row) {
     setBusy(row.id);
     try {
@@ -375,8 +435,8 @@ function SiteKeyPoolCard() {
       <p className="text-xs text-[#64748B] dark:text-gray-400 mb-4">
         Keys are stored AES-encrypted in the <code>trackerPoolKeys</code> vault (same shape as the AI
         provider pool) and verified live before they are saved — invalid keys are rejected. Requests
-        pick the least-recently-used healthy key; a dead key is parked for 6 hours on an auth failure
-        and disabled after the 3rd. Key values are never shown — only the masked form.
+        pick the least-recently-used healthy key; a dead key is parked on an auth failure
+        and disabled after repeated failures (both tunable in the limits card above). Key values are never shown — only the masked form.
       </p>
       {err && <p className="text-[11px] text-[#DC2626] dark:text-red-300 bg-[#FEE2E2] dark:bg-red-900/20 border border-[#FECACA] dark:border-red-900/40 rounded-lg px-2.5 py-1.5 mb-3">{err}</p>}
       {pool && !pool.vaultAvailable && (
@@ -401,12 +461,20 @@ function SiteKeyPoolCard() {
             <span><strong className="text-[#15803D] dark:text-green-400">{today.totalSuccess}</strong> success</span>
             <span><strong className="text-[#DC2626] dark:text-red-400">{today.totalFail}</strong> failed</span>
             <span><strong className="text-[#B45309] dark:text-amber-300">{today.totalNoKey}</strong> no-key</span>
-            <span className="ml-auto">
+            <span className="ml-auto flex items-center gap-1.5">
+              <SmallBtn onClick={backfill} disabled={backfilling}>
+                {backfilling ? <Loader2 size={11} className="animate-spin" /> : <Users size={11} />} Backfill user keys
+              </SmallBtn>
               <SmallBtn onClick={testAll} disabled={testingAll || keys.length === 0}>
                 {testingAll ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} Test all
               </SmallBtn>
             </span>
           </div>
+          {backfillResult && (
+            <p className="text-[11px] text-[#15803D] dark:text-green-400 px-1">
+              Backfilled {backfillResult.usersScanned || 0} users: {backfillResult.added || 0} added, {backfillResult.already || 0} already in the pool, {backfillResult.invalid || 0} invalid{backfillResult.bonusGranted ? `, +${backfillResult.bonusGranted} credits granted` : ''}.
+            </p>
+          )}
           {keys.map((k) => {
             const tr = testResult[k.id];
             const badge = statusBadge(k);
@@ -423,6 +491,9 @@ function SiteKeyPoolCard() {
                   />
                   <code className="font-mono text-[11px] text-[#A7F3C7] bg-[#052E22] dark:bg-black px-1.5 py-0.5 rounded">{k.masked}</code>
                   <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${badge.cls}`}>{badge.text}</span>
+                  {k.contributed && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[#DBEAFE] dark:bg-blue-900/20 text-[#1D4ED8] dark:text-blue-300">Contributed</span>}
+                  {k.ownerEmail && <span className="text-[10px] text-[#64748B] dark:text-gray-400 truncate max-w-[180px]">{k.ownerEmail}</span>}
+                  {k.contributed && <span className="text-[10px] text-[#64748B] dark:text-gray-400">today {k.usesToday || 0}/{pool.contributionCap || 10}</span>}
                   <span className="text-[10px] text-[#64748B] dark:text-gray-400">
                     {k.uses ? `${k.uses} uses · ${k.successes} ok · ${k.failures} fail` : 'never used'}
                     {k.verifiedAt ? ` · verified ${timeAgo(k.verifiedAt)}` : ' · not verified'}
@@ -458,6 +529,7 @@ function SiteKeyPoolCard() {
                 value={newKey.label}
                 onChange={(e) => setNewKey({ ...newKey, label: e.target.value })}
                 placeholder="Label (e.g. Main)"
+                autoComplete="off"
                 className={`w-28 px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
               />
               <input
@@ -465,6 +537,7 @@ function SiteKeyPoolCard() {
                 value={newKey.key}
                 onChange={(e) => setNewKey({ ...newKey, key: e.target.value })}
                 placeholder="Paste Apify key…"
+                autoComplete="new-password"
                 className={`flex-1 min-w-[140px] px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs font-mono text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus}`}
               />
               <SmallBtn onClick={add} disabled={adding} tone="primary">
