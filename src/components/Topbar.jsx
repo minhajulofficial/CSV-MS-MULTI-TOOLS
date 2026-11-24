@@ -10,7 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
-import { isAdmin, getToolOrder, getUpscalerLink, getStockBuilderLink } from '../services/userService';
+import { isAdmin, getToolOrder } from '../services/userService';
 import { subscribeNavOthersTools } from '../services/navOthersToolsService';
 import SiteBrand from './SiteBrand';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
@@ -340,6 +340,7 @@ function ToolsDropdown() {
 
   const items = [
     { key: 'bgRemover',  to: '/tools/bg-remover', label: 'BG Remover',       Icon: ImageMinus  },
+    { key: 'upscaler',   to: '/tools/upscaler',   label: 'Image Upscaler',   Icon: ZoomIn     },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack },
     { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Wand2 },
   ]
@@ -348,30 +349,6 @@ function ToolsDropdown() {
     // Hide disabled tools from non-admins; admin always sees everything
     // so they can test gating in production.
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
-
-  // External upscaler link, inserted after BG Remover when the admin has
-  // enabled + configured a URL. Clicking opens PixelBoost in a new tab.
-  const upscaler = getUpscalerLink(settings);
-  if (upscaler.active) {
-    const upOrder = Number(settings?.header?.upscaler?.order);
-    const entry = { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn, order: Number.isFinite(upOrder) ? upOrder : 35 };
-    let idx = items.findIndex((it) => ((it.order ?? getToolOrder(settings, it.key)) ?? 999) > entry.order);
-    if (idx === -1) idx = items.length;
-    items.splice(idx, 0, entry);
-  }
-
-  // Stock Builder external link — when enabled, replace internal Stock Builder with external
-  const stockBuilderLink = getStockBuilderLink(settings);
-  if (stockBuilderLink.active) {
-    const idx = items.findIndex((it) => it.key === 'stockBuilder');
-    if (idx !== -1) {
-      const cfg = tools['stockBuilder'] || {};
-      const isVisible = admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled');
-      if (isVisible) {
-        items[idx] = { key: 'stockBuilder', external: true, to: stockBuilderLink.url, label: stockBuilderLink.label, Icon: SquareStack };
-      }
-    }
-  }
 
   // NOTE (round 10 phase 2): the old secondary group mapped over a
   // literal empty array, so its divider and the Tools Guide link inside

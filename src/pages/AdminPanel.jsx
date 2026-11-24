@@ -41,7 +41,6 @@ import {
   Activity,
   Link2,
   Bell,
-  ExternalLink,
   Settings,
   Monitor,
   FileImage,
@@ -1488,45 +1487,21 @@ export default function AdminPanel() {
         <NotificationsTab settingsDraft={settingsDraft} setSettingsDraft={setSettingsDraft} />
       )}
 
-      {(tab === 'tools' || tab === 'tools-all' || tab === 'tools-active' || tab === 'tools-inactive' || tab === 'tools-external') && settingsDraft && (
+      {(tab === 'tools' || tab === 'tools-all' || tab === 'tools-active' || tab === 'tools-inactive') && settingsDraft && (
         <div className="space-y-4">
           <div className={`flex gap-1 ${theme.card} p-1 overflow-x-auto`}>
-            {[['tools', 'All'], ['tools-active', 'Active'], ['tools-inactive', 'Inactive'], ['tools-external', 'External']].map(([id, label]) => (
+            {[['tools', 'All'], ['tools-active', 'Active'], ['tools-inactive', 'Inactive']].map(([id, label]) => (
               <button key={id} onClick={() => setTab(id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider whitespace-nowrap ${tab === id || (tab === 'tools-all' && id === 'tools') ? theme.pillActive : theme.pillIdle}`}>{label}</button>
             ))}
           </div>
           <p className="text-[11px] text-[#64748B] dark:text-gray-400">New tools are code-defined and ship with deploys — enable, price and order them here once they exist.</p>
-          {tab === 'tools-external' ? (
-            <div className={`${theme.card} p-5 space-y-4`}>
-              <AdminSectionHeader theme={theme} icon={ExternalLink} title="External Tools (site config theke ekhane)" tagline="PixelBoost (upscaler) + Stock Builder external links + position. Save korle Topbar/ToolNav e live hobe." />
-              <div className="grid md:grid-cols-2 gap-3">
-                <div className={`p-3 ${theme.inner} space-y-2`}>
-                  <p className="text-sm font-bold">Image Upscaler (PixelBoost)</p>
-                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={settingsDraft.header?.upscaler?.enabled === true} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), enabled: e.target.checked } } })} className="accent-green-500" /> Enabled</label>
-                  <input type="text" value={settingsDraft.header?.upscaler?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), url: e.target.value } } })} placeholder="https://..." className={`w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm focus:outline-none ${theme.focus}`} />
-                  <input type="text" value={settingsDraft.header?.upscaler?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), label: e.target.value } } })} placeholder="Label" className={`w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm focus:outline-none ${theme.focus}`} />
-                  <div><label className="block text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">Position (order)</label><input type="number" value={Number(settingsDraft.header?.upscaler?.order) || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), upscaler: { ...(settingsDraft.header?.upscaler || {}), order: Number(e.target.value) || 0 } } })} className="w-24 px-2 py-1 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-xs text-[#0B1F14] dark:text-gray-100" /></div>
-                </div>
-                <div className={`p-3 ${theme.inner} space-y-2`}>
-                  <p className="text-sm font-bold">Stock Image Builder (separate directory)</p>
-                  <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={settingsDraft.header?.stockBuilder?.enabled === true} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), enabled: e.target.checked } } })} className="accent-green-500" /> Enabled (external link)</label>
-                  <input type="text" value={settingsDraft.header?.stockBuilder?.url || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), url: e.target.value } } })} placeholder="https://stock.csvtree.pro.bd" className={`w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm focus:outline-none ${theme.focus}`} />
-                  <input type="text" value={settingsDraft.header?.stockBuilder?.label || ''} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), label: e.target.value } } })} placeholder="Label" className={`w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm focus:outline-none ${theme.focus}`} />
-                  <div><label className="block text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">Position (order)</label><input type="number" value={Number(settingsDraft.header?.stockBuilder?.order) || 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, header: { ...(settingsDraft.header || {}), stockBuilder: { ...(settingsDraft.header?.stockBuilder || {}), order: Number(e.target.value) || 0 } } })} className="w-24 px-2 py-1 rounded-[12px] border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-xs text-[#0B1F14] dark:text-gray-100" /></div>
-                  <p className="text-[11px] text-[#64748B] dark:text-gray-400">Main site e sudhu link thakbe — full control (free/pro/disabled) Tools gating thekei hobe.</p>
-                </div>
-              </div>
-              <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider ${ADMIN_DISABLED_BTN}`}>{savingSettings ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save external links</button>
-            </div>
-          ) : (
-            <ToolsConfigTab
-              settingsDraft={settingsDraft}
-              setSettingsDraft={setSettingsDraft}
-              onSave={handleSaveSettings}
-              saving={savingSettings}
-              filter={tab === 'tools-active' ? 'active' : tab === 'tools-inactive' ? 'inactive' : 'all'}
-            />
-          )}
+          <ToolsConfigTab
+            settingsDraft={settingsDraft}
+            setSettingsDraft={setSettingsDraft}
+            onSave={handleSaveSettings}
+            saving={savingSettings}
+            filter={tab === 'tools-active' ? 'active' : tab === 'tools-inactive' ? 'inactive' : 'all'}
+          />
         </div>
       )}
 

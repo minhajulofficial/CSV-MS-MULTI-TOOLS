@@ -1,6 +1,11 @@
 // Stock Image Builder — an in-browser hub that bundles 15 procedural image
 // generators previously shipped as separate Chrome extensions. Everything
 // runs locally on a <canvas>; no upload, no signup, no API keys.
+//
+// INTERNAL since 2026-11-24 (all-in-one round): the page used to bounce
+// non-admin users to a separate external site; that redirect is gone —
+// everyone sees this internal page now. The external subdomain stays live
+// as a fallback and is NOT retired by this change.
 
 import React, { useState } from 'react';
 import {
@@ -14,9 +19,6 @@ import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
-import { useSiteSettings } from '../contexts/SettingsContext';
-import { useAuth } from '../contexts/AuthContext';
-import { isAdmin, getStockBuilderLink } from '../services/userService';
 
 import NeonBackground from '../tools/stock/NeonBackground';
 import StarPattern from '../tools/stock/StarPattern';
@@ -79,27 +81,6 @@ function renderTool(id) {
 export default function ToolStockBuilder() {
   const [active, setActive] = useState('neon');
   const meta = getToolSeo('stockBuilder') || {};
-  const { settings } = useSiteSettings();
-  const { currentUser } = useAuth();
-  const admin = isAdmin(currentUser);
-  const external = getStockBuilderLink(settings);
-
-  if (external.active && !admin) {
-    if (typeof window !== 'undefined') window.location.replace(external.url);
-    return (
-      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f]">
-        <ToolNav />
-        <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
-        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)] flex items-center justify-center p-8">
-          <div className="max-w-md w-full rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-8 text-center">
-            <h2 className="text-xl font-bold mb-2">Opening Stock Builder…</h2>
-            <p className="text-sm text-gray-500 mb-4">Separate site e niye jawa hocche. Admin control main site thekei.</p>
-            <a href={external.url} className="inline-flex px-6 py-2.5 rounded-xl bg-green-600 text-white text-sm font-bold">Open {external.label}</a>
-          </div>
-        </main>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">

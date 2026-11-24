@@ -39,6 +39,7 @@ import Signup from './pages/Signup';
 // Tools each bundle heavy AI / canvas dependencies (~3-40 MB). Lazy-load
 // them so users who never visit a tool route never download it.
 const ToolBgRemover  = React.lazy(() => import('./pages/ToolBgRemover'));
+const ToolUpscaler   = React.lazy(() => import('./pages/ToolUpscaler'));
 const ToolPalette    = React.lazy(() => import('./pages/ToolPalette'));
 const ToolAscii      = React.lazy(() => import('./pages/ToolAscii'));
 const ToolBento      = React.lazy(() => import('./pages/ToolBento'));
@@ -94,6 +95,18 @@ function AppRoutes() {
                 <Route path="/extensions" element={<Extensions />} />
                 <Route path="/extensions/:id" element={<ExtensionDetail />} />
                 <Route path="/guide" element={<Guide />} />
+                {/* Upscaler — internal since 2026-11-24 (all-in-one round);
+                    this route used to not exist, so the landing CTA 404'd. */}
+                <Route
+                  path="/tools/upscaler"
+                  element={
+                    <ToolGateGuard toolKey="upscaler">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolUpscaler />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
                 <Route
                   path="/tools/bg-remover"
                   element={

@@ -30,11 +30,12 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
   bgRemover:  { label: 'Background Remover', route: '/tools/bg-remover', tagline: 'Cut out backgrounds in one click — perfect for product shots.' },
+  upscaler:   { label: 'Image Upscaler', route: '/tools/upscaler', tagline: 'Upscale photos 2×–8× with AI — sharper details, print-ready results.' },
   converter:  { label: 'File Converter', route: '/tools/converter', tagline: 'Convert JPG, PNG, WebP and more between formats in bulk.' },
   bento:      { label: 'Bento Builder', route: '/tools/bento', tagline: 'Design clean bento grids from your best images.' },
   palette:    { label: 'Color Palette', route: '/tools/palette', tagline: 'Extract professional palettes and JSON schemes from any image.' },
@@ -70,6 +71,7 @@ export const TOOL_META = {
 export const DEFAULT_TOOLS = {
   generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, fileExtDropdownEnabled: true, order: 10, featured: true, section: 'main' },
   bgRemover:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 30, featured: false, section: 'main' },
+  upscaler:    { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 35, featured: false, section: 'main' },
   converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false, section: 'others' },
   bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false, section: 'others' },
   palette:     { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 70, featured: false, section: 'others' },
@@ -154,26 +156,13 @@ export function isFileExtDropdownEnabled(settings) {
   return cfg.fileExtDropdownEnabled !== false;
 }
 
-// Effective external upscaler link, admin-managed from the Header settings.
-// Returns { enabled, url, label }. Only used when enabled is true AND a
-// non-empty https:// url is configured — otherwise callers hide the link.
-export function getUpscalerLink(settings) {
-  const u = settings?.header?.upscaler || {};
-  const enabled = u.enabled === true;
-  const url = String(u.url || '').trim();
-  const label = String(u.label || '').trim() || 'Image Upscaler';
-  const active = enabled && /^https?:\/\//.test(url);
-  return { enabled, url, label, active };
-}
+// REMOVED 2026-11-24 (all-in-one round): getUpscalerLink /
+// getStockBuilderLink used to read the admin-configured external links
+// (settings.header.upscaler / settings.header.stockBuilder). Both tools
+// are internal now, so the helpers and their call sites are gone. Any
+// leftover header.upscaler / header.stockBuilder values in old settings
+// docs are ignored.
 
-export function getStockBuilderLink(settings) {
-  const s = settings?.header?.stockBuilder || {};
-  const enabled = s.enabled === true;
-  const url = String(s.url || '').trim();
-  const label = String(s.label || '').trim() || 'Stock Image Builder';
-  const active = enabled && /^https?:\/\//.test(url);
-  return { enabled, url, label, active };
-}
 
 // Daily/monthly credit top-ups. mode='off' disables auto-reset entirely.
 // Free vs premium amounts let the admin give paid users a bigger refill.
@@ -1162,15 +1151,9 @@ export const DEFAULT_SETTINGS = {
     sourceUrl: 'https://github.com/minhajulofficial/microstock-metadata-generator-ui',
     sourceLabel: 'View source',
     navLinks: [],
-    // External "Image Upscaler" link. When enabled + a url is set, the
-    // upscaler links across the app (topbar dropdown, left rail, /tools
-    // page) point to this URL in a new tab instead of a removed internal
-    // tool. Admin manages this from the Header / Top bar settings.
-    upscaler: {
-      enabled: false,
-      url: '',
-      label: 'Image Upscaler',
-    },
+    // REMOVED 2026-11-24 (all-in-one round): the external "Image
+    // Upscaler" link default (settings.header.upscaler) is gone — the
+    // upscaler is an internal tool now (see DEFAULT_TOOLS.upscaler).
   },
 
   // Footer

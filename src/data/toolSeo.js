@@ -89,6 +89,26 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/bg-remover', 'Background Remover'),
     ],
   },
+  upscaler: {
+    title: 'Image Upscaler',
+    description:
+      'Free AI image upscaler. Enlarge photos 2x–8x with Real-ESRGAN while keeping details sharp and clean — print-ready results for microstock contributors and product photos. 1 credit per successful upscale.',
+    keywords: [
+      'free image upscaler',
+      'AI image upscaler',
+      'upscale image online',
+      'enlarge image without losing quality',
+      'photo upscaler 2x 4x 8x',
+      'Real-ESRGAN upscaler',
+      'increase image resolution',
+      'print-ready image upscaler',
+      'microstock image upscaler',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Image Upscaler', slug: '/tools/upscaler', description: 'AI image upscaler — enlarge photos 2x–8x with Real-ESRGAN, sharp and print-ready.' }),
+      breadcrumbLd('/tools/upscaler', 'Image Upscaler'),
+    ],
+  },
   converter: {
     title: 'File Converter',
     description:

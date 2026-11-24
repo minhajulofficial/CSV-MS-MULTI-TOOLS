@@ -13,6 +13,7 @@
   "functions": {
     "api/adobe-tracker.js": { "maxDuration": 60 },
     "api/ai-proxy.js": { "maxDuration": 60 },
-    "api/ai-pool.js": { "maxDuration": 60 }
+    "api/ai-pool.js": { "maxDuration": 60 },
+    "api/upscale.js": { "maxDuration": 60 }
   }
 }

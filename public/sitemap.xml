@@ -29,6 +29,11 @@
     <priority>0.9</priority>
   </url>
   <url>
+    <loc>https://csvtree.pro.bd/tools/upscaler</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
     <loc>https://csvtree.pro.bd/tools/converter</loc>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>

@@ -18,7 +18,7 @@ import SiteMeta from '../components/SiteMeta';
 import TutorialModal from '../components/popups/TutorialModal';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
-import { DEFAULT_TOOLS, getUpscalerLink, isAdmin } from '../services/userService';
+import { DEFAULT_TOOLS, isAdmin } from '../services/userService';
 
 export default function Landing() {
   const { settings } = useSiteSettings();
@@ -49,11 +49,10 @@ export default function Landing() {
   const siteName = brand.name || 'CSV Tree';
   const siteDesc = brand.description ||
     'AI-powered toolkit for microstock contributors. Generate metadata, reverse prompts from images, upscale, remove backgrounds, craft AI prompts with guided Auto Engine, convert files, and study microstock trends — every step of the stock workflow in one workspace.';
-  const upscalerLink = getUpscalerLink(settings);
   const toolList = [
     { name: 'AI Metadata Generator', path: '/tools/generator' },
     { name: 'Image to Prompt',       path: '/tools/generator?mode=img2prompt' },
-    ...(upscalerLink.active ? [{ name: 'Image Upscaler', url: upscalerLink.url }] : []),
+    { name: 'Image Upscaler',        path: '/tools/upscaler' },
     { name: 'Background Remover',    path: '/tools/bg-remover' },
     { name: 'AI Prompt Generator',   path: '/tools/prompt-generator' },
     { name: 'File Converter',        path: '/tools/converter' },
@@ -261,12 +260,11 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
 /* ------------------------------- TOOLS GRID ------------------------------- */
 
 function ToolsGrid({ tools }) {
-  const { settings } = useSiteSettings();
   const defs = [
     { key: 'generator', to: '/tools/generator', label: 'AI Metadata Generator', Icon: Sparkles, iconBg: 'bg-green-500', blurb: 'Generate titles, descriptions and keywords optimized for Adobe Stock, Shutterstock, Freepik and more.' },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack, iconBg: 'bg-purple-500', blurb: 'Create multiple variations, bulk rename and prepare files for upload in one click.' },
     { key: 'img2prompt', cfgKey: 'generator', to: '/tools/generator?mode=img2prompt', label: 'Image to Prompt', Icon: Wand2, iconBg: 'bg-orange-500', blurb: 'Convert any image to detailed AI prompts for MidJourney, DALL-E, Flux and more.' },
-    { key: 'upscaler', to: '/tools/upscaler', label: 'Image Upscaler', Icon: ZoomIn, iconBg: 'bg-blue-500', blurb: 'Enhance image quality up to 4x with AI while keeping details sharp and clean.' },
+    { key: 'upscaler', to: '/tools/upscaler', label: 'Image Upscaler', Icon: ZoomIn, iconBg: 'bg-blue-500', blurb: 'Upscale photos 2×–8× with AI while keeping details sharp and clean.' },
     { key: 'bgRemover', to: '/tools/bg-remover', label: 'Background Remover', Icon: ImageMinus, iconBg: 'bg-pink-500', blurb: 'Remove backgrounds in seconds with high accuracy. Perfect for PNG assets.' },
     { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Zap, iconBg: 'bg-indigo-500', blurb: 'Get creative prompts for concepts, scenes, styles and more.' },
     { key: 'converter', to: '/tools/converter', label: 'File Converter', Icon: FileSymlink, iconBg: 'bg-cyan-500', blurb: 'Convert, resize and optimize files (JPG, PNG, WebP, SVG, etc.).' },
@@ -279,11 +277,7 @@ function ToolsGrid({ tools }) {
 
   const items = defs
     .map((t) => ({ ...t, cfg: { ...DEFAULT_TOOLS[t.cfgKey || t.key], ...((tools || {})[t.cfgKey || t.key] || {}) } }))
-    .filter((t) => {
-      if (t.key === 'upscaler') return getUpscalerLink(settings).active;
-      return t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled';
-    })
-    .map((t) => (t.key === 'upscaler' ? { ...t, to: getUpscalerLink(settings).url, external: true } : t));
+    .filter((t) => t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled');
 
   if (!items.length) return null;
 
@@ -446,7 +440,7 @@ function DualFeatures() {
       </div>
       <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/25 border border-blue-100 dark:border-blue-900/40 p-6 overflow-hidden">
         <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-blue-500 mb-2">◎ Boost Quality</p>
-        <h3 className="text-xl font-extrabold tracking-tight leading-snug">Enlarge 2x to 6x without losing quality.</h3>
+        <h3 className="text-xl font-extrabold tracking-tight leading-snug">Enlarge 2x to 8x without losing quality.</h3>
         <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mt-2 max-w-sm">
           Transform low-resolution images into high-quality assets with AI upscaling.
         </p>

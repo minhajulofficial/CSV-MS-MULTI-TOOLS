@@ -7,14 +7,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, ExternalLink, Crown, TrendingUp,
+  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, Crown, TrendingUp,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { useSiteSettings } from '../contexts/SettingsContext';
-import { DEFAULT_TOOLS, TOOL_META, sortedToolKeys, getUpscalerLink, getStockBuilderLink } from '../services/userService';
+import { DEFAULT_TOOLS, TOOL_META, sortedToolKeys } from '../services/userService';
 
 const ICONS = {
   generator: Sparkles,
@@ -24,6 +24,7 @@ const ICONS = {
   palette: Palette,
   ascii: Hash,
   stockBuilder: SquareStack,
+  upscaler: ZoomIn,
   promptGenerator: Wand2,
   aiLabelRemover: BadgeCheck,
   ditherStudio: Grid3x3,
@@ -37,8 +38,6 @@ export default function Tools() {
 
   const tools = { ...DEFAULT_TOOLS, ...(settings?.tools || {}) };
   const keys = sortedToolKeys(settings);
-  const upscaler = getUpscalerLink(settings);
-  const stockBuilderLink = getStockBuilderLink(settings);
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -132,39 +131,6 @@ export default function Tools() {
               const featured = !!cfg.featured;
               const premium = cfg.accessLevel === 'premium';
               const requireLogin = cfg.requireLogin !== false;
-              if (key === 'stockBuilder' && stockBuilderLink.active) {
-                return (
-                  <a
-                    key={key}
-                    href={stockBuilderLink.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`group relative rounded-2xl border p-5 bg-white dark:bg-gray-900/50 transition-all hover:-translate-y-0.5 hover:shadow-lg ${
-                      featured
-                        ? 'border-amber-300 dark:border-amber-700/60'
-                        : 'border-gray-200 dark:border-gray-700/60 shadow-sm'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between mb-3">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md ${
-                        featured
-                          ? 'bg-gradient-to-br from-amber-400 to-orange-500'
-                          : 'bg-gradient-to-br from-green-400 to-emerald-600'
-                      }`}>
-                        <Icon size={16} />
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 text-[8px] font-bold uppercase tracking-wider">
-                          <ExternalLink size={8} /> External
-                        </span>
-                      </div>
-                    </div>
-                    <h3 className="text-sm font-extrabold tracking-tight mb-1">{stockBuilderLink.label}</h3>
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed mb-4">{meta.tagline}</p>
-                    <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">Open tool ↗</span>
-                  </a>
-                );
-              }
               return (
                 <Link
                   key={key}
@@ -220,30 +186,6 @@ export default function Tools() {
               );
             })}
           </div>
-
-          {/* External upscaler link (admin managed) */}
-          {upscaler.active && (
-            <a
-              href={upscaler.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group relative rounded-2xl border border-blue-500/40 bg-white dark:bg-gray-900/50 p-5 mt-4 transition-all hover:-translate-y-0.5 hover:shadow-lg"
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md bg-gradient-to-br from-blue-400 to-cyan-600">
-                  <ZoomIn size={16} />
-                </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 text-[8px] font-bold uppercase tracking-wider">
-                  <ExternalLink size={8} /> External
-                </span>
-              </div>
-              <h3 className="text-sm font-extrabold tracking-tight mb-1">{upscaler.label}</h3>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
-                Upscale photos 2×–8× with AI — opens in a new tab.
-              </p>
-              <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">Open tool</span>
-            </a>
-          )}
 
           {/* CTA strip */}
           <div className="mt-12 rounded-2xl bg-gradient-to-br from-green-500 to-emerald-700 text-white p-8 text-center">

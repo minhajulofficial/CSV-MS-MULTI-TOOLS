@@ -18,7 +18,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import PopoverBackdrop from './popups/PopoverBackdrop';
-import { isAdmin, DEFAULT_TOOLS, getToolOrder, getToolSection, getUpscalerLink, getStockBuilderLink } from '../services/userService';
+import { isAdmin, DEFAULT_TOOLS, getToolOrder, getToolSection } from '../services/userService';
 
 // Master list of all tools with route + icon. Section is determined by
 // admin settings (getToolSection) at render time, not hardcoded here.
@@ -26,6 +26,7 @@ const ALL_TOOLS_MAP = {
   flowAiPro:       { to: '/tools/flow-ai-pro',      label: 'Flow AI Pro',       Icon: Crown },
   generator:       { to: '/tools/generator',          label: 'Generator',         Icon: Sparkles },
   bgRemover:       { to: '/tools/bg-remover',         label: 'BG Remover',        Icon: ImageMinus },
+  upscaler:        { to: '/tools/upscaler',           label: 'Image Upscaler',    Icon: ZoomIn },
   stockBuilder:    { to: '/tools/stock-builder',      label: 'Stock Builder',     Icon: SquareStack },
   promptGenerator: { to: '/tools/prompt-generator',   label: 'Prompt Generator',  Icon: Wand2 },
   converter:       { to: '/tools/converter',          label: 'File Converter',    Icon: FileSymlink },
@@ -73,26 +74,6 @@ export default function ToolNav() {
   // Split by admin's section setting
   const items = allTools.filter((it) => it.section === 'main');
   const othersItems = allTools.filter((it) => it.section === 'others' && it.key !== 'adobeTracker');
-
-  // Stock Builder external: main site sudhu link — replace internal position
-  const stockBuilderLink = getStockBuilderLink(settings);
-  if (stockBuilderLink.active) {
-    const idx = items.findIndex((it) => it.key === 'stockBuilder');
-    if (idx !== -1) {
-      const cfg = tools['stockBuilder'] || {};
-      if (admin || (cfg.enabled !== false && cfg.accessLevel !== 'disabled')) {
-        items[idx] = { key: 'stockBuilder', external: true, to: stockBuilderLink.url, label: stockBuilderLink.label, Icon: SquareStack, cfg, order: getToolOrder(settings, 'stockBuilder') };
-      }
-    }
-  }
-  const upscaler = getUpscalerLink(settings);
-  if (upscaler.active) {
-    const upOrder = Number(settings?.header?.upscaler?.order);
-    const entry = { key: 'upscaler', external: true, to: upscaler.url, label: upscaler.label, Icon: ZoomIn, order: Number.isFinite(upOrder) ? upOrder : 35, section: 'main' };
-    let idx = items.findIndex((it) => (it.order ?? 999) > entry.order);
-    if (idx === -1) idx = items.length;
-    items.splice(idx, 0, entry);
-  }
 
   function close() { setNavOpen(false); closeOthers(); }
 
