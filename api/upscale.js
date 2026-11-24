@@ -1,51 +1,93 @@
-// POST /api/upscale — internal Image Upscaler (server API, Option A1).
+// Image Upscaler API — original PixelBoost free design (2026-11-24).
 //
-// Uploads a photo, upscales it 2x-8x with Replicate Real-ESRGAN, and
-// returns a download URL. The provider call lives behind the small
-// adapter in ./_lib/replicateUpscaler.js so switching providers later
-// means replacing the adapter, not this route.
+// No paid provider, no API key, no credits. The previous paid adapter
+// was deleted in this round.
+//
+// Modes (the original PixelBoost modes):
+//   fast    — runs ENTIRELY in the browser (canvas, the original's
+//             local engine). The server rejects mode=fast with a 400 —
+//             it never reaches this route.
+//   ai-fast — Real-ESRGAN realesr-general-x4v3 on the user's own free
+//             HuggingFace Space (minhajulofficial/pixelboost-upscaler).
+//   ai-plus — RealESRGAN_x4plus on the same Space (best quality).
+//   anime   — RealESRGAN_x4plus_anime_6B on the same Space.
+// Scales: 2 | 4 | 6 (the original never had 8x).
+//
+// The hard problem: the Space takes 20-90 s per image (plus a 30-60 s
+// cold start on free CPU) but a Vercel Hobby function dies at 60 s.
+// The original backend solved this with async jobs, and this route
+// does the same — with job state in Firestore, because no worker
+// survives a serverless invocation:
+//
+//   POST /api/upscale { action:'start', imageDataUri, scale, mode,
+//                       face, format, quality, inputWidth, inputHeight }
+//     -> validates, uploads the image to the Space, joins its Gradio
+//        queue, stores the queue coordinates in Firestore
+//        (upscaleJobs/{jobId}) and answers 202 { jobId, status }.
+//        The upload + join are the only synchronous Space calls and
+//        are bounded (40 s + 10 s) inside the 60 s budget.
+//   GET /api/upscale?jobId=...&idToken=...
+//     -> re-opens the Space's SSE stream for the stored event (one
+//        bounded 40 s read per poll) and advances the job: running /
+//        done { outputUrl } / error. The client polls sequentially
+//        until the job is done (or its own 10-minute cap).
+//   GET /api/upscale?action=warm (no auth)
+//     -> probes the Space /config so a keep-alive can tell whether
+//        the Space is awake (free CPU sleeps after inactivity).
 //
 // Auth: Firebase ID token (Bearer header, body.idToken or ?idToken=),
 // same shape as api/ai-pool.js / api/adobe-tracker.js. Signed-in users
 // only — the tool requires login (DEFAULT_TOOLS.upscaler.requireLogin).
+// The job's uid is checked on every poll, so one user cannot read
+// another user's job.
 //
-// Credits: charged CLIENT-side via gate.charge() after a successful
-// upscale (same pattern as the Background Remover / Generator) — this
-// route does no credit accounting, so a failed upscale never charges.
+// Credits: none. DEFAULT_TOOLS.upscaler.cost is 0 and the page never
+// charges — the user chose the original FREE design.
 //
-// Request body (JSON): { imageDataUri, scale, faceEnhance }
-//   imageDataUri: data URI, image/jpeg | image/png | image/webp only.
-//   scale:        2 | 4 | 6 | 8 (default 4).
-//   faceEnhance:  boolean (default false).
-// Response: { ok: true, outputUrl, predictionId, scale } — the client
-// fetches outputUrl as a blob for preview/download (the URL is NOT
-// returned as base64: large outputs could exceed Vercel's 4.5 MB
-// response limit).
-//
-// Limits (Vercel serverless, 60 s budget):
+// Request limits (same caps as the original backend):
 //   - input data URI capped at 4 MiB (Vercel request body limit is
-//     4.5 MB) -> 413 when larger, with a clear user-facing message.
-//   - provider call capped at 45 s -> 504 on timeout.
-//   - no REPLICATE_API_TOKEN -> 503 'upscaler not configured' (never
-//     crash, never fake success). Set it in Vercel: Project Settings ->
-//     Environment Variables -> REPLICATE_API_TOKEN (Production).
+//     4.5 MB) -> 413 when larger.
+//   - AI input <= 4 MP -> 400 ai-input-too-large ("Use Fast mode for
+//     large sources", as the original says).
+//   - output <= 40 MP -> 400 output-too-large, suggesting the highest
+//     scale that would fit (the original's message, verbatim in shape).
+//   - GIF input is accepted (first frame only, as Pillow/Sharp do);
+//     GIF as an OUTPUT format is rejected (the original's allowlist
+//     is jpg/png only) -> 400 bad-format.
+//   - the Space enforces the AI cap again on its side; this route is
+//     the early, clear 400.
 //
-// The API token is never logged, never echoed back, never committed.
+// The Space file URL is returned as outputUrl (the Space hosts the
+// result; the client downloads it as a blob for preview/download, with
+// a direct-link fallback when the fetch fails). A Space restart can
+// drop old result files, so the client downloads on completion; the job
+// document lives 25 min.
 
-const { verifyIdToken } = require('./_lib/firebaseAdmin');
-const { upscaleImage } = require('./_lib/replicateUpscaler');
+const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
+const { getImageDimensions } = require('./_lib/imageDimensions');
+const hf = require('./_lib/hfSpaceClient');
+const jobs = require('./_lib/upscaleJobs');
 
-// Allowed scales — the Tools page promises 2x-8x.
-const ALLOWED_SCALES = [2, 4, 6, 8];
-const DEFAULT_SCALE = 4;
-// Vercel request body limit is 4.5 MB; cap the data URI at 4 MiB so the
-// JSON wrapper still fits. The client checks file size before sending.
+const ALLOWED_SCALES = [2, 4, 6];
+const DEFAULT_SCALE = 2;
+const AI_MODES = ['ai-fast', 'ai-plus', 'anime'];
+const MODE_MODEL = { 'ai-fast': 'x4v3', 'ai-plus': 'x4plus', anime: 'anime' };
+const ALLOWED_FORMATS = ['png', 'jpg', 'webp'];
+const DEFAULT_FORMAT = 'png';
+const DEFAULT_QUALITY = 95;
+const AI_MAX_INPUT_PIXELS = 4_000_000;
+const MAX_OUTPUT_PIXELS = 40_000_000;
 const MAX_DATA_URI_CHARS = 4 * 1024 * 1024;
-// Provider deadline inside the 60 s serverless budget (vercel.json
-// maxDuration: 60 for this route).
-const PROVIDER_TIMEOUT_MS = 45000;
+// Serverless budget: upload 40 s + join 10 s + auth/Firestore ~2 s
+// stays inside the 60 s function cap (vercel.json maxDuration: 60).
+const HF_UPLOAD_TIMEOUT_MS = 40000;
+const HF_JOIN_TIMEOUT_MS = 10000;
+// One bounded SSE read per poll; auth + Firestore read + 40 s window
+// + response stays well inside the 60 s cap.
+const SSE_READ_WINDOW_MS = 40000;
+const POLL_JOB_TTL_MS = jobs.JOB_TTL_MS;
 
-const DATA_URI_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const DATA_URI_RE = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 function sendJson(res, code, obj) {
   res.setHeader('Content-Type', 'application/json');
@@ -58,44 +100,65 @@ function parseScale(raw) {
   return ALLOWED_SCALES.includes(n) ? n : null;
 }
 
-async function handler(req, res, deps) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  if (req.method === 'OPTIONS') {
-    res.status(204).end();
-    return;
-  }
-  if (req.method !== 'POST') {
-    sendJson(res, 405, { ok: false, error: 'Method not allowed. Use POST.', code: 'bad-method' });
-    return;
-  }
+function parseMode(raw) {
+  if (typeof raw !== 'string') return null;
+  const m = raw.toLowerCase().trim();
+  if (m === 'fast') return 'fast';
+  if (AI_MODES.includes(m)) return m;
+  return null;
+}
 
-  const body = req.body && typeof req.body === 'object' ? req.body : {};
+function parseFormat(raw) {
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_FORMAT;
+  const f = String(raw).toLowerCase().trim();
+  return ALLOWED_FORMATS.includes(f) ? f : null;
+}
 
-  // Auth — Firebase ID token (same shape as api/adobe-tracker.js).
+function parseQuality(raw) {
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_QUALITY;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 1 && n <= 100 ? Math.round(n) : null;
+}
+
+function outputFilename(original, scale, fmt, mode) {
+  const stem = String(original || 'image').replace(/\.[^.]+$/, '') || 'image';
+  if (mode && mode !== 'fast') return `${stem}_upscaled_${mode}_${scale}x.${fmt}`;
+  return `${stem}_upscaled_${scale}x.${fmt}`;
+}
+
+// Highest scale below `scale` whose output fits the 40 MP cap, for the
+// "try Xx instead" suggestion (the original backend's message).
+function suggestScale(width, height, scale) {
+  const src = width * height;
+  for (const s of [...ALLOWED_SCALES].sort((a, b) => b - a)) {
+    if (s < scale && src * s * s <= MAX_OUTPUT_PIXELS) return s;
+  }
+  return null;
+}
+
+async function verifyToken(req, body, deps) {
   const header = String(req.headers.authorization || '');
   const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
   const idToken = bearer || String(body.idToken || '') || String((req.query || {}).idToken || '');
-  if (!idToken) {
-    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
-    return;
-  }
+  if (!idToken) return { uid: '' };
   const verify = (deps && deps.verifyIdTokenFn) || verifyIdToken;
-  let uid = '';
   try {
     const decoded = await verify(idToken);
-    uid = decoded.uid || '';
+    return { uid: decoded.uid || '' };
   } catch {
-    sendJson(res, 401, { ok: false, error: 'Invalid or expired session. Sign in again.', code: 'unauthenticated' });
-    return;
+    return { uid: '' };
   }
-  if (!uid) {
-    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
-    return;
-  }
+}
 
-  // Validation.
+function decodeDataUri(imageDataUri) {
+  const m = DATA_URI_RE.exec(imageDataUri);
+  if (!m) return null;
+  const mime = m[1] === 'jpeg' ? 'image/jpeg' : `image/${m[1]}`;
+  const base64 = imageDataUri.slice(imageDataUri.indexOf(',') + 1);
+  return { buffer: Buffer.from(base64, 'base64'), mime };
+}
+
+async function handleStart(req, res, body, uid, deps) {
   const imageDataUri = typeof body.imageDataUri === 'string' ? body.imageDataUri : '';
   if (!imageDataUri) {
     sendJson(res, 400, { ok: false, error: 'No image provided.', code: 'bad-image' });
@@ -109,78 +172,368 @@ async function handler(req, res, deps) {
     });
     return;
   }
-  if (!DATA_URI_RE.test(imageDataUri)) {
+  const decoded = decodeDataUri(imageDataUri);
+  if (!decoded) {
     sendJson(res, 400, {
       ok: false,
-      error: 'Unsupported image — please upload a JPG, PNG or WebP image.',
+      error: 'Unsupported image — please upload a JPG, PNG, WebP or GIF image.',
       code: 'bad-image',
+    });
+    return;
+  }
+
+  // Legacy shape (pre-switch client): { imageDataUri, scale,
+  // faceEnhance } with no mode — the old page only did AI, so it maps
+  // to ai-plus. Kept so a stale cached bundle still upscales.
+  const isLegacy = body.mode === undefined && body.faceEnhance !== undefined;
+  const mode = isLegacy ? 'ai-plus' : parseMode(body.mode);
+  if (mode === null) {
+    sendJson(res, 400, {
+      ok: false,
+      error: 'Mode must be fast, ai-fast, ai-plus or anime.',
+      code: 'bad-mode',
+    });
+    return;
+  }
+  if (mode === 'fast') {
+    // Fast runs in the browser (the original's local engine) — it
+    // never needs this route.
+    sendJson(res, 400, {
+      ok: false,
+      error: 'Fast mode runs in your browser — no server call is needed.',
+      code: 'fast-is-local',
     });
     return;
   }
   const scale = parseScale(body.scale);
   if (scale === null) {
+    sendJson(res, 400, { ok: false, error: 'Scale must be 2, 4 or 6.', code: 'bad-scale' });
+    return;
+  }
+  const format = parseFormat(body.format);
+  if (format === null) {
     sendJson(res, 400, {
       ok: false,
-      error: 'Scale must be 2, 4, 6 or 8.',
-      code: 'bad-scale',
+      error: 'Format must be png, jpg or webp.',
+      code: 'bad-format',
     });
     return;
   }
-  const faceEnhance = body.faceEnhance === true;
+  const quality = parseQuality(body.quality);
+  if (quality === null) {
+    sendJson(res, 400, { ok: false, error: 'Quality must be between 1 and 100.', code: 'bad-quality' });
+    return;
+  }
+  const face = isLegacy ? body.faceEnhance === true : body.face === true;
 
-  // Provider key — absent means "not configured", never a crash.
-  const token =
-    (deps && Object.prototype.hasOwnProperty.call(deps, 'token')
-      ? deps.token
-      : process.env.REPLICATE_API_TOKEN) || '';
-  if (!token) {
-    sendJson(res, 503, {
+  // Dimensions: header parser first, client-reported dims as fallback
+  // (the Space enforces the AI cap again on its side).
+  const parsed = getImageDimensions(decoded.buffer);
+  const clientW = Number(body.inputWidth);
+  const clientH = Number(body.inputHeight);
+  const dims = parsed || (
+    Number.isFinite(clientW) && Number.isFinite(clientH) && clientW > 0 && clientH > 0
+      ? { width: Math.floor(clientW), height: Math.floor(clientH), format: parsed ? parsed.format : 'unknown' }
+      : null
+  );
+  if (!dims) {
+    sendJson(res, 400, {
       ok: false,
-      error: 'Upscaler is not configured yet — the site admin needs to add a Replicate API key.',
-      code: 'not-configured',
+      error: 'Could not read the image — please try another file.',
+      code: 'bad-image',
     });
     return;
   }
 
-  const upscale = (deps && deps.upscaleFn) || upscaleImage;
-  try {
-    const { url, predictionId } = await upscale({
-      imageDataUri,
-      scale,
-      faceEnhance,
-      token,
-      timeoutMs: PROVIDER_TIMEOUT_MS,
+  // Caps (the original backend's messages, same shape).
+  if (dims.width * dims.height > AI_MAX_INPUT_PIXELS) {
+    sendJson(res, 400, {
+      ok: false,
+      error: `Input too large for AI mode (${dims.width}×${dims.height} ≈ ${(dims.width * dims.height / 1_000_000).toFixed(1)} MP; cap 4 MP). Use Fast mode for large sources.`,
+      code: 'ai-input-too-large',
     });
-    sendJson(res, 200, { ok: true, outputUrl: url, predictionId, scale });
+    return;
+  }
+  if (dims.width * scale * (dims.height * scale) > MAX_OUTPUT_PIXELS) {
+    const suggested = suggestScale(dims.width, dims.height, scale);
+    sendJson(res, 400, {
+      ok: false,
+      error:
+        `Output too large at ${scale}× (${dims.width * scale}×${dims.height * scale} ≈ ${Math.floor(dims.width * scale * dims.height * scale / 1_000_000)} MP, cap ~40 MP).` +
+        (suggested ? ` Try ${suggested}× instead, or shrink the source.` : ' Try a smaller source image.'),
+      code: 'output-too-large',
+    });
+    return;
+  }
+
+  const space = (deps && deps.space) || process.env.PIXELBOOST_HF_SPACE || hf.DEFAULT_SPACE;
+  const hfClient = (deps && deps.hf) || hf;
+  const nowMs = (deps && deps.nowMs) || Date.now;
+  const uuidFn = (deps && deps.uuidFn) || require('crypto').randomUUID;
+
+  // Upload + join are the only synchronous Space calls, both bounded.
+  let imagePath;
+  let eventId;
+  const sessionHash = hfClient.randomSessionHash
+    ? hfClient.randomSessionHash()
+    : hf.randomSessionHash();
+  try {
+    imagePath = await hfClient.uploadImageToSpace({
+      buffer: decoded.buffer,
+      filename: typeof body.filename === 'string' && body.filename ? body.filename : 'image.png',
+      mime: decoded.mime,
+      space,
+      timeoutMs: HF_UPLOAD_TIMEOUT_MS,
+    });
+    eventId = await hfClient.joinSpaceQueue({
+      imagePath,
+      scale,
+      model: MODE_MODEL[mode],
+      face,
+      sessionHash,
+      space,
+      timeoutMs: HF_JOIN_TIMEOUT_MS,
+    });
   } catch (err) {
-    const code = err && err.code;
-    if (code === 'PROVIDER_NOT_CONFIGURED') {
+    if (err && (err.code === 'HF_TIMEOUT' || err.code === 'HF_SPACE_UNAVAILABLE')) {
       sendJson(res, 503, {
         ok: false,
-        error: 'Upscaler is not configured yet — the site admin needs to add a Replicate API key.',
-        code: 'not-configured',
+        error: 'The AI upscaler is waking up or unreachable — please try again in a moment.',
+        code: 'space-unavailable',
       });
       return;
     }
-    if (code === 'PROVIDER_TIMEOUT') {
-      sendJson(res, 504, {
-        ok: false,
-        error: 'Upscaler timed out — please try again.',
-        code: 'provider-timeout',
-      });
-      return;
-    }
-    // PROVIDER_FAILED / PROVIDER_ERROR and anything unexpected.
     sendJson(res, 502, {
       ok: false,
-      error: 'Upscaler failed — please try again with a different image.',
-      code: 'provider-error',
+      error: 'AI upscaling failed — please try again.',
+      code: 'space-error',
     });
+    return;
   }
+
+  // Persist the job (Firestore is only needed for AI jobs).
+  let db;
+  try {
+    db = (deps && deps.db) || getDb();
+  } catch {
+    sendJson(res, 503, {
+      ok: false,
+      error: 'Upscaler is not configured yet — the site admin needs to finish the server setup.',
+      code: 'service-unavailable',
+    });
+    return;
+  }
+  const now = nowMs();
+  const jobId = uuidFn();
+  const job = {
+    id: jobId,
+    uid,
+    status: 'running',
+    mode,
+    model: MODE_MODEL[mode],
+    scale,
+    format,
+    quality,
+    face,
+    filename: typeof body.filename === 'string' && body.filename ? body.filename : 'image',
+    inputWidth: dims.width,
+    inputHeight: dims.height,
+    hfSessionHash: sessionHash,
+    hfEventId: eventId,
+    queueRank: null,
+    queueSize: null,
+    error: null,
+    outputUrl: null,
+    resultFilename: outputFilename(body.filename, scale, format, mode),
+    createdAt: now,
+    updatedAt: now,
+    expiresAt: now + POLL_JOB_TTL_MS,
+  };
+  try {
+    await jobs.createJob(db, job);
+  } catch {
+    sendJson(res, 503, {
+      ok: false,
+      error: 'Could not start the upscale — please try again.',
+      code: 'service-unavailable',
+    });
+    return;
+  }
+  sendJson(res, 202, { ok: true, jobId, status: 'running', scale, mode });
+}
+
+async function handlePoll(req, res, uid, deps) {
+  const jobId = String((req.query || {}).jobId || '');
+  if (!jobId) {
+    sendJson(res, 400, { ok: false, error: 'Missing jobId.', code: 'bad-job' });
+    return;
+  }
+  let db;
+  try {
+    db = (deps && deps.db) || getDb();
+  } catch {
+    sendJson(res, 503, {
+      ok: false,
+      error: 'Upscaler is not configured yet — the site admin needs to finish the server setup.',
+      code: 'service-unavailable',
+    });
+    return;
+  }
+  const nowMs = (deps && deps.nowMs) || Date.now;
+  const job = await jobs.getJob(db, jobId).catch(() => null);
+  // Unknown id and wrong-owner id answer the same way: no leaking.
+  if (!job || job.uid !== uid) {
+    sendJson(res, 404, { ok: false, error: 'Job not found or expired.', code: 'job-not-found' });
+    return;
+  }
+  if (jobs.jobExpired(job, nowMs())) {
+    sendJson(res, 410, { ok: false, error: 'Job expired — please start a new upscale.', code: 'job-expired' });
+    return;
+  }
+  if (job.status === 'done') {
+    sendJson(res, 200, {
+      ok: true, status: 'done', jobId, scale: job.scale, mode: job.mode,
+      outputUrl: job.outputUrl, resultFilename: job.resultFilename,
+    });
+    return;
+  }
+  if (job.status === 'error') {
+    sendJson(res, 200, { ok: true, status: 'error', jobId, error: job.error || 'AI upscaling failed.' });
+    return;
+  }
+
+  // Still running: one bounded SSE read advances the job.
+  const space = (deps && deps.space) || process.env.PIXELBOOST_HF_SPACE || hf.DEFAULT_SPACE;
+  const hfClient = (deps && deps.hf) || hf;
+  let outcome;
+  try {
+    outcome = await hfClient.readSpaceQueue({
+      sessionHash: job.hfSessionHash,
+      eventId: job.hfEventId,
+      space,
+      windowMs: SSE_READ_WINDOW_MS,
+    });
+  } catch {
+    // A failed read leaves the job running — the next poll retries.
+    sendJson(res, 200, {
+      ok: true, status: 'running', jobId, scale: job.scale, mode: job.mode,
+      queueRank: job.queueRank, queueSize: job.queueSize,
+    });
+    return;
+  }
+  const now = nowMs();
+  if (outcome.outcome === 'completed') {
+    await jobs.updateJob(db, jobId, {
+      status: 'done', outputUrl: outcome.outputUrl, updatedAt: now,
+    }).catch(() => {});
+    sendJson(res, 200, {
+      ok: true, status: 'done', jobId, scale: job.scale, mode: job.mode,
+      outputUrl: outcome.outputUrl, resultFilename: job.resultFilename,
+    });
+    return;
+  }
+  if (outcome.outcome === 'failed') {
+    await jobs.updateJob(db, jobId, {
+      status: 'error', error: outcome.error || 'AI upscaling failed.', updatedAt: now,
+    }).catch(() => {});
+    sendJson(res, 200, { ok: true, status: 'error', jobId, error: outcome.error || 'AI upscaling failed.' });
+    return;
+  }
+  if (outcome.outcome === 'lost') {
+    const message = 'The AI job was lost (the Space may have restarted). Please try again.';
+    await jobs.updateJob(db, jobId, { status: 'error', error: message, updatedAt: now }).catch(() => {});
+    sendJson(res, 200, { ok: true, status: 'error', jobId, error: message });
+    return;
+  }
+  // Still open: report the latest queue position and let the client
+  // poll again (the stream is re-opened with the same event ids).
+  await jobs.updateJob(db, jobId, {
+    queueRank: outcome.rank ?? job.queueRank,
+    queueSize: outcome.queueSize ?? job.queueSize,
+    updatedAt: now,
+  }).catch(() => {});
+  sendJson(res, 200, {
+    ok: true, status: 'running', jobId, scale: job.scale, mode: job.mode,
+    queueRank: outcome.rank ?? job.queueRank,
+    queueSize: outcome.queueSize ?? job.queueSize,
+  });
+}
+
+async function handleWarm(req, res, deps) {
+  const space = (deps && deps.space) || process.env.PIXELBOOST_HF_SPACE || hf.DEFAULT_SPACE;
+  const fetchFn = (deps && deps.fetchFn) || (typeof fetch === 'function' ? fetch : null);
+  if (!fetchFn) {
+    sendJson(res, 200, { ok: true, awake: false });
+    return;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const origin = hf.spaceOrigin(space);
+    const r = await fetchFn(`${origin}/config`, { signal: controller.signal });
+    if (!r.ok) {
+      sendJson(res, 200, { ok: true, awake: false });
+      return;
+    }
+    const cfg = await r.json().catch(() => ({}));
+    sendJson(res, 200, { ok: true, awake: true, gradio: cfg.version || null });
+  } catch {
+    sendJson(res, 200, { ok: true, awake: false });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handler(req, res, deps) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
+  if (req.method === 'GET') {
+    if (String((req.query || {}).action || '') === 'warm') {
+      await handleWarm(req, res, deps);
+      return;
+    }
+    if ((req.query || {}).jobId) {
+      const { uid } = await verifyToken(req, {}, deps);
+      if (!uid) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+        return;
+      }
+      await handlePoll(req, res, uid, deps);
+      return;
+    }
+    sendJson(res, 400, { ok: false, error: 'Use ?jobId=... to poll a job, or ?action=warm.', code: 'bad-request' });
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'Method not allowed. Use POST to start, GET to poll.', code: 'bad-method' });
+    return;
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const { uid } = await verifyToken(req, body, deps);
+  if (!uid) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+  await handleStart(req, res, body, uid, deps);
 }
 
 module.exports = handler;
 module.exports.ALLOWED_SCALES = ALLOWED_SCALES;
+module.exports.AI_MODES = AI_MODES;
+module.exports.MODE_MODEL = MODE_MODEL;
+module.exports.ALLOWED_FORMATS = ALLOWED_FORMATS;
 module.exports.DEFAULT_SCALE = DEFAULT_SCALE;
+module.exports.AI_MAX_INPUT_PIXELS = AI_MAX_INPUT_PIXELS;
+module.exports.MAX_OUTPUT_PIXELS = MAX_OUTPUT_PIXELS;
 module.exports.MAX_DATA_URI_CHARS = MAX_DATA_URI_CHARS;
-module.exports.PROVIDER_TIMEOUT_MS = PROVIDER_TIMEOUT_MS;
+module.exports.SSE_READ_WINDOW_MS = SSE_READ_WINDOW_MS;
+module.exports.HF_UPLOAD_TIMEOUT_MS = HF_UPLOAD_TIMEOUT_MS;
+module.exports.HF_JOIN_TIMEOUT_MS = HF_JOIN_TIMEOUT_MS;

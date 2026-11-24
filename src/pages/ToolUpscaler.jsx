@@ -1,13 +1,18 @@
-// Image Upscaler — internal since 2026-11-24 (all-in-one round).
+// Image Upscaler — original PixelBoost free design (2026-11-24).
 //
-// Upload -> choose a scale (2x-8x) -> upscale -> download. The upscale
-// itself runs server-side (POST /api/upscale -> Replicate Real-ESRGAN);
-// this page never sees an API key. 1 credit per successful upscale,
-// charged via gate.charge() AFTER success only — a failed upscale never
-// charges (same pattern as the Background Remover).
+// Upload one or many images -> choose a mode + scale -> upscale ->
+// download (single files, or all results as one ZIP).
 //
-// This route used to not exist: the landing "Try Image Upscaler" CTA
-// linked here and hit NotFound. It lands here now.
+// Two engines, exactly like the original:
+//   fast — runs ENTIRELY in the browser (canvas, the original's local
+//     engine). Instant, no server call.
+//   ai-fast / ai-plus / anime — Real-ESRGAN on the user's own FREE
+//     HuggingFace Space via /api/upscale (async start -> poll, 20–90 s
+//     per image). AI jobs run strictly one at a time, in order.
+//
+// FREE — no credits, no API key, no charge anywhere on this page.
+// (DEFAULT_TOOLS.upscaler cost is 0; the page never charges.)
+// Sign-in is still required (requireLogin), like the other tools.
 
 import React, { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -30,22 +35,36 @@ import {
   ExternalLink,
   Sparkles,
   Image as ImageIcon,
+  Check,
+  AlertCircle,
+  Archive,
+  Square,
 } from 'lucide-react';
 import {
+  UPSCALE_MODES,
   UPSCALE_SCALES,
   UPSCALE_DEFAULT_SCALE,
+  UPSCALE_DEFAULT_MODE,
+  UPSCALE_FORMATS,
+  UPSCALE_DEFAULT_FORMAT,
+  UPSCALE_DEFAULT_QUALITY,
+  isAiMode,
   validateUpscaleFile,
-  validateUpscaleDimensions,
+  validateUpscaleCaps,
   fileToDataUri,
   imageDimensions,
-  upscaleImage,
+  runLocalUpscale,
+  startAiUpscale,
+  waitAiUpscale,
   fetchUpscaledImage,
+  convertBlobFormat,
+  buildUpscaleZip,
+  downloadBlob,
+  outputFileName,
 } from '../services/upscalerService';
 
-function extForBlob(blob) {
-  if (blob && blob.type === 'image/jpeg') return 'jpg';
-  if (blob && blob.type === 'image/webp') return 'webp';
-  return 'png';
+function uid() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function baseName(name) {
@@ -58,53 +77,48 @@ export default function ToolUpscaler() {
   const gate = useToolGate('upscaler');
   const navigate = useNavigate();
   const fileRef = useRef(null);
+  const cancelledRef = useRef(false);
 
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState('');
-  const [dims, setDims] = useState(null);
+  const [items, setItems] = useState([]); // { id, file, preview, dims, status, progress, result, error }
+  const [selectedId, setSelectedId] = useState(null);
+  const [mode, setMode] = useState(UPSCALE_DEFAULT_MODE);
   const [scale, setScale] = useState(UPSCALE_DEFAULT_SCALE);
-  const [faceEnhance, setFaceEnhance] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [format, setFormat] = useState(UPSCALE_DEFAULT_FORMAT);
+  const [quality, setQuality] = useState(UPSCALE_DEFAULT_QUALITY);
+  const [face, setFace] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState(null); // { blobUrl, outputUrl, fileName }
+  const [busyAll, setBusyAll] = useState(false);
+  const [zipBusy, setZipBusy] = useState(false);
+  const [notice, setNotice] = useState('');
 
-  const cost = Number(gate.tool?.cost) || 1;
+  const selected = items.find((it) => it.id === selectedId) || items[0] || null;
+  const aiMode = isAiMode(mode);
+  const doneItems = items.filter((it) => it.status === 'done' && it.result);
+  const workingCount = items.filter((it) => it.status === 'working').length;
 
-  const reset = useCallback(() => {
-    if (result?.blobUrl) URL.revokeObjectURL(result.blobUrl);
-    setFile(null);
-    setPreview('');
-    setDims(null);
-    setScale(UPSCALE_DEFAULT_SCALE);
-    setFaceEnhance(false);
-    setError('');
-    setResult(null);
-    setBusy(false);
-  }, [result]);
+  const updateItem = useCallback((id, patch) => {
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  }, []);
 
-  const handleFile = useCallback(async (picked) => {
-    if (!picked) return;
-    setError('');
-    setResult(null);
-    const fileErr = validateUpscaleFile(picked);
-    if (fileErr) {
-      setError(fileErr);
-      return;
-    }
-    try {
-      const dataUri = await fileToDataUri(picked);
-      const d = await imageDimensions(dataUri);
-      const dimErr = validateUpscaleDimensions(d.width, d.height);
-      if (dimErr) {
-        setError(dimErr);
-        return;
+  const addFiles = useCallback(async (fileList) => {
+    const picked = Array.from(fileList || []);
+    if (!picked.length) return;
+    setNotice('');
+    for (const file of picked) {
+      const fileErr = validateUpscaleFile(file);
+      if (fileErr) {
+        setNotice(fileErr);
+        continue;
       }
-      setFile(picked);
-      setPreview(dataUri);
-      setDims(d);
-    } catch {
-      setError('Could not read the image — please try another file.');
+      try {
+        const dataUri = await fileToDataUri(file);
+        const dims = await imageDimensions(dataUri);
+        const item = { id: uid(), file, preview: dataUri, dims, status: 'ready', progress: '', result: null, error: '' };
+        setItems((prev) => [...prev, item]);
+        setSelectedId((prev) => prev || item.id);
+      } catch {
+        setNotice('Could not read an image — please try another file.');
+      }
     }
   }, []);
 
@@ -112,53 +126,147 @@ export default function ToolUpscaler() {
     (e) => {
       e.preventDefault();
       setDragOver(false);
-      handleFile(e.dataTransfer.files && e.dataTransfer.files[0]);
+      addFiles(e.dataTransfer.files);
     },
-    [handleFile],
+    [addFiles],
   );
 
-  const onUpscale = useCallback(async () => {
-    if (!preview || busy) return;
-    if (!gate.canRun()) return;
-    setBusy(true);
-    setError('');
+  const removeItem = useCallback((id) => {
+    setItems((prev) => {
+      const gone = prev.find((it) => it.id === id);
+      if (gone?.result?.blobUrl) URL.revokeObjectURL(gone.result.blobUrl);
+      return prev.filter((it) => it.id !== id);
+    });
+    setSelectedId((prev) => (prev === id ? null : prev));
+  }, []);
+
+  const clearAll = useCallback(() => {
+    cancelledRef.current = true;
+    setItems((prev) => {
+      prev.forEach((it) => { if (it.result?.blobUrl) URL.revokeObjectURL(it.result.blobUrl); });
+      return [];
+    });
+    setSelectedId(null);
+    setNotice('');
+    setBusyAll(false);
+  }, []);
+
+  // Upscale one item with the CURRENT settings. Returns true on success.
+  // Throws 'cancelled' (a plain Error with code 'cancelled') when the
+  // user hits Stop mid-poll; the caller treats that as a quiet stop.
+  const upscaleOne = useCallback(async (item) => {
+    if (!gate.canRun()) return false;
+    const capErr = validateUpscaleCaps({ width: item.dims?.width, height: item.dims?.height, scale, mode });
+    if (capErr) {
+      updateItem(item.id, { status: 'error', error: capErr, progress: '' });
+      return false;
+    }
+    updateItem(item.id, { status: 'working', error: '', progress: aiMode ? 'Starting AI job…' : 'Upscaling in your browser…' });
     try {
+      if (!aiMode) {
+        const blob = await runLocalUpscale({ file: item.file, scale, format, quality });
+        const fileName = outputFileName(item.file.name, 'fast', scale, format);
+        const blobUrl = URL.createObjectURL(blob);
+        updateItem(item.id, { status: 'done', progress: '', result: { blobUrl, outputUrl: '', fileName, blob } });
+        return true;
+      }
       const idToken = currentUser ? await currentUser.getIdToken() : '';
-      const data = await upscaleImage({ imageDataUri: preview, scale, faceEnhance, idToken });
-      // The server returns a URL, not pixels — fetch it as a blob so the
+      const started = await startAiUpscale({
+        imageDataUri: item.preview, scale, mode, face, format, quality,
+        filename: item.file.name, idToken,
+      });
+      const done = await waitAiUpscale({
+        jobId: started.jobId,
+        idToken,
+        onProgress: ({ poll }) => {
+          if (cancelledRef.current) {
+            const err = new Error('Cancelled.');
+            err.code = 'cancelled';
+            throw err;
+          }
+          updateItem(item.id, { progress: `AI working… (check ${poll})` });
+        },
+      });
+      // The Space returns a URL, not pixels — fetch it as a blob so the
       // page can preview it and offer a download. Direct-link fallback
       // stays available when the fetch fails (CORS / hotlink guards).
+      let blob = null;
       let blobUrl = '';
-      let fileName = `${baseName(file?.name)}-upscaled-${scale}x.png`;
       try {
-        const blob = await fetchUpscaledImage(data.outputUrl);
+        blob = await fetchUpscaledImage(done.outputUrl);
+        if (format !== 'png') blob = await convertBlobFormat(blob, format, quality);
         blobUrl = URL.createObjectURL(blob);
-        fileName = `${baseName(file?.name)}-upscaled-${scale}x.${extForBlob(blob)}`;
       } catch {
+        blob = null;
         blobUrl = '';
       }
-      setResult({ blobUrl, outputUrl: data.outputUrl, fileName });
-      // Charge AFTER success only — a failed upscale never charges.
-      if (gate.charge) gate.charge({ scale }).catch(() => {});
+      const fileName = done.resultFilename || outputFileName(item.file.name, mode, scale, format);
+      updateItem(item.id, { status: 'done', progress: '', result: { blobUrl, outputUrl: done.outputUrl, fileName, blob } });
+      return true;
     } catch (e) {
-      setError(e.message || 'Upscale failed — please try again.');
-    } finally {
-      setBusy(false);
+      if (e && e.code === 'cancelled') {
+        updateItem(item.id, { status: 'ready', progress: '', error: '' });
+        return false;
+      }
+      updateItem(item.id, { status: 'error', progress: '', error: e.message || 'Upscale failed — please try again.' });
+      return false;
     }
-  }, [preview, busy, gate, currentUser, scale, faceEnhance, file]);
+  }, [gate, currentUser, scale, mode, face, format, quality, aiMode, updateItem]);
 
-  const download = useCallback(() => {
-    if (!result) return;
-    const href = result.blobUrl || result.outputUrl;
-    const a = document.createElement('a');
-    a.href = href;
-    a.download = result.fileName;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }, [result]);
+  const upscaleItem = useCallback(async (item) => {
+    if (!item || item.status === 'working' || busyAll) return;
+    cancelledRef.current = false;
+    await upscaleOne(item);
+  }, [upscaleOne, busyAll]);
+
+  const upscaleAll = useCallback(async () => {
+    const pending = items.filter((it) => it.status !== 'done' && it.status !== 'working');
+    if (!pending.length || busyAll) return;
+    if (!gate.canRun()) return;
+    cancelledRef.current = false;
+    setBusyAll(true);
+    setNotice('');
+    try {
+      // Strictly sequential — AI jobs run one at a time, in order
+      // (the free Space handles one job at a time; parallel starts
+      // would just queue and time out).
+      for (const item of pending) {
+        if (cancelledRef.current) break;
+        // eslint-disable-next-line no-await-in-loop
+        await upscaleOne(item);
+      }
+    } finally {
+      setBusyAll(false);
+    }
+  }, [items, busyAll, gate, upscaleOne]);
+
+  const stopAll = useCallback(() => {
+    cancelledRef.current = true;
+    setBusyAll(false);
+  }, []);
+
+  const downloadItem = useCallback((item) => {
+    if (!item?.result) return;
+    if (item.result.blob) {
+      downloadBlob(item.result.blob, item.result.fileName);
+    } else if (item.result.outputUrl) {
+      window.open(item.result.outputUrl, '_blank', 'noopener,noreferrer');
+    }
+  }, []);
+
+  const downloadZip = useCallback(async () => {
+    const ready = doneItems.filter((it) => it.result?.blob);
+    if (!ready.length || zipBusy) return;
+    setZipBusy(true);
+    try {
+      const zipBlob = await buildUpscaleZip(ready.map((it) => ({ name: it.result.fileName, blob: it.result.blob })));
+      downloadBlob(zipBlob, 'upscaled_images.zip');
+    } catch {
+      setNotice('Could not build the ZIP — download the images one by one instead.');
+    } finally {
+      setZipBusy(false);
+    }
+  }, [doneItems, zipBusy]);
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -176,8 +284,8 @@ export default function ToolUpscaler() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Upscale photos 2×–8× with AI — sharper details, print-ready results.
-                {cost > 0 ? ` ${cost} credit per successful upscale.` : ' Free.'}
+                Upscale photos 2×–6× — Fast runs instantly in your browser, AI uses the free Real-ESRGAN service.
+                Free, no credits.
               </p>
             </div>
           </header>
@@ -186,101 +294,182 @@ export default function ToolUpscaler() {
             <ToolGateBanner gate={gate} />
           ) : (
             <div className="space-y-5">
-              {!preview ? (
-                <div
-                  onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={onDrop}
-                  onClick={() => fileRef.current?.click()}
-                  className={`rounded-2xl border-2 border-dashed p-10 text-center cursor-pointer transition-colors ${
-                    dragOver
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30'
-                      : 'border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900/50 hover:border-blue-400'
-                  }`}
-                >
-                  <Upload size={28} className="mx-auto mb-3 text-blue-500" />
-                  <p className="text-sm font-bold">Drop an image here, or click to browse</p>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
-                    JPG, PNG or WebP · under 4 MB · longest side up to 4096 px
-                  </p>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    onChange={(e) => handleFile(e.target.files && e.target.files[0])}
-                  />
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={onDrop}
+                onClick={() => fileRef.current?.click()}
+                className={`rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-colors ${
+                  dragOver
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30'
+                    : 'border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900/50 hover:border-blue-400'
+                }`}
+              >
+                <Upload size={28} className="mx-auto mb-3 text-blue-500" />
+                <p className="text-sm font-bold">Drop images here, or click to browse — one or many</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                  JPG, PNG, WebP or GIF (GIF uses its first frame) · under 4 MB each · AI input up to 4 MP
+                </p>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }}
+                />
+              </div>
+
+              {notice && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 text-xs px-4 py-3">
+                  {notice}
                 </div>
-              ) : (
+              )}
+
+              {items.length > 0 && (
                 <div className="grid md:grid-cols-[1fr_300px] gap-4 items-start">
-                  <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-4">
-                    <div className="flex items-center justify-between mb-3">
-                      <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        {result ? 'Upscaled result' : 'Original'}
-                      </p>
-                      <button
-                        onClick={reset}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-500 hover:text-red-500"
-                      >
-                        <X size={12} /> Start over
-                      </button>
-                    </div>
-                    <div className="rounded-xl overflow-hidden bg-[repeating-conic-gradient(#e5e7eb_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] dark:bg-[repeating-conic-gradient(#1f2937_0%_25%,#111827_0%_50%)] flex items-center justify-center min-h-[240px]">
-                      {result && result.blobUrl ? (
-                        <img src={result.blobUrl} alt="Upscaled" className="max-h-[480px] w-auto max-w-full object-contain" />
-                      ) : result ? (
-                        <div className="p-8 text-center">
-                          <ImageIcon size={24} className="mx-auto mb-2 text-gray-400" />
-                          <p className="text-xs text-gray-500">Preview could not be loaded in-page.</p>
-                          <a href={result.outputUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-blue-600 dark:text-blue-400 underline">
-                            Open the upscaled image
-                          </a>
+                  <div className="space-y-4">
+                    {selected && (
+                      <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-4">
+                        <div className="flex items-center justify-between mb-3">
+                          <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                            {selected.result ? 'Upscaled result' : 'Original'} — {baseName(selected.file?.name)}
+                          </p>
+                          <button
+                            onClick={() => removeItem(selected.id)}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-500 hover:text-red-500"
+                          >
+                            <X size={12} /> Remove
+                          </button>
                         </div>
-                      ) : (
-                        <img src={preview} alt="Original" className="max-h-[480px] w-auto max-w-full object-contain" />
-                      )}
-                    </div>
-                    {dims && (
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-3">
-                        {dims.width} × {dims.height} px
-                        {result ? ` → ${dims.width * scale} × ${dims.height * scale} px (${scale}×)` : ` → ${dims.width * scale} × ${dims.height * scale} px at ${scale}×`}
-                      </p>
-                    )}
-                    {result && (
-                      <div className="flex flex-wrap gap-2 mt-4">
-                        <button
-                          onClick={download}
-                          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider"
-                        >
-                          <Download size={13} /> Download
-                        </button>
-                        <a
-                          href={result.outputUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-xs font-bold"
-                        >
-                          <ExternalLink size={12} /> Direct link
-                        </a>
-                        <button
-                          onClick={reset}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-xs font-bold"
-                        >
-                          <RefreshCw size={12} /> Upscale another
-                        </button>
+                        <div className="rounded-xl overflow-hidden bg-[repeating-conic-gradient(#e5e7eb_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] dark:bg-[repeating-conic-gradient(#1f2937_0%_25%,#111827_0%_50%)] flex items-center justify-center min-h-[240px]">
+                          {selected.result && selected.result.blobUrl ? (
+                            <img src={selected.result.blobUrl} alt="Upscaled" className="max-h-[480px] w-auto max-w-full object-contain" />
+                          ) : selected.result ? (
+                            <div className="p-8 text-center">
+                              <ImageIcon size={24} className="mx-auto mb-2 text-gray-400" />
+                              <p className="text-xs text-gray-500">Preview could not be loaded in-page.</p>
+                              <a href={selected.result.outputUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-blue-600 dark:text-blue-400 underline">
+                                Open the upscaled image
+                              </a>
+                            </div>
+                          ) : (
+                            <img src={selected.preview} alt="Original" className="max-h-[480px] w-auto max-w-full object-contain" />
+                          )}
+                        </div>
+                        {selected.dims && (
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-3">
+                            {selected.dims.width} × {selected.dims.height} px
+                            {` → ${selected.dims.width * scale} × ${selected.dims.height * scale} px at ${scale}×`}
+                          </p>
+                        )}
+                        {selected.result && (
+                          <div className="flex flex-wrap gap-2 mt-4">
+                            <button
+                              onClick={() => downloadItem(selected)}
+                              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider"
+                            >
+                              <Download size={13} /> Download
+                            </button>
+                            {selected.result.outputUrl && (
+                              <a
+                                href={selected.result.outputUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-xs font-bold"
+                              >
+                                <ExternalLink size={12} /> Direct link
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
+
+                    <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-4">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
+                        Images ({items.length})
+                      </p>
+                      <ul className="space-y-2">
+                        {items.map((it) => (
+                          <li
+                            key={it.id}
+                            onClick={() => setSelectedId(it.id)}
+                            className={`flex items-center gap-3 rounded-xl border px-3 py-2 cursor-pointer ${
+                              selectedId === it.id || (!selectedId && selected === it)
+                                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30'
+                                : 'border-gray-200 dark:border-gray-700'
+                            }`}
+                          >
+                            <img src={it.preview} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold truncate">{it.file?.name}</p>
+                              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                                {it.dims ? `${it.dims.width}×${it.dims.height}` : ''}
+                                {it.status === 'working' && it.progress ? ` · ${it.progress}` : ''}
+                                {it.status === 'done' ? ' · Done' : ''}
+                                {it.status === 'error' ? ' · Failed' : ''}
+                              </p>
+                              {it.status === 'error' && it.error && (
+                                <p className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">{it.error}</p>
+                              )}
+                            </div>
+                            {it.status === 'done' && <Check size={16} className="text-green-600 shrink-0" />}
+                            {it.status === 'error' && <AlertCircle size={16} className="text-red-500 shrink-0" />}
+                            {it.status === 'working' && <Loader2 size={16} className="animate-spin text-blue-600 shrink-0" />}
+                            {it.status !== 'working' && (
+                              <button
+                                onClick={(e) => { e.stopPropagation(); upscaleItem(it); }}
+                                disabled={busyAll}
+                                className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold"
+                              >
+                                {it.status === 'done' ? 'Again' : it.status === 'error' ? 'Retry' : 'Upscale'}
+                              </button>
+                            )}
+                            <button
+                              onClick={(e) => { e.stopPropagation(); removeItem(it.id); }}
+                              disabled={it.status === 'working'}
+                              className="shrink-0 text-gray-400 hover:text-red-500 disabled:opacity-50"
+                              aria-label="Remove image"
+                            >
+                              <X size={14} />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   </div>
 
                   <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-4 space-y-4">
                     <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Mode</p>
+                      <div className="space-y-1.5">
+                        {UPSCALE_MODES.map((m) => (
+                          <button
+                            key={m.id}
+                            onClick={() => setMode(m.id)}
+                            disabled={busyAll || workingCount > 0}
+                            className={`w-full text-left px-3 py-2 rounded-lg text-xs border transition-colors disabled:opacity-50 ${
+                              mode === m.id
+                                ? 'bg-blue-600 border-blue-600 text-white'
+                                : 'border-gray-300 dark:border-gray-700 hover:border-blue-400'
+                            }`}
+                          >
+                            <span className="font-extrabold block">{m.label}</span>
+                            <span className={`text-[11px] ${mode === m.id ? 'text-blue-100' : 'text-gray-500 dark:text-gray-400'}`}>{m.hint}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
                       <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Scale</p>
-                      <div className="grid grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-3 gap-1.5">
                         {UPSCALE_SCALES.map((s) => (
                           <button
                             key={s}
                             onClick={() => setScale(s)}
-                            disabled={busy || !!result}
+                            disabled={busyAll || workingCount > 0}
                             className={`py-2 rounded-lg text-xs font-extrabold border transition-colors ${
                               scale === s
                                 ? 'bg-blue-600 border-blue-600 text-white'
@@ -292,45 +481,108 @@ export default function ToolUpscaler() {
                         ))}
                       </div>
                     </div>
-                    <label className="flex items-start gap-2 text-xs cursor-pointer">
+
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Format</p>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {UPSCALE_FORMATS.map((f) => (
+                          <button
+                            key={f}
+                            onClick={() => setFormat(f)}
+                            disabled={busyAll || workingCount > 0}
+                            className={`py-2 rounded-lg text-xs font-extrabold border uppercase transition-colors ${
+                              format === f
+                                ? 'bg-blue-600 border-blue-600 text-white'
+                                : 'border-gray-300 dark:border-gray-700 hover:border-blue-400'
+                            } disabled:opacity-50`}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {format !== 'png' && (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
+                          Quality — {quality}%
+                        </p>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          step={5}
+                          value={quality}
+                          onChange={(e) => setQuality(Number(e.target.value))}
+                          disabled={busyAll || workingCount > 0}
+                          className="w-full accent-blue-600"
+                        />
+                      </div>
+                    )}
+
+                    <label className={`flex items-start gap-2 text-xs ${aiMode ? 'cursor-pointer' : 'opacity-50'}`}>
                       <input
                         type="checkbox"
-                        checked={faceEnhance}
-                        onChange={(e) => setFaceEnhance(e.target.checked)}
-                        disabled={busy || !!result}
+                        checked={face}
+                        onChange={(e) => setFace(e.target.checked)}
+                        disabled={!aiMode || busyAll || workingCount > 0}
                         className="accent-blue-600 mt-0.5"
                       />
                       <span>
                         <span className="font-bold block">Face enhance</span>
-                        <span className="text-gray-500 dark:text-gray-400">Extra detail recovery for portraits.</span>
+                        <span className="text-gray-500 dark:text-gray-400">Extra detail recovery for portraits. AI modes only.</span>
                       </span>
                     </label>
-                    {!result && (
+
+                    {!busyAll ? (
                       <button
-                        onClick={onUpscale}
-                        disabled={busy || !preview}
+                        onClick={upscaleAll}
+                        disabled={workingCount > 0 || items.every((it) => it.status === 'done')}
                         className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider"
                       >
-                        {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                        {busy ? 'Upscaling…' : `Upscale ${scale}×${cost > 0 ? ` · ${cost} credit` : ''}`}
+                        <Sparkles size={14} />
+                        {`Upscale all ${scale}× · Free`}
+                      </button>
+                    ) : (
+                      <button
+                        onClick={stopAll}
+                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider"
+                      >
+                        <Square size={13} /> Stop
                       </button>
                     )}
+
+                    {doneItems.length > 0 && (
+                      <button
+                        onClick={downloadZip}
+                        disabled={zipBusy || busyAll}
+                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-blue-400 disabled:opacity-50 text-xs font-bold uppercase tracking-wider"
+                      >
+                        {zipBusy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
+                        {zipBusy ? 'Building ZIP…' : `Download all (.zip) · ${doneItems.length}`}
+                      </button>
+                    )}
+
+                    <button
+                      onClick={clearAll}
+                      disabled={busyAll}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-red-400 disabled:opacity-50 text-xs font-bold"
+                    >
+                      <RefreshCw size={12} /> Clear all
+                    </button>
+
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                      Powered by Real-ESRGAN. A failed upscale never charges a credit.
+                      Fast runs in your browser — instant, and free. AI runs Real-ESRGAN on our free service and
+                      takes 20–90 seconds per image; keep this tab open. A failed upscale is free too — nothing
+                      is ever charged.
                     </p>
                   </div>
                 </div>
               )}
 
-              {error && (
-                <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs px-4 py-3">
-                  {error}
-                </div>
-              )}
-
-              {busy && (
+              {busyAll && aiMode && (
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center">
-                  This can take up to ~45 seconds for large images — please keep this tab open.
+                  AI upscaling runs one image at a time — this can take a few minutes for a batch. Please keep this tab open.
                 </p>
               )}
             </div>

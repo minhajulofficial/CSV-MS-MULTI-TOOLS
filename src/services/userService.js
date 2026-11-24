@@ -35,7 +35,7 @@ export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'be
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
   bgRemover:  { label: 'Background Remover', route: '/tools/bg-remover', tagline: 'Cut out backgrounds in one click — perfect for product shots.' },
-  upscaler:   { label: 'Image Upscaler', route: '/tools/upscaler', tagline: 'Upscale photos 2×–8× with AI — sharper details, print-ready results.' },
+  upscaler:   { label: 'Image Upscaler', route: '/tools/upscaler', tagline: 'Upscale photos 2×–6× free — Fast in your browser or AI Real-ESRGAN, print-ready results.' },
   converter:  { label: 'File Converter', route: '/tools/converter', tagline: 'Convert JPG, PNG, WebP and more between formats in bulk.' },
   bento:      { label: 'Bento Builder', route: '/tools/bento', tagline: 'Design clean bento grids from your best images.' },
   palette:    { label: 'Color Palette', route: '/tools/palette', tagline: 'Extract professional palettes and JSON schemes from any image.' },
@@ -71,7 +71,7 @@ export const TOOL_META = {
 export const DEFAULT_TOOLS = {
   generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, fileExtDropdownEnabled: true, order: 10, featured: true, section: 'main' },
   bgRemover:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 30, featured: false, section: 'main' },
-  upscaler:    { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 35, featured: false, section: 'main' },
+  upscaler:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 35, featured: false, section: 'main' },
   converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false, section: 'others' },
   bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false, section: 'others' },
   palette:     { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 70, featured: false, section: 'others' },

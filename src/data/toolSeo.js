@@ -92,20 +92,20 @@ export const TOOL_SEO = {
   upscaler: {
     title: 'Image Upscaler',
     description:
-      'Free AI image upscaler. Enlarge photos 2x–8x with Real-ESRGAN while keeping details sharp and clean — print-ready results for microstock contributors and product photos. 1 credit per successful upscale.',
+      'Free AI image upscaler. Enlarge photos 2x–6x with Real-ESRGAN while keeping details sharp and clean — print-ready results for microstock contributors and product photos. Free, no credits.',
     keywords: [
       'free image upscaler',
       'AI image upscaler',
       'upscale image online',
       'enlarge image without losing quality',
-      'photo upscaler 2x 4x 8x',
+      'photo upscaler 2x 4x 6x',
       'Real-ESRGAN upscaler',
       'increase image resolution',
       'print-ready image upscaler',
       'microstock image upscaler',
     ],
     jsonLd: [
-      softwareLd({ name: 'Image Upscaler', slug: '/tools/upscaler', description: 'AI image upscaler — enlarge photos 2x–8x with Real-ESRGAN, sharp and print-ready.' }),
+      softwareLd({ name: 'Image Upscaler', slug: '/tools/upscaler', description: 'AI image upscaler — enlarge photos 2x–6x with Real-ESRGAN, sharp and print-ready. Free, no credits.' }),
       breadcrumbLd('/tools/upscaler', 'Image Upscaler'),
     ],
   },

@@ -264,7 +264,7 @@ function ToolsGrid({ tools }) {
     { key: 'generator', to: '/tools/generator', label: 'AI Metadata Generator', Icon: Sparkles, iconBg: 'bg-green-500', blurb: 'Generate titles, descriptions and keywords optimized for Adobe Stock, Shutterstock, Freepik and more.' },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack, iconBg: 'bg-purple-500', blurb: 'Create multiple variations, bulk rename and prepare files for upload in one click.' },
     { key: 'img2prompt', cfgKey: 'generator', to: '/tools/generator?mode=img2prompt', label: 'Image to Prompt', Icon: Wand2, iconBg: 'bg-orange-500', blurb: 'Convert any image to detailed AI prompts for MidJourney, DALL-E, Flux and more.' },
-    { key: 'upscaler', to: '/tools/upscaler', label: 'Image Upscaler', Icon: ZoomIn, iconBg: 'bg-blue-500', blurb: 'Upscale photos 2×–8× with AI while keeping details sharp and clean.' },
+    { key: 'upscaler', to: '/tools/upscaler', label: 'Image Upscaler', Icon: ZoomIn, iconBg: 'bg-blue-500', blurb: 'Upscale photos 2×–6× free — Fast in your browser or AI Real-ESRGAN.' },
     { key: 'bgRemover', to: '/tools/bg-remover', label: 'Background Remover', Icon: ImageMinus, iconBg: 'bg-pink-500', blurb: 'Remove backgrounds in seconds with high accuracy. Perfect for PNG assets.' },
     { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Zap, iconBg: 'bg-indigo-500', blurb: 'Get creative prompts for concepts, scenes, styles and more.' },
     { key: 'converter', to: '/tools/converter', label: 'File Converter', Icon: FileSymlink, iconBg: 'bg-cyan-500', blurb: 'Convert, resize and optimize files (JPG, PNG, WebP, SVG, etc.).' },
@@ -440,7 +440,7 @@ function DualFeatures() {
       </div>
       <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/25 border border-blue-100 dark:border-blue-900/40 p-6 overflow-hidden">
         <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-blue-500 mb-2">◎ Boost Quality</p>
-        <h3 className="text-xl font-extrabold tracking-tight leading-snug">Enlarge 2x to 8x without losing quality.</h3>
+        <h3 className="text-xl font-extrabold tracking-tight leading-snug">Enlarge 2x to 6x without losing quality.</h3>
         <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mt-2 max-w-sm">
           Transform low-resolution images into high-quality assets with AI upscaling.
         </p>
@@ -473,7 +473,7 @@ function FaqSection() {
     { q: 'What is CSV Tree?', a: 'CSV Tree is an AI-powered toolkit for microstock contributors — metadata, upscaling, background removal, prompts, conversion and more in one workspace.' },
     { q: 'Which stock sites are supported?', a: 'AdobeStock, Shutterstock, Freepik (Magnific), Vecteezy, Depositphotos, 123RF, Dreamstime and a General format for everything else.' },
     { q: 'Do I need design skills?', a: 'No. Pick a tool, drop your file, and follow the guided steps. Every tool is built for non-designers.' },
-    { q: 'Is my data safe?', a: 'Browser tools never upload your files. AI calls go to your selected provider; upscales run on our open-source backend and are dropped after processing.' },
+    { q: 'Is my data safe?', a: 'Browser tools never upload your files. AI calls go to your selected provider; Fast upscales run entirely in your browser, and AI upscales run on our free open-source service and are dropped after processing.' },
     { q: 'Can I use it for commercial projects?', a: 'Yes — paid plans include commercial use. Always check the license of the stock site you upload to.' },
     { q: 'How does the AI metadata generator work?', a: 'Upload images, pick a platform, and the AI writes optimized titles, descriptions and 40+ keywords you can export as CSV.' },
     { q: 'How many images can I process at once?', a: 'Up to 100 files per batch in the generator, 20 in BG remover and 30 in converter — with ZIP download.' },
