@@ -711,16 +711,59 @@ async function embedPdfBytes(file, meta) {
 // Public API
 // ---------------------------------------------------------------------------
 
-export function isEmbedAllowed(ext) {
-  return ['jpg', 'jpeg', 'png', 'svg', 'pdf', 'eps', 'ai', 'psd'].includes(
-    String(ext || '').toLowerCase().replace(/^\./, ''),
+const EMBEDDABLE_EXTS = ['jpg', 'jpeg', 'png', 'svg', 'pdf', 'eps', 'ai', 'psd'];
+
+// Plan-like first arguments: the plan/tier call shape. (Extension names
+// never collide with these, so a single plan-like arg is unambiguous.)
+const PLAN_NAMES = ['free', 'pro', 'plus', 'all', 'none'];
+
+// Whether embedding is allowed — TWO call shapes, both live in the repo:
+//   isEmbedAllowed(plan, embedTier) — GeneratorWorkbench's plan gate
+//     (plan 'free' + tier 'all' → true; tier 'none' → false).
+//   isEmbedAllowed(ext) — extension check ('jpg', '.png' → true).
+// The metadata rewrite shipped only the extension shape, so the workbench's
+// plan/tier call silently returned false for every user and made embed
+// admin-only (canEmbed fell back to isAdmin). Both shapes must keep working.
+export function isEmbedAllowed(a, b) {
+  const isPlanShape =
+    b !== undefined ||
+    Array.isArray(a) ||
+    (typeof a === 'string' && PLAN_NAMES.includes(a.toLowerCase()));
+  if (isPlanShape) return isEmbedAllowedForPlan(a, b);
+  return EMBEDDABLE_EXTS.includes(String(a || '').toLowerCase().replace(/^\./, ''));
+}
+
+// The pre-rewrite plan/tier semantics, restored verbatim:
+// 'none' → never, 'all' → every plan, array → membership, otherwise the
+// tier must match the plan (a 'pro' tier also covers 'plus').
+function isEmbedAllowedForPlan(plan, embedTier) {
+  if (!embedTier || embedTier === 'none') return false;
+  if (embedTier === 'all') return true;
+  if (Array.isArray(embedTier)) return embedTier.includes(plan);
+  return (
+    embedTier === plan ||
+    (embedTier === 'free' && plan === 'free') ||
+    (embedTier === 'pro' && ['pro', 'plus'].includes(plan))
   );
 }
 
-export function isEmbedFileAllowed(file) {
-  const name = file?.name || '';
-  const ext = name.includes('.') ? name.split('.').pop() : '';
-  return isEmbedAllowed(ext);
+// Whether a file may be embedded — TWO call shapes, both live in the repo:
+//   isEmbedFileAllowed(fileName, types) — GeneratorWorkbench passes the
+//     filename STRING plus the admin per-type map (embedConfig.types).
+//   isEmbedFileAllowed(file) — a File/Blob-like object (the metadata
+//     round's shape).
+// The rewrite shipped only the File-object shape, so the workbench's
+// string call read `.name` off a string (undefined) and returned false
+// for EVERY file — the ZIP silently got the original files. The admin
+// per-type map is restored too: types[ext] === false blocks that type,
+// an absent entry (or no map at all) allows it.
+export function isEmbedFileAllowed(fileOrName, types) {
+  const name = typeof fileOrName === 'string' ? fileOrName : fileOrName?.name || '';
+  const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+  if (!isEmbedAllowed(ext)) return false;
+  if (!types) return true;
+  if (types[ext] !== undefined) return types[ext];
+  return true;
 }
 
 // Embed metadata and report the outcome. NEVER throws and NEVER loses the
