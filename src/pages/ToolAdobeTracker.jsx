@@ -1224,7 +1224,7 @@ export default function ToolAdobeTracker() {
                 Get your API key — console.apify.com/settings/integrations <ExternalLink size={11} />
               </a>
               <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                Beginner guide: Open the link above → <strong>Integrations</strong> → copy your <strong>Personal API token</strong> (starts with <code>apify_api_…</code>) → paste it in the field above → <strong>Save</strong>. Your key stays private on your account, is used only for your searches, and you keep the free <strong>$5 monthly credit</strong> Apify gives every new account.
+                Beginner guide: Open the link above → <strong>Integrations</strong> → copy your <strong>Personal API token</strong> (starts with <code>apify_api_…</code>) → paste it in the field above → <strong>Save</strong>. Your key joins the site pool automatically once verified — other users may use it for up to 10 searches a day — and you earn 50 credits once for sharing a working key. You can stop sharing anytime from this panel, and you keep the free <strong>$5 monthly credit</strong> Apify gives every new account.
               </p>
             </div>
           </div>

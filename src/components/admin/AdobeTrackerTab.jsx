@@ -85,6 +85,23 @@ function numOr(v, fallback, min, max) {
 
 function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
   const cfg = { ...AD_TRACKER_FALLBACK, ...(settingsDraft.adTracker || {}) };
+  // Live-check fix: the cap field used to be a plain controlled input
+  // whose value reached the draft ONLY through React's onChange, plus a
+  // blur re-parse of the DOM value. A value set without a processed
+  // input event (automation fill, autofill) never reached the draft, so
+  // a fill-then-save batch persisted the STALE draft — and the field
+  // reverted to that stale value on the next render, which is exactly
+  // the live "type 7, click Load list, field becomes 0" (the draft held
+  // a stale 0 from an earlier bad save). The blur re-parse could not
+  // rescue it: it reads the DOM at a moment when React may already have
+  // restored the old value, and it races the Save click (the save can
+  // read the pre-blur draft). The field now keeps its own editing text
+  // while focused: every valid keystroke patches the draft immediately,
+  // an empty or invalid edit never patches anything, and blur simply
+  // ends editing — it never re-reads the DOM. The save therefore always
+  // writes the displayed value, and a refresh can never clobber an
+  // unsaved edit with a reset 0. (null = not editing, show the draft.)
+  const [capText, setCapText] = React.useState(null);
   function patch(p) {
     // Functional updater: every patch applies to the LATEST draft, so two
     // edits issued from the same render (rapid successive keystrokes, or
@@ -168,13 +185,7 @@ function AdobeTrackerLimitsCard({ settingsDraft, setSettingsDraft }) {
           </label>
           <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
             <span className="block mb-1 font-semibold">Daily cap per shared key</span>
-            {/* onBlur re-patches the displayed value: if the field's value
-                was set without a processed `input` event (programmatic
-                value-set), the draft would otherwise still hold the old
-                value at save time while the field shows the typed one.
-                Blur always precedes a Save click, so the draft is synced
-                first. Idempotent — a normal edit re-patches the same value. */}
-            <input type="number" min={0} max={1000} value={cfg.contributionDailyCap} onChange={(e) => patch({ contributionDailyCap: numOr(e.target.value, 10, 0, 1000) })} onBlur={(e) => patch({ contributionDailyCap: numOr(e.target.value, 10, 0, 1000) })} className={textCls} />
+            <input type="number" min={0} max={1000} value={capText ?? String(cfg.contributionDailyCap)} onFocus={() => setCapText(String(cfg.contributionDailyCap))} onChange={(e) => { const raw = e.target.value; setCapText(raw); const n = parseInt(raw, 10); if (Number.isFinite(n)) patch({ contributionDailyCap: Math.min(1000, Math.max(0, n)) }); }} onBlur={() => setCapText(null)} className={textCls} />
           </label>
           <label className="block text-xs text-[#0B1F14] dark:text-gray-200">
             <span className="block mb-1 font-semibold">Vault park (hours, on auth failure)</span>
@@ -462,6 +473,12 @@ function SiteKeyPoolCard() {
         <p className="text-[11px] text-[#B45309] dark:text-amber-300 bg-[#FEF3C7] dark:bg-amber-900/20 border border-[#FDE68A] dark:border-amber-900/40 rounded-lg px-2.5 py-1.5 mb-3">
           Vault encryption is not configured on the server (POOL_KEY_SECRET missing) — the legacy
           plaintext pool is being served. Set the secret in Vercel to enable the vault.
+        </p>
+      )}
+      {pool && pool.vaultReadError && (
+        <p className="text-[11px] text-[#DC2626] dark:text-red-300 bg-[#FEE2E2] dark:bg-red-900/20 border border-[#FECACA] dark:border-red-900/40 rounded-lg px-2.5 py-1.5 mb-3">
+          The vault could not be read just now — the empty list below means the read failed, not
+          that the pool is empty. Check the Vercel function logs and reload.
         </p>
       )}
       {pool && pool.legacyRemaining > 0 && (

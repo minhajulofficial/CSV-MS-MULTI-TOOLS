@@ -450,11 +450,17 @@ async function loadVaultKeys(db) {
     if (APIFY_TOKEN && !rows.some((r) => r.key === APIFY_TOKEN)) {
       rows.unshift({ id: 'env', label: 'Server env', key: APIFY_TOKEN, status: 'active', ref: null, legacy: true });
     }
-    return { rows, migrated: 0, legacyRemaining: rows.length, vaultAvailable: false };
+    return { rows, migrated: 0, legacyRemaining: rows.length, vaultAvailable: false, vaultReadError: false };
   }
 
   const migration = await migrateLegacyKeys(db);
   const rows = [];
+  // Live-check fix: a vault READ failure used to be swallowed silently
+  // (rows came back empty), so a Firestore/decrypt outage looked exactly
+  // like "no pool keys configured" — the admin card showed an empty vault
+  // and searches answered "not configured". Callers now get
+  // vaultReadError so they can tell "unreadable" from "empty".
+  let vaultReadError = false;
   try {
     const snap = await db.collection(TRACKER_VAULT_COLLECTION).where('providerId', '==', 'apify').get();
     for (const d of snap.docs) {
@@ -495,8 +501,9 @@ async function loadVaultKeys(db) {
     }
   } catch {
     /* vault read failure: serve nothing rather than a stale pool */
+    vaultReadError = true;
   }
-  return { rows, migrated: migration.migrated, legacyRemaining: migration.legacyRemaining, vaultAvailable: true };
+  return { rows, migrated: migration.migrated, legacyRemaining: migration.legacyRemaining, vaultAvailable: true, vaultReadError };
 }
 
 // Masked vault rows for the admin pool card — never a key value.
@@ -1884,14 +1891,28 @@ module.exports = async function handler(req, res) {
     }
     // V7 §8: contributed rows show the owner's email, resolved
     // server-side from ownerUid (other users never see it).
+    // Live-check fix: the lookup used to be one SEQUENTIAL Firestore
+    // read per owner (~61 reads for the live vault) — on a cold or slow
+    // function that pushes poolStatus past the 60s serverless cap, so
+    // the request never answers and the admin card sits on
+    // "Loading pool…" forever. Resolve in parallel with a small
+    // concurrency bound; every read stays best-effort so one slow doc
+    // cannot stall the card.
     const ownerEmails = {};
     const ownerUids = [...new Set(loaded.rows.filter((r) => r.contributed && r.ownerUid && r.ownerUid !== 'admin' && r.ownerUid !== 'env').map((r) => r.ownerUid))];
-    for (const ownerUid of ownerUids) {
-      try {
-        const snap = await getDb().collection('users').doc(ownerUid).get();
-        if (snap.exists) ownerEmails[ownerUid] = String((snap.data() || {}).email || '');
-      } catch {
-        /* best-effort */
+    const OWNER_EMAIL_CONCURRENCY = 8;
+    for (let i = 0; i < ownerUids.length; i += OWNER_EMAIL_CONCURRENCY) {
+      const batch = ownerUids.slice(i, i + OWNER_EMAIL_CONCURRENCY);
+      const results = await Promise.all(batch.map(async (ownerUid) => {
+        try {
+          const snap = await getDb().collection('users').doc(ownerUid).get();
+          return [ownerUid, snap.exists ? String((snap.data() || {}).email || '') : ''];
+        } catch {
+          return [ownerUid, ''];
+        }
+      }));
+      for (const [ownerUid, email] of results) {
+        if (email) ownerEmails[ownerUid] = email;
       }
     }
     const keys = loaded.rows.map((r) => maskVaultRow({ ...r, ownerEmail: ownerEmails[r.ownerUid] || '' }));
@@ -1901,6 +1922,7 @@ module.exports = async function handler(req, res) {
       today,
       legacyRemaining: loaded.legacyRemaining,
       vaultAvailable: loaded.vaultAvailable,
+      vaultReadError: loaded.vaultReadError === true,
       contributionCap: coerceContributionCap(cfg.contributionDailyCap),
     });
     return;
@@ -2050,6 +2072,18 @@ module.exports = async function handler(req, res) {
   // first, vault fallback), vault rows otherwise.
   const runRows = serveRows;
   if (effectiveProvider === 'apify' && !runRows.length) {
+    // Live-check fix: a vault READ failure (Firestore / decrypt outage)
+    // is not "not configured" — say so, so the admin does not chase a
+    // missing key when the pool is actually there but unreadable.
+    if (vault.vaultReadError) {
+      sendJson(res, 503, {
+        ok: false,
+        code: 'pool-unavailable',
+        message: 'The site pool could not be read right now. Try again shortly.',
+        quota,
+      });
+      return;
+    }
     sendJson(res, 503, {
       ok: false,
       message: userKey && !ownKeyAllowed

@@ -59,7 +59,26 @@ export async function getVaultPool() {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in required.');
   const idToken = await user.getIdToken();
-  const res = await fetch(`${endpoint}?action=poolStatus&idToken=${encodeURIComponent(idToken)}`);
+  // Live-check fix: poolStatus used to be able to hang (a slow vault
+  // read held the admin card on "Loading pool…" forever with no error
+  // to act on). Bound the wait — a stuck endpoint now surfaces as an
+  // error instead of an endless spinner.
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 30000) : null;
+  let res;
+  try {
+    res = await fetch(
+      `${endpoint}?action=poolStatus&idToken=${encodeURIComponent(idToken)}`,
+      controller ? { signal: controller.signal } : undefined,
+    );
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      throw new Error('Tracker pool request timed out (30s). The server may be slow — try again.');
+    }
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.ok === false) {
     throw new Error(data.message || `Could not load the tracker pool (HTTP ${res.status}).`);
@@ -69,6 +88,7 @@ export async function getVaultPool() {
     today: data.today || { totalRequests: 0, totalSuccess: 0, totalFail: 0, totalNoKey: 0 },
     legacyRemaining: Number(data.legacyRemaining) || 0,
     vaultAvailable: data.vaultAvailable !== false,
+    vaultReadError: data.vaultReadError === true,
     contributionCap: coerceContributionCap(data.contributionCap),
   };
 }
