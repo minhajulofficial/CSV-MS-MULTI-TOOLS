@@ -1686,7 +1686,7 @@ export default function AdminPanel() {
               <div>
                 <p className="text-xs font-bold text-[#0B1F14] dark:text-gray-100 mb-2">File types</p>
                 <p className="text-[11px] text-[#64748B] dark:text-gray-400 mb-2">Toggle which file types get metadata embedded (Title, Description, Keywords). Disabled types are included in ZIP but without metadata.</p>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                <div className="grid grid-cols-3 sm:grid-cols-7 gap-2">
                   {[
                     { key: 'jpg', label: 'JPG', ext: '.jpg/.jpeg' },
                     { key: 'png', label: 'PNG', ext: '.png' },
@@ -1694,8 +1694,9 @@ export default function AdminPanel() {
                     { key: 'pdf', label: 'PDF', ext: '.pdf' },
                     { key: 'eps', label: 'EPS', ext: '.eps' },
                     { key: 'ai', label: 'AI', ext: '.ai' },
+                    { key: 'psd', label: 'PSD', ext: '.psd' },
                   ].map(({ key, label, ext }) => {
-                    const types = settingsDraft.embedConfig?.types || { jpg: true, png: true, svg: true, pdf: true, eps: true, ai: true };
+                    const types = settingsDraft.embedConfig?.types || { jpg: true, png: true, svg: true, pdf: true, eps: true, ai: true, psd: true };
                     const checked = types[key] !== false;
                     return (
                       <button key={key} type="button" onClick={() => {
@@ -1712,7 +1713,7 @@ export default function AdminPanel() {
                   })}
                 </div>
               </div>
-              <p className="text-[11px] text-[#64748B] dark:text-gray-400">CSV export is always available. Embed writes Title/Description/Keywords into file metadata (EXIF for JPG, tEXt for PNG, XMP for SVG/EPS/AI, pdf-lib for PDF).</p>
+              <p className="text-[11px] text-[#64748B] dark:text-gray-400">CSV export is always available. Embed writes Title/Description/Keywords into file metadata (EXIF for JPG, tEXt for PNG, XMP for SVG/EPS/AI/PSD, pdf-lib for PDF).</p>
             </div>
             <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
               <button onClick={handleSaveSettings} disabled={savingSettings} className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl ${theme.primaryBtn} text-white text-xs font-bold uppercase tracking-wider transition-all ${ADMIN_DISABLED_BTN}`}>
