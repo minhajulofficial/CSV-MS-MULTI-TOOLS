@@ -11,7 +11,7 @@
 // User keys are NOT shown in full here either: the list returns who
 // has a key + a running search total per user (S7), and the reveal/copy
 // button is gone (V6) — an admin never needs a user's Apify token.
-import { auth, db } from '../firebase';
+import { auth, db } from '../firebase/config';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 
 const endpoint = '/api/adobe-tracker';
