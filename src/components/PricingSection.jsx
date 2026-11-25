@@ -157,7 +157,7 @@ export default function PricingSection({ tiers = [], currentPlanId = null, onSel
       <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 md:p-8 mb-12">
         <h2 className="text-lg font-bold mb-4 text-gray-900 dark:text-white">Frequently asked</h2>
         <div className="grid md:grid-cols-2 gap-6">
-          <Faq q="What is a credit?" a="One credit lets you process one image in an AI-powered tool — Metadata, Image-to-Prompt or Upscaler." />
+          <Faq q="What is a credit?" a="One credit lets you process one image in an AI-powered tool — Metadata or Image-to-Prompt. The Image Upscaler is free and never costs credits." />
           <Faq q="Do unused credits roll over?" a="No. Monthly plans reset to the monthly amount at the start of every month, whatever your balance is — unused credits do not roll over. One-time plans (Starter, Pro, Growth) give you all credits at once and they stay until the plan expires." />
           <Faq q="What happens when my plan expires?" a="Your plan converts to the Free plan automatically and your credit balance becomes 0. You can buy a new plan any time." />
           <Faq q="Who can buy the Student package?" a="Only our own students — it includes enrollment in the Passive Income Course. If you are a student, contact us and we will tag your account so the package appears here." />

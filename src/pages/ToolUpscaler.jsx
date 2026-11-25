@@ -268,6 +268,29 @@ export default function ToolUpscaler() {
     }
   }, [doneItems, zipBusy]);
 
+  // Gate first, like ToolAdobeTracker: when the gate disallows access the
+  // banner (loading spinner / sign-in / lock) renders INSTEAD of the tool
+  // body. The body below renders unconditionally for allowed users.
+  // (2026-11-24 blank-page fix: the old inline branch read a property the
+  // hook never returns, so the banner branch always won — and the banner
+  // returns null for allowed users, leaving a blank body under the header
+  // for everyone who could use the tool.)
+  if (!gate.allowed) {
+    return (
+      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100">
+        <SiteMeta {...meta} />
+        <ToolNav />
+        <Topbar hideSidebarToggle withToolNav onToggleSidebar={() => {}} />
+        <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+          <div className="max-w-[720px] mx-auto px-3 md:px-5 py-10">
+            <ToolGateBanner gate={gate} toolLabel="Image Upscaler" />
+          </div>
+          <Footer onNavigate={(path) => navigate(path)} />
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta {...meta} />
@@ -290,10 +313,7 @@ export default function ToolUpscaler() {
             </div>
           </header>
 
-          {!gate.canUse ? (
-            <ToolGateBanner gate={gate} />
-          ) : (
-            <div className="space-y-5">
+          <div className="space-y-5">
               <div
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
@@ -586,7 +606,6 @@ export default function ToolUpscaler() {
                 </p>
               )}
             </div>
-          )}
         </div>
         <Footer onNavigate={(path) => navigate(path)} />
       </main>
