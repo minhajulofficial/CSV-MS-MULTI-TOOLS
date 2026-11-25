@@ -27,6 +27,34 @@ export const UPSCALE_MODES = [
 ];
 export const UPSCALE_MODE_IDS = UPSCALE_MODES.map((m) => m.id);
 export const UPSCALE_DEFAULT_MODE = 'fast';
+
+// Engine toggle — the original's ENGINE_SERVER / ENGINE_LOCAL.
+// Server (default): Fast runs in the browser, AI runs Real-ESRGAN on the
+// free HF Space via /api/upscale. Local (Your PC): everything runs on the
+// device — Fast on canvas, AI as on-device ONNX inference (localAiUpscale).
+export const UPSCALE_ENGINES = [
+  { id: 'server', label: 'Server', hint: 'Free hosted Real-ESRGAN service' },
+  { id: 'local', label: 'Your PC', hint: 'Runs on your device — nothing is uploaded' },
+];
+export const UPSCALE_ENGINE_IDS = UPSCALE_ENGINES.map((e) => e.id);
+export const UPSCALE_DEFAULT_ENGINE = 'server';
+export const UPSCALE_ENGINE_STORAGE_KEY = 'pixelboost_engine';
+
+// Server modes = the existing list above. Local modes, exactly like the
+// original's LOCAL_MODES (fast/ai/ai-plus — no anime: there is no
+// on-device anime model). Local 'ai-plus' runs the x4v3 ONNX model — no
+// public x4plus ONNX exists (same TODO as the original); the hint says
+// so plainly instead of pretending otherwise.
+export const UPSCALE_SERVER_MODES = UPSCALE_MODES;
+export const UPSCALE_LOCAL_MODES = [
+  { id: 'fast', label: 'Fast', hint: 'Instant, in your browser — best for large images' },
+  { id: 'ai', label: 'AI', hint: 'Real-ESRGAN x4v3 on your PC — model downloads once (~5 MB)' },
+  { id: 'ai-plus', label: 'AI Plus', hint: 'On your PC — same x4v3 model as AI (no x4plus ONNX published)' },
+];
+
+export function modesForEngine(engine) {
+  return engine === 'local' ? UPSCALE_LOCAL_MODES : UPSCALE_SERVER_MODES;
+}
 export const UPSCALE_SCALES = [2, 4, 6];
 export const UPSCALE_DEFAULT_SCALE = 2;
 export const UPSCALE_FORMATS = ['png', 'jpg', 'webp'];
@@ -54,7 +82,19 @@ const CODE_MESSAGES = {
 };
 
 export function isAiMode(mode) {
+  return mode === 'ai' || mode === 'ai-fast' || mode === 'ai-plus' || mode === 'anime';
+}
+
+// 'ai-plus' exists in BOTH engines (server x4plus on the Space, local
+// x4v3 fallback on-device), so callers must branch on engine + mode,
+// never on mode alone. The page does: localAi = engine==='local' &&
+// isLocalAiMode(mode); serverAi = engine==='server' && isServerAiMode(mode).
+export function isServerAiMode(mode) {
   return mode === 'ai-fast' || mode === 'ai-plus' || mode === 'anime';
+}
+
+export function isLocalAiMode(mode) {
+  return mode === 'ai' || mode === 'ai-plus';
 }
 
 export function modeLabel(mode) {

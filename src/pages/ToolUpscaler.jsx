@@ -14,7 +14,7 @@
 // (DEFAULT_TOOLS.upscaler cost is 0; the page never charges.)
 // Sign-in is still required (requireLogin), like the other tools.
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Topbar from '../components/Topbar';
 import ToolNav from '../components/ToolNav';
@@ -41,14 +41,18 @@ import {
   Square,
 } from 'lucide-react';
 import {
-  UPSCALE_MODES,
+  UPSCALE_ENGINES,
+  UPSCALE_DEFAULT_ENGINE,
+  UPSCALE_ENGINE_STORAGE_KEY,
   UPSCALE_SCALES,
   UPSCALE_DEFAULT_SCALE,
   UPSCALE_DEFAULT_MODE,
   UPSCALE_FORMATS,
   UPSCALE_DEFAULT_FORMAT,
   UPSCALE_DEFAULT_QUALITY,
-  isAiMode,
+  modesForEngine,
+  isLocalAiMode,
+  isServerAiMode,
   validateUpscaleFile,
   validateUpscaleCaps,
   fileToDataUri,
@@ -62,6 +66,7 @@ import {
   downloadBlob,
   outputFileName,
 } from '../services/upscalerService';
+import { runLocalAiUpscale, isModelCached } from '../services/localAiUpscale';
 
 function uid() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -91,10 +96,54 @@ export default function ToolUpscaler() {
   const [zipBusy, setZipBusy] = useState(false);
   const [notice, setNotice] = useState('');
 
+  // Engine toggle — the original's ENGINE_SERVER / ENGINE_LOCAL, stored
+  // under the same localStorage key ('pixelboost_engine'), Server default.
+  // 'ai-plus' exists in both engines, so the run path branches on engine
+  // + mode, never on mode alone (see isLocalAiMode / isServerAiMode).
+  const [engine, setEngine] = useState(() => {
+    try {
+      const v = typeof localStorage !== 'undefined' ? localStorage.getItem(UPSCALE_ENGINE_STORAGE_KEY) : null;
+      return v === 'local' ? 'local' : UPSCALE_DEFAULT_ENGINE;
+    } catch {
+      return UPSCALE_DEFAULT_ENGINE;
+    }
+  });
+  // null = not checked yet; true/false once the model cache is probed.
+  const [modelCached, setModelCached] = useState(null);
+
+  useEffect(() => {
+    try { localStorage.setItem(UPSCALE_ENGINE_STORAGE_KEY, engine); } catch { /* private mode */ }
+  }, [engine]);
+
+  useEffect(() => {
+    if (engine !== 'local') return;
+    let alive = true;
+    isModelCached()
+      .then((v) => { if (alive) setModelCached(v); })
+      .catch(() => { if (alive) setModelCached(false); });
+    return () => { alive = false; };
+  }, [engine]);
+
+
   const selected = items.find((it) => it.id === selectedId) || items[0] || null;
-  const aiMode = isAiMode(mode);
   const doneItems = items.filter((it) => it.status === 'done' && it.result);
   const workingCount = items.filter((it) => it.status === 'working').length;
+
+  // 'ai-plus' exists in both engines, so the run path branches on engine
+  // + mode, never on mode alone (see isLocalAiMode / isServerAiMode).
+  const visibleModes = modesForEngine(engine);
+  const localAi = engine === 'local' && isLocalAiMode(mode);
+  const serverAi = engine === 'server' && isServerAiMode(mode);
+  const aiMode = localAi || serverAi;
+
+  const switchEngine = useCallback((next) => {
+    if (next === engine || busyAll || workingCount > 0) return;
+    setEngine(next);
+    // The original resets the mode when it is not in the new engine's
+    // list (e.g. Anime has no on-device model) — its first mode is Fast.
+    if (!modesForEngine(next).some((m) => m.id === mode)) setMode(UPSCALE_DEFAULT_MODE);
+    if (next === 'local') setFace(false); // face enhance is a server-AI option only
+  }, [engine, mode, busyAll, workingCount]);
 
   const updateItem = useCallback((id, patch) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
@@ -167,13 +216,27 @@ export default function ToolUpscaler() {
       updateItem(item.id, { status: 'error', error: capErr, progress: '' });
       return false;
     }
-    updateItem(item.id, { status: 'working', error: '', progress: aiMode ? 'Starting AI job…' : 'Upscaling in your browser…' });
+    updateItem(item.id, { status: 'working', error: '', progress: localAi ? 'Starting on-device AI…' : serverAi ? 'Starting AI job…' : 'Upscaling in your browser…' });
     try {
       if (!aiMode) {
         const blob = await runLocalUpscale({ file: item.file, scale, format, quality });
         const fileName = outputFileName(item.file.name, 'fast', scale, format);
         const blobUrl = URL.createObjectURL(blob);
         updateItem(item.id, { status: 'done', progress: '', result: { blobUrl, outputUrl: '', fileName, blob } });
+        return true;
+      }
+      if (localAi) {
+        // PC engine: Real-ESRGAN runs on this device (ONNX in the
+        // browser). The model downloads once (~5 MB) and is cached;
+        // progress reports the download / inference stages.
+        const blob = await runLocalAiUpscale({
+          file: item.file, mode, scale, format, quality,
+          onProgress: (pct, stage) => updateItem(item.id, { progress: `${stage} ${Math.round(pct)}%` }),
+        });
+        const fileName = outputFileName(item.file.name, mode, scale, format);
+        const blobUrl = URL.createObjectURL(blob);
+        updateItem(item.id, { status: 'done', progress: '', result: { blobUrl, outputUrl: '', fileName, blob } });
+        setModelCached(true); // a finished local AI run means the model is on disk
         return true;
       }
       const idToken = currentUser ? await currentUser.getIdToken() : '';
@@ -217,7 +280,7 @@ export default function ToolUpscaler() {
       updateItem(item.id, { status: 'error', progress: '', error: e.message || 'Upscale failed — please try again.' });
       return false;
     }
-  }, [gate, currentUser, scale, mode, face, format, quality, aiMode, updateItem]);
+  }, [gate, currentUser, scale, mode, face, format, quality, aiMode, localAi, serverAi, updateItem]);
 
   const upscaleItem = useCallback(async (item) => {
     if (!item || item.status === 'working' || busyAll) return;
@@ -314,8 +377,8 @@ export default function ToolUpscaler() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Upscale photos 2×–6× — Fast runs instantly in your browser, AI uses the free Real-ESRGAN service.
-                Free, no credits.
+                Upscale photos 2×–6× — Fast runs instantly in your browser, Server AI uses the free Real-ESRGAN service,
+                and Your PC runs the same AI model on your own device. Free, no credits.
               </p>
             </div>
           </header>
@@ -469,9 +532,36 @@ export default function ToolUpscaler() {
 
                   <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-4 space-y-4">
                     <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Engine</p>
+                      <div className="flex rounded-lg bg-gray-100 dark:bg-gray-800 p-1">
+                        {UPSCALE_ENGINES.map((e) => (
+                          <button
+                            key={e.id}
+                            onClick={() => switchEngine(e.id)}
+                            disabled={busyAll || workingCount > 0}
+                            className={`flex-1 px-3 py-1.5 rounded-md text-xs font-bold transition-colors disabled:opacity-50 ${
+                              engine === e.id
+                                ? e.id === 'local' ? 'bg-green-600 text-white' : 'bg-purple-600 text-white'
+                                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'
+                            }`}
+                          >
+                            {e.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5 leading-relaxed">
+                        {engine === 'local'
+                          ? modelCached === true
+                            ? 'AI model is already on this device — runs offline after the first download.'
+                            : 'AI runs on your PC — the ~5 MB model downloads once on the first AI run and is then cached. WebGPU when available, otherwise WASM (slower).'
+                          : 'Fast runs in your browser; AI runs Real-ESRGAN on the free hosted service.'}
+                      </p>
+                    </div>
+
+                    <div>
                       <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Mode</p>
                       <div className="space-y-1.5">
-                        {UPSCALE_MODES.map((m) => (
+                        {visibleModes.map((m) => (
                           <button
                             key={m.id}
                             onClick={() => setMode(m.id)}
@@ -547,17 +637,17 @@ export default function ToolUpscaler() {
                       </div>
                     )}
 
-                    <label className={`flex items-start gap-2 text-xs ${aiMode ? 'cursor-pointer' : 'opacity-50'}`}>
+                    <label className={`flex items-start gap-2 text-xs ${serverAi ? 'cursor-pointer' : 'opacity-50'}`}>
                       <input
                         type="checkbox"
                         checked={face}
                         onChange={(e) => setFace(e.target.checked)}
-                        disabled={!aiMode || busyAll || workingCount > 0}
+                        disabled={!serverAi || busyAll || workingCount > 0}
                         className="accent-blue-600 mt-0.5"
                       />
                       <span>
                         <span className="font-bold block">Face enhance</span>
-                        <span className="text-gray-500 dark:text-gray-400">Extra detail recovery for portraits. AI modes only.</span>
+                        <span className="text-gray-500 dark:text-gray-400">Extra detail recovery for portraits. Server AI modes only.</span>
                       </span>
                     </label>
 
@@ -599,8 +689,9 @@ export default function ToolUpscaler() {
                     </button>
 
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                      Fast runs in your browser — instant, and free. AI runs Real-ESRGAN on our free service and
-                      takes 20–90 seconds per image; keep this tab open. A failed upscale is free too — nothing
+                      Fast runs in your browser — instant, and free. Server AI runs Real-ESRGAN on our free service and
+                      takes 20–90 seconds per image; PC AI runs the same model on your device (the ~5 MB model downloads
+                      once, then it is cached). Keep this tab open for AI runs. A failed upscale is free too — nothing
                       is ever charged.
                     </p>
                   </div>

@@ -15,8 +15,8 @@ import { getCurrentSubscription, getSubscriptionStatus } from '../services/subsc
 /**
  * Returns the gating state for a single tool, taking the live admin
  * settings + the current user doc into account. Tools.jsx pages call
- * `gate.canRun()` before doing work; if it returns false, they should
- * render a `<ToolGateBanner />` and bail out. On success they call
+ * `gate.preflight()` before doing work; if `pre.allowed` is false, they
+ * should render a `<ToolGateBanner />` and bail out. On success they call
  * `gate.charge()` to deduct the configured cost.
  *
  * Admin always has access regardless of plan/balance/disabled flag — the
