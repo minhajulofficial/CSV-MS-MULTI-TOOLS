@@ -24,6 +24,11 @@
 //   fit — 'contain' | 'cover'. aspect — 'square' | 'wide' | 'auto'.
 //   loading, loadingLabel — external loading state (e.g. a thumbnail
 //     still rendering) shows a skeleton instead of the image.
+//   loadTimeoutMs — bound on the <img> spinner (default 10000): an
+//     image that has not loaded within this long shows the error
+//     state instead of spinning forever. A cached / data-URI / blob
+//     image can complete before onLoad attaches, so the card also
+//     checks img.complete directly (ref + effect, not onLoad alone).
 //   emptyTitle, emptyHint — shown when there is no image at all.
 //   fallback — node shown when there is no image (default: image icon).
 //   directUrl — when the image cannot load in-page, the fallback offers
@@ -33,7 +38,7 @@
 //   onSelect, selected — clickable card (list/grid use).
 //   variant — 'card' (bordered card + caption + footer) or 'media'
 //     (just the media box; the caller renders caption itself).
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -75,6 +80,10 @@ export default function ImagePreviewCard({
   aspect = 'auto',
   loading = false,
   loadingLabel = 'Loading…',
+  // Bound on the <img> spinner: an image that has not loaded within
+  // this long is treated as failed instead of spinning forever (see
+  // the load-state effect below).
+  loadTimeoutMs = 10000,
   emptyTitle = 'No image yet',
   emptyHint = '',
   fallback,
@@ -100,12 +109,40 @@ export default function ImagePreviewCard({
   const [view, setView] = useState('result');
   const hasBoth = Boolean(src && resultSrc && resultSrc !== src);
   const displaySrc = hasBoth ? (view === 'result' ? resultSrc : src) : (resultSrc || src || null);
+  const imgRef = useRef(null);
+
+  // An <img> whose load already finished (cached / data-URI / blob
+  // URL) can complete BEFORE React attaches onLoad, so onLoad alone
+  // would leave the spinner up forever (live 2026-11-25: a thumbnail
+  // sat on a grey spinner for minutes and only rendered after the
+  // image was upscaled). Check `complete` directly: a complete image
+  // with a real width has loaded; a complete image with no width has
+  // failed. Returns true when the load state is settled either way.
+  const checkImgComplete = useCallback((el) => {
+    const node = el || imgRef.current;
+    if (!node || !node.complete) return false;
+    if (node.naturalWidth > 0) setImgLoaded(true);
+    else setImgFailed(true);
+    return true;
+  }, []);
 
   // A new image resets the load/error state (e.g. after Retry).
+  // The reset runs AFTER render, so check the (possibly already
+  // complete) image here — not only in onLoad — and arm a bounded
+  // fallback: an image that still has not loaded after loadTimeoutMs
+  // shows the error state (with the direct link when one exists)
+  // instead of spinning forever. The timer is not armed while the
+  // caller-owned `loading` skeleton is up (no <img> is rendered then).
   useEffect(() => {
     setImgFailed(false);
     setImgLoaded(false);
-  }, [displaySrc]);
+    if (loading) return undefined;
+    checkImgComplete();
+    const timer = setTimeout(() => {
+      if (!checkImgComplete()) setImgFailed(true);
+    }, loadTimeoutMs);
+    return () => clearTimeout(timer);
+  }, [displaySrc, loading, loadTimeoutMs, checkImgComplete]);
 
   const badge = status ? STATUS_BADGE[status] : null;
   const dims = formatDims(width, height);
@@ -158,6 +195,15 @@ export default function ImagePreviewCard({
             </div>
           )}
           <img
+            ref={(el) => {
+              imgRef.current = el;
+              // Belt-and-braces for the already-complete case: the ref
+              // callback runs on mount and on every commit (inline
+              // callback), so a cached image resolves even if the
+              // effect above has not re-run for it yet. Skipped once
+              // loaded, so this can never loop.
+              if (el && !imgLoaded) checkImgComplete(el);
+            }}
             src={displaySrc}
             alt={alt || name || ''}
             onLoad={() => setImgLoaded(true)}

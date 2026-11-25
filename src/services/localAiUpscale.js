@@ -1,215 +1,61 @@
 // On-device AI upscaling — the PC (Local) engine's AI path.
 //
+// Orchestration only: decode the input on the main thread, run the
+// inference in the dedicated worker (localAiWorker.js — see the
+// worker-transport block below), encode the output. The inference
+// itself (model download/cache, ORT session, tiled Real-ESRGAN) lives
+// in localAiCore.js, which is DOM-free and shared by the main thread
+// and the worker; this file re-exports its public names so existing
+// importers keep working.
+//
 // Port of the original PixelBoost frontend/src/services/localUpscale.js
 // (AI branch only — its Fast branch already lives in upscalerService.js
-// as runLocalUpscale). Real-ESRGAN (realesr-general-x4v3) inference runs
-// IN THE BROWSER via onnxruntime-web: the model (~5 MB) downloads once
-// from HuggingFace and is cached in CacheStorage; inference runs on
-// WebGPU when available and falls back to WASM.
-//
-// Adaptation vs the original — the onnxruntime-web LOADER:
-// onnxruntime-web is NOT an npm dependency here. package-lock.json
-// cannot be fetched through the GitHub connector, so package.json must
-// not change — a Vercel `npm ci` would break on a desynced lockfile.
-// Instead the pinned 1.21.0 ESM build is loaded at runtime from
-// jsdelivr (verified live 2026-11-25: bundle + both wasm files +
-// model URL all HTTP 200), with a `webpackIgnore` dynamic import so
-// CRA's webpack never tries to bundle the remote URL, and
-// ort.env.wasm.wasmPaths points at the same CDN dist folder so the
-// .wasm binaries load from there. The original deliberately does NOT
-// set wasmPaths because Vite bundles the wasm assets — that does not
-// apply to a CDN load.
-//
-// Local 'ai-plus' uses the x4v3 ONNX model — a public x4plus ONNX now
-// exists (thisismert/real-esrgan-onnx, 67 MB, verified 2026-11-25) but
-// swapping it in is a user decision (see MODEL_CONFIGS); the hint in
-// upscalerService.js says plainly that local AI Plus runs x4v3.
+// as runLocalUpscale).
 //
 // Everything runs locally: no image ever leaves the device.
 
 import { hasAlpha, extractAlpha, compositeOverWhite, combineStraight } from './alphaPreserve';
+import {
+  MODEL_FETCH_TIMEOUT_MS,
+  loadOrtFromCdn,
+  ensureSession,
+  inferTiled,
+  yieldToUi,
+  __resetLocalAiCoreForTests,
+} from './localAiCore';
 
-// onnxruntime-web is loaded dynamically (only when the on-device AI path
-// is actually used) so the site-wide bundle doesn't grow by several MB.
-export const ORT_VERSION = '1.21.0';
-export const ORT_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist';
-export const ORT_ESM_URL = `${ORT_CDN_BASE}/ort.webgpu.min.mjs`;
-export const MODEL_CACHE = 'pixelboost-models-v1';
-
-// Models per local mode. x4v3 is general (~5 MB), x4plus is best quality.
-// x4plus .pth is ~67 MB — and a public fp32 x4plus ONNX DOES now exist:
-// https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/RealESRGAN_x4plus.onnx
-// (67,051,640 B, HTTP 200, public repo — verified 2026-11-25). It is
-// NOT swapped in here: a 67 MB download, unverified tensor compat with
-// the tiled runner, a heavy RRDBNet, and a WASM OOM risk on phones.
-// Swapping it in is a USER DECISION needing a real in-browser run first.
-const MODEL_CONFIGS = {
-  ai: {
-    urls: [
-      'https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/resolve/main/realesr-general-x4v3.onnx',
-      'https://huggingface.co/Heliosoph/realesrgan-onnx/resolve/main/realesr-general-x4v3.onnx',
-    ],
-    sizeMB: 5,
-  },
-  'ai-plus': {
-    // x4plus ONNX is gated (401) on many HF repos — use x4v3 fallback for 100% working local.
-    // TODO: replace with verified public x4plus ONNX when available.
-    // (Update 2026-11-25: one IS now verified public — thisismert/
-    // real-esrgan-onnx, 67,051,640 B, HTTP 200 — but swapping a 67 MB
-    // model in is a user decision, not a silent upgrade. See the
-    // header comment on MODEL_CONFIGS and the round report.)
-    urls: [
-      'https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/resolve/main/realesr-general-x4v3.onnx',
-      'https://huggingface.co/Heliosoph/realesrgan-onnx/resolve/main/realesr-general-x4v3.onnx',
-    ],
-    sizeMB: 5,
-  },
-};
-
-// Small tiles keep peak memory sane on phones; output tiles are 4x this.
-const TILE = 256;
-const PAD = 16;
-const NATIVE = 4;
-
-let sessionPromises = {};
-let didConfigure = false;
-
-// Default loader: pinned jsdelivr ESM build. The `webpackIgnore` magic
-// comment keeps CRA's webpack from trying to bundle the remote URL at
-// build time — this is a runtime native dynamic import instead.
-// `ortLoader` is injectable (runLocalAiUpscale's `ortLoader` option) so
-// tests can supply a fake onnxruntime-web module without a network call.
-export async function loadOrtFromCdn() {
-  const ortModule = await import(/* webpackIgnore: true */ ORT_ESM_URL);
-  return ortModule.default || ortModule;
-}
-
-function configureOrt(ort) {
-  if (didConfigure) return;
-  didConfigure = true;
-  // CDN load: the .wasm binaries must come from the same CDN dist folder
-  // (same-origin would 404 — there is no bundled copy). The original does
-  // NOT set wasmPaths because Vite bundles the wasm assets; that does not
-  // apply to a CDN load.
-  if (ort.env && ort.env.wasm) {
-    ort.env.wasm.wasmPaths = `${ORT_CDN_BASE}/`;
-    ort.env.wasm.numThreads =
-      typeof window !== 'undefined' && typeof window.crossOriginIsolated === 'boolean' && window.crossOriginIsolated
-        ? Math.min(4, (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2)
-        : 1; // without COOP/COEP, SharedArrayBuffer is unavailable
-    // Prefer WASM only by default; WebGPU is tried only if available and will fallback gracefully.
-    ort.env.wasm.simd = true;
-  }
-}
-
-/** True when WebGPU is likely usable (Chrome/Edge/Opera, secure context). */
-export function canUseWebGpu() {
-  return typeof navigator !== 'undefined' && !!navigator.gpu;
-}
-
-// A stalled model download used to hang forever (no timeout, no
-// mirror). Two minutes is generous for a ~5 MB model on any
-// connection and still bounds the hang.
-export const MODEL_FETCH_TIMEOUT_MS = 120000;
-
-async function fetchWithProgress(url, onProgress, fetchFn = fetch, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  let res;
-  try {
-    res = await fetchFn(url, controller ? { signal: controller.signal } : undefined);
-  } catch (err) {
-    if (err && err.name === 'AbortError') {
-      throw new Error(`Model download timed out after ${timeoutMs} ms: ${url}`);
-    }
-    throw err;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-  if (!res.ok) throw new Error(`Model download failed (HTTP ${res.status}).`);
-  if (!res.body) return res.arrayBuffer();
-  const reader = res.body.getReader();
-  const length = Number(res.headers.get('content-length')) || 0;
-  const chunks = [];
-  let received = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      received += value.byteLength;
-      if (length && onProgress) onProgress(Math.round((received / length) * 88));
-    }
-  }
-  const buf = new Uint8Array(received);
-  let offset = 0;
-  for (const c of chunks) {
-    buf.set(c, offset);
-    offset += c.byteLength;
-  }
-  return buf.buffer;
-}
-
-async function getModelBuffer(onProgress, modelKey = 'ai', fetchFn = fetch, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
-  const cfg = MODEL_CONFIGS[modelKey] || MODEL_CONFIGS.ai;
-  const urls = cfg.urls;
-  if (typeof window !== 'undefined' && 'caches' in window) {
-    const cache = await caches.open(MODEL_CACHE);
-    for (const url of urls) {
-      const hit = await cache.match(url);
-      if (hit && hit.ok) {
-        const blob = await hit.blob();
-        if (onProgress) onProgress(90);
-        return await blob.arrayBuffer();
-      }
-    }
-    // Try each mirror in order: a 404/500 on the primary must not kill
-    // the run when the fallback mirror is fine. The model is cached
-    // under the URL it actually came from.
-    let buffer = null;
-    let lastErr = null;
-    let fetchedUrl = null;
-    for (const url of urls) {
-      try {
-        buffer = await fetchWithProgress(url, onProgress, fetchFn, timeoutMs);
-        fetchedUrl = url;
-        break;
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-    if (buffer === null) throw lastErr || new Error('Model download failed.');
-    try {
-      await cache.put(fetchedUrl, new Response(new Blob([buffer])));
-    } catch {
-      // caching is best-effort
-    }
-    return buffer;
-  }
-  let buffer = null;
-  let lastErr = null;
-  for (const url of urls) {
-    try {
-      buffer = await fetchWithProgress(url, onProgress, fetchFn, timeoutMs);
-      break;
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  if (buffer === null) throw lastErr || new Error('Model download failed.');
-  return buffer;
-}
-
-const yieldToUi = () => new Promise((resolve) => setTimeout(resolve, 0));
+// Re-exported so existing importers (and the service-level tests)
+// keep working after the core split: the pins live in localAiCore.js.
+export {
+  ORT_VERSION,
+  ORT_CDN_BASE,
+  ORT_ESM_URL,
+  ORT_UMD_URL,
+  MODEL_CACHE,
+  MODEL_FETCH_TIMEOUT_MS,
+  canUseWebGpu,
+  loadOrtFromCdn,
+  ensureSession,
+  inferTiled,
+  isModelCached,
+  modelSizeEstimateMB,
+} from './localAiCore';
 
 // OffscreenCanvas keeps off-main-thread rendering nice, but older Safari /
 // some webviews don't have it — fall back to a regular canvas for them.
+// In a worker there is no document at all: OffscreenCanvas is the only
+// canvas there (all modern browsers have it in workers); without it the
+// worker cannot make a canvas, so fail loudly instead of throwing a
+// bare ReferenceError on `document`.
 function makeCanvas(width, height) {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  return canvas;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  }
+  throw new Error('OffscreenCanvas is not available in this context.');
 }
 
 function canvasToBlob(canvas, type, quality) {
@@ -221,129 +67,194 @@ function canvasToBlob(canvas, type, quality) {
   });
 }
 
-/** Lazily build (and reuse) the ORT session per model. Returns { session, inputName, outputName }. */
-function ensureSession(onProgress, onStage, modelKey = 'ai', ortLoader = loadOrtFromCdn, fetchFn = fetch, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
-  const key = modelKey || 'ai';
-  if (!sessionPromises[key]) {
-    sessionPromises[key] = (async () => {
-      const ort = await ortLoader();
-      configureOrt(ort);
-      const cfg = MODEL_CONFIGS[key] || MODEL_CONFIGS.ai;
-      if (onStage) onStage(`Downloading AI model (~${cfg.sizeMB} MB, one time)…`);
-      const buffer = await getModelBuffer(onProgress, key, fetchFn, timeoutMs);
-      if (onStage) onStage('Running inference…');
-      let providers = canUseWebGpu() ? ['webgpu', 'wasm'] : ['wasm'];
-      let session;
-      try {
-        session = await ort.InferenceSession.create(buffer, {
-          executionProviders: providers,
-          graphOptimizationLevel: 'all',
-        });
-      } catch (err) {
-        const msg = String(err?.message || err);
-        if (providers.includes('webgpu') && (msg.includes('webgpu') || msg.includes('GPU adapter') || msg.includes('_OrtGetInputOutputMetadata'))) {
-          // WebGPU not available or wasm mismatch — retry with WASM only
-          providers = ['wasm'];
-          session = await ort.InferenceSession.create(buffer, {
-            executionProviders: providers,
-            graphOptimizationLevel: 'all',
-          });
-        } else {
-          throw err;
-        }
-      }
-      const inputName = session.inputNames[0];
-      const outputName = session.outputNames[0];
-      return { session, inputName, outputName, ort };
-    })();
-    // reset so a failed download can be retried
-    sessionPromises[key].catch(() => { sessionPromises[key] = null; });
+/** Lazily build (and reuse) the ORT session per model. Returns { session, inputName, outputName }. Exported for the worker entry (localAiWorker.js) — the worker owns its own copy of this module, so its session cache lives in the worker, not on the main thread. */
+
+// ── Web Worker transport (F3) ───────────────────────────────────────────
+// On-device ONNX inference used to run on the main thread: one WASM
+// tile of a 1.2 MP image blocks the tab for ~25 s of synchronous
+// compute, so a full run froze the tab for ~9 minutes (Stop
+// unclickable, reads failing) and a 51-image Upscale All killed the
+// tab outright. Awaiting a macrotask between tiles cannot fix that —
+// the tile itself is the blocking unit. So the session + tiled
+// inference now run in a dedicated worker; the page only decodes the
+// input and encodes the output (canvas work, milliseconds).
+//
+// The worker entry is localAiWorker.js, loaded with the standard CRA
+// (react-scripts 5 / webpack 5) pattern
+//   new Worker(new URL('./localAiWorker.js', import.meta.url))
+// — no build-config change, no new dependency. Inside the worker,
+// onnxruntime-web comes from the UMD build (ORT_UMD_URL) via
+// importScripts: a classic worker cannot import() the ESM bundle.
+// Model caching still uses CacheStorage (workers have it — see
+// getCacheStorage), the 4 MP cap, the WebGPU→WASM fallback and the
+// 120 s model-fetch timeout + mirror fallback are all unchanged: the
+// worker runs the SAME ensureSession / inferTiled code, just in
+// another thread (its own copy of localAiCore, so its session cache
+// lives in the worker).
+//
+// Failure policy: a TRANSPORT failure (no Worker in this runtime,
+// construction threw, the worker posts nothing within the liveness
+// timeout, it errors before starting, or it reports 'transport-error'
+// because it could not load onnxruntime-web) falls back to the old main-thread path —
+// the run still succeeds, it just blocks the tab like before. An
+// INFERENCE failure (model download / session / tile error, reported
+// as 'error') is surfaced, not retried on the main thread: the same
+// failure would happen there. 'cancelled' (Stop) terminates the
+// worker at once — that is the instant cancel; the between-tiles
+// check inside the worker is only the fallback for a 'cancel'
+// message. The page's existing onProgress-throw is what triggers the
+// terminate: when the page's callback throws 'cancelled' inside a
+// progress message, this client terminates the worker and rejects
+// with that error. The one gap: a fully stalled model download posts
+// no progress, so Stop takes effect at the next chunk or at the
+// 120 s fetch timeout — see the round report.
+
+// How long to wait for the worker to say ANYTHING before giving up
+// on it and falling back to the main thread. A liveness bound, not
+// a 'ready' bound: the worker posts 'ready' once at load, so a warm
+// shared worker never posts it again — any first message (ready /
+// progress / done / …) clears the timer in the onmessage handler.
+export const WORKER_READY_TIMEOUT_MS = 5000;
+
+let sharedWorker = null;
+let workerBusy = false;
+// The in-flight worker run's reject, so a terminate from outside the
+// message handler still settles the run's promise (instead of hanging
+// the page on a 'working' item forever).
+let workerRunReject = null;
+
+function createLocalAiWorker(workerFactory) {
+  // A throwing factory (or a blocked Worker construction) is a
+  // transport failure, not a run failure — return null so the caller
+  // falls back to the main thread.
+  try {
+    if (workerFactory) return workerFactory();
+    if (typeof Worker === 'undefined') return null;
+    return new Worker(new URL('./localAiWorker.js', import.meta.url));
+  } catch {
+    return null;
   }
-  return sessionPromises[key];
 }
 
-async function inferTiled(session, ort, im, inputName, outputName, onTileDone) {
-  const { data, width: w, height: h } = im;
+function getSharedWorker(workerFactory) {
+  if (!sharedWorker) {
+    sharedWorker = createLocalAiWorker(workerFactory);
+    if (!sharedWorker) return null;
+  }
+  return sharedWorker;
+}
 
-  // Native 4x output buffer - interleaved RGB.
-  const outW = w * NATIVE;
-  const outH = h * NATIVE;
-  const outF = new Float32Array(outW * outH * 3);
+function killSharedWorker() {
+  if (sharedWorker) {
+    try { sharedWorker.terminate(); } catch { /* already dead */ }
+    sharedWorker = null;
+  }
+  workerBusy = false;
+  if (workerRunReject) {
+    const reject = workerRunReject;
+    workerRunReject = null;
+    const err = new Error('Cancelled.');
+    err.code = 'cancelled';
+    reject(err);
+  }
+}
 
-  const tilesX = Math.max(1, Math.ceil(w / TILE));
-  const tilesY = Math.max(1, Math.ceil(h / TILE));
-  const total = tilesX * tilesY;
-  let done = 0;
-
-  for (let ty = 0; ty < tilesY; ty++) {
-    for (let tx = 0; tx < tilesX; tx++) {
-      const y0 = ty * TILE;
-      const x0 = tx * TILE;
-      const y1 = Math.min(y0 + TILE, h);
-      const x1 = Math.min(x0 + TILE, w);
-
-      const py0 = Math.max(0, y0 - PAD);
-      const px0 = Math.max(0, x0 - PAD);
-      const py1 = Math.min(h, y1 + PAD);
-      const px1 = Math.min(w, x1 + PAD);
-      const ph = py1 - py0;
-      const pw = px1 - px0;
-
-      // Build padded [1,3,ph,pw] in NCHW planar layout.
-      const patch = new Float32Array(1 * 3 * ph * pw);
-      const plane = ph * pw;
-      for (let y = py0; y < py1; y++) {
-        for (let x = px0; x < px1; x++) {
-          const s = (y * w + x) * 4;
-          const d = (y - py0) * pw + (x - px0);
-          patch[0 * plane + d] = data[s] / 255;
-          patch[1 * plane + d] = data[s + 1] / 255;
-          patch[2 * plane + d] = data[s + 2] / 255;
+/**
+ * Run tiled inference in the worker. Resolves { data, width, height }
+ * (plain RGBA pixels) on success. Returns null when the worker
+ * transport itself is unavailable/failed — the caller falls back to
+ * the main thread. Rejects with code 'cancelled' on Stop, and with
+ * the worker's error on an inference failure.
+ */
+async function runInferenceViaWorker({ imageData, modelKey, onProgress, workerFactory }) {
+  const worker = getSharedWorker(workerFactory);
+  if (!worker || workerBusy) return null;
+  workerBusy = true;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    // Liveness guard, not a 'ready' guard: the worker posts 'ready'
+    // once, at load — a warm shared worker never posts it again. So
+    // ANY message (ready / progress / done / …) proves the worker is
+    // alive and clears this timer (see the onmessage handler below).
+    // Only a worker that posts NOTHING within 5 s is terminated and
+    // fallen back from, instead of hanging the run on a dead worker.
+    const readyTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      workerRunReject = null;
+      worker.onmessage = null;
+      worker.onerror = null;
+      workerBusy = false;
+      killSharedWorker();
+      resolve(null);
+    }, WORKER_READY_TIMEOUT_MS);
+    const settle = (fn, value, terminate) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(readyTimer);
+      workerRunReject = null;
+      worker.onmessage = null;
+      worker.onerror = null;
+      workerBusy = false;
+      if (terminate) killSharedWorker();
+      fn(value);
+    };
+    workerRunReject = (err) => settle(reject, err, true);
+    worker.onmessage = (event) => {
+      const msg = (event && event.data) || {};
+      // Any message proves the worker is alive — clear the liveness
+      // timer here, not only on 'ready': a warm shared worker posts
+      // 'ready' once at load and never again, so a second run taking
+      // >5 s would otherwise be killed mid-run and fall back to the
+      // main thread (parent repro 2026-11-25: run 2 of a 6 s run was
+      // terminated at exactly 5 s).
+      clearTimeout(readyTimer);
+      try {
+        if (msg.type === 'progress') {
+          // Same staging as the main-thread path: download 0–90%,
+          // inference 2–90%.
+          if (msg.phase === 'download') onProgress(Math.min(90, msg.pct * 0.9), 'Downloading AI model…');
+          else onProgress(Math.min(90, 2 + msg.pct * 0.88), 'Running AI inference…');
+        } else if (msg.type === 'done') {
+          settle(resolve, { data: msg.data, width: msg.width, height: msg.height }, false);
+        } else if (msg.type === 'cancelled') {
+          const err = new Error('Cancelled.');
+          err.code = 'cancelled';
+          settle(reject, err, true);
+        } else if (msg.type === 'transport-error') {
+          // The worker could not load onnxruntime-web (CSP, blocked
+          // importScripts, …) — fall back to the main thread.
+          settle(resolve, null, true);
+        } else if (msg.type === 'error') {
+          settle(reject, new Error(msg.message || 'On-device AI failed in the worker.'), true);
         }
+      } catch (e) {
+        // onProgress threw — the page's Stop path throws 'cancelled'
+        // here. Terminate the worker at once: that is the instant
+        // cancel (no waiting for the next tile boundary).
+        settle(reject, e, true);
       }
-
-      const tensor = new ort.Tensor('float32', patch, [1, 3, ph, pw]);
-      const feeds = { [inputName]: tensor };
-      const out = await session.run(feeds);
-      const result = out[outputName].data; // Float32Array, [1,3,ph*4,pw*4] planar NCHW
-
-      const cropTop = (y0 - py0) * NATIVE;
-      const cropLeft = (x0 - px0) * NATIVE;
-      const cropH = (y1 - y0) * NATIVE;
-      const cropW = (x1 - x0) * NATIVE;
-      const ow = pw * NATIVE;
-      const oh = ph * NATIVE;
-      const outPlane = oh * ow;
-
-      for (let y = 0; y < cropH; y++) {
-        for (let x = 0; x < cropW; x++) {
-          const sR = 0 * outPlane + (cropTop + y) * ow + (cropLeft + x);
-          const sG = 1 * outPlane + (cropTop + y) * ow + (cropLeft + x);
-          const sB = 2 * outPlane + (cropTop + y) * ow + (cropLeft + x);
-          const d = ((y0 * NATIVE + y) * outW + (x0 * NATIVE + x)) * 3;
-          outF[d] = result[sR];
-          outF[d + 1] = result[sG];
-          outF[d + 2] = result[sB];
-        }
-      }
-
-      done += 1;
-      if (onTileDone) onTileDone((done / total) * 100);
-      await yieldToUi();
+    };
+    worker.onerror = () => {
+      // A worker that errors before 'ready' never loaded; one that
+      // errors mid-run is dead either way — fall back to the main
+      // thread instead of failing the run on a transport fault.
+      settle(resolve, null, true);
+    };
+    try {
+      // Posted WITHOUT a transfer list on purpose: the buffer is
+      // structured-cloned, so the original stays intact for the
+      // main-thread fallback if this worker then fails (a transfer
+      // would neuter it and the fallback would infer on dead pixels).
+      // The worker's reply DOES transfer its output buffer back —
+      // that buffer is garbage in the worker once posted.
+      worker.postMessage(
+        { type: 'run', modelKey, width: imageData.width, height: imageData.height, data: imageData.data },
+      );
+    } catch (e) {
+      settle(resolve, null, true);
     }
-  }
-
-  // Float output → RGBA ImageData for the caller to draw.
-  const outIm = new ImageData(outW, outH);
-  const outData = outIm.data;
-  for (let i = 0; i < outW * outH; i++) {
-    const o = i * 3;
-    outData[i * 4] = Math.max(0, Math.min(255, outF[o] * 255));
-    outData[i * 4 + 1] = Math.max(0, Math.min(255, outF[o + 1] * 255));
-    outData[i * 4 + 2] = Math.max(0, Math.min(255, outF[o + 2] * 255));
-    outData[i * 4 + 3] = 255;
-  }
-  return outIm;
+  });
 }
 
 /**
@@ -353,10 +264,11 @@ async function inferTiled(session, ort, im, inputName, outputName, onTileDone) {
  * @param {{ mode: 'ai'|'ai-plus', scale: number, quality: number,
  *           format: 'png'|'jpg'|'webp',
  *           onProgress:(pct:number, stage:string)=>void,
- *           ortLoader?: ()=>Promise<any>, fetchFn?: typeof fetch }} opts
+ *           ortLoader?: ()=>Promise<any>, fetchFn?: typeof fetch,
+ *           workerFactory?: ()=>Worker, useWorker?: boolean }} opts
  * @returns {Promise<Blob>} upscaled blob
  */
-export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format = 'png', quality = 95, onProgress = () => {}, ortLoader = loadOrtFromCdn, fetchFn = fetch, modelFetchTimeoutMs = MODEL_FETCH_TIMEOUT_MS } = {}) {
+export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format = 'png', quality = 95, onProgress = () => {}, ortLoader = loadOrtFromCdn, fetchFn = fetch, modelFetchTimeoutMs = MODEL_FETCH_TIMEOUT_MS, workerFactory, useWorker = true } = {}) {
   if (!file) throw new Error('Please choose an image first.');
   if (mode !== 'ai' && mode !== 'ai-plus') throw new Error('Local AI mode must be AI or AI Plus.');
   if (![2, 3, 4, 6, 8].includes(scale)) throw new Error('Scale must be 2, 3, 4, 6 or 8.');
@@ -373,14 +285,6 @@ export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format =
   let aiAlpha = null;
 
   const modelKey = mode === 'ai-plus' ? 'ai-plus' : 'ai';
-  const { session, inputName, outputName, ort } = await ensureSession(
-    (p) => onProgress(p * 0.9, 'Downloading AI model…'),
-    () => {},
-    modelKey,
-    ortLoader,
-    fetchFn,
-    modelFetchTimeoutMs,
-  );
   onProgress(1, 'Preparing image…');
   await yieldToUi();
   const srcCanvas = makeCanvas(srcW, srcH);
@@ -396,9 +300,39 @@ export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format =
     aiInput = new ImageData(compositeOverWhite(im.data, srcW, srcH), srcW, srcH);
   }
   onProgress(2, 'Running AI inference…');
-  aiIm = await inferTiled(session, ort, aiInput, inputName, outputName, (p) =>
-    onProgress(Math.min(90, 2 + p * 0.88), 'Running AI inference…'),
-  );
+  // Worker first (F3): the session + tiled inference run off the main
+  // thread, so a large image no longer freezes the tab. ortLoader /
+  // fetchFn are main-thread injections for tests — the worker loads
+  // its own ort (importScripts, UMD) and uses its own global fetch,
+  // so they only apply to the fallback below. A null return means
+  // the transport failed; a 'cancelled' rejection propagates (Stop).
+  let inferred = null;
+  if (useWorker !== false) {
+    inferred = await runInferenceViaWorker({
+      imageData: aiInput, modelKey, onProgress, workerFactory,
+    });
+  }
+  if (!inferred) {
+    // Fallback — no Worker in this runtime, or the transport failed
+    // (blocked importScripts, worker posted nothing in time, …). Same
+    // code, same caps, same model — on the main thread, so a large
+    // image can still freeze the tab the old way. This is the
+    // degraded path, not the default.
+    const { session, inputName, outputName, ort } = await ensureSession(
+      (p) => onProgress(p * 0.9, 'Downloading AI model…'),
+      () => {},
+      modelKey,
+      ortLoader,
+      fetchFn,
+      modelFetchTimeoutMs,
+    );
+    inferred = await inferTiled(session, ort, aiInput, inputName, outputName, (p) =>
+      onProgress(Math.min(90, 2 + p * 0.88), 'Running AI inference…'),
+    );
+  }
+  // inferTiled returns plain pixels (no ImageData — see its header
+  // note); wrap them for putImageData below.
+  aiIm = new ImageData(inferred.data, inferred.width, inferred.height);
   fullW = aiIm.width;
   fullH = aiIm.height;
 
@@ -446,29 +380,11 @@ export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format =
   return canvasToBlob(outCanvas, mime, qualityArg);
 }
 
-/** True when we have already downloaded/cached the model. */
-export async function isModelCached(modelKey = 'ai') {
-  try {
-    if (typeof window === 'undefined' || !('caches' in window)) return false;
-    const cache = await caches.open(MODEL_CACHE);
-    const cfg = MODEL_CONFIGS[modelKey] || MODEL_CONFIGS.ai;
-    for (const url of cfg.urls) {
-      if (await cache.match(url)) return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-export function modelSizeEstimateMB(modelKey = 'ai') {
-  const cfg = MODEL_CONFIGS[modelKey] || MODEL_CONFIGS.ai;
-  return cfg.sizeMB;
-}
-
 // Test-only: drop cached sessions (a failed download must be retriable,
-// and tests must not leak a fake session into the next test).
+// and tests must not leak a fake session into the next test). Also
+// terminates the shared worker, so a fake worker from one test never
+// answers a run in the next.
 export function __resetLocalAiSessionsForTests() {
-  sessionPromises = {};
-  didConfigure = false;
+  __resetLocalAiCoreForTests();
+  killSharedWorker();
 }

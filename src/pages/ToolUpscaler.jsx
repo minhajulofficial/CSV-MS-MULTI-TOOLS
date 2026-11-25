@@ -73,6 +73,22 @@ function baseName(name) {
   return String(name || 'image').replace(/\.[^.]+$/, '') || 'image';
 }
 
+// Preview-pane caption. A finished item shows the STORED result dims
+// — the size the run actually produced at the scale it actually used.
+// Projected dims at the CURRENT scale are only for items without a
+// result yet: the old caption always projected (`dims.width * scale`),
+// so changing the scale after a run rewrote the caption to dims that
+// were never produced (live 2026-11-25: an 800×600 result showed
+// "400 × 300 px → 2400 × 1800 px at 6×" after the scale moved to 6×).
+function resultCaption(item, scale) {
+  if (!item?.dims) return '';
+  const r = item.result;
+  if (r?.outputWidth && r?.outputHeight && r?.scale) {
+    return `${item.dims.width} × ${item.dims.height} px → ${r.outputWidth} × ${r.outputHeight} px at ${r.scale}×`;
+  }
+  return `${item.dims.width} × ${item.dims.height} px → ${item.dims.width * scale} × ${item.dims.height * scale} px at ${scale}×`;
+}
+
 // preflight() reasons are codes ('sign-in-required', 'disabled', …) —
 // a gate denial must be shown in words, not swallowed silently.
 const GATE_REASON_TEXT = {
@@ -283,13 +299,18 @@ export default function ToolUpscaler() {
       failItem(item.id, capErr);
       return false;
     }
+    // The output dims of THIS run, at the scale in force now: stored
+    // on the result so the caption can show what was actually
+    // produced even after the scale changes (see resultCaption).
+    const outW = Math.round((item.dims?.width || 0) * scale);
+    const outH = Math.round((item.dims?.height || 0) * scale);
     updateItem(item.id, { status: 'working', error: '', progress: localAi ? 'Starting on-device AI…' : serverAi ? 'Starting AI job…' : 'Upscaling in your browser…', progressPct: null });
     try {
       if (!aiMode) {
         const blob = await runLocalUpscale({ file: item.file, scale, format, quality });
         const fileName = outputFileName(item.file.name, 'fast', scale, format);
         const blobUrl = URL.createObjectURL(blob);
-        updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: '', fileName, blob } });
+        updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: '', fileName, blob, outputWidth: outW, outputHeight: outH, scale } });
         return true;
       }
       if (localAi) {
@@ -312,7 +333,7 @@ export default function ToolUpscaler() {
         });
         const fileName = outputFileName(item.file.name, mode, scale, format);
         const blobUrl = URL.createObjectURL(blob);
-        updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: '', fileName, blob } });
+        updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: '', fileName, blob, outputWidth: outW, outputHeight: outH, scale } });
         setModelCached(true); // a finished local AI run means the model is on disk
         return true;
       }
@@ -359,7 +380,10 @@ export default function ToolUpscaler() {
         blobUrl = '';
       }
       const fileName = done.resultFilename || outputFileName(item.file.name, mode, scale, format);
-      updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: done.outputUrl, fileName, blob } });
+      // Server AI returns the image at the requested scale, so the
+      // stored dims are the requested target dims (not re-measured
+      // from the fetched blob — the Space has no other size to give).
+      updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: done.outputUrl, fileName, blob, outputWidth: outW, outputHeight: outH, scale } });
       return true;
     } catch (e) {
       if (e && e.code === 'cancelled') {
@@ -546,7 +570,7 @@ export default function ToolUpscaler() {
                     resultSrc={selected?.result?.blobUrl || null}
                     title={selected ? `${selected.result ? 'Upscaled result' : 'Original'} — ${baseName(selected.file?.name)}` : 'Preview'}
                     name={selected?.file?.name}
-                    caption={selected?.dims ? `${selected.dims.width} × ${selected.dims.height} px → ${selected.dims.width * scale} × ${selected.dims.height * scale} px at ${scale}×` : ''}
+                    caption={resultCaption(selected, scale)}
                     status={selected?.status === 'error' ? 'failed' : selected?.status}
                     progress={selected?.progress}
                     progressPct={selected?.progressPct ?? undefined}
