@@ -155,7 +155,13 @@ export default function ToolUpscaler() {
   // Throws 'cancelled' (a plain Error with code 'cancelled') when the
   // user hits Stop mid-poll; the caller treats that as a quiet stop.
   const upscaleOne = useCallback(async (item) => {
-    if (!gate.canRun()) return false;
+    // Pre-flight check (established pattern — ToolPromptGenerator /
+    // ToolBgRemover): the gate returns `preflight()`, NOT `canRun()`
+    // (that method never existed on useToolGate — its docstring is stale).
+    // A failed gate must bail out BEFORE the cap check, so the cap error
+    // below is only ever reached when the user may actually run.
+    const pre = gate.preflight();
+    if (!pre.allowed) return false;
     const capErr = validateUpscaleCaps({ width: item.dims?.width, height: item.dims?.height, scale, mode });
     if (capErr) {
       updateItem(item.id, { status: 'error', error: capErr, progress: '' });
@@ -222,7 +228,8 @@ export default function ToolUpscaler() {
   const upscaleAll = useCallback(async () => {
     const pending = items.filter((it) => it.status !== 'done' && it.status !== 'working');
     if (!pending.length || busyAll) return;
-    if (!gate.canRun()) return;
+    const pre = gate.preflight();
+    if (!pre.allowed) return;
     cancelledRef.current = false;
     setBusyAll(true);
     setNotice('');
