@@ -152,10 +152,21 @@ export default function ImagePreviewCard({
     ? 'bg-[repeating-conic-gradient(#e5e7eb_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] dark:bg-[repeating-conic-gradient(#1f2937_0%_25%,#111827_0%_50%)]'
     : 'bg-gray-100 dark:bg-gray-800';
 
+  // The media box must NEVER be wider than the card (live 2026-11-25:
+  // the image stuck out of the card by ~28px on desktop, ~45px on
+  // mobile). Root cause: `aspect-square` + `min-h-[240px]` — when the
+  // card content is narrower than 240px, the min-height transfers
+  // through the aspect ratio and Chrome sizes the box 240px WIDE
+  // (the ratio derives the width from the forced height). A definite
+  // `w-full` breaks that transfer: width stays 100% of the card and
+  // the height is max(width, 240px). The <img> also gets min-w-0 /
+  // min-h-0 so its automatic flex-item minimum can never force the
+  // box bigger, and the card shell gets min-w-0 so a grid/flex parent
+  // can never stretch it past its track.
   const media = (
     <div
-      className={`relative ${aspectCls} ${checkerCls} overflow-hidden flex items-center justify-center ${
-        variant === 'media' ? 'rounded-xl border border-gray-200 dark:border-gray-700 w-full h-full' : 'rounded-xl min-h-[240px]'
+      className={`relative ${aspectCls} ${checkerCls} overflow-hidden flex items-center justify-center w-full ${
+        variant === 'media' ? 'rounded-xl border border-gray-200 dark:border-gray-700 h-full' : 'rounded-xl min-h-[240px]'
       }`}
     >
       {loading ? (
@@ -208,7 +219,7 @@ export default function ImagePreviewCard({
             alt={alt || name || ''}
             onLoad={() => setImgLoaded(true)}
             onError={() => setImgFailed(true)}
-            className={`${aspect === 'square' || fit === 'cover' ? 'w-full h-full' : 'max-h-[480px] w-auto max-w-full'} ${
+            className={`${aspect === 'square' || fit === 'cover' ? 'w-full h-full' : 'max-h-[480px] w-auto max-w-full'} min-w-0 min-h-0 ${
               fit === 'cover' ? 'object-cover' : 'object-contain'
             } ${imgLoaded ? '' : 'opacity-0'}`}
           />
@@ -251,7 +262,7 @@ export default function ImagePreviewCard({
   // Media-only: the caller owns caption/actions (Generator file rows).
   if (variant === 'media') {
     return (
-      <div className={`relative ${className}`}>
+      <div className={`relative min-w-0 ${className}`}>
         {media}
       </div>
     );
@@ -263,7 +274,7 @@ export default function ImagePreviewCard({
   return (
     <div
       onClick={onSelect ? () => onSelect() : undefined}
-      className={`rounded-2xl border bg-white dark:bg-gray-900/50 p-4 shadow-sm transition-all ${
+      className={`rounded-2xl border bg-white dark:bg-gray-900/50 p-4 shadow-sm transition-all min-w-0 ${
         selected ? 'border-blue-500 ring-1 ring-blue-500' : 'border-gray-200 dark:border-gray-700'
       } ${onSelect ? 'cursor-pointer hover:shadow-md hover:-translate-y-0.5' : 'hover:shadow-md'} ${className}`}
     >
