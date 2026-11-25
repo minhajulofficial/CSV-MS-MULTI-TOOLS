@@ -11,7 +11,9 @@
 //             HuggingFace Space (minhajulofficial/pixelboost-upscaler).
 //   ai-plus — RealESRGAN_x4plus on the same Space (best quality).
 //   anime   — RealESRGAN_x4plus_anime_6B on the same Space.
-// Scales: 2 | 4 | 6 (the original never had 8x).
+// Scales: 2 | 3 | 4 | 6 | 8 (the original offers all five — the old
+// comment claiming it never had 8x was wrong; ALLOWED_SCALES in
+// /tmp/pb-main.py is {2, 3, 4, 6, 8} and the Space accepts the same).
 //
 // The hard problem: the Space takes 20-90 s per image (plus a 30-60 s
 // cold start on free CPU) but a Vercel Hobby function dies at 60 s.
@@ -30,7 +32,7 @@
 //     -> re-opens the Space's SSE stream for the stored event (one
 //        bounded 40 s read per poll) and advances the job: running /
 //        done { outputUrl } / error. The client polls sequentially
-//        until the job is done (or its own 10-minute cap).
+//        until the job is done (or its own 27.5-minute poll budget ends).
 //   GET /api/upscale?action=warm (no auth)
 //     -> probes the Space /config so a keep-alive can tell whether
 //        the Space is awake (free CPU sleeps after inactivity).
@@ -61,14 +63,14 @@
 // result; the client downloads it as a blob for preview/download, with
 // a direct-link fallback when the fetch fails). A Space restart can
 // drop old result files, so the client downloads on completion; the job
-// document lives 25 min.
+// document lives 27.5 min (JOB_TTL_MS, the original's job deadline).
 
 const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
 const { getImageDimensions } = require('./_lib/imageDimensions');
 const hf = require('./_lib/hfSpaceClient');
 const jobs = require('./_lib/upscaleJobs');
 
-const ALLOWED_SCALES = [2, 4, 6];
+const ALLOWED_SCALES = [2, 3, 4, 6, 8];
 const DEFAULT_SCALE = 2;
 const AI_MODES = ['ai-fast', 'ai-plus', 'anime'];
 const MODE_MODEL = { 'ai-fast': 'x4v3', 'ai-plus': 'x4plus', anime: 'anime' };
@@ -104,6 +106,10 @@ function parseMode(raw) {
   if (typeof raw !== 'string') return null;
   const m = raw.toLowerCase().trim();
   if (m === 'fast') return 'fast';
+  // 'ai' is the original's backward-compatible alias for 'ai-plus'
+  // (its local mode id); a stale client sending mode=ai still gets
+  // the best-quality server model instead of a 400.
+  if (m === 'ai') return 'ai-plus';
   if (AI_MODES.includes(m)) return m;
   return null;
 }
@@ -207,7 +213,7 @@ async function handleStart(req, res, body, uid, deps) {
   }
   const scale = parseScale(body.scale);
   if (scale === null) {
-    sendJson(res, 400, { ok: false, error: 'Scale must be 2, 4 or 6.', code: 'bad-scale' });
+    sendJson(res, 400, { ok: false, error: 'Scale must be 2, 3, 4, 6 or 8.', code: 'bad-scale' });
     return;
   }
   const format = parseFormat(body.format);
@@ -233,7 +239,7 @@ async function handleStart(req, res, body, uid, deps) {
   const clientH = Number(body.inputHeight);
   const dims = parsed || (
     Number.isFinite(clientW) && Number.isFinite(clientH) && clientW > 0 && clientH > 0
-      ? { width: Math.floor(clientW), height: Math.floor(clientH), format: parsed ? parsed.format : 'unknown' }
+      ? { width: Math.floor(clientW), height: Math.floor(clientH), format: 'unknown' }
       : null
   );
   if (!dims) {
@@ -380,16 +386,29 @@ async function handlePoll(req, res, uid, deps) {
     return;
   }
   const nowMs = (deps && deps.nowMs) || Date.now;
-  const job = await jobs.getJob(db, jobId).catch(() => null);
+  // A Firestore read can fail transiently (quota / network). Retry it
+  // once; only a read that still fails answers 503 job-unavailable.
+  // A read that SUCCEEDS with no document is a genuine 404 below —
+  // the two must never be conflated (the old .catch(() => null) did).
+  let job;
+  try {
+    job = await jobs.getJob(db, jobId);
+  } catch {
+    try {
+      job = await jobs.getJob(db, jobId);
+    } catch {
+      sendJson(res, 503, { ok: false, error: 'Could not read the job — please try again.', code: 'job-unavailable' });
+      return;
+    }
+  }
   // Unknown id and wrong-owner id answer the same way: no leaking.
   if (!job || job.uid !== uid) {
     sendJson(res, 404, { ok: false, error: 'Job not found or expired.', code: 'job-not-found' });
     return;
   }
-  if (jobs.jobExpired(job, nowMs())) {
-    sendJson(res, 410, { ok: false, error: 'Job expired — please start a new upscale.', code: 'job-expired' });
-    return;
-  }
+  // A FINISHED job is delivered even past its TTL: the result is
+  // already stored, and a 410 here would throw away work the client
+  // waited minutes for. Only a still-running job expires.
   if (job.status === 'done') {
     sendJson(res, 200, {
       ok: true, status: 'done', jobId, scale: job.scale, mode: job.mode,
@@ -399,6 +418,10 @@ async function handlePoll(req, res, uid, deps) {
   }
   if (job.status === 'error') {
     sendJson(res, 200, { ok: true, status: 'error', jobId, error: job.error || 'AI upscaling failed.' });
+    return;
+  }
+  if (jobs.jobExpired(job, nowMs())) {
+    sendJson(res, 410, { ok: false, error: 'Job expired — please start a new upscale.', code: 'job-expired' });
     return;
   }
 

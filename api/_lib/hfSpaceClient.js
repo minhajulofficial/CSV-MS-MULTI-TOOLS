@@ -122,6 +122,16 @@ async function uploadImageToSpace({ buffer, filename, mime, space, fetchFn, time
     throw new HfError('HF_SPACE_UNAVAILABLE', `Could not reach the HuggingFace Space: ${err.message}`);
   }
   if (!res.ok) {
+    // A 503 from a sleeping Space is a wake-up, not a broken upload /
+    // join: surface it as HF_SPACE_UNAVAILABLE so the route answers
+    // 503 space-unavailable (and the client retries the start once)
+    // instead of a generic 502.
+    if (res.status === 503) {
+      throw new HfError(
+        'HF_SPACE_UNAVAILABLE',
+        'HuggingFace Space is waking up (HTTP 503).',
+      );
+    }
     throw new HfError(
       'HF_UPLOAD_FAILED',
       `HuggingFace Space upload failed (HTTP ${res.status}).`,
@@ -159,6 +169,12 @@ async function joinSpaceQueue({ imagePath, scale, model, face, sessionHash, spac
     throw new HfError('HF_SPACE_UNAVAILABLE', `Could not reach the HuggingFace Space: ${err.message}`);
   }
   if (!res.ok) {
+    if (res.status === 503) {
+      throw new HfError(
+        'HF_SPACE_UNAVAILABLE',
+        'HuggingFace Space is waking up (HTTP 503).',
+      );
+    }
     throw new HfError(
       'HF_JOIN_FAILED',
       `HuggingFace Space queue join failed (HTTP ${res.status}).`,
@@ -250,6 +266,9 @@ async function readSpaceQueue({ sessionHash, eventId, space, fetchFn, windowMs, 
     ]);
     if (res === WINDOW) return { outcome: 'open', rank: lastRank, queueSize: lastQueueSize };
     if (!res.ok) {
+      if (res.status === 503) {
+        throw new HfError('HF_SPACE_UNAVAILABLE', 'HuggingFace Space is waking up (HTTP 503).');
+      }
       throw new HfError('HF_EVENT_LOST', `HuggingFace Space queue stream failed (HTTP ${res.status}).`);
     }
     const reader = res.body && typeof res.body.getReader === 'function'

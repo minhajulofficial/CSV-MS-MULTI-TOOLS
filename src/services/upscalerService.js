@@ -42,26 +42,44 @@ export const UPSCALE_ENGINE_STORAGE_KEY = 'pixelboost_engine';
 
 // Server modes = the existing list above. Local modes, exactly like the
 // original's LOCAL_MODES (fast/ai/ai-plus — no anime: there is no
-// on-device anime model). Local 'ai-plus' runs the x4v3 ONNX model — no
-// public x4plus ONNX exists (same TODO as the original); the hint says
-// so plainly instead of pretending otherwise.
+// on-device anime model). Local 'ai-plus' runs the x4v3 ONNX model — a
+// public x4plus ONNX exists now (thisismert/real-esrgan-onnx, 67 MB,
+// verified 2026-11-25) but swapping it in is a user decision, not a
+// silent upgrade; the hint says plainly that local AI Plus runs x4v3.
 export const UPSCALE_SERVER_MODES = UPSCALE_MODES;
 export const UPSCALE_LOCAL_MODES = [
   { id: 'fast', label: 'Fast', hint: 'Instant, in your browser — best for large images' },
   { id: 'ai', label: 'AI', hint: 'Real-ESRGAN x4v3 on your PC — model downloads once (~5 MB)' },
-  { id: 'ai-plus', label: 'AI Plus', hint: 'On your PC — same x4v3 model as AI (no x4plus ONNX published)' },
+  { id: 'ai-plus', label: 'AI Plus', hint: 'On your PC — same x4v3 model as AI (a public x4plus ONNX exists but is not swapped in yet)' },
 ];
 
 export function modesForEngine(engine) {
   return engine === 'local' ? UPSCALE_LOCAL_MODES : UPSCALE_SERVER_MODES;
 }
-export const UPSCALE_SCALES = [2, 4, 6];
+export const UPSCALE_SCALES = [2, 3, 4, 6, 8];
 export const UPSCALE_DEFAULT_SCALE = 2;
 export const UPSCALE_FORMATS = ['png', 'jpg', 'webp'];
 export const UPSCALE_DEFAULT_FORMAT = 'png';
 export const UPSCALE_DEFAULT_QUALITY = 95;
 // Client-side guards, mirroring the server limits in api/upscale.js.
 export const UPSCALE_MAX_BYTES = 4 * 1024 * 1024;
+// Upload cap for SERVER-AI runs. The server rejects a data URI longer
+// than 4 MiB of CHARACTERS (api/upscale.js MAX_DATA_URI_CHARS), and a
+// data URI is ~4/3 the binary size + a "data:image/jpeg;base64," prefix
+// (23 chars worst case). A 4 MiB file would base64-encode to ~5.59 M
+// chars and 413 on the server even though the client accepted it.
+// 3,145,710 bytes is the largest binary size whose base64
+// (4 * ceil(n / 3) = 4,194,280 chars) + 23-char prefix (4,194,303)
+// still fits in 4 MiB of characters (4,194,304). Fast and local-AI
+// runs never upload, so they keep the 4 MiB client cap.
+export const UPSCALE_MAX_UPLOAD_BYTES = 3145710;
+// One batch is capped at 50 files so a single add cannot queue an
+// unbounded run; total work stays unlimited across batches.
+export const UPSCALE_MAX_BATCH = 50;
+// The per-pixel Fast finishing pass (UnsharpMask + Contrast +
+// Saturation over a full-res ImageData) is skipped above this output
+// size so a 40 MP output cannot spike memory on a phone.
+export const UPSCALE_FINISHING_MAX_MP = 12;
 export const UPSCALE_MAX_INPUT_MP = 4; // AI modes: input cap (the original's 4 MP)
 export const UPSCALE_MAX_OUTPUT_MP = 40; // Fast mode: output cap (the original's 40 MP)
 export const UPSCALE_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -69,9 +87,10 @@ export const UPSCALE_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 
 const CODE_MESSAGES = {
   'image-too-large': 'Image is too large — please use an image under 4 MB.',
   'bad-image': 'Unsupported image — please upload a JPG, PNG, WebP or GIF image.',
-  'bad-scale': 'Scale must be 2, 4 or 6.',
+  'bad-scale': 'Scale must be 2, 3, 4, 6 or 8.',
   'bad-mode': 'Please choose Fast, AI Fast, AI Plus or Anime.',
   'bad-format': 'Format must be PNG, JPG or WebP.',
+  'upload-too-large': 'Image is too large for AI upload — please use an image under 3 MB.',
   'fast-is-local': 'Fast mode runs in your browser — no server call is needed.',
   'ai-input-too-large': 'Image is too large for AI mode (over 4 MP). Use Fast mode for large sources.',
   'output-too-large': 'That scale would make an image over 40 MP. Try a smaller scale.',
@@ -108,10 +127,17 @@ export function mimeForFormat(format) {
   return 'image/png';
 }
 
-export function validateUpscaleFile(file) {
+export function validateUpscaleFile(file, { upload = false } = {}) {
   if (!file) return 'Please choose an image first.';
   if (!UPSCALE_ACCEPTED_TYPES.includes(file.type)) {
     return 'Unsupported image — please upload a JPG, PNG, WebP or GIF image.';
+  }
+  // Server-AI uploads go over the wire as a data URI: the upload cap
+  // (UPSCALE_MAX_UPLOAD_BYTES) is what keeps a client-accepted file
+  // from 413ing on the server. Fast / local-AI never upload, so they
+  // keep the plain 4 MiB cap.
+  if (upload && file.size > UPSCALE_MAX_UPLOAD_BYTES) {
+    return CODE_MESSAGES['upload-too-large'];
   }
   if (file.size > UPSCALE_MAX_BYTES) {
     return 'Image is too large — please use an image under 4 MB.';
@@ -120,23 +146,40 @@ export function validateUpscaleFile(file) {
 }
 
 // Mirror of the server caps in api/upscale.js, so the user gets the
-// message before any upload. AI input is capped at 4 MP; Fast output
-// is capped at 40 MP (with the highest fitting scale as a suggestion).
-export function validateUpscaleCaps({ width, height, scale, mode }) {
+// message before any upload. AI input is capped at 4 MP AND AI output
+// at 40 MP (with the highest fitting scale as a suggestion, same as
+// the Fast branch); Fast output is capped at 40 MP.
+// `engine` is accepted so engine-dependent caps can be expressed by
+// callers: 'ai-plus' exists in both engines, so a cap must never be
+// decided from the mode alone. Today both engines share the same caps
+// (the local-AI 4 MP input cap is deliberately KEPT — a 4 MP input
+// already infers into a ~768 MB Float32Array before downscale — see
+// the round report); the parameter exists for the next cap that does
+// differ by engine.
+export function validateUpscaleCaps({ width, height, scale, mode, engine } = {}) {
   const w = Number(width) || 0;
   const h = Number(height) || 0;
   if (!w || !h) return 'Could not read the image size.';
   const s = Number(scale) || UPSCALE_DEFAULT_SCALE;
+  const fittingScale = () => [...UPSCALE_SCALES].sort((a, b) => b - a)
+    .find((x) => x < s && (w * x * h * x) / 1_000_000 <= UPSCALE_MAX_OUTPUT_MP);
   if (isAiMode(mode)) {
     const mp = (w * h) / 1_000_000;
     if (mp > UPSCALE_MAX_INPUT_MP) {
       return `Image is too large for AI mode (${w}×${h} ≈ ${mp.toFixed(1)} MP; cap 4 MP). Use Fast mode for large sources.`;
     }
+    const outMp = (w * s * h * s) / 1_000_000;
+    if (outMp > UPSCALE_MAX_OUTPUT_MP) {
+      const fitting = fittingScale();
+      return fitting
+        ? `That scale would make an image over 40 MP (${outMp.toFixed(1)} MP). Try ${fitting}× instead.`
+        : `That scale would make an image over 40 MP (${outMp.toFixed(1)} MP). Try a smaller image.`;
+    }
     return null;
   }
   const outMp = (w * s * h * s) / 1_000_000;
   if (outMp > UPSCALE_MAX_OUTPUT_MP) {
-    const fitting = [...UPSCALE_SCALES].sort((a, b) => b - a).find((x) => x < s && (w * x * h * x) / 1_000_000 <= UPSCALE_MAX_OUTPUT_MP);
+    const fitting = fittingScale();
     return fitting
       ? `That scale would make an image over 40 MP (${outMp.toFixed(1)} MP). Try ${fitting}× instead.`
       : `That scale would make an image over 40 MP (${outMp.toFixed(1)} MP). Try a smaller image.`;
@@ -180,13 +223,157 @@ function canvasToBlob(canvas, mime, quality) {
   });
 }
 
-// Fast mode — the original's local engine: one canvas resize with
-// high-quality smoothing. No unsharp/contrast/color finishing pass
-// (the Pillow server Fast has one; the canvas engine does not — the
-// original ships this exact engine as its local Fast, and a server
-// Fast would need the sharp dependency + a synced package-lock.json,
-// which the GitHub connector cannot fetch; see the round report).
+// ── Fast finishing pass (port of the original Pillow server Fast) ────
+// _upscale_fast in /tmp/pb-main.py (verified 2026-11-25):
+//   two-step LANCZOS resize for scale >= 4 (2x intermediate, then final)
+//   low-chroma  = channel-mean spread < 7.0
+//   UnsharpMask(radius 1.15 low-chroma / 1.3, percent 95 low-chroma /
+//               105 at 2x / 125 at 4x+, threshold 3 low-chroma / 2)
+//   Contrast    1.03 low-chroma / 1.05, Saturation 1.00 low-chroma / 1.02
+// Pillow's UnsharpMask blurs with a Gaussian (radius ~= sigma) and
+// sharpens where |orig - blur| >= threshold:
+//   out = orig + (orig - blur) * percent / 100.
+// Pillow's Contrast enhances around the image's mean luminance;
+// Pillow's Color (saturation) enhances around each pixel's luma
+// (ITU-R 601: 0.299 R + 0.587 G + 0.114 B).
+// Everything here is pure over { data, width, height } — no canvas,
+// no DOM — so it unit-tests in Node. runLocalUpscale is the thin
+// canvas shell (drawImage wiring + the white JPG fill) around it.
+
+export function detectLowChroma(data) {
+  const n = Math.floor(data.length / 4);
+  if (!n) return true;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (let i = 0; i < n; i++) {
+    r += data[i * 4];
+    g += data[i * 4 + 1];
+    b += data[i * 4 + 2];
+  }
+  const means = [r / n, g / n, b / n];
+  return Math.max(...means) - Math.min(...means) < 7.0;
+}
+
+export function finishingParamsFor(scale, lowChroma) {
+  return {
+    lowChroma,
+    radius: lowChroma ? 1.15 : 1.3,
+    percent: lowChroma ? 95 : (scale === 2 ? 105 : 125),
+    threshold: lowChroma ? 3 : 2,
+    contrast: lowChroma ? 1.03 : 1.05,
+    saturation: lowChroma ? 1.0 : 1.02,
+  };
+}
+
+function gaussianKernel(sigma) {
+  const radius = Math.max(1, Math.ceil(3 * sigma));
+  const kernel = [];
+  let sum = 0;
+  for (let i = -radius; i <= radius; i++) {
+    const w = Math.exp(-(i * i) / (2 * sigma * sigma));
+    kernel.push(w);
+    sum += w;
+  }
+  return { kernel, radius, sum };
+}
+
+// Separable Gaussian blur over the RGB channels; alpha is copied.
+export function gaussianBlur(data, width, height, sigma) {
+  const { kernel, radius, sum } = gaussianKernel(sigma);
+  const tmp = new Float32Array(data.length);
+  const out = new Uint8ClampedArray(data.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      for (let c = 0; c < 3; c++) {
+        let acc = 0;
+        for (let k = -radius; k <= radius; k++) {
+          const sx = Math.max(0, Math.min(width - 1, x + k));
+          acc += data[(y * width + sx) * 4 + c] * kernel[k + radius];
+        }
+        tmp[(y * width + x) * 4 + c] = acc / sum;
+      }
+      tmp[(y * width + x) * 4 + 3] = data[(y * width + x) * 4 + 3];
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      for (let c = 0; c < 3; c++) {
+        let acc = 0;
+        for (let k = -radius; k <= radius; k++) {
+          const sy = Math.max(0, Math.min(height - 1, y + k));
+          acc += tmp[(sy * width + x) * 4 + c] * kernel[k + radius];
+        }
+        out[(y * width + x) * 4 + c] = Math.round(acc / sum);
+      }
+      out[(y * width + x) * 4 + 3] = data[(y * width + x) * 4 + 3];
+    }
+  }
+  return out;
+}
+
+export function applyUnsharpMask(data, width, height, { radius, percent, threshold }) {
+  const blur = gaussianBlur(data, width, height, radius);
+  const out = new Uint8ClampedArray(data.length);
+  const boost = percent / 100;
+  for (let i = 0; i < data.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const orig = data[i + c];
+      const diff = orig - blur[i + c];
+      out[i + c] = Math.abs(diff) >= threshold
+        ? Math.max(0, Math.min(255, Math.round(orig + diff * boost)))
+        : orig;
+    }
+    out[i + 3] = data[i + 3];
+  }
+  return out;
+}
+
+export function applyContrastSaturation(data, contrast, saturation) {
+  const n = Math.floor(data.length / 4);
+  if (!n) return new Uint8ClampedArray(data);
+  let mean = 0;
+  for (let i = 0; i < n; i++) {
+    mean += 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+  }
+  mean /= n;
+  const out = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    const gray = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+    for (let c = 0; c < 3; c++) {
+      const contrasted = mean + (data[o + c] - mean) * contrast;
+      out[o + c] = Math.max(0, Math.min(255, Math.round(gray + (contrasted - gray) * saturation)));
+    }
+    out[o + 3] = data[o + 3];
+  }
+  return out;
+}
+
+// Full finishing pass. Returns a NEW { data, width, height } (the input
+// is never mutated) so callers can putImageData the result.
+export function applyFastFinishing(image, scale) {
+  const { data, width, height } = image;
+  const params = finishingParamsFor(scale, detectLowChroma(data));
+  const sharpened = applyUnsharpMask(data, width, height, params);
+  const finished = applyContrastSaturation(sharpened, params.contrast, params.saturation);
+  return { data: finished, width, height, params };
+}
+
+// Fast mode — the original's local engine: canvas resize with
+// high-quality smoothing + the Pillow finishing pass above (ported to
+// ImageData). Two-step resize for scale >= 4 (2x intermediate, then
+// final — the original's LANCZOS two-step). JPEG has no alpha, so a
+// transparent source is composited over WHITE before drawing (the
+// original's _encode does the same); a bare canvas starts
+// transparent-black, which used to turn transparent PNGs' JPG output
+// black. PNG/WebP keep their alpha (no fill).
+// The finishing pass is skipped above UPSCALE_FINISHING_MAX_MP of
+// output (memory bound on phones); the resize itself still runs.
 // GIF input decodes to its first frame (createImageBitmap behaviour).
+// NOTE: Fast is one synchronous draw — it cannot be interrupted
+// mid-draw. Stop only takes effect between tiles (local AI) or between
+// polls (server AI); a Fast run finishes in milliseconds either way.
 export async function runLocalUpscale({ file, scale = UPSCALE_DEFAULT_SCALE, format = UPSCALE_DEFAULT_FORMAT, quality = UPSCALE_DEFAULT_QUALITY } = {}) {
   if (!file) throw new Error('Please choose an image first.');
   if (!UPSCALE_SCALES.includes(scale)) throw new Error(CODE_MESSAGES['bad-scale']);
@@ -200,15 +387,58 @@ export async function runLocalUpscale({ file, scale = UPSCALE_DEFAULT_SCALE, for
     err.code = 'output-too-large';
     throw err;
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = outW;
-  canvas.height = outH;
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, 0, 0, outW, outH);
-  if (typeof bitmap.close === 'function') bitmap.close();
   const mime = mimeForFormat(format);
+  const needsWhite = mime === 'image/jpeg';
+  const makeSizedCanvas = (w, h) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  };
+  const drawHigh = (canvas, source, ...args) => {
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, ...args);
+    return ctx;
+  };
+  let canvas;
+  if (scale >= 4) {
+    // Two-step resize: 2x intermediate, then final (the original's
+    // Pillow path does exactly this for scale >= 4).
+    const midW = Math.round(bitmap.width * 2);
+    const midH = Math.round(bitmap.height * 2);
+    const mid = makeSizedCanvas(midW, midH);
+    if (needsWhite) {
+      const mctx = mid.getContext('2d');
+      mctx.fillStyle = '#ffffff';
+      mctx.fillRect(0, 0, midW, midH);
+    }
+    drawHigh(mid, bitmap, 0, 0, midW, midH);
+    canvas = makeSizedCanvas(outW, outH);
+    if (needsWhite) {
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, outW, outH);
+    }
+    drawHigh(canvas, mid, 0, 0, midW, midH, 0, 0, outW, outH);
+  } else {
+    canvas = makeSizedCanvas(outW, outH);
+    if (needsWhite) {
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, outW, outH);
+    }
+    drawHigh(canvas, bitmap, 0, 0, outW, outH);
+  }
+  if (typeof bitmap.close === 'function') bitmap.close();
+  // Finishing pass on the resized pixels (bounded by output MP).
+  if (outMp <= UPSCALE_FINISHING_MAX_MP) {
+    const ctx = canvas.getContext('2d');
+    const img = ctx.getImageData(0, 0, outW, outH);
+    const finished = applyFastFinishing(img, scale);
+    ctx.putImageData(new ImageData(finished.data, outW, outH), 0, 0);
+  }
   const q = format === 'png' ? undefined : Math.min(1, Math.max(0.01, Number(quality) / 100));
   return canvasToBlob(canvas, mime, q);
 }
@@ -247,18 +477,43 @@ function mapServerError(data, res, fallback) {
 // poll does one bounded (~40 s) read of the Space queue, advancing the
 // Firestore job. The client polls sequentially until done/error.
 
-export async function startAiUpscale({ imageDataUri, scale = UPSCALE_DEFAULT_SCALE, mode = 'ai-plus', face = false, format = UPSCALE_DEFAULT_FORMAT, quality = UPSCALE_DEFAULT_QUALITY, filename = '', idToken = '', fetchFn = fetch } = {}) {
-  const res = await fetchFn('/api/upscale', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-    },
-    body: JSON.stringify({ action: 'start', imageDataUri, scale, mode, face, format, quality, filename }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) throw mapServerError(data, res, 'Could not start the AI upscale.');
-  return data; // { ok, jobId, status: 'running', scale, mode }
+export async function startAiUpscale({ imageDataUri, scale = UPSCALE_DEFAULT_SCALE, mode = 'ai-plus', face = false, format = UPSCALE_DEFAULT_FORMAT, quality = UPSCALE_DEFAULT_QUALITY, filename = '', idToken = '', fetchFn = fetch, onStartProgress, retryDelayMs = 3000, sleepFn = sleep } = {}) {
+  let lastErr;
+  // A sleeping Space answers the start with 503 space-unavailable
+  // almost immediately (it is waking, not dead). Retry the start ONCE
+  // after a short delay and tell the page, which shows
+  // "Space is waking up — retrying…" — instead of failing a run the
+  // user would just retry by hand a second later. Any other failure
+  // (400s, 502) is not retried.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let res;
+    try {
+      res = await fetchFn('/api/upscale', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+        body: JSON.stringify({ action: 'start', imageDataUri, scale, mode, face, format, quality, filename }),
+      });
+    } catch (err) {
+      lastErr = err;
+      break;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const err = mapServerError(data, res, 'Could not start the AI upscale.');
+      if (attempt === 1 && err.code === 'space-unavailable') {
+        lastErr = err;
+        if (typeof onStartProgress === 'function') onStartProgress('Space is waking up — retrying…');
+        await sleepFn(retryDelayMs);
+        continue;
+      }
+      throw err;
+    }
+    return data; // { ok, jobId, status: 'running', scale, mode }
+  }
+  throw lastErr || new Error('Could not start the AI upscale.');
 }
 
 export async function pollAiJob({ jobId, idToken = '', fetchFn = fetch } = {}) {
@@ -276,14 +531,49 @@ export function sleep(ms) {
 }
 
 // Poll sequentially until the job is done or errors. Same shape as the
-// original frontend (poll every 2 s, up to 180 polls ≈ 6 min); each poll
-// itself can take ~40 s on a slow Space, so wall time is bounded by
-// the job's 25 min TTL, not by the poll count. onProgress is called
-// with { status, poll } after every poll.
-export async function waitAiUpscale({ jobId, idToken = '', onProgress, maxPolls = 180, intervalMs = 2000, fetchFn = fetch, sleepFn = sleep } = {}) {
-  for (let poll = 1; poll <= maxPolls; poll++) {
-    const data = await pollAiJob({ jobId, idToken, fetchFn });
-    if (typeof onProgress === 'function') onProgress({ status: data.status, poll });
+// original frontend (poll every 2 s). Each poll itself is one bounded
+// ~40 s SSE read of the Space queue, so one poll costs up to ~42 s of
+// wall time: the default budget of 40 polls is ≈ 27.5 min, matching the
+// job's TTL (JOB_TTL_MS) — NOT "180 polls ≈ 6 min" as the old comment
+// claimed (180 × 40 s would have been ~2 h; the real end was always
+// the 25-min TTL 410). onProgress is called with
+// { status, poll, queueRank, queueSize } after every successful poll.
+//
+// A failed long-poll must not discard minutes of Space work: transient
+// failures (network errors, 5xx) are retried up to 3 times in a row
+// before giving up. Terminal failures are never retried: 410
+// job-expired, 404 job-not-found, and any other 4xx.
+export async function waitAiUpscale({ jobId, idToken = '', onProgress, maxPolls = 40, intervalMs = 2000, fetchFn = fetch, sleepFn = sleep } = {}) {
+  let poll = 0;
+  let consecutiveFailures = 0;
+  while (poll < maxPolls) {
+    let data;
+    try {
+      data = await pollAiJob({ jobId, idToken, fetchFn });
+    } catch (err) {
+      const status = Number(err && err.status) || 0;
+      const terminal = status === 410 || status === 404 || (status >= 400 && status < 500);
+      if (terminal) throw err;
+      consecutiveFailures += 1;
+      if (consecutiveFailures > 3) {
+        const giveUp = new Error('Could not check the AI job — please try again.');
+        giveUp.code = 'poll-failed';
+        giveUp.cause = err;
+        throw giveUp;
+      }
+      await sleepFn(intervalMs);
+      continue;
+    }
+    consecutiveFailures = 0;
+    poll += 1;
+    if (typeof onProgress === 'function') {
+      onProgress({
+        status: data.status,
+        poll,
+        queueRank: data.queueRank ?? null,
+        queueSize: data.queueSize ?? null,
+      });
+    }
     if (data.status === 'done') return data;
     if (data.status === 'error') {
       const err = new Error(data.error || 'AI upscaling failed.');
@@ -308,11 +598,36 @@ export async function fetchUpscaledImage(outputUrl, fetchFn = fetch) {
 // Zip many upscaled results for one download — the original's bulk
 // flow (upscaled_images.zip). JSZip is dynamically imported so this
 // module stays importable without the dependency (Node tests).
-export async function buildUpscaleZip(items) {
+// `opts.errors` is the list of failed/skipped items
+// ({ name, error }); when non-empty the ZIP also carries an
+// `_errors.txt` report in the original backend's format
+// (upscale-bulk in /tmp/pb-main.py writes exactly this file), so a
+// failed item is visible in the download instead of silently missing.
+// `opts` may also be passed as a bare errors array.
+export async function buildUpscaleZip(items, opts = {}) {
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
+  const errors = Array.isArray(opts) ? opts : (opts.errors || []);
+  const mode = Array.isArray(opts) ? undefined : opts.mode;
+  let succeeded = 0;
   for (const item of items || []) {
-    if (item && item.blob) zip.file(item.name || 'upscaled.png', item.blob);
+    if (item && item.blob) {
+      zip.file(item.name || 'upscaled.png', item.blob);
+      succeeded += 1;
+    }
+  }
+  if (errors.length) {
+    const lines = [
+      'PixelBoost ZIP report',
+      '=====================',
+      `Succeeded: ${succeeded}`,
+      `Failed: ${errors.length}`,
+      ...(mode ? [`Mode: ${mode}`] : []),
+      '',
+      ...errors.map((e) => `- ${e.name || e.file || 'image'}: ${e.error || 'failed'}`),
+      '',
+    ];
+    zip.file('_errors.txt', lines.join('\n'));
   }
   return zip.generateAsync({ type: 'blob' });
 }

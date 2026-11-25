@@ -12,15 +12,20 @@
 // scale, format, quality, face, filename, inputWidth, inputHeight,
 // hfSessionHash, hfEventId, queueRank, queueSize, error, outputUrl,
 // resultFilename, createdAt (ms epoch), updatedAt (ms epoch),
-// expiresAt (ms epoch; JOB_TTL_MS after creation, matching the
-// original backend's 1500 s job TTL).
+// expiresAt (ms epoch; JOB_TTL_MS after creation). The original
+// backend keeps a finished job for JOB_TTL_SECONDS = 1500 s (25 min)
+// but force-fails a RUNNING job only after JOB_DEADLINE_SECONDS =
+// 1650 s (27.5 min). This store uses one TTL for both, set to the
+// 27.5-min deadline, so a finished result is still deliverable when
+// the client's poll budget (40 polls of ~40 s) ends and a running job
+// does not 410 while the client is still polling it.
 //
 // The client never reads this collection directly (server-side only
 // via the Admin SDK, like the tracker vault); the poll endpoint is the
 // only reader and it enforces uid ownership.
 
 const COLLECTION = 'upscaleJobs';
-const JOB_TTL_MS = 25 * 60 * 1000;
+const JOB_TTL_MS = 27.5 * 60 * 1000;
 
 function jobExpired(job, nowMs) {
   if (!job || typeof job.expiresAt !== 'number') return false;

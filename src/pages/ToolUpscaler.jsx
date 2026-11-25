@@ -45,6 +45,8 @@ import {
   UPSCALE_FORMATS,
   UPSCALE_DEFAULT_FORMAT,
   UPSCALE_DEFAULT_QUALITY,
+  UPSCALE_MAX_BATCH,
+  UPSCALE_MAX_UPLOAD_BYTES,
   modesForEngine,
   isLocalAiMode,
   isServerAiMode,
@@ -71,6 +73,23 @@ function baseName(name) {
   return String(name || 'image').replace(/\.[^.]+$/, '') || 'image';
 }
 
+// preflight() reasons are codes ('sign-in-required', 'disabled', …) —
+// a gate denial must be shown in words, not swallowed silently.
+const GATE_REASON_TEXT = {
+  'sign-in-required': 'Please sign in to use the Image Upscaler.',
+  disabled: 'This tool is disabled by the admin.',
+  blocked: 'Your account is blocked — contact support.',
+  'premium-required': 'This tool needs a premium plan.',
+  'subscription-expired': 'Your subscription has expired.',
+  'out-of-credits': 'Not enough credits for this tool.',
+  'api-onboarding-required': 'Complete the API onboarding quest to unlock this tool.',
+  loading: 'Still loading — please try again in a moment.',
+};
+
+function gateDenialText(reason) {
+  return GATE_REASON_TEXT[reason] || (reason ? `This tool is locked (${reason}).` : 'You cannot run this tool yet.');
+}
+
 export default function ToolUpscaler() {
   const meta = getToolSeo('upscaler') || {};
   const { currentUser } = useAuth();
@@ -79,7 +98,7 @@ export default function ToolUpscaler() {
   const fileRef = useRef(null);
   const cancelledRef = useRef(false);
 
-  const [items, setItems] = useState([]); // { id, file, preview, dims, status, progress, result, error }
+  const [items, setItems] = useState([]); // { id, file, preview, dims, status, progress, progressPct, result, error }
   const [selectedId, setSelectedId] = useState(null);
   const [mode, setMode] = useState(UPSCALE_DEFAULT_MODE);
   const [scale, setScale] = useState(UPSCALE_DEFAULT_SCALE);
@@ -88,6 +107,11 @@ export default function ToolUpscaler() {
   const [face, setFace] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [busyAll, setBusyAll] = useState(false);
+  // Stop was requested but a job is still in flight (the loop is
+  // awaiting the current item). Buttons stay disabled until the loop
+  // actually exits — busyAll alone cannot carry this, because the old
+  // stopAll cleared it the moment Stop was clicked.
+  const [stopping, setStopping] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
   const [notice, setNotice] = useState('');
 
@@ -122,7 +146,12 @@ export default function ToolUpscaler() {
 
   const selected = items.find((it) => it.id === selectedId) || items[0] || null;
   const doneItems = items.filter((it) => it.status === 'done' && it.result);
+  // Only blob-bearing results can go in the ZIP (a done item whose
+  // result fetch failed has a direct link but no blob — the ZIP used
+  // to count it anyway and silently drop it).
+  const zippableItems = doneItems.filter((it) => it.result?.blob);
   const workingCount = items.filter((it) => it.status === 'working').length;
+  const anyWorking = workingCount > 0;
 
   // 'ai-plus' exists in both engines, so the run path branches on engine
   // + mode, never on mode alone (see isLocalAiMode / isServerAiMode).
@@ -136,35 +165,72 @@ export default function ToolUpscaler() {
     setEngine(next);
     // The original resets the mode when it is not in the new engine's
     // list (e.g. Anime has no on-device model) — its first mode is Fast.
-    if (!modesForEngine(next).some((m) => m.id === mode)) setMode(UPSCALE_DEFAULT_MODE);
-    if (next === 'local') setFace(false); // face enhance is a server-AI option only
+    const nextMode = modesForEngine(next).some((m) => m.id === mode) ? mode : UPSCALE_DEFAULT_MODE;
+    if (nextMode !== mode) setMode(nextMode);
+    // Face enhance is a server-AI option only: clear it whenever the
+    // new engine + mode cannot use it (not only on the local switch).
+    if (!(next === 'server' && isServerAiMode(nextMode))) setFace(false);
   }, [engine, mode, busyAll, workingCount]);
+
+  // Mode buttons go through here (not bare setMode) so the face
+  // checkbox never stays checked-but-disabled on a non-AI-server mode:
+  // switching to Fast / local AI clears it at the same moment.
+  const chooseMode = useCallback((next) => {
+    setMode(next);
+    if (!(engine === 'server' && isServerAiMode(next))) setFace(false);
+  }, [engine]);
 
   const updateItem = useCallback((id, patch) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
   }, []);
 
+  // An error must never leave a stale result behind: the old output
+  // (and its blob URL) is revoked and cleared, so the card shows the
+  // error instead of yesterday's image next to it.
+  const failItem = useCallback((id, error) => {
+    setItems((prev) => prev.map((it) => {
+      if (it.id !== id) return it;
+      if (it.result?.blobUrl) URL.revokeObjectURL(it.result.blobUrl);
+      return { ...it, status: 'error', error, progress: '', progressPct: null, result: null };
+    }));
+  }, []);
+
   const addFiles = useCallback(async (fileList) => {
     const picked = Array.from(fileList || []);
     if (!picked.length) return;
+    // One batch is capped at 50 files (UPSCALE_MAX_BATCH) — total work
+    // stays unlimited across batches.
+    const batch = picked.slice(0, UPSCALE_MAX_BATCH);
+    const overBatch = picked.length - batch.length;
     setNotice('');
-    for (const file of picked) {
-      const fileErr = validateUpscaleFile(file);
+    let skipped = 0;
+    let firstReason = '';
+    for (const file of batch) {
+      const fileErr = validateUpscaleFile(file, { upload: serverAi });
       if (fileErr) {
-        setNotice(fileErr);
+        skipped += 1;
+        if (!firstReason) firstReason = fileErr;
         continue;
       }
       try {
         const dataUri = await fileToDataUri(file);
         const dims = await imageDimensions(dataUri);
-        const item = { id: uid(), file, preview: dataUri, dims, status: 'ready', progress: '', result: null, error: '' };
+        const item = { id: uid(), file, preview: dataUri, dims, status: 'ready', progress: '', progressPct: null, result: null, error: '' };
         setItems((prev) => [...prev, item]);
         setSelectedId((prev) => prev || item.id);
       } catch {
-        setNotice('Could not read an image — please try another file.');
+        skipped += 1;
+        if (!firstReason) firstReason = 'Could not read an image — please try another file.';
       }
     }
-  }, []);
+    // A mixed batch used to show only the LAST invalid file's error.
+    // Show one summary instead, and clear the stale notice when a
+    // later add succeeds with nothing skipped.
+    const parts = [];
+    if (overBatch > 0) parts.push(`${UPSCALE_MAX_BATCH} files max per batch — add the rest after this batch finishes`);
+    if (skipped > 0) parts.push(`${skipped} file${skipped === 1 ? '' : 's'} skipped: ${firstReason}`);
+    setNotice(parts.join('. '));
+  }, [serverAi]);
 
   const onDrop = useCallback(
     (e) => {
@@ -193,6 +259,7 @@ export default function ToolUpscaler() {
     setSelectedId(null);
     setNotice('');
     setBusyAll(false);
+    setStopping(false);
   }, []);
 
   // Upscale one item with the CURRENT settings. Returns true on success.
@@ -203,21 +270,26 @@ export default function ToolUpscaler() {
     // ToolBgRemover): the gate returns `preflight()`, NOT `canRun()`
     // (that method never existed on useToolGate — its docstring is stale).
     // A failed gate must bail out BEFORE the cap check, so the cap error
-    // below is only ever reached when the user may actually run.
+    // below is only ever reached when the user may actually run — and
+    // the denial is SHOWN (a notice with the reason in words), never
+    // silently swallowed.
     const pre = gate.preflight();
-    if (!pre.allowed) return false;
-    const capErr = validateUpscaleCaps({ width: item.dims?.width, height: item.dims?.height, scale, mode });
-    if (capErr) {
-      updateItem(item.id, { status: 'error', error: capErr, progress: '' });
+    if (!pre.allowed) {
+      setNotice(gateDenialText(pre.reason));
       return false;
     }
-    updateItem(item.id, { status: 'working', error: '', progress: localAi ? 'Starting on-device AI…' : serverAi ? 'Starting AI job…' : 'Upscaling in your browser…' });
+    const capErr = validateUpscaleCaps({ width: item.dims?.width, height: item.dims?.height, scale, mode, engine });
+    if (capErr) {
+      failItem(item.id, capErr);
+      return false;
+    }
+    updateItem(item.id, { status: 'working', error: '', progress: localAi ? 'Starting on-device AI…' : serverAi ? 'Starting AI job…' : 'Upscaling in your browser…', progressPct: null });
     try {
       if (!aiMode) {
         const blob = await runLocalUpscale({ file: item.file, scale, format, quality });
         const fileName = outputFileName(item.file.name, 'fast', scale, format);
         const blobUrl = URL.createObjectURL(blob);
-        updateItem(item.id, { status: 'done', progress: '', result: { blobUrl, outputUrl: '', fileName, blob } });
+        updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: '', fileName, blob } });
         return true;
       }
       if (localAi) {
@@ -226,29 +298,51 @@ export default function ToolUpscaler() {
         // progress reports the download / inference stages.
         const blob = await runLocalAiUpscale({
           file: item.file, mode, scale, format, quality,
-          onProgress: (pct, stage) => updateItem(item.id, { progress: `${stage} ${Math.round(pct)}%` }),
+          onProgress: (pct, stage) => {
+            // Stop aborts between tiles: the throw unwinds the run
+            // (model download / tiled inference) and the catch below
+            // turns it into a quiet return to 'ready'.
+            if (cancelledRef.current) {
+              const err = new Error('Cancelled.');
+              err.code = 'cancelled';
+              throw err;
+            }
+            updateItem(item.id, { progress: `${stage} ${Math.round(pct)}%`, progressPct: Math.round(pct) });
+          },
         });
         const fileName = outputFileName(item.file.name, mode, scale, format);
         const blobUrl = URL.createObjectURL(blob);
-        updateItem(item.id, { status: 'done', progress: '', result: { blobUrl, outputUrl: '', fileName, blob } });
+        updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: '', fileName, blob } });
         setModelCached(true); // a finished local AI run means the model is on disk
         return true;
+      }
+      // Server AI: the file was accepted at add time for the mode in
+      // force THEN; the mode may have changed since, so re-check the
+      // upload cap here — a file that passes this check never 413s.
+      if (item.file && item.file.size > UPSCALE_MAX_UPLOAD_BYTES) {
+        failItem(item.id, 'Image is too large for AI upload — please use an image under 3 MB.');
+        return false;
       }
       const idToken = currentUser ? await currentUser.getIdToken() : '';
       const started = await startAiUpscale({
         imageDataUri: item.preview, scale, mode, face, format, quality,
         filename: item.file.name, idToken,
+        onStartProgress: (msg) => updateItem(item.id, { progress: msg }),
       });
       const done = await waitAiUpscale({
         jobId: started.jobId,
         idToken,
-        onProgress: ({ poll }) => {
+        onProgress: ({ poll, queueRank, queueSize }) => {
           if (cancelledRef.current) {
             const err = new Error('Cancelled.');
             err.code = 'cancelled';
             throw err;
           }
-          updateItem(item.id, { progress: `AI working… (check ${poll})` });
+          updateItem(item.id, {
+            progress: queueRank !== null && queueRank !== undefined
+              ? `AI working… (queue #${queueRank}${queueSize ? ` of ${queueSize}` : ''})`
+              : `AI working… (check ${poll})`,
+          });
         },
       });
       // The Space returns a URL, not pixels — fetch it as a blob so the
@@ -265,29 +359,40 @@ export default function ToolUpscaler() {
         blobUrl = '';
       }
       const fileName = done.resultFilename || outputFileName(item.file.name, mode, scale, format);
-      updateItem(item.id, { status: 'done', progress: '', result: { blobUrl, outputUrl: done.outputUrl, fileName, blob } });
+      updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: done.outputUrl, fileName, blob } });
       return true;
     } catch (e) {
       if (e && e.code === 'cancelled') {
-        updateItem(item.id, { status: 'ready', progress: '', error: '' });
+        updateItem(item.id, { status: 'ready', progress: '', progressPct: null, error: '' });
         return false;
       }
-      updateItem(item.id, { status: 'error', progress: '', error: e.message || 'Upscale failed — please try again.' });
+      failItem(item.id, e.message || 'Upscale failed — please try again.');
       return false;
     }
-  }, [gate, currentUser, scale, mode, face, format, quality, aiMode, localAi, serverAi, updateItem]);
+  }, [gate, currentUser, scale, mode, face, format, quality, aiMode, localAi, serverAi, engine, updateItem, failItem]);
 
   const upscaleItem = useCallback(async (item) => {
-    if (!item || item.status === 'working' || busyAll) return;
+    // Guard on ANY item working, not just this one: two concurrent
+    // single-item runs would fight over the Space queue and the
+    // local model session. (The per-item buttons are disabled the
+    // same way; this guard is the second line of defence.)
+    if (!item || item.status === 'working' || busyAll || stopping || anyWorking) return;
     cancelledRef.current = false;
-    await upscaleOne(item);
-  }, [upscaleOne, busyAll]);
+    try {
+      await upscaleOne(item);
+    } finally {
+      setStopping(false);
+    }
+  }, [upscaleOne, busyAll, stopping, anyWorking]);
 
   const upscaleAll = useCallback(async () => {
     const pending = items.filter((it) => it.status !== 'done' && it.status !== 'working');
     if (!pending.length || busyAll) return;
     const pre = gate.preflight();
-    if (!pre.allowed) return;
+    if (!pre.allowed) {
+      setNotice(gateDenialText(pre.reason));
+      return;
+    }
     cancelledRef.current = false;
     setBusyAll(true);
     setNotice('');
@@ -301,13 +406,20 @@ export default function ToolUpscaler() {
         await upscaleOne(item);
       }
     } finally {
+      // Only here — when the loop has ACTUALLY exited — do the
+      // buttons come back. stopAll must not re-enable them early.
       setBusyAll(false);
+      setStopping(false);
     }
   }, [items, busyAll, gate, upscaleOne]);
 
   const stopAll = useCallback(() => {
     cancelledRef.current = true;
-    setBusyAll(false);
+    // Do NOT clear busyAll here: the loop is still awaiting the
+    // current item, and clearing it would re-enable Upscale buttons
+    // while a job is in flight. `stopping` carries the "Stop was
+    // clicked, waiting for the run to exit" state instead.
+    setStopping(true);
   }, []);
 
   const downloadItem = useCallback((item) => {
@@ -320,18 +432,27 @@ export default function ToolUpscaler() {
   }, []);
 
   const downloadZip = useCallback(async () => {
-    const ready = doneItems.filter((it) => it.result?.blob);
+    const ready = zippableItems;
     if (!ready.length || zipBusy) return;
     setZipBusy(true);
     try {
-      const zipBlob = await buildUpscaleZip(ready.map((it) => ({ name: it.result.fileName, blob: it.result.blob })));
+      // The ZIP also carries an _errors.txt report for the items that
+      // failed or were skipped, so a failure is visible in the
+      // download instead of silently missing from it.
+      const errors = items
+        .filter((it) => it.status === 'error')
+        .map((it) => ({ name: it.file?.name || 'image', error: it.error || 'failed' }));
+      const zipBlob = await buildUpscaleZip(
+        ready.map((it) => ({ name: it.result.fileName, blob: it.result.blob })),
+        { errors, mode },
+      );
       downloadBlob(zipBlob, 'upscaled_images.zip');
     } catch {
       setNotice('Could not build the ZIP — download the images one by one instead.');
     } finally {
       setZipBusy(false);
     }
-  }, [doneItems, zipBusy]);
+  }, [zippableItems, items, mode, zipBusy]);
 
   // Gate first, like ToolAdobeTracker: when the gate disallows access the
   // banner (loading spinner / sign-in / lock) renders INSTEAD of the tool
@@ -372,7 +493,7 @@ export default function ToolUpscaler() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Image Upscaler</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Upscale photos 2×–6× — Fast runs instantly in your browser, Server AI uses the free Real-ESRGAN service,
+                Upscale photos 2×–8× — Fast runs instantly in your browser, Server AI uses the free Real-ESRGAN service,
                 and Your PC runs the same AI model on your own device. Free, no credits.
               </p>
             </div>
@@ -393,7 +514,7 @@ export default function ToolUpscaler() {
                 <Upload size={28} className="mx-auto mb-3 text-blue-500" />
                 <p className="text-sm font-bold">Drop images here, or click to browse — one or many</p>
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
-                  JPG, PNG, WebP or GIF (GIF uses its first frame) · under 4 MB each · AI input up to 4 MP
+                  JPG, PNG, WebP or GIF (GIF uses its first frame) · under 4 MB each (AI upload under 3 MB) · AI input up to 4 MP
                 </p>
                 <input
                   ref={fileRef}
@@ -426,8 +547,9 @@ export default function ToolUpscaler() {
                     title={selected ? `${selected.result ? 'Upscaled result' : 'Original'} — ${baseName(selected.file?.name)}` : 'Preview'}
                     name={selected?.file?.name}
                     caption={selected?.dims ? `${selected.dims.width} × ${selected.dims.height} px → ${selected.dims.width * scale} × ${selected.dims.height * scale} px at ${scale}×` : ''}
-                    status={selected?.status}
+                    status={selected?.status === 'error' ? 'failed' : selected?.status}
                     progress={selected?.progress}
+                    progressPct={selected?.progressPct ?? undefined}
                     error={selected?.error}
                     transparent
                     fit="contain"
@@ -436,7 +558,11 @@ export default function ToolUpscaler() {
                     directUrl={selected?.result?.outputUrl || undefined}
                     fallbackLinkLabel="Open the upscaled image"
                     onDownload={selected?.result ? () => downloadItem(selected) : undefined}
-                    onRemove={selected ? () => removeItem(selected.id) : undefined}
+                    // Remove is withheld while the selected item is
+                    // working, like the mini-card below: removing
+                    // mid-run would leak the run's blob URL and leave
+                    // the job running with nowhere to report to.
+                    onRemove={selected && selected.status !== 'working' ? () => removeItem(selected.id) : undefined}
                   />
 
                     <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-4">
@@ -462,6 +588,7 @@ export default function ToolUpscaler() {
                                 it.status === 'error' ? 'Failed' : '',
                               ].filter(Boolean).join(' · ')}
                               status={it.status === 'error' ? 'failed' : it.status}
+                              progressPct={it.status === 'working' ? (it.progressPct ?? undefined) : undefined}
                               error={it.status === 'error' ? it.error : ''}
                               fit="cover"
                               aspect="square"
@@ -477,7 +604,7 @@ export default function ToolUpscaler() {
                                 <button
                                   type="button"
                                   onClick={(e) => { e.stopPropagation(); upscaleItem(it); }}
-                                  disabled={busyAll}
+                                  disabled={busyAll || stopping || workingCount > 0}
                                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold"
                                 >
                                   {it.status === 'done' ? 'Again' : it.status === 'error' ? 'Retry' : 'Upscale'}
@@ -524,7 +651,7 @@ export default function ToolUpscaler() {
                         {visibleModes.map((m) => (
                           <button
                             key={m.id}
-                            onClick={() => setMode(m.id)}
+                            onClick={() => chooseMode(m.id)}
                             disabled={busyAll || workingCount > 0}
                             className={`w-full text-left px-3 py-2 rounded-lg text-xs border transition-colors disabled:opacity-50 ${
                               mode === m.id
@@ -611,11 +738,24 @@ export default function ToolUpscaler() {
                       </span>
                     </label>
 
-                    {!busyAll ? (
+                    {/* Stop renders whenever ANY item is working — the
+                      old code only showed it during Upscale All, so a
+                      single-item run had no Stop at all. While stopping
+                      it reads "Stopping…" and stays disabled until the
+                      loop actually exits. */}
+                    {(busyAll || workingCount > 0) ? (
+                      <button
+                        onClick={stopAll}
+                        disabled={stopping}
+                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider"
+                      >
+                        <Square size={13} /> {stopping ? 'Stopping…' : 'Stop'}
+                      </button>
+                    ) : (
                       <>
                         <button
                           onClick={upscaleAll}
-                          disabled={workingCount > 0 || items.every((it) => it.status === 'done')}
+                          disabled={items.length === 0 || workingCount > 0 || items.every((it) => it.status === 'done')}
                           title={items.length === 0 ? 'Add images to upscale' : items.every((it) => it.status === 'done') ? 'All images are already upscaled' : undefined}
                           className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider"
                         >
@@ -628,28 +768,21 @@ export default function ToolUpscaler() {
                           </p>
                         )}
                       </>
-                    ) : (
-                      <button
-                        onClick={stopAll}
-                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider"
-                      >
-                        <Square size={13} /> Stop
-                      </button>
                     )}
 
                     <button
                       onClick={downloadZip}
-                      disabled={doneItems.length === 0 || zipBusy || busyAll}
-                      title={doneItems.length === 0 ? 'Upscale images first to download them all' : undefined}
+                      disabled={zippableItems.length === 0 || zipBusy || busyAll || stopping}
+                      title={zippableItems.length === 0 ? 'Upscale images first to download them all' : undefined}
                       className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-blue-400 disabled:opacity-50 text-xs font-bold uppercase tracking-wider"
                     >
                       {zipBusy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
-                      {zipBusy ? 'Building ZIP…' : `Download all (.zip) · ${doneItems.length}`}
+                      {zipBusy ? 'Building ZIP…' : `Download all (.zip) · ${zippableItems.length}`}
                     </button>
 
                     <button
                       onClick={clearAll}
-                      disabled={busyAll || items.length === 0}
+                      disabled={busyAll || stopping || workingCount > 0 || items.length === 0}
                       title={items.length === 0 ? 'Nothing to clear yet' : undefined}
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-red-400 disabled:opacity-50 text-xs font-bold"
                     >
@@ -665,7 +798,7 @@ export default function ToolUpscaler() {
                   </div>
                 </div>
 
-              {busyAll && aiMode && (
+              {(busyAll || workingCount > 0) && aiMode && (
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center">
                   AI upscaling runs one image at a time — this can take a few minutes for a batch. Please keep this tab open.
                 </p>

@@ -20,8 +20,10 @@
 // set wasmPaths because Vite bundles the wasm assets — that does not
 // apply to a CDN load.
 //
-// Local 'ai-plus' uses the x4v3 ONNX model — no public x4plus ONNX
-// exists (same TODO as the original; do not fake a separate model).
+// Local 'ai-plus' uses the x4v3 ONNX model — a public x4plus ONNX now
+// exists (thisismert/real-esrgan-onnx, 67 MB, verified 2026-11-25) but
+// swapping it in is a user decision (see MODEL_CONFIGS); the hint in
+// upscalerService.js says plainly that local AI Plus runs x4v3.
 //
 // Everything runs locally: no image ever leaves the device.
 
@@ -34,7 +36,13 @@ export const ORT_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0
 export const ORT_ESM_URL = `${ORT_CDN_BASE}/ort.webgpu.min.mjs`;
 export const MODEL_CACHE = 'pixelboost-models-v1';
 
-// Models per local mode. x4v3 is general (~5 MB), x4plus is best quality (~16 MB).
+// Models per local mode. x4v3 is general (~5 MB), x4plus is best quality.
+// x4plus .pth is ~67 MB — and a public fp32 x4plus ONNX DOES now exist:
+// https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/RealESRGAN_x4plus.onnx
+// (67,051,640 B, HTTP 200, public repo — verified 2026-11-25). It is
+// NOT swapped in here: a 67 MB download, unverified tensor compat with
+// the tiled runner, a heavy RRDBNet, and a WASM OOM risk on phones.
+// Swapping it in is a USER DECISION needing a real in-browser run first.
 const MODEL_CONFIGS = {
   ai: {
     urls: [
@@ -46,6 +54,10 @@ const MODEL_CONFIGS = {
   'ai-plus': {
     // x4plus ONNX is gated (401) on many HF repos — use x4v3 fallback for 100% working local.
     // TODO: replace with verified public x4plus ONNX when available.
+    // (Update 2026-11-25: one IS now verified public — thisismert/
+    // real-esrgan-onnx, 67,051,640 B, HTTP 200 — but swapping a 67 MB
+    // model in is a user decision, not a silent upgrade. See the
+    // header comment on MODEL_CONFIGS and the round report.)
     urls: [
       'https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/resolve/main/realesr-general-x4v3.onnx',
       'https://huggingface.co/Heliosoph/realesrgan-onnx/resolve/main/realesr-general-x4v3.onnx',
@@ -95,8 +107,25 @@ export function canUseWebGpu() {
   return typeof navigator !== 'undefined' && !!navigator.gpu;
 }
 
-async function fetchWithProgress(url, onProgress, fetchFn = fetch) {
-  const res = await fetchFn(url);
+// A stalled model download used to hang forever (no timeout, no
+// mirror). Two minutes is generous for a ~5 MB model on any
+// connection and still bounds the hang.
+export const MODEL_FETCH_TIMEOUT_MS = 120000;
+
+async function fetchWithProgress(url, onProgress, fetchFn = fetch, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let res;
+  try {
+    res = await fetchFn(url, controller ? { signal: controller.signal } : undefined);
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error(`Model download timed out after ${timeoutMs} ms: ${url}`);
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (!res.ok) throw new Error(`Model download failed (HTTP ${res.status}).`);
   if (!res.body) return res.arrayBuffer();
   const reader = res.body.getReader();
@@ -121,7 +150,7 @@ async function fetchWithProgress(url, onProgress, fetchFn = fetch) {
   return buf.buffer;
 }
 
-async function getModelBuffer(onProgress, modelKey = 'ai', fetchFn = fetch) {
+async function getModelBuffer(onProgress, modelKey = 'ai', fetchFn = fetch, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
   const cfg = MODEL_CONFIGS[modelKey] || MODEL_CONFIGS.ai;
   const urls = cfg.urls;
   if (typeof window !== 'undefined' && 'caches' in window) {
@@ -134,15 +163,41 @@ async function getModelBuffer(onProgress, modelKey = 'ai', fetchFn = fetch) {
         return await blob.arrayBuffer();
       }
     }
-    const buffer = await fetchWithProgress(urls[0], onProgress, fetchFn);
+    // Try each mirror in order: a 404/500 on the primary must not kill
+    // the run when the fallback mirror is fine. The model is cached
+    // under the URL it actually came from.
+    let buffer = null;
+    let lastErr = null;
+    let fetchedUrl = null;
+    for (const url of urls) {
+      try {
+        buffer = await fetchWithProgress(url, onProgress, fetchFn, timeoutMs);
+        fetchedUrl = url;
+        break;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    if (buffer === null) throw lastErr || new Error('Model download failed.');
     try {
-      await cache.put(urls[0], new Response(new Blob([buffer])));
+      await cache.put(fetchedUrl, new Response(new Blob([buffer])));
     } catch {
       // caching is best-effort
     }
     return buffer;
   }
-  return fetchWithProgress(urls[0], onProgress, fetchFn);
+  let buffer = null;
+  let lastErr = null;
+  for (const url of urls) {
+    try {
+      buffer = await fetchWithProgress(url, onProgress, fetchFn, timeoutMs);
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (buffer === null) throw lastErr || new Error('Model download failed.');
+  return buffer;
 }
 
 const yieldToUi = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -167,7 +222,7 @@ function canvasToBlob(canvas, type, quality) {
 }
 
 /** Lazily build (and reuse) the ORT session per model. Returns { session, inputName, outputName }. */
-function ensureSession(onProgress, onStage, modelKey = 'ai', ortLoader = loadOrtFromCdn, fetchFn = fetch) {
+function ensureSession(onProgress, onStage, modelKey = 'ai', ortLoader = loadOrtFromCdn, fetchFn = fetch, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
   const key = modelKey || 'ai';
   if (!sessionPromises[key]) {
     sessionPromises[key] = (async () => {
@@ -175,7 +230,7 @@ function ensureSession(onProgress, onStage, modelKey = 'ai', ortLoader = loadOrt
       configureOrt(ort);
       const cfg = MODEL_CONFIGS[key] || MODEL_CONFIGS.ai;
       if (onStage) onStage(`Downloading AI model (~${cfg.sizeMB} MB, one time)…`);
-      const buffer = await getModelBuffer(onProgress, key, fetchFn);
+      const buffer = await getModelBuffer(onProgress, key, fetchFn, timeoutMs);
       if (onStage) onStage('Running inference…');
       let providers = canUseWebGpu() ? ['webgpu', 'wasm'] : ['wasm'];
       let session;
@@ -301,10 +356,10 @@ async function inferTiled(session, ort, im, inputName, outputName, onTileDone) {
  *           ortLoader?: ()=>Promise<any>, fetchFn?: typeof fetch }} opts
  * @returns {Promise<Blob>} upscaled blob
  */
-export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format = 'png', quality = 95, onProgress = () => {}, ortLoader = loadOrtFromCdn, fetchFn = fetch } = {}) {
+export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format = 'png', quality = 95, onProgress = () => {}, ortLoader = loadOrtFromCdn, fetchFn = fetch, modelFetchTimeoutMs = MODEL_FETCH_TIMEOUT_MS } = {}) {
   if (!file) throw new Error('Please choose an image first.');
   if (mode !== 'ai' && mode !== 'ai-plus') throw new Error('Local AI mode must be AI or AI Plus.');
-  if (![2, 4, 6].includes(scale)) throw new Error('Scale must be 2, 4 or 6.');
+  if (![2, 3, 4, 6, 8].includes(scale)) throw new Error('Scale must be 2, 3, 4, 6 or 8.');
   if (!['png', 'jpg', 'webp'].includes(format)) throw new Error('Format must be PNG, JPG or WebP.');
   const bitmap = await createImageBitmap(file);
   const { width: srcW, height: srcH } = bitmap;
@@ -324,6 +379,7 @@ export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format =
     modelKey,
     ortLoader,
     fetchFn,
+    modelFetchTimeoutMs,
   );
   onProgress(1, 'Preparing image…');
   await yieldToUi();
