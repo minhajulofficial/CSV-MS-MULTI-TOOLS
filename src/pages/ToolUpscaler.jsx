@@ -25,18 +25,13 @@ import { getToolSeo } from '../data/toolSeo';
 import { useAuth } from '../contexts/AuthContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner from '../components/ToolGateBanner';
+import ImagePreviewCard from '../components/ImagePreviewCard';
 import {
   ZoomIn,
   Upload,
-  Download,
   RefreshCw,
-  X,
   Loader2,
-  ExternalLink,
   Sparkles,
-  Image as ImageIcon,
-  Check,
-  AlertCircle,
   Archive,
   Square,
 } from 'lucide-react';
@@ -416,117 +411,82 @@ export default function ToolUpscaler() {
                 </div>
               )}
 
-              {items.length > 0 && (
-                <div className="grid md:grid-cols-[1fr_300px] gap-4 items-start">
-                  <div className="space-y-4">
-                    {selected && (
-                      <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-4">
-                        <div className="flex items-center justify-between mb-3">
-                          <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                            {selected.result ? 'Upscaled result' : 'Original'} — {baseName(selected.file?.name)}
-                          </p>
-                          <button
-                            onClick={() => removeItem(selected.id)}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-500 hover:text-red-500"
-                          >
-                            <X size={12} /> Remove
-                          </button>
-                        </div>
-                        <div className="rounded-xl overflow-hidden bg-[repeating-conic-gradient(#e5e7eb_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] dark:bg-[repeating-conic-gradient(#1f2937_0%_25%,#111827_0%_50%)] flex items-center justify-center min-h-[240px]">
-                          {selected.result && selected.result.blobUrl ? (
-                            <img src={selected.result.blobUrl} alt="Upscaled" className="max-h-[480px] w-auto max-w-full object-contain" />
-                          ) : selected.result ? (
-                            <div className="p-8 text-center">
-                              <ImageIcon size={24} className="mx-auto mb-2 text-gray-400" />
-                              <p className="text-xs text-gray-500">Preview could not be loaded in-page.</p>
-                              <a href={selected.result.outputUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-blue-600 dark:text-blue-400 underline">
-                                Open the upscaled image
-                              </a>
-                            </div>
-                          ) : (
-                            <img src={selected.preview} alt="Original" className="max-h-[480px] w-auto max-w-full object-contain" />
-                          )}
-                        </div>
-                        {selected.dims && (
-                          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-3">
-                            {selected.dims.width} × {selected.dims.height} px
-                            {` → ${selected.dims.width * scale} × ${selected.dims.height * scale} px at ${scale}×`}
-                          </p>
-                        )}
-                        {selected.result && (
-                          <div className="flex flex-wrap gap-2 mt-4">
-                            <button
-                              onClick={() => downloadItem(selected)}
-                              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider"
-                            >
-                              <Download size={13} /> Download
-                            </button>
-                            {selected.result.outputUrl && (
-                              <a
-                                href={selected.result.outputUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 text-xs font-bold"
-                              >
-                                <ExternalLink size={12} /> Direct link
-                              </a>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
+              {/*
+                Settings + preview render ALWAYS (2026-11-25): the old
+                `{items.length > 0 &&` gate hid the whole settings
+                sidebar until the first upload. The preview card shows
+                an empty state until then; actions stay visible but
+                disabled with a reason instead of disappearing.
+              */}
+              <div className="grid md:grid-cols-[1fr_300px] gap-4 items-start">
+                <div className="space-y-4">
+                  <ImagePreviewCard
+                    src={selected?.result && !selected.result.blobUrl ? null : (selected?.preview || null)}
+                    resultSrc={selected?.result?.blobUrl || null}
+                    title={selected ? `${selected.result ? 'Upscaled result' : 'Original'} — ${baseName(selected.file?.name)}` : 'Preview'}
+                    name={selected?.file?.name}
+                    caption={selected?.dims ? `${selected.dims.width} × ${selected.dims.height} px → ${selected.dims.width * scale} × ${selected.dims.height * scale} px at ${scale}×` : ''}
+                    status={selected?.status}
+                    progress={selected?.progress}
+                    error={selected?.error}
+                    transparent
+                    fit="contain"
+                    emptyTitle={selected?.result && !selected.result.blobUrl ? 'Preview could not be loaded in-page.' : 'Upload an image to preview'}
+                    emptyHint={selected?.result && !selected.result.blobUrl ? '' : 'Drop images above, or click to browse — the preview appears here.'}
+                    directUrl={selected?.result?.outputUrl || undefined}
+                    fallbackLinkLabel="Open the upscaled image"
+                    onDownload={selected?.result ? () => downloadItem(selected) : undefined}
+                    onRemove={selected ? () => removeItem(selected.id) : undefined}
+                  />
 
                     <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900/50 p-4">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
                         Images ({items.length})
                       </p>
-                      <ul className="space-y-2">
-                        {items.map((it) => (
-                          <li
-                            key={it.id}
-                            onClick={() => setSelectedId(it.id)}
-                            className={`flex items-center gap-3 rounded-xl border px-3 py-2 cursor-pointer ${
-                              selectedId === it.id || (!selectedId && selected === it)
-                                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30'
-                                : 'border-gray-200 dark:border-gray-700'
-                            }`}
-                          >
-                            <img src={it.preview} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-bold truncate">{it.file?.name}</p>
-                              <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                                {it.dims ? `${it.dims.width}×${it.dims.height}` : ''}
-                                {it.status === 'working' && it.progress ? ` · ${it.progress}` : ''}
-                                {it.status === 'done' ? ' · Done' : ''}
-                                {it.status === 'error' ? ' · Failed' : ''}
-                              </p>
-                              {it.status === 'error' && it.error && (
-                                <p className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">{it.error}</p>
-                              )}
-                            </div>
-                            {it.status === 'done' && <Check size={16} className="text-green-600 shrink-0" />}
-                            {it.status === 'error' && <AlertCircle size={16} className="text-red-500 shrink-0" />}
-                            {it.status === 'working' && <Loader2 size={16} className="animate-spin text-blue-600 shrink-0" />}
-                            {it.status !== 'working' && (
-                              <button
-                                onClick={(e) => { e.stopPropagation(); upscaleItem(it); }}
-                                disabled={busyAll}
-                                className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold"
-                              >
-                                {it.status === 'done' ? 'Again' : it.status === 'error' ? 'Retry' : 'Upscale'}
-                              </button>
-                            )}
-                            <button
-                              onClick={(e) => { e.stopPropagation(); removeItem(it.id); }}
-                              disabled={it.status === 'working'}
-                              className="shrink-0 text-gray-400 hover:text-red-500 disabled:opacity-50"
-                              aria-label="Remove image"
-                            >
-                              <X size={14} />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
+                      {items.length === 0 ? (
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                          No images yet — drop images above to start.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                          {items.map((it) => (
+                            <ImagePreviewCard
+                              key={it.id}
+                              src={it.preview}
+                              resultSrc={it.result?.blobUrl || null}
+                              name={it.file?.name}
+                              caption={[
+                                it.dims ? `${it.dims.width}×${it.dims.height}` : '',
+                                it.status === 'working' && it.progress ? it.progress : '',
+                                it.status === 'done' ? 'Done' : '',
+                                it.status === 'error' ? 'Failed' : '',
+                              ].filter(Boolean).join(' · ')}
+                              status={it.status === 'error' ? 'failed' : it.status}
+                              error={it.status === 'error' ? it.error : ''}
+                              fit="cover"
+                              aspect="square"
+                              showStatusLine={false}
+                              selected={selectedId === it.id || (!selectedId && selected === it)}
+                              onSelect={() => setSelectedId(it.id)}
+                              // Remove is withheld while the item is working (the old row
+                              // disabled its X button then): removing mid-run would leak
+                              // the run's blob URL and leave the job running with nowhere
+                              // to report to (removeItem never sets cancelledRef).
+                              onRemove={it.status === 'working' ? undefined : () => removeItem(it.id)}
+                              actions={it.status !== 'working' ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); upscaleItem(it); }}
+                                  disabled={busyAll}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold"
+                                >
+                                  {it.status === 'done' ? 'Again' : it.status === 'error' ? 'Retry' : 'Upscale'}
+                                </button>
+                              ) : null}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -652,14 +612,22 @@ export default function ToolUpscaler() {
                     </label>
 
                     {!busyAll ? (
-                      <button
-                        onClick={upscaleAll}
-                        disabled={workingCount > 0 || items.every((it) => it.status === 'done')}
-                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider"
-                      >
-                        <Sparkles size={14} />
-                        {`Upscale all ${scale}× · Free`}
-                      </button>
+                      <>
+                        <button
+                          onClick={upscaleAll}
+                          disabled={workingCount > 0 || items.every((it) => it.status === 'done')}
+                          title={items.length === 0 ? 'Add images to upscale' : items.every((it) => it.status === 'done') ? 'All images are already upscaled' : undefined}
+                          className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider"
+                        >
+                          <Sparkles size={14} />
+                          {`Upscale all ${scale}× · Free`}
+                        </button>
+                        {items.length === 0 && (
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 -mt-2">
+                            Add images above to upscale.
+                          </p>
+                        )}
+                      </>
                     ) : (
                       <button
                         onClick={stopAll}
@@ -669,20 +637,20 @@ export default function ToolUpscaler() {
                       </button>
                     )}
 
-                    {doneItems.length > 0 && (
-                      <button
-                        onClick={downloadZip}
-                        disabled={zipBusy || busyAll}
-                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-blue-400 disabled:opacity-50 text-xs font-bold uppercase tracking-wider"
-                      >
-                        {zipBusy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
-                        {zipBusy ? 'Building ZIP…' : `Download all (.zip) · ${doneItems.length}`}
-                      </button>
-                    )}
+                    <button
+                      onClick={downloadZip}
+                      disabled={doneItems.length === 0 || zipBusy || busyAll}
+                      title={doneItems.length === 0 ? 'Upscale images first to download them all' : undefined}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-blue-400 disabled:opacity-50 text-xs font-bold uppercase tracking-wider"
+                    >
+                      {zipBusy ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
+                      {zipBusy ? 'Building ZIP…' : `Download all (.zip) · ${doneItems.length}`}
+                    </button>
 
                     <button
                       onClick={clearAll}
-                      disabled={busyAll}
+                      disabled={busyAll || items.length === 0}
+                      title={items.length === 0 ? 'Nothing to clear yet' : undefined}
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-red-400 disabled:opacity-50 text-xs font-bold"
                     >
                       <RefreshCw size={12} /> Clear all
@@ -696,7 +664,6 @@ export default function ToolUpscaler() {
                     </p>
                   </div>
                 </div>
-              )}
 
               {busyAll && aiMode && (
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center">

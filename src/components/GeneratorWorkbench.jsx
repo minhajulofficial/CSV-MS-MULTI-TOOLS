@@ -27,6 +27,7 @@ import {
 import { isSupportedGeneratorFile, chunkFilesForIntake, resolveGeneratorUploadCap } from '../services/generatorIntake';
 import { validateDreamstime, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
 import GeneratorControls from './GeneratorControls';
+import ImagePreviewCard from './ImagePreviewCard';
 import SuccessModal from './SuccessModal';
 import AuthModal from './AuthModal';
 
@@ -902,9 +903,11 @@ export default function GeneratorWorkbench() {
           </div>
         </div>
 
-        {/* Stats + actions strip */}
-        {files.length > 0 && (
-          <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 px-4 py-3 flex flex-wrap items-center gap-3">
+        {/* Stats + actions strip — renders ALWAYS (2026-11-25): it used
+            to be gated on `{files.length > 0 &&`, so a fresh page showed
+            no Generate / Clear / Export actions at all. With zero files
+            the actions stay visible but disabled with a reason. */}
+        <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 px-4 py-3 flex flex-wrap items-center gap-3">
             <div className="text-[11px] text-gray-600 dark:text-gray-300 leading-tight">
               {(processing || showResultBar) ? (
                 <>
@@ -947,7 +950,9 @@ export default function GeneratorWorkbench() {
             ) : (
               <button
                 onClick={clearAll}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-red-500 text-white hover:bg-red-600 transition-colors"
+                disabled={files.length === 0}
+                title={files.length === 0 ? 'Add files to clear' : undefined}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-red-500 text-white hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
                 <Trash2 size={13} /> Clear All
               </button>
@@ -1056,8 +1061,7 @@ export default function GeneratorWorkbench() {
                 )}
               </>
             )}
-          </div>
-        )}
+        </div>
 
         {intake && (
           <div className="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-3.5 py-2.5">
@@ -1136,28 +1140,30 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, onNaviga
     <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 p-4">
       <div className="flex flex-col md:flex-row gap-4">
         <div className="md:w-40 flex-shrink-0">
-          <div className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-            {entry.thumbLoading ? (
-              <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-gray-400">
-                <Loader2 size={18} className="animate-spin text-green-500" />
-                <span className="text-[10px] font-bold">Rendering…</span>
-              </div>
-            ) : entry.thumbnailUrl ? (
-              <img src={entry.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-            ) : (
+          <ImagePreviewCard
+            variant="media"
+            src={entry.thumbnailUrl}
+            loading={entry.thumbLoading}
+            loadingLabel="Rendering…"
+            fit="cover"
+            aspect="square"
+            transparent={!!entry.meta?.hasAlpha}
+            fallback={(
               <div className="w-full h-full flex items-center justify-center text-gray-400">
                 <FileText size={20} />
               </div>
             )}
-            <button
-              onClick={onRemove}
-              disabled={busy}
-              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-50 transition-colors"
-              title="Remove"
-            >
-              <X size={11} />
-            </button>
-          </div>
+            overlayActions={(
+              <button
+                onClick={onRemove}
+                disabled={busy}
+                className="w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-50 transition-colors"
+                title="Remove"
+              >
+                <X size={11} />
+              </button>
+            )}
+          />
           <p className="text-[11px] text-gray-700 dark:text-gray-300 font-semibold mt-1.5 truncate" title={entry.file.name}>
             {entry.file.name}
           </p>
