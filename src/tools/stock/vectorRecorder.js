@@ -54,9 +54,13 @@ function pathStringToSegs(d) {
   let cur = [0, 0];
   let subStart = [0, 0];
   const push = (op, xs) => {
-    segs.push([op, xs[0], xs[1]]);
-    cur = xs;
-    if (op === "M") subStart = xs;
+    // Keep every coordinate: the old code pushed only xs[0]/xs[1], so
+    // bezier/quadratic segments lost their control points and end points
+    // (serialised as 0s downstream). cur tracks the segment END point so a
+    // following relative command is resolved against the right point.
+    segs.push([op, ...xs]);
+    cur = [xs[xs.length - 2], xs[xs.length - 1]];
+    if (op === "M") subStart = [xs[xs.length - 2], xs[xs.length - 1]];
   };
   for (const chunk of cmds) {
     const cmd = chunk[0];
@@ -292,7 +296,12 @@ export class VectorRecorder {
 
   _seg(op, pts) {
     if (!this.path) this.beginPath();
-    this.path.segs.push([op, pts]);
+    // Store segments FLAT ([op, x, y, ...]) like VectorPath2D does: every
+    // serialiser (_pathD, _psPath, toAI pathCmd) reads seg[1], seg[2], ...
+    // as numbers. The old nested form ([op, [x, y]]) made FMT() emit "0"
+    // for every coordinate, so all immediate-mode paths serialised as
+    // degenerate M 0 0 / L 0 0 geometry in SVG/EPS/AI output.
+    this.path.segs.push([op, ...pts]);
     const last = pts.length === 2 ? pts : pts.slice(pts.length - 2);
     this._pt = last;
   }
@@ -451,12 +460,33 @@ export class VectorRecorder {
     return this.shadowBlur > 0 && c && c.a > 0;
   }
 
+  // Transform a VectorPath2D-style segment list by the current CTM, the way
+  // a real canvas applies its transform to a path passed to fill/stroke/
+  // clip. (Immediate-mode paths are already transformed at record time by
+  // _mt, so they must NOT pass through here.)
+  _xformSegs(segs) {
+    return segs.map((s) => {
+      const op = s[0];
+      if (op === "Z") return ["Z"];
+      const out = [op];
+      for (let i = 1; i + 1 < s.length; i += 2) {
+        const [x, y] = this._mt(s[i], s[i + 1]);
+        out.push(x, y);
+      }
+      return out;
+    });
+  }
+
   _pathRef(pathArg) {
     let p;
     if (pathArg instanceof VectorPath2D) {
-      p = { segs: pathArg.segs.map((s) => s.slice()), closed: pathArg.closed };
+      // The old code copied the segments verbatim, so a path passed to
+      // fill/stroke/clip was recorded in its own local coordinates with the
+      // current transform dropped — e.g. HeartPattern's heart clip/outline
+      // (0..100 heart units) landed untransformed in a 2000x3000 SVG.
+      p = { segs: this._xformSegs(pathArg.segs), closed: pathArg.closed };
     } else if (pathArg && pathArg.segs) {
-      p = { segs: pathArg.segs.map((s) => s.slice()), closed: pathArg.closed };
+      p = { segs: this._xformSegs(pathArg.segs), closed: pathArg.closed };
     } else {
       if (!this.path || this.path.segs.length === 0) return null;
       p = this.path;
