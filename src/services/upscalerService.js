@@ -7,9 +7,11 @@
 //     like the original.
 //   ai-fast / ai-plus / anime — Real-ESRGAN on the user's own FREE
 //     HuggingFace Space (minhajulofficial/pixelboost-upscaler) via the
-//     /api/upscale async route (start -> poll). Also free — no credits,
-//     no API key. The Space returns PNG; jpg/webp output is converted
-//     client-side on a canvas, like the original.
+//     /api/upscale async route (start -> the BROWSER streams the Space
+//     queue itself, then reports the outcome with action 'finish').
+//     Also free — no credits, no API key. The Space returns PNG;
+//     jpg/webp output is converted client-side on a canvas, like the
+//     original.
 //
 // Bulk: the page upscales many files (Fast in sequence, AI strictly
 // one job at a time) and zips the results with JSZip. JSZip is imported
@@ -789,6 +791,392 @@ export async function waitAiUpscale({ jobId, idToken = '', onProgress, maxPolls 
   const err = new Error('AI upscale is taking too long — please try again in a bit.');
   err.code = 'ai-timeout';
   throw err;
+}
+
+// ── Server AI, direct Space stream (streamAiUpscale) ─────────────────
+// WHY THE BROWSER STREAMS THE QUEUE ITSELF — root cause of the
+// 2026-11-26 live failure ("404: Session not found." on every x4plus
+// attempt, while x4v3 worked):
+//
+// Gradio 5.25.0 keeps one event queue per session_hash
+// (pending_messages_per_session) and serves it over ONE SSE stream
+// (GET /gradio_api/queue/data). The moment that stream closes, the
+// server cancels its task and runs (routes.py queue_data_helper):
+//   del pending_messages_per_session[session_hash]
+//   await clean_events(session_hash)   # marks the running event dead
+// A later GET /queue/data for the same session then raises
+//   HTTPException 404 "Session not found."
+// which the stream yields as
+//   {"msg":"unexpected_error","message":"404: Session not found.",
+//    "success":false}
+// There is NO re-attach in Gradio 5.25.0: gradio_client holds one
+// unbroken SSE connection for the whole job, and so must we.
+//
+// The old path polled /api/upscale, and each poll opened the Space
+// stream for one bounded 40 s window (Vercel maxDuration is 60 s, so
+// the window cannot grow past ~55 s). x4v3 finishes in ~7 s, inside
+// one window — it worked. x4plus takes ~62 s: poll 1's window always
+// expired mid-job, closing the stream and deleting the session, and
+// poll 2 always 404'd. An overlapping second stream does not save it
+// either (proven live: a stream attached throughout still got the
+// 404 123 ms after the first stream closed — the close deletes the
+// shared session entry and marks the event dead, so the completion
+// message is never even queued).
+//
+// So the long-lived connection has to live where no 60 s cap exists:
+// the browser. startAiUpscale returns the queue coordinates
+// (sessionHash, eventId, space) and this function opens ONE fetch to
+// the Space and reads it until process_completed — no window, no
+// reconnect — bounded only by an overall timeout (default 10 min,
+// inside the job's 27.5-min TTL) and the caller's AbortSignal (Stop).
+// The Space allows it: it answers Access-Control-Allow-Origin for
+// csvtree.pro.bd on /config and on the /queue/data preflight (verified
+// live 2026-11-26). On a terminal outcome the caller reports it to
+// /api/upscale (action 'finish', finishAiUpscale below) so the
+// Firestore job becomes done/error. waitAiUpscale (server polling)
+// stays ONLY for resume, where the job is already done or already
+// dead — it must never follow a live job.
+//
+// The SSE parsing and failure-detail rules below mirror the server's
+// api/_lib/hfSpaceClient.js (parseSseEvents / extractQueueFailureDetail
+// / handleQueueEvent) so a Space failure reads the same from either side.
+export const AI_STREAM_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
+export const AI_STREAM_SPACE = 'minhajulofficial/pixelboost-upscaler';
+
+// The Space origin for a slug ('owner/name') or a full origin — the
+// same mapping the server's hfSpaceClient.spaceOrigin uses.
+export function spaceStreamOrigin(space) {
+  const raw = String(space || AI_STREAM_SPACE).trim() || AI_STREAM_SPACE;
+  if (/^https?:\/\//i.test(raw)) return raw.replace(/\/+$/, '');
+  const slug = raw.replace(/^\/+|\/+$/g, '');
+  const parts = slug.split('/');
+  if (parts.length === 2 && parts[0] && parts[1]) {
+    return `https://${parts[0]}-${parts[1]}.hf.space`;
+  }
+  return `https://${slug}.hf.space`;
+}
+
+export function spaceQueueUrl({ sessionHash, eventId, space } = {}) {
+  const origin = spaceStreamOrigin(space);
+  return `${origin}/gradio_api/queue/data?session_hash=${encodeURIComponent(sessionHash || '')}` +
+    `&event_id=${encodeURIComponent(eventId || '')}`;
+}
+
+// Pure SSE parser: feed it the accumulated stream text, it returns the
+// parsed `data:` messages and the leftover partial tail (kept for the
+// next chunk).
+export function parseSpaceSseEvents(text) {
+  const events = [];
+  let tail = text;
+  let idx = tail.indexOf('\n\n');
+  while (idx !== -1) {
+    const block = tail.slice(0, idx);
+    tail = tail.slice(idx + 2);
+    for (const line of block.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload) continue;
+      try {
+        events.push(JSON.parse(payload));
+      } catch {
+        // A truncated JSON line at a chunk boundary is recovered by
+        // the tail handling only when it spans blocks; ignore a
+        // single unparseable line rather than failing the whole read.
+      }
+    }
+    idx = tail.indexOf('\n\n');
+  }
+  return { events, tail };
+}
+
+function spaceFailureDetailString(value) {
+  if (typeof value === 'string') {
+    const s = value.trim();
+    return s ? s : null;
+  }
+  if (value && typeof value === 'object') {
+    return spaceFailureDetailString(value.message || value.error || value.detail || null);
+  }
+  return null;
+}
+
+// Pull the real failure reason out of a Gradio queue event, wherever
+// this Gradio version puts it (ev.error / ev.output.error, ev.message
+// / ev.output.message, ev.detail / ev.output.detail, then title —
+// with the bare word "Error" treated as no reason, exactly like the
+// server's extractQueueFailureDetail).
+export function spaceQueueFailureDetail(ev) {
+  if (!ev || typeof ev !== 'object') return null;
+  const candidates = [
+    ev.error,
+    ev.output && ev.output.error,
+    ev.message,
+    ev.output && ev.output.message,
+    ev.detail,
+    ev.output && ev.output.detail,
+  ];
+  for (const c of candidates) {
+    const s = spaceFailureDetailString(c);
+    if (s) return s;
+  }
+  for (const t of [ev.title, ev.output && ev.output.title]) {
+    const s = spaceFailureDetailString(t);
+    if (s && s !== 'Error') return s;
+  }
+  return null;
+}
+
+function resolveSpaceResultUrl(fileData, origin) {
+  if (typeof fileData === 'string' && fileData) {
+    if (/^https?:\/\//i.test(fileData)) return fileData;
+    return `${origin}/gradio_api/file=${fileData}`;
+  }
+  if (!fileData || typeof fileData !== 'object') return null;
+  if (typeof fileData.url === 'string' && fileData.url) {
+    if (/^https?:\/\//i.test(fileData.url)) return fileData.url;
+    return `${origin}${fileData.url.startsWith('/') ? '' : '/'}${fileData.url}`;
+  }
+  if (typeof fileData.path === 'string' && fileData.path) {
+    return `${origin}/gradio_api/file=${fileData.path}`;
+  }
+  return null;
+}
+
+// One queue event -> a terminal outcome, or null to keep streaming.
+// Returns { outcome: 'completed', outputUrl, fileName } or
+// { outcome: 'failed', error } (error is an Error with code
+// 'ai-failed'). A process_completed with success:false and no reason
+// anywhere says so honestly instead of inventing one.
+export function handleSpaceQueueEvent(ev, origin) {
+  if (!ev || typeof ev !== 'object') return null;
+  if (ev.msg === 'process_completed') {
+    if (ev.success === false) {
+      const detail = spaceQueueFailureDetail(ev);
+      const err = new Error(detail
+        ? `AI upscaling failed on the service: ${detail}`
+        : 'AI upscaling failed on the service: The service reported failure but gave no reason. Please try again.');
+      err.code = 'ai-failed';
+      return { outcome: 'failed', error: err };
+    }
+    const output = ev.output && typeof ev.output === 'object' ? ev.output : null;
+    const data = output && Array.isArray(output.data) ? output.data[0] : null;
+    if (data === null || data === undefined) {
+      const why = !output ? 'no output object'
+        : output.data === undefined ? 'output.data is missing'
+        : !Array.isArray(output.data) ? 'output.data is not an array'
+        : 'output.data is empty';
+      const err = new Error(`AI upscaling finished but returned no image (${why}).`);
+      err.code = 'ai-failed';
+      return { outcome: 'failed', error: err };
+    }
+    const outputUrl = resolveSpaceResultUrl(data, origin);
+    if (!outputUrl) {
+      const err = new Error('AI upscaling finished but returned no image.');
+      err.code = 'ai-failed';
+      return { outcome: 'failed', error: err };
+    }
+    const fileName = typeof data === 'string'
+      ? (data.split('/').pop() || 'upscaled.png')
+      : (data && data.orig_name) || 'upscaled.png';
+    return { outcome: 'completed', outputUrl, fileName };
+  }
+  if (ev.msg === 'process_failed') {
+    const detail = spaceQueueFailureDetail(ev);
+    const err = new Error(detail || 'AI upscaling failed on the HuggingFace Space.');
+    err.code = 'ai-failed';
+    return { outcome: 'failed', error: err };
+  }
+  if (ev.msg === 'unexpected_error') {
+    // Gradio's UnexpectedErrorMessage { message, session_not_found,
+    // success: false } — this is the shape a dead session arrives in
+    // ("404: Session not found."). It is terminal: fail with its
+    // message verbatim.
+    const detail = spaceQueueFailureDetail(ev);
+    const err = new Error(detail || 'The AI service returned an unexpected error. Please try again.');
+    err.code = 'ai-failed';
+    return { outcome: 'failed', error: err };
+  }
+  return null;
+}
+
+// Hold ONE SSE stream to the Space until the job completes. The fetch
+// is never re-opened: a reconnect after a close 404s (see the section
+// comment above), so the only window is the overall timeout. onProgress
+// is called with { status, rank, queueSize } on estimation /
+// process_starts. A throw from onProgress (the page throws 'cancelled'
+// from it when Stop was hit) aborts the stream and propagates. An
+// aborted signal rejects with code 'cancelled'; the overall timeout
+// rejects with code 'ai-timeout'. Returns { outputUrl, fileName }.
+export async function streamAiUpscale({
+  sessionHash, eventId, space, onProgress,
+  signal, timeoutMs = AI_STREAM_DEFAULT_TIMEOUT_MS, fetchFn = fetch,
+} = {}) {
+  if (!sessionHash || !eventId) {
+    const err = new Error('Could not start the AI stream — the job has no queue coordinates.');
+    err.code = 'ai-failed';
+    throw err;
+  }
+  const origin = spaceStreamOrigin(space);
+  const url = spaceQueueUrl({ sessionHash, eventId, space });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
+  let onAbort = null;
+  let timedOut = false;
+  try {
+    if (controller) {
+      timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+      if (signal) {
+        if (signal.aborted) controller.abort();
+        else {
+          onAbort = () => controller.abort();
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
+      }
+    }
+    let res;
+    try {
+      res = await fetchFn(url, controller
+        ? { headers: { Accept: 'text/event-stream' }, signal: controller.signal }
+        : { headers: { Accept: 'text/event-stream' } });
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        if (signal && signal.aborted) {
+          const cancelled = new Error('Cancelled.');
+          cancelled.code = 'cancelled';
+          throw cancelled;
+        }
+        if (timedOut) {
+          const timeoutErr = new Error('AI upscale is taking too long — please try again in a bit.');
+          timeoutErr.code = 'ai-timeout';
+          throw timeoutErr;
+        }
+        const cancelled = new Error('Cancelled.');
+        cancelled.code = 'cancelled';
+        throw cancelled;
+      }
+      throw err;
+    }
+    if (!res.ok) {
+      if (res.status === 503) {
+        const err = new Error('The AI service is waking up — please try again in a moment.');
+        err.code = 'ai-failed';
+        throw err;
+      }
+      const err = new Error(`Could not read the AI job (HTTP ${res.status}).`);
+      err.code = 'ai-failed';
+      throw err;
+    }
+    const reader = res.body && typeof res.body.getReader === 'function'
+      ? res.body.getReader()
+      : null;
+    // No streaming body (mocked non-stream response): read it whole.
+    if (!reader) {
+      const text = await res.text();
+      const { events } = parseSpaceSseEvents(text);
+      for (const ev of events) {
+        if (typeof onProgress === 'function' && ev && ev.msg === 'estimation') {
+          onProgress({ status: 'running', rank: ev.rank ?? null, queueSize: ev.queue_size ?? null });
+        }
+        if (typeof onProgress === 'function' && ev && ev.msg === 'process_starts') {
+          onProgress({ status: 'running', rank: null, queueSize: null });
+        }
+        const done = handleSpaceQueueEvent(ev, origin);
+        if (done) {
+          if (done.outcome === 'completed') return { outputUrl: done.outputUrl, fileName: done.fileName };
+          throw done.error;
+        }
+      }
+      const err = new Error('The AI job was lost (the Space may have restarted). Please try again.');
+      err.code = 'ai-failed';
+      throw err;
+    }
+    const decoder = new TextDecoder();
+    let buf = '';
+    try {
+      for (;;) {
+        let chunk;
+        try {
+          chunk = await reader.read();
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            if (signal && signal.aborted) {
+              const cancelled = new Error('Cancelled.');
+              cancelled.code = 'cancelled';
+              throw cancelled;
+            }
+            if (timedOut) {
+              const timeoutErr = new Error('AI upscale is taking too long — please try again in a bit.');
+              timeoutErr.code = 'ai-timeout';
+              throw timeoutErr;
+            }
+            const cancelled = new Error('Cancelled.');
+            cancelled.code = 'cancelled';
+            throw cancelled;
+          }
+          throw err;
+        }
+        if (chunk.done) {
+          // The stream ended with no terminal event: the session is
+          // gone (Space restart / job dropped). Nothing to reconnect
+          // to — a re-open would 404 (see the section comment).
+          const err = new Error('The AI job was lost (the Space may have restarted). Please try again.');
+          err.code = 'ai-failed';
+          throw err;
+        }
+        buf += decoder.decode(chunk.value, { stream: true });
+        const { events, tail } = parseSpaceSseEvents(buf);
+        buf = tail;
+        for (const ev of events) {
+          if (typeof onProgress === 'function' && ev && ev.msg === 'estimation') {
+            onProgress({ status: 'running', rank: ev.rank ?? null, queueSize: ev.queue_size ?? null });
+          }
+          if (typeof onProgress === 'function' && ev && ev.msg === 'process_starts') {
+            onProgress({ status: 'running', rank: null, queueSize: null });
+          }
+          const done = handleSpaceQueueEvent(ev, origin);
+          if (done) {
+            if (done.outcome === 'completed') return { outputUrl: done.outputUrl, fileName: done.fileName };
+            throw done.error;
+          }
+        }
+      }
+    } finally {
+      try { await reader.cancel(); } catch { /* already closed */ }
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
+// Report the stream's terminal outcome to /api/upscale (action
+// 'finish') so the Firestore job becomes done/error. Best-effort from
+// the page: a failed report must never fail the run itself — the
+// result was already streamed, the job doc just stays 'running' until
+// its TTL. Returns the server's status payload.
+export async function finishAiUpscale({ jobId, idToken = '', outputUrl = '', error = '', fetchFn = fetch } = {}) {
+  if (!jobId) {
+    const err = new Error('Could not save the AI job result — missing jobId.');
+    err.code = 'ai-failed';
+    throw err;
+  }
+  const body = { action: 'finish', jobId };
+  if (outputUrl) body.outputUrl = outputUrl;
+  if (error) body.error = error;
+  const res = await fetchFn('/api/upscale', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw mapServerError(data, res, 'Could not save the AI job result.');
+  return data; // { ok, status: 'done'|'error', outputUrl?, resultFilename?, error? }
 }
 
 // Fetch the finished result from the Space as a blob. Bounded by a

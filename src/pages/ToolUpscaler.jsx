@@ -7,8 +7,9 @@
 //   fast — runs ENTIRELY in the browser (canvas, the original's local
 //     engine). Instant, no server call.
 //   ai-fast / ai-plus / anime — Real-ESRGAN on the user's own FREE
-//     HuggingFace Space via /api/upscale (async start -> poll, 20–90 s
-//     per image). AI jobs run strictly one at a time, in order.
+//     HuggingFace Space via /api/upscale (async start -> the browser
+//     streams the Space queue itself, 20–90 s per image). AI jobs run
+//     strictly one at a time, in order.
 //
 // FREE — no credits, no API key, no charge anywhere on this page.
 // (DEFAULT_TOOLS.upscaler cost is 0; the page never charges.)
@@ -56,6 +57,8 @@ import {
   imageDimensions,
   runLocalUpscale,
   startAiUpscale,
+  streamAiUpscale,
+  finishAiUpscale,
   waitAiUpscale,
   warmSpace,
   fetchUpscaledImage,
@@ -98,8 +101,9 @@ export default function ToolUpscaler() {
   const navigate = useNavigate();
   const fileRef = useRef(null);
   const cancelledRef = useRef(false);
-  // The in-flight result download's AbortController, so Stop aborts a
-  // stalled fetch instead of leaving the item stuck on "working" (E3).
+  // The in-flight Space stream / result download's AbortController,
+  // so Stop aborts a stalled stream or fetch instead of leaving the
+  // item stuck on "working" (E3).
   const fetchAbortRef = useRef(null);
 
   const [items, setItems] = useState([]); // { id, file, preview, dims, status, progress, progressPct, result, error }
@@ -300,8 +304,9 @@ export default function ToolUpscaler() {
     }
     updateItem(item.id, { status: 'working', error: '', progress: localAi ? 'Starting on-device AI…' : serverAi ? 'Starting AI job…' : 'Upscaling in your browser…', progressPct: null });
     // Declared here (not inside the try) so the catch below can see
-    // which job a terminal failure belongs to.
+    // which job a terminal failure belongs to — and report it.
     let started = null;
+    let idToken = '';
     try {
       if (!aiMode) {
         // Stop cancels the finishing pass between chunks (S1); the
@@ -354,7 +359,8 @@ export default function ToolUpscaler() {
         failItem(item.id, 'Image is too large for AI upload — please use an image under 3 MB.');
         return false;
       }
-      const idToken = currentUser ? await currentUser.getIdToken() : '';
+      const idTokenForStart = currentUser ? await currentUser.getIdToken() : '';
+      idToken = idTokenForStart;
       started = await startAiUpscale({
         imageDataUri: item.preview, scale, mode, face, format, quality,
         filename: item.file.name, idToken,
@@ -365,24 +371,49 @@ export default function ToolUpscaler() {
       savePendingAiJob({ jobId: started.jobId, fileName: item.file.name, mode, scale, format, quality, face });
       setPendingJobs(loadPendingAiJobs());
       updateItem(item.id, { jobId: started.jobId });
-      const done = await waitAiUpscale({
-        jobId: started.jobId,
-        idToken,
-        onProgress: ({ poll, queueRank, queueSize, spaceDown }) => {
-          if (cancelledRef.current) {
-            const err = new Error('Cancelled.');
-            err.code = 'cancelled';
-            throw err;
-          }
-          updateItem(item.id, {
-            progress: spaceDown
-              ? 'AI service is waking — still waiting…'
-              : queueRank !== null && queueRank !== undefined
+      // ONE unbroken browser stream to the Space (streamAiUpscale):
+      // the server must not poll the queue — each server poll window
+      // closes the stream and Gradio 5.25.0 deletes the session on
+      // close, which is exactly the x4plus "404: Session not found."
+      // live failure (a ~62 s job can never survive a 40 s window).
+      // Stop aborts the stream via fetchAbortRef (stopAll already
+      // aborts it); the stream then rejects with 'cancelled'.
+      const streamController = new AbortController();
+      fetchAbortRef.current = streamController;
+      let streamed;
+      try {
+        streamed = await streamAiUpscale({
+          sessionHash: started.sessionHash,
+          eventId: started.eventId,
+          space: started.space,
+          signal: streamController.signal,
+          onProgress: ({ queueRank, queueSize }) => {
+            if (cancelledRef.current) {
+              const err = new Error('Cancelled.');
+              err.code = 'cancelled';
+              throw err;
+            }
+            updateItem(item.id, {
+              progress: queueRank !== null && queueRank !== undefined
                 ? `AI working… (queue #${queueRank}${queueSize ? ` of ${queueSize}` : ''})`
-                : `AI working… (check ${poll})`,
-          });
-        },
-      });
+                : 'AI working…',
+            });
+          },
+        });
+      } finally {
+        fetchAbortRef.current = null;
+      }
+      // Report the outcome so the Firestore job becomes done (resume
+      // + job hygiene). Best-effort: a failed report never fails the
+      // run — the result was already streamed, the job doc just stays
+      // 'running' until its TTL.
+      let done = { outputUrl: streamed.outputUrl, resultFilename: outputFileName(item.file.name, mode, scale, format) };
+      try {
+        const finished = await finishAiUpscale({ jobId: started.jobId, idToken, outputUrl: streamed.outputUrl });
+        if (finished.resultFilename) done = { outputUrl: streamed.outputUrl, resultFilename: finished.resultFilename };
+      } catch {
+        // The job doc just stays 'running' until its TTL.
+      }
       // The Space returns a URL, not pixels — fetch it as a blob so the
       // page can preview it and offer a download. Bounded (30 s) and
       // cancellable via Stop (E3): a failed fetch used to STILL mark
@@ -420,19 +451,28 @@ export default function ToolUpscaler() {
       return true;
     } catch (e) {
       if (e && e.code === 'cancelled') {
-        // A stopped job keeps running on the Space — it stays in the
-        // resume strip (E4), so the user can pick it up instead of
-        // paying for the work twice.
+        // Stop aborted the browser's stream — and closing the stream
+        // deletes the Space session (Gradio 5.25.0), so the job is
+        // dead and CANNOT be resumed. Drop it from the resume strip
+        // instead of offering a resume that 404s, and report it
+        // stopped so the Firestore job does not linger 'running'.
+        if (started?.jobId) {
+          removePendingAiJob(started.jobId);
+          setPendingJobs(loadPendingAiJobs());
+          finishAiUpscale({ jobId: started.jobId, idToken, error: 'AI upscale stopped.' }).catch(() => {});
+        }
         updateItem(item.id, { status: 'ready', progress: '', progressPct: null, error: '' });
         return false;
       }
-      // A server-declared terminal failure means the job is dead —
-      // drop it from the resume strip. A client-side give-up
-      // (ai-timeout / poll-failed) keeps it resumable: the Space job
-      // may still finish.
+      // A terminal failure (ai-failed) means the job is dead — drop
+      // it from the resume strip and report it so the job doc is
+      // 'error' with the real message. A client-side give-up
+      // (ai-timeout / poll-failed, resume path only) keeps it
+      // resumable: the Space job may still finish.
       if (e && e.code === 'ai-failed' && started?.jobId) {
         removePendingAiJob(started.jobId);
         setPendingJobs(loadPendingAiJobs());
+        finishAiUpscale({ jobId: started.jobId, idToken, error: e.message || 'AI upscaling failed.' }).catch(() => {});
       }
       failItem(item.id, e.message || 'Upscale failed — please try again.');
       return false;
@@ -485,10 +525,10 @@ export default function ToolUpscaler() {
   const stopAll = useCallback(() => {
     cancelledRef.current = true;
     // Stop must also reach the places the cancelled flag cannot: a
-    // stalled result download (aborts its fetch at once, E3) and a
-    // stalled on-device model download (terminates the worker and
-    // aborts the model fetch, E7). Both are safe no-ops when nothing
-    // of that kind is running.
+    // stalled Space stream or result download (aborts its fetch at
+    // once, E3) and a stalled on-device model download (terminates
+    // the worker and aborts the model fetch, E7). Both are safe
+    // no-ops when nothing of that kind is running.
     try { fetchAbortRef.current?.abort(); } catch { /* already settled */ }
     try { cancelLocalAiUpscale(); } catch { /* nothing running */ }
     // Do NOT clear busyAll here: the loop is still awaiting the
@@ -679,7 +719,7 @@ export default function ToolUpscaler() {
                     Interrupted AI upscale{pendingJobs.length === 1 ? '' : 's'} — resume?
                   </p>
                   <p className="text-[11px] text-blue-600 dark:text-blue-300/80 mb-3 leading-relaxed">
-                    These AI jobs were started earlier but the tab was closed or refreshed. The result is still on the AI service — resume to fetch it.
+                    These AI jobs were started earlier but the tab was closed or refreshed. Resume fetches a finished result — a job that was still running when the tab closed is gone with it, and resuming it will fail.
                   </p>
                   <div className="space-y-2">
                     {pendingJobs.map((job) => (

@@ -25,14 +25,31 @@
 //                       face, format, quality, inputWidth, inputHeight }
 //     -> validates, uploads the image to the Space, joins its Gradio
 //        queue, stores the queue coordinates in Firestore
-//        (upscaleJobs/{jobId}) and answers 202 { jobId, status }.
+//        (upscaleJobs/{jobId}) and answers 202 { jobId, status,
+//        sessionHash, eventId, space }.
 //        The upload + join are the only synchronous Space calls and
 //        are bounded (40 s + 10 s) inside the 60 s budget.
+//        The 202 ALSO returns the queue coordinates because the
+//        BROWSER holds the Space's SSE stream for the whole job (see
+//        streamAiUpscale in src/services/upscalerService.js) — the
+//        server must NOT poll the queue itself: Gradio 5.25.0 deletes
+//        the session the moment ANY /queue/data stream closes, so a
+//        40 s server poll window always kills a ~62 s x4plus job with
+//        "404: Session not found." on the next poll (2026-11-26 live
+//        failure + wire repro; see handlePoll).
+//   POST /api/upscale { action:'finish', jobId, outputUrl?, error? }
+//     -> the browser reports the stream's terminal outcome so the
+//        Firestore job becomes done/error (resume + job hygiene).
+//        Transitions running -> done/error only; replays of a job
+//        that is already terminal answer its stored status.
 //   GET /api/upscale?jobId=...&idToken=...
-//     -> re-opens the Space's SSE stream for the stored event (one
-//        bounded 40 s read per poll) and advances the job: running /
-//        done { outputUrl } / error. The client polls sequentially
-//        until the job is done (or its own 27.5-minute poll budget ends).
+//     -> answers the job's STORED status. It still does one bounded
+//        40 s SSE read for a job that is still 'running' — but only a
+//        RESUME can reach that state, and a resumed job's Space
+//        session is already gone (its stream died with the tab), so
+//        the read can only fail the job honestly as 'lost' (or deliver
+//        a job the server already marked done). It must never be used
+//        to follow a live job: see the start comment above.
 //   GET /api/upscale?action=warm (no auth)
 //     -> probes the Space /config so a keep-alive can tell whether
 //        the Space is awake (free CPU sleeps after inactivity).
@@ -391,7 +408,99 @@ async function handleStart(req, res, body, uid, deps) {
     });
     return;
   }
-  sendJson(res, 202, { ok: true, jobId, status: 'running', scale, mode });
+  sendJson(res, 202, {
+    ok: true, jobId, status: 'running', scale, mode,
+    // The browser streams the Space queue itself (one unbroken SSE
+    // connection — see the start comment above), so it needs the
+    // queue coordinates the server just created.
+    sessionHash, eventId, space: hf.spaceOrigin(space),
+  });
+}
+
+// The browser reports the terminal outcome of the SSE stream it held
+// (streamAiUpscale in src/services/upscalerService.js). The server
+// never sees the stream, so without this the job doc would stay
+// 'running' until its 27.5-min TTL and the resume strip would offer a
+// job whose result nobody recorded. Only a still-running job moves:
+// a replay for an already-terminal job answers its stored status, and
+// an expired running job answers 410 instead of being resurrected.
+// outputUrl must live on the Space that ran the job — a client must
+// not be able to store an arbitrary URL as a finished result.
+async function handleFinish(req, res, body, uid, deps) {
+  const jobId = String(body.jobId || '');
+  if (!jobId) {
+    sendJson(res, 400, { ok: false, error: 'Missing jobId.', code: 'bad-job' });
+    return;
+  }
+  const outputUrl = typeof body.outputUrl === 'string' ? body.outputUrl : '';
+  const error = typeof body.error === 'string' ? body.error.trim() : '';
+  if (!outputUrl && !error) {
+    sendJson(res, 400, { ok: false, error: 'Nothing to report — send outputUrl or error.', code: 'bad-finish' });
+    return;
+  }
+  let db;
+  try {
+    db = (deps && deps.db) || getDb();
+  } catch {
+    sendJson(res, 503, {
+      ok: false,
+      error: 'Upscaler is not configured yet — the site admin needs to finish the server setup.',
+      code: 'service-unavailable',
+    });
+    return;
+  }
+  const nowMs = (deps && deps.nowMs) || Date.now;
+  let job;
+  try {
+    job = await jobs.getJob(db, jobId);
+  } catch {
+    try {
+      job = await jobs.getJob(db, jobId);
+    } catch {
+      sendJson(res, 503, { ok: false, error: 'Could not read the job — please try again.', code: 'job-unavailable' });
+      return;
+    }
+  }
+  if (!job || job.uid !== uid) {
+    sendJson(res, 404, { ok: false, error: 'Job not found or expired.', code: 'job-not-found' });
+    return;
+  }
+  if (job.status === 'done') {
+    sendJson(res, 200, {
+      ok: true, status: 'done', jobId, scale: job.scale, mode: job.mode,
+      outputUrl: job.outputUrl, resultFilename: job.resultFilename,
+    });
+    return;
+  }
+  if (job.status === 'error') {
+    sendJson(res, 200, { ok: true, status: 'error', jobId, error: job.error || 'AI upscaling failed.' });
+    return;
+  }
+  if (jobs.jobExpired(job, nowMs())) {
+    sendJson(res, 410, { ok: false, error: 'Job expired — please start a new upscale.', code: 'job-expired' });
+    return;
+  }
+  const now = nowMs();
+  if (outputUrl) {
+    const space = (deps && deps.space) || process.env.PIXELBOOST_HF_SPACE || hf.DEFAULT_SPACE;
+    const origin = hf.spaceOrigin(space);
+    if (!outputUrl.startsWith(`${origin}/`)) {
+      sendJson(res, 400, { ok: false, error: 'The result URL does not belong to the AI service.', code: 'bad-finish' });
+      return;
+    }
+    await jobs.updateJob(db, jobId, {
+      status: 'done', outputUrl, pollFailures: 0, updatedAt: now,
+    }).catch(() => {});
+    sendJson(res, 200, {
+      ok: true, status: 'done', jobId, scale: job.scale, mode: job.mode,
+      outputUrl, resultFilename: job.resultFilename,
+    });
+    return;
+  }
+  await jobs.updateJob(db, jobId, {
+    status: 'error', error: error.slice(0, 500), pollFailures: 0, updatedAt: now,
+  }).catch(() => {});
+  sendJson(res, 200, { ok: true, status: 'error', jobId, error: error.slice(0, 500) });
 }
 
 async function handlePoll(req, res, uid, deps) {
@@ -451,7 +560,14 @@ async function handlePoll(req, res, uid, deps) {
     return;
   }
 
-  // Still running: one bounded SSE read advances the job.
+  // Still running: one bounded SSE read advances the job. This path
+  // is now RESUME-only (a live job is followed by the browser's own
+  // stream — see the start comment): a resumed job's Space session
+  // died with the tab that held it, so the read below can only fail
+  // the job honestly as 'lost' (404 session-not-found) or deliver a
+  // job already marked done. A live job must never be polled here:
+  // closing this 40 s read mid-run deletes the Space session and the
+  // next poll 404s — that is the 2026-11-26 x4plus live failure.
   const space = (deps && deps.space) || process.env.PIXELBOOST_HF_SPACE || hf.DEFAULT_SPACE;
   const hfClient = (deps && deps.hf) || hf;
   let outcome;
@@ -613,6 +729,12 @@ async function handler(req, res, deps) {
   const { uid } = await verifyToken(req, body, deps);
   if (!uid) {
     sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return;
+  }
+  // The browser reporting the outcome of the SSE stream it held
+  // (action 'finish') — see handleFinish. It is not a new upscale.
+  if (body.action === 'finish') {
+    await handleFinish(req, res, body, uid, deps);
     return;
   }
   await handleStart(req, res, body, uid, deps);
