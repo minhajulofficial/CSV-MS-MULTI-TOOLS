@@ -175,6 +175,22 @@ async function joinSpaceQueue({ imagePath, scale, model, face, sessionHash, spac
         'HuggingFace Space is waking up (HTTP 503).',
       );
     }
+    // Gradio answers a full queue (max_size=20) with 429, or with a
+    // body naming the queue as full — either way it is NOT a broken
+    // Space, it is "try later", and the client must say so instead
+    // of the generic 502 space-error.
+    let bodyText = '';
+    try {
+      bodyText = typeof res.text === 'function' ? await res.text() : '';
+    } catch {
+      bodyText = '';
+    }
+    if (res.status === 429 || /queue[^.]{0,40}full|full[^.]{0,40}queue/i.test(String(bodyText))) {
+      throw new HfError(
+        'HF_QUEUE_FULL',
+        'The AI queue is full — please try again in a few minutes.',
+      );
+    }
     throw new HfError(
       'HF_JOIN_FAILED',
       `HuggingFace Space queue join failed (HTTP ${res.status}).`,
@@ -217,6 +233,12 @@ function parseSseEvents(text) {
 }
 
 function resolveSpaceFileUrl(fileData, origin) {
+  // String-form file reference (seen in the wild in sse_v3 clients):
+  // either a full URL or a server-side path ("/tmp/gradio/.../x.png").
+  if (typeof fileData === 'string' && fileData) {
+    if (/^https?:\/\//i.test(fileData)) return fileData;
+    return `${origin}/gradio_api/file=${fileData}`;
+  }
   if (!fileData || typeof fileData !== 'object') return null;
   if (typeof fileData.url === 'string' && fileData.url) {
     if (/^https?:\/\//i.test(fileData.url)) return fileData.url;
@@ -226,6 +248,19 @@ function resolveSpaceFileUrl(fileData, origin) {
     return `${origin}/gradio_api/file=${fileData.path}`;
   }
   return null;
+}
+
+// The raw event, truncated, for diagnosis: when a completion cannot be
+// resolved to a file URL the caller stores this in the job doc and the
+// server log, so the next failure names the shape that arrived instead
+// of the generic "finished but returned no image". 2,000 chars keeps
+// the job doc small while holding the whole output payload.
+function rawEventSummary(ev) {
+  try {
+    return JSON.stringify(ev).slice(0, 2000);
+  } catch {
+    return String(ev).slice(0, 2000);
+  }
 }
 
 // Open the queue SSE stream for at most windowMs and report what
@@ -333,20 +368,50 @@ async function readSpaceQueue({ sessionHash, eventId, space, fetchFn, windowMs, 
 function handleQueueEvent(ev, origin) {
   if (!ev || typeof ev !== 'object') return null;
   if (ev.msg === 'process_completed') {
-    const data = ev.output && Array.isArray(ev.output.data) ? ev.output.data[0] : null;
+    // gradio_client's Message carries `success: bool` on every
+    // message — the old code ignored it entirely, so a completion
+    // whose output post-processing failed on the Space (e.g. the
+    // result PNG could not be written) reported the generic
+    // "finished but returned no image" instead of the real cause.
+    if (ev.success === false) {
+      const detail = ev.error || (ev.output && ev.output.error) || 'The AI service reported failure without a reason.';
+      return { outcome: 'failed', error: `AI upscaling failed on the service: ${String(detail)}`, rawEvent: rawEventSummary(ev) };
+    }
+    // `output.data` is an array in the common shape, but the protocol
+    // also produces `output: {}` (stream closed without outputs — the
+    // per-poll reconnect can replay exactly this) and non-array data.
+    // All of those used to collapse into the same generic failure
+    // with the event discarded; now each is diagnosed and the raw
+    // event is captured so the next failure names its shape.
+    const output = ev.output && typeof ev.output === 'object' ? ev.output : null;
+    const data = output && Array.isArray(output.data) ? output.data[0] : null;
+    if (data === null || data === undefined) {
+      const why = !output ? 'no output object'
+        : output.data === undefined ? 'output.data is missing'
+        : !Array.isArray(output.data) ? 'output.data is not an array'
+        : 'output.data is empty';
+      return {
+        outcome: 'failed',
+        error: `AI upscaling finished but returned no image (${why}).`,
+        rawEvent: rawEventSummary(ev),
+      };
+    }
     const outputUrl = resolveSpaceFileUrl(data, origin);
     if (!outputUrl) {
-      return { outcome: 'failed', error: 'AI upscaling finished but returned no image.' };
+      return {
+        outcome: 'failed',
+        error: 'AI upscaling finished but returned no image.',
+        rawEvent: rawEventSummary(ev),
+      };
     }
-    return {
-      outcome: 'completed',
-      outputUrl,
-      fileName: (data && data.orig_name) || 'upscaled.png',
-    };
+    const fileName = typeof data === 'string'
+      ? (data.split('/').pop() || 'upscaled.png')
+      : (data && data.orig_name) || 'upscaled.png';
+    return { outcome: 'completed', outputUrl, fileName };
   }
   if (ev.msg === 'process_failed') {
     const detail = ev.error || (ev.output && ev.output.error) || 'AI upscaling failed on the HuggingFace Space.';
-    return { outcome: 'failed', error: String(detail) };
+    return { outcome: 'failed', error: String(detail), rawEvent: rawEventSummary(ev) };
   }
   return null;
 }
@@ -363,5 +428,6 @@ module.exports = {
   joinSpaceQueue,
   parseSseEvents,
   resolveSpaceFileUrl,
+  handleQueueEvent,
   readSpaceQueue,
 };

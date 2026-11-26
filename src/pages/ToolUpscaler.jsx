@@ -57,11 +57,16 @@ import {
   runLocalUpscale,
   startAiUpscale,
   waitAiUpscale,
+  warmSpace,
   fetchUpscaledImage,
   convertBlobFormat,
   buildUpscaleZip,
   downloadBlob,
   outputFileName,
+  savePendingAiJob,
+  loadPendingAiJobs,
+  removePendingAiJob,
+  cancelLocalAiUpscale,
 } from '../services/upscalerService';
 import { runLocalAiUpscale, isModelCached } from '../services/localAiUpscale';
 
@@ -93,6 +98,9 @@ export default function ToolUpscaler() {
   const navigate = useNavigate();
   const fileRef = useRef(null);
   const cancelledRef = useRef(false);
+  // The in-flight result download's AbortController, so Stop aborts a
+  // stalled fetch instead of leaving the item stuck on "working" (E3).
+  const fetchAbortRef = useRef(null);
 
   const [items, setItems] = useState([]); // { id, file, preview, dims, status, progress, progressPct, result, error }
   const [selectedId, setSelectedId] = useState(null);
@@ -110,6 +118,13 @@ export default function ToolUpscaler() {
   const [stopping, setStopping] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  // Server AI jobs interrupted by a refresh / tab close (E4): their
+  // coordinates were persisted in sessionStorage at start time, so
+  // they can be resumed from the strip below instead of being lost.
+  // The image itself is not stored — a resumed job fetches the
+  // finished result straight from the Space.
+  const [pendingJobs, setPendingJobs] = useState(() => loadPendingAiJobs());
+  const [resumingId, setResumingId] = useState(null);
 
   // Engine toggle — the original's ENGINE_SERVER / ENGINE_LOCAL, stored
   // under the same localStorage key ('pixelboost_engine'), Server default.
@@ -159,6 +174,10 @@ export default function ToolUpscaler() {
   const switchEngine = useCallback((next) => {
     if (next === engine || busyAll || workingCount > 0) return;
     setEngine(next);
+    // Warm the Space when the Server engine is SELECTED (S3) — never
+    // on page load (standing decision). Fire-and-forget: a failed warm
+    // just means the start retry does the waking instead.
+    if (next === 'server') warmSpace().catch(() => {});
     // The original resets the mode when it is not in the new engine's
     // list (e.g. Anime has no on-device model) — its first mode is Fast.
     const nextMode = modesForEngine(next).some((m) => m.id === mode) ? mode : UPSCALE_DEFAULT_MODE;
@@ -280,9 +299,25 @@ export default function ToolUpscaler() {
       return false;
     }
     updateItem(item.id, { status: 'working', error: '', progress: localAi ? 'Starting on-device AI…' : serverAi ? 'Starting AI job…' : 'Upscaling in your browser…', progressPct: null });
+    // Declared here (not inside the try) so the catch below can see
+    // which job a terminal failure belongs to.
+    let started = null;
     try {
       if (!aiMode) {
-        const blob = await runLocalUpscale({ file: item.file, scale, format, quality });
+        // Stop cancels the finishing pass between chunks (S1); the
+        // resize draw itself is milliseconds.
+        const blob = await runLocalUpscale({
+          file: item.file, scale, format, quality,
+          shouldCancel: () => cancelledRef.current,
+          onProgress: (pct, stage) => {
+            if (cancelledRef.current) {
+              const err = new Error('Cancelled.');
+              err.code = 'cancelled';
+              throw err;
+            }
+            updateItem(item.id, { progress: `${stage} ${Math.round(pct)}%`, progressPct: Math.round(pct) });
+          },
+        });
         const fileName = outputFileName(item.file.name, 'fast', scale, format);
         const blobUrl = URL.createObjectURL(blob);
         updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: '', fileName, blob } });
@@ -320,47 +355,84 @@ export default function ToolUpscaler() {
         return false;
       }
       const idToken = currentUser ? await currentUser.getIdToken() : '';
-      const started = await startAiUpscale({
+      started = await startAiUpscale({
         imageDataUri: item.preview, scale, mode, face, format, quality,
         filename: item.file.name, idToken,
         onStartProgress: (msg) => updateItem(item.id, { progress: msg }),
       });
+      // Persist the job (E4): a refresh / tab close no longer orphans
+      // it — the resume strip offers it back. Cleared on done/error.
+      savePendingAiJob({ jobId: started.jobId, fileName: item.file.name, mode, scale, format, quality, face });
+      setPendingJobs(loadPendingAiJobs());
+      updateItem(item.id, { jobId: started.jobId });
       const done = await waitAiUpscale({
         jobId: started.jobId,
         idToken,
-        onProgress: ({ poll, queueRank, queueSize }) => {
+        onProgress: ({ poll, queueRank, queueSize, spaceDown }) => {
           if (cancelledRef.current) {
             const err = new Error('Cancelled.');
             err.code = 'cancelled';
             throw err;
           }
           updateItem(item.id, {
-            progress: queueRank !== null && queueRank !== undefined
-              ? `AI working… (queue #${queueRank}${queueSize ? ` of ${queueSize}` : ''})`
-              : `AI working… (check ${poll})`,
+            progress: spaceDown
+              ? 'AI service is waking — still waiting…'
+              : queueRank !== null && queueRank !== undefined
+                ? `AI working… (queue #${queueRank}${queueSize ? ` of ${queueSize}` : ''})`
+                : `AI working… (check ${poll})`,
           });
         },
       });
       // The Space returns a URL, not pixels — fetch it as a blob so the
-      // page can preview it and offer a download. Direct-link fallback
-      // stays available when the fetch fails (CORS / hotlink guards).
+      // page can preview it and offer a download. Bounded (30 s) and
+      // cancellable via Stop (E3): a failed fetch used to STILL mark
+      // the item 'done' with the original shown, no ZIP entry and no
+      // _errors.txt line — a "Done" that delivered nothing. Now the
+      // item fails with the real reason (and keeps the direct link so
+      // the Space file is still reachable), and the ZIP report lists it.
       let blob = null;
       let blobUrl = '';
+      const fetchController = new AbortController();
+      fetchAbortRef.current = fetchController;
       try {
-        blob = await fetchUpscaledImage(done.outputUrl);
+        blob = await fetchUpscaledImage(done.outputUrl, fetch, { signal: fetchController.signal });
+        if (cancelledRef.current) {
+          const err = new Error('Cancelled.');
+          err.code = 'cancelled';
+          throw err;
+        }
         if (format !== 'png') blob = await convertBlobFormat(blob, format, quality);
         blobUrl = URL.createObjectURL(blob);
-      } catch {
-        blob = null;
-        blobUrl = '';
+      } catch (fetchErr) {
+        fetchAbortRef.current = null;
+        if (fetchErr && fetchErr.code === 'cancelled') throw fetchErr;
+        removePendingAiJob(started.jobId);
+        setPendingJobs(loadPendingAiJobs());
+        failItem(item.id, fetchErr.message || 'Could not download the upscaled image.');
+        updateItem(item.id, { outputUrl: done.outputUrl });
+        return false;
       }
+      fetchAbortRef.current = null;
+      removePendingAiJob(started.jobId);
+      setPendingJobs(loadPendingAiJobs());
       const fileName = done.resultFilename || outputFileName(item.file.name, mode, scale, format);
       updateItem(item.id, { status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: done.outputUrl, fileName, blob } });
       return true;
     } catch (e) {
       if (e && e.code === 'cancelled') {
+        // A stopped job keeps running on the Space — it stays in the
+        // resume strip (E4), so the user can pick it up instead of
+        // paying for the work twice.
         updateItem(item.id, { status: 'ready', progress: '', progressPct: null, error: '' });
         return false;
+      }
+      // A server-declared terminal failure means the job is dead —
+      // drop it from the resume strip. A client-side give-up
+      // (ai-timeout / poll-failed) keeps it resumable: the Space job
+      // may still finish.
+      if (e && e.code === 'ai-failed' && started?.jobId) {
+        removePendingAiJob(started.jobId);
+        setPendingJobs(loadPendingAiJobs());
       }
       failItem(item.id, e.message || 'Upscale failed — please try again.');
       return false;
@@ -371,19 +443,20 @@ export default function ToolUpscaler() {
     // Guard on ANY item working, not just this one: two concurrent
     // single-item runs would fight over the Space queue and the
     // local model session. (The per-item buttons are disabled the
-    // same way; this guard is the second line of defence.)
-    if (!item || item.status === 'working' || busyAll || stopping || anyWorking) return;
+    // same way; this guard is the second line of defence.) A resumed
+    // item has no file (E4) and cannot be re-run.
+    if (!item || !item.file || item.status === 'working' || busyAll || stopping || anyWorking || resumingId) return;
     cancelledRef.current = false;
     try {
       await upscaleOne(item);
     } finally {
       setStopping(false);
     }
-  }, [upscaleOne, busyAll, stopping, anyWorking]);
+  }, [upscaleOne, busyAll, stopping, anyWorking, resumingId]);
 
   const upscaleAll = useCallback(async () => {
     const pending = items.filter((it) => it.status !== 'done' && it.status !== 'working');
-    if (!pending.length || busyAll) return;
+    if (!pending.length || busyAll || resumingId) return;
     const pre = gate.preflight();
     if (!pre.allowed) {
       setNotice(gateDenialText(pre.reason));
@@ -407,15 +480,96 @@ export default function ToolUpscaler() {
       setBusyAll(false);
       setStopping(false);
     }
-  }, [items, busyAll, gate, upscaleOne]);
+  }, [items, busyAll, gate, upscaleOne, resumingId]);
 
   const stopAll = useCallback(() => {
     cancelledRef.current = true;
+    // Stop must also reach the places the cancelled flag cannot: a
+    // stalled result download (aborts its fetch at once, E3) and a
+    // stalled on-device model download (terminates the worker and
+    // aborts the model fetch, E7). Both are safe no-ops when nothing
+    // of that kind is running.
+    try { fetchAbortRef.current?.abort(); } catch { /* already settled */ }
+    try { cancelLocalAiUpscale(); } catch { /* nothing running */ }
     // Do NOT clear busyAll here: the loop is still awaiting the
     // current item, and clearing it would re-enable Upscale buttons
     // while a job is in flight. `stopping` carries the "Stop was
     // clicked, waiting for the run to exit" state instead.
     setStopping(true);
+  }, []);
+
+  // Resume an interrupted Server AI job (E4): poll it until it is
+  // done, then fetch the finished result straight from the Space.
+  // The original file is gone (a refresh emptied the queue), so the
+  // resumed item has no file and cannot be re-run — it carries the
+  // result blob for preview and ZIP. Stop works during a resume: the
+  // poll checks cancelledRef and the fetch uses fetchAbortRef.
+  const resumeJob = useCallback(async (pending) => {
+    if (!pending || busyAll || workingCount > 0 || resumingId) return;
+    const resumePre = gate.preflight();
+    if (!resumePre.allowed) {
+      setNotice(gateDenialText(resumePre.reason));
+      return;
+    }
+    cancelledRef.current = false;
+    setResumingId(pending.jobId);
+    setNotice(`Resuming ${pending.fileName || 'upscale'}…`);
+    try {
+      const idToken = currentUser ? await currentUser.getIdToken() : '';
+      const done = await waitAiUpscale({
+        jobId: pending.jobId,
+        idToken,
+        onProgress: ({ spaceDown, queueRank }) => {
+          if (cancelledRef.current) {
+            const err = new Error('Cancelled.');
+            err.code = 'cancelled';
+            throw err;
+          }
+          setNotice(spaceDown
+            ? 'AI service is waking — still waiting…'
+            : `Resuming ${pending.fileName || 'upscale'}…${queueRank !== null && queueRank !== undefined ? ` (queue #${queueRank})` : ''}`);
+        },
+      });
+      const fetchController = new AbortController();
+      fetchAbortRef.current = fetchController;
+      let blob;
+      try {
+        blob = await fetchUpscaledImage(done.outputUrl, fetch, { signal: fetchController.signal });
+        if (cancelledRef.current) {
+          const err = new Error('Cancelled.');
+          err.code = 'cancelled';
+          throw err;
+        }
+        if (pending.format && pending.format !== 'png') blob = await convertBlobFormat(blob, pending.format, pending.quality || 95);
+      } finally {
+        fetchAbortRef.current = null;
+      }
+      const blobUrl = URL.createObjectURL(blob);
+      const fileName = done.resultFilename || outputFileName(pending.fileName, pending.mode, pending.scale, pending.format);
+      const item = { id: uid(), file: null, preview: blobUrl, dims: null, status: 'done', progress: '', progressPct: null, result: { blobUrl, outputUrl: done.outputUrl, fileName, blob }, error: '' };
+      setItems((prev) => [...prev, item]);
+      setSelectedId((prev) => prev || item.id);
+      removePendingAiJob(pending.jobId);
+      setPendingJobs(loadPendingAiJobs());
+      setNotice('');
+    } catch (e) {
+      if (e && e.code === 'cancelled') {
+        setNotice('');
+      } else if (e && e.code === 'ai-failed') {
+        removePendingAiJob(pending.jobId);
+        setPendingJobs(loadPendingAiJobs());
+        setNotice(`Could not resume ${pending.fileName || 'upscale'}: ${e.message || 'the AI job failed.'}`);
+      } else {
+        setNotice(`Could not resume ${pending.fileName || 'upscale'}: ${e.message || 'please try again.'}`);
+      }
+    } finally {
+      setResumingId(null);
+    }
+  }, [busyAll, workingCount, resumingId, gate, currentUser]);
+
+  const dismissPendingJob = useCallback((jobId) => {
+    removePendingAiJob(jobId);
+    setPendingJobs(loadPendingAiJobs());
   }, []);
 
   const downloadZip = useCallback(async () => {
@@ -519,6 +673,42 @@ export default function ToolUpscaler() {
                 </div>
               )}
 
+              {pendingJobs.length > 0 && (
+                <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/30 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 mb-2">
+                    Interrupted AI upscale{pendingJobs.length === 1 ? '' : 's'} — resume?
+                  </p>
+                  <p className="text-[11px] text-blue-600 dark:text-blue-300/80 mb-3 leading-relaxed">
+                    These AI jobs were started earlier but the tab was closed or refreshed. The result is still on the AI service — resume to fetch it.
+                  </p>
+                  <div className="space-y-2">
+                    {pendingJobs.map((job) => (
+                      <div key={job.jobId} className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold truncate min-w-0 flex-1" title={job.fileName || job.jobId}>
+                          {job.fileName || 'upscale'} · {job.mode || 'ai-plus'} {job.scale ? `${job.scale}×` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => resumeJob(job)}
+                          disabled={busyAll || workingCount > 0 || resumingId === job.jobId}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold"
+                        >
+                          {resumingId === job.jobId ? 'Resuming…' : 'Resume'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => dismissPendingJob(job.jobId)}
+                          disabled={resumingId === job.jobId}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 text-[11px] font-bold"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/*
                 Settings + grid render ALWAYS (2026-11-25): the old
                 `{items.length > 0 &&` gate hid the whole settings
@@ -555,6 +745,10 @@ export default function ToolUpscaler() {
                               status={it.status === 'error' ? 'failed' : it.status}
                               progressPct={it.status === 'working' ? (it.progressPct ?? undefined) : undefined}
                               error={it.status === 'error' ? it.error : ''}
+                              // A failed result fetch keeps the Space
+                              // file's direct link (E3) so the user can
+                              // still open the upscaled image.
+                              directUrl={it.status === 'error' ? (it.outputUrl || undefined) : undefined}
                               fit="cover"
                               aspect="square"
                               showStatusLine={false}
@@ -569,7 +763,8 @@ export default function ToolUpscaler() {
                                 <button
                                   type="button"
                                   onClick={(e) => { e.stopPropagation(); upscaleItem(it); }}
-                                  disabled={busyAll || stopping || workingCount > 0}
+                                  disabled={busyAll || stopping || workingCount > 0 || resumingId || !it.file}
+                                  title={!it.file ? 'Resumed result — the original file is not available to re-run' : undefined}
                                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold"
                                 >
                                   {it.status === 'done' ? 'Again' : it.status === 'error' ? 'Retry' : 'Upscale'}
@@ -707,8 +902,9 @@ export default function ToolUpscaler() {
                       old code only showed it during Upscale All, so a
                       single-item run had no Stop at all. While stopping
                       it reads "Stopping…" and stays disabled until the
-                      loop actually exits. */}
-                    {(busyAll || workingCount > 0) ? (
+                      loop actually exits. It also shows during a job
+                      resume (E4), which runs outside Upscale All. */}
+                    {(busyAll || workingCount > 0 || resumingId) ? (
                       <button
                         onClick={stopAll}
                         disabled={stopping}
@@ -720,7 +916,7 @@ export default function ToolUpscaler() {
                       <>
                         <button
                           onClick={upscaleAll}
-                          disabled={items.length === 0 || workingCount > 0 || items.every((it) => it.status === 'done')}
+                          disabled={items.length === 0 || workingCount > 0 || resumingId || items.every((it) => it.status === 'done')}
                           title={items.length === 0 ? 'Add images to upscale' : items.every((it) => it.status === 'done') ? 'All images are already upscaled' : undefined}
                           className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider"
                         >
@@ -747,7 +943,7 @@ export default function ToolUpscaler() {
 
                     <button
                       onClick={clearAll}
-                      disabled={busyAll || stopping || workingCount > 0 || items.length === 0}
+                      disabled={busyAll || stopping || workingCount > 0 || resumingId || items.length === 0}
                       title={items.length === 0 ? 'Nothing to clear yet' : undefined}
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-300 dark:border-gray-700 hover:border-red-400 disabled:opacity-50 text-xs font-bold"
                     >

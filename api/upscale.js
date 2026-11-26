@@ -87,6 +87,10 @@ const HF_JOIN_TIMEOUT_MS = 10000;
 // One bounded SSE read per poll; auth + Firestore read + 40 s window
 // + response stays well inside the 60 s cap.
 const SSE_READ_WINDOW_MS = 40000;
+// Consecutive failed queue reads before the job fails with the real
+// error instead of answering "running" to the TTL (see handlePoll).
+// 3 strikes ≈ 2 min of dead Space, far short of the 27.5-min TTL.
+const MAX_POLL_FAILURES = 3;
 const POLL_JOB_TTL_MS = jobs.JOB_TTL_MS;
 
 const DATA_URI_RE = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
@@ -309,6 +313,14 @@ async function handleStart(req, res, body, uid, deps) {
       });
       return;
     }
+    if (err && err.code === 'HF_QUEUE_FULL') {
+      sendJson(res, 429, {
+        ok: false,
+        error: 'The AI queue is full — please try again in a few minutes.',
+        code: 'queue-full',
+      });
+      return;
+    }
     sendJson(res, 502, {
       ok: false,
       error: 'AI upscaling failed — please try again.',
@@ -348,6 +360,13 @@ async function handleStart(req, res, body, uid, deps) {
     hfEventId: eventId,
     queueRank: null,
     queueSize: null,
+    // Consecutive failed queue reads (reset on any successful read).
+    // After MAX_POLL_FAILURES the job fails with the REAL last error
+    // instead of answering "running" until the 27.5-min TTL expires.
+    pollFailures: 0,
+    // Raw Gradio event of the last unresolvable completion, for
+    // diagnosis (see handlePoll 'failed' branch).
+    lastRawEvent: null,
     error: null,
     outputUrl: null,
     resultFilename: outputFilename(body.filename, scale, format, mode),
@@ -436,18 +455,54 @@ async function handlePoll(req, res, uid, deps) {
       space,
       windowMs: SSE_READ_WINDOW_MS,
     });
-  } catch {
-    // A failed read leaves the job running — the next poll retries.
+  } catch (err) {
+    // A failed read used to answer 200 { status: 'running' } for ANY
+    // error, so the client polled a dead job for up to 27.5 min and
+    // finally failed with the generic 'ai-timeout' — the real cause
+    // (Space down, event expired, network blip) was never surfaced.
+    // Distinguish them now:
+    //  - HF_SPACE_UNAVAILABLE (503 / unreachable: the Space is
+    //    sleeping or down) and other read errors: still 'running',
+    //    but flagged spaceDown with the real message, and counted.
+    //    After MAX_POLL_FAILURES consecutive failures the job fails
+    //    with the real last error instead of hanging to the TTL.
+    //  - HF_EVENT_LOST naming a 404: the event is gone (Space
+    //    restarted / event expired) — the job cannot be recovered,
+    //    fail it at once like the 'lost' outcome below.
+    const code = (err && err.code) || '';
+    const message = (err && err.message) || 'Could not read the AI job.';
+    const isLost404 = code === 'HF_EVENT_LOST' && /404/.test(message);
+    if (isLost404) {
+      const lostMessage = 'The AI job was lost (the Space may have restarted). Please try again.';
+      console.error('[upscale] poll lost job', jobId, message);
+      await jobs.updateJob(db, jobId, { status: 'error', error: lostMessage, updatedAt: nowMs() }).catch(() => {});
+      sendJson(res, 200, { ok: true, status: 'error', jobId, error: lostMessage });
+      return;
+    }
+    const failures = (job.pollFailures || 0) + 1;
+    console.error('[upscale] poll read failed', jobId, code, message, `failure ${failures}/${MAX_POLL_FAILURES}`);
+    if (failures >= MAX_POLL_FAILURES) {
+      const deadMessage = code === 'HF_SPACE_UNAVAILABLE'
+        ? `The AI service is unreachable (${message}). Please try again in a bit.`
+        : `Could not check the AI job (${message}). Please try again.`;
+      await jobs.updateJob(db, jobId, {
+        status: 'error', error: deadMessage, pollFailures: failures, updatedAt: nowMs(),
+      }).catch(() => {});
+      sendJson(res, 200, { ok: true, status: 'error', jobId, error: deadMessage });
+      return;
+    }
+    await jobs.updateJob(db, jobId, { pollFailures: failures, updatedAt: nowMs() }).catch(() => {});
     sendJson(res, 200, {
       ok: true, status: 'running', jobId, scale: job.scale, mode: job.mode,
       queueRank: job.queueRank, queueSize: job.queueSize,
+      spaceDown: true, spaceError: message,
     });
     return;
   }
   const now = nowMs();
   if (outcome.outcome === 'completed') {
     await jobs.updateJob(db, jobId, {
-      status: 'done', outputUrl: outcome.outputUrl, updatedAt: now,
+      status: 'done', outputUrl: outcome.outputUrl, pollFailures: 0, updatedAt: now,
     }).catch(() => {});
     sendJson(res, 200, {
       ok: true, status: 'done', jobId, scale: job.scale, mode: job.mode,
@@ -456,15 +511,22 @@ async function handlePoll(req, res, uid, deps) {
     return;
   }
   if (outcome.outcome === 'failed') {
+    // The raw Gradio event goes into the job doc AND the server log:
+    // an unresolvable completion is undiagnosable from the generic
+    // message alone (see hfSpaceClient.handleQueueEvent).
+    if (outcome.rawEvent) {
+      console.error('[upscale] job failed, raw event', jobId, outcome.rawEvent);
+    }
     await jobs.updateJob(db, jobId, {
-      status: 'error', error: outcome.error || 'AI upscaling failed.', updatedAt: now,
+      status: 'error', error: outcome.error || 'AI upscaling failed.',
+      lastRawEvent: outcome.rawEvent || null, pollFailures: 0, updatedAt: now,
     }).catch(() => {});
     sendJson(res, 200, { ok: true, status: 'error', jobId, error: outcome.error || 'AI upscaling failed.' });
     return;
   }
   if (outcome.outcome === 'lost') {
     const message = 'The AI job was lost (the Space may have restarted). Please try again.';
-    await jobs.updateJob(db, jobId, { status: 'error', error: message, updatedAt: now }).catch(() => {});
+    await jobs.updateJob(db, jobId, { status: 'error', error: message, pollFailures: 0, updatedAt: now }).catch(() => {});
     sendJson(res, 200, { ok: true, status: 'error', jobId, error: message });
     return;
   }
@@ -473,6 +535,7 @@ async function handlePoll(req, res, uid, deps) {
   await jobs.updateJob(db, jobId, {
     queueRank: outcome.rank ?? job.queueRank,
     queueSize: outcome.queueSize ?? job.queueSize,
+    pollFailures: 0,
     updatedAt: now,
   }).catch(() => {});
   sendJson(res, 200, {
@@ -558,5 +621,6 @@ module.exports.AI_MAX_INPUT_PIXELS = AI_MAX_INPUT_PIXELS;
 module.exports.MAX_OUTPUT_PIXELS = MAX_OUTPUT_PIXELS;
 module.exports.MAX_DATA_URI_CHARS = MAX_DATA_URI_CHARS;
 module.exports.SSE_READ_WINDOW_MS = SSE_READ_WINDOW_MS;
+module.exports.MAX_POLL_FAILURES = MAX_POLL_FAILURES;
 module.exports.HF_UPLOAD_TIMEOUT_MS = HF_UPLOAD_TIMEOUT_MS;
 module.exports.HF_JOIN_TIMEOUT_MS = HF_JOIN_TIMEOUT_MS;

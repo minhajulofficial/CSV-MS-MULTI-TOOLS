@@ -112,7 +112,7 @@ workerScope.onmessage = async (event) => {
   };
   try {
     const { session, inputName, outputName } = await ensureSession(
-      (p) => postProgress('download', p),
+      (p, kind) => postProgress(kind === 'cached' ? 'cached' : 'download', p),
       () => {},
       modelKey,
       async () => ort,

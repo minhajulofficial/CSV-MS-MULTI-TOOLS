@@ -14,15 +14,16 @@
 //
 // Everything runs locally: no image ever leaves the device.
 
-import { hasAlpha, extractAlpha, compositeOverWhite, combineStraight } from './alphaPreserve';
+import { hasAlpha, extractAlpha, compositeOverWhite, combineStraight } from './alphaPreserve.js';
 import {
   MODEL_FETCH_TIMEOUT_MS,
   loadOrtFromCdn,
   ensureSession,
   inferTiled,
   yieldToUi,
+  cancelModelDownload,
   __resetLocalAiCoreForTests,
-} from './localAiCore';
+} from './localAiCore.js';
 
 // Re-exported so existing importers (and the service-level tests)
 // keep working after the core split: the pins live in localAiCore.js.
@@ -39,7 +40,7 @@ export {
   inferTiled,
   isModelCached,
   modelSizeEstimateMB,
-} from './localAiCore';
+} from './localAiCore.js';
 
 // OffscreenCanvas keeps off-main-thread rendering nice, but older Safari /
 // some webviews don't have it — fall back to a regular canvas for them.
@@ -212,8 +213,12 @@ async function runInferenceViaWorker({ imageData, modelKey, onProgress, workerFa
       try {
         if (msg.type === 'progress') {
           // Same staging as the main-thread path: download 0–90%,
-          // inference 2–90%.
-          if (msg.phase === 'download') onProgress(Math.min(90, msg.pct * 0.9), 'Downloading AI model…');
+          // inference 2–90%. A 'cached' phase is a CacheStorage hit,
+          // not a download — it used to arrive as phase 'download'
+          // with pct 90 and show as "Downloading AI model… 81%" on
+          // every warm run (S6); it now reads as cached at 90%.
+          if (msg.phase === 'cached') onProgress(Math.min(90, msg.pct), 'Model already on this device…');
+          else if (msg.phase === 'download') onProgress(Math.min(90, msg.pct * 0.9), 'Downloading AI model…');
           else onProgress(Math.min(90, 2 + msg.pct * 0.88), 'Running AI inference…');
         } else if (msg.type === 'done') {
           settle(resolve, { data: msg.data, width: msg.width, height: msg.height }, false);
@@ -319,7 +324,7 @@ export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format =
     // image can still freeze the tab the old way. This is the
     // degraded path, not the default.
     const { session, inputName, outputName, ort } = await ensureSession(
-      (p) => onProgress(p * 0.9, 'Downloading AI model…'),
+      (p, kind) => onProgress(p * 0.9, kind === 'cached' ? 'Model already on this device…' : 'Downloading AI model…'),
       () => {},
       modelKey,
       ortLoader,
@@ -378,6 +383,19 @@ export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format =
 
   const mime = format === 'jpg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
   return canvasToBlob(outCanvas, mime, qualityArg);
+}
+
+// Stop during a model download (E7): terminates the shared worker at
+// once (an in-flight worker run rejects with code 'cancelled') and
+// aborts an in-flight main-thread model fetch (which rejects with
+// code 'cancelled' instead of waiting for the 120 s timeout). Safe to
+// call when nothing is running — both halves no-op. The page's Stop
+// calls this in addition to setting its cancelled flag, because a
+// fully stalled download posts no progress for the flag to be checked
+// against.
+export function cancelLocalAiUpscale() {
+  killSharedWorker();
+  cancelModelDownload();
 }
 
 // Test-only: drop cached sessions (a failed download must be retriable,

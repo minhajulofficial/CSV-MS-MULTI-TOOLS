@@ -53,6 +53,15 @@ export const UPSCALE_LOCAL_MODES = [
   { id: 'ai-plus', label: 'AI Plus', hint: 'On your PC — same x4v3 model as AI (a public x4plus ONNX exists but is not swapped in yet)' },
 ];
 
+// Re-exported from the local-AI module so the page can cancel an
+// on-device run (Stop during a model download, E7) without importing
+// localAiUpscale directly: the jsdom test stubs for localAiUpscale
+// carry only its old export names, while the upscalerService stub
+// re-exports everything from this module (`export *`), so a name
+// added here stays importable by the page under test. localAiUpscale
+// does not import this module, so there is no import cycle.
+export { cancelLocalAiUpscale } from './localAiUpscale.js';
+
 export function modesForEngine(engine) {
   return engine === 'local' ? UPSCALE_LOCAL_MODES : UPSCALE_SERVER_MODES;
 }
@@ -78,8 +87,15 @@ export const UPSCALE_MAX_UPLOAD_BYTES = 3145710;
 export const UPSCALE_MAX_BATCH = 50;
 // The per-pixel Fast finishing pass (UnsharpMask + Contrast +
 // Saturation over a full-res ImageData) is skipped above this output
-// size so a 40 MP output cannot spike memory on a phone.
-export const UPSCALE_FINISHING_MAX_MP = 12;
+// size. It used to be 12 MP — but the pass is pure JS on the main
+// thread (~650M ops + a 192 MB temp at 12 MP), so a multi-MP Fast run
+// froze the tab for seconds and Stop could not interrupt it (S1).
+// At 4 MP the async chunked pass below still finishes in well under
+// a second on a phone; above it the resize alone (canvas, GPU-backed)
+// is fast and the unsharpened output is the trade-off. The sync
+// applyFastFinishing() stays for small images in tests; the run path
+// below uses the async version at every size.
+export const UPSCALE_FINISHING_MAX_MP = 4;
 export const UPSCALE_MAX_INPUT_MP = 4; // AI modes: input cap (the original's 4 MP)
 export const UPSCALE_MAX_OUTPUT_MP = 40; // Fast mode: output cap (the original's 40 MP)
 export const UPSCALE_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -95,6 +111,7 @@ const CODE_MESSAGES = {
   'ai-input-too-large': 'Image is too large for AI mode (over 4 MP). Use Fast mode for large sources.',
   'output-too-large': 'That scale would make an image over 40 MP. Try a smaller scale.',
   'space-unavailable': 'The free AI service is starting up — please try again in a minute.',
+  'queue-full': 'The AI queue is full — please try again in a few minutes.',
   'job-expired': 'Job expired — please start a new upscale.',
   'job-lost': 'The AI job was lost (the service may have restarted). Please try again.',
   unauthenticated: 'Sign in required.',
@@ -360,6 +377,149 @@ export function applyFastFinishing(image, scale) {
   return { data: finished, width, height, params };
 }
 
+// ── Async, chunked, cancellable finishing (S1 fallback) ───────────────
+// The sync pass above cannot be interrupted: one call blocks the main
+// thread for the whole image, so Stop is dead during it and the tab
+// freezes for seconds on multi-MP outputs. Moving it into a worker
+// was the preferred fix, but it needs a new worker entry file (the
+// fix brief's editable list does not include one) and a worker chunk
+// that cannot be proven without a live build — so the sanctioned
+// fallback instead: the same math, run in row-chunks with a macrotask
+// yield between chunks (the tab stays responsive) and a cancellation
+// check before every chunk (Stop works mid-pass). `hooks` is
+// { shouldCancel?: () => boolean, onProgress?: (fraction) => void }.
+// A cancelled run rejects with an Error whose code is 'cancelled',
+// the same shape the page's Stop path already handles. The sync
+// functions above are untouched — existing tests keep using them.
+export const yieldToUi = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// Rows per chunk: 64 rows of a 4 MP image is ~1M pixels per yield —
+// small enough to keep the tab responsive, large enough that the
+// yields do not dominate the runtime.
+export const FINISHING_CHUNK_ROWS = 64;
+
+function throwIfCancelled(hooks) {
+  if (hooks && typeof hooks.shouldCancel === 'function' && hooks.shouldCancel()) {
+    const err = new Error('Cancelled.');
+    err.code = 'cancelled';
+    throw err;
+  }
+}
+
+export async function gaussianBlurAsync(data, width, height, sigma, hooks) {
+  const { kernel, radius, sum } = gaussianKernel(sigma);
+  const tmp = new Float32Array(data.length);
+  const out = new Uint8ClampedArray(data.length);
+  // Horizontal pass, chunked by rows.
+  for (let y0 = 0; y0 < height; y0 += FINISHING_CHUNK_ROWS) {
+    throwIfCancelled(hooks);
+    const y1 = Math.min(height, y0 + FINISHING_CHUNK_ROWS);
+    for (let y = y0; y < y1; y++) {
+      for (let x = 0; x < width; x++) {
+        for (let c = 0; c < 3; c++) {
+          let acc = 0;
+          for (let k = -radius; k <= radius; k++) {
+            const sx = Math.max(0, Math.min(width - 1, x + k));
+            acc += data[(y * width + sx) * 4 + c] * kernel[k + radius];
+          }
+          tmp[(y * width + x) * 4 + c] = acc / sum;
+        }
+        tmp[(y * width + x) * 4 + 3] = data[(y * width + x) * 4 + 3];
+      }
+    }
+    if (hooks && typeof hooks.onProgress === 'function') hooks.onProgress((y1 / height) * 0.5);
+    await yieldToUi();
+  }
+  // Vertical pass, chunked by rows.
+  for (let y0 = 0; y0 < height; y0 += FINISHING_CHUNK_ROWS) {
+    throwIfCancelled(hooks);
+    const y1 = Math.min(height, y0 + FINISHING_CHUNK_ROWS);
+    for (let y = y0; y < y1; y++) {
+      for (let x = 0; x < width; x++) {
+        for (let c = 0; c < 3; c++) {
+          let acc = 0;
+          for (let k = -radius; k <= radius; k++) {
+            const sy = Math.max(0, Math.min(height - 1, y + k));
+            acc += tmp[(sy * width + x) * 4 + c] * kernel[k + radius];
+          }
+          out[(y * width + x) * 4 + c] = Math.round(acc / sum);
+        }
+        out[(y * width + x) * 4 + 3] = data[(y * width + x) * 4 + 3];
+      }
+    }
+    if (hooks && typeof hooks.onProgress === 'function') hooks.onProgress(0.5 + (y1 / height) * 0.5);
+    await yieldToUi();
+  }
+  return out;
+}
+
+export async function applyUnsharpMaskAsync(data, width, height, { radius, percent, threshold }, hooks) {
+  const blur = await gaussianBlurAsync(data, width, height, radius, hooks);
+  const out = new Uint8ClampedArray(data.length);
+  const boost = percent / 100;
+  for (let y0 = 0; y0 < height; y0 += FINISHING_CHUNK_ROWS) {
+    throwIfCancelled(hooks);
+    const y1 = Math.min(height, y0 + FINISHING_CHUNK_ROWS);
+    for (let y = y0; y < y1; y++) {
+      const row = y * width * 4;
+      for (let x = 0; x < width; x++) {
+        const i = row + x * 4;
+        for (let c = 0; c < 3; c++) {
+          const orig = data[i + c];
+          const diff = orig - blur[i + c];
+          out[i + c] = Math.abs(diff) >= threshold
+            ? Math.max(0, Math.min(255, Math.round(orig + diff * boost)))
+            : orig;
+        }
+        out[i + 3] = data[i + 3];
+      }
+    }
+    await yieldToUi();
+  }
+  return out;
+}
+
+export async function applyContrastSaturationAsync(data, contrast, saturation, hooks) {
+  const n = Math.floor(data.length / 4);
+  if (!n) return new Uint8ClampedArray(data);
+  let mean = 0;
+  for (let i = 0; i < n; i++) {
+    mean += 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+  }
+  mean /= n;
+  const out = new Uint8ClampedArray(data.length);
+  // Chunk by flat pixel count (FINISHING_CHUNK_ROWS * 256 pixels per
+  // chunk) — this stage does not need the row width.
+  const CHUNK_PIXELS = FINISHING_CHUNK_ROWS * 256;
+  for (let p0 = 0; p0 < n; p0 += CHUNK_PIXELS) {
+    throwIfCancelled(hooks);
+    const p1 = Math.min(n, p0 + CHUNK_PIXELS);
+    for (let i = p0; i < p1; i++) {
+      const o = i * 4;
+      const gray = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+      for (let c = 0; c < 3; c++) {
+        const contrasted = mean + (data[o + c] - mean) * contrast;
+        out[o + c] = Math.max(0, Math.min(255, Math.round(gray + (contrasted - gray) * saturation)));
+      }
+      out[o + 3] = data[o + 3];
+    }
+    await yieldToUi();
+  }
+  return out;
+}
+
+// Async twin of applyFastFinishing: same params, same result shape,
+// chunked + cancellable. The run path (runLocalUpscale) uses this at
+// every size; the sync version stays for tests and small callers.
+export async function applyFastFinishingAsync(image, scale, hooks) {
+  const { data, width, height } = image;
+  const params = finishingParamsFor(scale, detectLowChroma(data));
+  throwIfCancelled(hooks);
+  const sharpened = await applyUnsharpMaskAsync(data, width, height, params, hooks);
+  const finished = await applyContrastSaturationAsync(sharpened, params.contrast, params.saturation, hooks);
+  return { data: finished, width, height, params };
+}
+
 // Fast mode — the original's local engine: canvas resize with
 // high-quality smoothing + the Pillow finishing pass above (ported to
 // ImageData). Two-step resize for scale >= 4 (2x intermediate, then
@@ -369,12 +529,15 @@ export function applyFastFinishing(image, scale) {
 // transparent-black, which used to turn transparent PNGs' JPG output
 // black. PNG/WebP keep their alpha (no fill).
 // The finishing pass is skipped above UPSCALE_FINISHING_MAX_MP of
-// output (memory bound on phones); the resize itself still runs.
+// output (memory + main-thread bound on phones); the resize itself still runs.
 // GIF input decodes to its first frame (createImageBitmap behaviour).
-// NOTE: Fast is one synchronous draw — it cannot be interrupted
-// mid-draw. Stop only takes effect between tiles (local AI) or between
-// polls (server AI); a Fast run finishes in milliseconds either way.
-export async function runLocalUpscale({ file, scale = UPSCALE_DEFAULT_SCALE, format = UPSCALE_DEFAULT_FORMAT, quality = UPSCALE_DEFAULT_QUALITY } = {}) {
+// NOTE: the resize is one synchronous draw and cannot be interrupted
+// mid-draw, but the finishing pass below is the async chunked version
+// (applyFastFinishingAsync): Stop takes effect between chunks via the
+// `shouldCancel` hook the page passes (cancelledRef), and the tab
+// stays responsive while it runs. A Fast run's draw itself finishes
+// in milliseconds; the pass used to be the multi-second freeze.
+export async function runLocalUpscale({ file, scale = UPSCALE_DEFAULT_SCALE, format = UPSCALE_DEFAULT_FORMAT, quality = UPSCALE_DEFAULT_QUALITY, shouldCancel, onProgress } = {}) {
   if (!file) throw new Error('Please choose an image first.');
   if (!UPSCALE_SCALES.includes(scale)) throw new Error(CODE_MESSAGES['bad-scale']);
   if (!UPSCALE_FORMATS.includes(format)) throw new Error(CODE_MESSAGES['bad-format']);
@@ -433,10 +596,17 @@ export async function runLocalUpscale({ file, scale = UPSCALE_DEFAULT_SCALE, for
   }
   if (typeof bitmap.close === 'function') bitmap.close();
   // Finishing pass on the resized pixels (bounded by output MP).
+  // Async + chunked (S1 fallback): the tab stays responsive and Stop
+  // cancels between chunks — the old sync call froze the tab here.
   if (outMp <= UPSCALE_FINISHING_MAX_MP) {
     const ctx = canvas.getContext('2d');
     const img = ctx.getImageData(0, 0, outW, outH);
-    const finished = applyFastFinishing(img, scale);
+    const finished = await applyFastFinishingAsync(img, scale, {
+      shouldCancel,
+      onProgress: typeof onProgress === 'function'
+        ? (fraction) => onProgress(Math.round(fraction * 100), 'Sharpening…')
+        : undefined,
+    });
     ctx.putImageData(new ImageData(finished.data, outW, outH), 0, 0);
   }
   const q = format === 'png' ? undefined : Math.min(1, Math.max(0.01, Number(quality) / 100));
@@ -477,15 +647,20 @@ function mapServerError(data, res, fallback) {
 // poll does one bounded (~40 s) read of the Space queue, advancing the
 // Firestore job. The client polls sequentially until done/error.
 
-export async function startAiUpscale({ imageDataUri, scale = UPSCALE_DEFAULT_SCALE, mode = 'ai-plus', face = false, format = UPSCALE_DEFAULT_FORMAT, quality = UPSCALE_DEFAULT_QUALITY, filename = '', idToken = '', fetchFn = fetch, onStartProgress, retryDelayMs = 3000, sleepFn = sleep } = {}) {
+// Cold-start back-off for the Space (S3/E2): the free Space wakes in
+// 30–60 s, but the start used to retry exactly ONCE after 3 s — the
+// first Server AI run of the day failed twice in a row. Retries now
+// span ~60 s: the first delay is `retryDelayMs` (default 3 s, kept so
+// existing callers/tests that pass 0 still work), then 10 s, 20 s and
+// 25 s — 5 attempts in total. Only 503 space-unavailable (and a
+// network throw, which is how a waking Space can also present) is
+// retried; 400s, 429 queue-full and 502s fail at once.
+export const AI_START_BACKOFF_MS = [3000, 10000, 20000, 25000];
+
+export async function startAiUpscale({ imageDataUri, scale = UPSCALE_DEFAULT_SCALE, mode = 'ai-plus', face = false, format = UPSCALE_DEFAULT_FORMAT, quality = UPSCALE_DEFAULT_QUALITY, filename = '', idToken = '', fetchFn = fetch, onStartProgress, retryDelayMs = 3000, maxStartAttempts = 5, sleepFn = sleep } = {}) {
+  const delays = [retryDelayMs, ...AI_START_BACKOFF_MS.slice(1)];
   let lastErr;
-  // A sleeping Space answers the start with 503 space-unavailable
-  // almost immediately (it is waking, not dead). Retry the start ONCE
-  // after a short delay and tell the page, which shows
-  // "Space is waking up — retrying…" — instead of failing a run the
-  // user would just retry by hand a second later. Any other failure
-  // (400s, 502) is not retried.
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= maxStartAttempts; attempt++) {
     let res;
     try {
       res = await fetchFn('/api/upscale', {
@@ -498,15 +673,20 @@ export async function startAiUpscale({ imageDataUri, scale = UPSCALE_DEFAULT_SCA
       });
     } catch (err) {
       lastErr = err;
-      break;
+      if (attempt < maxStartAttempts) {
+        if (typeof onStartProgress === 'function') onStartProgress('The AI service is waking up — retrying…');
+        await sleepFn(delays[attempt - 1] ?? 25000);
+        continue;
+      }
+      throw new Error('Could not reach the AI service — please check your connection and try again.');
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
       const err = mapServerError(data, res, 'Could not start the AI upscale.');
-      if (attempt === 1 && err.code === 'space-unavailable') {
+      if (attempt < maxStartAttempts && err.code === 'space-unavailable') {
         lastErr = err;
         if (typeof onStartProgress === 'function') onStartProgress('Space is waking up — retrying…');
-        await sleepFn(retryDelayMs);
+        await sleepFn(delays[attempt - 1] ?? 25000);
         continue;
       }
       throw err;
@@ -514,6 +694,26 @@ export async function startAiUpscale({ imageDataUri, scale = UPSCALE_DEFAULT_SCA
     return data; // { ok, jobId, status: 'running', scale, mode }
   }
   throw lastErr || new Error('Could not start the AI upscale.');
+}
+
+// Warm the Space (GET /api/upscale?action=warm) so a Server AI run
+// that follows does not pay the 30–60 s cold start. Called ONLY when
+// the user SELECTS the Server engine — never on page load (standing
+// decision). Fire-and-forget from the page; never throws, never
+// blocks a run: a failed warm just means the start retry above does
+// the waking instead.
+export async function warmSpace({ fetchFn = fetch, timeoutMs = 10000 } = {}) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchFn('/api/upscale?action=warm', controller ? { signal: controller.signal } : undefined);
+    const data = await res.json().catch(() => ({}));
+    return { awake: data.awake === true };
+  } catch {
+    return { awake: false };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function pollAiJob({ jobId, idToken = '', fetchFn = fetch } = {}) {
@@ -572,6 +772,10 @@ export async function waitAiUpscale({ jobId, idToken = '', onProgress, maxPolls 
         poll,
         queueRank: data.queueRank ?? null,
         queueSize: data.queueSize ?? null,
+        // Poll honesty (E1): the server flags a read against a Space
+        // that is down/waking instead of silently reporting 'running'.
+        spaceDown: data.spaceDown === true,
+        spaceError: data.spaceError || null,
       });
     }
     if (data.status === 'done') return data;
@@ -587,12 +791,95 @@ export async function waitAiUpscale({ jobId, idToken = '', onProgress, maxPolls 
   throw err;
 }
 
-export async function fetchUpscaledImage(outputUrl, fetchFn = fetch) {
-  const res = await fetchFn(outputUrl);
-  if (!res.ok) {
-    throw new Error('Could not download the upscaled image — try the direct link instead.');
+// Fetch the finished result from the Space as a blob. Bounded by a
+// 30 s timeout (the old plain fetch could hang forever on a stalled
+// Space file) and cancellable via an AbortSignal — the page passes its
+// Stop signal, so Stop works during the result download (E3). A
+// user-cancel rejects with code 'cancelled' (the page's quiet-stop
+// shape); a timeout rejects with code 'download-timeout' and a
+// message that names the direct link. Any other failure keeps the
+// old "try the direct link" message.
+export async function fetchUpscaledImage(outputUrl, fetchFn = fetch, { timeoutMs = 30000, signal } = {}) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
+  let onAbort = null;
+  try {
+    if (controller) {
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+      if (signal) {
+        if (signal.aborted) controller.abort();
+        else {
+          onAbort = () => controller.abort();
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
+      }
+    }
+    const res = await fetchFn(outputUrl, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) {
+      throw new Error('Could not download the upscaled image — try the direct link instead.');
+    }
+    return res.blob();
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      if (signal && signal.aborted) {
+        const cancelled = new Error('Cancelled.');
+        cancelled.code = 'cancelled';
+        throw cancelled;
+      }
+      const timeoutErr = new Error('The upscaled image took too long to download — try the direct link instead.');
+      timeoutErr.code = 'download-timeout';
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', onAbort);
+    }
   }
-  return res.blob();
+}
+
+// ── Pending AI jobs (E4) ─────────────────────────────────────────────────
+// A started Server AI job used to live only in React state: a refresh
+// or tab close orphaned it on the Space with no way back. The job
+// coordinates are now persisted in sessionStorage (tab-scoped, so a
+// closed tab does not resurrect stale jobs in a new one) and the page
+// offers to resume them. The image itself is NOT stored (megabytes —
+// sessionStorage cannot hold it); a resumed job fetches the finished
+// result straight from the Space.
+export const UPSCALE_PENDING_JOBS_KEY = 'pixelboost_pending_ai_jobs';
+
+export function loadPendingAiJobs() {
+  try {
+    if (typeof sessionStorage === 'undefined') return [];
+    const raw = sessionStorage.getItem(UPSCALE_PENDING_JOBS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((j) => j && typeof j.jobId === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function storePendingAiJobs(list) {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    sessionStorage.setItem(UPSCALE_PENDING_JOBS_KEY, JSON.stringify(list));
+  } catch {
+    // Private mode / quota — resume is best-effort, never fatal.
+  }
+}
+
+export function savePendingAiJob(job) {
+  if (!job || !job.jobId) return;
+  const list = loadPendingAiJobs().filter((j) => j.jobId !== job.jobId);
+  list.push({ ...job, startedAt: job.startedAt || Date.now() });
+  storePendingAiJobs(list);
+}
+
+export function removePendingAiJob(jobId) {
+  if (!jobId) return;
+  storePendingAiJobs(loadPendingAiJobs().filter((j) => j.jobId !== jobId));
 }
 
 // Zip many upscaled results for one download — the original's bulk

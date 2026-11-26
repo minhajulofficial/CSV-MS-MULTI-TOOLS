@@ -129,19 +129,43 @@ export function canUseWebGpu() {
 // connection and still bounds the hang.
 export const MODEL_FETCH_TIMEOUT_MS = 120000;
 
+// The in-flight model download's AbortController, so Stop can abort
+// a stalled download at once instead of waiting for the next chunk or
+// the 120 s timeout (E7). Set per fetchWithProgress call, cleared in
+// its finally; cancelModelDownload() aborts whatever is current.
+let activeDownloadController = null;
+let downloadCancelRequested = false;
+
+export function cancelModelDownload() {
+  downloadCancelRequested = true;
+  try {
+    if (activeDownloadController) activeDownloadController.abort();
+  } catch {
+    // already settled
+  }
+}
+
 async function fetchWithProgress(url, onProgress, fetchFn = fetch, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  downloadCancelRequested = false;
+  activeDownloadController = controller;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   let res;
   try {
     res = await fetchFn(url, controller ? { signal: controller.signal } : undefined);
   } catch (err) {
     if (err && err.name === 'AbortError') {
+      if (downloadCancelRequested) {
+        const cancelled = new Error('Model download cancelled.');
+        cancelled.code = 'cancelled';
+        throw cancelled;
+      }
       throw new Error(`Model download timed out after ${timeoutMs} ms: ${url}`);
     }
     throw err;
   } finally {
     if (timer) clearTimeout(timer);
+    if (activeDownloadController === controller) activeDownloadController = null;
   }
   if (!res.ok) throw new Error(`Model download failed (HTTP ${res.status}).`);
   if (!res.body) return res.arrayBuffer();
@@ -192,13 +216,21 @@ async function getModelBuffer(onProgress, modelKey = 'ai', fetchFn = fetch, time
       const hit = await cache.match(url);
       if (hit && hit.ok) {
         const blob = await hit.blob();
-        if (onProgress) onProgress(90);
+        // Cache HIT, not a download: report it as kind 'cached' (the
+        // second onProgress argument) so the page never again shows
+        // "Downloading AI model… 81%" for a warm run (S6 — the old
+        // onProgress(90) was posted as phase 'download' and mapped to
+        // 81%). The pct stays 90: same staging, honest label.
+        if (onProgress) onProgress(90, 'cached');
         return await blob.arrayBuffer();
       }
     }
     // Try each mirror in order: a 404/500 on the primary must not kill
     // the run when the fallback mirror is fine. The model is cached
-    // under the URL it actually came from.
+    // under the URL it actually came from. A user CANCEL is not a
+    // mirror failure — it rethrows at once instead of starting the
+    // next mirror (which would reset the cancel flag and hang to its
+    // own 120 s timeout).
     let buffer = null;
     let lastErr = null;
     let fetchedUrl = null;
@@ -208,6 +240,7 @@ async function getModelBuffer(onProgress, modelKey = 'ai', fetchFn = fetch, time
         fetchedUrl = url;
         break;
       } catch (err) {
+        if (err && err.code === 'cancelled') throw err;
         lastErr = err;
       }
     }
@@ -226,6 +259,7 @@ async function getModelBuffer(onProgress, modelKey = 'ai', fetchFn = fetch, time
       buffer = await fetchWithProgress(url, onProgress, fetchFn, timeoutMs);
       break;
     } catch (err) {
+      if (err && err.code === 'cancelled') throw err;
       lastErr = err;
     }
   }
@@ -253,9 +287,14 @@ export function ensureSession(onProgress, onStage, modelKey = 'ai', ortLoader = 
           graphOptimizationLevel: 'all',
         });
       } catch (err) {
-        const msg = String(err?.message || err);
-        if (providers.includes('webgpu') && (msg.includes('webgpu') || msg.includes('GPU adapter') || msg.includes('_OrtGetInputOutputMetadata'))) {
-          // WebGPU not available or wasm mismatch — retry with WASM only
+        // WebGPU→WASM fallback (E5): the old code only retried when
+        // the error message contained 'webgpu', 'GPU adapter' or
+        // '_OrtGetInputOutputMetadata' — any other WebGPU session
+        // failure (unsupported op, adapter loss, …) was a hard run
+        // failure instead of a fallback. ANY session-creation error
+        // on a WebGPU attempt now falls back to WASM-only once; a
+        // failure there is the real error and surfaces as-is.
+        if (providers.includes('webgpu')) {
           providers = ['wasm'];
           session = await ort.InferenceSession.create(buffer, {
             executionProviders: providers,
