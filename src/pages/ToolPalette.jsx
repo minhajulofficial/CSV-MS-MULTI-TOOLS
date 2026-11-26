@@ -19,6 +19,8 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
+import { useToolGate } from '../hooks/useToolGate';
+import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const SAMPLE_DIM = 160;
@@ -230,10 +232,14 @@ async function paletteToPng(colors) {
     const w = (c.pop / totalPop) * W;
     ctx.fillStyle = rgbToHex(c.r, c.g, c.b);
     ctx.fillRect(x, 0, w, H);
-    ctx.fillStyle = readableTextColor(c.r, c.g, c.b);
-    ctx.font = 'bold 18px sans-serif';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(rgbToHex(c.r, c.g, c.b).toUpperCase(), x + 12, H - 12);
+    // Only label swatches wide enough to hold the hex text — a narrow
+    // swatch's label would paint over its neighbours.
+    if (w >= 110) {
+      ctx.fillStyle = readableTextColor(c.r, c.g, c.b);
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(rgbToHex(c.r, c.g, c.b).toUpperCase(), x + 12, H - 12);
+    }
     x += w;
   }
   return new Promise((resolve, reject) => {
@@ -243,7 +249,12 @@ async function paletteToPng(colors) {
 
 export default function ToolPalette() {
   const toast = useToast();
+  const gate = useToolGate('palette');
   const fileInputRef = useRef();
+  // Monotonic id of the latest extraction; stale runs (a Replace or a
+  // size change fired while another run is in flight) bail out instead
+  // of overwriting newer results or clearing `busy` early.
+  const runRef = useRef(0);
 
   const [imageUrl, setImageUrl] = useState(null);
   const [imageFile, setImageFile] = useState(null);
@@ -258,9 +269,20 @@ export default function ToolPalette() {
   }, [imageUrl]);
 
   const extract = useCallback(async (file, K) => {
+    // In-page pre-flight (same pattern as BG Remover): the route-level
+    // ToolGateGuard blocks at mount, but the gate can flip mid-session
+    // (sign-out, admin disables the tool) — never run without a check.
+    const pre = gate.preflight();
+    if (!pre.allowed) {
+      if (pre.reason === 'sign-in-required') window.location.href = '/login';
+      else toast.error("You can't run Color Palette right now. See the banner above for details.");
+      return;
+    }
+    const runId = runRef.current + 1;
+    runRef.current = runId;
     setBusy(true);
+    const url = URL.createObjectURL(file);
     try {
-      const url = URL.createObjectURL(file);
       const img = await loadImageElement(url);
       const pixels = samplePixels(img);
       if (!pixels.length) {
@@ -269,6 +291,11 @@ export default function ToolPalette() {
       // Defer to next tick so the spinner gets a chance to render before
       // the (synchronous) k-means takes over the main thread.
       await new Promise((r) => setTimeout(r, 16));
+      if (runRef.current !== runId) {
+        // A newer run started while we were loading — drop this one.
+        URL.revokeObjectURL(url);
+        return;
+      }
       const palette = kmeans(pixels, K);
       setColors(palette);
       // Replace any previous image url so we don't leak.
@@ -277,12 +304,28 @@ export default function ToolPalette() {
         return url;
       });
       setImageFile(file);
+      // No-op while cost is 0; keeps charging correct if the admin ever
+      // sets a cost for this tool.
+      gate.charge().catch(() => {});
     } catch (err) {
-      toast.error(err?.message || 'Could not analyse image.');
+      // The url was never adopted as imageUrl — revoke it here so a
+      // failed load (corrupt file) does not leak an object URL.
+      URL.revokeObjectURL(url);
+      if (runRef.current === runId) {
+        // Don't leave the previous file's image + palette on screen as
+        // if they belonged to the file that just failed.
+        setImageUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+        setImageFile(null);
+        setColors([]);
+        toast.error(err?.message || 'Could not analyse image.');
+      }
     } finally {
-      setBusy(false);
+      if (runRef.current === runId) setBusy(false);
     }
-  }, [toast]);
+  }, [toast, gate]);
 
   const handleFiles = useCallback((files) => {
     const file = files[0];
@@ -373,16 +416,21 @@ export default function ToolPalette() {
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-400 to-purple-600 text-white flex items-center justify-center shadow-lg shrink-0">
               <PaletteIcon size={22} />
             </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold">Color Palette</h1>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl md:text-3xl font-bold">Color Palette</h1>
+                <CreditCostBadge cost={gate.cost} />
+              </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
                 Drop an image and get its dominant color palette extracted by k-means in your browser. Export as a PNG strip, JSON, or CSS variables.
               </p>
             </div>
           </header>
 
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
+          <ToolGateBanner gate={gate} toolLabel="Color Palette" onSignIn={() => { window.location.href = '/login'; }} />
+
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-4">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 sm:p-6">
               {!imageUrl ? (
                 <button
                   type="button"
@@ -449,24 +497,24 @@ export default function ToolPalette() {
                   {busy ? (
                     <p className="text-xs text-gray-500 dark:text-gray-400 text-center py-6">Extracting palette…</p>
                   ) : (
-                    <div className="flex w-full overflow-hidden rounded-xl shadow-sm">
-                      {colors.map((c) => {
+                    <div className="flex w-full overflow-x-auto rounded-xl shadow-sm">
+                      {colors.map((c, i) => {
                         const hex = rgbToHex(c.r, c.g, c.b).toUpperCase();
                         const text = readableTextColor(c.r, c.g, c.b);
                         const totalPop = colors.reduce((s, x) => s + x.pop, 0) || 1;
                         const widthPct = (c.pop / totalPop) * 100;
                         return (
                           <button
-                            key={hex + c.pop}
+                            key={`${hex}-${i}`}
                             onClick={() => copy(hex)}
-                            className="relative h-32 group flex flex-col justify-between p-3 transition-transform hover:-translate-y-0.5"
+                            className="relative h-32 shrink-0 group flex flex-col justify-between p-2 sm:p-3 transition-transform hover:-translate-y-0.5"
                             style={{ backgroundColor: hex, color: text, flexBasis: `${widthPct}%`, minWidth: '64px' }}
                             title="Click to copy"
                           >
                             <span className="text-[10px] font-bold uppercase tracking-wider opacity-80">
                               {Math.round(c.pop * 100)}%
                             </span>
-                            <span className="flex items-center gap-1 text-[12px] font-bold">
+                            <span className="flex items-center gap-1 text-[11px] sm:text-[12px] font-bold whitespace-nowrap">
                               {hex}
                               {copiedHex === hex
                                 ? <Check size={11} />
@@ -480,11 +528,11 @@ export default function ToolPalette() {
 
                   {!busy && colors.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
-                      {colors.map((c) => {
+                      {colors.map((c, i) => {
                         const hex = rgbToHex(c.r, c.g, c.b).toUpperCase();
                         const [h, s, l] = rgbToHsl(c.r, c.g, c.b);
                         return (
-                          <div key={hex + c.pop + 'row'} className="flex items-center gap-3 p-2 rounded-lg border border-gray-100 dark:border-gray-800">
+                          <div key={`${hex}-${i}-row`} className="flex items-center gap-3 p-2 rounded-lg border border-gray-100 dark:border-gray-700">
                             <span className="w-8 h-8 rounded-md shrink-0 border border-gray-200 dark:border-gray-700" style={{ backgroundColor: hex }} />
                             <div className="flex-1 min-w-0">
                               <p className="text-[12px] font-bold">{hex}</p>
@@ -508,23 +556,23 @@ export default function ToolPalette() {
               )}
             </div>
 
-            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px]">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
+            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 sm:p-6 h-fit lg:sticky lg:top-[72px]">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">
                 <Sliders size={11} /> Settings
               </div>
 
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Palette Size</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Palette Size</p>
               <div className="grid grid-cols-4 gap-1.5 mb-4">
                 {[3, 5, 6, 8].map((K) => (
                   <button
                     key={K}
                     onClick={() => onSizeChange(K)}
                     disabled={busy}
-                    className={`px-2 py-2 rounded-lg text-xs font-bold transition-all border ${
+                    className={`px-2 py-2 rounded-lg text-xs font-bold transition-all border disabled:opacity-40 disabled:cursor-not-allowed ${
                       paletteSize === K
                         ? 'bg-violet-500 border-violet-500 text-white'
                         : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-violet-400'
-                    } ${busy ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    }`}
                   >
                     {K}
                   </button>
@@ -534,29 +582,29 @@ export default function ToolPalette() {
               <button
                 onClick={() => imageFile && extract(imageFile, paletteSize)}
                 disabled={!imageFile || busy}
-                className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-violet-500 to-purple-500 text-white text-xs font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2"
+                className="w-full px-4 py-2.5 rounded-xl text-sm font-semibold bg-gray-900 text-white dark:bg-white dark:text-gray-900 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-2"
               >
                 <Sparkles size={14} /> {busy ? 'Working…' : 'Re-extract'}
               </button>
 
               {colors.length > 0 && (
-                <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
-                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Export</p>
+                <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700">
+                  <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Export</p>
                   <div className="space-y-1.5">
-                    <button onClick={downloadPng} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                    <button onClick={downloadPng} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                       <Download size={12} /> PNG strip
                     </button>
-                    <button onClick={downloadJson} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                    <button onClick={downloadJson} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                       <Download size={12} /> JSON
                     </button>
-                    <button onClick={downloadCss} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                    <button onClick={downloadCss} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                       <Download size={12} /> CSS variables
                     </button>
                   </div>
                 </div>
               )}
 
-              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
+              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
                 <p>
                   <strong className="text-gray-700 dark:text-gray-300">100% local:</strong>{' '}
                   Your image is never uploaded. K-means quantises the pixels in your browser tab.

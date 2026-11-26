@@ -14,6 +14,11 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
   const [zoom, setZoom] = useState(1);
   const [busy, setBusy] = useState(true);
   const [saving, setSaving] = useState(false);
+  // BR-2: history lives in a ref, so paint strokes never re-render.
+  // Mirror its length in state so Undo enables after a stroke.
+  const [historyLen, setHistoryLen] = useState(0);
+  // BR-3: surface load/save failures in the modal instead of vanishing.
+  const [error, setError] = useState('');
   const drawing = useRef(false);
   const history = useRef([]);
   const origImg = useRef(null);
@@ -26,6 +31,7 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
     try {
       history.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
       if (history.current.length > HISTORY_CAP) history.current.shift();
+      setHistoryLen(history.current.length);
     } catch { /* tainted canvas — ignore */ }
   }, []);
 
@@ -53,8 +59,10 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
         ctx.clearRect(0, 0, w, h);
         ctx.drawImage(res, 0, 0, w, h);
         history.current = [];
+        setHistoryLen(0);
+        setError('');
       } catch {
-        if (!cancelled) onClose();
+        if (!cancelled) setError('Could not load the cutout images. Close this editor and try refining again.');
       } finally {
         if (!cancelled) setBusy(false);
       }
@@ -114,19 +122,21 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
     if (!canvas || !history.current.length) return;
     const ctx = canvas.getContext('2d');
     ctx.putImageData(history.current.pop(), 0, 0);
+    setHistoryLen(history.current.length);
   }
 
   async function save() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     setSaving(true);
+    setError('');
     try {
       const blob = await new Promise((resolve, reject) => {
         canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode PNG.'))), 'image/png');
       });
       onSave(blob);
     } catch {
-      onClose();
+      setError('Could not save the refined cutout — the image failed to encode. Try again or close without saving.');
     } finally {
       setSaving(false);
     }
@@ -162,10 +172,16 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
             <span className="text-[10px] font-bold text-gray-400 uppercase">Zoom</span>
             <input type="range" min={50} max={300} value={Math.round(zoom * 100)} onChange={(e) => setZoom(Number(e.target.value) / 100)} className="w-24" />
           </div>
-          <button type="button" onClick={undo} disabled={!history.current.length} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-40">
+          <button type="button" onClick={undo} disabled={!historyLen} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed">
             <Undo2 size={11} /> Undo
           </button>
         </div>
+
+        {error ? (
+          <div className="mx-4 mt-3 rounded-xl border border-red-200 bg-red-50 dark:border-red-900/50 dark:bg-red-950/40 px-3 py-2.5 text-xs text-red-700 dark:text-red-300" role="alert">
+            {error}
+          </div>
+        ) : null}
 
         <div className="flex-1 overflow-auto p-4 flex items-start justify-center bg-gray-50 dark:bg-gray-950/50 min-h-[200px]">
           {busy ? (
@@ -199,7 +215,7 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
         <div className="px-4 py-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-end gap-2">
           <p className="text-[10px] text-gray-400 mr-auto hidden sm:block">Restore paints original pixels back · Erase cuts them out</p>
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300">Cancel</button>
-          <button type="button" onClick={save} disabled={busy || saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-pink-500 hover:bg-pink-600 disabled:opacity-50 text-white text-xs font-bold">
+          <button type="button" onClick={save} disabled={busy || saving || !!error} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-pink-500 hover:bg-pink-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold">
             {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Save cutout
           </button>
         </div>

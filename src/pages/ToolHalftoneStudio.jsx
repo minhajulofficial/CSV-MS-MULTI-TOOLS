@@ -18,8 +18,18 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
+import { useToolGate } from '../hooks/useToolGate';
+import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
+// A grid denser than this freezes the tab: every dot is several canvas
+// ops on the main thread, re-run on every slider tick.
+const MAX_DOTS = 400000;
+// A threshold-matrix SVG is one <rect> per inked pixel; past this size
+// the string alone would be tens of megabytes.
+const MAX_SVG_PIXELS = 1500000;
+const MAX_EXPORT_DIMENSION = 16384;
+const RENDER_DEBOUNCE_MS = 150;
 
 const DEFAULT_SETTINGS = {
   algorithm: 'am',
@@ -34,7 +44,7 @@ const DEFAULT_SETTINGS = {
   jitterX: 0,
   jitterY: 0,
   jitterRotation: 0,
-  channel: 'inverseLuminance',
+  channel: 'luminance',
   invertChannel: false,
   rendererType: 'circle',
   outlineMode: false,
@@ -47,6 +57,7 @@ const DEFAULT_SETTINGS = {
   fontWeight: 400,
   foregroundColor: '#000000',
   backgroundColor: '#ffffff',
+  transparent: false,
   useSourceColors: false,
 };
 
@@ -74,57 +85,142 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Fit / fill / fitSquare / stretch to baseResolution, then copy pixels.
-function processSource(img, settings) {
-  const base = settings.baseResolution;
-  let w = img.naturalWidth;
-  let h = img.naturalHeight;
-  switch (settings.fitMode) {
-    case 'fitSquare':
-      w = base; h = base;
-      break;
-    case 'fill':
-    case 'fit': {
-      const scale = Math.min(base / w, base / h);
-      w *= scale; h *= scale;
-      break;
-    }
-    case 'stretch':
-      w = base; h = base;
-      break;
-    default:
-      break;
-  }
-  w = Math.floor(w);
-  h = Math.floor(h);
-  const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0, w, h);
-  let data = ctx.getImageData(0, 0, w, h);
+// Deterministic pseudo-random from an integer seed. The jitter used to
+// re-roll from Math.random() on every render and every export, so the
+// preview, the PNG and the SVG never showed the same dots. With a seed
+// derived from the point index, the same grid always draws the same dots.
+function hashRand(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
 
-  // Blur (box blur over the source data).
-  if (settings.blur > 0) {
-    const src = new Uint8ClampedArray(data.data);
-    const { data: d } = data;
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        let r = 0; let g = 0; let b = 0; let n = 0;
-        for (let dy = -settings.blur; dy <= settings.blur; dy += 1) {
-          for (let dx = -settings.blur; dx <= settings.blur; dx += 1) {
-            const px = x + dx; const py = y + dy;
-            if (px >= 0 && px < w && py >= 0 && py < h) {
-              const i = (py * w + px) * 4;
-              r += src[i]; g += src[i + 1]; b += src[i + 2]; n += 1;
-            }
-          }
-        }
-        const i = (y * w + x) * 4;
-        d[i] = r / n; d[i + 1] = g / n; d[i + 2] = b / n;
+// Separable sliding-window box blur: O(w*h) regardless of radius, and
+// equal (within ±1 rounding) to the naive nested-loop blur it replaces.
+// The radius is floored first: a fractional radius used to index a
+// Uint8ClampedArray with fractional offsets, which read as `undefined`,
+// poisoned the sums with NaN and turned the whole image black.
+function boxBlurImageData(imageData, radius) {
+  const r = Math.floor(radius);
+  if (r <= 0) return;
+  const { width: w, height: h, data } = imageData;
+  const src = new Uint8ClampedArray(data);
+  const tmp = new Uint8ClampedArray(data.length);
+  // Horizontal pass: src -> tmp.
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    let rs = 0; let gs = 0; let bs = 0;
+    for (let xx = 0; xx <= Math.min(w - 1, r); xx += 1) {
+      const i = (row + xx) * 4;
+      rs += src[i]; gs += src[i + 1]; bs += src[i + 2];
+    }
+    for (let x = 0; x < w; x += 1) {
+      const i = (row + x) * 4;
+      const n = Math.min(w - 1, x + r) - Math.max(0, x - r) + 1;
+      tmp[i] = rs / n; tmp[i + 1] = gs / n; tmp[i + 2] = bs / n; tmp[i + 3] = src[i + 3];
+      const outIdx = x - r;
+      if (outIdx >= 0) {
+        const o = (row + outIdx) * 4;
+        rs -= src[o]; gs -= src[o + 1]; bs -= src[o + 2];
+      }
+      const inIdx = x + r + 1;
+      if (inIdx < w) {
+        const j = (row + inIdx) * 4;
+        rs += src[j]; gs += src[j + 1]; bs += src[j + 2];
       }
     }
   }
+  // Vertical pass: tmp -> data.
+  for (let x = 0; x < w; x += 1) {
+    let rs = 0; let gs = 0; let bs = 0;
+    for (let yy = 0; yy <= Math.min(h - 1, r); yy += 1) {
+      const i = (yy * w + x) * 4;
+      rs += tmp[i]; gs += tmp[i + 1]; bs += tmp[i + 2];
+    }
+    for (let y = 0; y < h; y += 1) {
+      const i = (y * w + x) * 4;
+      const n = Math.min(h - 1, y + r) - Math.max(0, y - r) + 1;
+      data[i] = rs / n; data[i + 1] = gs / n; data[i + 2] = bs / n;
+      const outIdx = y - r;
+      if (outIdx >= 0) {
+        const o = (outIdx * w + x) * 4;
+        rs -= tmp[o]; gs -= tmp[o + 1]; bs -= tmp[o + 2];
+      }
+      const inIdx = y + r + 1;
+      if (inIdx < h) {
+        const j = (inIdx * w + x) * 4;
+        rs += tmp[j]; gs += tmp[j + 1]; bs += tmp[j + 2];
+      }
+    }
+  }
+}
+
+// Fit / fill / fitSquare / stretch to baseResolution, then copy pixels.
+// The four fit modes are genuinely different now — they used to collapse
+// into two behaviours ('fill' was identical to 'fit', 'fitSquare'
+// identical to 'stretch'): fit keeps aspect inside a base x base box,
+// fill covers base x base with a centre crop, fitSquare fits then pads
+// with the background colour to an exact square, stretch squashes to
+// base x base.
+function processSource(img, settings) {
+  const base = settings.baseResolution;
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  let dw;
+  let dh;
+  let sx = 0;
+  let sy = 0;
+  let sw = iw;
+  let sh = ih;
+  let dx = 0;
+  let dy = 0;
+  let drawW = 0;
+  let drawH = 0;
+  const padSquare = settings.fitMode === 'fitSquare';
+  switch (settings.fitMode) {
+    case 'fill': {
+      const scale = Math.max(base / iw, base / ih);
+      dw = base; dh = base;
+      sw = base / scale; sh = base / scale;
+      sx = (iw - sw) / 2; sy = (ih - sh) / 2;
+      break;
+    }
+    case 'fitSquare': {
+      const scale = Math.min(base / iw, base / ih);
+      dw = base; dh = base;
+      drawW = Math.max(1, Math.floor(iw * scale));
+      drawH = Math.max(1, Math.floor(ih * scale));
+      dx = Math.floor((base - drawW) / 2);
+      dy = Math.floor((base - drawH) / 2);
+      break;
+    }
+    case 'stretch':
+      dw = base; dh = base;
+      break;
+    case 'fit':
+    default: {
+      const scale = Math.min(base / iw, base / ih);
+      dw = Math.max(1, Math.floor(iw * scale));
+      dh = Math.max(1, Math.floor(ih * scale));
+      break;
+    }
+  }
+  const cv = document.createElement('canvas');
+  cv.width = dw;
+  cv.height = dh;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  if (padSquare) {
+    ctx.fillStyle = settings.backgroundColor;
+    ctx.fillRect(0, 0, dw, dh);
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+  } else if (settings.fitMode === 'fill') {
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+  } else {
+    ctx.drawImage(img, 0, 0, dw, dh);
+  }
+  const data = ctx.getImageData(0, 0, dw, dh);
+
+  // Blur (separable sliding-window box blur — see boxBlurImageData).
+  if (settings.blur > 0) boxBlurImageData(data, settings.blur);
 
   // Gamma + contrast on every pixel (clamp always applied like source).
   const { data: px } = data;
@@ -145,7 +241,7 @@ function processSource(img, settings) {
     px[i + 1] = Math.max(0, Math.min(255, g));
     px[i + 2] = Math.max(0, Math.min(255, b));
   }
-  return { data, width: w, height: h };
+  return { data, width: dw, height: dh };
 }
 
 // Sample a single-channel brightness (0..1) at (x, y).
@@ -181,29 +277,34 @@ function getPixelColor(imageData, x, y) {
 function generateGrid(w, h, settings) {
   const pts = [];
   const s = settings.spacing;
+  let n = 0;
+  const j = () => hashRand(n++) - 0.5;
   switch (settings.gridType) {
     case 'square':
       for (let y = 0; y <= h + s; y += s) {
         for (let x = 0; x <= w + s; x += s) {
           pts.push({
-            x: x + (Math.random() - 0.5) * settings.jitterX,
-            y: y + (Math.random() - 0.5) * settings.jitterY,
-            rotation: settings.rotation + (Math.random() - 0.5) * settings.jitterRotation,
+            x: x + j() * settings.jitterX,
+            y: y + j() * settings.jitterY,
+            rotation: settings.rotation + j() * settings.jitterRotation,
           });
         }
       }
       break;
     case 'hexagonal': {
-      const rowH = s * Math.sqrt(3);
+      // True hex packing: rows are s*sqrt(3)/2 apart, not s*sqrt(3) —
+      // the old spacing made the grid twice as sparse vertically as
+      // horizontally.
+      const rowH = s * Math.sqrt(3) / 2;
       for (let row = 0; row * rowH <= h + rowH; row += 1) {
         const off = (row % 2) * (s / 2);
         for (let x = 0; x * s <= w + s; x += 1) {
           const px = x * s + off;
           const py = row * rowH;
           pts.push({
-            x: px + (Math.random() - 0.5) * settings.jitterX,
-            y: py + (Math.random() - 0.5) * settings.jitterY,
-            rotation: settings.rotation + (Math.random() - 0.5) * settings.jitterRotation,
+            x: px + j() * settings.jitterX,
+            y: py + j() * settings.jitterY,
+            rotation: settings.rotation + j() * settings.jitterRotation,
           });
         }
       }
@@ -213,6 +314,13 @@ function generateGrid(w, h, settings) {
       const cx = w / 2;
       const cy = h / 2;
       const maxR = Math.sqrt(cx * cx + cy * cy);
+      // The centre dot: the rings used to start at r = spacing, leaving
+      // a hole in the middle of every radial render.
+      pts.push({
+        x: cx + j() * settings.jitterX,
+        y: cy + j() * settings.jitterY,
+        rotation: settings.rotation + j() * settings.jitterRotation,
+      });
       for (let r = s; r < maxR; r += s) {
         const circ = 2 * Math.PI * r;
         const count = Math.floor(circ / s);
@@ -222,9 +330,11 @@ function generateGrid(w, h, settings) {
           const py = cy + r * Math.sin(ang);
           if (px >= 0 && px < w && py >= 0 && py < h) {
             pts.push({
-              x: px + (Math.random() - 0.5) * settings.jitterX,
-              y: py + (Math.random() - 0.5) * settings.jitterY,
-              rotation: ang + (Math.random() - 0.5) * settings.jitterRotation,
+              x: px + j() * settings.jitterX,
+              y: py + j() * settings.jitterY,
+              // Rotation is in degrees everywhere (canvas rotate and SVG
+              // rotate both take degrees); the angle itself is in radians.
+              rotation: ang * (180 / Math.PI) + j() * settings.jitterRotation,
             });
           }
         }
@@ -235,6 +345,28 @@ function generateGrid(w, h, settings) {
       break;
   }
   return pts;
+}
+
+// Cheap dot-count estimate, used to refuse grids that would freeze the
+// tab (spacing 1 on a 2000px canvas is ~4M dots, drawn one canvas op at
+// a time). Square/hexagonal are exact; radial is an area approximation.
+function estimateGridCount(w, h, settings) {
+  const s = Math.max(1, settings.spacing);
+  if (settings.gridType === 'hexagonal') {
+    const rowH = s * Math.sqrt(3) / 2;
+    const rows = Math.floor((h + rowH) / rowH) + 1;
+    const cols = Math.floor((w + s) / s) + 1;
+    return rows * cols;
+  }
+  if (settings.gridType === 'radial') {
+    const maxR = Math.sqrt((w / 2) * (w / 2) + (h / 2) * (h / 2));
+    // Points outside the canvas are dropped, so the count is bounded by
+    // the canvas area, not the full disc.
+    return Math.ceil(Math.min(Math.PI * maxR * maxR, w * h) / (s * s)) + 1;
+  }
+  const cols = Math.floor((w + s) / s) + 1;
+  const rows = Math.floor((h + s) / s) + 1;
+  return cols * rows;
 }
 
 function drawShape(ctx, type, size, settings, brightness) {
@@ -286,7 +418,7 @@ function drawShape(ctx, type, size, settings, brightness) {
       break;
     }
     case 'character': {
-      const chars = settings.characterString;
+      const chars = settings.characterString || '@#*+=-:. ';
       const idx = Math.floor(brightness * (chars.length - 1));
       ctx.font = `${settings.fontWeight} ${settings.fontSize}px ${settings.fontFamily}`;
       ctx.textAlign = 'center';
@@ -344,8 +476,10 @@ function renderAM(ctx, points, imageData, settings) {
   }
 }
 
-// Full render to canvas; returns { width, height, imageData }.
-function renderBento(processed, settings) {
+// Full render. Returns the canvas plus the grid points, so exports can
+// reuse the exact dots the preview shows (same seeded jitter, same
+// points) instead of generating a second, different grid.
+function renderHalftone(processed, settings, reusePoints) {
   const { width, height } = processed;
   const cv = document.createElement('canvas');
   cv.width = width;
@@ -355,16 +489,19 @@ function renderBento(processed, settings) {
     ctx.fillStyle = settings.backgroundColor;
     ctx.fillRect(0, 0, width, height);
   }
+  let points = null;
   if (settings.algorithm === 'dithering') {
     renderThresholdMatrix(ctx, processed, settings);
   } else {
-    const points = generateGrid(width, height, settings);
+    points = reusePoints || generateGrid(width, height, settings);
     renderAM(ctx, points, processed, settings);
   }
   return {
+    canvas: cv,
     width,
     height,
     imageData: ctx.getImageData(0, 0, width, height),
+    points,
   };
 }
 
@@ -372,8 +509,9 @@ function svgEsc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-// SVG export mirroring renderBento's output as vector primitives.
-function renderSVG(processed, settings) {
+// SVG export mirroring renderHalftone's output as vector primitives.
+// Pass the preview's points (reusePoints) so the SVG matches the preview.
+function renderSVG(processed, settings, reusePoints) {
   const n = processed.width;
   const a = processed.height;
   if (settings.algorithm === 'dithering') {
@@ -398,7 +536,7 @@ function renderSVG(processed, settings) {
     return `${out}\n</svg>`;
   }
 
-  const points = generateGrid(n, a, settings);
+  const points = reusePoints || generateGrid(n, a, settings);
   let out = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${a}" viewBox="0 0 ${n} ${a}">`;
   if (!settings.transparent) out += `\n  <rect width="${n}" height="${a}" fill="${settings.backgroundColor}"/>`;
   out += '\n  <g>';
@@ -439,7 +577,7 @@ function renderSVG(processed, settings) {
         break;
       }
       case 'character': {
-        const chars = settings.characterString;
+        const chars = settings.characterString || '@#*+=-:. ';
         const idx = Math.floor(d * (chars.length - 1));
         out += `\n    <text transform="${transform}" font-family="${svgEsc(settings.fontFamily)}" font-size="${settings.fontSize}" font-weight="${settings.fontWeight}" text-anchor="middle" dominant-baseline="central" fill="${color}">${svgEsc(chars[idx] || chars[0])}</text>`;
         break;
@@ -449,6 +587,19 @@ function renderSVG(processed, settings) {
     }
   }
   return `${out}\n  </g>\n</svg>`;
+}
+
+// Shared gate handling: module-level so it is not a hook dependency.
+function handleGateBlock(pre, toast) {
+  if (pre.reason === 'sign-in-required') {
+    window.location.href = '/login';
+    return;
+  }
+  if (pre.reason === 'loading') {
+    toast.error('Checking access — please try again in a moment.');
+    return;
+  }
+  toast.error('You can’t use Halftone Studio right now. See the banner above for details.');
 }
 
 function Section({ title, defaultOpen, children }) {
@@ -487,7 +638,7 @@ function Select({ label, value, onChange, options }) {
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-bold"
+        className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-bold focus:border-green-500 focus:ring-2 focus:ring-green-500/30 focus:outline-none"
       >
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
@@ -506,8 +657,13 @@ function Checkbox({ label, checked, onChange }) {
 
 export default function ToolHalftoneStudio() {
   const toast = useToast();
+  const gate = useToolGate('halftoneStudio');
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
+  const viewportRef = useRef(null);
+  const panRef = useRef(null);
+  const itemsRef = useRef([]);
+  const denseRef = useRef(false);
   const [items, setItems] = useState([]);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [zoom, setZoom] = useState(1);
@@ -515,31 +671,42 @@ export default function ToolHalftoneStudio() {
   const [exportScale, setExportScale] = useState(1);
   const [dragOver, setDragOver] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [denseWarning, setDenseWarning] = useState(null);
+  const [outSize, setOutSize] = useState(null);
   const processedRef = useRef(null);
 
   const patch = (key, value) => setSettings((s) => ({ ...s, [key]: value }));
 
+  // Single-image tool: a new image always replaces the current one.
+  // (Replace used to append while the preview/export always used
+  // items[0], so the new image was completely invisible.)
   const addFiles = useCallback(async (rawFiles) => {
+    const pre = gate.preflight();
+    if (!pre.allowed) { handleGateBlock(pre, toast); return; }
     const valid = [];
     for (const f of rawFiles) {
-      if (!f.type.startsWith('image/')) continue;
+      if (!f.type.startsWith('image/')) { toast.error(`${f.name}: not an image file.`); continue; }
       if (f.size > MAX_FILE_BYTES) { toast.error(`${f.name}: file too large (max 25 MB).`); continue; }
       valid.push(f);
     }
     if (!valid.length) return;
-    const loaded = await Promise.all(valid.map(async (file) => {
-      const url = URL.createObjectURL(file);
-      try {
-        const img = await loadImageElement(url);
-        return { id: uid(), url, img };
-      } catch {
-        URL.revokeObjectURL(url);
-        toast.error(`${file.name}: could not read image.`);
-        return null;
-      }
-    }));
-    setItems((curr) => [...curr, ...loaded.filter(Boolean)]);
-  }, [toast]);
+    if (valid.length > 1) toast.info('Halftone Studio works on one image at a time — using the first image.');
+    const file = valid[0];
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await loadImageElement(url);
+      setItems((curr) => {
+        curr.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
+        return [{ id: uid(), url, img, name: file.name }];
+      });
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      setDenseWarning(null);
+    } catch {
+      URL.revokeObjectURL(url);
+      toast.error(`${file.name}: could not read image.`);
+    }
+  }, [toast, gate]);
 
   function onFileChange(e) {
     const files = Array.from(e.target.files || []);
@@ -562,17 +729,18 @@ export default function ToolHalftoneStudio() {
     processedRef.current = null;
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setDenseWarning(null);
+    setOutSize(null);
   }
 
   function resetSettings() {
     setSettings(DEFAULT_SETTINGS);
   }
 
+  useEffect(() => { itemsRef.current = items; }, [items]);
+
   useEffect(() => () => {
-    setItems((curr) => {
-      curr.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
-      return [];
-    });
+    itemsRef.current.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
   }, []);
 
   const source = items[0];
@@ -587,56 +755,157 @@ export default function ToolHalftoneStudio() {
     setSettings((s) => ({ ...s, foregroundColor: '#000000', backgroundColor: '#ffffff' }));
   }
 
-  // Process + render.
+  // Process + render, debounced so dragging a slider re-renders once
+  // instead of once per tick, and guarded so a grid too dense to draw
+  // (e.g. spacing 1 on a 2000px canvas) never freezes the tab.
   useEffect(() => {
     const cv = canvasRef.current;
-    if (!cv || !sourceImg) return;
-    const processed = processSource(sourceImg, settings);
-    processedRef.current = processed;
-    const out = renderBento(processed, settings);
-    cv.width = out.width;
-    cv.height = out.height;
+    if (!cv || !sourceImg) return undefined;
+    const timer = setTimeout(() => {
+      const processed = processSource(sourceImg, settings);
+      if (settings.algorithm === 'am') {
+        const est = estimateGridCount(processed.width, processed.height, settings);
+        if (est > MAX_DOTS) {
+          if (!denseRef.current) {
+            toast.error(`Grid too dense (about ${est.toLocaleString()} dots) — increase Spacing or lower Output Resolution.`);
+          }
+          denseRef.current = true;
+          setDenseWarning({ dots: est });
+          processedRef.current = { processed, points: null };
+          return;
+        }
+      }
+      denseRef.current = false;
+      setDenseWarning(null);
+      const out = renderHalftone(processed, settings);
+      processedRef.current = { processed, points: out.points };
+      cv.width = out.width;
+      cv.height = out.height;
+      const ctx = cv.getContext('2d');
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.putImageData(out.imageData, 0, 0);
+      setOutSize({ width: out.width, height: out.height });
+    }, RENDER_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [sourceImg, settings, toast]);
+
+  // Wheel zoom needs a non-passive listener: the React onWheel handler
+  // cannot preventDefault, so scrolling over the canvas used to zoom
+  // AND scroll the page at the same time.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || !sourceImg) return undefined;
+    const onWheelNative = (e) => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 0.9 : 1.1;
+      setZoom((z) => Math.max(0.1, Math.min(5, z * factor)));
+    };
+    el.addEventListener('wheel', onWheelNative, { passive: false });
+    return () => el.removeEventListener('wheel', onWheelNative);
+  }, [sourceImg]);
+
+  // Pointer-based pan: works with mouse and touch (the old mouse-only
+  // handlers left touch users unable to pan at all).
+  function onPointerDown(e) {
+    if (!sourceImg) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    panRef.current = { x: e.clientX, y: e.clientY };
+  }
+
+  function onPointerMove(e) {
+    if (!panRef.current) return;
+    const dx = e.clientX - panRef.current.x;
+    const dy = e.clientY - panRef.current.y;
+    panRef.current = { x: e.clientX, y: e.clientY };
+    setPan((p) => ({ x: p.x + dx, y: p.y + dy }));
+  }
+
+  function onPointerUp() {
+    panRef.current = null;
+  }
+
+  // Exports re-render from the stored processed image (reusing the
+  // preview's exact grid points) instead of copying the display canvas,
+  // which could be blank or stale if the render had not run yet.
+  function renderExportCanvas() {
+    const ref = processedRef.current;
+    if (!ref) return null;
+    const out = renderHalftone(ref.processed, settings, ref.points);
+    const w = Math.round(out.width * exportScale);
+    const h = Math.round(out.height * exportScale);
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
     const ctx = cv.getContext('2d');
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.putImageData(out.imageData, 0, 0);
-  }, [sourceImg, settings]);
+    ctx.drawImage(out.canvas, 0, 0, w, h);
+    return cv;
+  }
+
+  function checkExportReady() {
+    if (!sourceImg || !processedRef.current) return false;
+    if (denseWarning) {
+      toast.error('Grid too dense — increase Spacing or lower Output Resolution before exporting.');
+      return false;
+    }
+    const pre = gate.preflight();
+    if (!pre.allowed) { handleGateBlock(pre, toast); return false; }
+    return true;
+  }
 
   function downloadPng() {
-    if (!sourceImg) return;
-    const cv = canvasRef.current;
-    const out = document.createElement('canvas');
-    out.width = cv.width * exportScale;
-    out.height = cv.height * exportScale;
-    const octx = out.getContext('2d');
-    octx.scale(exportScale, exportScale);
-    octx.drawImage(cv, 0, 0);
-    out.toBlob((b) => {
-      if (b) downloadBlob(b, `halftone-${Date.now()}.png`);
+    if (!checkExportReady()) return;
+    const outW = Math.round(processedRef.current.processed.width * exportScale);
+    const outH = Math.round(processedRef.current.processed.height * exportScale);
+    if (outW > MAX_EXPORT_DIMENSION || outH > MAX_EXPORT_DIMENSION) {
+      toast.error('Export too large for this browser — choose a smaller PNG Scale.');
+      return;
+    }
+    const cv = renderExportCanvas();
+    if (!cv) return;
+    cv.toBlob((b) => {
+      if (!b) {
+        toast.error('Export failed — the image is too large for this browser. Try a smaller PNG Scale.');
+        return;
+      }
+      downloadBlob(b, `halftone-${Date.now()}.png`);
+      gate.charge().catch(() => {});
     }, 'image/png');
   }
 
   function downloadSvg() {
-    if (!processedRef.current) return;
-    const svg = renderSVG(processedRef.current, settings);
+    if (!checkExportReady()) return;
+    const ref = processedRef.current;
+    if (settings.algorithm === 'dithering' && ref.processed.width * ref.processed.height > MAX_SVG_PIXELS) {
+      toast.error('Threshold-matrix SVG would be too large — download PNG instead, or lower Output Resolution.');
+      return;
+    }
+    if (settings.algorithm === 'am' && (ref.points?.length || 0) > MAX_DOTS) {
+      toast.error('Grid too dense — increase Spacing or lower Output Resolution before exporting.');
+      return;
+    }
+    const svg = renderSVG(ref.processed, settings, ref.points);
     downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `halftone-${Date.now()}.svg`);
+    gate.charge().catch(() => {});
   }
 
   async function copyToClipboard() {
-    if (!sourceImg || exporting) return;
+    if (!checkExportReady() || exporting) return;
+    if (typeof ClipboardItem === 'undefined') {
+      toast.error('Clipboard image copy isn’t supported in this browser — download the PNG instead.');
+      return;
+    }
     setExporting(true);
     try {
-      const cv = canvasRef.current;
-      const out = document.createElement('canvas');
-      out.width = cv.width * exportScale;
-      out.height = cv.height * exportScale;
-      const octx = out.getContext('2d');
-      octx.scale(exportScale, exportScale);
-      octx.drawImage(cv, 0, 0);
-      const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
-      if (blob) {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        toast.success('Image copied to clipboard!');
+      const cv = renderExportCanvas();
+      if (!cv) return;
+      const blob = await new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
+      if (!blob) {
+        toast.error('Copy failed — the image is too large for this browser. Try a smaller PNG Scale.');
+        return;
       }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      toast.success('Image copied to clipboard!');
+      gate.charge().catch(() => {});
     } catch {
       toast.error('Failed to copy image to clipboard.');
     } finally {
@@ -644,30 +913,8 @@ export default function ToolHalftoneStudio() {
     }
   }
 
-  function onWheel(e) {
-    if (!sourceImg) return;
-    const factor = e.deltaY > 0 ? 0.9 : 1.1;
-    setZoom((z) => Math.max(0.1, Math.min(5, z * factor)));
-  }
-
-  function onMouseDown(e) {
-    if (!sourceImg || e.button !== 0) return;
-    let sx = e.clientX;
-    let sy = e.clientY;
-    const move = (ev) => {
-      setPan((p) => ({ x: p.x + ev.clientX - sx, y: p.y + ev.clientY - sy }));
-      sx = ev.clientX;
-      sy = ev.clientY;
-    };
-    const up = () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-    };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
-  }
-
   const isAM = settings.algorithm === 'am';
+  const isDither = settings.algorithm === 'dithering';
   const modeLabel = isAM ? 'Halftone' : 'Threshold Matrix';
 
   return (
@@ -684,16 +931,21 @@ export default function ToolHalftoneStudio() {
               <Dices size={22} />
             </div>
             <div>
-              <h1 className="text-2xl md:text-3xl font-bold">Halftone Studio</h1>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl md:text-3xl font-bold">Halftone Studio</h1>
+                <CreditCostBadge cost={gate.cost} />
+              </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
                 Professional halftone & stippling generator — amplitude-modulation dot grids, threshold matrices and character patterns. Export PNG, SVG or copy to clipboard.
               </p>
             </div>
           </header>
 
+          <ToolGateBanner gate={gate} toolLabel="Halftone Studio" onSignIn={() => window.location.href = '/login'} />
+
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-5">
             {/* Left: workspace */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-3 md:p-4">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-4 sm:p-5">
               {!sourceImg ? (
                 <button
                   type="button"
@@ -723,7 +975,7 @@ export default function ToolHalftoneStudio() {
               ) : (
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <p className="text-xs font-bold truncate max-w-[220px]">{source.img.src.split('/').pop() || 'image'}</p>
+                    <p className="text-xs font-bold truncate max-w-[220px]">{source.name || 'image'}</p>
                     <div className="flex gap-1.5 shrink-0">
                       <button
                         onClick={() => fileInputRef.current?.click()}
@@ -747,10 +999,19 @@ export default function ToolHalftoneStudio() {
                     </div>
                   </div>
 
+                  {denseWarning && (
+                    <div className="mb-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-900/20 text-amber-900 dark:text-amber-100 px-3 py-2 text-[11px] font-bold leading-relaxed">
+                      Grid too dense (about {denseWarning.dots.toLocaleString()} dots) — increase Spacing or lower Output Resolution. Exports are paused until the grid fits.
+                    </div>
+                  )}
+
                   <div
-                    onWheel={onWheel}
-                    onMouseDown={onMouseDown}
-                    className="rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-100 dark:border-gray-800 flex items-center justify-center relative"
+                    ref={viewportRef}
+                    onPointerDown={onPointerDown}
+                    onPointerMove={onPointerMove}
+                    onPointerUp={onPointerUp}
+                    onPointerCancel={onPointerUp}
+                    className="rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-100 dark:border-gray-800 flex items-center justify-center relative touch-none"
                     style={{ height: 'min(60vh, 480px)', cursor: 'grab' }}
                   >
                     <canvas
@@ -764,7 +1025,7 @@ export default function ToolHalftoneStudio() {
                     <div className="flex gap-3">
                       <span>Zoom: <b className="text-gray-800 dark:text-gray-200">{Math.round(zoom * 100)}%</b></span>
                       <span>Mode: <b className="text-gray-800 dark:text-gray-200">{modeLabel}</b></span>
-                      <span>Dimensions: <b className="text-gray-800 dark:text-gray-200">{canvasRef.current?.width || sourceImg.naturalWidth} x {canvasRef.current?.height || sourceImg.naturalHeight}</b></span>
+                      <span>Dimensions: <b className="text-gray-800 dark:text-gray-200">{outSize ? `${outSize.width} x ${outSize.height}` : `${sourceImg.naturalWidth} x ${sourceImg.naturalHeight}`}</b></span>
                     </div>
                     <span className="flex items-center gap-1"><Move size={10} /> drag to pan · scroll to zoom</span>
                   </div>
@@ -773,7 +1034,7 @@ export default function ToolHalftoneStudio() {
             </div>
 
             {/* Right: controls */}
-            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden h-fit lg:sticky lg:top-[72px] max-h-[calc(100vh-88px)] overflow-y-auto">
+            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden h-fit lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-88px)] overflow-y-auto">
               <Section title="Canvas & Adjustments" defaultOpen>
                 <Select
                   label="Algorithm"
@@ -795,11 +1056,22 @@ export default function ToolHalftoneStudio() {
                     { value: 'stretch', label: 'Stretch' },
                   ]}
                 />
+                <Select
+                  label="Output Resolution"
+                  value={String(settings.baseResolution)}
+                  onChange={(v) => patch('baseResolution', Number(v))}
+                  options={[
+                    { value: '1000', label: '1000 px' },
+                    { value: '1500', label: '1500 px' },
+                    { value: '2000', label: '2000 px' },
+                    { value: '3000', label: '3000 px' },
+                  ]}
+                />
                 <Control label="Blur" value={settings.blur}>
                   <input type="range" min={0} max={20} step={0.1} value={settings.blur} onChange={(e) => patch('blur', Number(e.target.value))} className="w-full" />
                 </Control>
                 <Control label="Gamma" value={settings.gamma}>
-                  <input type="range" min={0} max={5} step={0.1} value={settings.gamma} onChange={(e) => patch('gamma', Number(e.target.value))} className="w-full" />
+                  <input type="range" min={0.1} max={5} step={0.1} value={settings.gamma} onChange={(e) => patch('gamma', Number(e.target.value))} className="w-full" />
                 </Control>
                 <Control label="Contrast" value={settings.contrast}>
                   <input type="range" min={-100} max={100} value={settings.contrast} onChange={(e) => patch('contrast', Number(e.target.value))} className="w-full" />
@@ -836,22 +1108,24 @@ export default function ToolHalftoneStudio() {
                 </Section>
               )}
 
-              <Section title="Sampling & Channels">
-                <Select
-                  label="Channel"
-                  value={settings.channel}
-                  onChange={(v) => patch('channel', v)}
-                  options={[
-                    { value: 'luminance', label: 'Luminance' },
-                    { value: 'inverseLuminance', label: 'Inverse Luminance' },
-                    { value: 'red', label: 'Red' },
-                    { value: 'green', label: 'Green' },
-                    { value: 'blue', label: 'Blue' },
-                    { value: 'alpha', label: 'Alpha' },
-                  ]}
-                />
-                <Checkbox label="Invert Channel" checked={settings.invertChannel} onChange={(v) => patch('invertChannel', v)} />
-              </Section>
+              {!isDither && (
+                <Section title="Sampling & Channels">
+                  <Select
+                    label="Channel"
+                    value={settings.channel}
+                    onChange={(v) => patch('channel', v)}
+                    options={[
+                      { value: 'luminance', label: 'Luminance' },
+                      { value: 'inverseLuminance', label: 'Inverse Luminance' },
+                      { value: 'red', label: 'Red' },
+                      { value: 'green', label: 'Green' },
+                      { value: 'blue', label: 'Blue' },
+                      { value: 'alpha', label: 'Alpha' },
+                    ]}
+                  />
+                  <Checkbox label="Invert Channel" checked={settings.invertChannel} onChange={(v) => patch('invertChannel', v)} />
+                </Section>
+              )}
 
               {isAM && (
                 <Section title="Dots & Patterns">
@@ -888,9 +1162,20 @@ export default function ToolHalftoneStudio() {
                       type="text"
                       value={settings.characterString}
                       onChange={(e) => patch('characterString', e.target.value)}
-                      className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-mono"
+                      className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-mono focus:border-green-500 focus:ring-2 focus:ring-green-500/30 focus:outline-none"
                     />
                   </div>
+                  <Select
+                    label="Font Family"
+                    value={settings.fontFamily}
+                    onChange={(v) => patch('fontFamily', v)}
+                    options={[
+                      { value: 'monospace', label: 'Monospace' },
+                      { value: 'serif', label: 'Serif' },
+                      { value: 'sans-serif', label: 'Sans Serif' },
+                      { value: 'cursive', label: 'Cursive' },
+                    ]}
+                  />
                   <Control label="Font Size" value={settings.fontSize}>
                     <input type="range" min={6} max={48} value={settings.fontSize} onChange={(e) => patch('fontSize', Number(e.target.value))} className="w-full" />
                   </Control>
@@ -901,16 +1186,19 @@ export default function ToolHalftoneStudio() {
               )}
 
               <Section title="Colors & Palette">
-                <Select
-                  label="Color Count"
-                  value={settings.useSourceColors ? 'source' : '2'}
-                  onChange={(v) => patch('useSourceColors', v === 'source')}
-                  options={[
-                    { value: '2', label: '2 Colors' },
-                    { value: 'source', label: 'Source Colors' },
-                  ]}
-                />
-                {!settings.useSourceColors && (
+                {!isDither && (
+                  <Select
+                    label="Color Count"
+                    value={settings.useSourceColors ? 'source' : '2'}
+                    onChange={(v) => patch('useSourceColors', v === 'source')}
+                    options={[
+                      { value: '2', label: '2 Colors' },
+                      { value: 'source', label: 'Source Colors' },
+                    ]}
+                  />
+                )}
+                <Checkbox label="Transparent Background" checked={!!settings.transparent} onChange={(v) => patch('transparent', v)} />
+                {(!settings.useSourceColors || isDither) && (
                   <>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
@@ -935,13 +1223,13 @@ export default function ToolHalftoneStudio() {
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         onClick={randomizeColors}
-                        className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-red-500 text-white text-[10px] font-bold uppercase tracking-wider shadow-sm hover:opacity-90 transition-opacity"
+                        className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-white text-[10px] font-bold uppercase tracking-wider shadow-sm hover:opacity-90 transition-opacity"
                       >
                         <RefreshCw size={11} /> Randomize
                       </button>
                       <button
                         onClick={resetColors}
-                        className="px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                        className="px-2 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                       >
                         Reset
                       </button>
@@ -956,29 +1244,29 @@ export default function ToolHalftoneStudio() {
                   <select
                     value={exportScale}
                     onChange={(e) => setExportScale(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-bold"
+                    className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-bold focus:border-green-500 focus:ring-2 focus:ring-green-500/30 focus:outline-none"
                   >
                     {[1, 2, 4, 8].map((s) => <option key={s} value={s}>{s}x Scale</option>)}
                   </select>
                 </div>
                 <button
                   onClick={downloadPng}
-                  disabled={!sourceImg}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-orange-500 to-red-500 text-white text-[10px] font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                  disabled={!sourceImg || !gate.allowed}
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-white text-[10px] font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
                 >
                   <Download size={12} /> Download PNG
                 </button>
                 <button
                   onClick={downloadSvg}
-                  disabled={!sourceImg}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  disabled={!sourceImg || !gate.allowed}
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   <ImageIcon size={12} /> Download SVG (Vector)
                 </button>
                 <button
                   onClick={copyToClipboard}
-                  disabled={!sourceImg || exporting}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  disabled={!sourceImg || exporting || !gate.allowed}
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   <Copy size={12} /> {exporting ? 'Copying…' : 'Copy to Clipboard'}
                 </button>
@@ -987,7 +1275,7 @@ export default function ToolHalftoneStudio() {
               <div className="px-3 py-3 border-t border-gray-100 dark:border-gray-800">
                 <button
                   onClick={resetSettings}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                 >
                   <RefreshCw size={12} /> Reset Settings
                 </button>

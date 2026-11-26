@@ -25,6 +25,17 @@ import {
 // so slow. 3 matches the manual engine's PARALLEL_PROMPTS.
 const PARALLEL_AUTO = 3;
 
+// Q&A spend cap (D3): each question step costs 1 credit and a
+// salvaged step can return many prompt cards, so an unbounded
+// question loop is an unbounded charge. Master prompts ask 4–6
+// questions; 12 steps leaves generous headroom for clarifications
+// and retries, then the flow moves to the count phase with the
+// choices gathered so far.
+const MAX_QA_STEPS = 12;
+// One 1-credit question step must not yield a whole library: a step
+// whose reply salvages into prompt cards is capped at 10 cards.
+const MAX_SALVAGED_PROMPTS_PER_STEP = 10;
+
 const REASON_TEXT = {
   'sign-in-required': 'Sign in to use the auto engine.',
   'out-of-credits': 'Not enough credits.',
@@ -155,6 +166,19 @@ export default function ToolAutoEngine() {
   const [generating, setGenerating] = useState(false);
   const failedHistoryRef = useRef(null);
   const bottomRef = useRef(null);
+  // Stop / unmount guards (D2): runVisionAi takes no AbortSignal, so
+  // in-flight AI calls cannot be cancelled — but the loop must stop
+  // starting new work, and nothing may be charged after Stop or after
+  // the user navigates away (the charge would pay for prompts the
+  // user never sees).
+  const stopRequestedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const qaStepCountRef = useRef(0);
+  // Generation progress ({ done, total } while a batch runs) — the
+  // running state shows "Generating… N of M" instead of a bare spinner.
+  const [genProgress, setGenProgress] = useState(null);
+
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   const selected = useMemo(
     () => masterPrompts.find((mp) => mp.id === selectedId),
@@ -230,7 +254,9 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     const btn = extractButtonsLine(text);
     const body = btn ? btn.body : String(text || '');
     // Model generated prompts anyway → salvage into cards, jump to count phase.
-    let prompts = extractMarkdownPrompts(body);
+    // Capped per step (MAX_SALVAGED_PROMPTS_PER_STEP): one 1-credit
+    // step must not return up to 30 full prompts.
+    let prompts = extractMarkdownPrompts(body).slice(0, MAX_SALVAGED_PROMPTS_PER_STEP);
     const listOpts = extractListOptions(stripCodeBlocks(body)).slice(0, 50);
     const cleaned = cleanText(stripCodeBlocks(body)).slice(0, 3000);
     const options = btn ? btn.options : listOpts;
@@ -274,9 +300,13 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     sessionStartRef.current = Date.now();
     setElapsedMs(0);
     setThinking(true);
+    qaStepCountRef.current = 0;
+    stopRequestedRef.current = false;
     try {
       const reply = await askAi([]);
+      if (!mountedRef.current) return;
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
+      qaStepCountRef.current += 1;
       setMessages([{ role: 'assistant', ...reply }]);
       if (reply.ready || reply.prompts.length) enterCountPhase(reply.content);
     } catch (err) {
@@ -308,11 +338,17 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
       if (!reply.prompts.length && !reply.ready && repeated) {
         throw new Error('AI is repeating itself. Press Restart and try again.');
       }
+      if (!mountedRef.current) return;
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
+      qaStepCountRef.current += 1;
       failedHistoryRef.current = null;
       setMessages([...history, { role: 'assistant', ...reply }]);
       if (reply.prompts.length) toast.success(`${reply.prompts.length} prompt(s) generated!`);
       if (reply.ready || reply.prompts.length) enterCountPhase(reply.content);
+      else if (qaStepCountRef.current >= MAX_QA_STEPS) {
+        toast.warn('Question limit reached — continuing to prompt count with your answers so far.');
+        enterCountPhase(reply.content);
+      }
     } catch (err) {
       failedHistoryRef.current = history;
       setMessages([...history, { role: 'assistant', content: '', isError: true, error: err.message || 'Step failed.' }]);
@@ -330,11 +366,17 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
     setThinking(true);
     try {
       const reply = await askAi(history.filter((m) => !m.isError));
+      if (!mountedRef.current) return;
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
+      qaStepCountRef.current += 1;
       failedHistoryRef.current = null;
       setMessages([...history.filter((m) => !m.isError), { role: 'assistant', ...reply }]);
       if (reply.prompts.length) toast.success(`${reply.prompts.length} prompt(s) generated!`);
       if (reply.ready || reply.prompts.length) enterCountPhase(reply.content);
+      else if (qaStepCountRef.current >= MAX_QA_STEPS) {
+        toast.warn('Question limit reached — continuing to prompt count with your answers so far.');
+        enterCountPhase(reply.content);
+      }
     } catch (err) {
       setMessages([...history.filter((m) => !m.isError), { role: 'assistant', content: '', isError: true, error: err.message || 'Step failed.' }]);
     } finally {
@@ -343,6 +385,11 @@ Rules: short labels, no numbering, max 12. Topic-list step → every topic as a 
   }
 
   function handleReset() {
+    // A reset also stops any batch still running (Restart is disabled
+    // while generating, so this is a belt-and-braces guard).
+    stopRequestedRef.current = true;
+    qaStepCountRef.current = 0;
+    setGenProgress(null);
     setStarted(false);
     setPhase('qa');
     setMessages([]);
@@ -382,13 +429,22 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
     return { ...parsed, pro: true };
   }
 
+  function handleStopGeneration() {
+    // The loop and the per-item guards below do the rest: no new
+    // batches start, and in-flight completions are shown but never
+    // charged after a stop.
+    stopRequestedRef.current = true;
+  }
+
   async function handleGenerateCount() {
     const n = Math.max(1, Math.min(50, Number(countNum) || 5));
     if (!summary) { toast.error('No topic context yet.'); return; }
     const pre = gate.preflight();
     if (pre.loading) { toast.error('Still checking your access — please try again in a moment.'); return; }
     if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
+    stopRequestedRef.current = false;
     setGenerating(true);
+    setGenProgress({ done: 0, total: n });
     const placeholders = Array.from({ length: n }, (_, i) => ({
       prompt: '', negativePrompt: '', processing: true, failed: false, error: '',
       ts: Date.now() + i, subject: summary,
@@ -399,12 +455,49 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
     const basePrior = priorPromptsText();
     let ok = 0;
     let firstError = '';
+    // Balance guard (D1): gate.preflight() reads the memoised user
+    // doc, which only refreshes every ~5s after a charge — far too
+    // stale to stop a 50-prompt batch. Track the remaining balance
+    // locally: start from the preflighted credits and deduct per
+    // charge. Admins and free (cost 0) runs are unbounded.
+    let remaining = gate.isAdmin || gate.cost <= 0 ? Infinity : gate.credits;
+    const markStopped = (ts, error) => {
+      setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: false, failed: true, error } : g)));
+    };
     const generateAt = async (i) => {
       const ts = placeholders[i].ts;
+      if (stopRequestedRef.current || !mountedRef.current) {
+        markStopped(ts, 'Stopped — not charged.');
+        return false;
+      }
       try {
         const res = await generateOne(i + 1, n, basePrior);
+        // The user left mid-batch: never charge for prompts nobody sees.
+        if (!mountedRef.current) return false;
+        if (stopRequestedRef.current) {
+          // The AI call already ran — show the result instead of
+          // wasting it, but never charge for a stopped run.
+          setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, ...res, processing: false } : g)));
+          setGenProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
+          return true;
+        }
+        // Re-check before every charge: stop the batch cleanly the
+        // moment the balance runs out instead of driving it negative.
+        if (remaining < gate.cost) {
+          stopRequestedRef.current = true;
+          markStopped(ts, 'Out of credits — stopped.');
+          return false;
+        }
+        const pre2 = gate.preflight();
+        if (!pre2.allowed) {
+          stopRequestedRef.current = true;
+          markStopped(ts, pre2.reason === 'out-of-credits' ? 'Out of credits — stopped.' : 'Stopped — access changed.');
+          return false;
+        }
         await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
+        remaining -= gate.cost;
         setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, ...res, processing: false } : g)));
+        setGenProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
         return true;
       } catch (err) {
         // Surface the real reason on the card — the old code swallowed
@@ -412,19 +505,39 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
         const message = err?.message || 'Generation failed.';
         if (!firstError) firstError = message;
         setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: false, failed: true, error: message } : g)));
+        setGenProgress((p) => (p ? { ...p, done: p.done + 1 } : p));
         return false;
       }
     };
     // Bounded-parallel like the manual engine: the old strictly
     // sequential loop made 35 prompts take 35 vision calls in a row.
     for (let start = 0; start < n; start += PARALLEL_AUTO) {
+      if (stopRequestedRef.current || !mountedRef.current) break;
       const batch = await Promise.allSettled(
         placeholders.slice(start, start + PARALLEL_AUTO).map((_, k) => generateAt(start + k)),
       );
       ok += batch.filter((r) => r.status === 'fulfilled' && r.value).length;
     }
+    // Anything still spinning never started (stop / unmount / out of
+    // credits broke the loop) — resolve it instead of leaving a
+    // permanent spinner.
+    if (stopRequestedRef.current || !mountedRef.current) {
+      setGenItems((prev) => prev.map((g) => (
+        placeholders.some((p) => p.ts === g.ts) && g.processing
+          ? { ...g, processing: false, failed: true, error: stopRequestedRef.current ? 'Stopped — not charged.' : 'Stopped.' }
+          : g
+      )));
+    }
     setGenerating(false);
-    if (ok > 0) {
+    setGenProgress(null);
+    if (stopRequestedRef.current) {
+      if (ok > 0) {
+        setDone(true);
+        toast.warn(`Stopped — ${ok} prompt(s) generated, no further charges.`);
+      } else {
+        toast.warn('Stopped — no prompts generated.');
+      }
+    } else if (ok > 0) {
       setDone(true);
       if (ok === n) toast.success(`${ok} prompt(s) generated!`);
       else toast.warn(`${ok} of ${n} prompt(s) generated — ${n - ok} failed. Tap Retry on the failed cards.`);
@@ -440,8 +553,12 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
     if (!pre.allowed) { gateError(toast, gate, pre, navigate); return; }
     setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, processing: true, failed: false, error: '' } : g)));
     try {
-      const total = genItems.filter((g) => !g.processing || g.ts === ts).length || 1;
-      const res = await generateOne(1, total);
+      // D4: the old code always passed index 1 ("prompt #1 of N")
+      // whatever card was retried — pass the card's real position.
+      const idx = genItems.findIndex((g) => g.ts === ts);
+      const total = genItems.length || 1;
+      const res = await generateOne(idx + 1, total);
+      if (!mountedRef.current) return;
       await gate.charge({ mode: 'auto', model: 'ai', platform: 'stock', ratio: 'auto' });
       setGenItems((prev) => prev.map((g) => (g.ts === ts ? { ...g, ...res, processing: false } : g)));
       setDone(true);
@@ -452,11 +569,18 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
     }
   }
 
-  function handleCopy(text, id) {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
-    toast.success('Copied!');
+  async function handleCopy(text, id) {
+    // D5: the old code fired clipboard.writeText without awaiting it
+    // and toasted 'Copied!' unconditionally — a denied clipboard
+    // permission looked like a success. Toast only on success.
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1500);
+      toast.success('Copied!');
+    } catch {
+      toast.error('Copy failed.');
+    }
   }
 
   function handleExportTxt() {
@@ -471,10 +595,14 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
     toast.success('Downloaded CSV!');
   }
 
-  function handleCopyAll() {
+  async function handleCopyAll() {
     if (!allPrompts.length) { toast.warn('No prompts yet.'); return; }
-    navigator.clipboard.writeText(allPrompts.map((p) => p.prompt).join('\n\n'));
-    toast.success('All prompts copied!');
+    try {
+      await navigator.clipboard.writeText(allPrompts.map((p) => p.prompt).join('\n\n'));
+      toast.success('All prompts copied!');
+    } catch {
+      toast.error('Copy failed.');
+    }
   }
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
@@ -516,7 +644,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
             </div>
           </header>
 
-          <div className="flex items-center gap-2 mb-5">
+          <div className="flex flex-wrap items-center gap-2 mb-5">
             <Link to="/tools/prompt-generator" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[11px] font-bold border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-green-400 hover:text-green-600 transition-colors">
               <Wand2 size={12} /> Manual Engine
             </Link>
@@ -526,7 +654,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
           </div>
 
           {/* Master prompt picker + Start */}
-          <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 mb-5">
+          <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-5 sm:p-6 mb-5 shadow-sm">
             <div className="mb-3">
               <label className="block text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-1.5">Your topic (optional)</label>
               <input
@@ -584,7 +712,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
                   type="button"
                   onClick={handleStart}
                   disabled={!selected || thinking || gate.loading}
-                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-lg bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors"
                 >
                   {thinking ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Start
                 </button>
@@ -593,7 +721,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
                   type="button"
                   onClick={handleReset}
                   disabled={thinking || generating}
-                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-400 transition-colors disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:border-green-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <RotateCcw size={13} /> Restart
                 </button>
@@ -613,7 +741,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
             )}
             {gate.cost > 0 ? (
               <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">
-                Pricing: each question step costs <b>{gate.cost} credits</b> and each generated prompt costs <b>{gate.cost} credits</b>.
+                Pricing: each question step costs <b>{gate.cost} credits</b> (max {MAX_QA_STEPS} steps per session) and each generated prompt costs <b>{gate.cost} credits</b>.
               </p>
             ) : (
               <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">Free of charge.</p>
@@ -639,7 +767,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
                 </div>
               ) : (
                 <React.Fragment key={i}>
-                  <div className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+                  <div className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-sm">
                     <div className="text-[12px] leading-relaxed text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{m.content}</div>
                     {m.raw && (
                       <details className="mt-2">
@@ -651,7 +779,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
                   {Array.isArray(m.prompts) && m.prompts.length > 0 && (
                     <div className="grid gap-3 md:grid-cols-2">
                       {m.prompts.map((p, pi) => (
-                        <div key={pi} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-3">
+                        <div key={pi} className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 shadow-sm">
                           <div className="flex items-center justify-between mb-1.5 gap-2">
                             <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-400">Prompt {pi + 1}</span>
                             <button type="button" onClick={() => handleCopy(p.prompt, `auto-${i}-${pi}`)} className="inline-flex items-center gap-1 text-[10px] font-bold text-green-600 hover:underline shrink-0">
@@ -669,7 +797,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
                 </React.Fragment>
               ))}
               {thinking && (
-                <div className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 flex items-center gap-2">
+                <div className="rounded-2xl rounded-bl-md px-4 py-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-center gap-2 shadow-sm">
                   <Loader2 size={14} className="animate-spin text-green-500" />
                   <span className="text-[11px] font-bold text-gray-500">AI thinking...</span>
                 </div>
@@ -717,7 +845,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
 
           {/* Count box */}
           {started && phase === 'count' && (
-            <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 mb-5">
+            <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-5 sm:p-6 mb-5 shadow-sm">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-1">How many prompts do you need?</p>
               {summary && <p className="text-[11px] text-gray-500 mb-2 leading-relaxed">{summary}</p>}
               <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
@@ -735,12 +863,26 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
                   type="button"
                   onClick={handleGenerateCount}
                   disabled={generating || thinking}
-                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white text-xs font-bold transition-colors shadow-sm"
+                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors shadow-sm"
                 >
                   {generating ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
                   Generate{Number(countNum) > 0 && gate.cost > 0 ? ` (${Math.max(1, Math.min(50, Number(countNum) || 5))} × ${gate.cost} credit${gate.cost > 1 ? 's' : ''})` : ''}
                 </button>
+                {generating && (
+                  <button
+                    type="button"
+                    onClick={handleStopGeneration}
+                    className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold transition-colors shadow-sm"
+                  >
+                    Stop
+                  </button>
+                )}
               </div>
+              {generating && genProgress && (
+                <p className="text-[10px] font-bold text-green-600 dark:text-green-400 mt-2">
+                  Generating… {genProgress.done} of {genProgress.total} prompts — press Stop to halt, no further charges.
+                </p>
+              )}
               {gate.cost > 0 && (
                 <p className="text-[10px] text-gray-400 mt-2">Each generated prompt costs {gate.cost} credits — charged only when it succeeds. Question steps cost {gate.cost} credits each.</p>
               )}
@@ -752,7 +894,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
             <section className="mb-5">
               <div className="grid gap-3 md:grid-cols-2">
                 {genItems.map((g) => (
-                  <div key={g.ts} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-3">
+                  <div key={g.ts} className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 shadow-sm">
                     {g.processing ? (
                       <div className="flex flex-col items-center justify-center py-4 gap-2">
                         <div className="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
@@ -793,7 +935,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
 
           {/* Export */}
           {allPrompts.length > 0 && (
-            <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4 mb-5">
+            <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-5 sm:p-6 mb-5 shadow-sm">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 mb-2">
                 {done ? `Done — ${allPrompts.length} prompt(s)` : `${allPrompts.length} prompt(s) so far`}
               </p>
@@ -812,7 +954,7 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
           )}
 
           {!started && (
-            <section className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 p-8 text-center">
+            <section className="rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 p-8 text-center">
               <BookOpen size={24} className="mx-auto mb-2 text-gray-300 dark:text-gray-600" />
               <p className="text-[11px] text-gray-400 leading-relaxed max-w-md mx-auto">
                 Upor theke ekta master prompt select kore <b>Start</b> chap daw.

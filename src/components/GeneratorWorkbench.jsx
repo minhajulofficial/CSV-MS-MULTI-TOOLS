@@ -547,7 +547,12 @@ export default function GeneratorWorkbench() {
       // One batched write for the whole run (N credits, N generations):
       // N sequential updateDocs used to land one by one, so the header
       // balance crept down in steps instead of dropping once.
-      try { await consumeCredits(currentUser.uid, successCount * DEFAULT_GENERATION_COST, { generations: successCount }); } catch {}
+      // G-2: a failed charge must be VISIBLE — the old silent catch made
+      // the whole run free with no signal. Amount and timing unchanged.
+      try { await consumeCredits(currentUser.uid, successCount * DEFAULT_GENERATION_COST, { generations: successCount }); } catch (err) {
+        console.error('Credit charge failed for Generate All:', err);
+        toast.error('Credit charge failed — this run was not charged. Please check your balance and try again.');
+      }
     }
     for (const r of finalResults.values()) {
       try {
@@ -611,6 +616,15 @@ export default function GeneratorWorkbench() {
 
   async function handleRegenerate(id) {
     if (!currentUser) { setShowAuth(true); return; }
+    // G-1: same blocked + credit-balance gates as handleGenerateAll /
+    // handleRetryFailed — regenerate used to skip both, so a blocked or
+    // 0-credit user could regenerate for free (and the charge, which has
+    // no balance floor, could drive the balance negative).
+    if (blocked) { toast.error('Your account is blocked.'); return; }
+    if (!admin && credits < DEFAULT_GENERATION_COST) {
+      toast.error(`Need ${DEFAULT_GENERATION_COST} credit, you have ${credits}.`);
+      return;
+    }
     if (!ensureKeyConfigured()) return;
     const target = files.find((f) => f.id === id);
     if (!target) return;
@@ -623,8 +637,30 @@ export default function GeneratorWorkbench() {
       });
       setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, processing: false, result, error: null } : f)));
       if (!admin) {
-        try { await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST); await refreshUserDoc(); } catch {}
+        // G-2: a failed charge must be VISIBLE — the old silent catch
+        // made the regeneration free with no signal. The refresh stays
+        // silent (a stale header balance is not a billing failure).
+        try {
+          await consumeCredits(currentUser.uid, DEFAULT_GENERATION_COST);
+        } catch (err) {
+          console.error('Credit charge failed for regenerate:', err);
+          toast.error('Regeneration succeeded but the credit charge failed — this run was not charged.');
+        }
+        try { await refreshUserDoc(); } catch {}
       }
+      // G-1: regenerations never appeared in History — mirror
+      // handleGenerateAll / handleRetryFailed and record the new result.
+      try {
+        await recordHistory(currentUser.uid, {
+          filename: result?.filename || target.file.name,
+          mode,
+          platform,
+          title: result?.title || null,
+          description: result?.description || null,
+          keywords: result?.keywords || null,
+          prompt: result?.prompt || null,
+        });
+      } catch {}
       logUsage({
         uid: currentUser.uid,
         email: currentUser.email,
@@ -729,7 +765,7 @@ export default function GeneratorWorkbench() {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       if (embedErrors.length) {
-        toast.warning(`ZIP ready but embed failed for ${embedErrors.length} file(s): ${embedErrors.slice(0, 3).join(', ')}${embedErrors.length > 3 ? '...' : ''}`);
+        toast.warn(`ZIP ready but embed failed for ${embedErrors.length} file(s): ${embedErrors.slice(0, 3).join(', ')}${embedErrors.length > 3 ? '...' : ''}`);
       } else {
         // F3: the success toast counts files actually embedded, not all
         // files in the ZIP (MP4/WebP have no embed path by design).
@@ -788,7 +824,11 @@ export default function GeneratorWorkbench() {
     if (!admin && successCount > 0) {
       // One batched write (see handleGenerateAll): sequential per-unit
       // charges landed one by one and the header balance crept down.
-      try { await consumeCredits(currentUser.uid, successCount * DEFAULT_GENERATION_COST, { generations: successCount }); } catch {}
+      // G-2: a failed charge must be VISIBLE (see handleGenerateAll).
+      try { await consumeCredits(currentUser.uid, successCount * DEFAULT_GENERATION_COST, { generations: successCount }); } catch (err) {
+        console.error('Credit charge failed for Retry Failed:', err);
+        toast.error('Credit charge failed — this run was not charged. Please check your balance and try again.');
+      }
     }
     for (const r of results) {
       if (!r || r.error) {
@@ -874,7 +914,7 @@ export default function GeneratorWorkbench() {
       />
 
       {/* P10: upload zone first on phones; the controls sidebar leads on lg+. */}
-      <main className="flex-1 min-w-0 space-y-3 order-1 lg:order-2">
+      <main className="flex-1 min-w-0 space-y-5 order-1 lg:order-2">
         {/* Upload zone */}
         <div
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -882,7 +922,7 @@ export default function GeneratorWorkbench() {
           onDrop={onDrop}
           onClick={() => fileInputRef.current?.click()}
           className={`relative rounded-2xl bg-white dark:bg-gray-900 border-2 border-dashed cursor-pointer transition-all ${
-            dragOver ? 'border-green-400 bg-green-50/50 dark:bg-green-900/10' : 'border-gray-200 dark:border-gray-800'
+            dragOver ? 'border-green-400 bg-green-50/50 dark:bg-green-900/10' : 'border-gray-200 dark:border-gray-700'
           }`}
         >
           <input ref={fileInputRef} type="file" multiple accept={GENERATOR_ACCEPT} className="hidden" onChange={onPickFiles} />
@@ -907,7 +947,7 @@ export default function GeneratorWorkbench() {
             to be gated on `{files.length > 0 &&`, so a fresh page showed
             no Generate / Clear / Export actions at all. With zero files
             the actions stay visible but disabled with a reason. */}
-        <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 px-4 py-3 flex flex-wrap items-center gap-3">
+        <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 px-4 py-3 flex flex-wrap items-center gap-3">
             <div className="text-[11px] text-gray-600 dark:text-gray-300 leading-tight">
               {(processing || showResultBar) ? (
                 <>

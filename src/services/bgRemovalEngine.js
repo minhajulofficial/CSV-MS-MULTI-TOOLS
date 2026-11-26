@@ -26,7 +26,7 @@ async function getSegmenter(onProgress, signal) {
           }
         },
       });
-      const seg = await segmenterPromise;
+      const seg = await raceWithAbort(segmenterPromise, signal);
       segmenterDevice = device;
       return seg;
     } catch (err) {
@@ -39,6 +39,23 @@ async function getSegmenter(onProgress, signal) {
 
 function throwIfAborted(signal) {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+}
+
+// BR-6: race a promise against an AbortSignal so Stop stays responsive
+// while a model download / inference stalls with no progress events.
+// The underlying work keeps running, but the caller unblocks and the
+// item is marked cancelled.
+export function raceWithAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e); },
+    );
+  });
 }
 
 // Mask alpha channel → Uint8 array at mask resolution (handles RGBA or
@@ -62,7 +79,7 @@ export async function runRmbgRemoval({ file, onProgress, signal }) {
     throwIfAborted(signal);
     onProgress?.(55, 'Analyzing subject (BiRefNet)…');
 
-    const outputs = await segmenter(url);
+    const outputs = await raceWithAbort(segmenter(url), signal);
     throwIfAborted(signal);
     if (!outputs || !outputs.length || !outputs[0].mask) {
       throw new Error('BiRefNet returned no mask.');
@@ -70,25 +87,40 @@ export async function runRmbgRemoval({ file, onProgress, signal }) {
     onProgress?.(80, 'Cutting out subject…');
     const { alpha, width: mw, height: mh } = maskToAlpha(outputs[0].mask);
 
-    // Draw the original at mask resolution, then stamp the mask alpha.
+    // BR-5: render at SOURCE resolution, not mask resolution. The BiRefNet
+    // mask is smaller than the original, so upscale it (bilinear) and
+    // stamp it onto the full-size original via destination-in — large
+    // originals no longer come out downscaled to mask size.
     const img = await new Promise((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
       el.onerror = reject;
       el.src = url;
     });
-    const canvas = document.createElement('canvas');
-    canvas.width = mw;
-    canvas.height = mh;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, mw, mh);
-    const imgData = ctx.getImageData(0, 0, mw, mh);
-    // Upscale alpha if mask is smaller than the draw size (nearest match).
-    const d = imgData.data;
+    const sw = img.naturalWidth || img.width;
+    const sh = img.naturalHeight || img.height;
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = mw;
+    maskCanvas.height = mh;
+    const mctx = maskCanvas.getContext('2d');
+    const maskImg = mctx.createImageData(mw, mh);
     for (let i = 0; i < mw * mh; i++) {
-      d[i * 4 + 3] = alpha[i];
+      maskImg.data[i * 4] = 255;
+      maskImg.data[i * 4 + 1] = 255;
+      maskImg.data[i * 4 + 2] = 255;
+      maskImg.data[i * 4 + 3] = alpha[i];
     }
-    ctx.putImageData(imgData, 0, 0);
+    mctx.putImageData(maskImg, 0, 0);
+    const canvas = document.createElement('canvas');
+    canvas.width = sw;
+    canvas.height = sh;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, sw, sh);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(maskCanvas, 0, 0, sw, sh);
+    ctx.globalCompositeOperation = 'source-over';
     onProgress?.(95, 'Encoding PNG…');
 
     const blob = await new Promise((resolve, reject) => {

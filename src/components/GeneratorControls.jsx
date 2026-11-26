@@ -27,9 +27,9 @@ export default function GeneratorControls({
   const provider = getProvider(getSelectedProvider());
   const isDream = platform === 'dreamstime';
   return (
-    <aside className="w-full lg:w-[300px] xl:w-[320px] flex-shrink-0 space-y-3 order-2 lg:order-1">
+    <aside className="w-full lg:w-[300px] xl:w-[320px] flex-shrink-0 space-y-5 order-2 lg:order-1">
       {/* Header card */}
-      <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-sm p-3">
+      <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-sm p-3">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-gray-100 dark:bg-gray-800">
@@ -80,7 +80,7 @@ export default function GeneratorControls({
       )}
 
       {/* Settings card */}
-      <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-sm">
+      <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-sm">
         <div className="px-4 pt-4 pb-2 flex items-center gap-2">
           <Sliders size={13} className="text-gray-500" />
           <p className="text-sm font-semibold">{mode === 'metadata' ? 'Metadata Settings' : 'Prompt Controls'}</p>

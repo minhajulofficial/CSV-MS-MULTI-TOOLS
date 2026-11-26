@@ -1,9 +1,10 @@
 // AI background remover for microstock contributors.
 //
 // Uses @imgly/background-removal (IS-Net ONNX model) running entirely
-// in the user's tab. Free, no signup, no API key, no upload — model
+// in the user's tab. No signup, no API key, no upload — model
 // shards are fetched once from staticimgly.com and cached by the
-// browser.
+// browser. Each successful removal costs 1 credit (see the cost badge
+// in the header).
 //
 // Multiple images can be queued and are processed sequentially so we
 // never run two segmentation passes at the same time (which would
@@ -125,6 +126,23 @@ async function composeWithBackground(srcBlobUrl, bg, format, qualityPct, feather
   return { blob, format: fmt };
 }
 
+// Race a promise against an AbortSignal so Stop stays responsive even
+// while a model download stalls with no progress events (BR-6). The
+// underlying download keeps running in the background and is cached,
+// but the queue unblocks and the item is marked cancelled.
+function raceWithAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e); },
+    );
+  });
+}
+
 async function runRemoveBackground({ file, model, onProgress, signal }) {
   if (model === 'rmbg14') {
     const { runRmbgRemoval } = await import('../services/bgRemovalEngine');
@@ -133,7 +151,7 @@ async function runRemoveBackground({ file, model, onProgress, signal }) {
   const { removeBackground } = await import('@imgly/background-removal');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-  const blob = await removeBackground(file, {
+  const blob = await raceWithAbort(removeBackground(file, {
     model,
     output: { format: 'image/png', quality: 1 },
     progress: (key, current, total) => {
@@ -144,7 +162,7 @@ async function runRemoveBackground({ file, model, onProgress, signal }) {
       const pct = total ? Math.min(95, Math.round((current / total) * 90) + 5) : 50;
       onProgress(pct, stage);
     },
-  });
+  }), signal);
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   return blob;
 }
@@ -289,7 +307,10 @@ export default function ToolBgRemover() {
   const addFiles = useCallback(async (rawFiles) => {
     const valid = [];
     for (const f of rawFiles) {
-      if (!f.type.startsWith('image/')) continue;
+      if (!f.type.startsWith('image/')) {
+        toast.error(`${f.name}: not an image file — skipped.`);
+        continue;
+      }
       if (f.size > MAX_FILE_BYTES) {
         toast.error(`${f.name}: file too large (max ${formatBytes(MAX_FILE_BYTES)}).`);
         continue;
@@ -862,7 +883,7 @@ export default function ToolBgRemover() {
 
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
                 <p>
-                  <strong className="text-gray-700 dark:text-gray-300">100% free &amp; private:</strong>{' '}
+                  <strong className="text-gray-700 dark:text-gray-300">1 credit per image &amp; private:</strong>{' '}
                   IS-Net (ONNX) or BiRefNet (RMBG-1.4) running in your browser. Images never leave your device.
                 </p>
                 <p>

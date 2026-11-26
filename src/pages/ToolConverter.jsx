@@ -1,7 +1,7 @@
 // File converter for microstock contributors.
 //
 // Three modes, all browser-side:
-//   • image -> image  (PNG / JPG / WebP / BMP via Canvas + toBlob)
+//   • image -> image  (PNG / JPG / WebP via Canvas + toBlob; BMP accepted as input only)
 //   • images -> PDF   (multi-image merge, page size + orientation + fit
 //                      options, single combined PDF — pdf-lib)
 //   • PDF    -> images (per-page render to PNG/JPG via pdfjs-dist)
@@ -33,7 +33,7 @@ const MODES = [
   {
     id: 'img2img',
     label: 'Image → Image',
-    blurb: 'Convert PNG, JPG, JPEG, WebP, BMP between formats.',
+    blurb: 'Convert PNG, JPG, JPEG, WebP — and BMP files — to PNG, JPG or WebP.',
     Icon: ImageIcon,
     accept: 'image/png,image/jpeg,image/webp,image/bmp,image/gif',
   },
@@ -58,7 +58,6 @@ const IMG_FORMATS = [
   { id: 'jpg',  ext: 'jpg',  mime: 'image/jpeg', label: 'JPG',  blurb: 'Smallest · stock-friendly',     alpha: false },
   { id: 'jpeg', ext: 'jpeg', mime: 'image/jpeg', label: 'JPEG', blurb: 'Same as JPG (just .jpeg)',      alpha: false },
   { id: 'webp', ext: 'webp', mime: 'image/webp', label: 'WebP', blurb: 'Modern · ~30% smaller',         alpha: true  },
-  { id: 'bmp',  ext: 'bmp',  mime: 'image/bmp',  label: 'BMP',  blurb: 'Uncompressed bitmap',           alpha: false },
 ];
 
 const PAGE_SIZES = [
@@ -220,14 +219,50 @@ async function imagesToPdf(files, opts) {
 
 // ---- PDF -> Images ------------------------------------------------------
 
+// PDF -> images caps: rendering every page of a long PDF at 300 dpi would
+// OOM the tab (one canvas + blob + object URL per page), so render at most
+// the first MAX_PDF_PAGES pages and shrink any single page past the pixel
+// budget instead of allocating a giant canvas.
+const MAX_PDF_PAGES = 50;
+const MAX_PDF_PAGE_PIXELS = 64 * 1024 * 1024;
+
 let _pdfjsLib = null;
+// Worker CDNs, tried in order. pdf.js loads the worker lazily, so a dead
+// CDN would otherwise fail the whole PDF -> images mode with a cryptic
+// worker error — probe first and fail with a clear message when both are down.
+const PDF_WORKER_CDNS = [
+  (ver) => `https://unpkg.com/pdfjs-dist@${ver}/build/pdf.worker.min.mjs`,
+  (ver) => `https://cdn.jsdelivr.net/npm/pdfjs-dist@${ver}/build/pdf.worker.min.mjs`,
+];
+
+async function pickPdfWorkerSrc(ver) {
+  for (const buildSrc of PDF_WORKER_CDNS) {
+    const src = buildSrc(ver);
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        const res = await fetch(src, { signal: ctrl.signal });
+        if (res.ok) return src;
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // Unreachable / blocked — try the next CDN.
+    }
+  }
+  return null;
+}
+
 async function getPdfJs() {
   if (_pdfjsLib) return _pdfjsLib;
   const lib = await import('pdfjs-dist/build/pdf.mjs');
-  // Use unpkg-hosted worker keyed to the installed version so we don't
-  // need to bundle / serve the worker file ourselves.
   const ver = lib.version || '5.6.205';
-  lib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${ver}/build/pdf.worker.min.mjs`;
+  const workerSrc = await pickPdfWorkerSrc(ver);
+  if (!workerSrc) {
+    throw new Error('Could not load the PDF worker from unpkg or jsDelivr. Check your connection and try again.');
+  }
+  lib.GlobalWorkerOptions.workerSrc = workerSrc;
   _pdfjsLib = lib;
   return lib;
 }
@@ -238,29 +273,38 @@ async function pdfToImages(file, opts) {
   const lib = await getPdfJs();
   const buf = await file.arrayBuffer();
   const doc = await lib.getDocument({ data: buf }).promise;
+  const totalPages = doc.numPages;
+  const pageCount = Math.min(totalPages, MAX_PDF_PAGES);
   const pages = [];
   const scale = (Number(dpi) || 150) / 72;
-  for (let i = 1; i <= doc.numPages; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    const page = await doc.getPage(i);
-    const viewport = page.getViewport({ scale });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    const ctx = canvas.getContext('2d');
-    if (!fmt.alpha) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+  try {
+    for (let i = 1; i <= pageCount; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const page = await doc.getPage(i);
+      let viewport = page.getViewport({ scale });
+      const px = Math.ceil(viewport.width) * Math.ceil(viewport.height);
+      if (px > MAX_PDF_PAGE_PIXELS) {
+        viewport = page.getViewport({ scale: scale * Math.sqrt(MAX_PDF_PAGE_PIXELS / px) });
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext('2d');
+      if (!fmt.alpha) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      const quality = Math.max(0.4, Math.min(1, qualityPct / 100));
+      // eslint-disable-next-line no-await-in-loop
+      const blob = await canvasToBlob(canvas, fmt.mime, quality);
+      pages.push({ index: i, blob, ext: fmt.ext });
     }
-    // eslint-disable-next-line no-await-in-loop
-    await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-    const quality = Math.max(0.4, Math.min(1, qualityPct / 100));
-    // eslint-disable-next-line no-await-in-loop
-    const blob = await canvasToBlob(canvas, fmt.mime, quality);
-    pages.push({ index: i, blob, ext: fmt.ext });
+  } finally {
+    await doc.cleanup();
   }
-  await doc.cleanup();
-  return pages;
+  return { pages, totalPages, renderedPages: pageCount };
 }
 
 // -----------------------------------------------------------------------
@@ -304,6 +348,16 @@ function compressImage(file, qualityPct) {
 function CompressorCard({ item, onQualityChange, onRemove }) {
   const saved = item.originalSize > 0 ? ((1 - (item.compressedSize || 0) / item.originalSize) * 100) : 0;
   const isSmaller = item.compressedSize && item.compressedSize < item.originalSize;
+  // The compressor re-encodes everything to JPEG (PNG stays PNG): GIF
+  // animation and SVG vectors do not survive, and PNG is lossless so it
+  // typically saves ~0%. Say so on the card instead of silently losing it.
+  const lossyNote = item.file?.type === 'image/gif'
+    ? 'GIF → JPEG: animation is lost (first frame only).'
+    : item.file?.type === 'image/svg+xml'
+      ? 'SVG → JPEG: the vector image is flattened to a raster image.'
+      : item.file?.type === 'image/png'
+        ? 'PNG is lossless — re-encoding usually saves ~0%.'
+        : null;
   return (
     <div className="flex items-center gap-4 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
       <div className="w-16 h-16 rounded-lg overflow-hidden bg-gray-200 dark:bg-gray-700 shrink-0">
@@ -329,6 +383,7 @@ function CompressorCard({ item, onQualityChange, onRemove }) {
           {item.status === 'processing' && <Loader2 size={12} className="animate-spin text-indigo-500" />}
           {item.status === 'failed' && <span className="text-[10px] text-red-500">Failed</span>}
         </div>
+        {lossyNote && <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">{lossyNote}</p>}
         {item.status === 'done' && (
           <div className="flex items-center gap-2 mt-1.5">
             <span className="text-[9px] text-gray-400 w-8">Q:</span>
@@ -342,8 +397,10 @@ function CompressorCard({ item, onQualityChange, onRemove }) {
       <div className="flex flex-col gap-1">
         {item.status === 'done' && item.resultBlob && (
           <button onClick={() => {
-            const a = document.createElement('a'); a.href = URL.createObjectURL(item.resultBlob);
+            const url = URL.createObjectURL(item.resultBlob);
+            const a = document.createElement('a'); a.href = url;
             a.download = `compressed-${item.file?.name || 'image'}`; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
           }} className="p-1.5 rounded-lg bg-green-500 text-white hover:bg-green-600 transition-colors" title="Download">
             <Download size={12} />
           </button>
@@ -365,8 +422,14 @@ function CompressorTool({ gate }) {
   const fileInputRef = useRef(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // CV-1/CV-2: one debounce timer per item + the set of items currently
+  // re-encoding + the latest quality requested while a run was in flight.
+  const recompressTimers = useRef({});
+  const recompressingRef = useRef(new Set());
+  const pendingQualityRef = useRef({});
 
   useEffect(() => () => {
+    Object.values(recompressTimers.current).forEach((t) => clearTimeout(t));
     itemsRef.current.forEach((it) => { if (it.previewUrl) URL.revokeObjectURL(it.previewUrl); });
   }, []);
 
@@ -378,6 +441,11 @@ function CompressorTool({ gate }) {
       id: uid(), file: f, previewUrl: URL.createObjectURL(f), originalSize: f.size,
       compressedSize: 0, quality: defaultQuality, status: 'queued', resultBlob: null,
     }));
+    // CV-9: warn once per add — GIF/SVG content does not survive the JPEG
+    // re-encode below, so the user should know before compressing.
+    if (arr.some((f) => f.type === 'image/gif' || f.type === 'image/svg+xml')) {
+      toast.warn('GIF and SVG images are flattened to JPEG — GIF animation is lost.');
+    }
     setItems((prev) => [...prev, ...newItems]);
   }
 
@@ -397,9 +465,12 @@ function CompressorTool({ gate }) {
   async function compressAll() {
     if (!items.length) return;
     if (!gate.allowed) { toast.error('Access denied.'); return; }
+    // CV-7: already-done items are not re-processed.
+    const todo = items.filter((it) => it.status !== 'done');
+    if (!todo.length) { toast.info('All images are already compressed.'); return; }
     setProcessing(true);
     let done = 0;
-    for (const it of items) {
+    for (const it of todo) {
       setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, status: 'processing' } : x));
       try {
         const blob = await compressImage(it.file, it.quality);
@@ -410,33 +481,68 @@ function CompressorTool({ gate }) {
       }
     }
     setProcessing(false);
-    toast.success(`Compressed ${done} of ${items.length} images.`);
+    // CV-7: honest toast — a 0-success run is an error, not a success.
+    if (done === 0) toast.error(`Compression failed for all ${todo.length} image${todo.length === 1 ? '' : 's'}.`);
+    else if (done < todo.length) toast.success(`Compressed ${done} of ${todo.length} images (${todo.length - done} failed).`);
+    else toast.success(`Compressed ${done} of ${todo.length} images.`);
   }
 
-  async function recompressItem(id) {
-    const it = items.find((x) => x.id === id);
+  // CV-1: store the new quality in state immediately (so the slider never
+  // snaps back) and CV-2: debounce the re-encode so one drag is one run.
+  function handleQualityChange(id, quality) {
+    const q = Math.max(5, Math.min(100, Number(quality) || 80));
+    setItems((prev) => prev.map((x) => x.id === id ? { ...x, quality: q } : x));
+    if (recompressTimers.current[id]) clearTimeout(recompressTimers.current[id]);
+    recompressTimers.current[id] = setTimeout(() => {
+      delete recompressTimers.current[id];
+      recompressItem(id, q);
+    }, 350);
+  }
+
+  async function recompressItem(id, quality) {
+    const it = itemsRef.current.find((x) => x.id === id);
     if (!it) return;
-    setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'processing' } : x));
+    const q = quality ?? it.quality;
+    // CV-2: in-flight guard — a second request while one is running is
+    // remembered as the latest quality and runs once, after this one.
+    if (recompressingRef.current.has(id)) {
+      pendingQualityRef.current[id] = q;
+      return;
+    }
+    recompressingRef.current.add(id);
+    setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'processing', quality: q } : x));
     try {
-      const blob = await compressImage(it.file, it.quality);
-      setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'done', compressedSize: blob.size, resultBlob: blob } : x));
+      const blob = await compressImage(it.file, q);
+      setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'done', quality: q, compressedSize: blob.size, resultBlob: blob } : x));
     } catch {
-      setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'failed' } : x));
+      setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'failed', quality: q } : x));
+    } finally {
+      recompressingRef.current.delete(id);
+      const pending = pendingQualityRef.current[id];
+      delete pendingQualityRef.current[id];
+      if (pending !== undefined && pending !== q) recompressItem(id, pending);
     }
   }
 
   function downloadAll() {
     const ready = items.filter((it) => it.status === 'done' && it.resultBlob);
     for (const it of ready) {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(it.resultBlob);
+      const url = URL.createObjectURL(it.resultBlob);
+      const a = document.createElement('a'); a.href = url;
       a.download = `compressed-${it.file?.name || 'image'}`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
     }
   }
 
-  const totalOrig = items.reduce((s, x) => s + x.originalSize, 0);
-  const totalComp = items.reduce((s, x) => s + (x.compressedSize || 0), 0);
+  // CV-3: totals count DONE items only — a queued item's compressedSize is
+  // 0, so including it inflated the claimed saving. The bar only shows once
+  // every item is done, so the % can never describe a half-finished queue.
+  const doneItems = items.filter((x) => x.status === 'done');
+  const totalOrig = doneItems.reduce((s, x) => s + x.originalSize, 0);
+  const totalComp = doneItems.reduce((s, x) => s + (x.compressedSize || 0), 0);
   const totalSaved = totalOrig > 0 ? ((1 - totalComp / totalOrig) * 100) : 0;
-  const doneCount = items.filter((x) => x.status === 'done').length;
+  const doneCount = doneItems.length;
+  const allDone = items.length > 0 && doneCount === items.length;
 
   return (
     <>
@@ -457,7 +563,7 @@ function CompressorTool({ gate }) {
       {items.length > 0 && (
         <div className="mt-4 space-y-3">
           {/* Summary bar */}
-          {doneCount > 0 && (
+          {allDone && (
             <div className="flex items-center gap-3 p-3 rounded-xl bg-green-50 dark:bg-green-900/10 border border-green-200 dark:border-green-800">
               <div className="w-10 h-10 rounded-full border-[3px] border-green-500 flex items-center justify-center shrink-0">
                 <span className="text-[10px] font-extrabold text-green-600 dark:text-green-400">{Math.round(totalSaved)}%</span>
@@ -471,7 +577,7 @@ function CompressorTool({ gate }) {
 
           {/* File cards */}
           {items.map((it) => (
-            <CompressorCard key={it.id} item={it} onQualityChange={recompressItem} onRemove={removeItem} />
+            <CompressorCard key={it.id} item={it} onQualityChange={handleQualityChange} onRemove={removeItem} />
           ))}
 
           {/* Controls */}
@@ -549,15 +655,21 @@ export default function ToolConverter() {
   const [pdfImgDpi, setPdfImgDpi] = useState(150);
 
   const fileInputRef = useRef(null);
+  // CV-8: the unmount cleanup must read the LATEST items/pdfBlobUrl. The old
+  // effect had empty deps and captured the initial (empty) state, so it
+  // revoked nothing. Refs mirror the live values, like CompressorTool does.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const pdfBlobUrlRef = useRef(pdfBlobUrl);
+  pdfBlobUrlRef.current = pdfBlobUrl;
 
   useEffect(() => () => {
-    items.forEach((it) => {
+    itemsRef.current.forEach((it) => {
       if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
       if (it.resultUrl)  URL.revokeObjectURL(it.resultUrl);
       if (it.pages) it.pages.forEach((p) => p.url && URL.revokeObjectURL(p.url));
     });
-    if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (pdfBlobUrlRef.current) URL.revokeObjectURL(pdfBlobUrlRef.current);
   }, []);
 
   function clearAll() {
@@ -610,6 +722,9 @@ export default function ToolConverter() {
       } else if (!f.type.startsWith('image/')) {
         toast.error(`${f.name}: not an image.`);
         continue;
+      }
+      if (mode === 'img2img' && f.type === 'image/gif') {
+        toast.warn(`${f.name}: GIF converts as a still image — animation is lost.`);
       }
       if (f.size > MAX_FILE_BYTES) {
         toast.error(`${f.name}: file too large (max ${formatBytes(MAX_FILE_BYTES)}).`);
@@ -675,8 +790,10 @@ export default function ToolConverter() {
     setProcessing(true);
     try {
       if (mode === 'img2img') {
+        let imgAttempted = 0;
         for (const item of items) {
           if (item.status === 'done') continue;
+          imgAttempted += 1;
           updateItem(item.id, { status: 'processing', error: '' });
           try {
             // eslint-disable-next-line no-await-in-loop
@@ -687,7 +804,7 @@ export default function ToolConverter() {
             updateItem(item.id, { status: 'failed', error: err?.message || 'Conversion failed.' });
           }
         }
-        gate.charge({ mode: 'img2img', count: items.length, format: imgFormat }).catch(() => {});
+        gate.charge({ mode: 'img2img', count: imgAttempted, format: imgFormat }).catch(() => {});
       } else if (mode === 'img2pdf') {
         if (pdfBlobUrl) {
           URL.revokeObjectURL(pdfBlobUrl);
@@ -711,23 +828,28 @@ export default function ToolConverter() {
           setItems((curr) => curr.map((it) => ({ ...it, status: 'failed', error: err?.message || 'PDF build failed.' })));
         }
       } else if (mode === 'pdf2img') {
+        let pdfAttempted = 0;
         for (const item of items) {
           if (item.status === 'done') continue;
+          pdfAttempted += 1;
           updateItem(item.id, { status: 'processing', error: '' });
           try {
             // eslint-disable-next-line no-await-in-loop
-            const pages = await pdfToImages(item.file, {
+            const { pages, totalPages, renderedPages } = await pdfToImages(item.file, {
               format: pdfImgFormat,
               qualityPct: pdfImgQuality,
               dpi: pdfImgDpi,
             });
+            if (totalPages > renderedPages) {
+              toast.warn(`This PDF has ${totalPages} pages — only the first ${renderedPages} were rendered (50-page limit).`);
+            }
             const withUrls = pages.map((p) => ({ ...p, url: URL.createObjectURL(p.blob) }));
             updateItem(item.id, { status: 'done', pages: withUrls });
           } catch (err) {
             updateItem(item.id, { status: 'failed', error: err?.message || 'PDF read failed.' });
           }
         }
-        gate.charge({ mode: 'pdf2img', count: items.length, format: pdfImgFormat }).catch(() => {});
+        gate.charge({ mode: 'pdf2img', count: pdfAttempted, format: pdfImgFormat }).catch(() => {});
       }
     } finally {
       setProcessing(false);
@@ -801,7 +923,7 @@ export default function ToolConverter() {
                 <CreditCostBadge cost={gate.cost} />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Convert images between PNG / JPG / WebP / BMP, merge multiple images into one PDF, or split a PDF back into images. Everything runs in your browser — files never upload to any server.
+                Convert images between PNG / JPG / WebP (BMP files accepted as input), merge multiple images into one PDF, or split a PDF back into images. Everything runs in your browser — files never upload to any server.
               </p>
             </div>
           </header>
@@ -878,7 +1000,7 @@ export default function ToolConverter() {
                       ? `One PDF up to ${formatBytes(MAX_FILE_BYTES)}`
                       : mode === 'img2pdf'
                         ? `Multiple images merge into one PDF${hasBatchCap ? ` · up to ${maxBatchFiles} files` : ''}`
-                        : `PNG, JPG, JPEG, WebP, BMP${hasBatchCap ? ` · up to ${maxBatchFiles} files` : ''}`}
+                        : `PNG, JPG, JPEG, WebP, BMP input${hasBatchCap ? ` · up to ${maxBatchFiles} files` : ''}`}
                   </p>
                 </button>
               ) : (
@@ -891,7 +1013,7 @@ export default function ToolConverter() {
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        disabled={processing || mode === 'pdf2img'}
+                        disabled={processing}
                         className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded border border-gray-200 dark:border-gray-700 hover:border-indigo-400 transition-all inline-flex items-center gap-1 disabled:opacity-50"
                       >
                         <Plus size={11} /> Add
@@ -1043,7 +1165,7 @@ export default function ToolConverter() {
                     className="w-full mb-2"
                   />
                   <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                    Quality only affects lossy formats (JPG / WebP). PNG and BMP ignore it.
+                    Quality only affects lossy formats (JPG / WebP). PNG ignores it.
                   </p>
                 </>
               )}
@@ -1178,7 +1300,7 @@ export default function ToolConverter() {
                   )}
 
                   <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                    Each PDF page becomes one image. Higher DPI = sharper but slower.
+                    Each PDF page becomes one image. Higher DPI = sharper but slower. PDFs over 50 pages render only the first 50.
                   </p>
                 </>
               )}

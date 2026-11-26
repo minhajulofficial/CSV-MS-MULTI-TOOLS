@@ -81,7 +81,7 @@ function makeDefaultState() {
 
 function Card({ title, icon: Icon, subtitle, action, children }) {
   return (
-    <section className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-4">
+    <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-5 sm:p-6 shadow-sm">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="flex items-center gap-2">
           {Icon && <Icon size={14} className="text-green-500 shrink-0" />}
@@ -176,6 +176,12 @@ export default function ToolPromptGenerator() {
   // stats.elapsedMs): ticks while a generation is in flight.
   const [elapsedMs, setElapsedMs] = useState(0);
   const runStartRef = useRef(null);
+  // True while the page is mounted — a run that outlives navigation
+  // must not charge for prompts the user never sees (runVisionAi
+  // takes no AbortSignal, so in-flight calls finish; only the
+  // charge is guarded).
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
   // Normalised prompts produced so far in this run (Map: normalised
   // key -> original text) — a polish result that duplicates one is
   // retried once with a different angle.
@@ -389,8 +395,22 @@ export default function ToolPromptGenerator() {
     runStartRef.current = Date.now();
     setElapsedMs(0);
     setAiBusy('generate');
+    // Charge exactly once per run — and only when AI actually
+    // contributed. The old code charged at the top of generate(), so a
+    // run where every provider failed still cost 1 credit for
+    // local-only output. chargeOnce is called from the first
+    // successful polish below; a fully-failed run is never charged.
+    let chargeDone = false;
+    const chargeOnce = async () => {
+      if (chargeDone || !mountedRef.current) return;
+      chargeDone = true;
+      try {
+        await gate.charge({ mode: 'pro', model: 'ai', platform: 'stock', ratio: s.ratio });
+      } catch {
+        // A charge failure must not lose the prompt just made.
+      }
+    };
     try {
-      await gate.charge({ mode: 'pro', model: 'ai', platform: 'stock', ratio: s.ratio });
       const sizeText = (() => {
         if (s.sizeId === 'custom' && (Number(s.customW) > 0 || Number(s.customH) > 0))
           return `${Number(s.customW) || '?'} × ${Number(s.customH) || '?'} px`;
@@ -451,6 +471,8 @@ export default function ToolPromptGenerator() {
             lengthOk: res.lengthOk !== false,
             charCount: res.prompt ? res.prompt.length : 0,
           } : o));
+          // First AI success pays for the run — exactly once.
+          await chargeOnce();
           return true;
         } catch {
           const local = buildVariants({ ...s, _variantSeed: i }, 1)[0];
@@ -585,7 +607,7 @@ export default function ToolPromptGenerator() {
             </div>
           </header>
 
-          <div className="flex items-center gap-2 mb-5">
+          <div className="flex flex-wrap items-center gap-2 mb-5">
             <Link to="/tools/prompt-generator" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[11px] font-bold bg-green-500 text-white shadow-sm">
               <Wand2 size={12} /> Manual Engine
             </Link>
@@ -595,7 +617,7 @@ export default function ToolPromptGenerator() {
           </div>
 
           {gate.cost > 0 && (
-            <div className="flex items-start gap-2 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-900/10 px-3 py-2.5 mb-5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
+            <div className="flex items-start gap-2 rounded-2xl border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-900/10 px-3 py-2.5 mb-5 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
               <Info size={13} className="shrink-0 mt-0.5" />
               <span>Each run costs <b>{gate.cost} credit{gate.cost > 1 ? 's' : ''}</b>. AI polish uses providers from <Link to="/api" className="underline">API Hub</Link>.</span>
             </div>
@@ -717,7 +739,7 @@ export default function ToolPromptGenerator() {
               <Card title="Generate" subtitle="AI-polished prompts with all filters applied" icon={Sparkles}>
                 <div className="space-y-2">
                   <button type="button" disabled={busy || !subjectText || gate.loading} onClick={generate}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 disabled:opacity-40 text-white text-xs font-bold transition-colors shadow-lg shadow-green-500/20">
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors shadow-lg shadow-green-500/20">
                     {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                     Generate {count} {count === 1 ? 'prompt' : 'prompts'} — AI polished
                     {gate.cost > 0 && (
@@ -885,7 +907,7 @@ export default function ToolPromptGenerator() {
 
           {/* Outputs */}
           <section className="mt-6">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h2 className="text-sm font-bold flex items-center gap-2">
                 <Sparkles size={14} className="text-green-500" /> Generated prompts
                 <span className="px-1.5 py-0.5 rounded bg-gray-200 dark:bg-gray-800 text-[10px] font-bold text-gray-500">{outputs.length}</span>
@@ -916,7 +938,7 @@ export default function ToolPromptGenerator() {
             {outputs.length ? (
               <div className="grid gap-3 md:grid-cols-2">
                 {outputs.map((o, i) => (
-                  <div key={`${o.ts}-${i}`} className="rounded-xl bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 p-3">
+                  <div key={`${o.ts}-${i}`} className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 shadow-sm">
                     {o.processing ? (
                       <div className="flex flex-col items-center justify-center py-4 gap-2">
                         <div className="w-5 h-5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
@@ -950,10 +972,15 @@ export default function ToolPromptGenerator() {
                 ))}
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 p-6 text-center">
+              <div className="rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 p-6 text-center">
+                <Sparkles size={22} className="mx-auto mb-2 text-gray-300 dark:text-gray-600" />
                 <p className="text-[11px] text-gray-400 leading-relaxed">
                   No prompts yet. Set keywords + filters, then hit <b>Generate</b> — or press <b>Ctrl/⌘ + Enter</b>.
                 </p>
+                <button type="button" onClick={generate} disabled={busy || !subjectText || gate.loading}
+                  className="mt-3 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gray-900 text-white dark:bg-white dark:text-gray-900 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold transition-colors">
+                  <Sparkles size={13} /> Generate prompts
+                </button>
               </div>
             )}
           </section>
