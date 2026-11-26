@@ -53,6 +53,13 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
         const h = res.naturalHeight || res.height;
         dims.current = { w, h };
         const canvas = canvasRef.current;
+        // BATCH 2: the canvas MUST exist here. It used to render only when
+        // !busy, so on first mount (busy === true) this was always null and
+        // `canvas.width = w` threw — every open showed the BR-3 error banner
+        // even though both images had loaded fine. The canvas now stays
+        // mounted (hidden while busy) and a missing canvas is a genuine
+        // failure that falls through to the banner below.
+        if (!canvas) throw new Error('Refine canvas is not mounted.');
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
@@ -68,7 +75,12 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
       }
     })();
     return () => { cancelled = true; };
-  }, [originalUrl, resultUrl, onClose]);
+    // BATCH 2: onClose is not used inside this effect, so it must not be a
+    // dep. ToolBgRemover passes an inline `() => setRefineId(null)` that
+    // gets a new identity on every parent render; listing it here re-ran
+    // this effect (reloading both images and wiping the brush history) on
+    // any parent re-render while the editor was open.
+  }, [originalUrl, resultUrl]);
 
   function canvasPos(e) {
     const canvas = canvasRef.current;
@@ -183,33 +195,38 @@ export default function RefineMaskEditor({ originalUrl, resultUrl, fileName, onS
           </div>
         ) : null}
 
-        <div className="flex-1 overflow-auto p-4 flex items-start justify-center bg-gray-50 dark:bg-gray-950/50 min-h-[200px]">
+        {/* BATCH 2: the canvas wrapper stays mounted while loading (hidden,
+            not unmounted) — the load effect above draws into this canvas
+            while busy === true, so conditionally rendering it on !busy made
+            every open fail with "Could not load the cutout images". The
+            spinner is an overlay on top instead. */}
+        <div className="relative flex-1 overflow-auto p-4 flex items-start justify-center bg-gray-50 dark:bg-gray-950/50 min-h-[200px]">
+          <div
+            className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 touch-none select-none"
+            style={{
+              width: `${Math.round(dims.current.w * zoom)}px`,
+              maxWidth: 'none',
+              visibility: busy ? 'hidden' : 'visible',
+              backgroundImage: 'linear-gradient(45deg, #2222 25%, transparent 25%), linear-gradient(-45deg, #2222 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2222 75%), linear-gradient(-45deg, transparent 75%, #2222 75%)',
+              backgroundSize: '16px 16px',
+              backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+            }}
+          >
+            <canvas
+              ref={canvasRef}
+              className="block w-full h-auto cursor-crosshair"
+              onMouseDown={onDown}
+              onMouseMove={onMove}
+              onMouseUp={onUp}
+              onMouseLeave={onUp}
+              onTouchStart={onDown}
+              onTouchMove={onMove}
+              onTouchEnd={onUp}
+            />
+          </div>
           {busy ? (
-            <p className="text-xs text-gray-400 flex items-center gap-1.5 py-10"><Loader2 size={13} className="animate-spin" /> Loading cutout…</p>
-          ) : (
-            <div
-              className="rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 touch-none select-none"
-              style={{
-                width: `${Math.round(dims.current.w * zoom)}px`,
-                maxWidth: 'none',
-                backgroundImage: 'linear-gradient(45deg, #2222 25%, transparent 25%), linear-gradient(-45deg, #2222 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2222 75%), linear-gradient(-45deg, transparent 75%, #2222 75%)',
-                backgroundSize: '16px 16px',
-                backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
-              }}
-            >
-              <canvas
-                ref={canvasRef}
-                className="block w-full h-auto cursor-crosshair"
-                onMouseDown={onDown}
-                onMouseMove={onMove}
-                onMouseUp={onUp}
-                onMouseLeave={onUp}
-                onTouchStart={onDown}
-                onTouchMove={onMove}
-                onTouchEnd={onUp}
-              />
-            </div>
-          )}
+            <p className="absolute inset-0 flex items-center justify-center text-xs text-gray-400 gap-1.5 pointer-events-none"><Loader2 size={13} className="animate-spin" /> Loading cutout…</p>
+          ) : null}
         </div>
 
         <div className="px-4 py-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-end gap-2">

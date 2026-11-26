@@ -16,14 +16,29 @@
 //      Returns a JSON array of server-side paths, e.g.
 //      ["/tmp/gradio/<hash>/image.png"].
 //   2. POST {origin}/gradio_api/queue/join — JSON
-//      { data: [imagePath, scale, model, face], event_data: null,
+//      { data: [imageFileData, scale, model, face], event_data: null,
 //        fn_index: 2, session_hash }. Returns { event_id }.
+//      The image MUST be a FileData object
+//      { path, meta: { _type: "gradio.FileData" }, ... }, NOT a bare
+//      string path: the Space's Image input declares an ImageData
+//      object in /config, and preprocess_image dereferences
+//      payload.url / payload.path — a bare string raises AttributeError
+//      in input preprocessing, before upscale() ever runs. That is a
+//      plain (non-gr.Error) exception, so with the Space's
+//      show_error=false (live /config) the queue reports it as
+//      process_completed { success: false, output: { error: null } }
+//      — no reason anywhere in the event. The official gradio_client
+//      likewise wraps every filepath in handle_file; a bare string is
+//      not a supported input shape. (Batch 2 live failure 2026-11-26:
+//      every job failed exactly this way — see handleQueueEvent.)
 //   3. GET {origin}/gradio_api/queue/data?session_hash=..&event_id=..
 //      — an SSE stream of `data: {...}` messages:
 //        estimation { rank, queue_size } | process_starts |
 //        process_generating | process_completed { output: { data: [
 //        { path, url, orig_name, mime_type } ] }, success: true } |
-//        process_failed { error } | heartbeat (ignored).
+//        process_completed { success: false, output: { error } } |
+//        process_failed { error } | unexpected_error { message } |
+//        heartbeat (ignored).
 //      The result file is fetched from the Space as
 //      {origin}<url> (or {origin}/gradio_api/file=<path>).
 //
@@ -144,7 +159,24 @@ async function uploadImageToSpace({ buffer, filename, mime, space, fetchFn, time
   return paths[0];
 }
 
-async function joinSpaceQueue({ imagePath, scale, model, face, sessionHash, space, fetchFn, timeoutMs }) {
+// The image input as the Space expects it: a FileData object, the
+// shape the official gradio_client sends (handle_file) and the shape
+// the Space's own /config declares for its Image input (ImageData:
+// path/url/size/orig_name/mime_type/is_stream/meta, "For input,
+// either path or url must be provided"). `path` is the server-side
+// path returned by /gradio_api/upload; `orig_name` / `mime_type` are
+// included when the caller knows them. A bare string path is NOT sent:
+// Gradio's preprocess_image reads payload.url / payload.path off the
+// payload object, so a string crashes input preprocessing with an
+// AttributeError on every job (see the join comment above).
+function imageFileData(imagePath, filename, mimeType) {
+  const fileData = { path: imagePath, meta: { _type: 'gradio.FileData' } };
+  if (typeof filename === 'string' && filename) fileData.orig_name = filename;
+  if (typeof mimeType === 'string' && mimeType) fileData.mime_type = mimeType;
+  return fileData;
+}
+
+async function joinSpaceQueue({ imagePath, scale, model, face, sessionHash, space, fetchFn, timeoutMs, filename, mime }) {
   const origin = spaceOrigin(space);
   const doFetch = fetchFn || defaultFetch();
   let res;
@@ -156,7 +188,7 @@ async function joinSpaceQueue({ imagePath, scale, model, face, sessionHash, spac
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          data: [imagePath, scale, model, face],
+          data: [imageFileData(imagePath, filename, mime), scale, model, face],
           event_data: null,
           fn_index: FN_INDEX,
           session_hash: sessionHash,
@@ -261,6 +293,55 @@ function rawEventSummary(ev) {
   } catch {
     return String(ev).slice(0, 2000);
   }
+}
+
+// Pull the real failure reason out of a Gradio queue event, wherever
+// this Gradio version puts it. Gradio's queue sends a failed job as
+// process_completed { success: false, output: error_payload(err,
+// show_error), title } (queueing.py) — and error_payload returns
+// {"error": null} for a plain (non-gr.Error) exception when the Space
+// runs show_error=false, which the live Space does (/config). So the
+// reason, when one exists at all, can sit in any of:
+//   ev.error / ev.output.error        (gr.Error text, or show_error=true)
+//   ev.message / ev.output.message    (unexpected_error carries `message`)
+//   ev.detail / ev.output.detail      (defensive; other queue shapes)
+//   ev.title / ev.output.title        (AppError title; the queue's
+//                                       default title is just "Error",
+//                                       which names nothing — skipped)
+// An error carried as an object ({ message } / { error }) is unwrapped
+// instead of stringifying to "[object Object]". Anything null, empty,
+// whitespace-only or the bare word "Error" is treated as no reason:
+// the caller then says so honestly instead of inventing one.
+function extractQueueFailureDetail(ev) {
+  if (!ev || typeof ev !== 'object') return null;
+  const candidates = [
+    ev.error,
+    ev.output && ev.output.error,
+    ev.message,
+    ev.output && ev.output.message,
+    ev.detail,
+    ev.output && ev.output.detail,
+  ];
+  for (const c of candidates) {
+    const s = failureDetailString(c);
+    if (s) return s;
+  }
+  for (const t of [ev.title, ev.output && ev.output.title]) {
+    const s = failureDetailString(t);
+    if (s && s !== 'Error') return s;
+  }
+  return null;
+}
+
+function failureDetailString(value) {
+  if (typeof value === 'string') {
+    const s = value.trim();
+    return s ? s : null;
+  }
+  if (value && typeof value === 'object') {
+    return failureDetailString(value.message || value.error || value.detail || null);
+  }
+  return null;
 }
 
 // Open the queue SSE stream for at most windowMs and report what
@@ -373,9 +454,21 @@ function handleQueueEvent(ev, origin) {
     // whose output post-processing failed on the Space (e.g. the
     // result PNG could not be written) reported the generic
     // "finished but returned no image" instead of the real cause.
+    // ROOT CAUSE of the Batch 2 live failure (2026-11-26): every job
+    // arrived here with success:false and output { error: null } —
+    // Gradio's error_payload returns error:null for a plain exception
+    // when the Space runs show_error=false (live /config), and the
+    // exception itself was the bare-string image path in the join
+    // payload crashing input preprocessing (see joinSpaceQueue).
+    // The detail is now read from every field Gradio can put it in
+    // (extractQueueFailureDetail); when the Space genuinely sent no
+    // reason, the message says so instead of claiming one.
     if (ev.success === false) {
-      const detail = ev.error || (ev.output && ev.output.error) || 'The AI service reported failure without a reason.';
-      return { outcome: 'failed', error: `AI upscaling failed on the service: ${String(detail)}`, rawEvent: rawEventSummary(ev) };
+      const detail = extractQueueFailureDetail(ev);
+      const error = detail
+        ? `AI upscaling failed on the service: ${detail}`
+        : 'AI upscaling failed on the service: The service reported failure but gave no reason. Please try again.';
+      return { outcome: 'failed', error, rawEvent: rawEventSummary(ev) };
     }
     // `output.data` is an array in the common shape, but the protocol
     // also produces `output: {}` (stream closed without outputs — the
@@ -410,8 +503,24 @@ function handleQueueEvent(ev, origin) {
     return { outcome: 'completed', outputUrl, fileName };
   }
   if (ev.msg === 'process_failed') {
-    const detail = ev.error || (ev.output && ev.output.error) || 'AI upscaling failed on the HuggingFace Space.';
-    return { outcome: 'failed', error: String(detail), rawEvent: rawEventSummary(ev) };
+    const detail = extractQueueFailureDetail(ev);
+    return {
+      outcome: 'failed',
+      error: detail || 'AI upscaling failed on the HuggingFace Space.',
+      rawEvent: rawEventSummary(ev),
+    };
+  }
+  if (ev.msg === 'unexpected_error') {
+    // Gradio's UnexpectedErrorMessage { message, session_not_found,
+    // success: false } — previously unhandled, so the poll loop read
+    // past it until the window expired and the job died as 'lost'
+    // with no cause. It is terminal: fail with its message.
+    const detail = extractQueueFailureDetail(ev);
+    return {
+      outcome: 'failed',
+      error: detail || 'The AI service returned an unexpected error. Please try again.',
+      rawEvent: rawEventSummary(ev),
+    };
   }
   return null;
 }
@@ -424,6 +533,8 @@ module.exports = {
   HfError,
   spaceOrigin,
   randomSessionHash,
+  imageFileData,
+  extractQueueFailureDetail,
   uploadImageToSpace,
   joinSpaceQueue,
   parseSseEvents,

@@ -30,6 +30,8 @@ import GeneratorControls from './GeneratorControls';
 import ImagePreviewCard from './ImagePreviewCard';
 import SuccessModal from './SuccessModal';
 import AuthModal from './AuthModal';
+import { createPortal } from 'react-dom';
+import useEscapeKey from '../hooks/useEscapeKey';
 
 // File ext selector (restored 2026-11-24, user-approved): the old toolbar
 // dropdown that rewrites every exported filename to the chosen extension.
@@ -118,6 +120,10 @@ export default function GeneratorWorkbench() {
   const [dragOver, setDragOver] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  // B2-1: in-app confirm for Clear All (see requestClearAll). Escape
+  // closes it — same hook SuccessModal uses.
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  useEscapeKey(showClearConfirm ? () => setShowClearConfirm(false) : undefined);
   const [exportExt, setExportExt] = useState(() => {
     try { return localStorage.getItem('csvtree_export_ext') || ''; } catch { return ''; }
   });
@@ -320,10 +326,25 @@ export default function GeneratorWorkbench() {
     });
   }
 
-  function clearAll() {
-    // P14: results don't persist after leaving the page, so wiping them is
-    // unrecoverable — confirm first when there is anything to lose.
-    if (files.some((f) => f.result) && !window.confirm('Clear all files and generated results? This cannot be undone.')) return;
+  // B2-1 (2026-11-26 live check): Clear All showed NO confirm dialog in
+  // a headed browser. Root cause, two layers: (1) the old code only asked
+  // when some file already had a result — with files queued but nothing
+  // generated yet, the click wiped the queue with no prompt at all, which
+  // is exactly the path the live check hit; (2) it relied on the native
+  // browser confirm dialog, which browsers, extensions and embedded
+  // webviews can suppress or auto-dismiss. Fix: the confirm is
+  // now an in-app modal (same portal/overlay pattern as SuccessModal).
+  // Rule: the modal asks on EVERY Clear All click while the button is
+  // enabled — i.e. whenever files.length > 0, queued files and/or
+  // results are always something to lose (results don't persist after
+  // leaving the page, P14). The button stays disabled at 0 files.
+  function requestClearAll() {
+    if (!files.length) return;
+    setShowClearConfirm(true);
+  }
+
+  function confirmClearAll() {
+    setShowClearConfirm(false);
     intakeCancelRef.current = true;
     setIntake(null);
     files.forEach((f) => { try { URL.revokeObjectURL(f.thumbnailUrl); } catch {} });
@@ -616,6 +637,27 @@ export default function GeneratorWorkbench() {
 
   async function handleRegenerate(id) {
     if (!currentUser) { setShowAuth(true); return; }
+    const target = files.find((f) => f.id === id);
+    if (!target) return;
+    // B2-2 (2026-11-26 live check): Regenerate on a row with no result
+    // STARTED a generation (and charged 1 credit) — the old code never
+    // checked target.result, and the button was only disabled while the
+    // row was busy. Guard: a row with no result has nothing to
+    // regenerate. This runs before the G-1 gates on purpose — there is
+    // nothing to regenerate regardless of account state, and a blocked /
+    // 0-credit toast would mislead about the real problem. A previously
+    // FAILED row is also blocked here (its result is null): Retry Failed
+    // is the path for failed rows — it re-runs only the failures with
+    // its own gates and auto-retry, so per-row Regenerate must not
+    // become a second, divergent retry path.
+    if (!target.result) {
+      if (target.error) {
+        toast.error('This file failed to generate — use Retry Failed to try it again.');
+      } else {
+        toast.error('Generate first to regenerate.');
+      }
+      return;
+    }
     // G-1: same blocked + credit-balance gates as handleGenerateAll /
     // handleRetryFailed — regenerate used to skip both, so a blocked or
     // 0-credit user could regenerate for free (and the charge, which has
@@ -626,8 +668,6 @@ export default function GeneratorWorkbench() {
       return;
     }
     if (!ensureKeyConfigured()) return;
-    const target = files.find((f) => f.id === id);
-    if (!target) return;
     setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, processing: true, error: null } : f)));
     try {
       const result = await generateMetadata(target.file, buildOptions(), {
@@ -989,7 +1029,7 @@ export default function GeneratorWorkbench() {
               </button>
             ) : (
               <button
-                onClick={clearAll}
+                onClick={requestClearAll}
                 disabled={files.length === 0}
                 title={files.length === 0 ? 'Add files to clear' : undefined}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-red-500 text-white hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
@@ -1146,6 +1186,46 @@ export default function GeneratorWorkbench() {
         zipDisabledReason={modalZipDisabledReason}
       />
       {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
+      {/* B2-1: Clear All confirm — in-app modal, same portal/overlay
+          pattern as SuccessModal (createPortal to document.body so no
+          ancestor transform/filter stacking context can push the fixed
+          overlay off-viewport). Backdrop click, Escape and Cancel all
+          just close it and keep the files; only the red button clears. */}
+      {showClearConfirm && createPortal(
+        <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4 modal-overlay" onClick={() => setShowClearConfirm(false)}>
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden modal-content"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 pt-5 pb-3 flex items-start justify-between">
+              <div>
+                <h2 className="text-xl font-bold">Clear all files?</h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">This removes every queued file and all generated results. This cannot be undone.</p>
+              </div>
+              <button type="button" onClick={() => setShowClearConfirm(false)} className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="px-5 py-3 flex items-center justify-end gap-2 border-t border-gray-100 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(false)}
+                className="px-5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmClearAll}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-red-500 text-white hover:bg-red-600 transition-colors"
+              >
+                <Trash2 size={13} /> Clear All
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
@@ -1489,7 +1569,8 @@ function FileResultRow({ entry, mode, platform, onRemove, onRegenerate, onNaviga
             <div className="flex-1" />
             <button
               onClick={onRegenerate}
-              disabled={processing || busy}
+              disabled={processing || busy || !result}
+              title={!result ? (error ? 'Use Retry Failed to try this file again' : 'Generate first to regenerate') : undefined}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider bg-gray-900 dark:bg-white text-white dark:text-gray-900 hover:opacity-90 disabled:opacity-40 transition-opacity"
             >
               <RefreshCw size={11} /> Regenerate

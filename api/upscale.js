@@ -303,6 +303,13 @@ async function handleStart(req, res, body, uid, deps) {
       sessionHash,
       space,
       timeoutMs: HF_JOIN_TIMEOUT_MS,
+      // The image goes to the Space as a FileData object (see
+      // hfSpaceClient.imageFileData): a bare string path crashes the
+      // Space's input preprocessing on every job (Batch 2 live
+      // failure 2026-11-26). orig_name / mime_type ride along so the
+      // FileData is complete.
+      filename: typeof body.filename === 'string' && body.filename ? body.filename : 'image.png',
+      mime: decoded.mime,
     });
   } catch (err) {
     if (err && (err.code === 'HF_TIMEOUT' || err.code === 'HF_SPACE_UNAVAILABLE')) {

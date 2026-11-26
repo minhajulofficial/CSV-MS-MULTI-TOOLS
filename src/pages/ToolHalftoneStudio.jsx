@@ -241,7 +241,14 @@ function processSource(img, settings) {
     px[i + 1] = Math.max(0, Math.min(255, g));
     px[i + 2] = Math.max(0, Math.min(255, b));
   }
-  return { data, width: dw, height: dh };
+  // Return the raw pixel array, NOT the ImageData object: every consumer
+  // (samplePixel, getPixelColor, renderThresholdMatrix, renderSVG) indexes
+  // imageData.data numerically, so a nested ImageData object read as
+  // undefined, brightness went NaN, and ctx.arc(NaN radius) drew nothing —
+  // the default Circle preview was a blank white canvas while Character
+  // still rendered (its NaN index fell back to '@'). Pre-existing since
+  // the original clone, not a Batch 1 regression.
+  return { data: data.data, width: dw, height: dh };
 }
 
 // Sample a single-channel brightness (0..1) at (x, y).
