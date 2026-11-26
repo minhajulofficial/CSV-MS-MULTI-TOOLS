@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { Sparkles, Palette, Ruler, Image as ImageIcon, RefreshCw, ArrowLeftRight } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
 class DarkArtGenerator {
@@ -856,21 +856,13 @@ const STYLE_OPTIONS = [
   { id: 'plasma', label: 'Plasma' }
 ];
 
-const PRESET_SIZES = [
-  { id: 'HD', w: 1920, h: 1080 },
-  { id: '4K', w: 3840, h: 2160 },
-  { id: 'Square', w: 1080, h: 1080 },
-  { id: 'Portrait', w: 1080, h: 1920 },
-  { id: '2K', w: 2560, h: 1440 },
-  { id: 'Web', w: 800, h: 600 }
-];
-
 export default function DarkArt() {
   const genRef = useRef(new DarkArtGenerator());
   const drawDarkArtRef = useRef(null);
 
-  const [width, setWidth] = useState(1920);
-  const [height, setHeight] = useState(1080);
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [style, setStyle] = useState('random');
   const [color1, setColor1] = useState('#0066ff');
   const [color2, setColor2] = useState('#00ffff');
@@ -878,10 +870,14 @@ export default function DarkArt() {
   const [bgColor, setBgColor] = useState('#000000');
   const [folder, setFolder] = useState('DarkArt_Exports');
 
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
+
   const drawDarkArt = useCallback((canvas) => {
       if (!canvas) return;
-      const w = Math.max(100, Math.min(8000, parseInt(width, 10) || 1920));
-      const h = Math.max(100, Math.min(8000, parseInt(height, 10) || 1080));
+      const [w, h] = resolveRatioSize(ratio, width, height);
       genRef.current.generate(canvas, {
         width: w,
         height: h,
@@ -889,7 +885,7 @@ export default function DarkArt() {
         colors: { color1, color2, color3 },
         bgColor
       });
-    }, [width, height, style, color1, color2, color3, bgColor]);
+    }, [ratio, width, height, style, color1, color2, color3, bgColor]);
   drawDarkArtRef.current = drawDarkArt;
 
   const g = useStockGenerator({
@@ -908,9 +904,14 @@ export default function DarkArt() {
   });
 
   function swapDims() {
-    const t = width;
-    setWidth(height);
-    setHeight(t);
+    if (ratio === 'landscape') handleRatioChange('portrait');
+    else if (ratio === 'portrait') handleRatioChange('landscape');
+    else {
+      const t = width;
+      setWidth(height);
+      setHeight(t);
+      setRatio('custom');
+    }
   }
 
   function randomizeColors() {
@@ -930,20 +931,10 @@ export default function DarkArt() {
       accent="from-fuchsia-500 to-purple-700"
     >
       <Section icon={Ruler} title="Dimensions">
-        <div className="flex items-center gap-2">
-          <NumberField label="Width (px)" value={width} onChange={setWidth} min={100} max={8000} />
-          <button onClick={swapDims} className="shrink-0 p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors" title="Swap dimensions">
-            <ArrowLeftRight size={13} />
-          </button>
-          <NumberField label="Height (px)" value={height} onChange={setHeight} min={100} max={8000} />
-        </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {PRESET_SIZES.map((p) => (
-            <button key={p.id} onClick={() => { setWidth(p.w); setHeight(p.h); }} className="px-1.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-violet-400 transition-colors">
-              {p.id}
-            </button>
-          ))}
-        </div>
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
+        <button onClick={swapDims} className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+          <ArrowLeftRight size={12} /> Swap orientation
+        </button>
       </Section>
 
       <Section icon={Sparkles} title="Art Style">

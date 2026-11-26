@@ -34,6 +34,26 @@ const CHARSETS = [
 // shrink rows accordingly so the output keeps the source aspect.
 const CELL_ASPECT = 0.55;
 
+// Tall images used to produce an unbounded row count (a 1:4 portrait at
+// width 300 is ~660 rows × 300 cols ≈ 198,000 DOM nodes in color mode,
+// recomputed synchronously on every slider tick). Rows are capped and
+// the column count is scaled down proportionally so the aspect is kept.
+const MAX_ROWS = 200;
+
+function asciiGridSize(naturalWidth, naturalHeight, width) {
+  if (!naturalWidth || !naturalHeight) return { cols: 0, rows: 0, capped: false };
+  const aspect = naturalHeight / naturalWidth;
+  let cols = Math.max(8, Math.min(400, Math.round(width)));
+  let rows = Math.max(4, Math.round(cols * aspect * CELL_ASPECT));
+  let capped = false;
+  if (rows > MAX_ROWS) {
+    cols = Math.max(8, Math.floor((cols * MAX_ROWS) / rows));
+    rows = MAX_ROWS;
+    capped = true;
+  }
+  return { cols, rows, capped };
+}
+
 function loadImageElement(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -50,11 +70,12 @@ function rgbToLuminance(r, g, b) {
 
 // Convert image to a 2D array of {char, color}.
 function imageToAsciiCells(img, width, charset, invert, color) {
+  if (!img.naturalWidth || !img.naturalHeight) {
+    throw new Error('This image has no size information (for example, an SVG without width or height).');
+  }
   const charsRaw = charset || ' ';
   const chars = invert ? charsRaw.split('').reverse().join('') : charsRaw;
-  const aspect = img.naturalHeight / img.naturalWidth;
-  const cols = Math.max(8, Math.min(400, Math.round(width)));
-  const rows = Math.max(4, Math.round(cols * aspect * CELL_ASPECT));
+  const { cols, rows } = asciiGridSize(img.naturalWidth, img.naturalHeight, width);
 
   const canvas = document.createElement('canvas');
   canvas.width = cols;
@@ -76,9 +97,11 @@ function imageToAsciiCells(img, width, charset, invert, color) {
       const a = data[i + 3];
       const lum = a < 8 ? 0 : rgbToLuminance(r, g, b);
       const idx = Math.min(chars.length - 1, Math.floor(lum * (chars.length - 1)));
+      // Transparent pixels are always blank: without this, inverting
+      // turned every transparent pixel into the densest character.
       row[x] = {
-        char: chars[chars.length - 1 - idx],
-        color: color ? `rgb(${r}, ${g}, ${b})` : null,
+        char: a < 8 ? ' ' : chars[chars.length - 1 - idx],
+        color: a < 8 || !color ? null : `rgb(${r}, ${g}, ${b})`,
       };
     }
     cells[y] = row;
@@ -144,15 +167,57 @@ export default function ToolAscii() {
   const [dragOver, setDragOver] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cells, setCells] = useState(null);
+  const [convertError, setConvertError] = useState(null);
 
   useEffect(() => () => {
     if (imageUrl) URL.revokeObjectURL(imageUrl);
   }, [imageUrl]);
 
+  const charset = useMemo(
+    () => CHARSETS.find((c) => c.id === charsetId)?.chars || CHARSETS[0].chars,
+    [charsetId],
+  );
+
+  // Conversion runs in an effect (not a memo) so a throw can surface as
+  // a visible error instead of silently rendering an empty preview.
+  // Throws here used to be swallowed by the memo's catch and returned
+  // null with no message at all.
+  useEffect(() => {
+    if (!img) {
+      setCells(null);
+      setConvertError(null);
+      return undefined;
+    }
+    let cancelled = false;
+    try {
+      const result = imageToAsciiCells(img, width, charset, invert, color);
+      if (!cancelled) {
+        setCells(result);
+        setConvertError(null);
+      }
+    } catch (err) {
+      if (!cancelled) {
+        setCells(null);
+        setConvertError(err);
+      }
+    }
+    return () => { cancelled = true; };
+  }, [img, width, charset, invert, color]);
+
   const handleFiles = useCallback(async (files) => {
     const file = files[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    // A second pick while a load is in flight used to race the first
+    // one (and could revoke its URL mid-load). Ignore it; the dropzone
+    // shows "Reading image…" while busy.
+    if (busy) return;
+    // Some systems report an empty MIME type for images; fall back to
+    // the file extension instead of rejecting a real image.
+    const typeOk = file.type
+      ? file.type.startsWith('image/')
+      : /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i.test(file.name || '');
+    if (!typeOk) {
       toast.error('Pick an image file.');
       return;
     }
@@ -160,9 +225,9 @@ export default function ToolAscii() {
       toast.error('File too large (max 25 MB).');
       return;
     }
+    const url = URL.createObjectURL(file);
     setBusy(true);
     try {
-      const url = URL.createObjectURL(file);
       const loaded = await loadImageElement(url);
       setImageUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -171,11 +236,21 @@ export default function ToolAscii() {
       setImageFile(file);
       setImg(loaded);
     } catch {
+      // A failed load used to leak the new object URL and keep showing
+      // the previous image as if nothing had happened. Revoke the new
+      // URL and clear the stale image so the failure is visible.
+      URL.revokeObjectURL(url);
+      setImageUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      setImageFile(null);
+      setImg(null);
       toast.error('Could not read image.');
     } finally {
       setBusy(false);
     }
-  }, [toast]);
+  }, [toast, busy]);
 
   function onFileChange(e) {
     const files = Array.from(e.target.files || []);
@@ -197,19 +272,10 @@ export default function ToolAscii() {
     setImg(null);
   }
 
-  const charset = useMemo(
-    () => CHARSETS.find((c) => c.id === charsetId)?.chars || CHARSETS[0].chars,
-    [charsetId],
+  const grid = useMemo(
+    () => (img ? asciiGridSize(img.naturalWidth, img.naturalHeight, width) : null),
+    [img, width],
   );
-
-  const cells = useMemo(() => {
-    if (!img) return null;
-    try {
-      return imageToAsciiCells(img, width, charset, invert, color);
-    } catch {
-      return null;
-    }
-  }, [img, width, charset, invert, color]);
 
   const text = useMemo(() => (cells ? cellsToText(cells) : ''), [cells]);
   const baseName = useMemo(
@@ -219,12 +285,32 @@ export default function ToolAscii() {
 
   async function copyText() {
     if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
+    const markCopied = () => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1200);
+    };
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable.');
+      await navigator.clipboard.writeText(text);
+      markCopied();
     } catch {
-      toast.error('Could not copy to clipboard.');
+      // Clipboard API is unavailable in non-secure contexts; fall back
+      // to the legacy execCommand path instead of failing outright.
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (!ok) throw new Error('Copy fallback failed.');
+        markCopied();
+      } catch {
+        toast.error('Could not copy to clipboard.');
+      }
     }
   }
 
@@ -270,28 +356,42 @@ export default function ToolAscii() {
             </div>
           </header>
 
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-4">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-5 sm:p-6">
               {!imageUrl ? (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={onDrop}
-                  className={`w-full min-h-[260px] md:min-h-[360px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-center px-4 transition-colors ${
-                    dragOver
-                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-500 hover:bg-gray-50 dark:hover:bg-gray-800/40'
-                  }`}
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white flex items-center justify-center mb-3 shadow-md">
-                    <Upload size={20} />
-                  </div>
-                  <p className="text-sm font-bold mb-1">Drop an image or click to browse</p>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 max-w-md">
-                    PNG, JPG, or WebP · up to 25 MB · processed locally
-                  </p>
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => fileInputRef.current?.click()}
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={onDrop}
+                    className={`w-full min-h-[260px] md:min-h-[360px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-center px-4 transition-colors disabled:cursor-not-allowed ${
+                      dragOver
+                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
+                        : 'border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-500 hover:bg-gray-50 dark:hover:bg-gray-800/40'
+                    }`}
+                  >
+                    {busy ? (
+                      <>
+                        <p className="text-sm font-bold mb-1">Reading image…</p>
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 max-w-md">
+                          This only takes a moment.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white flex items-center justify-center mb-3 shadow-md">
+                          <Upload size={20} />
+                        </div>
+                        <p className="text-sm font-bold mb-1">Drop an image or click to browse</p>
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 max-w-md">
+                          PNG, JPG, or WebP · up to 25 MB · processed locally
+                        </p>
+                      </>
+                    )}
+                  </button>
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -299,7 +399,7 @@ export default function ToolAscii() {
                     onChange={onFileChange}
                     className="hidden"
                   />
-                </button>
+                </>
               ) : (
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
@@ -327,39 +427,48 @@ export default function ToolAscii() {
                     </div>
                   </div>
 
-                  <div className="rounded-xl overflow-auto bg-[#0a1a0f] p-3 max-h-[480px] border border-gray-100 dark:border-gray-800">
-                    {busy && <p className="text-xs text-gray-400 text-center py-6">Reading image…</p>}
-                    {!busy && cells && (
-                      <pre
-                        className="text-[8px] leading-[8px] m-0 whitespace-pre font-mono"
-                        style={{ color: '#0fff7a' }}
-                      >
-                        {color
-                          ? cells.map((row, y) => (
-                              <div key={y} style={{ lineHeight: '8px' }}>
+                  {convertError && !busy ? (
+                    <div className="rounded-xl border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-900/20 p-4 text-center">
+                      <p className="text-sm font-bold text-red-700 dark:text-red-300">Could not convert this image.</p>
+                      <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                        {convertError?.message || 'Try a PNG or JPG instead.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl overflow-auto bg-[#0a1a0f] p-3 max-h-[480px] border border-gray-100 dark:border-gray-800">
+                      {busy && <p className="text-xs text-gray-400 text-center py-6">Reading image…</p>}
+                      {!busy && cells && (
+                        <pre
+                          className="text-[8px] leading-[8px] m-0 whitespace-pre font-mono"
+                          style={{ color: '#0fff7a' }}
+                        >
+                          {color
+                            ? cells.map((row, y) => (
+                              <span key={y} className="block" style={{ lineHeight: '8px' }}>
                                 {row.map((c, x) => (
                                   <span key={x} style={{ color: c.color || undefined }}>{c.char}</span>
                                 ))}
-                              </div>
+                              </span>
                             ))
-                          : text}
-                      </pre>
-                    )}
-                  </div>
+                            : text}
+                        </pre>
+                      )}
+                    </div>
+                  )}
 
                   <p className="mt-3 text-[10px] text-gray-500 dark:text-gray-400">
-                    {cells ? `${cells[0]?.length || 0} × ${cells.length} characters` : ''}
+                    {cells ? `${cells[0]?.length || 0} × ${cells.length} characters${grid?.capped ? ' · scaled down to 200 rows to keep tall images fast' : ''}` : ''}
                   </p>
                 </div>
               )}
             </div>
 
-            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px]">
+            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-fit lg:sticky lg:top-[72px]">
               <div className="flex items-center gap-1.5 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] mb-3">
                 <Sliders size={11} /> Settings
               </div>
 
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Charset</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Charset</p>
               <div className="grid grid-cols-2 gap-1.5 mb-4">
                 {CHARSETS.map((cs) => (
                   <button
@@ -378,7 +487,7 @@ export default function ToolAscii() {
 
               <div className="mb-4">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Width (chars)</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Width (chars)</span>
                   <span className="text-[11px] font-bold text-gray-900 dark:text-white">{width}</span>
                 </div>
                 <input
@@ -426,11 +535,11 @@ export default function ToolAscii() {
 
               {text && (
                 <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-1.5">
-                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Export</p>
-                  <button onClick={downloadTxt} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Export</p>
+                  <button onClick={downloadTxt} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                     <Download size={12} /> .txt
                   </button>
-                  <button onClick={downloadPng} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                  <button onClick={downloadPng} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                     <Download size={12} /> .png
                   </button>
                 </div>
@@ -457,4 +566,4 @@ export default function ToolAscii() {
 }
 
 // Surfaced for tests / future tooling.
-export { CHARSETS, imageToAsciiCells, cellsToText };
+export { CHARSETS, imageToAsciiCells, cellsToText, asciiGridSize };

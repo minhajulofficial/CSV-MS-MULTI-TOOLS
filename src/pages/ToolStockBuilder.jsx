@@ -1,4 +1,4 @@
-// Stock Image Builder — an in-browser hub that bundles 15 procedural image
+// Stock Image Builder — an in-browser hub that bundles 16 procedural image
 // generators previously shipped as separate Chrome extensions. Everything
 // runs locally on a <canvas>; no upload, no signup, no API keys.
 //
@@ -108,7 +108,7 @@ export default function ToolStockBuilder() {
               <button
                 key={id}
                 onClick={() => setActive(id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors border ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors border ${
                   active === id
                     ? 'bg-green-500 text-white border-green-500 shadow-sm'
                     : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-green-400'

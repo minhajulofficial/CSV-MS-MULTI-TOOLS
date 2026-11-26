@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { Wand2, Ruler, Image as ImageIcon, Palette } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator, rand, randInt, pick, hexToRgb } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, rand, randInt, pick, hexToRgb, RATIO_SIZES, resolveRatioSize } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
 const PATTERNS = [
@@ -428,14 +428,20 @@ export default function NeonBackground() {
   const latestPaletteHueRef = useRef(-999);
   const lastPatternsRef = useRef([]);
 
-  const [width, setWidth] = useState(1920);
-  const [height, setHeight] = useState(1080);
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [useCustom, setUseCustom] = useState(false);
   const [colorBg, setColorBg] = useState('#000000');
   const [color1, setColor1] = useState('#ff00cc');
   const [color2, setColor2] = useState('#00eaff');
   const [color3, setColor3] = useState('#aaff00');
   const [colorFrame, setColorFrame] = useState('#ffffff');
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const uniquePalette = useCallback((custom) => {
     if (custom) {
@@ -466,8 +472,7 @@ export default function NeonBackground() {
 
   const drawNeon = useCallback((canvas) => {
     if (!canvas) return;
-    const W = Math.max(100, Math.min(8000, parseInt(width, 10) || 1920));
-    const H = Math.max(100, Math.min(8000, parseInt(height, 10) || 1080));
+    const [W, H] = resolveRatioSize(ratio, width, height);
     const pal = uniquePalette(useCustom);
 
     canvas.width = W;
@@ -494,7 +499,7 @@ export default function NeonBackground() {
     drawBokeh(ctx, W, H, pal, randInt(30, 80));
 
     if (Math.random() > 0.35) drawGlowFrame(ctx, W, H, pal);
-  }, [width, height, useCustom, uniquePalette, uniquePatterns]);
+  }, [ratio, width, height, useCustom, uniquePalette, uniquePatterns]);
   drawFnRef.current = drawNeon;
 
   const g = useStockGenerator({
@@ -513,8 +518,7 @@ export default function NeonBackground() {
       accent="from-fuchsia-500 to-purple-600"
     >
       <Section icon={Ruler} title="Canvas Size">
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={100} max={8000} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={100} max={8000} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={ImageIcon} title="Output">

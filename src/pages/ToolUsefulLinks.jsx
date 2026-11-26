@@ -1,12 +1,19 @@
 // Public "Useful Links" tool. Renders a grid of link cards (site logo,
 // short description, link) that the admin manages from /admin → Useful
 // Links tab. Anyone (logged-in or anonymous) can view the grid.
+//
+// This is a free public directory: no credits, no sign-in, no gate.
+// Its route (/tools/useful-links) deliberately has no ToolGateGuard
+// and this page reads no useToolGate property.
 
 import React, { useEffect, useState } from 'react';
-import { Link2, Loader2, ExternalLink, Tag } from 'lucide-react';
+import { Link2, Loader2, ExternalLink, Tag, Star } from 'lucide-react';
 import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
-import { listPublishedUsefulLinks } from '../services/usefulLinksService';
+import {
+  listPublishedUsefulLinks,
+  toSafeHttpUrl,
+} from '../services/usefulLinksService';
 
 export default function ToolUsefulLinks() {
   const [links, setLinks] = useState(null);
@@ -65,11 +72,17 @@ export default function ToolUsefulLinks() {
         <div className="py-20 text-center text-gray-500 dark:text-gray-400">
           <Link2 size={36} className="mx-auto mb-3 opacity-50" />
           <p className="text-sm">No links yet. Check back soon.</p>
+          <a
+            href="/tools"
+            className="mt-5 inline-flex items-center rounded-xl px-4 py-2.5 text-sm font-semibold bg-gray-900 text-white dark:bg-white dark:text-gray-900 hover:opacity-90"
+          >
+            Browse all tools
+          </a>
         </div>
       )}
 
       {links && links.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {links.map((link) => (
             <UsefulLinkCard key={link.id} link={link} />
           ))}
@@ -80,23 +93,28 @@ export default function ToolUsefulLinks() {
 }
 
 function UsefulLinkCard({ link }) {
+  const [logoFailed, setLogoFailed] = useState(false);
+  // Defence in depth: the service already filters unsafe URLs, but never
+  // render a raw Firestore url into an href here either.
+  const safeUrl = toSafeHttpUrl(link.url);
+  if (!safeUrl) return null;
+  const host = safeUrl.replace(/^https?:\/\//, '').replace(/\/.*/, '');
+
   return (
     <a
-      href={link.url}
+      href={safeUrl}
       target="_blank"
       rel="noopener noreferrer"
-      className="group block bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5 hover:shadow-lg hover:border-green-200 dark:hover:border-green-900 transition-all"
+      className="group block bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl p-5 sm:p-6 shadow-sm hover:shadow-lg hover:border-green-200 dark:hover:border-green-900 transition-all"
     >
       <div className="flex items-start gap-3 mb-3">
         <div className="w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-800 overflow-hidden shrink-0 flex items-center justify-center">
-          {link.logoUrl ? (
+          {link.logoUrl && !logoFailed ? (
             <img
               src={link.logoUrl}
               alt={`${link.name} icon`}
               className="w-full h-full object-contain"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
+              onError={() => setLogoFailed(true)}
             />
           ) : (
             <Link2 size={20} className="text-gray-400" />
@@ -124,13 +142,19 @@ function UsefulLinkCard({ link }) {
 
       <div className="flex items-center justify-between text-[10px] text-gray-400 dark:text-gray-500">
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800">
-          <Tag size={8} /> {link.category || 'Link'}
+          {link.featured ? (
+            <>
+              <Star size={8} className="text-amber-500 fill-current" /> Featured
+            </>
+          ) : (
+            <>
+              <Tag size={8} /> {link.category || 'Link'}
+            </>
+          )}
         </span>
         <span className="inline-flex items-center gap-1 truncate max-w-[60%]">
           <ExternalLink size={10} />
-          <span className="truncate">
-            {String(link.url || '').replace(/^https?:\/\//, '').replace(/\/.*/, '')}
-          </span>
+          <span className="truncate">{host}</span>
         </span>
       </div>
     </a>

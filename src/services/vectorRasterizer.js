@@ -47,11 +47,20 @@ function canvasToJpegBlob(canvas, quality = 0.9) {
 }
 
 function getImageDimensions(blob) {
-  return new Promise((resolve) => {
+  // A decode failure is an error, not a 1024x768 image: callers fall
+  // through to the next fallback (or the placeholder) instead of treating
+  // an undecodable embedded JPEG as a valid result.
+  return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();
-    img.onload = () => { URL.revokeObjectURL(url); resolve({ width: img.naturalWidth || 1024, height: img.naturalHeight || 768 }); };
-    img.onerror = () => { URL.revokeObjectURL(url); resolve({ width: 1024, height: 768 }); };
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const width = img.naturalWidth || 0;
+      const height = img.naturalHeight || 0;
+      if (!width || !height) reject(new Error('Could not decode the embedded JPEG.'));
+      else resolve({ width, height });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not decode the embedded JPEG.')); };
     img.src = url;
   });
 }
@@ -145,30 +154,59 @@ async function epsEmbeddedPreview(file) {
       : ((buf[o] << 24) | (buf[o + 1] << 16) | (buf[o + 2] << 8) | buf[o + 3]));
 
   const ifdOff = u32(tiffStart + 4);
-  if (ifdOff < 8 || ifdOff + 2 > buf.length) return { kind: 'unsupported', blob: null };
+  if (ifdOff < 8 || tiffStart + ifdOff + 2 > buf.length) return { kind: 'unsupported', blob: null };
   const entries = u16(tiffStart + ifdOff);
+  // TIFF tag values: type SHORT (3) / LONG (4) / BYTE (1) / ASCII (2).
+  // A single value lives inline at o+8; count > 1 means o+8 holds an
+  // offset (relative to the TIFF header) to the value array. The old code
+  // read only the first value of multi-value tags, so StripOffsets with
+  // type SHORT returned just strip 0 and RowsPerStrip was ignored.
+  const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8 };
+  const readTagValues = (o) => {
+    const type = u16(o + 2);
+    const count = u32(o + 4);
+    const size = TYPE_SIZE[type] || 0;
+    if (!size || !count) return [];
+    const readOne = (at) => (type === 3 ? u16(at) : type === 4 ? u32(at) : buf[at]);
+    if (count === 1) return [readOne(o + 8)];
+    const valOff = tiffStart + u32(o + 8);
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const at = valOff + i * size;
+      if (at + size > buf.length) break;
+      out.push(readOne(at));
+    }
+    return out;
+  };
   const tags = {};
   for (let e = 0; e < entries; e++) {
     const o = tiffStart + ifdOff + 2 + e * 12;
     if (o + 12 > buf.length) break;
     const tag = u16(o);
-    const type = u16(o + 2);
-    if (type === 3) tags[tag] = u16(o + 8);
-    else if (type === 4) tags[tag] = u32(o + 8);
+    const values = readTagValues(o);
+    if (values.length) tags[tag] = values.length === 1 ? values[0] : values;
   }
   const W = tags[256];
   const H = tags[257];
   const bps = tags[258] || 8;
   const comp = tags[259] || 1;
   const spp = tags[277] || 1;
-  let stripOff = tags[273] || 0;
-  if (!W || !H || !stripOff) {
+  const stripOffsets = tags[273] == null ? [] : (Array.isArray(tags[273]) ? tags[273] : [tags[273]]);
+  const rowsPerStrip = tags[278] || H;
+  if (!W || !H || !stripOffsets.length) {
     return { kind: 'unsupported', blob: null };
   }
-  stripOff += tiffStart;
+  // Sanity bound before allocating a W x H canvas: a corrupt/garbage TIFF
+  // header must not attempt a giant allocation.
+  const MAX_PREVIEW_DIMENSION = 4096;
+  const MAX_PREVIEW_PIXELS = 16 * 1024 * 1024;
+  if (W > MAX_PREVIEW_DIMENSION || H > MAX_PREVIEW_DIMENSION || W * H > MAX_PREVIEW_PIXELS) {
+    return { kind: 'unsupported', blob: null };
+  }
 
   // JPEG-compressed TIFF (comp=6) — extract the JPEG stream directly
   if (comp === 6) {
+    const stripOff = tiffStart + stripOffsets[0];
     // Find JPEG SOI (FF D8) at strip offset, read until EOI (FF D9)
     let jpegStart = -1;
     for (let i = stripOff; i < Math.min(stripOff + 16, buf.length - 1); i++) {
@@ -194,30 +232,37 @@ async function epsEmbeddedPreview(file) {
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(W, H);
-  for (let row = 0; row < H; row++) {
-    const src = stripOff + row * bytesPerRow;
-    if (src + bytesPerRow > buf.length) break;
-    const dst = row * W * 4;
-    if (spp === 3) {
-      for (let x = 0; x < W; x++) {
-        img.data[dst + x * 4] = buf[src + x * 3];
-        img.data[dst + x * 4 + 1] = buf[src + x * 3 + 1];
-        img.data[dst + x * 4 + 2] = buf[src + x * 3 + 2];
-        img.data[dst + x * 4 + 3] = 255;
-      }
-    } else if (spp === 4) {
-      for (let x = 0; x < W; x++) {
-        img.data[dst + x * 4] = buf[src + x * 4];
-        img.data[dst + x * 4 + 1] = buf[src + x * 4 + 1];
-        img.data[dst + x * 4 + 2] = buf[src + x * 4 + 2];
-        img.data[dst + x * 4 + 3] = buf[src + x * 4 + 3];
-      }
-    } else {
-      for (let x = 0; x < W; x++) {
-        img.data[dst + x * 4] = buf[src + x];
-        img.data[dst + x * 4 + 1] = buf[src + x];
-        img.data[dst + x * 4 + 2] = buf[src + x];
-        img.data[dst + x * 4 + 3] = 255;
+  // Multi-strip TIFFs: each strip holds rowsPerStrip rows starting at its
+  // own offset (the old code read every row from strip 0's offset).
+  for (let s = 0; s < stripOffsets.length; s++) {
+    const stripOff = tiffStart + stripOffsets[s];
+    const stripRows = Math.min(rowsPerStrip, H - s * rowsPerStrip);
+    if (stripRows <= 0) break;
+    for (let row = 0; row < stripRows; row++) {
+      const src = stripOff + row * bytesPerRow;
+      if (src + bytesPerRow > buf.length) break;
+      const dst = (s * rowsPerStrip + row) * W * 4;
+      if (spp === 3) {
+        for (let x = 0; x < W; x++) {
+          img.data[dst + x * 4] = buf[src + x * 3];
+          img.data[dst + x * 4 + 1] = buf[src + x * 3 + 1];
+          img.data[dst + x * 4 + 2] = buf[src + x * 3 + 2];
+          img.data[dst + x * 4 + 3] = 255;
+        }
+      } else if (spp === 4) {
+        for (let x = 0; x < W; x++) {
+          img.data[dst + x * 4] = buf[src + x * 4];
+          img.data[dst + x * 4 + 1] = buf[src + x * 4 + 1];
+          img.data[dst + x * 4 + 2] = buf[src + x * 4 + 2];
+          img.data[dst + x * 4 + 3] = buf[src + x * 4 + 3];
+        }
+      } else {
+        for (let x = 0; x < W; x++) {
+          img.data[dst + x * 4] = buf[src + x];
+          img.data[dst + x * 4 + 1] = buf[src + x];
+          img.data[dst + x * 4 + 2] = buf[src + x];
+          img.data[dst + x * 4 + 3] = 255;
+        }
       }
     }
   }
@@ -282,20 +327,17 @@ export async function rasterizeVector(file) {
     return { blob: await canvasToJpegBlob(canvas), width: 1024, height: 1024, mimeType: 'image/jpeg', placeholder: true };
   }
 
-  // EPS fallback → embedded TIFF preview, embedded JPEG, pdfjs, then placeholder.
+  // EPS fallback → embedded TIFF preview, embedded JPEG, then placeholder.
+  // NOTE: pdfjs was already tried once above (the "AI and EPS are often
+  // PDF" attempt, same file, same whiteBg default) — it is NOT retried
+  // here. The old code called pdfFileToJpeg up to 3x per EPS, re-reading
+  // the file and re-parsing with pdfjs each time.
   // For EPS without any renderable preview we still need a raster for the
   // vision model, but we flag it as placeholder so the metadata prompt can
   // fall back to filename-based generation instead of describing the
   // placeholder image (which is why titles were hallucinating).
   if (kind === 'eps') {
-    // 1) Try embedded PDF extraction (AI11EPS files contain full PDF with color)
-    try {
-      const out = await pdfFileToJpeg(file, { whiteBg: true });
-      return { ...out, mimeType: 'image/jpeg' };
-    } catch {
-      /* not a PDF-compatible EPS */
-    }
-    // 2) Try embedded TIFF preview
+    // 1) Try embedded TIFF preview
     let blob = null;
     let width = 0;
     let height = 0;
@@ -306,7 +348,7 @@ export async function rasterizeVector(file) {
       /* fall through */
     }
     if (blob) return { blob, width, height, mimeType: 'image/jpeg' };
-    // 3) Try embedded JPEG
+    // 2) Try embedded JPEG
     try {
       const buf = new Uint8Array(await file.arrayBuffer());
       const jpegData = extractEmbeddedJpeg(buf);
@@ -315,13 +357,6 @@ export async function rasterizeVector(file) {
         const dim = await getImageDimensions(jpgBlob);
         return { blob: jpgBlob, width: dim.width, height: dim.height, mimeType: 'image/jpeg' };
       }
-    } catch {
-      /* fall through */
-    }
-    // 4) pdfjs directly on raw file (some EPS are actually PDF)
-    try {
-      const out = await pdfFileToJpeg(file, { whiteBg: true });
-      return { ...out, mimeType: 'image/jpeg' };
     } catch {
       /* fall through to placeholder */
     }

@@ -6,7 +6,7 @@
 // metadata chunks are dropped without re-encoding, so pixels stay byte-identical.
 // Supports JPG, PNG and WebP. Nothing is uploaded.
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Upload, Download, Loader2, ShieldCheck, CheckCircle2,
   Trash2, Sparkles, ScanSearch, BadgeCheck, Lock,
@@ -18,10 +18,23 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToolGate } from '../hooks/useToolGate';
+import { useToast } from '../contexts/ToastContext';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import { processImage, foundToLabels } from '../services/metadataStrip';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
+
+// Only JPG/PNG/WebP are supported (matches the picker's accept list).
+// The MIME type is authoritative when present; fall back to the file
+// extension when the browser reports no type.
+const SUPPORTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const SUPPORTED_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+
+function isSupportedImage(rawFile) {
+  if (rawFile.type) return SUPPORTED_TYPES.includes(rawFile.type);
+  const name = (rawFile.name || '').toLowerCase();
+  return SUPPORTED_EXTS.some((ext) => name.endsWith(ext));
+}
 
 function formatBytes(bytes) {
   if (!bytes) return '';
@@ -32,7 +45,12 @@ function formatBytes(bytes) {
 
 export default function ToolAiLabelRemover() {
   const gate = useToolGate('aiLabelRemover');
+  const toast = useToast();
   const fileInputRef = useRef(null);
+  // Refs mirror the object URLs in state so addFile/reset (and the
+  // unmount cleanup) can revoke the previous URL without a stale closure.
+  const previewUrlRef = useRef('');
+  const resultUrlRef = useRef(null);
     const [processing, setProcessing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [file, setFile] = useState(null);
@@ -42,21 +60,34 @@ export default function ToolAiLabelRemover() {
 
   const accept = 'image/jpeg,image/png,image/webp';
 
+  // Revoke any live object URLs when the page unmounts.
+  useEffect(() => () => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+  }, []);
+
   const addFile = useCallback((rawFile) => {
     if (!rawFile) return;
-    if (!rawFile.type.startsWith('image/')) {
-      window.alert('Only image files (JPG, PNG, WebP) are supported.');
+    if (!isSupportedImage(rawFile)) {
+      toast.error('Only JPG, PNG or WebP images are supported.');
       return;
     }
     if (rawFile.size > MAX_FILE_BYTES) {
-      window.alert(`File too large (max ${formatBytes(MAX_FILE_BYTES)}).`);
+      toast.error(`File too large (max ${formatBytes(MAX_FILE_BYTES)}).`);
       return;
     }
+    // Revoke the previous preview + result URLs before replacing them,
+    // otherwise every file change leaks two object URLs.
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+    resultUrlRef.current = null;
+    const url = URL.createObjectURL(rawFile);
+    previewUrlRef.current = url;
     setResult(null);
     setFound([]);
     setFile(rawFile);
-    setPreviewUrl(URL.createObjectURL(rawFile));
-  }, []);
+    setPreviewUrl(url);
+  }, [toast]);
 
   function onFileChange(e) {
     const f = e.target.files?.[0];
@@ -76,17 +107,19 @@ export default function ToolAiLabelRemover() {
     const pre = gate.preflight();
     if (!pre.allowed) {
       if (pre.reason === 'sign-in-required') window.location.href = '/login';
-      else window.alert("You can't run this tool right now. See the banner above for details.");
+      else toast.error("You can't run this tool right now. See the banner above for details.");
       return;
     }
     setProcessing(true);
     try {
       const out = await processImage(file);
       setFound(out.found);
-      if (result?.url) URL.revokeObjectURL(result.url);
-      setResult({ ...out, url: URL.createObjectURL(out.blob) });
+      if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+      const url = URL.createObjectURL(out.blob);
+      resultUrlRef.current = url;
+      setResult({ ...out, url });
     } catch (err) {
-      window.alert(err?.message || 'Could not strip metadata.');
+      toast.error(err?.message || 'Could not strip metadata.');
     } finally {
       setProcessing(false);
     }
@@ -104,8 +137,10 @@ export default function ToolAiLabelRemover() {
   }
 
   function reset() {
-    if (file && previewUrl) URL.revokeObjectURL(previewUrl);
-    if (result?.url) URL.revokeObjectURL(result.url);
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+    previewUrlRef.current = '';
+    resultUrlRef.current = null;
     setFile(null);
     setPreviewUrl('');
     setFound([]);
@@ -141,9 +176,9 @@ export default function ToolAiLabelRemover() {
 
           <ToolGateBanner gate={gate} toolLabel="AI Label Remover" onSignIn={() => window.location.href = '/login'} />
 
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-4">
             {/* Left: drop zone + preview */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-5 sm:p-6">
               {!file ? (
                 <button
                   type="button"
@@ -236,7 +271,7 @@ export default function ToolAiLabelRemover() {
             </div>
 
             {/* Right: actions + notes */}
-            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 md:p-5 h-fit lg:sticky lg:top-[72px]">
+            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-fit lg:sticky lg:top-[72px]">
               <button
                 onClick={runStrip}
                 disabled={!file || processing}

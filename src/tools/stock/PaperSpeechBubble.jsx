@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { MessageSquare, Palette, Ruler, Layers, Download } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize, guardDim } from './utils';
 
 const shapeTypes = [
   'rounded', 'oval', 'angular', 'burst', 'cloud', 'thought',
@@ -16,12 +16,6 @@ const textureTypes = [
   'foil', 'grain', 'creases', 'solid', 'diagonal', 'woven',
   'fibers', 'speckles', 'patchwork'
 ];
-const sizePresets = [
-  [2400, 2400], [3000, 2000], [3200, 2400], [3600, 2400],
-  [4000, 3000], [4200, 2400], [5000, 3000], [3000, 4000],
-  [5600, 3600], [6000, 4000], [4800, 4800]
-];
-
 function hashString(str) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < str.length; i++) {
@@ -44,7 +38,6 @@ function makeSeed() {
   return Array.from(a).map(v => v.toString(16).padStart(8, '0')).join('');
 }
 function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
-function pick(arr, rnd) { return arr[Math.floor(rnd() * arr.length)]; }
 function esc(str) { return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c])); }
 function hex2(n) { return clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0'); }
 function hslToHex(h, s, l) {
@@ -222,20 +215,9 @@ function buildShapeGroup({index, seed, color, x, y, width, height, shapeType, te
   };
 }
 
-function chooseDimensions(controls, seed, count = 1) {
-  if (!controls.randomSize) {
-    return [
-      clamp(parseInt(controls.width, 10) || 3000, 512, 8000),
-      clamp(parseInt(controls.height, 10) || 2000, 512, 8000)
-    ];
-  }
-  const rnd = mulberry32(hashString(seed));
-  let candidates = sizePresets;
-  if (count > 24) candidates = sizePresets.filter(([w,h]) => w*h >= 12_000_000);
-  if (count > 80) candidates = sizePresets.filter(([w,h]) => w*h >= 20_000_000);
-  if (!candidates.length) candidates = sizePresets;
-  const [w, h] = pick(candidates, rnd);
-  return [w, h];
+function chooseDimensions(controls) {
+  // Standard stock ratios; custom min 512px so a big bundle still fits.
+  return resolveRatioSize(controls.ratio, controls.width, controls.height, 512);
 }
 
 function findBestGrid(count, width, height) {
@@ -256,7 +238,7 @@ function buildDesign(controls, seed, opts = {}) {
   const mode = controls.mode;
   const parsedCount = Number.parseInt(controls.bundleCount, 10);
   const count = mode === 'bundle' ? clamp(Number.isFinite(parsedCount) ? parsedCount : 12, 1, 200) : 1;
-  const [width, height] = opts.dimensions || chooseDimensions(controls, seed, count);
+  const [width, height] = opts.dimensions || chooseDimensions(controls);
   const background = controls.randomBg ? hslColor(70, seed, 24, 94) : controls.bgColor.toUpperCase();
   const includeBackground = opts.includeBackground !== false;
   const defs = [];
@@ -343,10 +325,11 @@ export default function PaperSpeechBubble() {
   const seedRef = useRef(null);
   const designRef = useRef(null);
   const drawTokenRef = useRef(0);
+  const paintedRef = useRef(false);
 
   const [mode, setMode] = useState('single');
   const [bundleCount, setBundleCount] = useState('12');
-  const [randomSize, setRandomSize] = useState(true);
+  const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState('3000');
   const [height, setHeight] = useState('2000');
   const [randomColor, setRandomColor] = useState(true);
@@ -355,31 +338,44 @@ export default function PaperSpeechBubble() {
   const [randomBg, setRandomBg] = useState(true);
   const [bgColor, setBgColor] = useState('#fff8e8');
 
-  const controls = { mode, bundleCount, randomSize, width, height, randomColor, mainColor, secondColor, randomBg, bgColor };
+  const controls = { mode, bundleCount, ratio, width, height, randomColor, mainColor, secondColor, randomBg, bgColor };
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `paper_speech_bubble_${Date.now()}`,
     format: 'jpg',
     intervalMs: 3000,
     buildSvg: () => (designRef.current ? designRef.current.svg : ''),
+    isReady: () => paintedRef.current,
     draw: useCallback((canvas) => {
       if (!canvas) return;
       const seed = makeSeed();
       seedRef.current = seed;
       const design = buildDesign(controls, seed);
       designRef.current = design;
-      const cap = 2200;
-      const scale = Math.min(1, cap / Math.max(design.width, design.height));
-      const w = Math.round(design.width * scale);
-      const h = Math.round(design.height * scale);
+      // Raster at the declared design size (guardDim only caps absurd
+      // customs at the 16MP pixel budget, preserving the ratio). The old
+      // code capped the raster at 2200px, so a 3000x2000 design downloaded
+      // as 2200x1467 while the fields claimed 3000x2000.
+      const [w, h] = guardDim(design.width, design.height);
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, w, h);
+      paintedRef.current = false;
       // Tag the request so a stale, slower SVG never paints over a newer one.
       const token = ++drawTokenRef.current;
       loadSvgImage(design.svg)
-        .then((img) => { if (drawTokenRef.current === token) ctx.drawImage(img, 0, 0, w, h); })
+        .then((img) => {
+          if (drawTokenRef.current === token) {
+            ctx.drawImage(img, 0, 0, w, h);
+            paintedRef.current = true;
+          }
+        })
         .catch(() => {});
     }, [controls, makeSeed]),
   });
@@ -410,9 +406,7 @@ export default function PaperSpeechBubble() {
       </Section>
 
       <Section icon={Ruler} title="Artboard Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random width & height" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={512} max={8000} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={512} max={8000} disabled={randomSize} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={Palette} title="Color Control">

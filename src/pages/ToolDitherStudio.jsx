@@ -39,15 +39,27 @@ const BAYER8 = [
   [15, 47, 7, 39, 13, 45, 5, 37],
   [63, 31, 55, 23, 61, 29, 53, 21],
 ].map((r) => r.map((t) => (t + 0.5) / 64));
-const BAYER16 = Array.from({ length: 16 }, (_, y) => Array.from({ length: 16 }, (_, x) => {
-  let v = 0;
-  for (let i = 0; i < 4; i += 1) {
-    const a = (((x >> i) & 1) << (2 * i + 1));
-    const b = (((x ^ y) >> i) & 1) << (2 * i);
-    v |= (a | b);
+const BAYER2_RAW = [[0, 2], [3, 1]];
+// 16x16 Bayer, built by the standard quadrant recursion from BAYER2
+// (top-left 4M, top-right 4M+2, bottom-left 4M+3, bottom-right 4M+1).
+// The old bit-interleave formula was wrong: it produced a permutation
+// of 0..255 but not a Bayer matrix (255/256 cells differed from the
+// recursive construction, and it did not even reproduce BAYER2).
+function expandBayer(m) {
+  const n = m.length;
+  const out = Array.from({ length: n * 2 }, () => Array(n * 2).fill(0));
+  for (let y = 0; y < n; y += 1) {
+    for (let x = 0; x < n; x += 1) {
+      out[y][x] = 4 * m[y][x];
+      out[y][x + n] = 4 * m[y][x] + 2;
+      out[y + n][x] = 4 * m[y][x] + 3;
+      out[y + n][x + n] = 4 * m[y][x] + 1;
+    }
   }
-  return (v + 0.5) / 256;
-}));
+  return out;
+}
+const BAYER16 = expandBayer(expandBayer(expandBayer(BAYER2_RAW)))
+  .map((r) => r.map((t) => (t + 0.5) / 256));
 
 // Error diffusion kernels.
 const DIFFUSION = {
@@ -66,12 +78,17 @@ const DIFFUSION = {
     ],
     divisor: 16,
   },
+  // Full Sierra (3-row), not Sierra Lite: 10 taps, divisor 32.
   sierra: {
     matrix: [
-      { dx: 1, dy: 0, factor: 2 }, { dx: -1, dy: 1, factor: 1 },
-      { dx: 0, dy: 1, factor: 1 },
+      { dx: 1, dy: 0, factor: 5 }, { dx: 2, dy: 0, factor: 3 },
+      { dx: -2, dy: 1, factor: 2 }, { dx: -1, dy: 1, factor: 4 },
+      { dx: 0, dy: 1, factor: 5 }, { dx: 1, dy: 1, factor: 4 },
+      { dx: 2, dy: 1, factor: 2 },
+      { dx: -1, dy: 2, factor: 2 }, { dx: 0, dy: 2, factor: 3 },
+      { dx: 1, dy: 2, factor: 2 },
     ],
-    divisor: 4,
+    divisor: 32,
   },
   jarvis: {
     matrix: [
@@ -283,19 +300,34 @@ function applyInvert(data) {
   }
 }
 
+// Box blur, separable (two 1-D passes) so radius 20 stays fast:
+// O(w*h) per pass instead of O(r^2) per pixel. Edge windows are
+// clipped the same way as the old 2-D loop, so results match.
 function applyBlur(data, w, h, radius) {
   if (radius <= 0) return;
-  const src = new Uint8ClampedArray(data);
+  const tmp = new Float32Array(data.length);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      let r = 0; let g = 0; let b = 0; let n = 0;
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const px = x + dx;
+        if (px >= 0 && px < w) {
+          const d = (y * w + px) * 4;
+          r += data[d]; g += data[d + 1]; b += data[d + 2]; n += 1;
+        }
+      }
+      const d = (y * w + x) * 4;
+      tmp[d] = r / n; tmp[d + 1] = g / n; tmp[d + 2] = b / n;
+    }
+  }
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
       let r = 0; let g = 0; let b = 0; let n = 0;
       for (let dy = -radius; dy <= radius; dy += 1) {
-        for (let dx = -radius; dx <= radius; dx += 1) {
-          const px = x + dx; const py = y + dy;
-          if (px >= 0 && px < w && py >= 0 && py < h) {
-            const d = (py * w + px) * 4;
-            r += src[d]; g += src[d + 1]; b += src[d + 2]; n += 1;
-          }
+        const py = y + dy;
+        if (py >= 0 && py < h) {
+          const d = (py * w + x) * 4;
+          r += tmp[d]; g += tmp[d + 1]; b += tmp[d + 2]; n += 1;
         }
       }
       const d = (y * w + x) * 4;
@@ -361,6 +393,11 @@ const ALGORITHMS = [
 ];
 
 const EXPORT_SCALES = [1, 2, 4, 8];
+
+// Error-diffusion methods: the Filter Threshold slider does not apply
+// to them (applyDiffusion quantises to the nearest palette colour),
+// so the slider is disabled for these (see the Algorithm section).
+const DIFFUSION_METHODS = ['floyd-steinberg', 'atkinson', 'sierra', 'jarvis', 'stucki', 'burkes'];
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -496,9 +533,10 @@ function toSvgString(data, w, h) {
     }
     prev = merged;
   }
+  // No background rect: transparent pixels have no shape, so a rect
+  // would paint an arbitrary colour over them. Fully opaque images
+  // are already covered edge to edge by the run paths.
   let svg = `<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">`;
-  const first = runsByColor.keys().next().value;
-  if (first) svg += `<rect width="${w}" height="${h}" fill="${first}" />`;
   runsByColor.forEach((paths, color) => { svg += `<path d="${paths.join('')}" fill="${color}" />`; });
   svg += '</svg>';
   return svg;
@@ -511,7 +549,7 @@ function Section({ title, defaultOpen, children }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.15em] text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
+        className="w-full flex items-center justify-between px-3 py-2.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
       >
         <span className="flex items-center gap-1.5"><Sliders size={11} /> {title}</span>
         <span className={`transform transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
@@ -525,7 +563,7 @@ function Control({ label, value, children }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
-        <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{label}</label>
+        <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{label}</label>
         <span className="text-[11px] font-bold text-gray-900 dark:text-white">{value}</span>
       </div>
       {children}
@@ -560,10 +598,17 @@ export default function ToolDitherStudio() {
   const [exportScale, setExportScale] = useState(1);
   const [dragOver, setDragOver] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // Which queued image is being edited (null = first in the queue).
+  const [activeId, setActiveId] = useState(null);
+  // Set by the Replace button so the next picker choice replaces the
+  // queue instead of appending to it (D1).
+  const replaceNextRef = useRef(false);
+  // Latest items for the unmount cleanup (revokes object URLs).
+  const itemsRef = useRef([]);
 
   const patch = (key, value) => setSettings((s) => ({ ...s, [key]: value }));
 
-  const addFiles = useCallback(async (rawFiles) => {
+  const addFiles = useCallback(async (rawFiles, replace = false) => {
     const valid = [];
     for (const f of rawFiles) {
       if (!f.type.startsWith('image/')) continue;
@@ -575,19 +620,36 @@ export default function ToolDitherStudio() {
       const url = URL.createObjectURL(file);
       try {
         const img = await loadImageElement(url);
-        return { id: uid(), url, img };
+        return { id: uid(), url, img, name: file.name };
       } catch {
         URL.revokeObjectURL(url);
         toast.error(`${file.name}: could not read image.`);
         return null;
       }
     }));
-    setItems((curr) => [...curr, ...loaded.filter(Boolean)]);
+    const next = loaded.filter(Boolean);
+    if (!next.length) return;
+    if (replace) {
+      // Replace: clear the old queue (revoking its object URLs) so the
+      // new image is the one previewed and exported — never appended
+      // behind the old one.
+      setItems((curr) => {
+        curr.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
+        return next;
+      });
+      setActiveId(next[0].id);
+    } else {
+      const hadItems = itemsRef.current.length > 0;
+      setItems((curr) => [...curr, ...next]);
+      if (!hadItems) setActiveId(next[0].id);
+    }
   }, [toast]);
 
   function onFileChange(e) {
     const files = Array.from(e.target.files || []);
-    if (files.length) addFiles(files);
+    const replace = replaceNextRef.current;
+    replaceNextRef.current = false;
+    if (files.length) addFiles(files, replace);
     e.target.value = '';
   }
 
@@ -599,6 +661,7 @@ export default function ToolDitherStudio() {
   }
 
   function removeItem(id) {
+    if (id === activeId) setActiveId(null);
     setItems((curr) => curr.filter((it) => {
       if (it.id !== id) return true;
       if (it.url) URL.revokeObjectURL(it.url);
@@ -607,21 +670,22 @@ export default function ToolDitherStudio() {
   }
 
   function clearAll() {
+    setActiveId(null);
     setItems((curr) => {
       curr.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
       return [];
     });
   }
 
+  useEffect(() => { itemsRef.current = items; });
+
   useEffect(() => () => {
-    setItems((curr) => {
-      curr.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
-      return [];
-    });
+    itemsRef.current.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
   }, []);
 
-  const source = items[0];
+  const source = items.find((it) => it.id === activeId) || items[0];
   const sourceImg = source?.img || null;
+  const isDiffusion = DIFFUSION_METHODS.includes(settings.algorithm);
 
   function changeColorCount(count) {
     setSettings((s) => {
@@ -642,8 +706,8 @@ export default function ToolDitherStudio() {
     }));
   }
 
-  // Render preview.
-  useEffect(() => {
+  // Render the dithered preview onto the canvas (synchronous).
+  const renderPreview = useCallback(() => {
     const cv = canvasRef.current;
     if (!cv || !sourceImg) return;
     const W = sourceImg.naturalWidth;
@@ -660,12 +724,20 @@ export default function ToolDitherStudio() {
     const ctx = cv.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     ctx.putImageData(new ImageData(out, W, H), 0, 0);
-    setZoom((z) => z);
-    setPan((p) => p);
   }, [sourceImg, settings]);
+
+  // Render preview, debounced: the full-res pipeline re-runs on every
+  // slider tick, so wait for the user to pause before re-rendering.
+  // Exports call renderPreview() directly first, so they never export
+  // a stale (pre-debounce) canvas.
+  useEffect(() => {
+    const t = setTimeout(renderPreview, 120);
+    return () => clearTimeout(t);
+  }, [renderPreview]);
 
   function downloadPng() {
     if (!sourceImg) return;
+    renderPreview();
     const cv = canvasRef.current;
     const out = document.createElement('canvas');
     out.width = cv.width * exportScale;
@@ -675,11 +747,13 @@ export default function ToolDitherStudio() {
     octx.drawImage(cv, 0, 0, out.width, out.height);
     out.toBlob((b) => {
       if (b) downloadBlob(b, 'dithered-image.png');
+      else toast.error('Could not create PNG — please try again.');
     }, 'image/png');
   }
 
   function downloadSvg() {
     if (!sourceImg) return;
+    renderPreview();
     const cv = canvasRef.current;
     const data = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
     const svg = toSvgString(data, cv.width, cv.height);
@@ -690,6 +764,7 @@ export default function ToolDitherStudio() {
     if (!sourceImg || exporting) return;
     setExporting(true);
     try {
+      renderPreview();
       const cv = canvasRef.current;
       const out = document.createElement('canvas');
       out.width = cv.width * exportScale;
@@ -698,10 +773,9 @@ export default function ToolDitherStudio() {
       octx.imageSmoothingEnabled = false;
       octx.drawImage(cv, 0, 0, out.width, out.height);
       const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
-      if (blob) {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        toast.success('PNG copied to clipboard!');
-      }
+      if (!blob) throw new Error('PNG encode failed');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      toast.success('PNG copied to clipboard!');
     } catch {
       try {
         await navigator.clipboard.writeText(downloadSvgText());
@@ -774,7 +848,7 @@ export default function ToolDitherStudio() {
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-5">
             {/* Left: workspace */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-3 md:p-4">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-5 sm:p-6">
               {!sourceImg ? (
                 <button
                   type="button"
@@ -804,10 +878,10 @@ export default function ToolDitherStudio() {
               ) : (
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <p className="text-xs font-bold truncate max-w-[220px]">{source.img.src.split('/').pop() || 'image'}</p>
+                    <p className="text-xs font-bold truncate max-w-[220px]">{source.name || 'image'}</p>
                     <div className="flex gap-1.5 shrink-0">
                       <button
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={() => { replaceNextRef.current = true; fileInputRef.current?.click(); }}
                         className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                       >
                         <Upload size={11} /> Replace
@@ -854,16 +928,24 @@ export default function ToolDitherStudio() {
             </div>
 
             {/* Right: controls */}
-            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden h-fit lg:sticky lg:top-[72px] max-h-[calc(100vh-88px)] overflow-y-auto">
+            <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden h-fit lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-88px)] lg:overflow-y-auto">
               {items.length > 1 && (
                 <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-800">
-                  <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Queue</p>
+                  <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Queue</p>
                   <div className="flex gap-1.5 flex-wrap">
                     {items.map((it, idx) => (
-                      <div key={it.id} className={`relative w-10 h-10 rounded-md overflow-hidden border ${idx === 0 ? 'border-lime-500 ring-1 ring-lime-500' : 'border-gray-200 dark:border-gray-700'}`}>
-                        <img src={it.url} alt="" className="w-full h-full object-cover" />
+                      <div key={it.id} className={`relative w-10 h-10 rounded-md overflow-hidden border ${(it.id === activeId || (!activeId && idx === 0)) ? 'border-lime-500 ring-1 ring-lime-500' : 'border-gray-200 dark:border-gray-700'}`}>
+                        <button
+                          type="button"
+                          onClick={() => setActiveId(it.id)}
+                          title={it.name ? `${it.name} — click to edit` : 'Click to edit this image'}
+                          className="block w-full h-full"
+                        >
+                          <img src={it.url} alt="" className="w-full h-full object-cover" />
+                        </button>
                         <button
                           onClick={() => removeItem(it.id)}
+                          aria-label={`Remove ${it.name || 'image'}`}
                           className="absolute top-0 right-0 w-3.5 h-3.5 bg-red-500 text-white text-[8px] flex items-center justify-center"
                         >
                           ×
@@ -891,14 +973,14 @@ export default function ToolDitherStudio() {
                   <input type="range" min={-100} max={100} value={settings.contrast} onChange={(e) => patch('contrast', Number(e.target.value))} className="w-full" />
                 </Control>
                 <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Invert Source</label>
+                  <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Invert Source</label>
                   <input type="checkbox" checked={settings.invert} onChange={(e) => patch('invert', e.target.checked)} />
                 </div>
               </Section>
 
               <Section title="Algorithm" defaultOpen>
                 <div>
-                  <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 block">Method</label>
+                  <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 block">Method</label>
                   <select
                     value={settings.algorithm}
                     onChange={(e) => patch('algorithm', e.target.value)}
@@ -915,7 +997,10 @@ export default function ToolDitherStudio() {
                   <input type="range" min={1} max={16} value={settings.pixelSize} onChange={(e) => patch('pixelSize', Number(e.target.value))} className="w-full" />
                 </Control>
                 <Control label="Filter Threshold" value={settings.threshold}>
-                  <input type="range" min={0} max={255} value={settings.threshold} onChange={(e) => patch('threshold', Number(e.target.value))} className="w-full" />
+                  <input type="range" min={0} max={255} value={settings.threshold} disabled={isDiffusion} onChange={(e) => patch('threshold', Number(e.target.value))} className="w-full disabled:opacity-40" />
+                  {isDiffusion && (
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">Threshold doesn&apos;t apply to error-diffusion methods — the nearest palette colour decides each pixel.</p>
+                  )}
                 </Control>
               </Section>
 
@@ -936,7 +1021,7 @@ export default function ToolDitherStudio() {
 
               <Section title="Colors & Palette">
                 <div>
-                  <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 block">Color Count</label>
+                  <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 block">Color Count</label>
                   <select
                     value={settings.colorCount}
                     onChange={(e) => changeColorCount(Number(e.target.value))}
@@ -963,7 +1048,7 @@ export default function ToolDitherStudio() {
                 </div>
                 <button
                   onClick={randomizePalette}
-                  className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                  className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                 >
                   <RefreshCw size={11} /> Randomize Palette
                 </button>
@@ -971,7 +1056,7 @@ export default function ToolDitherStudio() {
 
               <Section title="Export">
                 <div>
-                  <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 block">PNG Scale</label>
+                  <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 block">PNG Scale</label>
                   <select
                     value={exportScale}
                     onChange={(e) => setExportScale(Number(e.target.value))}
@@ -983,21 +1068,21 @@ export default function ToolDitherStudio() {
                 <button
                   onClick={downloadPng}
                   disabled={!sourceImg}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-lime-500 to-green-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-lime-500 to-green-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
                 >
                   <Download size={12} /> Download PNG
                 </button>
                 <button
                   onClick={downloadSvg}
                   disabled={!sourceImg}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   <ImageIcon size={12} /> Download SVG (Vector)
                 </button>
                 <button
                   onClick={copyToClipboard}
                   disabled={!sourceImg || exporting}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   <Copy size={12} /> {exporting ? 'Copying…' : 'Copy to Clipboard'}
                 </button>

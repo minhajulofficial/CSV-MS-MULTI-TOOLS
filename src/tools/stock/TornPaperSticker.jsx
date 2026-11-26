@@ -159,20 +159,23 @@ function pointsToPathD(pts, offsetX, offsetY) {
 
 const usedKeys = new Set();
 
-function pickFormat() {
-  return choice(['png', 'jpg', 'svg']);
-}
+// Stock ratios contributors actually submit: 3:2 landscape, 2:3 portrait,
+// 1:1 square — plus custom W x H. Preset dims are exact pixel sizes.
+const RATIO_SIZES = {
+  landscape: [3000, 2000],
+  portrait: [2000, 3000],
+  square: [2400, 2400],
+};
 
 function buildDesign(opts) {
   let design, key, tries = 0;
   do {
     const shapeType = choice(SHAPE_TYPES);
-    const format = pickFormat();
-    let w = opts.randomSize ? randInt(220, 760) : clamp(opts.width, 80, 3000);
-    let h = opts.randomSize ? randInt(180, 620) : clamp(opts.height, 80, 3000);
-    if (opts.randomSize && shapeType === 'wide-rect') h = Math.round(w * rand(0.22, 0.42));
-    if (opts.randomSize && shapeType === 'square') h = w = Math.round((w + h) / 2);
-    if (opts.randomSize && shapeType === 'heart') { if (h < w) h = Math.round(w * rand(0.9, 1.1)); }
+    const format = opts.format || 'jpg';
+    // The canvas is exactly the declared ratio: shapes fit inside it and
+    // must never resize it (the old wide-rect/square/heart overrides did).
+    const w = clamp(opts.width, 80, 3000);
+    const h = clamp(opts.height, 80, 3000);
     const color = randomPaperColor(opts.customColor || null);
     const gridGap = randInt(14, 26);
     const bg = opts.customBg || 'hsl(' + randInt(0, 360) + ', ' + randInt(15, 35) + '%, ' + randInt(12, 22) + '%)';
@@ -214,67 +217,22 @@ function buildSvgMarkup(design, forExport) {
     '</svg>';
 }
 
-function renderToCanvas(design) {
-  const w = design.w;
-  const h = design.h;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-
-  if (design.format === 'jpg') {
-    ctx.fillStyle = design.bg;
-    ctx.fillRect(0, 0, w, h);
-  } else {
-    ctx.clearRect(0, 0, w, h);
-  }
-
-  const cx = w / 2, cy = h / 2;
-  const outerPath = new Path2D(pointsToPathD(design.shape.outerPts, cx, cy));
-  const innerPath = new Path2D(pointsToPathD(design.shape.innerPts, cx, cy));
-
-  ctx.save();
-  ctx.fillStyle = '#ffffff';
-  ctx.fill(outerPath);
-
-  ctx.save();
-  ctx.clip(innerPath);
-  ctx.fillStyle = design.color.fill;
-  ctx.fillRect(0, 0, w, h);
-
-  ctx.strokeStyle = design.color.line;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = 1;
-  const gap = design.gridGap;
-  for (let x = 0; x <= w + gap; x += gap) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
-  }
-  for (let y = 0; y <= h + gap; y += gap) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  ctx.restore();
-
-  ctx.restore();
-  return canvas;
-}
-
-const SHAPE_LABELS = {
-  ellipse: 'Ellipse', blob: 'Blob', rect: 'Rectangle', 'rect-slant': 'Torn Strip',
-  'wide-rect': 'Wide Strip', triangle: 'Triangle', heart: 'Heart', square: 'Square'
-};
-
 export default function TornPaperSticker() {
   const designRef = useRef(null);
   const gRef = useRef(null);
 
-  const [randomSize, setRandomSize] = useState(true);
-  const [width, setWidth] = useState('420');
-  const [height, setHeight] = useState('320');
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [customColor, setCustomColor] = useState(false);
   const [color, setColor] = useState('#fbc4d4');
   const [customBg, setCustomBg] = useState(false);
   const [bgColor, setBgColor] = useState('#1b1a1f');
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `torn_paper_${Date.now()}`,
@@ -287,12 +245,13 @@ export default function TornPaperSticker() {
     },
     draw: useCallback((canvas) => {
       if (!canvas) return;
+      const preset = RATIO_SIZES[ratio];
       const opts = {
-        randomSize,
-        width: parseInt(width, 10) || 420,
-        height: parseInt(height, 10) || 320,
+        width: ratio === 'custom' ? (parseInt(width, 10) || 3000) : preset[0],
+        height: ratio === 'custom' ? (parseInt(height, 10) || 2000) : preset[1],
         customColor: customColor ? color : null,
-        customBg: customBg ? bgColor : null
+        customBg: customBg ? bgColor : null,
+        format: gRef.current ? gRef.current.format : 'jpg'
       };
       const design = buildDesign(opts);
       designRef.current = design;
@@ -336,7 +295,7 @@ export default function TornPaperSticker() {
       ctx.restore();
 
       ctx.restore();
-    }, [randomSize, width, height, customColor, color, customBg, bgColor]),
+    }, [ratio, width, height, customColor, color, customBg, bgColor]),
   });
 
   gRef.current = g;
@@ -350,9 +309,9 @@ export default function TornPaperSticker() {
       accent="from-amber-400 to-orange-600"
     >
       <Section icon={Ruler} title="Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size each click" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={80} max={3000} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={80} max={3000} disabled={randomSize} />
+        <SelectField label="Ratio" value={ratio} onChange={handleRatioChange} options={['landscape', 'portrait', 'square', 'custom']} />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={80} max={3000} disabled={ratio !== 'custom'} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={80} max={3000} disabled={ratio !== 'custom'} />
       </Section>
 
       <Section icon={Palette} title="Paper Color">

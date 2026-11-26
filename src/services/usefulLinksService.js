@@ -7,11 +7,15 @@
 //
 // Public reads (`listPublishedUsefulLinks`) only return
 // `published !== false` rows so admins can stage drafts. The admin
-// list (`listAllUsefulLinks`) returns everything.
+// list (`listAllUsefulLinks`) returns everything — and THROWS on a
+// Firestore read failure so the admin tab can surface the error instead
+// of silently showing seeds only. The public read keeps the seed
+// fallback so a Firestore outage never blanks the public page.
 
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   deleteDoc,
@@ -32,6 +36,23 @@ export function linkSlugify(input) {
     .slice(0, 64);
 }
 
+// Return the URL only if it is a safe http(s) link, otherwise null.
+// Guards the public page against `javascript:` / `data:` / `file:`
+// URLs (or a missing url) stored in a Firestore doc — those must never
+// reach an <a href> on a public page.
+export function toSafeHttpUrl(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return null;
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  return parsed.href;
+}
+
 // Built-in seed links. Shipped as static defaults so the /tools/useful-links
 // page has content even on a brand-new Firestore.
 export const SEED_USEFUL_LINKS = [
@@ -50,11 +71,11 @@ export const SEED_USEFUL_LINKS = [
   {
     id: 'resourify',
     name: 'Resourify',
-    shortDescription: 'Discover free design, development and creative resources in one directory.',
-    description: 'Resourify collects free resources for creators — graphics, fonts, mockups, UI kits, tutorials and more — organized into an easy to browse directory.',
+    shortDescription: 'Digital deals and discounts on software, AI tools and services — updated daily.',
+    description: 'Resourify collects digital deals for creators — software, AI tools, hosting and services with promo codes and discounts, updated daily.',
     url: 'https://resourify.com/',
     logoUrl: '',
-    category: 'Resources',
+    category: 'Deals',
     featured: false,
     published: true,
     seed: true,
@@ -98,13 +119,12 @@ function toMillis(v) {
 export async function listAllUsefulLinks() {
   const seedById = new Map(SEED_USEFUL_LINKS.map((s) => [s.id, s]));
   const fsList = [];
-  try {
-    const q = query(collection(db, LINK_COLLECTION));
-    const snap = await getDocs(q);
-    snap.forEach((d) => fsList.push({ id: d.id, ...d.data() }));
-  } catch {
-    // Firestore rules / network failure — fall back to seeds only.
-  }
+  // NOTE: intentionally no try/catch here — a Firestore / rules failure
+  // must surface to the caller (the admin tab toasts it) instead of
+  // silently degrading to seeds-only, which looks like "no custom links".
+  const q = query(collection(db, LINK_COLLECTION));
+  const snap = await getDocs(q);
+  snap.forEach((d) => fsList.push({ id: d.id, ...d.data() }));
 
   const out = [];
   const seenIds = new Set();
@@ -131,10 +151,18 @@ export async function listAllUsefulLinks() {
   return out;
 }
 
-// Public read — same as listAllUsefulLinks but filters out unpublished rows.
+// Public read — same as listAllUsefulLinks but filters out unpublished
+// rows and rows with no safe http(s) URL. On a Firestore read failure
+// it falls back to the published seeds so the public page never blanks.
 export async function listPublishedUsefulLinks() {
-  const all = await listAllUsefulLinks();
-  return all.filter((l) => l.published !== false);
+  let all;
+  try {
+    all = await listAllUsefulLinks();
+  } catch {
+    // Firestore rules / network failure — fall back to seeds only.
+    all = [...SEED_USEFUL_LINKS];
+  }
+  return all.filter((l) => l.published !== false && toSafeHttpUrl(l.url));
 }
 
 // Save / update a link's metadata in Firestore.
@@ -144,8 +172,18 @@ export async function saveUsefulLink(id, data) {
     ...data,
     updatedAt: serverTimestamp(),
   };
-  if (!('createdAt' in data)) payload.createdAt = serverTimestamp();
-  await setDoc(doc(db, LINK_COLLECTION, id), payload, { merge: true });
+  // createdAt is set once, on create. The admin payload never carries
+  // it, so unconditionally writing it here used to reset createdAt on
+  // every edit.
+  const ref = doc(db, LINK_COLLECTION, id);
+  try {
+    const existing = await getDoc(ref);
+    if (!existing.exists()) payload.createdAt = serverTimestamp();
+  } catch {
+    // Existence check failed — leave createdAt unset and let the write
+    // below surface the real error instead of masking it.
+  }
+  await setDoc(ref, payload, { merge: true });
 }
 
 // Delete the Firestore doc. Seeds fall back to their defaults afterwards.

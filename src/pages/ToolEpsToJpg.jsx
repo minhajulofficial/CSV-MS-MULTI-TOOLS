@@ -8,65 +8,21 @@ import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
+import { useToolGate } from '../hooks/useToolGate';
+import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
+import { epsToJpgPreview } from '../services/epsConverter';
 
-let _gsInstance = null;
-
-async function getGsInstance() {
-  if (_gsInstance) return _gsInstance;
-  try {
-    if (typeof window.Module !== 'function' && !(window.exports && typeof window.exports.Module === 'function')) {
-      await new Promise((resolve, reject) => {
-        const s1 = document.createElement('script');
-        s1.src = '/gs/browser.js';
-        s1.onload = () => {
-          const s2 = document.createElement('script');
-          s2.src = '/gs/gs.js';
-          s2.onload = resolve;
-          s2.onerror = () => reject(new Error('gs.js load failed'));
-          document.head.appendChild(s2);
-        };
-        s1.onerror = () => reject(new Error('browser.js load failed'));
-        document.head.appendChild(s1);
-      });
-    }
-    const factory = (window.exports && typeof window.exports.Module === 'function')
-      ? window.exports.Module
-      : typeof window.Module === 'function' ? window.Module : null;
-    if (!factory) { console.warn('[epsToJpg] GS factory not found'); return null; }
-    _gsInstance = await factory({ noInitialRun: true, locateFile: (p) => `/gs/${p}` });
-    if (!_gsInstance || !_gsInstance.FS || !_gsInstance.callMain) { console.warn('[epsToJpg] GS missing FS/callMain'); return null; }
-    await _gsInstance.ready;
-    return _gsInstance;
-  } catch (e) { console.warn('[epsToJpg] GS init failed:', e); return null; }
-}
-
-async function convertEpsToJpg(file, dpi, quality) {
-  const mod = await getGsInstance();
-  if (!mod) throw new Error('Ghostscript WASM not loaded');
-  const data = new Uint8Array(await file.arrayBuffer());
-  const inN = '/input.eps', outN = '/output.jpg';
-  try { mod.FS.unlink(inN); } catch {}
-  try { mod.FS.unlink(outN); } catch {}
-  mod.FS.writeFile(inN, data);
-  mod.callMain([
-    '-dSAFER', '-dBATCH', '-dNOPAUSE',
-    '-dEPSCrop',
-    '-r' + dpi, '-sDEVICE=jpeg', '-dJPEGQ=' + quality,
-    '-dColorDevice=true', '-dColorConversionStrategy=/RGB',
-    '-dProcessColorModel=/DeviceRGB',
-    '-sOutputFile=' + outN, inN,
-  ]);
-  const out = mod.FS.readFile(outN);
-  try { mod.FS.unlink(inN); } catch {}
-  try { mod.FS.unlink(outN); } catch {}
-  if (!out || out.length < 100) throw new Error('GS produced empty output');
-  return new Blob([out], { type: 'image/jpeg' });
-}
+const MAX_FILES = 100;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
 export default function ToolEpsToJpg() {
   const toast = useToast();
+  const gate = useToolGate('epsToJpg');
   const fileInputRef = useRef(null);
   const [files, setFiles] = useState([]);
+  // 150 DPI / quality 95 are the conversion settings (EJ-8): they are
+  // passed to epsToJpgPreview on every run, so the "150 PPI JPG Output"
+  // copy on the drop zone describes the real output.
   const [dpi] = useState(150);
   const [quality] = useState(95);
   const [processing, setProcessing] = useState(false);
@@ -75,21 +31,54 @@ export default function ToolEpsToJpg() {
   const onPickFiles = useCallback((e) => {
     const arr = Array.from(e.target.files || []);
     const eps = arr.filter(f => /\.(eps|ai|ps|pdf)$/i.test(f.name));
+    // EJ-9: say what was dropped instead of silently filtering it out.
+    if (eps.length < arr.length) {
+      toast.info(`Skipped ${arr.length - eps.length} unsupported file${arr.length - eps.length !== 1 ? 's' : ''} — only .eps, .ai, .ps and .pdf are accepted.`);
+    }
     if (!eps.length) { toast.error('Upload .eps, .ai, .ps or .pdf files'); return; }
-    setFiles(prev => [...prev, ...eps.map(f => ({
+    // EJ-5: per-file size cap (25 MB, same as the Background Remover).
+    const sized = eps.filter(f => {
+      if (f.size > MAX_FILE_BYTES) {
+        toast.error(`${f.name}: file too large (max 25 MB each).`);
+        return false;
+      }
+      return true;
+    });
+    if (!sized.length) { e.target.value = ''; return; }
+    // EJ-4: enforce the advertised 100-file session cap.
+    const room = MAX_FILES - files.length;
+    if (room <= 0) {
+      toast.error(`Session limit reached — up to ${MAX_FILES} files per session.`);
+      e.target.value = '';
+      return;
+    }
+    let accepted = sized;
+    if (sized.length > room) {
+      accepted = sized.slice(0, room);
+      toast.error(`Only ${room} more file${room !== 1 ? 's' : ''} fit — the ${MAX_FILES}-file session limit was reached (${sized.length - room} skipped).`);
+    }
+    setFiles(prev => [...prev, ...accepted.map(f => ({
       id: Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       file: f, name: f.name, size: f.size, status: 'pending', blob: null, url: null, error: null,
     }))]);
     e.target.value = '';
-  }, [toast]);
+  }, [toast, files]);
 
+  // EJ-7: remove/clear are disabled while converting — removing a file
+  // mid-run used to race convertAll's pending snapshot.
   const removeFile = useCallback((id) => {
+    if (processing) return;
     setFiles(prev => { const f = prev.find(x => x.id === id); if (f?.url) URL.revokeObjectURL(f.url); return prev.filter(x => x.id !== id); });
-  }, []);
+  }, [processing]);
 
-  const clearAll = useCallback(() => { files.forEach(f => { if (f.url) URL.revokeObjectURL(f.url); }); setFiles([]); }, [files]);
+  const clearAll = useCallback(() => {
+    if (processing) return;
+    files.forEach(f => { if (f.url) URL.revokeObjectURL(f.url); }); setFiles([]);
+  }, [files, processing]);
 
   const convertAll = useCallback(async () => {
+    // EJ-2: in-page gate check (the route-level ToolGateGuard stays as well).
+    if (!gate.allowed) { toast.error('Access denied.'); return; }
     const pending = files.filter(f => f.status === 'pending' || f.status === 'error');
     if (!pending.length) { toast.info('Nothing to convert'); return; }
     setProcessing(true);
@@ -97,7 +86,16 @@ export default function ToolEpsToJpg() {
     for (const entry of pending) {
       setFiles(prev => prev.map(x => x.id === entry.id ? { ...x, status: 'processing' } : x));
       try {
-        const blob = await convertEpsToJpg(entry.file, dpi, quality);
+        // EJ-1: use the service layer (Ghostscript WASM → vectorRasterizer
+        // → placeholder) instead of the old GS-only inline converter, so a
+        // GS failure falls back to pdfjs / TIFF / embedded-JPEG instead of
+        // erroring the file outright.
+        const result = await epsToJpgPreview(entry.file, dpi, quality);
+        if (!result || !result.blob) throw new Error('Conversion produced no output');
+        // A placeholder canvas is not a conversion: mark the file as failed
+        // rather than letting the user download a "Preview" stand-in image.
+        if (result.placeholder) throw new Error('Could not render this file — no usable preview found');
+        const blob = result.blob;
         const url = URL.createObjectURL(blob);
         setFiles(prev => prev.map(x => x.id === entry.id ? { ...x, status: 'done', blob, url, error: null } : x));
         done++;
@@ -107,7 +105,7 @@ export default function ToolEpsToJpg() {
     }
     setProcessing(false);
     toast.success(`Converted ${done}/${pending.length} files`);
-  }, [files, dpi, quality, toast]);
+  }, [files, dpi, quality, toast, gate]);
 
   const downloadOne = useCallback((entry) => {
     if (!entry.url) return;
@@ -128,7 +126,8 @@ export default function ToolEpsToJpg() {
     toast.success(`ZIP downloaded (${done.length} files)`);
   }, [files, toast]);
 
-  const fmtSize = (b) => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' MB' : (b / 1048576).toFixed(1) + ' MB';
+  // EJ-3: the sub-MB branch used to say "MB" for kilobytes.
+  const fmtSize = (b) => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
   const doneCount = files.filter(f => f.status === 'done').length;
   const pendingCount = files.filter(f => f.status === 'pending' || f.status === 'error').length;
   const totalSize = files.reduce((s, f) => s + f.size, 0);
@@ -141,6 +140,24 @@ export default function ToolEpsToJpg() {
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <AdSlot slotId="tools-top" />
         <div className="max-w-[1200px] mx-auto px-4 py-6">
+          {/* Header (EJ-2: the page had no <h1> and no in-page gate wiring) */}
+          <header className="flex items-start gap-4 mb-6">
+            <div className="w-12 h-12 rounded-2xl bg-gray-900 dark:bg-white text-white dark:text-gray-900 flex items-center justify-center shadow-lg shrink-0">
+              <FileImage size={22} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl md:text-3xl font-bold">EPS to JPG Converter</h1>
+                <CreditCostBadge cost={gate.cost} />
+              </div>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
+                Convert Adobe Illustrator (.ai), Encapsulated PostScript (.eps), PostScript (.ps) and PDF files to full-color JPG images. Runs entirely in your browser — your files never leave your device.
+              </p>
+            </div>
+          </header>
+
+          <ToolGateBanner gate={gate} toolLabel="EPS to JPG Converter" onSignIn={() => window.location.href = '/login'} />
+
           {/* Upload Section */}
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 mb-4">
             <div className="flex items-center gap-2 mb-4">
@@ -158,14 +175,14 @@ export default function ToolEpsToJpg() {
                 <FileImage size={24} className="text-gray-400" />
               </div>
               <div className="flex items-center justify-center gap-2 mb-3">
-                {['AI', 'EPS'].map(ext => (
+                {['AI', 'EPS', 'PS', 'PDF'].map(ext => (
                   <span key={ext} className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700">{ext}</span>
                 ))}
               </div>
               <p className="text-sm text-gray-600 dark:text-gray-300">
                 Drag & drop files, or <span className="text-emerald-600 dark:text-emerald-400 underline">browse</span>
               </p>
-              <p className="text-[11px] text-gray-400 mt-1.5">Up to 100 files per session (150 PPI JPG Output)</p>
+              <p className="text-[11px] text-gray-400 mt-1.5">Up to 100 files per session · 25 MB max each · 150 PPI JPG Output</p>
             </div>
             <input ref={fileInputRef} type="file" multiple accept=".eps,.ai,.ps,.pdf" className="hidden" onChange={onPickFiles} />
           </div>
@@ -185,12 +202,12 @@ export default function ToolEpsToJpg() {
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <button onClick={clearAll} className="text-gray-400 hover:text-red-500 text-xs font-medium transition-colors px-2 py-1">
+                <button onClick={clearAll} disabled={processing} className="text-gray-400 hover:text-red-500 text-xs font-medium transition-colors px-2 py-1 disabled:opacity-40 disabled:cursor-not-allowed">
                   Clear
                 </button>
                 <button
                   onClick={convertAll}
-                  disabled={processing || !pendingCount}
+                  disabled={processing || !pendingCount || !gate.allowed}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {processing ? <Loader2 size={12} className="animate-spin" /> : <Image size={12} />}
@@ -222,11 +239,12 @@ export default function ToolEpsToJpg() {
                         <FileImage size={28} className="text-gray-300 dark:text-gray-600" />
                       </div>
                     )}
-                    {/* Zoom icon on hover */}
+                    {/* Zoom icon — visible on touch/small screens and on keyboard focus, hover-only on larger screens (EJ-6) */}
                     {entry.url && (
                       <button
                         onClick={() => setPreview(entry)}
-                        className="absolute inset-0 flex items-center justify-center bg-black/0 hover:bg-black/30 transition-colors opacity-0 group-hover:opacity-100"
+                        aria-label="Preview"
+                        className="absolute inset-0 flex items-center justify-center bg-black/0 hover:bg-black/30 transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
                         title="Preview"
                       >
                         <span className="w-10 h-10 rounded-full bg-white/90 dark:bg-gray-900/90 flex items-center justify-center shadow-lg">
@@ -251,7 +269,9 @@ export default function ToolEpsToJpg() {
                     )}
                     <button
                       onClick={() => removeFile(entry.id)}
-                      className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/50 dark:bg-black/60 flex items-center justify-center text-white hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
+                      disabled={processing}
+                      aria-label="Remove file"
+                      className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/50 dark:bg-black/60 flex items-center justify-center text-white hover:text-red-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                       title="Remove"
                     >
                       <Trash2 size={12} />
@@ -278,7 +298,8 @@ export default function ToolEpsToJpg() {
                     ) : entry.status === 'error' ? (
                       <button
                         onClick={convertAll}
-                        className="w-full py-1.5 rounded-lg bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 text-[11px] font-semibold text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/30 transition-colors"
+                        disabled={processing}
+                        className="w-full py-1.5 rounded-lg bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/30 text-[11px] font-semibold text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         Retry
                       </button>

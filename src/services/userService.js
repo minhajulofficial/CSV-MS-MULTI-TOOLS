@@ -30,7 +30,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'usefulLinks'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -48,6 +48,7 @@ export const TOOL_META = {
   flowAiPro:    { label: 'Flow AI Pro', route: '/tools/flow-ai-pro', tagline: 'Google AI Pro subscriptions, premium extensions & external tools — all in one flow.' },
   adobeTracker: { label: 'Adobe Tracker', route: '/tools/adobe-tracker', tagline: 'Track Adobe Stock downloads, keywords and competitor portfolios.' },
   epsToJpg: { label: 'AI/EPS to JPG', route: '/tools/eps-to-jpg', tagline: 'Batch convert AI, EPS, PS and PDF files to full-color JPG using Ghostscript WASM — 100% client-side.' },
+  usefulLinks: { label: 'Useful Links', route: '/tools/useful-links', tagline: 'Curated links to sites, tools and downloads the CSV Tree community finds useful.' },
 };
 
 // Default per-tool gating. accessLevel = 'free' | 'premium' | 'disabled'.
@@ -84,6 +85,12 @@ export const DEFAULT_TOOLS = {
   flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true, section: 'main' },
   adobeTracker: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 130, featured: false, section: 'others' },
   epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false, section: 'others' },
+  // Public directory — free, no sign-in, no cost. requireLogin: false
+  // matters: ToolNav / useToolGate default requireLogin to true when a
+  // tool has no registry entry, which showed this tool as locked to
+  // signed-out users. Order 56 sits it with the other public 'others'
+  // tools (epsToJpg 55); section 'others' matches the nav Others list.
+  usefulLinks:      { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 56,  featured: false, section: 'others' },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)

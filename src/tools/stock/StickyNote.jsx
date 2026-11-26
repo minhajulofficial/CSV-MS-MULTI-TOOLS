@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { StickyNote as StickyNoteIcon, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator, randInt, pick, clampScale } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, randInt, pick, RATIO_SIZES, resolveRatioSize } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
 const NOTE_PALETTE = [
@@ -291,9 +291,9 @@ export default function StickyNote() {
   const historyRef = useRef(new Set());
   const lastSpecRef = useRef(null);
 
-  const [randomSize, setRandomSize] = useState(true);
-  const [width, setWidth] = useState(1000);
-  const [height, setHeight] = useState(1000);
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [bgMode, setBgMode] = useState('random');
   const [customBg, setCustomBg] = useState('#ffffff');
   const [customPalette, setCustomPalette] = useState(false);
@@ -302,7 +302,11 @@ export default function StickyNote() {
   const [swatch3, setSwatch3] = useState('#8ECFFF');
   const [swatch4, setSwatch4] = useState('#B9FBC0');
   const [swatch5, setSwatch5] = useState('#D8B4FE');
-  const [highRes, setHighRes] = useState(true);
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `sticky_note_${Date.now()}`,
@@ -323,8 +327,7 @@ export default function StickyNote() {
       if (!canvas) return;
       const fmt = g.format === 'random' ? pick(['png', 'jpg', 'svg']) : g.format;
 
-      const specW = randomSize ? null : (parseInt(width, 10) || 1000);
-      const specH = randomSize ? null : (parseInt(height, 10) || 1000);
+      const [specW, specH] = resolveRatioSize(ratio, width, height);
 
       let transparentBg;
       let forceColor = null;
@@ -369,21 +372,19 @@ export default function StickyNote() {
       historyRef.current.add(sig);
       if (historyRef.current.size > 500) historyRef.current.clear();
 
-      let scale = highRes ? (fmt === 'png' ? 3 : 3.2) : 1.4;
-      scale = clampScale(spec.width, spec.height, scale);
-      const rendered = renderSpecToCanvas(spec, scale);
+      // Raster at exactly the declared size — the old 3-3.2x superscale made
+      // the download a different size than the fields showed.
+      const rendered = renderSpecToCanvas(spec, 1);
 
       canvas.width = rendered.width;
       canvas.height = rendered.height;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(rendered, 0, 0);
 
-      if (highRes) {
-        addNoise(ctx, canvas.width, canvas.height, fmt === 'png' ? 22 : 30);
-      }
+      addNoise(ctx, canvas.width, canvas.height, fmt === 'png' ? 22 : 30);
 
       lastSpecRef.current = spec;
-    }, [randomSize, width, height, bgMode, customBg, customPalette, swatch1, swatch2, swatch3, swatch4, swatch5, highRes]),
+    }, [ratio, width, height, bgMode, customBg, customPalette, swatch1, swatch2, swatch3, swatch4, swatch5]),
   });
 
   return (
@@ -400,9 +401,7 @@ export default function StickyNote() {
       </Section>
 
       <Section icon={Ruler} title="Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={100} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={100} disabled={randomSize} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={ImageIcon} title="Output">
@@ -411,7 +410,6 @@ export default function StickyNote() {
         {bgMode === 'custom' && (
           <ColorField label="Background" value={customBg} onChange={setCustomBg} />
         )}
-        <Toggle checked={highRes} onChange={setHighRes} label="High resolution" />
       </Section>
 
       <Section icon={Palette} title="Custom Palette">

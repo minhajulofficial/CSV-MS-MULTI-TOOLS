@@ -20,11 +20,34 @@ export async function searchAdobeTracker({ mode, query, limit = 20, offset = 0, 
   if (!res.ok || !data.ok) {
     const err = new Error(data.message || `Tracker request failed (${res.status}).`);
     err.code = data.code || '';
+    // T-1: the server sends NO code for a provider timeout
+    // (api/adobe-tracker.js apifyRun: 50 s abort → 504
+    // 'Tracker provider timed out (try a smaller limit).'), so derive
+    // it from the message — the page maps timeouts to the
+    // vault-unreadable note instead of showing that bare text.
+    if (!err.code && /timed out/i.test(err.message)) err.code = 'timeout';
+    err.status = res.status;
     err.byoRequired = !!data.byoRequired;
     err.quota = data.quota || null;
     throw err;
   }
   return data; // { ok, assets[], total, cached, provider, approximate, stats, quota, byo, updatedAt }
+}
+
+// Vault-unreadable note (T-1) — same wording as the server's
+// pool-unavailable message (api/adobe-tracker.js), shown when a search
+// times out. A timeout cannot prove the vault is the cause, but the
+// note is the actionable guidance: the pool read is the step that
+// stalls when Firestore is throttled, and retrying shortly is the fix
+// either way.
+export const TRACKER_POOL_UNREADABLE_NOTE = 'The site pool could not be read right now. Try again shortly.';
+
+// True for a search timeout: server code 'timeout' (if a future server
+// change sends one) or the provider-timeout message text.
+export function isTrackerTimeoutError(err) {
+  if (!err) return false;
+  if (err.code === 'timeout') return true;
+  return /timed out/i.test(String(err.message || ''));
 }
 
 // API status for the in-tool manager: connection, identity, usage

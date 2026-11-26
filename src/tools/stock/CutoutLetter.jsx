@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { Scissors, Download, Palette, Ruler, Type } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
 
 const CUTOUT_FONTS = [
   '"Arial Black", Gadget, sans-serif',
@@ -391,16 +391,19 @@ export default function CutoutLetter() {
   const lastRef = useRef(null);
 
   const [text, setText] = useState('CUTOUT LETTER');
-  const [randomSize, setRandomSize] = useState(false);
-  const [width, setWidth] = useState('1080');
-  const [height, setHeight] = useState('1080');
-  const [minSize, setMinSize] = useState('500');
-  const [maxSize, setMaxSize] = useState('1600');
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [bgColor, setBgColor] = useState('#141414');
   const [randomBg, setRandomBg] = useState(true);
   const [transparent, setTransparent] = useState(true);
   const [accentColor, setAccentColor] = useState('#e8368f');
   const [randomPalette, setRandomPalette] = useState(true);
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `cutout_${Date.now()}`,
@@ -415,18 +418,7 @@ export default function CutoutLetter() {
     draw: useCallback((canvas) => {
       if (!canvas) return;
       const txt = (text.trim() || 'CUTOUT LETTER');
-      let w, h;
-      if (randomSize) {
-        const mn = Math.max(200, parseInt(minSize, 10) || 500);
-        const mx = Math.max(mn, parseInt(maxSize, 10) || 1600);
-        w = randInt(mn, mx);
-        h = randInt(mn, mx);
-        setWidth(String(w));
-        setHeight(String(h));
-      } else {
-        w = Math.max(200, parseInt(width, 10) || 1080);
-        h = Math.max(200, parseInt(height, 10) || 1080);
-      }
+      const [w, h] = resolveRatioSize(ratio, width, height);
       const bg = randomBg ? choice(CUTOUT_BG_COLORS) : bgColor;
       canvas.width = w;
       canvas.height = h;
@@ -435,7 +427,7 @@ export default function CutoutLetter() {
       drawDesign(canvas.getContext('2d'), design, bgFill);
       lastRef.current = { design, bg, text: txt };
       if (randomBg) setBgColor(bg);
-    }, [text, randomSize, width, height, minSize, maxSize, bgColor, randomBg, transparent, accentColor, randomPalette]),
+    }, [text, ratio, width, height, bgColor, randomBg, transparent, accentColor, randomPalette]),
   });
 
   return (
@@ -451,11 +443,7 @@ export default function CutoutLetter() {
       </Section>
 
       <Section icon={Ruler} title="Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={4000} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={4000} disabled={randomSize} />
-        <NumberField label="Min size" value={minSize} onChange={setMinSize} min={200} max={4000} disabled={!randomSize} />
-        <NumberField label="Max size" value={maxSize} onChange={setMaxSize} min={200} max={4000} disabled={!randomSize} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={Palette} title="Colors">

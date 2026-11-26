@@ -37,6 +37,76 @@ export const DEFAULT_SETTINGS = {
   maxRowSpan: 4,
 };
 
+// Settings that change the tile layout (as opposed to just the board
+// geometry). Only these trigger a regeneration — see
+// preserveCustomizations below.
+export const LAYOUT_SETTINGS_KEYS = [
+  'style', 'columns', 'rows', 'complexity', 'horizontalBias',
+  'maxColSpan', 'maxRowSpan',
+];
+
+export function isLayoutChange(prev, next) {
+  return LAYOUT_SETTINGS_KEYS.some((key) => prev[key] !== next[key]);
+}
+
+// Clamp settings to their slider ranges and — the part the sliders alone
+// cannot guarantee — shrink margins, then gap, until every cell is at
+// least 8px wide and tall. Without this, extreme combos (e.g. width 100,
+// margins 60, gap 32, 12 columns) produce negative cell sizes and
+// inverted tiles in the board and the export SVG.
+export function sanitizeSettings(settings) {
+  const next = { ...DEFAULT_SETTINGS, ...settings };
+  const clampNum = (value, lo, hi) => {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return lo;
+    return Math.min(hi, Math.max(lo, num));
+  };
+  next.columns = clampNum(next.columns, 1, 12);
+  next.rows = clampNum(next.rows, 1, 12);
+  next.width = clampNum(next.width, 100, 1200);
+  next.height = clampNum(next.height, 100, 1200);
+  next.gap = clampNum(next.gap, 0, 32);
+  next.margins = clampNum(next.margins, 0, 60);
+  next.radius = clampNum(next.radius, 0, 32);
+  next.complexity = clampNum(next.complexity, 0, 100);
+  next.horizontalBias = clampNum(next.horizontalBias, 0, 100);
+  next.maxColSpan = clampNum(next.maxColSpan, 1, 6);
+  next.maxRowSpan = clampNum(next.maxRowSpan, 1, 6);
+  const minCell = 8;
+  const maxMarginsX = Math.max(
+    0, Math.floor((next.width - next.columns * minCell) / 2),
+  );
+  const maxMarginsY = Math.max(
+    0, Math.floor((next.height - next.rows * minCell) / 2),
+  );
+  next.margins = Math.min(next.margins, maxMarginsX, maxMarginsY);
+  if (next.columns > 1) {
+    const maxGapX = Math.max(0, Math.floor(
+      (next.width - next.margins * 2 - next.columns * minCell)
+      / (next.columns - 1),
+    ));
+    next.gap = Math.min(next.gap, maxGapX);
+  }
+  if (next.rows > 1) {
+    const maxGapY = Math.max(0, Math.floor(
+      (next.height - next.margins * 2 - next.rows * minCell)
+      / (next.rows - 1),
+    ));
+    next.gap = Math.min(next.gap, maxGapY);
+  }
+  return next;
+}
+
+// Zoom (<= 1) that fits the whole board inside a container of the given
+// size with a small padding, so the board is never clipped on load.
+export function fitZoomFor(containerWidth, containerHeight, settings) {
+  if (!containerWidth || !containerHeight) return 1;
+  const pad = 32;
+  const zoomX = (containerWidth - pad) / settings.width;
+  const zoomY = (containerHeight - pad) / settings.height;
+  return Math.min(1, Math.max(0.1, Math.min(zoomX, zoomY)));
+}
+
 // Muted blue/grey default palette (HSL triples, as in the source builder).
 export const DEFAULT_PALETTE = [
   '220 14% 72%',
@@ -199,8 +269,8 @@ function generateUniform(settings) {
   return tiles;
 }
 
-// Square tiles only, sizes drawn from [1, 1, 2] (Fibonacci capped at 3
-// in the source builder).
+// Square tiles only, sizes drawn from [1, 1, 2, 3] (Fibonacci capped at 3
+// in the source builder — the 5 is never used).
 function generateFibonacci(settings) {
   const occupied = Array.from(
     { length: settings.rows },
@@ -211,7 +281,7 @@ function generateFibonacci(settings) {
   for (let row = 0; row < settings.rows; row += 1) {
     for (let col = 0; col < settings.columns; col += 1) {
       if (occupied[row][col]) continue;
-      const size = sizes[Math.floor(Math.random() * Math.min(sizes.length, 3))];
+      const size = sizes[Math.floor(Math.random() * Math.min(sizes.length, 4))];
       const span = Math.min(
         size,
         settings.columns - col,
@@ -347,21 +417,45 @@ export function generateGrid(settings) {
   }
 }
 
+// Carry per-tile customizations (color, image, hidden) from an old tile
+// set onto a freshly generated one: each new tile inherits from the old
+// tile covering its top-left cell. Lets a settings change that alters the
+// layout keep the user's recolors / images instead of wiping them.
+export function preserveCustomizations(oldTiles, newTiles) {
+  if (!oldTiles || oldTiles.length === 0) return newTiles;
+  const covering = (col, row) => oldTiles.find(
+    (t) => col >= t.col && col < t.col + t.colSpan
+      && row >= t.row && row < t.row + t.rowSpan,
+  );
+  return newTiles.map((tile) => {
+    const old = covering(tile.col, tile.row);
+    if (!old) return tile;
+    const next = { ...tile, color: old.color, hidden: !!old.hidden };
+    if (old.imageUrl) next.imageUrl = old.imageUrl;
+    return next;
+  });
+}
+
 // Split a tile into 1x1 tiles (a 1x1 tile subdivides into itself).
+// The first piece keeps the original tile's color and image, so
+// subdividing an image tile does not destroy the image.
 export function subdivideTile(tile) {
   if (tile.colSpan === 1 && tile.rowSpan === 1) return [tile];
   const out = [];
   for (let r = 0; r < tile.rowSpan; r += 1) {
     for (let c = 0; c < tile.colSpan; c += 1) {
-      out.push({
+      const first = r === 0 && c === 0;
+      const part = {
         id: nextTileId(),
         col: tile.col + c,
         row: tile.row + r,
         colSpan: 1,
         rowSpan: 1,
-        color: randomColor(DEFAULT_PALETTE),
+        color: first ? tile.color : randomColor(DEFAULT_PALETTE),
         hidden: false,
-      });
+      };
+      if (first && tile.imageUrl) part.imageUrl = tile.imageUrl;
+      out.push(part);
     }
   }
   return out;
@@ -415,11 +509,13 @@ export function mergeTiles(tiles, a, b) {
 }
 
 // Pixel geometry of one tile on the board, mirroring the SVG builder.
+// Width/height are floored at 0 so an unsanitized settings object can
+// never produce negative (inverted) geometry in the export.
 export function tileRect(tile, settings) {
-  const cellW = (settings.width - settings.margins * 2
-    - settings.gap * (settings.columns - 1)) / settings.columns;
-  const cellH = (settings.height - settings.margins * 2
-    - settings.gap * (settings.rows - 1)) / settings.rows;
+  const cellW = Math.max(0, (settings.width - settings.margins * 2
+    - settings.gap * (settings.columns - 1)) / settings.columns);
+  const cellH = Math.max(0, (settings.height - settings.margins * 2
+    - settings.gap * (settings.rows - 1)) / settings.rows);
   const x = settings.margins + tile.col * (cellW + settings.gap);
   const y = settings.margins + tile.row * (cellH + settings.gap);
   const w = tile.colSpan * cellW + (tile.colSpan - 1) * settings.gap;
@@ -455,7 +551,7 @@ export function loadSettings() {
   try {
     if (typeof localStorage === 'undefined') return { ...DEFAULT_SETTINGS };
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (raw) return sanitizeSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(raw) });
   } catch {
     // Corrupt storage or no storage: fall back to defaults.
   }

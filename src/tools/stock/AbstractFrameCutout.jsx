@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { Shapes, Palette, Ruler, Lock } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
 
 function rand(min, max) { return min + Math.random() * (max - min); }
 function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
@@ -426,9 +426,6 @@ function generateComposition(opts) {
   return { primitives: result.tree, width, height, background: bg, styles: [result.styleLabel] };
 }
 
-function randomDim() { return Math.round(rand(800, 2200) / 4) * 4; }
-function clampDim(v) { return Math.max(200, Math.min(6000, v)); }
-
 function renderToCanvas(comp, canvas) {
   canvas.width = comp.width;
   canvas.height = comp.height;
@@ -449,13 +446,18 @@ function renderToCanvas(comp, canvas) {
 export default function AbstractFrameCutout() {
   const compRef = useRef(null);
 
-  const [randomSize, setRandomSize] = useState(true);
-  const [width, setWidth] = useState('1200');
-  const [height, setHeight] = useState('1200');
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [randomBg, setRandomBg] = useState(true);
   const [bgColor, setBgColor] = useState('#1E1F29');
   const [lockColor, setLockColor] = useState(false);
   const [lockColorValue, setLockColorValue] = useState('#181818');
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `frame_cutout_${Date.now()}`,
@@ -469,21 +471,14 @@ export default function AbstractFrameCutout() {
     },
     draw: useCallback((canvas) => {
       if (!canvas) return;
-      let w, h;
-      if (randomSize) {
-        w = randomDim();
-        h = randomDim();
-      } else {
-        w = clampDim(parseInt(width, 10) || 1200);
-        h = clampDim(parseInt(height, 10) || 1200);
-      }
+      const [w, h] = resolveRatioSize(ratio, width, height);
       const background = randomBg ? 'random' : bgColor;
       const lock = lockColor ? lockColorValue : null;
       const comp = generateComposition({ width: w, height: h, background, lockColor: lock });
       compRef.current = comp;
       if (!randomBg) setBgColor(comp.background === 'transparent' ? '#1e1f29' : comp.background);
       renderToCanvas(comp, canvas);
-    }, [randomSize, width, height, randomBg, bgColor, lockColor, lockColorValue]),
+    }, [ratio, width, height, randomBg, bgColor, lockColor, lockColorValue]),
   });
 
   return (
@@ -495,9 +490,7 @@ export default function AbstractFrameCutout() {
       accent="from-green-400 to-teal-600"
     >
       <Section icon={Ruler} title="Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random width / height" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={6000} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={6000} disabled={randomSize} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={Palette} title="Colors">

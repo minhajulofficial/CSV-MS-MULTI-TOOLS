@@ -1,11 +1,33 @@
 // Shared engine + helpers for the Stock Image Builder.
-// All 15 generators funnel drawing + controls through useStockGenerator, so
+// All 16 generators funnel drawing + controls through useStockGenerator, so
 // auto-generate, auto-download, interval, format and SVG export behave
 // identically and reliably across every tool.
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 
 import { svgToVector } from './svgConverter.js';
+
+// Standard stock ratios (decided as the expert per the user delegation):
+// 3:2 landscape and 2:3 portrait are the dominant stock-photo ratios,
+// 1:1 square covers social/stock square; 3000px long edge is a standard
+// stock submission size (6MP landscape). Every tool resolves its canvas
+// size through resolveRatioSize so the output matches the declared ratio
+// exactly; Custom unlocks the W/H fields (200-4000px, so even a square
+// custom stays inside the 16MP pixel budget below).
+export const RATIO_SIZES = {
+  landscape: [3000, 2000],
+  portrait: [2000, 3000],
+  square: [2400, 2400],
+};
+
+export function resolveRatioSize(ratio, width, height, min = 200, max = 4000) {
+  if (ratio && RATIO_SIZES[ratio]) return RATIO_SIZES[ratio].slice();
+  const w = parseInt(width, 10);
+  const h = parseInt(height, 10);
+  const cw = Number.isFinite(w) ? Math.max(min, Math.min(max, w)) : RATIO_SIZES.landscape[0];
+  const ch = Number.isFinite(h) ? Math.max(min, Math.min(max, h)) : RATIO_SIZES.landscape[1];
+  return [cw, ch];
+}
 
 const toVectorPayload = (built, canvas) => {
   if (built && typeof built === 'object' && (built.svg || built.eps || built.ai)) {
@@ -169,6 +191,11 @@ function rasterToSvgBlob(canvas) {
  * cfg.auto          -> auto-generate on by default?
  * cfg.autoDownload  -> auto-download on by default?
  * cfg.intervalMs    -> auto-loop period (ms).
+ * cfg.isReady       -> optional () => boolean probe for tools whose draw()
+ *                      paints asynchronously (SVG rasterisation, image
+ *                      loads). While it returns false, downloads are
+ *                      refused with a "still rendering" status instead of
+ *                      saving a blank / half-painted canvas.
  *
  * Everything (canvas size, autosave, format, width/height) is centralised here
  * so the generated image dimensions are pushed live into draw().
@@ -181,10 +208,12 @@ export function useStockGenerator({
   auto: initAuto = false,
   autoDownload: initAutoDownload = false,
   intervalMs = 2500,
+  isReady,
 }) {
   const canvasRef = useRef(null);
   const drawRef = useRef(draw);
   const svgRef = useRef(buildSvg);
+  const readyRef = useRef(isReady);
 
   const [format, setFormat] = useState(initFormat);
   const [auto, setAuto] = useState(initAuto);
@@ -194,6 +223,7 @@ export function useStockGenerator({
 
   drawRef.current = draw;
   svgRef.current = buildSvg;
+  readyRef.current = isReady;
 
   const doDraw = useCallback(() => {
     drawRef.current && drawRef.current(canvasRef.current);
@@ -203,6 +233,13 @@ export function useStockGenerator({
   const save = useCallback(
     async (canvas, fmt) => {
       if (!canvas) return;
+      // Async-painting tools (SVG rasterisation, image loads) report
+      // readiness through isReady; refuse the download while the canvas
+      // is still blank instead of handing the user an empty file.
+      if (readyRef.current && !readyRef.current()) {
+        setStatus('Still rendering — try again in a moment');
+        return;
+      }
       const resolved = resolveFormat(fmt);
       const ext = extFor(resolved);
       let vector = null;

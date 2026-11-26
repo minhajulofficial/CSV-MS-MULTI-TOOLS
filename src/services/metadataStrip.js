@@ -190,7 +190,9 @@ export function inspectJpeg(bytes) {
       const head = ascii(bytes, dataStart + 2, dataStart + 34);
       if (head.startsWith('Exif')) found.push('exif');
       else if (head.startsWith('http://ns.adobe.com')) found.push('xmp');
-      else found.push('exif');
+      // Any other APP1 payload (e.g. an XMP-extension segment) is NOT
+      // EXIF — report it as APP1 so the "Removed …" list never mislabels it.
+      else found.push('app1');
     } else if (marker === 0xeb) {
       found.push('c2pa');
     } else if (marker === 0xe2) {
@@ -408,6 +410,7 @@ const FORMAT_EXT = { jpeg: 'jpg', png: 'png', webp: 'webp' };
 const FOUND_LABELS = {
   exif: 'EXIF (camera / GPS data)',
   xmp: 'XMP (AI tool metadata)',
+  app1: 'APP1 segment (unknown metadata)',
   c2pa: 'C2PA (Content Credentials / AI label)',
   icc: 'ICC colour profile',
   iptc: 'IPTC (Photoshop keywords)',

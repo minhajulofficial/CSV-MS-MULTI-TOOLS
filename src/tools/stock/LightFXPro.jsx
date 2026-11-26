@@ -13,7 +13,7 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { Sun, Download, Palette, Ruler, Layers } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, SelectField } from './ToolPanel';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
 import { useStockGenerator, guardDim } from './utils';
 
 const TAU = Math.PI * 2;
@@ -309,29 +309,29 @@ function buildSvg(parts, W, H, bg, transparent) {
     switch (p.kind) {
       case 'glow': {
         const id = 'gl' + gid++;
-        defs.push('<radialGradient id="' + id + '" cx="' + f(p.x) + '" cy="' + fy(p.y) + '" r="' + f(p.r) + '" gradientUnits="userSpaceOnUse">' +
+        defs.push('<radialGradient id="' + id + '">' +
           '<stop offset="0" stop-color="' + p.col + '" stop-opacity="' + fnum(p.alpha) + '"/>' +
           '<stop offset="1" stop-color="' + p.col + '" stop-opacity="0"/>' +
           '</radialGradient>');
-        body.push('<ellipse cx="' + f(p.x) + '" cy="' + fy(p.y) + '" rx="' + f(p.r) + '" ry="' + f(p.r) + '" fill="url(#' + id + ')"/>');
+        body.push('<ellipse cx="' + f(p.x) + '" cy="' + fy(p.y) + '" rx="' + f(p.r) + '" ry="' + fy(p.r) + '" fill="url(#' + id + ')"/>');
         break;
       }
       case 'orb': {
         const id = 'gl' + gid++;
-        defs.push('<radialGradient id="' + id + '" cx="' + f(p.x) + '" cy="' + fy(p.y) + '" r="' + f(p.r) + '" gradientUnits="userSpaceOnUse">' +
+        defs.push('<radialGradient id="' + id + '">' +
           '<stop offset="0" stop-color="rgb(255,255,255)" stop-opacity="' + fnum(p.alpha) + '"/>' +
           '<stop offset="0.35" stop-color="' + p.col + '" stop-opacity="' + fnum(p.alpha) + '"/>' +
           '<stop offset="1" stop-color="' + p.col + '" stop-opacity="0"/>' +
           '</radialGradient>');
-        body.push('<ellipse cx="' + f(p.x) + '" cy="' + fy(p.y) + '" rx="' + f(p.r) + '" ry="' + f(p.r) + '" fill="url(#' + id + ')"/>');
+        body.push('<ellipse cx="' + f(p.x) + '" cy="' + fy(p.y) + '" rx="' + f(p.r) + '" ry="' + fy(p.r) + '" fill="url(#' + id + ')"/>');
         break;
       }
       case 'core': {
-        body.push('<circle cx="' + f(p.x) + '" cy="' + fy(p.y) + '" r="' + f(p.r) + '" fill="' + p.col + '" fill-opacity="' + fnum(p.alpha) + '"/>');
+        body.push('<ellipse cx="' + f(p.x) + '" cy="' + fy(p.y) + '" rx="' + f(p.r) + '" ry="' + fy(p.r) + '" fill="' + p.col + '" fill-opacity="' + fnum(p.alpha) + '"/>');
         break;
       }
       case 'ring': {
-        body.push('<ellipse cx="' + f(p.x) + '" cy="' + fy(p.y) + '" rx="' + f(p.rx) + '" ry="' + f(p.ry || p.rx) + '" fill="none" stroke="' + p.col + '" stroke-opacity="' + fnum(p.alpha) + '" stroke-width="' + fnum(p.w * (Math.min(W, H) / 1200)) + '"/>');
+        body.push('<ellipse cx="' + f(p.x) + '" cy="' + fy(p.y) + '" rx="' + f(p.rx) + '" ry="' + fy(p.ry || p.rx) + '" fill="none" stroke="' + p.col + '" stroke-opacity="' + fnum(p.alpha) + '" stroke-width="' + fnum(p.w * (Math.min(W, H) / 1200)) + '"/>');
         break;
       }
       case 'ray':
@@ -343,7 +343,7 @@ function buildSvg(parts, W, H, bg, transparent) {
         break;
       }
       case 'spark': {
-        body.push('<circle cx="' + f(p.x) + '" cy="' + fy(p.y) + '" r="' + f(p.r) + '" fill="' + p.col + '" fill-opacity="' + fnum(p.alpha) + '"/>');
+        body.push('<ellipse cx="' + f(p.x) + '" cy="' + fy(p.y) + '" rx="' + f(p.r) + '" ry="' + fy(p.r) + '" fill="' + p.col + '" fill-opacity="' + fnum(p.alpha) + '"/>');
         break;
       }
       case 'sparkline': {
@@ -362,16 +362,16 @@ function buildSvg(parts, W, H, bg, transparent) {
           '<stop offset="1" stop-color="' + p.col + '" stop-opacity="0"/>' +
           '</linearGradient>');
         if (p.horiz) body.push('<rect x="0" y="' + fy(p.y - p.w / 2) + '" width="' + f(1) + '" height="' + fy(p.w) + '" fill="url(#' + id + ')"/>');
-        else body.push('<rect x="' + f(p.x - p.w / 2) + '" y="0" width="' + fy(p.w) + '" height="' + fy(1) + '" fill="url(#' + id + ')"/>');
+        else body.push('<rect x="' + f(p.x - p.w / 2) + '" y="0" width="' + f(p.w) + '" height="' + fy(1) + '" fill="url(#' + id + ')"/>');
         break;
       }
       case 'halo': {
         const id = 'gl' + gid++;
-        defs.push('<radialGradient id="' + id + '" cx="' + f(0.5) + '" cy="' + fy(0.5) + '" r="' + f(p.r) + '" gradientUnits="userSpaceOnUse">' +
+        defs.push('<radialGradient id="' + id + '">' +
           '<stop offset="0" stop-color="' + p.col + '" stop-opacity="' + fnum(p.alpha) + '"/>' +
           '<stop offset="1" stop-color="' + p.col + '" stop-opacity="0"/>' +
           '</radialGradient>');
-        body.push('<ellipse cx="' + f(0.5) + '" cy="' + fy(0.5) + '" rx="' + f(p.r) + '" ry="' + f(p.r) + '" fill="url(#' + id + ')"/>');
+        body.push('<ellipse cx="' + f(0.5) + '" cy="' + fy(0.5) + '" rx="' + f(p.r) + '" ry="' + fy(p.r) + '" fill="url(#' + id + ')"/>');
         break;
       }
       default: break;
@@ -400,9 +400,11 @@ const STYLES = [
 
 const SCHEMES = ['random', 'cyan', 'gold', 'pink', 'violet', 'green'];
 
+// Stock ratios contributors actually submit: 3:2 landscape, 2:3 portrait,
+// 1:1 square — plus a custom W x H option (custom has no fixed aspect).
 const ASPECTS = {
-  landscape: 16 / 9,
-  portrait: 4 / 5,
+  landscape: 3 / 2,
+  portrait: 2 / 3,
   square: 1,
 };
 
@@ -416,12 +418,8 @@ export default function LightFXPro() {
   const [quality, setQuality] = useState('2');
   const [lockScheme, setLockScheme] = useState(false);
   const [bg, setBg] = useState(DARK_BG);
-
-  const layout = {
-    quality: parseInt(quality, 10) || 1,
-  };
-
-  const buildParts = useCallback((s, lq, sch) => buildScene(s, { quality: parseInt(lq, 10) || 1 }, buildPalette(sch)), []);
+  const [customWidth, setCustomWidth] = useState('3000');
+  const [customHeight, setCustomHeight] = useState('2000');
 
   const draw = useCallback((canvas) => {
     if (!canvas) return;
@@ -430,21 +428,30 @@ export default function LightFXPro() {
     const parts = buildScene(style, { quality: parseInt(quality, 10) || 1 }, palette);
     partsRef.current = parts;
 
-    const aspect = ASPECTS[orientation] || 16 / 9;
-    let W = Math.round(Math.sqrt(4000000 * aspect));
-    let H = Math.round(Math.sqrt(4000000 / aspect));
-    [W, H] = guardDim(W, H, 4000000);
+    let W, H;
+    if (orientation === 'custom') {
+      [W, H] = guardDim(parseInt(customWidth, 10) || 3000, parseInt(customHeight, 10) || 2000, 4000000);
+    } else {
+      const aspect = ASPECTS[orientation] || 3 / 2;
+      W = Math.round(Math.sqrt(4000000 * aspect));
+      H = Math.round(Math.sqrt(4000000 / aspect));
+      [W, H] = guardDim(W, H, 4000000);
+    }
 
     canvas.width = W;
     canvas.height = H;
     ctx.save();
     ctx.setTransform(W, 0, 0, H, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 1, 1);
+    // PNG exports are transparent (see the note under Format); only JPG gets the solid bg.
+    const resolved = gRef.current ? gRef.current.format : 'jpg';
+    if (resolved !== 'png') {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 1, 1);
+    }
     renderParts(ctx, parts);
     ctx.restore();
-  }, [style, quality, lockScheme, scheme, bg, orientation]);
+  }, [style, quality, lockScheme, scheme, bg, orientation, customWidth, customHeight]);
 
   const g = useStockGenerator({
     fileBase: () => `light_effects_${style}_${Date.now()}`,
@@ -452,9 +459,14 @@ export default function LightFXPro() {
     intervalMs: 2500,
     buildSvg: () => {
       const parts = partsRef.current || [];
-      const aspect = ASPECTS[orientation] || 16 / 9;
-      const vW = Math.round(Math.sqrt(15000000 * aspect));
-      const vH = Math.round(Math.sqrt(15000000 / aspect));
+      let vW, vH;
+      if (orientation === 'custom') {
+        [vW, vH] = guardDim(parseInt(customWidth, 10) || 3000, parseInt(customHeight, 10) || 2000, 15000000);
+      } else {
+        const aspect = ASPECTS[orientation] || 3 / 2;
+        vW = Math.round(Math.sqrt(15000000 * aspect));
+        vH = Math.round(Math.sqrt(15000000 / aspect));
+      }
       return buildSvg(parts, vW, vH, bg, true);
     },
     draw,
@@ -489,11 +501,13 @@ export default function LightFXPro() {
 
       <Section icon={Ruler} title="Canvas">
         <SelectField
-          label="Orientation"
+          label="Ratio"
           value={orientation}
           onChange={setOrientation}
-          options={['landscape', 'portrait', 'square']}
+          options={['landscape', 'portrait', 'square', 'custom']}
         />
+        <NumberField label="Width (px)" value={customWidth} onChange={setCustomWidth} min={200} max={6000} disabled={orientation !== 'custom'} />
+        <NumberField label="Height (px)" value={customHeight} onChange={setCustomHeight} min={200} max={6000} disabled={orientation !== 'custom'} />
         <SelectField
           label="Density"
           value={quality}

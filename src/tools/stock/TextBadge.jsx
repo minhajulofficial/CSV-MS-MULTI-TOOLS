@@ -2,13 +2,11 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { Tag, Type, Shapes, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator, pick, hexToRgb } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, pick, hexToRgb, RATIO_SIZES, resolveRatioSize } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
 function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
-
-const SIZE_PRESETS = [[2400, 1800], [3000, 2000], [3200, 2400], [3600, 2400], [4000, 3000], [4200, 2800], [4800, 3200], [5200, 3600], [3000, 4000]];
 
 const BADGE_COLOR_PALETTES = [
   { fill1: '#ffffff', fill2: '#f7f7f7', stroke1: '#ff3232', stroke2: '#9b1010', text1: '#ff5d5d', text2: '#900000', bg: '#dfe3d8' },
@@ -303,24 +301,21 @@ export default function TextBadge() {
   const [text1, setText1] = useState('#ff4f4f');
   const [text2, setText2] = useState('#980000');
   const [wg, setWg] = useState('#dfe3d8');
-  const [randomSize, setRandomSize] = useState(true);
-  const [width, setWidth] = useState('3200');
-  const [height, setHeight] = useState('2400');
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [info, setInfo] = useState('');
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const buildSpec = useCallback(() => {
     const family = randomShapes
       ? pick(BADGE_FAMILY_LIBRARY)
       : BADGE_FAMILY_LIBRARY[clamp(parseInt(familyIndex, 10) || 1, 1, BADGE_FAMILY_LIBRARY.length) - 1];
-    let w, h;
-    if (randomSize) {
-      const p = pick(SIZE_PRESETS);
-      w = clamp(Math.round(p[0] * (0.9 + Math.random() * 0.2)), 800, 8000);
-      h = clamp(Math.round(p[1] * (0.9 + Math.random() * 0.2)), 800, 8000);
-    } else {
-      w = clamp(parseInt(width, 10) || 3200, 512, 8000);
-      h = clamp(parseInt(height, 10) || 2400, 512, 8000);
-    }
+    const [w, h] = resolveRatioSize(ratio, width, height);
     let palette;
     if (randomColors) {
       palette = pick(BADGE_COLOR_PALETTES);
@@ -340,7 +335,7 @@ export default function TextBadge() {
       paperSeed: seed,
       width: w, height: h
     };
-  }, [text, randomShapes, familyIndex, randomColors, fill1, fill2, stroke1, stroke2, text1, text2, wg, randomSize, width, height]);
+  }, [text, randomShapes, familyIndex, randomColors, fill1, fill2, stroke1, stroke2, text1, text2, wg, ratio, width, height]);
 
   const g = useStockGenerator({
     fileBase: () => `text_badge_${Date.now()}`,
@@ -402,9 +397,7 @@ export default function TextBadge() {
       </Section>
 
       <Section icon={Ruler} title="Artboard Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random width & height" />
-        <NumberField label="Width" value={width} onChange={setWidth} min={512} max={8000} disabled={randomSize} />
-        <NumberField label="Height" value={height} onChange={setHeight} min={512} max={8000} disabled={randomSize} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={ImageIcon} title="Output">

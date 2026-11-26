@@ -84,39 +84,105 @@ export const DEFAULT_FLOWAI = {
   },
 };
 
+/**
+ * Shared merge for Firestore data -> full config. getFlowAiConfig and
+ * subscribeFlowAiConfig MUST stay in sync: previously only get merged
+ * `sections` / `checkoutConfig` (with its payment methods), so a live
+ * snapshot could deliver a checkoutConfig without methods and the
+ * checkout page showed "No payment methods enabled" while a fresh
+ * getFlowAiConfig showed the defaults.
+ */
+export function mergeFlowAiConfig(data) {
+  const d = data || {};
+  return {
+    ...DEFAULT_FLOWAI,
+    ...d,
+    sections: { ...DEFAULT_FLOWAI.sections, ...(d.sections || {}) },
+    subscriptions: Array.isArray(d.subscriptions) ? d.subscriptions : DEFAULT_FLOWAI.subscriptions,
+    extensions: Array.isArray(d.extensions) ? d.extensions : DEFAULT_FLOWAI.extensions,
+    externalTools: Array.isArray(d.externalTools) ? d.externalTools : DEFAULT_FLOWAI.externalTools,
+    checkoutConfig: {
+      ...DEFAULT_FLOWAI.checkoutConfig,
+      ...(d.checkoutConfig || {}),
+      methods: { ...DEFAULT_FLOWAI.checkoutConfig.methods, ...(d.checkoutConfig?.methods || {}) },
+    },
+  };
+}
+
+/**
+ * Normalise a video URL for embedding. Admins paste YouTube watch /
+ * Shorts / youtu.be links; a raw watch URL in an <iframe> renders a
+ * blank/error page, so convert to /embed/. Already-embedded URLs and
+ * non-YouTube URLs pass through unchanged.
+ */
+export function toEmbedUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.replace(/^www\./, '');
+    let videoId = '';
+    if (host === 'youtu.be') {
+      videoId = u.pathname.slice(1).split('/')[0] || '';
+    } else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      if (u.pathname === '/watch') {
+        videoId = u.searchParams.get('v') || '';
+      } else if (u.pathname.startsWith('/embed/')) {
+        return trimmed;
+      } else if (u.pathname.startsWith('/shorts/') || u.pathname.startsWith('/live/')) {
+        videoId = u.pathname.split('/').filter(Boolean)[1] || '';
+      }
+    }
+    if (videoId) {
+      const start = u.searchParams.get('start');
+      const startParam = start && /^\d+$/.test(start) ? `?start=${start}` : '';
+      return `https://www.youtube.com/embed/${videoId}${startParam}`;
+    }
+  } catch {
+    // Not a parseable URL — return as-is.
+  }
+  return trimmed;
+}
+
+/**
+ * Usable outbound link for an external tool (or any item with
+ * externalLink/url). Rejects empty, non-http(s) and example.com
+ * placeholder links — the same rule the hub used inline before.
+ * Returns '' when there is no usable link.
+ */
+export function getUsableExternalLink(item) {
+  const rawLink = ((item?.externalLink || item?.url) || '').trim();
+  if (/^https?:\/\//i.test(rawLink) && !/^https?:\/\/(www\.)?example\.com\/?$/i.test(rawLink)) return rawLink;
+  return '';
+}
+
 export async function getFlowAiConfig() {
   try {
     const snap = await getDoc(FLOWAI_DOC);
     if (!snap.exists()) return DEFAULT_FLOWAI;
-    const data = snap.data();
-    return {
-      ...DEFAULT_FLOWAI,
-      ...data,
-      sections: { ...DEFAULT_FLOWAI.sections, ...(data.sections || {}) },
-      subscriptions: Array.isArray(data.subscriptions) ? data.subscriptions : DEFAULT_FLOWAI.subscriptions,
-      extensions: Array.isArray(data.extensions) ? data.extensions : DEFAULT_FLOWAI.extensions,
-      externalTools: Array.isArray(data.externalTools) ? data.externalTools : DEFAULT_FLOWAI.externalTools,
-      checkoutConfig: { ...DEFAULT_FLOWAI.checkoutConfig, ...(data.checkoutConfig || {}), methods: { ...DEFAULT_FLOWAI.checkoutConfig.methods, ...(data.checkoutConfig?.methods || {}) } },
-    };
+    return mergeFlowAiConfig(snap.data());
   } catch {
     return DEFAULT_FLOWAI;
   }
 }
 
-export function subscribeFlowAiConfig(callback) {
-  return onSnapshot(FLOWAI_DOC, (snap) => {
-    if (!snap.exists()) callback(DEFAULT_FLOWAI);
-    else {
-      const data = snap.data();
-      callback({
-        ...DEFAULT_FLOWAI,
-        ...data,
-        subscriptions: Array.isArray(data.subscriptions) ? data.subscriptions : DEFAULT_FLOWAI.subscriptions,
-        extensions: Array.isArray(data.extensions) ? data.extensions : DEFAULT_FLOWAI.extensions,
-        externalTools: Array.isArray(data.externalTools) ? data.externalTools : DEFAULT_FLOWAI.externalTools,
-      });
-    }
-  });
+export function subscribeFlowAiConfig(callback, onError) {
+  return onSnapshot(
+    FLOWAI_DOC,
+    (snap) => {
+      if (!snap.exists()) callback(DEFAULT_FLOWAI);
+      else callback(mergeFlowAiConfig(snap.data()));
+    },
+    (err) => {
+      // D4: without an error callback a Firestore failure left the hub
+      // on its skeleton forever. Report it so the caller can show an
+      // error state; fall back to defaults only for callers that did
+      // not supply an error handler.
+      if (typeof onError === 'function') onError(err);
+      else callback(DEFAULT_FLOWAI);
+    },
+  );
 }
 
 export async function saveFlowAiConfig(patch) {

@@ -35,7 +35,7 @@ async function getGsInstance() {
   } catch (e) { console.warn('[epsConverter] GS init failed:', e); return null; }
 }
 
-async function renderViaGhostscriptWasm(file, dpi = 200) {
+async function renderViaGhostscriptWasm(file, dpi = 200, quality = 95) {
   const mod = await getGsInstance();
   if (!mod) return null;
   try {
@@ -50,7 +50,7 @@ async function renderViaGhostscriptWasm(file, dpi = 200) {
       '-dEPSCrop',
       '-r' + dpi,
       '-sDEVICE=jpeg',
-      '-dJPEGQ=95',
+      '-dJPEGQ=' + quality,
       '-dColorDevice=true',
       '-dColorConversionStrategy=/RGB',
       '-dProcessColorModel=/DeviceRGB',
@@ -68,10 +68,10 @@ async function renderViaGhostscriptWasm(file, dpi = 200) {
   }
 }
 
-export async function epsToJpgPreview(file, dpi = 200) {
+export async function epsToJpgPreview(file, dpi = 200, quality = 95) {
   // 1) Ghostscript WASM — full color PostScript/EPS/AI rendering
   try {
-    const gsResult = await renderViaGhostscriptWasm(file, dpi);
+    const gsResult = await renderViaGhostscriptWasm(file, dpi, quality);
     if (gsResult && gsResult.blob) return gsResult;
   } catch (e) {
     console.warn('[epsConverter] GS path error:', e);

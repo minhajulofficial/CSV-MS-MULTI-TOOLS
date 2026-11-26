@@ -114,6 +114,21 @@ export function RangeField({ label, value, onChange, min, max, step }) {
   );
 }
 
+// Shared ratio picker for every Stock Builder tool (one look, one behaviour):
+// 3:2 landscape / 2:3 portrait / 1:1 square presets, or Custom with editable
+// W/H. Preset dims are shown in the fields and locked; Custom unlocks them.
+// The owning tool keeps `ratio` + `width`/`height` state and a
+// handleRatioChange that writes the preset dims into the fields.
+export function RatioSizeFields({ ratio, onRatio, width, height, onWidth, onHeight }) {
+  return (
+    <>
+      <SelectField label="Ratio" value={ratio} onChange={onRatio} options={['landscape', 'portrait', 'square', 'custom']} />
+      <NumberField label="Width (px)" value={width} onChange={onWidth} min={200} max={4000} disabled={ratio !== 'custom'} />
+      <NumberField label="Height (px)" value={height} onChange={onHeight} min={200} max={4000} disabled={ratio !== 'custom'} />
+    </>
+  );
+}
+
 export function ActionBar({ engine, accent = 'from-green-400 to-emerald-600', busy }) {
   const g = engine;
   const btn = 'inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider shadow-md hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed';

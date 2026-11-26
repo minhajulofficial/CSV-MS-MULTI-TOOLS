@@ -1,9 +1,9 @@
 /* eslint-disable */
 
 import React, { useState, useRef, useCallback } from 'react';
-import { Sparkles, Timer, Image as ImageIcon, Paintbrush, Shapes } from 'lucide-react';
-import ToolPanel, { Section, Toggle, SelectField, NumberField, ColorField } from './ToolPanel';
-import { useStockGenerator, rand, randInt, pick } from './utils';
+import { Sparkles, Timer, Image as ImageIcon, Paintbrush, Shapes, Ruler } from 'lucide-react';
+import ToolPanel, { Section, Toggle, SelectField, NumberField, ColorField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, rand, randInt, pick, RATIO_SIZES, resolveRatioSize } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
 const BOARD_SIZE = 600;
@@ -163,25 +163,40 @@ export default function StarPattern() {
   const [shapeMode, setShapeMode] = useState('all');
   const [count, setCount] = useState(60);
   const [sizeMode, setSizeMode] = useState('medium');
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
 
   const controlsRef = useRef({});
-  controlsRef.current = { backgroundMode, bgColor, scheme, shapeMode, count, sizeMode };
+  controlsRef.current = { backgroundMode, bgColor, scheme, shapeMode, count, sizeMode, ratio, width, height };
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const drawStarPattern = useCallback((canvas) => {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    canvas.width = 1200;
-    canvas.height = 1200;
-    ctx.setTransform(2, 0, 0, 2, 0, 0);
-
     const c = controlsRef.current;
+    const [W, H] = resolveRatioSize(c.ratio, c.width, c.height);
+    canvas.width = W;
+    canvas.height = H;
+    // The 600-unit board is drawn at a uniform scale and centred, so the
+    // pattern keeps its proportions on any ratio (was: hardcoded 1200x1200
+    // with a 2x transform, no size control at all).
+    const boardScale = Math.min(W, H) / BOARD_SIZE;
+    const boardX = (W - BOARD_SIZE * boardScale) / 2;
+    const boardY = (H - BOARD_SIZE * boardScale) / 2;
+
     const palette = buildPalette(
       c.scheme,
       c.backgroundMode,
       c.backgroundMode === 'custom' ? c.bgColor : null
     );
     ctx.fillStyle = palette.background;
-    ctx.fillRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+    ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(boardScale, 0, 0, boardScale, boardX, boardY);
 
     const shapesPool =
       c.shapeMode === 'stars' ? [...STAR_SET]
@@ -200,7 +215,7 @@ export default function StarPattern() {
     offsetRef.current += 1;
     const newSeed = '#' + ((Math.floor(Math.random() * 0xffffff) + offsetRef.current * 7) >>> 0).toString(16).padStart(6, '0').toUpperCase();
     setSeed(newSeed);
-    setInfo(`${placements.length} shapes · ${palette.starColors.length} colors · ${palette.background}`);
+    setInfo(`${placements.length} shapes · ${palette.starColors.length} colors · ${palette.background} · ${W}×${H}`);
   }, []);
   drawStarPatternRef.current = drawStarPattern;
 
@@ -242,6 +257,10 @@ export default function StarPattern() {
         {backgroundMode === 'custom' && (
           <ColorField label="Custom bg" value={bgColor} onChange={setBgColor} />
         )}
+      </Section>
+
+      <Section icon={Ruler} title="Canvas Size">
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={Shapes} title="Composition">

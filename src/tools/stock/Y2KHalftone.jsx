@@ -233,6 +233,14 @@ function coreOutline(geo, halo) {
 
 const FOLDER_WORDS = ['Batch', 'Set', 'Drop', 'Series', 'Pack', 'Session', 'Mix'];
 
+// Stock ratios contributors actually submit: 3:2 landscape, 2:3 portrait,
+// 1:1 square — plus custom W x H. Preset dims are exact pixel sizes.
+const RATIO_SIZES = {
+  landscape: [3000, 2000],
+  portrait: [2000, 3000],
+  square: [2400, 2400],
+};
+
 function approxHalfExtent(type, size, halo) {
   switch (type) {
     case 'crescent': return size * 1.35 + halo;
@@ -381,15 +389,20 @@ export default function Y2KHalftone() {
   const designRef = useRef(null);
   const gRef = useRef(null);
 
-  const [lockSize, setLockSize] = useState(false);
-  const [width, setWidth] = useState('1200');
-  const [height, setHeight] = useState('1200');
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [lockBg, setLockBg] = useState(false);
   const [bgColor, setBgColor] = useState('#121214');
   const [lockShape, setLockShape] = useState(false);
   const [shapeColor, setShapeColor] = useState('#ffffff');
   const [minShapes, setMinShapes] = useState('3');
   const [maxShapes, setMaxShapes] = useState('6');
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `y2k_halftone_${Date.now()}`,
@@ -403,13 +416,13 @@ export default function Y2KHalftone() {
     draw: useCallback((canvas) => {
       if (!canvas) return;
 
-      const pickDim = () => {
-        if (lockSize) return Math.max(200, parseInt(width || '1200', 10) || 800);
-        return randInt(500, 2000);
-      };
-
-      const designWidth = pickDim();
-      const designHeight = pickDim();
+      // Fixed stock ratios: the canvas is exactly the declared ratio.
+      const designWidth = ratio === 'custom'
+        ? Math.min(3000, Math.max(200, parseInt(width, 10) || 3000))
+        : RATIO_SIZES[ratio][0];
+      const designHeight = ratio === 'custom'
+        ? Math.min(3000, Math.max(200, parseInt(height, 10) || 2000))
+        : RATIO_SIZES[ratio][1];
 
       let bgHex, bgHue;
       if (lockBg) {
@@ -440,7 +453,7 @@ export default function Y2KHalftone() {
       const ctx = canvas.getContext('2d');
       const resolved = gRef.current ? gRef.current.format : 'random';
       renderDesign(ctx, design, resolved === 'png');
-    }, [lockSize, width, height, lockBg, bgColor, lockShape, shapeColor, minShapes, maxShapes]),
+    }, [ratio, width, height, lockBg, bgColor, lockShape, shapeColor, minShapes, maxShapes]),
   });
 
   gRef.current = g;
@@ -454,9 +467,9 @@ export default function Y2KHalftone() {
       accent="from-fuchsia-500 to-purple-600"
     >
       <Section icon={Ruler} title="Canvas Size">
-        <Toggle checked={lockSize} onChange={setLockSize} label="Lock size (no random)" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={2000} disabled={lockSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={2000} disabled={lockSize} />
+        <SelectField label="Ratio" value={ratio} onChange={handleRatioChange} options={['landscape', 'portrait', 'square', 'custom']} />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={3000} disabled={ratio !== 'custom'} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={3000} disabled={ratio !== 'custom'} />
       </Section>
 
       <Section icon={Palette} title="Colors">

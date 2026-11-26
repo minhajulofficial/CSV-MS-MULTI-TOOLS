@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { Sparkles, Ruler, Palette, Image as ImageIcon } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
 const TAU = Math.PI * 2;
@@ -315,8 +315,8 @@ function designSignature(design) {
 
 function generateDesign(opts) {
   opts = opts || {};
-  const width = opts.width || randInt(800, 1400);
-  const height = opts.height || randInt(1000, 1800);
+  const width = opts.width || 3000;
+  const height = opts.height || 2000;
   const pal = randomPalette(opts.bgColor, opts.paletteColors);
   const transparent = !!opts.transparent;
 
@@ -490,16 +490,20 @@ export default function AbstractPoster() {
   const historyRef = useRef(new Set());
   const lastDesignRef = useRef(null);
 
-  const [randomSize, setRandomSize] = useState(true);
-  const [width, setWidth] = useState(1080);
-  const [height, setHeight] = useState(1350);
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [randomBg, setRandomBg] = useState(true);
   const [randomPalette, setRandomPalette] = useState(true);
   const [bgColor, setBgColor] = useState('#0e0e12');
   const [colorA, setColorA] = useState('#7c5cff');
   const [colorB, setColorB] = useState('#d8e83c');
   const [transparent, setTransparent] = useState(false);
-  const [highRes, setHighRes] = useState(true);
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `abstract_${Date.now()}`,
@@ -516,29 +520,18 @@ export default function AbstractPoster() {
     },
     draw: useCallback((canvas) => {
       if (!canvas) return;
-      const opts = {};
-      if (!randomSize) {
-        opts.width = Math.max(200, Math.min(4000, parseInt(width, 10) || 1080));
-        opts.height = Math.max(200, Math.min(4000, parseInt(height, 10) || 1350));
-      }
+      const [dw, dh] = resolveRatioSize(ratio, width, height);
+      const opts = { width: dw, height: dh };
       if (!randomBg) opts.bgColor = bgColor;
       if (!randomPalette) opts.paletteColors = [colorA, colorB, bgColor];
       opts.transparent = transparent;
-      let design = generateUniqueDesign(opts, historyRef.current);
-      if (highRes) {
-        design = Object.assign({}, design, {
-          width: Math.round(design.width * 2.2),
-          height: Math.round(design.height * 2.2)
-        });
-      }
+      const design = generateUniqueDesign(opts, historyRef.current);
       renderDesignToCanvas(design, canvas);
       lastDesignRef.current = design;
       setBgColor(design.background.color === 'transparent' ? bgColor : design.background.color);
       setColorA(design.palette.colors[0]);
       setColorB(design.palette.colors[1]);
-      setWidth(design.width);
-      setHeight(design.height);
-    }, [randomSize, width, height, randomBg, randomPalette, bgColor, colorA, colorB, transparent, highRes, renderDesignToCanvas]),
+    }, [ratio, width, height, randomBg, randomPalette, bgColor, colorA, colorB, transparent, renderDesignToCanvas]),
   });
 
   return (
@@ -550,9 +543,7 @@ export default function AbstractPoster() {
       accent="from-violet-400 to-purple-600"
     >
       <Section icon={Ruler} title="Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={4000} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={4000} disabled={randomSize} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={Palette} title="Colors">
@@ -566,7 +557,6 @@ export default function AbstractPoster() {
 
       <Section icon={ImageIcon} title="Output">
         <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
-        <Toggle checked={highRes} onChange={setHighRes} label="High resolution (2.2x)" />
       </Section>
     </ToolPanel>
   );

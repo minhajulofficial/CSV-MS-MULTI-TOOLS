@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { LayoutGrid, Palette, Ruler, Image as ImageIcon, Timer, RotateCcw } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
 
 const rnd = {
   int(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; },
@@ -12,8 +12,6 @@ const rnd = {
   bool(p = 0.5) { return Math.random() < p; },
   hex() { return '#' + Math.floor(Math.random() * 0xFFFFFF).toString(16).padStart(6, '0'); }
 };
-function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-
 function hexToRgb(hex) {
   hex = hex.replace('#', '');
   if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
@@ -225,28 +223,27 @@ function rasterize(svgString, pxW, pxH) {
   });
 }
 
-function computeRasterDims(w, h) {
-  const SUPERSCALE = 3, MAXDIM = 4500;
-  let pw = w * SUPERSCALE, ph = h * SUPERSCALE;
-  if (pw > MAXDIM || ph > MAXDIM) { const f = MAXDIM / Math.max(pw, ph); pw *= f; ph *= f; }
-  return { pw: Math.round(pw), ph: Math.round(ph) };
-}
-
 export default function PatternGenerator() {
   const lastRef = useRef(null);
   const usedCombosRef = useRef(new Set());
   const patternPoolRef = useRef(null);
   const formatRef = useRef('random');
+  const paintedRef = useRef(false);
 
-  const [randomSize, setRandomSize] = useState(true);
-  const [width, setWidth] = useState('800');
-  const [height, setHeight] = useState('800');
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [randomBg, setRandomBg] = useState(true);
   const [bg, setBg] = useState('#f2f1ec');
   const [randomFg, setRandomFg] = useState(true);
   const [fg, setFg] = useState('#111111');
   const [count, setCount] = useState(0);
   const [info, setInfo] = useState('');
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `pattern_${Date.now()}`,
@@ -259,12 +256,11 @@ export default function PatternGenerator() {
       if (!last) return '';
       return formatRef.current === 'png' ? last.svgTransparent : last.svgFull;
     },
+    isReady: () => paintedRef.current,
     draw: useCallback((canvas) => {
       if (!canvas) return;
 
-      let w, h;
-      if (randomSize) { w = rnd.int(400, 1400); h = rnd.int(400, 1400); }
-      else { w = clamp(parseInt(width, 10) || 800, 50, 4000); h = clamp(parseInt(height, 10) || 800, 50, 4000); }
+      const [w, h] = resolveRatioSize(ratio, width, height);
 
       let bgHex = randomBg ? rnd.hex() : bg;
       let fgHex = randomFg ? randomContrastingColor(bgHex) : fg;
@@ -275,27 +271,29 @@ export default function PatternGenerator() {
         patternDef = rnd.pick(pool.length ? pool : PATTERNS);
         comboKey = patternDef.id + '|' + fgHex + '|' + bgHex + '|' + w + '|' + h + '|' + formatRef.current;
         tries++;
-        if (tries > 40) {
-          w += rnd.int(1, 9); h += rnd.int(1, 9);
-          if (randomFg) fgHex = randomContrastingColor(bgHex);
-          comboKey = patternDef.id + '|' + fgHex + '|' + bgHex + '|' + w + '|' + h + '|' + formatRef.current;
-          break;
-        }
-      } while (usedCombosRef.current.has(comboKey));
+        // No size nudge on exhaustion: the old code nudged w/h by 1-9px
+        // after 40 collisions, which broke the declared ratio. A repeat
+        // combo after 40 collisions is acceptable.
+      } while (usedCombosRef.current.has(comboKey) && tries <= 40);
 
       const svgFull = buildFullSvg(w, h, patternDef, fgHex, bgHex, false);
       const svgTransparent = buildFullSvg(w, h, patternDef, fgHex, bgHex, true);
       patternPoolRef.current = patternDef.id;
 
-      const { pw, ph } = computeRasterDims(w, h);
+      // Raster at exactly the declared size — no superscale. The old 3x
+      // superscale (capped at 4500px) made the download a different size
+      // than the fields showed.
+      const pw = w, ph = h;
       canvas.width = pw;
       canvas.height = ph;
+      paintedRef.current = false;
       const srcSvg = formatRef.current === 'png' ? svgTransparent : svgFull;
       rasterize(srcSvg, pw, ph).then((src) => {
         if (canvas.width !== pw || canvas.height !== ph) return;
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, pw, ph);
         ctx.drawImage(src, 0, 0, pw, ph);
+        paintedRef.current = true;
       }).catch(() => {});
 
       usedCombosRef.current.add(comboKey);
@@ -303,7 +301,7 @@ export default function PatternGenerator() {
       setInfo(patternDef.name + ' · ' + w + '×' + h + 'px · FG ' + fgHex + ' · BG ' + (formatRef.current === 'png' ? 'transparent' : bgHex));
 
       lastRef.current = { svgFull, svgTransparent, fg: fgHex, bg: bgHex, w, h };
-    }, [randomSize, width, height, randomBg, bg, randomFg, fg]),
+    }, [ratio, width, height, randomBg, bg, randomFg, fg]),
   });
 
   formatRef.current = g.format;
@@ -315,13 +313,15 @@ export default function PatternGenerator() {
     if (randomFg || randomBg) return;
     const recoloredFull = last.svgFull.split(last.fg).join(newFg).split(last.bg).join(newBg);
     const recoloredTrans = last.svgTransparent.split(last.fg).join(newFg).split(last.bg).join(newBg);
-    const { pw, ph } = computeRasterDims(last.w, last.h);
+    const pw = last.w, ph = last.h;
     const srcSvg = formatRef.current === 'png' ? recoloredTrans : recoloredFull;
+    paintedRef.current = false;
     rasterize(srcSvg, pw, ph).then((src) => {
       if (canvas.width !== pw || canvas.height !== ph) return;
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, pw, ph);
       ctx.drawImage(src, 0, 0, pw, ph);
+      paintedRef.current = true;
       last.fg = newFg;
       last.bg = newBg;
       last.svgFull = recoloredFull;
@@ -354,10 +354,8 @@ export default function PatternGenerator() {
       subtitle="Random tiling patterns with unique color / size / format combos"
       accent="from-teal-400 to-cyan-600"
     >
-      <Section icon={Ruler} title="Width × Height">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={50} max={4000} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={50} max={4000} disabled={randomSize} />
+      <Section icon={Ruler} title="Canvas Size">
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={Palette} title="Pattern Color">

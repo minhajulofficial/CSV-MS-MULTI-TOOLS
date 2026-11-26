@@ -108,6 +108,14 @@ function layoutBeams(width, height, minCount, maxCount) {
   return { beams, topY, floorYBase };
 }
 
+// Stock ratios contributors actually submit: 3:2 landscape, 2:3 portrait,
+// 1:1 square — plus custom W x H. Preset dims are exact pixel sizes.
+const RATIO_SIZES = {
+  landscape: [3000, 2000],
+  portrait: [2000, 3000],
+  square: [2400, 2400],
+};
+
 function averagePoint(pts) {
   let x = 0, y = 0;
   for (const p of pts) { x += p.x; y += p.y; }
@@ -383,15 +391,20 @@ export default function StageSpotlight() {
   const designRef = useRef(null);
   const gRef = useRef(null);
 
-  const [lockSize, setLockSize] = useState(false);
-  const [width, setWidth] = useState('1400');
-  const [height, setHeight] = useState('900');
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [lockBg, setLockBg] = useState(false);
   const [bgColor, setBgColor] = useState('#05060c');
   const [lockBeam, setLockBeam] = useState(false);
   const [beamColor, setBeamColor] = useState('#8fc7ff');
   const [minBeams, setMinBeams] = useState('5');
   const [maxBeams, setMaxBeams] = useState('10');
+
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `stage_spotlight_${Date.now()}`,
@@ -405,13 +418,13 @@ export default function StageSpotlight() {
     draw: useCallback((canvas) => {
       if (!canvas) return;
 
-      const pickDim = (v, lo, hi) => {
-        if (lockSize) return Math.max(200, parseInt(v || '900', 10) || 900);
-        return randInt(lo, hi);
-      };
-
-      const designWidth = pickDim(width, 700, 2200);
-      const designHeight = pickDim(height, 500, 1600);
+      // Fixed stock ratios: the canvas is exactly the declared ratio.
+      const designWidth = ratio === 'custom'
+        ? Math.min(3000, Math.max(200, parseInt(width, 10) || 3000))
+        : RATIO_SIZES[ratio][0];
+      const designHeight = ratio === 'custom'
+        ? Math.min(3000, Math.max(200, parseInt(height, 10) || 2000))
+        : RATIO_SIZES[ratio][1];
 
       let bgHex, bgHue;
       if (lockBg) {
@@ -452,7 +465,7 @@ export default function StageSpotlight() {
       const ctx = canvas.getContext('2d');
       const resolved = gRef.current ? gRef.current.format : 'random';
       renderDesign(ctx, design, resolved === 'png');
-    }, [lockSize, width, height, lockBg, bgColor, lockBeam, beamColor, minBeams, maxBeams]),
+    }, [ratio, width, height, lockBg, bgColor, lockBeam, beamColor, minBeams, maxBeams]),
   });
 
   gRef.current = g;
@@ -466,9 +479,9 @@ export default function StageSpotlight() {
       accent="from-sky-400 to-blue-600"
     >
       <Section icon={Ruler} title="Canvas Size">
-        <Toggle checked={lockSize} onChange={setLockSize} label="Lock size (no random)" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={2200} disabled={lockSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={1600} disabled={lockSize} />
+        <SelectField label="Ratio" value={ratio} onChange={handleRatioChange} options={['landscape', 'portrait', 'square', 'custom']} />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={3000} disabled={ratio !== 'custom'} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={3000} disabled={ratio !== 'custom'} />
       </Section>
 
       <Section icon={Palette} title="Colors">

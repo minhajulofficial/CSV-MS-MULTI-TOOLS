@@ -2,8 +2,8 @@
 
 import React, { useState, useRef, useCallback } from 'react';
 import { Wand2, Palette, Ruler, Image as ImageIcon } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
 const STYLES = [
@@ -778,9 +778,9 @@ function drawFX(canvas, style, bgColors, lightColors) {
 
 export default function StageFX() {
   const drawStageFXRef = useRef(null);
-  const [randomSize, setRandomSize] = useState(true);
-  const [width, setWidth] = useState(1920);
-  const [height, setHeight] = useState(1080);
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [styleChoice, setStyleChoice] = useState('random');
   const [randomColor, setRandomColor] = useState(true);
   const [bgColor1, setBgColor1] = useState('#000000');
@@ -790,24 +790,14 @@ export default function StageFX() {
   const [lightColor3, setLightColor3] = useState('#ffcc00');
   const [info, setInfo] = useState(null);
 
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
+
   const drawStageFX = useCallback((canvas) => {
       if (!canvas) return;
-      let W, H;
-      if (randomSize) {
-        const sizes = [
-          [1920, 1080], [1280, 720], [2560, 1440], [3840, 2160],
-          [1080, 1920], [800, 600], [1600, 900], [2048, 1152],
-          [1366, 768], [1440, 900], [2560, 1080], [3440, 1440],
-          [1200, 1200], [1080, 1080], [1500, 1000], [2000, 1333]
-        ];
-        const picked = pick(sizes);
-        W = picked[0]; H = picked[1];
-      } else {
-        W = parseInt(width, 10) || 1920;
-        H = parseInt(height, 10) || 1080;
-      }
-      W = Math.max(100, Math.min(8000, W));
-      H = Math.max(100, Math.min(8000, H));
+      const [W, H] = resolveRatioSize(ratio, width, height);
       canvas.width = W;
       canvas.height = H;
       const style = styleChoice === 'random' ? pick(STYLES) : styleChoice;
@@ -821,7 +811,7 @@ export default function StageFX() {
       }
       drawFX(canvas, style, bgColors, lightColors);
       setInfo({ style, W, H, bg: bgColors[0] });
-    }, [randomSize, width, height, styleChoice, randomColor, bgColor1, bgColor2, lightColor1, lightColor2, lightColor3]);
+    }, [ratio, width, height, styleChoice, randomColor, bgColor1, bgColor2, lightColor1, lightColor2, lightColor3]);
   drawStageFXRef.current = drawStageFX;
 
   const g = useStockGenerator({
@@ -843,9 +833,7 @@ export default function StageFX() {
       accent="from-emerald-400 to-green-600"
     >
       <Section icon={Ruler} title="Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random size" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={100} max={8000} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={100} max={8000} disabled={randomSize} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={Palette} title="Colors">

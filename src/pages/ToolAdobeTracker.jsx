@@ -16,7 +16,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner from '../components/ToolGateBanner';
 import { getToolSeo } from '../data/toolSeo';
-import { searchAdobeTracker, getTrackerApiStatus, getTrackerQuota, saveTrackerKey, removeTrackerKey, contributeTrackerBackfill, uncontributeTrackerKey, formatCount, ageFromDate, formatDate, generateTrackerPrompt, buildTrackerCsv, buildTrackerZip, downloadBlob, MAX_CONTRIBUTOR_TABS, createKeywordTab, createEmptyContributorTab, openContributorTab, closeTrackerTab, closeOtherContributorTabs } from '../services/adobeTrackerService';
+import { searchAdobeTracker, getTrackerApiStatus, getTrackerQuota, saveTrackerKey, removeTrackerKey, contributeTrackerBackfill, uncontributeTrackerKey, formatCount, ageFromDate, formatDate, generateTrackerPrompt, buildTrackerCsv, buildTrackerZip, downloadBlob, MAX_CONTRIBUTOR_TABS, createKeywordTab, createEmptyContributorTab, openContributorTab, closeTrackerTab, closeOtherContributorTabs, TRACKER_POOL_UNREADABLE_NOTE, isTrackerTimeoutError } from '../services/adobeTrackerService';
 
 const MOOD_KEY = 'adobeTrackerMoodboard';
 const TYPES = [
@@ -254,14 +254,21 @@ export default function ToolAdobeTracker() {
       if (refresh) toast.success('Fresh data loaded.');
       if (data.byo) toast.success('Searching with your own API key.');
     } catch (e) {
+      // T-1: a search timeout shows the vault-unreadable note instead
+      // of the bare provider-timeout text — the note names the step
+      // that stalls when the pool cannot be read, and retrying shortly
+      // is the fix either way. Other errors keep their message.
+      const timeoutMessage = isTrackerTimeoutError(e)
+        ? `The search timed out. ${TRACKER_POOL_UNREADABLE_NOTE}`
+        : null;
       if (first) {
         if (e.byoRequired && byoEnabled) {
           setShowByo(true);
         }
-        patchTab(tabId, { error: e.message || 'Tracker request failed.', assets: [], loading: false, loadingMore: false });
+        patchTab(tabId, { error: timeoutMessage || e.message || 'Tracker request failed.', assets: [], loading: false, loadingMore: false });
       } else {
         patchTab(tabId, { loadingMore: false });
-        toast.error(e.message || 'Could not load more.');
+        toast.error(timeoutMessage || e.message || 'Could not load more.');
       }
     }
   }, [currentUser, toast, gate, byoEnabled, pageSize, patchTab]);
@@ -1187,9 +1194,9 @@ export default function ToolAdobeTracker() {
             ) : (
               <div className="space-y-3">
                 <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                  No API key added. Searches run on the shared site quota
+                  No API key added. Searches run on the site pool — keys shared by other users
                   {resp.quota && !resp.quota.unlimited ? ` (${resp.quota.remaining}/${resp.quota.limit} left today)` : ''}.
-                  Add your own key for personal quota and usage insights.
+                  Add your own key for personal quota and usage insights — it joins the site pool automatically once verified, and you earn 50 credits once for sharing it.
                 </p>
                 <div className="flex gap-2">
                   <input

@@ -2,8 +2,8 @@
 
 import React, { useRef, useState, useCallback } from 'react';
 import { Heart, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator, rand, randInt, pick, clampScale } from './utils';
+import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
+import { useStockGenerator, rand, randInt, pick, RATIO_SIZES, resolveRatioSize } from './utils';
 import { VectorRecorder, VectorPath2D } from './vectorRecorder.js';
 
 const HEART_PATH_D =
@@ -321,7 +321,11 @@ function renderDesignToCanvas(canvas, design) {
   }
 
   ctx.save();
-  ctx.scale(canvas.width / 100, canvas.height / 100);
+  // Uniform scale, centred: the old non-uniform (W/100, H/100) scale
+  // stretched the heart wide on landscape ratios and tall on portrait.
+  const heartScale = Math.min(canvas.width, canvas.height) / 100;
+  ctx.translate((canvas.width - 100 * heartScale) / 2, (canvas.height - 100 * heartScale) / 2);
+  ctx.scale(heartScale, heartScale);
 
   ctx.save();
   ctx.clip(heartPath2D(canvas));
@@ -385,22 +389,14 @@ function addGrainCanvas(ctx, intensity) {
   ctx.restore();
 }
 
-function clampInt(v, min, max, fallback) {
-  const n = parseInt(v, 10);
-  if (isNaN(n)) return fallback;
-  return Math.min(max, Math.max(min, n));
-}
-
 export default function HeartPattern() {
   const lastPatternRef = useRef(null);
   const lastHuesRef = useRef({ sky: null, hill: null, bg: null });
   const lastDesignRef = useRef(null);
 
-  const [randomSize, setRandomSize] = useState(true);
-  const [width, setWidth] = useState(800);
-  const [height, setHeight] = useState(900);
-  const [sizeMin, setSizeMin] = useState(400);
-  const [sizeMax, setSizeMax] = useState(2200);
+  const [ratio, setRatio] = useState('landscape');
+  const [width, setWidth] = useState('3000');
+  const [height, setHeight] = useState('2000');
   const [randomColors, setRandomColors] = useState(true);
   const [skyColor, setSkyColor] = useState('#6fb3f7');
   const [hillColor, setHillColor] = useState('#5fd37a');
@@ -436,18 +432,10 @@ export default function HeartPattern() {
     return p;
   }, []);
 
-  const readSize = useCallback(() => {
-    if (randomSize) {
-      const min = clampInt(sizeMin, 64, 6000, 400);
-      const max = clampInt(sizeMax, 64, 6000, 2200);
-      const lo = Math.min(min, max), hi = Math.max(min, max);
-      return { w: randInt(lo, hi), h: randInt(lo, hi) };
-    }
-    return {
-      w: clampInt(width, 64, 6000, 800),
-      h: clampInt(height, 64, 6000, 900)
-    };
-  }, [randomSize, sizeMin, sizeMax, width, height]);
+  const handleRatioChange = (v) => {
+    setRatio(v);
+    if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
+  };
 
   const g = useStockGenerator({
     fileBase: () => `heart_${lastPatternRef.current || 'pattern'}_${Date.now()}`,
@@ -463,7 +451,7 @@ export default function HeartPattern() {
     draw: useCallback((canvas) => {
       if (!canvas) return;
       const fmt = g.format === 'random' ? pick(['png', 'jpg', 'svg']) : g.format;
-      const { w, h } = readSize();
+      const [w, h] = resolveRatioSize(ratio, width, height);
       const patternType = pickPattern();
       const geometry = buildPatternGeometry(patternType);
 
@@ -480,17 +468,16 @@ export default function HeartPattern() {
       const bgHue = freshHue("bg", 40);
       const bg = randomBg ? hslHex(bgHue, rndPct(15, 45), rndPct(12, 24)) : bgColor;
 
-      const longSide = Math.max(w, h);
-      let exportScale = fmt === "svg" ? 1 : Math.max(2.5, 3600 / longSide, 1);
-      exportScale = clampScale(w, h, exportScale);
-
+      // Raster at exactly the declared size — the old 2.5x+ superscale made
+      // the download bigger than the fields showed (and the grain pass ran
+      // getImageData over up to 16MP for nothing).
       const design = {
         patternType,
         format: fmt,
         width: w,
         height: h,
-        pxWidth: Math.round(w * exportScale),
-        pxHeight: Math.round(h * exportScale),
+        pxWidth: w,
+        pxHeight: h,
         palette,
         lineWidth: rndPct(0.6, 1.8),
         scene: buildScene(),
@@ -502,7 +489,7 @@ export default function HeartPattern() {
 
       renderDesignToCanvas(canvas, design);
       lastDesignRef.current = design;
-    }, [readSize, pickPattern, randomColors, randomPalette, skyColor, hillColor, cloudColor, lineColor, randomBg, freshHue, bgColor]),
+    }, [ratio, width, height, pickPattern, randomColors, randomPalette, skyColor, hillColor, cloudColor, lineColor, randomBg, freshHue, bgColor]),
   });
 
   return (
@@ -520,11 +507,7 @@ export default function HeartPattern() {
       </Section>
 
       <Section icon={Ruler} title="Size">
-        <Toggle checked={randomSize} onChange={setRandomSize} label="Random width/height" />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={64} max={6000} disabled={randomSize} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={64} max={6000} disabled={randomSize} />
-        <NumberField label="Min" value={sizeMin} onChange={setSizeMin} min={64} max={6000} disabled={!randomSize} />
-        <NumberField label="Max" value={sizeMax} onChange={setSizeMax} min={64} max={6000} disabled={!randomSize} />
+        <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
 
       <Section icon={ImageIcon} title="Format">
