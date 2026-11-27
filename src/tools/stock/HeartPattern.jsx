@@ -166,11 +166,20 @@ function genPuzzle() {
 }
 
 function genSplit() {
-  const n = randInt(2, 4);
+  // Wedges must tile the full circle. The old random walk let n=2 collapse
+  // the two wedge triangles into one thin diagonal band (~90% of the heart
+  // bare, audit gen-011), and let a wide angular gap leave a whole wedge
+  // of the heart uncovered (audit gen-044/050 signature: bare tip/lobes).
+  // So: n>=3, evenly spaced with only a small jitter. The fan polygon then
+  // always contains a disc of radius 140*cos(maxGap/2) around the centre
+  // (>= ~64 units; the heart reaches ~60 units from (50,55)), so every
+  // wedge fan covers the whole heart.
+  const n = randInt(3, 4);
   const cx = 50, cy = 55;
+  const base = rand(0, Math.PI * 2);
+  const jitter = n === 3 ? 0.05 : 0.25; // rad; keeps every gap <= ~126 deg
   const angles = [];
-  let a = rand(0, Math.PI * 2);
-  for (let i = 0; i < n; i++) { angles.push(a); a += (Math.PI * 2 / n) * rndPct(0.7, 1.3); }
+  for (let i = 0; i < n; i++) angles.push(base + (i * Math.PI * 2) / n + rndPct(-jitter, jitter));
   angles.sort((p, q) => p - q);
   const far = 140;
   const boundaryPts = angles.map(ang => [cx + Math.cos(ang) * far, cy + Math.sin(ang) * far]);
@@ -231,10 +240,33 @@ function genPinwheel() {
 }
 
 function genShatter() {
-  const centers = Array.from({ length: randInt(2, 3) }, () => [rndPct(15, 85), rndPct(15, 85)]);
+  // Impact centres must span the heart. Uniformly-random centres can all
+  // land in one region, so the shard fans cluster there while the lobes or
+  // the tip stay bare background (audit gen-044/050: clusters near 2-3
+  // random centres, extremities bare). Anchor one centre in each lobe and
+  // one near the tip instead, and seed each fan with ring points so no
+  // angular sector is left without a shard: a random point cloud can leave
+  // a wide angular gap and the fan triangles miss a whole wedge.
+  const centers = [
+    [rndPct(18, 38), rndPct(8, 30)],   // left lobe
+    [rndPct(62, 82), rndPct(8, 30)],   // right lobe
+    [rndPct(35, 65), rndPct(62, 92)],  // lower body / tip
+  ];
   const pts = [];
   const total = randInt(14, 22);
   for (let i = 0; i < total; i++) pts.push([rndPct(BOUNDS.x0, BOUNDS.x1), rndPct(BOUNDS.y0, BOUNDS.y1)]);
+  // Guaranteed-coverage ring points around each centre (radius 50-54,
+  // inside the 55 near-filter): the fan around a centre then has no
+  // angular gap wider than ~51 deg, so its triangles cover a disc of
+  // ~44 units around the centre, and the three anchored discs together
+  // cover the whole heart.
+  centers.forEach(([ccx, ccy]) => {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + rndPct(-0.05, 0.05);
+      const r = rndPct(50, 54);
+      pts.push([ccx + Math.cos(a) * r, ccy + Math.sin(a) * r]);
+    }
+  });
 
   const cells = [], edges = [];
   centers.forEach(center => {
@@ -323,7 +355,15 @@ function renderDesignToCanvas(canvas, design) {
   ctx.save();
   // Uniform scale, centred: the old non-uniform (W/100, H/100) scale
   // stretched the heart wide on landscape ratios and tall on portrait.
-  const heartScale = Math.min(canvas.width, canvas.height) / 100;
+  // Inset the heart: at scale min(W,H)/100 the path (0..100) filled the
+  // short axis exactly, so the outline stroke (up to lineWidth*1.3 wide,
+  // centred on the path) was half-clipped at the top and bottom edges in
+  // every render (audit: 47/50 top-row ink, 45/50 bottom-row ink). A 0.92
+  // inset leaves (100/0.92-100)/2 = 4.35 path units of margin on the short
+  // axis — more than the widest stroke half-width (1.8*1.3/2 = 1.17) — so
+  // the full outline stays inside the canvas at every ratio.
+  const HEART_INSET = 0.92;
+  const heartScale = (Math.min(canvas.width, canvas.height) / 100) * HEART_INSET;
   ctx.translate((canvas.width - 100 * heartScale) / 2, (canvas.height - 100 * heartScale) / 2);
   ctx.scale(heartScale, heartScale);
 

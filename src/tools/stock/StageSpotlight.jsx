@@ -76,10 +76,19 @@ function layoutBeams(width, height, minCount, maxCount) {
     const ox = lerp(width * 0.08, width * 0.92, count === 1 ? 0.5 : oSlot / (count - 1)) + rand(-width * 0.02, width * 0.02);
     const fx = lerp(width * 0.02, width * 0.98, count === 1 ? 0.5 : fSlot / (count - 1)) + rand(-width * 0.03, width * 0.03);
     const oy = topY + rand(-height * 0.015, height * 0.015);
-    const fy = floorYBase + rand(-height * 0.05, height * 0.05);
 
     const ow = Math.max(2, width * rand(0.004, 0.009));
     const fw = width * rand(0.022, 0.075);
+    const poolRx = fw * rand(1.3, 1.9);
+    const poolRy = fw * rand(0.5, 0.75);
+
+    // The pool ellipse extends poolRy below its centre fy: without a clamp
+    // fy + poolRy can pass the bottom edge and the pool is sliced flat by
+    // it (audit: bottom-row ink > 0.1 in 20/50, worst gen-038 at 0.549).
+    // Keep the whole pool inside the canvas, with a small clear margin.
+    // (poolRx/poolRy are rolled once here so the clamp constrains the same
+    // values the beam stores below.)
+    const fy = Math.min(floorYBase + rand(-height * 0.05, height * 0.05), height - poolRy - Math.max(4, height * 0.005));
 
     const dustCount = randInt(14, 26);
     const dust = [];
@@ -98,8 +107,8 @@ function layoutBeams(width, height, minCount, maxCount) {
       ox, oy, fx, fy, ow, fw,
       housing: { w: width * rand(0.014, 0.022), h: height * rand(0.02, 0.032) },
       flareR: Math.min(width, height) * rand(0.018, 0.03),
-      poolRx: fw * rand(1.3, 1.9),
-      poolRy: fw * rand(0.5, 0.75),
+      poolRx,
+      poolRy,
       dust,
       spikeCount: randInt(5, 8),
       spikeLen: Math.min(width, height) * rand(0.05, 0.09),

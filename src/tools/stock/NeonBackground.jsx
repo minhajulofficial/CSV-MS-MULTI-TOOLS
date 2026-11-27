@@ -498,7 +498,11 @@ export default function NeonBackground() {
 
     drawBokeh(ctx, W, H, pal, randInt(30, 80));
 
-    if (Math.random() > 0.35) drawGlowFrame(ctx, W, H, pal);
+    // At most one frame: drawGlowFrame is also a pickable layer (PATTERNS),
+    // so the old unconditional 65% call drew a second, concentric rectangle
+    // whenever the layer had already been picked (10/50 in the audit).
+    const frameDrawn = patterns.includes('glowFrame');
+    if (!frameDrawn && Math.random() > 0.35) drawGlowFrame(ctx, W, H, pal);
   }, [ratio, width, height, useCustom, uniquePalette, uniquePatterns]);
   drawFnRef.current = drawNeon;
 

@@ -143,6 +143,35 @@ function buildTornShape(shapeType, w, h) {
     outerPts.push([ix + nx * haloJ, iy + ny * haloJ]);
   }
 
+  // Fit the sheet inside the canvas. The base shape alone can already
+  // exceed the margin — blob radius reaches 1.26x (top/sides off-canvas in
+  // ~40% of blob draws) and the rect-slant corner sits up to 0.3h above
+  // the top edge (~48% of slant draws) — and the tear + halo then push it
+  // further out (audit: 3/50 top-clipped, top edgeTouch up to 0.74).
+  // Scale the whole shape about the canvas centre so the outer torn edge
+  // fits with a clear margin; shapes that already fit are untouched
+  // (scale 1), so the composition only changes where it was clipped.
+  const FIT_MARGIN = 8;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  outerPts.forEach(([x, y]) => {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  });
+  // Points are centred on (0,0); the canvas spans [-w/2, w/2] x [-h/2, h/2].
+  const fitScale = Math.min(
+    1,
+    (w / 2 - FIT_MARGIN) / Math.max(Math.abs(minX), Math.abs(maxX)),
+    (h / 2 - FIT_MARGIN) / Math.max(Math.abs(minY), Math.abs(maxY))
+  );
+  if (fitScale < 1) {
+    for (let i = 0; i < innerPts.length; i++) {
+      innerPts[i] = [innerPts[i][0] * fitScale, innerPts[i][1] * fitScale];
+      outerPts[i] = [outerPts[i][0] * fitScale, outerPts[i][1] * fitScale];
+    }
+  }
+
   return { innerPts, outerPts };
 }
 

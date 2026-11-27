@@ -62,6 +62,64 @@ function wrapBadgeText(ctx, text, maxWidth) {
   return lines.slice(0, 3);
 }
 
+// Usable text box for a badge shape, in px, before the text rotation.
+// Round burst shapes must fit the inscribed circle (their inner radius is
+// the binding width); wide shapes use the badge width with a shape margin.
+function badgeTextAvail(shape, badgeW, badgeH) {
+  const minSide = Math.min(badgeW, badgeH);
+  if (shape === 'starburst') { const d = minSide * 0.78; return { w: d * 0.85, h: d * 0.85 }; }
+  if (shape === 'seal') { const d = minSide * 0.84; return { w: d * 0.85, h: d * 0.85 }; }
+  if (shape === 'diamond') return { w: badgeW * 0.60, h: badgeH * 0.72 };
+  if (shape === 'oval') return { w: badgeW * 0.72, h: badgeH * 0.78 };
+  return { w: badgeW * 0.78, h: badgeH * 0.80 };
+}
+
+// Containment ratio of a point (dx, dy from the badge centre) inside a
+// badge shape: 1.0 = exactly on the outline, < 1 = inside. Round burst
+// shapes bind on the inscribed circle, diamond on its taper, oval on its
+// ellipse, the rest on the badge box.
+function badgeTextContainRatio(shape, dx, dy, badgeW, badgeH) {
+  const hw = badgeW / 2, hh = badgeH / 2;
+  if (shape === 'starburst') return Math.hypot(dx, dy) / (Math.min(badgeW, badgeH) / 2 * 0.78);
+  if (shape === 'seal') return Math.hypot(dx, dy) / (Math.min(badgeW, badgeH) / 2 * 0.84);
+  if (shape === 'diamond') return Math.abs(dx) / hw + Math.abs(dy) / hh;
+  if (shape === 'oval') return Math.hypot(dx / hw, dy / hh);
+  return Math.max(Math.abs(dx) / hw, Math.abs(dy) / hh);
+}
+
+// Measure the rendered text against the badge and shrink the font until
+// the rotated text block's actual corners sit inside the shape with
+// margin. Measured widths (not a tuned constant) drive the scale, so it
+// holds for any font and any badge shape. Returns the font size and the
+// wrapped lines.
+function fitBadgeText(ctx, spec, badgeW, badgeH) {
+  const avail = badgeTextAvail(spec.shape, badgeW, badgeH);
+  const angle = (spec.textAngle || 0) * Math.PI / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const lineHeight = badgeH * 0.18;
+  const MARGIN = 0.92;
+  let fontSize = Math.floor(badgeH * getBadgeFont(spec.text).size);
+  let lines = [];
+  for (let i = 0; i < 8; i++) {
+    ctx.font = '900 italic ' + fontSize + 'px Arial Black, Segoe UI, sans-serif';
+    lines = wrapBadgeText(ctx, spec.text, avail.w);
+    const blockTop = -((lines.length - 1) * lineHeight) / 2;
+    let maxR = 0;
+    lines.forEach((line, idx) => {
+      const w = ctx.measureText(line).width;
+      const cy = blockTop + idx * lineHeight;
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        const lx = sx * w / 2, ly = cy + sy * fontSize / 2;
+        const dx = lx * cos - ly * sin, dy = lx * sin + ly * cos;
+        maxR = Math.max(maxR, badgeTextContainRatio(spec.shape, dx, dy, badgeW, badgeH));
+      }
+    });
+    if (maxR <= MARGIN || fontSize <= 1) break;
+    fontSize = Math.max(1, Math.floor(fontSize * (MARGIN / maxR)));
+  }
+  return { fontSize, lines };
+}
+
 function roundRectPath(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
@@ -261,9 +319,8 @@ function renderSpecToCanvas(spec, targetW, targetH, targetCanvas) {
     ctx.fill();
   }
 
-  const font = getBadgeFont(spec.text);
-  ctx.font = '900 italic ' + Math.floor(badgeH * font.size) + 'px Arial Black, Segoe UI, sans-serif';
-  const lines = wrapBadgeText(ctx, spec.text, badgeW * 0.78);
+  const { fontSize, lines } = fitBadgeText(ctx, spec, badgeW, badgeH);
+  ctx.font = '900 italic ' + fontSize + 'px Arial Black, Segoe UI, sans-serif';
   const lineHeight = badgeH * 0.18;
   const textBlockY = centerY - ((lines.length - 1) * lineHeight) / 2;
 

@@ -224,7 +224,7 @@ export const TOOL_SEO = {
       'procedural art generator',
     ],
     jsonLd: [
-      softwareLd({ name: 'Stock Image Builder', slug: '/tools/stock-builder', description: 'Sixteen procedural in-browser image generators bundled into one free tool.' }),
+      softwareLd({ name: 'Stock Image Builder', slug: '/tools/stock-builder', description: 'Fifteen procedural in-browser image generators bundled into one free tool.' }),
       breadcrumbLd('/tools/stock-builder', 'Stock Image Builder'),
     ],
   },

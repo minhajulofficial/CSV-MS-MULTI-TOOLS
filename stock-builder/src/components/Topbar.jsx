@@ -157,7 +157,7 @@ export default function Topbar({ user, userDoc }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setTutOpen(false)}>
           <div className="relative w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-gray-700 dark:bg-gray-900" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-lg font-bold text-gray-900 dark:text-white">How to use Stock Builder</h3>
-            <p className="text-sm text-gray-600 dark:text-gray-300 mt-2">Stock Builder — 16 procedural generators. Pick a tool, tweak settings, export PNG. All local, no upload. Connected to CSV Tree auth and credits.</p>
+            <p className="text-sm text-gray-600 dark:text-gray-300 mt-2">Stock Builder — 15 procedural generators. Pick a tool, tweak settings, export PNG. All local, no upload. Connected to CSV Tree auth and credits.</p>
             <button onClick={() => setTutOpen(false)} className="mt-6 w-full rounded-xl bg-green-600 py-2.5 text-sm font-bold text-white hover:bg-green-700">Got it</button>
           </div>
         </div>

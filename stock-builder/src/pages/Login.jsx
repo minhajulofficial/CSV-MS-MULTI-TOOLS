@@ -59,9 +59,9 @@ export default function Login() {
         </div>
         <div className="max-w-md">
           <h1 className="text-4xl font-extrabold leading-tight">Welcome back</h1>
-          <p className="text-green-100 mt-3">Sign in to continue building stock images — 16 generators, same CSV Tree account.</p>
+          <p className="text-green-100 mt-3">Sign in to continue building stock images — 15 generators, same CSV Tree account.</p>
           <div className="mt-8 space-y-3">
-            <div className="flex items-center gap-3 text-green-50"><div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center"><Zap size={14} /></div><span className="text-sm">16 procedural generators</span></div>
+            <div className="flex items-center gap-3 text-green-50"><div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center"><Zap size={14} /></div><span className="text-sm">15 procedural generators</span></div>
             <div className="flex items-center gap-3 text-green-50"><div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center"><Shield size={14} /></div><span className="text-sm">Same database & auth as CSV Tree</span></div>
             <div className="flex items-center gap-3 text-green-50"><div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center"><Check size={14} /></div><span className="text-sm">No extra signup needed</span></div>
           </div>

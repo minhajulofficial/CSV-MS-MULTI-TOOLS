@@ -231,14 +231,25 @@ function arcBandPath(cx, cy, rOuter, rInner, startA, sweep) {
 
 function themeArcLayers(pal) {
   const layers = [];
-  const cx = rand(0.6, 1.1), cy = rand(0.5, 0.9);
-  const n = randInt(4, 7);
+  // Centre clamped well inside the canvas: the old range (cx up to 1.1, cy up
+  // to 0.9) put the centre at/outside a corner, so the concentric bands
+  // clustered around that corner and the opposite side stayed bare background
+  // (audit gen-027/044: ink 0.082/0.065, empty bands 23-35% of a dimension).
+  const cx = rand(0.3, 0.7), cy = rand(0.3, 0.7);
+  const n = randInt(6, 9);
   for (let i = 0; i < n; i++) {
-    const r = 0.15 + i * rand(0.08, 0.14);
+    const r = 0.25 + i * rand(0.08, 0.14);
     const color = choice(pal.colors);
     layers.push({
       type: 'path',
-      d: arcBandPath(cx, cy, r, r * 0.9, rand(0, TAU), rand(1.2, 2.4)),
+      // Wide sweep, staggered starts, thicker bands: the old 1.2-2.4 rad
+      // sectors from independent random starts left most of the canvas bare
+      // even with a centred origin. Sweep stays under PI on purpose:
+      // arcToBezierApprox ignores the large-arc flag, so a sweep > PI renders
+      // as its complement (verified: sweep 4-6 rad gave LESS ink than 2.4-3.1).
+      // Staggering the starts spreads the bands over all directions instead
+      // of letting them cluster on one side.
+      d: arcBandPath(cx, cy, r, r * 0.8, (i * TAU) / n + rand(0, TAU / n), rand(2.4, 3.1)),
       fill: color,
       opacity: rand(0.75, 1)
     });
@@ -281,24 +292,6 @@ const THEMES = [
   themeArcLayers, themeDiamondNegative, themeSoftBlend
 ];
 
-const LABEL_WORDS = ['MODERN', 'DESIGN', 'ABSTRACT', 'CREATIVE', 'STUDIO', 'VISUAL', 'FORM', 'FLUX', 'GRID', 'MONO'];
-
-function maybeTextLayer(pal, w_h_ratio) {
-  if (Math.random() < 0.55) {
-    const word = choice(LABEL_WORDS);
-    const pos = choice(['tl', 'tr', 'bl']);
-    const x = pos === 'tr' ? 0.92 : 0.08;
-    const y = pos === 'bl' ? 0.93 : 0.09;
-    const anchor = pos === 'tr' ? 'end' : 'start';
-    const color = Math.random() < 0.5 ? pal.colors[0] : '#ffffff';
-    return [{
-      type: 'text', x, y, text: word, size: 0.035, weight: 700,
-      color, anchor, opacity: 0.95, letterSpacing: 0.04
-    }];
-  }
-  return [];
-}
-
 function designSignature(design) {
   const compact = design.layers.map(l => {
     const base = [l.type];
@@ -306,7 +299,6 @@ function designSignature(design) {
     else if (l.type === 'rect') base.push(l.x.toFixed(3), l.y.toFixed(3), l.w.toFixed(3), l.h.toFixed(3));
     else if (l.type === 'polygon') base.push(l.points.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(';'));
     else if (l.type === 'path') base.push(l.d.slice(0, 40));
-    else if (l.type === 'text') base.push(l.text, l.x.toFixed(2), l.y.toFixed(2));
     if (typeof l.fill === 'string') base.push(l.fill);
     return base.join('|');
   }).join('~');
@@ -324,7 +316,9 @@ function generateDesign(opts) {
   const chosenThemes = shuffle(THEMES).slice(0, themeCount);
   let layers = [];
   chosenThemes.forEach(fn => { layers = layers.concat(fn(pal)); });
-  layers = layers.concat(maybeTextLayer(pal, width / height));
+  // No text layer: the old generator baked a random English word into ~55%
+  // of generations with no opt-out. Stock art ships word-free; the whole
+  // text-layer mechanism was removed, not just the word list.
 
   const design = {
     width, height,
@@ -403,18 +397,6 @@ function pathDToCanvas(ctx, d, w, h) {
   }
 }
 
-function drawSpacedText(ctx, text, x, y, spacing, anchor) {
-  let chars = text.split('');
-  let widths = chars.map(c => ctx.measureText(c).width);
-  let total = widths.reduce((a, b) => a + b, 0) + spacing * (chars.length - 1);
-  let cx = anchor === 'end' ? x - total : x;
-  ctx.textAlign = 'left';
-  chars.forEach((c, i) => {
-    ctx.fillText(c, cx, y);
-    cx += widths[i] + spacing;
-  });
-}
-
 function roundRectPath(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
@@ -468,18 +450,6 @@ function renderDesignToCanvas(design, canvas) {
         ctx.strokeStyle = resolveColor(l.stroke);
         ctx.lineWidth = (l.strokeWidth || 0.005) * Math.min(design.width, design.height);
         ctx.stroke();
-      }
-    } else if (l.type === 'text') {
-      const size = l.size * Math.min(design.width, design.height);
-      ctx.font = `${l.weight || 700} ${size}px Arial, sans-serif`;
-      ctx.fillStyle = resolveColor(l.color);
-      ctx.textAlign = l.anchor === 'end' ? 'right' : 'left';
-      ctx.textBaseline = 'alphabetic';
-      const x = l.x * design.width, y = l.y * design.height;
-      if (l.letterSpacing) {
-        drawSpacedText(ctx, l.text, x, y, size * l.letterSpacing, l.anchor);
-      } else {
-        ctx.fillText(l.text, x, y);
       }
     }
     ctx.restore();

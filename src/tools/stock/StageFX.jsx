@@ -247,23 +247,28 @@ function drawSpotlightGolden(ctx, W, H, bgColors, lc) {
 function drawSmokeDark(ctx, W, H, bgColors, lc) {
   drawBg(ctx, W, H, '#050505', '#111111');
   drawSmokeCloud(ctx, W / 2, H * 0.35, W, H, '#888888', 0.25, 1.2);
+  // Feather the floor's top edge and drop the 2px white hairline at 0.7H:
+  // the old fill started at solid #111111 (hard step at 0.6H) and the
+  // full-width white line read as a hairline across the canvas — the same
+  // floor-band/hairline class the audit measured in smoke_ground and the
+  // led panel.
   const groundG = ctx.createLinearGradient(0, H * 0.6, 0, H);
-  groundG.addColorStop(0, '#111111');
+  groundG.addColorStop(0, 'rgba(17,17,17,0)');
+  groundG.addColorStop(0.12, '#111111');
   groundG.addColorStop(1, '#333333');
   ctx.fillStyle = groundG;
   ctx.fillRect(0, H * 0.6, W, H * 0.4);
-  ctx.save();
-  ctx.globalAlpha = 0.15;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, H * 0.7, W, 2);
-  ctx.restore();
 }
 
 function drawSmokeGround(ctx, W, H, bgColors, lc) {
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, W, H);
+  // Feather the floor's top edge: the old fill started at solid #1a1a1a on
+  // a pure-black background, a hard straight step at 0.55H spanning the
+  // full width (audit: 5/50, row-profile step +20..+22 at y~1100).
   const floorG = ctx.createLinearGradient(0, H * 0.55, 0, H);
-  floorG.addColorStop(0, '#1a1a1a');
+  floorG.addColorStop(0, 'rgba(26,26,26,0)');
+  floorG.addColorStop(0.12, '#1a1a1a');
   floorG.addColorStop(1, '#2a2a2a');
   ctx.fillStyle = floorG;
   ctx.fillRect(0, H * 0.55, W, H * 0.45);
@@ -440,11 +445,16 @@ function drawGoldRain(ctx, W, H, bgColors, lc) {
   const lineCount = rndInt(40, 80);
   for (let i = 0; i < lineCount; i++) {
     const x = rnd(0, W);
+    const y0 = rnd(0, H * 0.1);
     const len = rnd(H * 0.05, H * 0.45);
     const alpha = rnd(0.3, 0.9);
     ctx.save();
     ctx.globalAlpha = alpha;
-    const lg = ctx.createLinearGradient(x, 0, x, len);
+    // The gradient must span the line itself: the old (x, 0)-(x, len)
+    // gradient ended at y=len while the line runs y0..y0+len, so lines
+    // starting below the gradient's opaque part rendered faint or fully
+    // transparent — a wrong-bounds logic error in this sparse style.
+    const lg = ctx.createLinearGradient(x, y0, x, y0 + len);
     lg.addColorStop(0, '#ffcc44');
     lg.addColorStop(0.7, '#ffaa00');
     lg.addColorStop(1, 'transparent');
@@ -453,11 +463,11 @@ function drawGoldRain(ctx, W, H, bgColors, lc) {
     ctx.shadowColor = '#ffcc00';
     ctx.shadowBlur = 5;
     ctx.beginPath();
-    ctx.moveTo(x, rnd(0, H * 0.1));
-    ctx.lineTo(x, rnd(0, H * 0.1) + len);
+    ctx.moveTo(x, y0);
+    ctx.lineTo(x, y0 + len);
     ctx.stroke();
     if (Math.random() < 0.5) {
-      drawStar(ctx, x, rnd(0, H * 0.1) + len, rnd(2, 5), '#ffcc44', alpha);
+      drawStar(ctx, x, y0 + len, rnd(2, 5), '#ffcc44', alpha);
     }
     ctx.restore();
   }
@@ -489,21 +499,17 @@ function drawLedPanel(ctx, W, H, bgColors, lc) {
       }
     }
   }
+  // Feather the floor's top edge and drop the 4px horizon line at 0.695H:
+  // the line + the hard floor edge read as a hairline + band across the
+  // full width (audit: 3/50, row step at 0.695-0.70H, ink bbox ending
+  // exactly at y=1401).
   const floorG = ctx.createLinearGradient(0, H * 0.7, 0, H);
-  floorG.addColorStop(0, '#112244');
+  floorG.addColorStop(0, 'rgba(17,34,68,0)');
+  floorG.addColorStop(0.15, '#112244');
   floorG.addColorStop(0.5, '#1a3366');
   floorG.addColorStop(1, '#000820');
   ctx.fillStyle = floorG;
   ctx.fillRect(0, H * 0.7, W, H * 0.3);
-  ctx.save();
-  ctx.globalAlpha = 0.7;
-  const lineG = ctx.createLinearGradient(0, H * 0.7, W, H * 0.7);
-  lineG.addColorStop(0, 'transparent');
-  lineG.addColorStop(0.5, '#4488ff');
-  lineG.addColorStop(1, 'transparent');
-  ctx.fillStyle = lineG;
-  ctx.fillRect(0, H * 0.695, W, 4);
-  ctx.restore();
 }
 
 function drawBlueBeamSmoke(ctx, W, H, bgColors, lc) {
@@ -559,6 +565,11 @@ function drawGoldStageGlow(ctx, W, H, bgColors, lc) {
   const positions = [W * 0.5, W * 0.2, W * 0.8];
   positions.forEach((px, i) => {
     if (i === 0) {
+      // The centre beam launches from the top edge: give it a visible
+      // source glow at its origin, as the other spotlight styles do —
+      // without one the wide beam reads as flat-cut at y=0 with no light
+      // source (audit: 2/50, gen-003/022).
+      drawGlowCircle(ctx, px, 0, W * 0.06, '#ffdd44', 0.9);
       drawSpotBeam(ctx, W, H, px, 0, 0, '#ffcc00', 0.5, W * 0.25);
     } else {
       drawGlowCircle(ctx, px, H * 0.95, W * 0.12, '#ffcc00', 0.8);

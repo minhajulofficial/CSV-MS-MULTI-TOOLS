@@ -25,7 +25,7 @@ export default function Marketing() {
             Build stock images <span className="bg-gradient-to-r from-green-500 to-emerald-600 bg-clip-text text-transparent">faster</span>
           </h1>
           <p className="text-sm md:text-base text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mt-4 leading-relaxed">
-            Sixteen procedural generators — neon, posters, dark art, stickers, patterns — everything runs in your browser. Same account as CSV Tree, no extra signup.
+            Fifteen procedural generators — neon, posters, dark art, stickers, patterns — everything runs in your browser. Same account as CSV Tree, no extra signup.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 mt-8">
             <Link to="/signup" className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-green-600 hover:bg-green-700 text-white text-sm font-bold shadow-lg">
@@ -40,7 +40,7 @@ export default function Marketing() {
 
         <section className="max-w-6xl mx-auto px-4 py-8 grid md:grid-cols-3 gap-4">
           {[
-            { Icon: Layers, title: '16 Generators', desc: 'Neon, posters, dark art, stickers, patterns and more — one hub.' },
+            { Icon: Layers, title: '15 Generators', desc: 'Neon, posters, dark art, stickers, patterns and more — one hub.' },
             { Icon: Wand2, title: 'Browser-only', desc: 'All canvas, no upload, no API keys. Your images never leave the device.' },
             { Icon: Crown, title: 'Same DB', desc: 'CSV Tree admin controls free/pro, same credits and plan.' },
           ].map(({ Icon, title, desc }) => (

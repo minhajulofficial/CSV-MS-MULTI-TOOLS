@@ -81,13 +81,42 @@ function shapeGeometry(type, rnd) {
         const radius = i % 2 === 0 ? outer : inner;
         pts.push(`${(cx + Math.cos(angle)*radius).toFixed(1)},${(cy + Math.sin(angle)*radius).toFixed(1)}`);
       }
-      pts.push(`470,603`, `430,690`, `548,600`);
-      return `<polygon points="${pts.join(' ')}"/>`;
+      // The tail points used to be appended to the same <polygon> as the
+      // star, so two long chords cut through the centre and the nonzero
+      // fill rule left a vertical unfilled wedge (the centre split), while
+      // the tail chord sat ~50px below the scalloped bottom edge (the
+      // tail-joint sliver). The body is now its own closed subpath and the
+      // tail is a separate subpath whose top edge (440,480)-(560,480) sits
+      // well inside the body (r≈171 from the centre; the smallest inner
+      // radius any draw can produce is 190), so the tail overlaps the body
+      // instead of meeting it edge-to-edge. Below the old chord the tail
+      // is pixel-identical to before.
+      // Winding: the tail subpath is traversed in the SAME direction as
+      // the star body (both positive shoelace). A tail wound the opposite
+      // way cancels the body's winding under SVG's nonzero fill rule, so
+      // the overlap renders white even though the tail geometrically
+      // overlaps the body — that was the ticket/cloud/comic sliver (the
+      // ticket's white triangle at its tail root, seen in 3/3 ticket gens
+      // of the fixed 50-gen run, was exactly this). Reversing the tail's
+      // vertex order makes the overlap fill (winding +2) instead of
+      // cancelling (winding 0).
+      return `<path d="M ${pts.join(' L ')} Z M 440,480 L 560,480 L 548,600 L 430,690 L 470,603 Z"/>`;
     }
     case 'cloud':
-      return `<path d="M 190 470 C 90 450, 88 325, 180 292 C 115 205, 225 112, 330 155 C 365 55, 535 50, 590 150 C 690 85, 825 155, 804 260 C 925 270, 950 420, 850 475 C 755 565, 330 585, 190 470 Z M 340 530 L 265 665 L 425 565 Z"/>`;
+      // Tail-joint sliver, two causes. (1) Winding: the tail wound opposite
+      // to the body, so the overlap cancelled under nonzero fill. (2)
+      // Geometry: the old top edge (340,530)-(425,565) sat below the
+      // body's bottom edge for all but its first ~14%, leaving a white
+      // wedge up to ~17px tall at the tail root. The tail is now a
+      // quadrilateral: the old triangle is kept (tip, right base and left
+      // edge unchanged, so the tail below the body is pixel-identical)
+      // plus a tab vertex (425,515) well inside the body, so the top edge
+      // (425,515)-(340,530) lies inside the body along its whole length.
+      // The vertices are ordered so the tail winds the same way as the
+      // body (see burst note on nonzero winding cancellation).
+      return `<path d="M 190 470 C 90 450, 88 325, 180 292 C 115 205, 225 112, 330 155 C 365 55, 535 50, 590 150 C 690 85, 825 155, 804 260 C 925 270, 950 420, 850 475 C 755 565, 330 585, 190 470 Z M 340 530 L 425 515 L 425 565 L 265 665 Z"/>`;
     case 'softCloud':
-      return `<path d="M 205 505 C 105 500, 70 405, 132 330 C 82 238, 178 145, 285 170 C 330 65, 485 55, 555 148 C 645 72, 800 118, 815 230 C 920 235, 957 355, 900 435 C 865 535, 725 575, 520 565 C 380 570, 278 545, 205 505 Z M 610 548 C 675 605, 725 650, 805 675 C 735 610, 720 565, 725 535 Z"/>`;
+      return `<path d="M 205 505 C 105 500, 70 405, 132 330 C 82 238, 178 145, 285 170 C 330 65, 485 55, 555 148 C 645 72, 800 118, 815 230 C 920 235, 957 355, 900 435 C 865 535, 725 575, 520 565 C 380 570, 278 545, 205 505 Z M 725 535 C 720 565, 735 610, 805 675 C 725 650, 675 605, 610 548 Z"/>`;
     case 'thought':
       return `<ellipse cx="520" cy="300" rx="365" ry="235"/><circle cx="270" cy="535" r="72"/><circle cx="178" cy="625" r="38"/>`;
     case 'capsule':
@@ -95,7 +124,12 @@ function shapeGeometry(type, rnd) {
     case 'tall':
       return `<path d="M 215 65 C 110 70, 80 145, 92 250 L 128 545 C 142 640, 230 670, 330 648 L 625 590 C 720 570, 760 495, 750 390 L 720 120 C 710 45, 625 28, 520 40 Z M 540 585 L 615 690 L 646 560 Z"/>`;
     case 'comic':
-      return `<path d="M 155 120 L 335 82 L 440 125 L 580 70 L 720 112 L 885 95 L 915 230 L 870 330 L 920 465 L 760 545 L 625 535 L 510 610 L 380 565 L 265 610 L 180 520 L 82 460 L 115 330 L 75 240 Z M 305 555 L 255 690 L 405 585 Z"/>`;
+      // Tail-joint fix: the old base chord (305,555)-(405,585) sat below
+      // the zigzag bottom edge (up to ~11px), leaving a white wedge at
+      // the tail root. The tail is now a quadrilateral whose top vertex
+      // (350,520) sits inside the body, so the tail overlaps the body;
+      // below the old chord the tail is unchanged.
+      return `<path d="M 155 120 L 335 82 L 440 125 L 580 70 L 720 112 L 885 95 L 915 230 L 870 330 L 920 465 L 760 545 L 625 535 L 510 610 L 380 565 L 265 610 L 180 520 L 82 460 L 115 330 L 75 240 Z M 350,520 L 405,585 L 255,690 L 305,555 Z"/>`;
     case 'leaf':
       return `<path d="M 120 340 C 135 110, 360 42, 670 92 C 850 125, 930 230, 890 390 C 850 535, 700 600, 470 580 C 340 570, 255 525, 205 470 L 92 605 L 135 445 C 105 410, 112 375, 120 340 Z"/>`;
     case 'tag':
@@ -105,11 +139,11 @@ function shapeGeometry(type, rnd) {
     case 'quote':
       return `<path d="M 110 115 Q 75 115 75 165 L 75 470 Q 75 525 130 525 L 420 525 Q 470 525 470 475 L 470 165 Q 470 115 420 115 Z M 235 515 L 160 655 L 320 525 Z M 555 115 Q 520 115 520 165 L 520 470 Q 520 525 575 525 L 865 525 Q 920 525 920 470 L 920 165 Q 920 115 865 115 Z M 705 515 L 635 650 L 790 525 Z"/>`;
     case 'ribbon':
-      return `<path d="M 90 150 L 795 92 Q 900 85 920 185 L 875 480 Q 860 565 755 570 L 180 585 Q 85 580 72 490 Z M 720 555 L 870 675 L 830 520 Z"/>`;
+      return `<path d="M 90 150 L 795 92 Q 900 85 920 185 L 875 480 Q 860 565 755 570 L 180 585 Q 85 580 72 490 Z M 720 555 L 830 520 L 870 675 Z"/>`;
     case 'blob':
-      return `<path d="M 165 140 C 270 48, 420 75, 505 115 C 610 35, 790 75, 855 175 C 955 280, 895 430, 820 505 C 705 615, 540 560, 430 590 C 275 635, 100 550, 95 390 C 85 280, 90 210, 165 140 Z M 245 535 C 205 610, 175 655, 115 688 C 205 660, 275 618, 330 555 Z"/>`;
+      return `<path d="M 165 140 C 270 48, 420 75, 505 115 C 610 35, 790 75, 855 175 C 955 280, 895 430, 820 505 C 705 615, 540 560, 430 590 C 275 635, 100 550, 95 390 C 85 280, 90 210, 165 140 Z M 330 555 C 275 618, 205 660, 115 688 C 175 655, 205 610, 245 535 Z"/>`;
     case 'hex':
-      return `<path d="M 205 95 L 760 80 L 920 245 L 855 505 L 620 585 L 230 565 L 80 400 L 105 210 Z M 300 548 L 235 680 L 390 565 Z"/>`;
+      return `<path d="M 205 95 L 760 80 L 920 245 L 855 505 L 620 585 L 230 565 L 80 400 L 105 210 Z M 300 548 L 390 565 L 235 680 Z"/>`;
     case 'flower': {
       const pts = [];
       const petals = 12 + Math.floor(rnd()*6);
@@ -119,22 +153,49 @@ function shapeGeometry(type, rnd) {
         const r = phase===0 ? 300 : (phase===1 ? 240 : 225);
         pts.push(`${(500+Math.cos(a)*(r+j(18))).toFixed(1)},${(320+Math.sin(a)*(r+j(18))).toFixed(1)}`);
       }
-      pts.push('470,605','420,690','550,600');
-      return `<polygon points="${pts.join(' ')}"/>`;
+      // Same split/sliver fix as burst/starburst: body and tail are
+      // separate closed subpaths, and the tail's top edge (440,480)-
+      // (560,480) sits inside the body (r≈171 from the centre; the
+      // smallest petal radius any draw can produce is 216). The tail is
+      // traversed in the same direction as the body (see burst note on
+      // nonzero winding cancellation).
+      return `<path d="M ${pts.join(' L ')} Z M 440,480 L 560,480 L 550,600 L 420,690 L 470,605 Z"/>`;
     }
     case 'doubleTail':
-      return `<path d="M 125 100 Q 70 115 78 210 L 98 460 Q 105 560 215 570 L 770 570 Q 900 565 915 445 L 925 210 Q 930 95 805 88 Z M 315 555 L 215 675 L 405 575 Z M 690 555 L 795 675 L 785 535 Z"/>`;
+      // Tail-joint fix (first tail only; the second tail's chord already
+      // sits inside the body): the old base chord (315,555)-(405,575) sat
+      // below the bottom edge (up to ~9px). Top vertex (360,520) sits
+      // inside the body, so the tail overlaps the body; below the old
+      // chord the tail is unchanged.
+      return `<path d="M 125 100 Q 70 115 78 210 L 98 460 Q 105 560 215 570 L 770 570 Q 900 565 915 445 L 925 210 Q 930 95 805 88 Z M 360,520 L 315,555 L 215,675 L 405,575 Z M 690 555 L 795 675 L 785 535 Z"/>`;
     case 'ticket':
-      return `<path d="M 120 115 L 880 115 L 880 220 C 805 220 805 330 880 330 L 880 545 L 120 545 L 120 420 C 195 420 195 310 120 310 Z M 620 535 L 740 685 L 760 520 Z"/>`;
+      // Tail-joint sliver (winding): the tail triangle used to wind
+      // opposite to the body, so under SVG's nonzero fill rule the
+      // overlap cancelled to a white triangle at the tail root (seen in
+      // 3/3 ticket gens of the fixed 50-gen run). The tail's vertex order
+      // is reversed so it winds the same way as the body; the triangle's
+      // geometry is unchanged.
+      return `<path d="M 120 115 L 880 115 L 880 220 C 805 220 805 330 880 330 L 880 545 L 120 545 L 120 420 C 195 420 195 310 120 310 Z M 620 535 L 760 520 L 740 685 Z"/>`;
     case 'shield':
-      return `<path d="M 150 90 L 850 90 L 900 255 C 890 430 745 550 500 625 C 255 550 110 430 100 255 Z M 420 585 L 355 685 L 530 615 Z"/>`;
+      return `<path d="M 150 90 L 850 90 L 900 255 C 890 430 745 550 500 625 C 255 550 110 430 100 255 Z M 420 585 L 530 615 L 355 685 Z"/>`;
     case 'pebble':
-      return `<path d="M 150 215 C 190 65 390 65 520 90 C 710 38 900 125 905 305 C 925 470 795 575 620 575 C 485 625 285 585 170 500 C 70 425 70 305 150 215 Z M 300 530 L 250 670 L 405 565 Z"/>`;
+      return `<path d="M 150 215 C 190 65 390 65 520 90 C 710 38 900 125 905 305 C 925 470 795 575 620 575 C 485 625 285 585 170 500 C 70 425 70 305 150 215 Z M 300 530 L 405 565 L 250 670 Z"/>`;
     case 'wave':
-      return `<path d="M 85 175 C 220 75 325 145 455 95 C 610 35 730 130 900 110 L 915 460 C 780 555 640 500 510 565 C 350 625 230 515 85 555 Z M 625 545 L 760 685 L 770 515 Z"/>`;
+      // Tail-joint fix: the old base chord (625,545)-(770,515) sat below
+      // the wavy bottom edge (up to ~15px). Top vertex (700,470) sits
+      // inside the body, so the tail overlaps the body; below the old
+      // chord the tail is unchanged. The tail is traversed in the same
+      // direction as the body (see burst note on nonzero winding).
+      return `<path d="M 85 175 C 220 75 325 145 455 95 C 610 35 730 130 900 110 L 915 460 C 780 555 640 500 510 565 C 350 625 230 515 85 555 Z M 700,470 L 770,515 L 760,685 L 625,545 Z"/>`;
     case 'rounded':
     default:
-      return `<path d="M ${150+j()} 95 Q ${70+j()} 110 ${80+j()} 215 L ${105+j()} 450 Q ${112+j()} 565 ${235+j()} 575 L ${690+j()} 570 Q ${860+j()} 570 ${890+j()} 445 L ${915+j()} 220 Q ${925+j()} 105 ${790+j()} 90 Z M ${650+j()} 565 L ${785+j()} 680 L ${770+j()} 535 Z"/>`;
+      // Tail-joint fix: the old base points (y 565/535, each ±19 jitter)
+      // could sit below the jittered bottom edge (y as low as ~529),
+      // leaving a white wedge at the tail root. The base is raised into
+      // the body (y 500/480, worst case 519/499 — still above the lowest
+      // the bottom edge can reach), so the tail always overlaps the body.
+      // Tip and base x are unchanged.
+      return `<path d="M ${150+j()} 95 Q ${70+j()} 110 ${80+j()} 215 L ${105+j()} 450 Q ${112+j()} 565 ${235+j()} 575 L ${690+j()} 570 Q ${860+j()} 570 ${890+j()} 445 L ${915+j()} 220 Q ${925+j()} 105 ${790+j()} 90 Z M ${650+j()} 500 L ${785+j()} 680 L ${770+j()} 480 Z"/>`;
   }
 }
 

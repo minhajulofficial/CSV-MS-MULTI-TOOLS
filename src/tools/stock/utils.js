@@ -1,5 +1,5 @@
 // Shared engine + helpers for the Stock Image Builder.
-// All 16 generators funnel drawing + controls through useStockGenerator, so
+// All 15 generators funnel drawing + controls through useStockGenerator, so
 // auto-generate, auto-download, interval, format and SVG export behave
 // identically and reliably across every tool.
 

@@ -6,7 +6,7 @@ import React, { useState } from 'react';
 import {
   ArrowLeft, Layers, Flame, Heart, Zap, Star, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Shapes, Badge, Wand2, Lightbulb, SquareStack, Sun,
+  Shapes, Badge, Wand2, Lightbulb, SquareStack,
   ChevronDown, Search, Menu, X,
 } from 'lucide-react';
 import Topbar from '../components/Topbar.jsx';
@@ -26,7 +26,6 @@ import TextBadge from '../tools/stock/TextBadge';
 import TornPaperSticker from '../tools/stock/TornPaperSticker';
 import Y2KHalftone from '../tools/stock/Y2KHalftone';
 import StageSpotlight from '../tools/stock/StageSpotlight';
-import LightFXPro from '../tools/stock/LightFXPro';
 
 const TOOLS = [
   { id: 'neon',     label: 'Neon Background', Icon: Zap },
@@ -44,7 +43,6 @@ const TOOLS = [
   { id: 'stagefx',  label: 'Stage FX',        Icon: Tv },
   { id: 'spotlight',label: 'Spotlight',        Icon: Lightbulb },
   { id: 'halftone', label: 'Y2K Halftone',    Icon: ImageIcon },
-  { id: 'lightfx',  label: 'Light FX',        Icon: Sun },
 ];
 
 function renderTool(id) {
@@ -64,7 +62,6 @@ function renderTool(id) {
     case 'stagefx': return <StageFX />;
     case 'spotlight': return <StageSpotlight />;
     case 'halftone': return <Y2KHalftone />;
-    case 'lightfx': return <LightFXPro />;
     default: return <NeonBackground />;
   }
 }
@@ -101,7 +98,7 @@ export default function ToolStockBuilder({ user, settings }) {
                   <div className="p-2 border-b border-gray-100 dark:border-gray-700">
                     <div className="relative">
                       <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                      <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search 16 tools..." className="w-full pl-7 pr-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500" />
+                      <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search 15 tools..." className="w-full pl-7 pr-3 py-1.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-xs focus:outline-none focus:border-green-500" />
                     </div>
                   </div>
                   <div className="overflow-y-auto p-2 space-y-1">

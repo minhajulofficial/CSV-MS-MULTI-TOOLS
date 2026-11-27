@@ -80,7 +80,11 @@ class DarkArtGenerator {
 
     const floorY = h * this.rnd(seed, 10, 0.55, 0.75);
     const floorGrad = ctx.createLinearGradient(0, floorY, 0, h);
-    floorGrad.addColorStop(0, 'rgba(40,40,60,0.9)');
+    // Feathered top edge: the old gradient started opaque at floorY, so the
+    // floor read as a hard-edged band (a visible step against the scene
+    // above). It now fades in over the first ~25% of the floor height.
+    floorGrad.addColorStop(0, 'rgba(40,40,60,0)');
+    floorGrad.addColorStop(0.25, 'rgba(40,40,60,0.9)');
     floorGrad.addColorStop(0.3, 'rgba(20,20,35,0.8)');
     floorGrad.addColorStop(1, 'rgba(5,5,10,1)');
     ctx.fillStyle = floorGrad;
@@ -236,7 +240,10 @@ class DarkArtGenerator {
 
     for (let li = 0; li < numLights; li++) {
       const lightX = this.rnd(seed, 10 + li * 20, w * 0.05, w * 0.95);
-      const lightY = this.rnd(seed, 11 + li * 20, -h * 0.1, h * 0.1);
+      // Beam apex kept inside the canvas: the old range (-0.1h..0.1h) put the
+      // light source above the canvas in ~half of all draws, so the beam
+      // entered flat-cut at the top edge with no visible source.
+      const lightY = this.rnd(seed, 11 + li * 20, h * 0.02, h * 0.1);
       const coneAngle = this.rnd(seed, 12 + li * 20, 0.2, 0.5);
       const lightColor = li === 0 ? c1 : li === 1 ? c2 : c3;
 
@@ -297,7 +304,10 @@ class DarkArtGenerator {
 
     const floorY = h * this.rnd(seed, 30, 0.65, 0.78);
     const floorGrad = ctx.createLinearGradient(0, floorY, 0, h);
-    floorGrad.addColorStop(0, 'rgba(20,25,40,0.95)');
+    // Feathered top edge (see drawSmoke): the old opaque top stop drew a
+    // hard straight line across the canvas at floorY — the "floor band".
+    floorGrad.addColorStop(0, 'rgba(20,25,40,0)');
+    floorGrad.addColorStop(0.12, 'rgba(20,25,40,0.95)');
     floorGrad.addColorStop(0.5, 'rgba(10,12,20,0.9)');
     floorGrad.addColorStop(1, 'rgba(2,3,8,1)');
     ctx.fillStyle = floorGrad;
@@ -325,6 +335,16 @@ class DarkArtGenerator {
         ctx.fillRect(lightX - sw / 2, sy, sw, 2);
       }
     }
+
+    // Feather the reflection pools' top edge: the per-light reflection fills
+    // below are clipped hard at floorY, which re-created the floor band even
+    // with the floor gradient feathered. Fade from the scene base colour at
+    // floorY to transparent over the top 35% of the floor.
+    const edgeFade = ctx.createLinearGradient(0, floorY, 0, floorY + (h - floorY) * 0.35);
+    edgeFade.addColorStop(0, bg);
+    edgeFade.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = edgeFade;
+    ctx.fillRect(0, floorY, w, (h - floorY) * 0.35);
 
     for (let i = 0; i < 12; i++) {
       const sx = this.rnd(seed, 40 + i * 3, w * 0.1, w * 0.9);
@@ -625,7 +645,10 @@ class DarkArtGenerator {
     }
 
     const groundGrad = ctx.createLinearGradient(0, h * 0.75, 0, h);
-    groundGrad.addColorStop(0, 'rgba(0,10,5,0.8)');
+    // Feathered top edge (see drawSmoke): the old opaque top stop drew a
+    // hard straight line across the canvas at 0.75h — the "floor band".
+    groundGrad.addColorStop(0, 'rgba(0,10,5,0)');
+    groundGrad.addColorStop(0.15, 'rgba(0,10,5,0.8)');
     groundGrad.addColorStop(1, 'rgba(0,5,3,1)');
     ctx.fillStyle = groundGrad;
     ctx.fillRect(0, h * 0.75, w, h * 0.25);

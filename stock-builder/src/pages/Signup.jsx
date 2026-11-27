@@ -65,7 +65,7 @@ export default function Signup() {
           <h1 className="text-4xl font-extrabold leading-tight">Create your account</h1>
           <p className="text-green-100 mt-3">Join and start building stock images — same account as CSV Tree.</p>
           <div className="mt-8 space-y-3">
-            <div className="flex items-center gap-3 text-green-50"><div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center"><Zap size={14} /></div><span className="text-sm">16 generators, browser-only</span></div>
+            <div className="flex items-center gap-3 text-green-50"><div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center"><Zap size={14} /></div><span className="text-sm">15 generators, browser-only</span></div>
             <div className="flex items-center gap-3 text-green-50"><div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center"><Shield size={14} /></div><span className="text-sm">Same database & auth as CSV Tree</span></div>
             <div className="flex items-center gap-3 text-green-50"><div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center"><Check size={14} /></div><span className="text-sm">No card required</span></div>
           </div>

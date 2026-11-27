@@ -1,4 +1,4 @@
-// Stock Image Builder — an in-browser hub that bundles 16 procedural image
+// Stock Image Builder — an in-browser hub that bundles 15 procedural image
 // generators previously shipped as separate Chrome extensions. Everything
 // runs locally on a <canvas>; no upload, no signup, no API keys.
 //
@@ -11,7 +11,7 @@ import React, { useState } from 'react';
 import {
   Layers, Flame, Heart, Zap, Star, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Shapes, Badge, Wand2, Lightbulb, SquareStack, Sun,
+  Shapes, Badge, Wand2, Lightbulb, SquareStack,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -35,7 +35,6 @@ import TextBadge from '../tools/stock/TextBadge';
 import TornPaperSticker from '../tools/stock/TornPaperSticker';
 import Y2KHalftone from '../tools/stock/Y2KHalftone';
 import StageSpotlight from '../tools/stock/StageSpotlight';
-import LightFXPro from '../tools/stock/LightFXPro';
 
 const TOOLS = [
   { id: 'neon',     label: 'Neon Background', Icon: Zap },
@@ -53,7 +52,6 @@ const TOOLS = [
   { id: 'stagefx',  label: 'Stage FX',        Icon: Tv },
   { id: 'spotlight',label: 'Spotlight',        Icon: Lightbulb },
   { id: 'halftone', label: 'Y2K Halftone',    Icon: ImageIcon },
-  { id: 'lightfx',  label: 'Light FX',        Icon: Sun },
 ];
 
 function renderTool(id) {
@@ -73,7 +71,6 @@ function renderTool(id) {
     case 'stagefx': return <StageFX />;
     case 'spotlight': return <StageSpotlight />;
     case 'halftone': return <Y2KHalftone />;
-    case 'lightfx': return <LightFXPro />;
     default: return <NeonBackground />;
   }
 }
@@ -98,7 +95,7 @@ export default function ToolStockBuilder() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Stock Image Builder</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Sixteen procedural image generators bundled into one workspace — canvases, gradients, posters, stickers, flares and patterns for your stock library. Everything runs locally in your browser.
+                Fifteen procedural image generators bundled into one workspace — canvases, gradients, posters, stickers, flares and patterns for your stock library. Everything runs locally in your browser.
               </p>
             </div>
           </header>
