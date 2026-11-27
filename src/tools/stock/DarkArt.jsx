@@ -1,934 +1,538 @@
-/* eslint-disable */
+/* Circuit Generator — Dark Art rework (2026-11-27).
+ *
+ * User scope: rename the tool to "Circuit Generator"; keep ONLY the
+ * Circuit preset (main) and add closely-related Circuit variants; drop
+ * every other preset design. The old multi-style presets and their draw
+ * code are gone — this file draws circuit boards only.
+ *
+ * HARD RULE (user, applies to every tool):
+ * "ek image duibar gen korbe na, per genaret e new image make korbe" —
+ * NEVER generate the same image twice; EVERY Generate produces a NEW
+ * unique image. How it is enforced here (same pattern as Neon):
+ *   - Every generation rolls a crypto-random seed (randomSeed).
+ *   - rollPlan(seed) deterministically samples a full board (grid,
+ *     traces, nodes, buses, variant) from that seed.
+ *   - planSignature(plan) is a stable string of the board's content
+ *     (NOT the seed) — two plans with the same signature would render
+ *     the same image.
+ *   - createUniquePlan keeps a session-level Set of used signatures and
+ *     re-rolls with a fresh seed until the signature is new (with a
+ *     variant-bump fallback so it can never return a repeat).
+ *   - The canvas draw and the SVG replay render the SAME stored plan
+ *     (planRef), so the exported SVG matches the JPG on screen.
+ * Seeded determinism is kept: rollPlan(same seed, same opts) always gives
+ * the same plan, so a board can be reproduced from its seed.
+ */
 
 import React, { useRef, useState, useCallback } from 'react';
-import { Sparkles, Palette, Ruler, Image as ImageIcon, RefreshCw, ArrowLeftRight } from 'lucide-react';
+import { CircuitBoard, Palette, Ruler, Image as ImageIcon, RefreshCw, ArrowLeftRight } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
 import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
-import { VectorRecorder } from './vectorRecorder.js';
-
-// Neon LED minimum dot brightness (follow-up fix): the radial falloff fades
-// edge dots toward 0, so without a floor the field thins out to nothing at
-// the corners. Every dot keeps at least this brightness, so the grid stays
-// visible edge to edge while the centre-to-edge falloff shape is preserved.
-const NEON_DOT_MIN_BRIGHTNESS = 0.2;
-
-class DarkArtGenerator {
-  constructor() {
-    this.generationCount = 0;
-    this.lastSeed = null;
-    this.usedSeeds = new Set();
-  }
-
-  getUniqueSeed() {
-    let seed;
-    do {
-      seed = Date.now() + Math.random() * 1e12 + Math.random() * 1e8;
-    } while (this.usedSeeds.has(Math.floor(seed)));
-    this.usedSeeds.add(Math.floor(seed));
-    if (this.usedSeeds.size > 1000) {
-      const first = this.usedSeeds.values().next().value;
-      this.usedSeeds.delete(first);
-    }
-    this.lastSeed = seed;
-    return seed;
-  }
-
-  seededRandom(seed, index = 0) {
-    const x = Math.sin(seed * 9301 + index * 49297 + 233) * 10000;
-    return x - Math.floor(x);
-  }
-
-  rnd(seed, index, min, max) {
-    return min + this.seededRandom(seed, index) * (max - min);
-  }
-
-  pick(seed, index, arr) {
-    return arr[Math.floor(this.seededRandom(seed, index) * arr.length)];
-  }
-
-  async generate(canvas, options) {
-    const seed = this.getUniqueSeed();
-    const { width, height, style, colors, bgColor } = options;
-    const ctx = canvas.getContext('2d');
-
-    canvas.width = width;
-    canvas.height = height;
-
-    const styles = ['smoke', 'neon', 'spotlight', 'galaxy', 'lava', 'circuit', 'aurora', 'geometric', 'plasma', 'mixed'];
-    const actualStyle = style === 'random' ? this.pick(seed, 0, styles) : style;
-
-    const c1 = colors.color1 || '#0066ff';
-    const c2 = colors.color2 || '#00ffff';
-    const c3 = colors.color3 || '#ff0066';
-    const bg = bgColor || '#000000';
-
-    switch (actualStyle) {
-      case 'smoke': await this.drawSmoke(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'neon': await this.drawNeonLED(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'spotlight': await this.drawSpotlight(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'galaxy': await this.drawGalaxy(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'lava': await this.drawLava(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'circuit': await this.drawCircuit(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'aurora': await this.drawAurora(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'geometric': await this.drawGeometric(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'plasma': await this.drawPlasma(ctx, seed, width, height, c1, c2, c3, bg); break;
-      case 'mixed': await this.drawMixed(ctx, seed, width, height, c1, c2, c3, bg); break;
-      default: await this.drawSmoke(ctx, seed, width, height, c1, c2, c3, bg);
-    }
-
-    this.generationCount++;
-    return { seed, style: actualStyle };
-  }
-
-  async drawSmoke(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const floorY = h * this.rnd(seed, 10, 0.55, 0.75);
-    const floorGrad = ctx.createLinearGradient(0, floorY, 0, h);
-    // Feathered top edge: the old gradient started opaque at floorY, so the
-    // floor read as a hard-edged band (a visible step against the scene
-    // above). It now fades in over the first ~25% of the floor height.
-    floorGrad.addColorStop(0, 'rgba(40,40,60,0)');
-    floorGrad.addColorStop(0.25, 'rgba(40,40,60,0.9)');
-    floorGrad.addColorStop(0.3, 'rgba(20,20,35,0.8)');
-    floorGrad.addColorStop(1, 'rgba(5,5,10,1)');
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, floorY, w, h - floorY);
-
-    const refGrad = ctx.createLinearGradient(w * 0.1, floorY, w * 0.9, floorY);
-    refGrad.addColorStop(0, 'transparent');
-    refGrad.addColorStop(0.3, this.hexToRgba(c1, 0.3));
-    refGrad.addColorStop(0.5, this.hexToRgba(c2, 0.5));
-    refGrad.addColorStop(0.7, this.hexToRgba(c1, 0.3));
-    refGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = refGrad;
-    ctx.fillRect(0, floorY - 2, w, 4);
-
-    const smokeCount = Math.floor(this.rnd(seed, 20, 8, 18));
-    for (let i = 0; i < smokeCount; i++) {
-      const sx = this.rnd(seed, 30 + i * 7, -w * 0.2, w * 1.2);
-      const sy = this.rnd(seed, 31 + i * 7, floorY * 0.2, floorY * 0.95);
-      const sr = this.rnd(seed, 32 + i * 7, w * 0.08, w * 0.35);
-      const alpha = this.rnd(seed, 33 + i * 7, 0.05, 0.25);
-      const hue = this.rnd(seed, 34 + i * 7, 0, 1);
-
-      const smokeColor = hue < 0.4 ? c1 : hue < 0.7 ? c2 : c3;
-      const smokeGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
-      smokeGrad.addColorStop(0, this.hexToRgba(smokeColor, alpha));
-      smokeGrad.addColorStop(0.4, this.hexToRgba(smokeColor, alpha * 0.5));
-      smokeGrad.addColorStop(0.8, this.hexToRgba('#ffffff', alpha * 0.15));
-      smokeGrad.addColorStop(1, 'transparent');
-
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.scale(1, this.rnd(seed, 35 + i * 7, 0.3, 0.7));
-      ctx.translate(-sx, -sy);
-      ctx.fillStyle = smokeGrad;
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, sr, sr, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    const mistY = floorY * this.rnd(seed, 50, 0.85, 1.0);
-    const mistGrad = ctx.createLinearGradient(0, mistY - h * 0.15, 0, mistY + h * 0.1);
-    mistGrad.addColorStop(0, 'transparent');
-    mistGrad.addColorStop(0.5, `rgba(200,210,255,${this.rnd(seed, 51, 0.06, 0.18)})`);
-    mistGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = mistGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    for (let i = 0; i < 5; i++) {
-      const bx = this.rnd(seed, 60 + i, w * 0.1, w * 0.9);
-      const by = this.rnd(seed, 61 + i, floorY * 0.1, floorY * 0.6);
-      const br = this.rnd(seed, 62 + i, w * 0.05, w * 0.15);
-      const bg2 = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-      bg2.addColorStop(0, `rgba(255,255,255,${this.rnd(seed, 63 + i, 0.1, 0.3)})`);
-      bg2.addColorStop(1, 'transparent');
-      ctx.fillStyle = bg2;
-      ctx.fillRect(0, 0, w, h);
-    }
-  }
-
-  async drawNeonLED(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, this.hexToRgba(c1, 0.2));
-    bgGrad.addColorStop(0.5, this.hexToRgba(c2, 0.1));
-    bgGrad.addColorStop(1, 'rgba(0,0,5,0.95)');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    const dotSpacingX = this.rnd(seed, 100, w * 0.025, w * 0.05);
-    const dotSpacingY = this.rnd(seed, 101, h * 0.025, h * 0.055);
-    const dotRadius = this.rnd(seed, 102, dotSpacingX * 0.15, dotSpacingX * 0.3);
-
-    const cols = Math.ceil(w / dotSpacingX) + 2;
-    const rows = Math.ceil(h * 0.85 / dotSpacingY) + 2;
-
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const x = c * dotSpacingX + (r % 2) * dotSpacingX * 0.5;
-        const y = r * dotSpacingY;
-        const distFromCenter = Math.sqrt(Math.pow(x - w / 2, 2) + Math.pow(y - h * 0.4, 2));
-        const maxDist = Math.sqrt(Math.pow(w / 2, 2) + Math.pow(h * 0.5, 2));
-        // ROOT-CAUSE FIX (follow-up): the dot grid overshoots the canvas —
-        // cols = ceil(w / spacingX) + 2, so the last column sits at
-        // x ≈ w + spacingX…w + 2.5·spacingX — and corner dots have
-        // distFromCenter > maxDist, so 1 - dist/maxDist goes NEGATIVE.
-        // Math.pow(negative, 1.5) is NaN, so brightness and alpha became
-        // NaN and the first such dot threw inside addColorStop
-        // ('rgba(…,NaN)'), aborting the whole draw mid-loop: only row 0
-        // ever painted, and the perspective lines + beam bar never ran.
-        // The last dot ALWAYS exceeds maxDist at default size (dist ≥
-        // ~1839 > 1802.8 for every spacing in range), so the draw could
-        // never complete on any seed. Clamp the falloff at 0 so brightness
-        // can never be NaN, and floor it so no dot can fade to invisible.
-        const falloff = Math.max(0, 1 - distFromCenter / maxDist);
-        const brightness = Math.max(NEON_DOT_MIN_BRIGHTNESS, Math.pow(falloff, 1.5) * this.rnd(seed, 200 + r * 100 + c, 0.3, 1.2));
-        if (brightness <= 0) continue;
-
-        const alpha = Math.min(1, brightness * 0.9);
-        const colorChoice = this.seededRandom(seed, 300 + r * 50 + c);
-        let dotColor;
-        if (colorChoice < 0.5) dotColor = c1;
-        else if (colorChoice < 0.8) dotColor = c2;
-        else dotColor = c3;
-
-        const glowGrad = ctx.createRadialGradient(x, y, 0, x, y, dotRadius * 4);
-        glowGrad.addColorStop(0, this.hexToRgba(dotColor, alpha * 0.6));
-        glowGrad.addColorStop(0.4, this.hexToRgba(dotColor, alpha * 0.15));
-        glowGrad.addColorStop(1, 'transparent');
-        ctx.fillStyle = glowGrad;
-        ctx.beginPath();
-        ctx.arc(x, y, dotRadius * 4, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = this.hexToRgba('#ffffff', alpha * 0.9);
-        ctx.beginPath();
-        ctx.arc(x, y, dotRadius * brightness, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = this.hexToRgba(dotColor, alpha * 0.7);
-        ctx.beginPath();
-        ctx.arc(x, y, dotRadius * brightness * 0.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    const floorY = h * this.rnd(seed, 110, 0.72, 0.85);
-    ctx.strokeStyle = this.hexToRgba(c2, 0.3);
-    ctx.lineWidth = w * 0.001;
-
-    const vp = { x: w / 2 + this.rnd(seed, 120, -w * 0.2, w * 0.2), y: floorY };
-    const lineCount = 15;
-    for (let i = 0; i <= lineCount; i++) {
-      const startX = (i / lineCount) * w;
-      ctx.beginPath();
-      ctx.moveTo(vp.x, vp.y);
-      ctx.lineTo(startX, h);
-      ctx.globalAlpha = 0.3;
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-
-    const beamGrad = ctx.createLinearGradient(w * 0.2, floorY, w * 0.8, floorY);
-    beamGrad.addColorStop(0, 'transparent');
-    beamGrad.addColorStop(0.4, this.hexToRgba(c2, 0.8));
-    beamGrad.addColorStop(0.5, this.hexToRgba('#ffffff', 0.9));
-    beamGrad.addColorStop(0.6, this.hexToRgba(c2, 0.8));
-    beamGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = beamGrad;
-    ctx.fillRect(0, floorY - 2, w, 4);
-  }
-
-  async drawSpotlight(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const darkGrad = ctx.createRadialGradient(w / 2, h * 0.3, 0, w / 2, h * 0.3, w * 0.8);
-    darkGrad.addColorStop(0, 'rgba(10,10,25,0.8)');
-    darkGrad.addColorStop(1, 'rgba(0,0,5,1)');
-    ctx.fillStyle = darkGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    const numLights = Math.floor(this.rnd(seed, 1, 1, 4));
-
-    for (let li = 0; li < numLights; li++) {
-      const lightX = this.rnd(seed, 10 + li * 20, w * 0.05, w * 0.95);
-      // Beam apex kept inside the canvas: the old range (-0.1h..0.1h) put the
-      // light source above the canvas in ~half of all draws, so the beam
-      // entered flat-cut at the top edge with no visible source.
-      const lightY = this.rnd(seed, 11 + li * 20, h * 0.02, h * 0.1);
-      const coneAngle = this.rnd(seed, 12 + li * 20, 0.2, 0.5);
-      const lightColor = li === 0 ? c1 : li === 1 ? c2 : c3;
-
-      const targetX = lightX + this.rnd(seed, 13 + li * 20, -w * 0.3, w * 0.3);
-      const targetY = h * this.rnd(seed, 14 + li * 20, 0.6, 0.9);
-
-      const angle = Math.atan2(targetY - lightY, targetX - lightX);
-      const coneLength = Math.sqrt(Math.pow(targetX - lightX, 2) + Math.pow(targetY - lightY, 2));
-
-      const numRays = 60;
-      for (let ray = 0; ray < numRays; ray++) {
-        const rayAngle = angle - coneAngle / 2 + (ray / numRays) * coneAngle;
-        const rayAlpha = (1 - Math.abs(ray / numRays - 0.5) * 2) * this.rnd(seed, 15 + li * 20 + ray, 0.02, 0.08);
-
-        ctx.save();
-        const x2 = lightX + Math.cos(rayAngle) * coneLength * 1.2;
-        const y2 = lightY + Math.sin(rayAngle) * coneLength * 1.2;
-
-        const rayGrad = ctx.createLinearGradient(lightX, lightY, x2, y2);
-        rayGrad.addColorStop(0, this.hexToRgba(lightColor, rayAlpha * 3));
-        rayGrad.addColorStop(0.3, this.hexToRgba(lightColor, rayAlpha));
-        rayGrad.addColorStop(1, 'transparent');
-
-        ctx.strokeStyle = rayGrad;
-        ctx.lineWidth = coneLength * 0.025;
-        ctx.beginPath();
-        ctx.moveTo(lightX, lightY);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      const beamGrad = ctx.createLinearGradient(lightX, lightY, targetX, targetY);
-      beamGrad.addColorStop(0, this.hexToRgba('#ffffff', 0.4));
-      beamGrad.addColorStop(0.2, this.hexToRgba(lightColor, 0.25));
-      beamGrad.addColorStop(0.7, this.hexToRgba(lightColor, 0.1));
-      beamGrad.addColorStop(1, 'transparent');
-
-      ctx.save();
-      const halfW = Math.tan(coneAngle / 2) * coneLength;
-      ctx.translate(lightX, lightY);
-      ctx.rotate(angle);
-
-      const coneShape = ctx.createLinearGradient(0, 0, coneLength, 0);
-      coneShape.addColorStop(0, this.hexToRgba('#ffffff', 0.2));
-      coneShape.addColorStop(0.5, this.hexToRgba(lightColor, 0.12));
-      coneShape.addColorStop(1, 'transparent');
-
-      ctx.fillStyle = coneShape;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(coneLength, -halfW);
-      ctx.lineTo(coneLength, halfW);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    const floorY = h * this.rnd(seed, 30, 0.65, 0.78);
-    const floorGrad = ctx.createLinearGradient(0, floorY, 0, h);
-    // Feathered top edge (see drawSmoke): the old opaque top stop drew a
-    // hard straight line across the canvas at floorY — the "floor band".
-    floorGrad.addColorStop(0, 'rgba(20,25,40,0)');
-    floorGrad.addColorStop(0.12, 'rgba(20,25,40,0.95)');
-    floorGrad.addColorStop(0.5, 'rgba(10,12,20,0.9)');
-    floorGrad.addColorStop(1, 'rgba(2,3,8,1)');
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, floorY, w, h - floorY);
-
-    for (let li = 0; li < numLights; li++) {
-      const lightX = this.rnd(seed, 10 + li * 20, w * 0.05, w * 0.95);
-      const lightColor = li === 0 ? c1 : li === 1 ? c2 : c3;
-      const refGrad = ctx.createRadialGradient(lightX, floorY, 0, lightX, floorY, w * 0.3);
-      refGrad.addColorStop(0, this.hexToRgba(lightColor, 0.3));
-      refGrad.addColorStop(0.3, this.hexToRgba(lightColor, 0.1));
-      refGrad.addColorStop(1, 'transparent');
-      ctx.fillStyle = refGrad;
-      ctx.fillRect(0, floorY, w, h - floorY);
-
-      const stripeCount = 8;
-      for (let s = 0; s < stripeCount; s++) {
-        const sy = floorY + s * (h - floorY) / stripeCount;
-        const sw = w * (1 - s / stripeCount) * 0.6;
-        const sg = ctx.createLinearGradient(lightX - sw / 2, sy, lightX + sw / 2, sy);
-        sg.addColorStop(0, 'transparent');
-        sg.addColorStop(0.5, this.hexToRgba(lightColor, 0.15 * (1 - s / stripeCount)));
-        sg.addColorStop(1, 'transparent');
-        ctx.fillStyle = sg;
-        ctx.fillRect(lightX - sw / 2, sy, sw, 2);
-      }
-    }
-
-    // Feather the reflection pools' top edge: the per-light reflection fills
-    // below are clipped hard at floorY, which re-created the floor band even
-    // with the floor gradient feathered. Fade from the scene base colour at
-    // floorY to transparent over the top 35% of the floor.
-    const edgeFade = ctx.createLinearGradient(0, floorY, 0, floorY + (h - floorY) * 0.35);
-    edgeFade.addColorStop(0, bg);
-    edgeFade.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = edgeFade;
-    ctx.fillRect(0, floorY, w, (h - floorY) * 0.35);
-
-    for (let i = 0; i < 12; i++) {
-      const sx = this.rnd(seed, 40 + i * 3, w * 0.1, w * 0.9);
-      const sy = this.rnd(seed, 41 + i * 3, h * 0.1, floorY);
-      const sr = this.rnd(seed, 42 + i * 3, w * 0.03, w * 0.12);
-      const sGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
-      sGrad.addColorStop(0, `rgba(100,120,160,${this.rnd(seed, 43 + i * 3, 0.02, 0.08)})`);
-      sGrad.addColorStop(1, 'transparent');
-      ctx.fillStyle = sGrad;
-      ctx.beginPath();
-      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  async drawGalaxy(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const spaceGrad = ctx.createRadialGradient(w * 0.5, h * 0.4, 0, w * 0.5, h * 0.4, w * 0.7);
-    spaceGrad.addColorStop(0, this.hexToRgba(c1, 0.15));
-    spaceGrad.addColorStop(0.4, this.hexToRgba(c2, 0.08));
-    spaceGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = spaceGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    const starCount = Math.floor(this.rnd(seed, 1, 500, 1500));
-    for (let i = 0; i < starCount; i++) {
-      const sx = this.rnd(seed, 10 + i * 3, 0, w);
-      const sy = this.rnd(seed, 11 + i * 3, 0, h);
-      const sr = this.rnd(seed, 12 + i * 3, 0.5, 3);
-      const alpha = this.rnd(seed, 13 + i * 3, 0.3, 1);
-
-      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (alpha > 0.7 && sr > 1.5) {
-        ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.4})`;
-        ctx.lineWidth = 0.5;
-        const len = sr * 4;
-        ctx.beginPath();
-        ctx.moveTo(sx - len, sy);
-        ctx.lineTo(sx + len, sy);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(sx, sy - len);
-        ctx.lineTo(sx, sy + len);
-        ctx.stroke();
-      }
-    }
-
-    for (let n = 0; n < 6; n++) {
-      const nx = this.rnd(seed, 100 + n * 10, 0, w);
-      const ny = this.rnd(seed, 101 + n * 10, 0, h);
-      const nr = this.rnd(seed, 102 + n * 10, w * 0.1, w * 0.4);
-      const nc = n % 3 === 0 ? c1 : n % 3 === 1 ? c2 : c3;
-      const nGrad = ctx.createRadialGradient(nx, ny, 0, nx, ny, nr);
-      nGrad.addColorStop(0, this.hexToRgba(nc, this.rnd(seed, 103 + n * 10, 0.15, 0.35)));
-      nGrad.addColorStop(0.5, this.hexToRgba(nc, this.rnd(seed, 104 + n * 10, 0.05, 0.15)));
-      nGrad.addColorStop(1, 'transparent');
-      ctx.fillStyle = nGrad;
-      ctx.save();
-      ctx.scale(1, this.rnd(seed, 105 + n * 10, 0.4, 0.9));
-      ctx.fillRect(0, 0, w, h * 2);
-      ctx.restore();
-    }
-
-    const coreX = w * this.rnd(seed, 200, 0.3, 0.7);
-    const coreY = h * this.rnd(seed, 201, 0.3, 0.7);
-    const coreGrad = ctx.createRadialGradient(coreX, coreY, 0, coreX, coreY, w * 0.3);
-    coreGrad.addColorStop(0, `rgba(255,255,240,0.8)`);
-    coreGrad.addColorStop(0.05, this.hexToRgba(c2, 0.7));
-    coreGrad.addColorStop(0.15, this.hexToRgba(c1, 0.4));
-    coreGrad.addColorStop(0.4, this.hexToRgba(c1, 0.1));
-    coreGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = coreGrad;
-    ctx.fillRect(0, 0, w, h);
-  }
-
-  async drawLava(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const warmC1 = '#ff3300';
-    const warmC2 = '#ff8800';
-    const warmC3 = '#ffcc00';
-
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, 'rgba(5,0,0,1)');
-    bgGrad.addColorStop(0.7, 'rgba(20,5,0,1)');
-    bgGrad.addColorStop(1, 'rgba(40,10,0,1)');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    const blobCount = Math.floor(this.rnd(seed, 1, 15, 30));
-    for (let i = 0; i < blobCount; i++) {
-      const bx = this.rnd(seed, 10 + i * 5, 0, w);
-      const by = this.rnd(seed, 11 + i * 5, 0, h);
-      const br = this.rnd(seed, 12 + i * 5, w * 0.03, w * 0.25);
-      const bc = this.pick(seed, 13 + i * 5, [warmC1, warmC2, warmC3]);
-      const ba = this.rnd(seed, 14 + i * 5, 0.1, 0.5);
-
-      const bGrad = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-      bGrad.addColorStop(0, this.hexToRgba('#ffffff', ba * 0.5));
-      bGrad.addColorStop(0.2, this.hexToRgba(bc, ba));
-      bGrad.addColorStop(0.7, this.hexToRgba(bc, ba * 0.3));
-      bGrad.addColorStop(1, 'transparent');
-      ctx.fillStyle = bGrad;
-      ctx.beginPath();
-      ctx.ellipse(bx, by, br, br * this.rnd(seed, 15 + i * 5, 0.3, 0.8), this.rnd(seed, 16 + i * 5, 0, Math.PI), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.strokeStyle = `rgba(255,100,0,0.5)`;
-    ctx.lineWidth = w * 0.003;
-    const crackCount = Math.floor(this.rnd(seed, 50, 5, 12));
-    for (let i = 0; i < crackCount; i++) {
-      const startX = this.rnd(seed, 60 + i * 10, 0, w);
-      const startY = this.rnd(seed, 61 + i * 10, h * 0.5, h);
-      ctx.beginPath();
-      ctx.moveTo(startX, startY);
-      let cx = startX, cy = startY;
-      const steps = Math.floor(this.rnd(seed, 62 + i * 10, 5, 15));
-      for (let s = 0; s < steps; s++) {
-        cx += this.rnd(seed, 63 + i * 10 + s, -w * 0.1, w * 0.1);
-        cy += this.rnd(seed, 64 + i * 10 + s, -h * 0.05, h * 0.08);
-        ctx.lineTo(cx, cy);
-      }
-      const crackGrad = ctx.createLinearGradient(startX, startY, cx, cy);
-      crackGrad.addColorStop(0, 'rgba(255,200,0,0.9)');
-      crackGrad.addColorStop(0.5, 'rgba(255,80,0,0.7)');
-      crackGrad.addColorStop(1, 'rgba(255,0,0,0.2)');
-      ctx.strokeStyle = crackGrad;
-      ctx.lineWidth = this.rnd(seed, 65 + i * 10, w * 0.001, w * 0.006);
-      ctx.stroke();
-    }
-
-    const glowGrad = ctx.createRadialGradient(w / 2, h * 0.8, 0, w / 2, h * 0.8, w * 0.6);
-    glowGrad.addColorStop(0, 'rgba(255,50,0,0.2)');
-    glowGrad.addColorStop(0.5, 'rgba(255,20,0,0.1)');
-    glowGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = glowGrad;
-    ctx.fillRect(0, 0, w, h);
-  }
-
-  async drawCircuit(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const bgGrad = ctx.createLinearGradient(0, 0, w, h);
-    bgGrad.addColorStop(0, this.hexToRgba(c1, 0.05));
-    bgGrad.addColorStop(1, this.hexToRgba(c2, 0.08));
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    const gridSize = this.rnd(seed, 1, w * 0.03, w * 0.08);
-    const lineAlpha = this.rnd(seed, 2, 0.1, 0.25);
-
-    ctx.strokeStyle = this.hexToRgba(c1, lineAlpha * 0.3);
-    ctx.lineWidth = 0.5;
-    for (let x = 0; x <= w; x += gridSize) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= h; y += gridSize) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-
-    const traceCount = Math.floor(this.rnd(seed, 10, 20, 50));
-    for (let t = 0; t < traceCount; t++) {
-      let tx = Math.round(this.rnd(seed, 20 + t * 8, 0, w / gridSize)) * gridSize;
-      let ty = Math.round(this.rnd(seed, 21 + t * 8, 0, h / gridSize)) * gridSize;
-      const traceColor = this.pick(seed, 22 + t * 8, [c1, c2, c3]);
-      const traceAlpha = this.rnd(seed, 23 + t * 8, 0.3, 0.9);
-      const segments = Math.floor(this.rnd(seed, 24 + t * 8, 4, 20));
-
-      const traceGrad = ctx.createLinearGradient(tx, ty, tx + gridSize * 10, ty);
-      traceGrad.addColorStop(0, this.hexToRgba(traceColor, 0));
-      traceGrad.addColorStop(0.3, this.hexToRgba(traceColor, traceAlpha));
-      traceGrad.addColorStop(0.7, this.hexToRgba(traceColor, traceAlpha));
-      traceGrad.addColorStop(1, this.hexToRgba(traceColor, 0));
-
-      ctx.strokeStyle = this.hexToRgba(traceColor, traceAlpha);
-      ctx.lineWidth = this.rnd(seed, 25 + t * 8, 1, 3);
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = traceColor;
-
-      ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      for (let s = 0; s < segments; s++) {
-        const dir = Math.floor(this.seededRandom(seed, 30 + t * 100 + s) * 4);
-        const steps = Math.floor(this.rnd(seed, 31 + t * 100 + s, 1, 5));
-        const dx = [gridSize, 0, -gridSize, 0][dir];
-        const dy = [0, gridSize, 0, -gridSize][dir];
-        tx += dx * steps;
-        ty += dy * steps;
-        tx = Math.max(0, Math.min(w, tx));
-        ty = Math.max(0, Math.min(h, ty));
-        ctx.lineTo(tx, ty);
-      }
-      ctx.stroke();
-
-      ctx.fillStyle = this.hexToRgba(traceColor, traceAlpha);
-      ctx.shadowBlur = 15;
-      ctx.beginPath();
-      ctx.arc(tx, ty, gridSize * 0.12, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.shadowBlur = 0;
-
-    const nodeCount = Math.floor(this.rnd(seed, 50, 10, 30));
-    for (let n = 0; n < nodeCount; n++) {
-      const nx = this.rnd(seed, 60 + n * 5, 0, w);
-      const ny = this.rnd(seed, 61 + n * 5, 0, h);
-      const nr = this.rnd(seed, 62 + n * 5, gridSize * 0.1, gridSize * 0.3);
-      const nc = this.pick(seed, 63 + n * 5, [c1, c2, c3]);
-      const nGrad = ctx.createRadialGradient(nx, ny, 0, nx, ny, nr * 5);
-      nGrad.addColorStop(0, this.hexToRgba('#ffffff', 0.9));
-      nGrad.addColorStop(0.3, this.hexToRgba(nc, 0.8));
-      nGrad.addColorStop(1, 'transparent');
-      ctx.fillStyle = nGrad;
-      ctx.beginPath();
-      ctx.arc(nx, ny, nr * 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  async drawAurora(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-    skyGrad.addColorStop(0, 'rgba(0,2,10,1)');
-    skyGrad.addColorStop(0.6, 'rgba(0,5,15,1)');
-    skyGrad.addColorStop(1, 'rgba(5,15,10,1)');
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    for (let i = 0; i < 300; i++) {
-      const sx = this.rnd(seed, 10 + i * 4, 0, w);
-      const sy = this.rnd(seed, 11 + i * 4, 0, h * 0.9);
-      const sa = this.rnd(seed, 12 + i * 4, 0.2, 0.8);
-      ctx.fillStyle = `rgba(255,255,255,${sa})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, this.rnd(seed, 13 + i * 4, 0.3, 1.5), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const curtainCount = Math.floor(this.rnd(seed, 100, 3, 7));
-    const auroraColors = [c1, c2, c3, '#00ff88', '#ff00aa', '#88ffff'];
-
-    for (let ci = 0; ci < curtainCount; ci++) {
-      const ac = this.pick(seed, 110 + ci, auroraColors);
-      const startY = this.rnd(seed, 120 + ci * 5, h * 0.05, h * 0.45);
-      const endY = startY + this.rnd(seed, 121 + ci * 5, h * 0.15, h * 0.5);
-      const waviness = this.rnd(seed, 122 + ci * 5, 10, 40);
-
-      ctx.save();
-      ctx.globalAlpha = this.rnd(seed, 123 + ci * 5, 0.3, 0.7);
-
-      const path = ctx.beginPath();
-      ctx.moveTo(0, startY);
-
-      const segments = 50;
-      for (let s = 0; s <= segments; s++) {
-        const sx = (s / segments) * w;
-        const sy = startY + Math.sin(s * waviness / segments + ci) * h * 0.05
-          + Math.sin(s * waviness * 2 / segments + ci * 3) * h * 0.02;
-        if (s === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      }
-
-      for (let s = segments; s >= 0; s--) {
-        const sx = (s / segments) * w;
-        const sy = endY + Math.sin(s * waviness / segments + ci + 1) * h * 0.05;
-        ctx.lineTo(sx, sy);
-      }
-      ctx.closePath();
-
-      const aGrad = ctx.createLinearGradient(0, startY, 0, endY);
-      aGrad.addColorStop(0, 'transparent');
-      aGrad.addColorStop(0.2, this.hexToRgba(ac, 0.8));
-      aGrad.addColorStop(0.5, this.hexToRgba(ac, 0.5));
-      aGrad.addColorStop(0.8, this.hexToRgba(ac, 0.3));
-      aGrad.addColorStop(1, 'transparent');
-
-      ctx.fillStyle = aGrad;
-      ctx.fill(path);
-      ctx.restore();
-    }
-
-    const groundGrad = ctx.createLinearGradient(0, h * 0.75, 0, h);
-    // Feathered top edge (see drawSmoke): the old opaque top stop drew a
-    // hard straight line across the canvas at 0.75h — the "floor band".
-    groundGrad.addColorStop(0, 'rgba(0,10,5,0)');
-    groundGrad.addColorStop(0.15, 'rgba(0,10,5,0.8)');
-    groundGrad.addColorStop(1, 'rgba(0,5,3,1)');
-    ctx.fillStyle = groundGrad;
-    ctx.fillRect(0, h * 0.75, w, h * 0.25);
-  }
-
-  async drawGeometric(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const shapeCount = Math.floor(this.rnd(seed, 1, 20, 60));
-    const shapeTypes = ['triangle', 'rect', 'hexagon', 'diamond', 'circle'];
-
-    for (let i = 0; i < shapeCount; i++) {
-      const sx = this.rnd(seed, 10 + i * 10, -w * 0.1, w * 1.1);
-      const sy = this.rnd(seed, 11 + i * 10, -h * 0.1, h * 1.1);
-      const size = this.rnd(seed, 12 + i * 10, w * 0.02, w * 0.25);
-      const angle = this.rnd(seed, 13 + i * 10, 0, Math.PI * 2);
-      const shapeType = this.pick(seed, 14 + i * 10, shapeTypes);
-      const shapeColor = this.pick(seed, 15 + i * 10, [c1, c2, c3]);
-      const alpha = this.rnd(seed, 16 + i * 10, 0.05, 0.4);
-      const filled = this.seededRandom(seed, 17 + i * 10) > 0.5;
-
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(angle);
-      ctx.globalAlpha = alpha;
-
-      if (filled) {
-        const grd = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
-        grd.addColorStop(0, this.hexToRgba(shapeColor, 0.8));
-        grd.addColorStop(0.5, this.hexToRgba(shapeColor, 0.4));
-        grd.addColorStop(1, 'transparent');
-        ctx.fillStyle = grd;
-      } else {
-        ctx.strokeStyle = shapeColor;
-        ctx.lineWidth = this.rnd(seed, 18 + i * 10, 1, 4);
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = shapeColor;
-      }
-
-      ctx.beginPath();
-      switch (shapeType) {
-        case 'triangle':
-          ctx.moveTo(0, -size);
-          ctx.lineTo(size * 0.866, size * 0.5);
-          ctx.lineTo(-size * 0.866, size * 0.5);
-          ctx.closePath();
-          break;
-        case 'rect':
-          ctx.rect(-size, -size * 0.6, size * 2, size * 1.2);
-          break;
-        case 'hexagon':
-          for (let v = 0; v < 6; v++) {
-            const vx = size * Math.cos((v * 60 - 30) * Math.PI / 180);
-            const vy = size * Math.sin((v * 60 - 30) * Math.PI / 180);
-            v === 0 ? ctx.moveTo(vx, vy) : ctx.lineTo(vx, vy);
-          }
-          ctx.closePath();
-          break;
-        case 'diamond':
-          ctx.moveTo(0, -size);
-          ctx.lineTo(size * 0.6, 0);
-          ctx.lineTo(0, size);
-          ctx.lineTo(-size * 0.6, 0);
-          ctx.closePath();
-          break;
-        case 'circle':
-          ctx.arc(0, 0, size, 0, Math.PI * 2);
-          break;
-      }
-
-      filled ? ctx.fill() : ctx.stroke();
-      ctx.restore();
-    }
-
-    ctx.globalAlpha = 1;
-    ctx.shadowBlur = 0;
-
-    const ovGrad = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w * 0.6);
-    ovGrad.addColorStop(0, this.hexToRgba(c1, 0.1));
-    ovGrad.addColorStop(0.5, this.hexToRgba(c2, 0.05));
-    ovGrad.addColorStop(1, 'transparent');
-    ctx.fillStyle = ovGrad;
-    ctx.fillRect(0, 0, w, h);
-  }
-
-  async drawPlasma(ctx, seed, w, h, c1, c2, c3, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    const pw = Math.min(w, 400);
-    const ph = Math.min(h, 225);
-    const imageData = ctx.createImageData(pw, ph);
-    const data = imageData.data;
-
-    const freq1 = this.rnd(seed, 1, 1, 5);
-    const freq2 = this.rnd(seed, 2, 1, 5);
-    const freq3 = this.rnd(seed, 3, 1, 4);
-    const freq4 = this.rnd(seed, 4, 1, 4);
-
-    const rgb1 = this.hexToRgbArr(c1);
-    const rgb2 = this.hexToRgbArr(c2);
-    const rgb3 = this.hexToRgbArr(c3);
-
-    for (let py = 0; py < ph; py++) {
-      for (let px = 0; px < pw; px++) {
-        const v1 = Math.sin(px * freq1 / pw * Math.PI * 4);
-        const v2 = Math.sin(py * freq2 / ph * Math.PI * 4);
-        const v3 = Math.sin((px * freq3 + py * freq4) / pw * Math.PI * 3);
-        const v4 = Math.sin(Math.sqrt((px - pw / 2) ** 2 + (py - ph / 2) ** 2) * freq1 / pw * Math.PI * 8);
-        const v = (v1 + v2 + v3 + v4) / 4;
-        const t = (v + 1) / 2;
-
-        let r, g, b;
-        if (t < 0.5) {
-          const tt = t * 2;
-          r = rgb1[0] * (1 - tt) + rgb2[0] * tt;
-          g = rgb1[1] * (1 - tt) + rgb2[1] * tt;
-          b = rgb1[2] * (1 - tt) + rgb2[2] * tt;
-        } else {
-          const tt = (t - 0.5) * 2;
-          r = rgb2[0] * (1 - tt) + rgb3[0] * tt;
-          g = rgb2[1] * (1 - tt) + rgb3[1] * tt;
-          b = rgb2[2] * (1 - tt) + rgb3[2] * tt;
-        }
-
-        const idx = (py * pw + px) * 4;
-        data[idx] = Math.floor(r);
-        data[idx + 1] = Math.floor(g);
-        data[idx + 2] = Math.floor(b);
-        data[idx + 3] = 255;
-      }
-    }
-
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = pw;
-    tempCanvas.height = ph;
-    const tempCtx = tempCanvas.getContext('2d');
-    tempCtx.putImageData(imageData, 0, 0);
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(tempCanvas, 0, 0, w, h);
-
-    const vigGrad = ctx.createRadialGradient(w / 2, h / 2, h * 0.2, w / 2, h / 2, w * 0.7);
-    vigGrad.addColorStop(0, 'transparent');
-    vigGrad.addColorStop(1, 'rgba(0,0,0,0.5)');
-    ctx.fillStyle = vigGrad;
-    ctx.fillRect(0, 0, w, h);
-  }
-
-  async drawMixed(ctx, seed, w, h, c1, c2, c3, bg) {
-    const base = this.pick(seed, 0, ['smoke', 'spotlight', 'neon']);
-    const overlay = this.pick(seed, 1, ['geometric', 'circuit', 'galaxy']);
-
-    if (base === 'smoke') await this.drawSmoke(ctx, seed, w, h, c1, c2, c3, bg);
-    else if (base === 'spotlight') await this.drawSpotlight(ctx, seed, w, h, c1, c2, c3, bg);
-    else await this.drawNeonLED(ctx, seed, w, h, c1, c2, c3, bg);
-
-    ctx.globalAlpha = 0.4;
-    const overlayCanvas = document.createElement('canvas');
-    overlayCanvas.width = w;
-    overlayCanvas.height = h;
-    const overlayCtx = overlayCanvas.getContext('2d');
-    overlayCtx.clearRect(0, 0, w, h);
-
-    if (overlay === 'geometric') await this.drawGeometric(overlayCtx, seed + 1, w, h, c1, c2, c3, 'transparent');
-    else if (overlay === 'circuit') await this.drawCircuit(overlayCtx, seed + 2, w, h, c1, c2, c3, 'rgba(0,0,0,0)');
-    else await this.drawGalaxy(overlayCtx, seed + 3, w, h, c1, c2, c3, 'rgba(0,0,0,0)');
-
-    ctx.drawImage(overlayCanvas, 0, 0);
-    ctx.globalAlpha = 1;
-  }
-
-  hexToRgba(hex, alpha = 1) {
-    const r = parseInt(hex.slice(1, 3), 16);
-    const g = parseInt(hex.slice(3, 5), 16);
-    const b = parseInt(hex.slice(5, 7), 16);
-    return `rgba(${r},${g},${b},${alpha})`;
-  }
-
-  hexToRgbArr(hex) {
-    return [
-      parseInt(hex.slice(1, 3), 16),
-      parseInt(hex.slice(3, 5), 16),
-      parseInt(hex.slice(5, 7), 16)
-    ];
-  }
-
-  randomColor(seed, index) {
-    const hue = Math.floor(this.seededRandom(seed, index) * 360);
-    const sat = Math.floor(70 + this.seededRandom(seed, index + 1) * 30);
-    const lig = Math.floor(40 + this.seededRandom(seed, index + 2) * 30);
-    return this.hslToHex(hue, sat, lig);
-  }
-
-  hslToHex(h, s, l) {
-    s /= 100; l /= 100;
-    const a = s * Math.min(l, 1 - l);
-    const f = (n) => {
-      const k = (n + h / 30) % 12;
-      const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-      return Math.round(255 * color).toString(16).padStart(2, '0');
-    };
-    return `#${f(0)}${f(8)}${f(4)}`;
-  }
-
-  randomBgColor(seed) {
-    const options = [
-      '#000000', '#050508', '#030308', '#02020a',
-      '#080010', '#001008', '#100800', '#080008',
-      '#000510', '#001520', '#150010', '#100500'
-    ];
-    return this.pick(seed, 999, options);
-  }
+import { drawToFormats } from './vectorRecorder.js';
+
+// --- Seeded RNG (mulberry32) ------------------------------------------------
+// All randomness in this tool flows through a seeded RNG, never through an
+// unseeded source. That is what makes a plan reproducible from its seed —
+// and what lets the no-repeat rule be enforced on the plan's content
+// instead of on luck.
+export function createRng(seed) {
+  let a = (seed >>> 0) || 0x9e3779b9;
+  const next = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    next,
+    range: (min, max) => min + next() * (max - min),
+    int: (min, max) => Math.floor(min + next() * (max - min + 1)),
+    pick: (arr) => arr[Math.floor(next() * arr.length)],
+    chance: (p) => next() < p,
+  };
 }
 
-const STYLE_OPTIONS = [
-  { id: 'random', label: 'Random' },
-  { id: 'smoke', label: 'Smoke' },
-  { id: 'neon', label: 'Neon LED' },
-  { id: 'spotlight', label: 'Spotlight' },
-  { id: 'galaxy', label: 'Galaxy' },
-  { id: 'lava', label: 'Lava' },
-  { id: 'circuit', label: 'Circuit' },
-  { id: 'aurora', label: 'Aurora' },
-  { id: 'geometric', label: 'Geometric' },
-  { id: 'plasma', label: 'Plasma' }
-];
+// Crypto-random 32-bit seed for every generation. Falls back to a
+// time-derived value where WebCrypto is unavailable; uniqueness never
+// depends on the seed source alone — createUniquePlan rejects repeats by
+// signature no matter where the seed came from. The fallback mixes in a
+// monotonic counter, so two calls in the same microsecond still get
+// different seeds (a bare time-derived value collides in a tight loop).
+let fallbackCounter = 0;
+export function randomSeed() {
+  try {
+    // `window` is in the lint env's browser globals; `globalThis` is not.
+    // In Node (tests) `window` is undefined and the typeof guard falls
+    // through to the time-derived seed below.
+    const w = typeof window !== 'undefined' ? window : null;
+    const c = w && w.crypto;
+    if (c && typeof c.getRandomValues === 'function') {
+      const a = new Uint32Array(1);
+      c.getRandomValues(a);
+      return a[0] >>> 0;
+    }
+  } catch {
+    // fall through to the time-derived seed below
+  }
+  const t = (Date.now() % 4294967296) >>> 0;
+  const p = typeof performance !== 'undefined' ? Math.floor(performance.now() * 1000) >>> 0 : 0;
+  fallbackCounter = (fallbackCounter + 1) >>> 0;
+  return ((Math.imul(t ^ 0x9e3779b9, 2654435761) ^ p ^ Math.imul(fallbackCounter, 0x85ebca6b)) >>> 0) || 1;
+}
+
+// Quantise a sampled value so plan signatures are stable strings.
+const q = (v) => Math.round(v * 1000) / 1000;
+
+function hexToRgba(hex, alpha = 1) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function hslToHex(h, s, l) {
+  s /= 100;
+  l /= 100;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+// A fresh random palette (for the "Randomize Colors" button) from one
+// seeded RNG — three accent colours + a dark board background.
+export function randomPalette(seed) {
+  const rng = createRng(seed >>> 0 || 1);
+  const colorFromRng = () => {
+    const hue = Math.floor(rng.next() * 360);
+    const sat = Math.floor(70 + rng.next() * 30);
+    const lig = Math.floor(40 + rng.next() * 30);
+    return hslToHex(hue, sat, lig);
+  };
+  const bgs = [
+    '#000000', '#050508', '#030308', '#02020a',
+    '#080010', '#001008', '#100800', '#080008',
+    '#000510', '#001520', '#150010', '#100500',
+  ];
+  return {
+    c1: colorFromRng(),
+    c2: colorFromRng(),
+    c3: colorFromRng(),
+    bg: bgs[rng.int(0, bgs.length - 1)],
+  };
+}
+
+// --- Presets: Circuit family only -------------------------------------------
+// Every preset is a parameter set for the same board sampler — grid pitch,
+// trace count / length / width, glow, node count, and whether the board
+// carries parallel bus lines. Nothing outside the Circuit family ships.
+export const PRESETS = {
+  circuit: {
+    label: 'Circuit',
+    grid: [0.03, 0.08],
+    traces: [20, 50],
+    segs: [4, 20],
+    steps: [1, 5],
+    width: [0.0004, 0.001],
+    glow: 10,
+    nodes: [10, 30],
+    nodeR: [0.1, 0.3],
+    bus: false,
+  },
+  'circuit-dense': {
+    label: 'Dense Circuit',
+    grid: [0.015, 0.03],
+    traces: [60, 120],
+    segs: [4, 16],
+    steps: [1, 4],
+    width: [0.0002, 0.0005],
+    glow: 6,
+    nodes: [20, 50],
+    nodeR: [0.08, 0.2],
+    bus: false,
+  },
+  'circuit-minimal': {
+    label: 'Minimal Circuit',
+    grid: [0.06, 0.12],
+    traces: [8, 16],
+    segs: [6, 24],
+    steps: [2, 8],
+    width: [0.0002, 0.0005],
+    glow: 0,
+    nodes: [4, 10],
+    nodeR: [0.1, 0.25],
+    bus: false,
+  },
+  'circuit-glow': {
+    label: 'Glow Circuit',
+    grid: [0.03, 0.07],
+    traces: [15, 35],
+    segs: [4, 18],
+    steps: [1, 5],
+    width: [0.0007, 0.0017],
+    glow: 18,
+    nodes: [15, 35],
+    nodeR: [0.15, 0.35],
+    bus: false,
+  },
+  'circuit-bus': {
+    label: 'Bus Circuit',
+    grid: [0.04, 0.08],
+    traces: [12, 28],
+    segs: [3, 10],
+    steps: [1, 4],
+    width: [0.0004, 0.0009],
+    glow: 8,
+    nodes: [10, 25],
+    nodeR: [0.1, 0.3],
+    bus: true,
+  },
+};
+export const PRESET_NAMES = Object.keys(PRESETS);
+
+// --- Plan sampling (deterministic from a seed) ------------------------------
+// Positions are grid-cell integers; the cell is square in pixels
+// (cell = gridSize * W), so a plan is resolution-independent apart from
+// the aspect it was rolled for (stored on the plan; the component always
+// rolls a fresh plan when the ratio changes).
+function sampleBuses(rng, preset, cols, rows) {
+  if (!preset.bus) return [];
+  const count = rng.int(3, 6);
+  const buses = [];
+  for (let b = 0; b < count; b++) {
+    const orient = rng.int(0, 1); // 0 = horizontal, 1 = vertical
+    const pos = orient === 0 ? rng.int(1, rows - 1) : rng.int(1, cols - 1);
+    buses.push({
+      orient,
+      pos,
+      color: rng.int(0, 2),
+      width: q(rng.range(0.0006, 0.0012)),
+    });
+  }
+  return buses;
+}
+
+function sampleTraces(rng, preset, cols, rows, buses) {
+  const count = rng.int(preset.traces[0], preset.traces[1]);
+  const traces = [];
+  for (let t = 0; t < count; t++) {
+    // Half the traces on a bus board branch off a bus line, starting on
+    // the bus and leaving it at a right angle — the classic bus + stub
+    // look. The rest start anywhere on the grid.
+    let gx;
+    let gy;
+    let onBus = null;
+    if (preset.bus && buses.length > 0 && rng.chance(0.5)) {
+      onBus = buses[rng.int(0, buses.length - 1)];
+      if (onBus.orient === 1) {
+        gx = onBus.pos;
+        gy = rng.int(0, rows);
+      } else {
+        gx = rng.int(0, cols);
+        gy = onBus.pos;
+      }
+    } else {
+      gx = rng.int(0, cols);
+      gy = rng.int(0, rows);
+    }
+    const pts = [[gx, gy]];
+    const segs = rng.int(preset.segs[0], preset.segs[1]);
+    for (let s = 0; s < segs; s++) {
+      let dir;
+      if (s === 0 && onBus) {
+        // First step leaves the bus at a right angle.
+        dir = onBus.orient === 1 ? rng.pick([0, 2]) : rng.pick([1, 3]);
+      } else {
+        dir = rng.int(0, 3);
+      }
+      const steps = rng.int(preset.steps[0], preset.steps[1]);
+      if (dir === 0) gx = Math.min(cols, gx + steps);
+      else if (dir === 1) gy = Math.min(rows, gy + steps);
+      else if (dir === 2) gx = Math.max(0, gx - steps);
+      else gy = Math.max(0, gy - steps);
+      const last = pts[pts.length - 1];
+      if (last[0] !== gx || last[1] !== gy) pts.push([gx, gy]);
+    }
+    traces.push({
+      pts,
+      color: rng.int(0, 2),
+      alpha: q(rng.range(0.3, 0.9)),
+      width: q(rng.range(preset.width[0], preset.width[1])),
+    });
+  }
+  return traces;
+}
+
+function sampleNodes(rng, preset, cols, rows) {
+  const count = rng.int(preset.nodes[0], preset.nodes[1]);
+  const nodes = [];
+  for (let n = 0; n < count; n++) {
+    nodes.push({
+      gx: rng.int(0, cols),
+      gy: rng.int(0, rows),
+      r: q(rng.range(preset.nodeR[0], preset.nodeR[1])),
+      color: rng.int(0, 2),
+    });
+  }
+  return nodes;
+}
+
+// A plan is the complete, deterministic recipe for one board. Same seed +
+// same opts => byte-identical plan (deepEqual), so any board can be
+// reproduced from its seed.
+export function rollPlan(seed, opts = {}) {
+  const rng = createRng(seed);
+  const presetId = opts.preset && PRESETS[opts.preset] ? opts.preset : 'circuit';
+  const preset = PRESETS[presetId];
+  const palette = opts.customPalette || { bg: '#000000', c1: '#0066ff', c2: '#00ffff', c3: '#ff0066' };
+  const aspect = opts.aspect && opts.aspect > 0 ? q(opts.aspect) : 1.5;
+  const gridSize = q(rng.range(preset.grid[0], preset.grid[1]));
+  const cols = Math.max(4, Math.floor(1 / gridSize));
+  const rows = Math.max(4, Math.floor(1 / (gridSize * aspect)));
+  const buses = sampleBuses(rng, preset, cols, rows);
+  const traces = sampleTraces(rng, preset, cols, rows, buses);
+  const nodes = sampleNodes(rng, preset, cols, rows);
+  // variant: a small global rotation + offset applied at render time. It is
+  // part of the signature, so two otherwise-identical boards with
+  // different variants are different images — and it gives the re-roll
+  // fallback a guaranteed way to mint a fresh signature.
+  const variant = rng.int(0, 999);
+  return {
+    seed: seed >>> 0,
+    preset: presetId,
+    palette,
+    custom: !!opts.customPalette,
+    aspect,
+    gridSize,
+    lineAlpha: q(rng.range(0.1, 0.25)),
+    glow: preset.glow,
+    cols,
+    rows,
+    buses,
+    traces,
+    nodes,
+    variant,
+  };
+}
+
+// The signature is the plan's CONTENT (preset, palette, grid, traces,
+// nodes, buses, variant) — never the seed. Two plans with the same
+// signature render the same image; different signatures render different
+// images.
+export function planSignature(plan) {
+  return JSON.stringify([
+    plan.preset,
+    plan.palette,
+    plan.gridSize,
+    plan.aspect,
+    plan.lineAlpha,
+    plan.glow,
+    plan.buses,
+    plan.traces,
+    plan.nodes,
+    plan.variant,
+  ]);
+}
+
+// Roll fresh crypto-random plans until one is new to this session. `used` is
+// a Set of signatures (session-level; a new page load starts a fresh set).
+// `seedFn` is injectable so tests can force collisions. Returns
+// { plan, signature, attempts, rerolled }.
+export function createUniquePlan(used, opts = {}, seedFn = randomSeed) {
+  for (let attempt = 1; attempt <= 200; attempt++) {
+    const plan = rollPlan(seedFn(), opts);
+    const sig = planSignature(plan);
+    if (!used.has(sig)) {
+      used.add(sig);
+      return { plan, signature: sig, attempts: attempt, rerolled: attempt > 1 };
+    }
+  }
+  // Practically unreachable (200 fresh 32-bit seeds colliding on content):
+  // walk the variant dial on one plan until its signature is new. The
+  // variant changes the render, so the result is a genuinely different image.
+  let plan = rollPlan(seedFn(), opts);
+  for (let v = 0; v < 10000; v++) {
+    plan = { ...plan, variant: v };
+    const sig = planSignature(plan);
+    if (!used.has(sig)) {
+      used.add(sig);
+      return { plan, signature: sig, attempts: 201 + v, rerolled: true };
+    }
+  }
+  // Last resort (only if all 10,000 variants were somehow used): fresh seed.
+  plan = rollPlan(seedFn(), opts);
+  const sig = planSignature(plan);
+  used.add(sig);
+  return { plan, signature: sig, attempts: 10201, rerolled: true };
+}
+
+// --- Rendering (deterministic given a plan) ----------------------------------
+// renderPlan is a pure function of the plan — the same plan always renders
+// the same pixels, on canvas and in the SVG replay alike.
+export function renderPlan(ctx, W, H, plan) {
+  const pal = plan.palette;
+  const COLORS = [pal.c1, pal.c2, pal.c3];
+  const cell = plan.gridSize * W;
+
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+  bgGrad.addColorStop(0, hexToRgba(pal.c1, 0.05));
+  bgGrad.addColorStop(1, hexToRgba(pal.c2, 0.08));
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Small global rotation + offset from the variant dial.
+  const rot = ((plan.variant % 360) * 0.01 * Math.PI) / 180;
+  const ox = (((plan.variant >> 4) % 41) - 20) * (W / 3000);
+  const oy = (((plan.variant >> 9) % 41) - 20) * (W / 3000);
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(rot);
+  ctx.translate(-W / 2 + ox, -H / 2 + oy);
+
+  // Faint grid.
+  ctx.strokeStyle = hexToRgba(pal.c1, plan.lineAlpha * 0.3);
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= W; x += cell) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= H; y += cell) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+
+  // Parallel bus lines (Bus Circuit only).
+  for (const bus of plan.buses) {
+    const col = COLORS[bus.color];
+    ctx.strokeStyle = hexToRgba(col, 0.85);
+    ctx.lineWidth = Math.max(0.5, bus.width * W);
+    ctx.shadowBlur = plan.glow * (W / 3000);
+    ctx.shadowColor = col;
+    ctx.beginPath();
+    if (bus.orient === 0) {
+      ctx.moveTo(0, bus.pos * cell);
+      ctx.lineTo(W, bus.pos * cell);
+    } else {
+      ctx.moveTo(bus.pos * cell, 0);
+      ctx.lineTo(bus.pos * cell, H);
+    }
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+
+  // Traces: Manhattan polylines with a glowing end pad.
+  for (const tr of plan.traces) {
+    const col = COLORS[tr.color];
+    ctx.strokeStyle = hexToRgba(col, tr.alpha);
+    ctx.lineWidth = Math.max(0.5, tr.width * W);
+    ctx.shadowBlur = plan.glow * (W / 3000);
+    ctx.shadowColor = col;
+    ctx.beginPath();
+    tr.pts.forEach(([gx, gy], i) => {
+      const x = gx * cell;
+      const y = gy * cell;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    const last = tr.pts[tr.pts.length - 1];
+    ctx.fillStyle = hexToRgba(col, tr.alpha);
+    ctx.beginPath();
+    ctx.arc(last[0] * cell, last[1] * cell, cell * 0.12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+
+  // Nodes: glowing pads.
+  for (const nd of plan.nodes) {
+    const nx = nd.gx * cell;
+    const ny = nd.gy * cell;
+    const nr = nd.r * cell;
+    const nc = COLORS[nd.color];
+    const nGrad = ctx.createRadialGradient(nx, ny, 0, nx, ny, nr * 5);
+    nGrad.addColorStop(0, hexToRgba('#ffffff', 0.9));
+    nGrad.addColorStop(0.3, hexToRgba(nc, 0.8));
+    nGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = nGrad;
+    ctx.beginPath();
+    ctx.arc(nx, ny, nr * 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
 
 export default function DarkArt() {
-  const genRef = useRef(new DarkArtGenerator());
-  const drawDarkArtRef = useRef(null);
+  // No-repeat session state: every signature ever generated in this page
+  // session. A new page load starts a fresh set (the rule is per session:
+  // no image twice while you keep generating).
+  const usedSignaturesRef = useRef(new Set());
+  // The plan currently on screen. Both the canvas draw and the SVG export
+  // render THIS plan — the SVG can never be a different image than the JPG.
+  const planRef = useRef(null);
+  // True only while drawToFormats replays the draw for an SVG export.
+  const replayRef = useRef(false);
 
   const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState('3000');
   const [height, setHeight] = useState('2000');
-  const [style, setStyle] = useState('random');
+  const [style, setStyle] = useState('circuit');
   const [color1, setColor1] = useState('#0066ff');
   const [color2, setColor2] = useState('#00ffff');
   const [color3, setColor3] = useState('#ff0066');
   const [bgColor, setBgColor] = useState('#000000');
-  const [folder, setFolder] = useState('DarkArt_Exports');
+  const [folder, setFolder] = useState('Circuit_Exports');
 
   const handleRatioChange = (v) => {
     setRatio(v);
     if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
   };
 
-  const drawDarkArt = useCallback((canvas) => {
-      if (!canvas) return;
-      const [w, h] = resolveRatioSize(ratio, width, height);
-      genRef.current.generate(canvas, {
-        width: w,
-        height: h,
-        style,
-        colors: { color1, color2, color3 },
-        bgColor
+  const drawFnRef = useRef(null);
+
+  const drawCircuitArt = useCallback((canvas) => {
+    if (!canvas) return;
+    const [W, H] = resolveRatioSize(ratio, width, height);
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, W, H);
+    // Fresh generation (Generate button, Auto loop, first mount): roll a
+    // brand-new plan whose signature was never used this session. SVG
+    // replay: render the stored plan, never roll a new one.
+    if (!replayRef.current || !planRef.current) {
+      const { plan } = createUniquePlan(usedSignaturesRef.current, {
+        preset: style,
+        customPalette: { bg: bgColor, c1: color1, c2: color2, c3: color3 },
+        aspect: W / H,
       });
-    }, [ratio, width, height, style, color1, color2, color3, bgColor]);
-  drawDarkArtRef.current = drawDarkArt;
+      planRef.current = plan;
+    }
+    renderPlan(ctx, W, H, planRef.current);
+  }, [ratio, width, height, style, bgColor, color1, color2, color3]);
+  drawFnRef.current = drawCircuitArt;
+
+  // SVG export replays the CURRENT plan (same image as the canvas), not a
+  // fresh random one — the old code re-rolled on every export, so the SVG
+  // never matched the JPG on screen.
+  const buildSvg = useCallback(() => {
+    replayRef.current = true;
+    try {
+      return drawToFormats(drawFnRef.current);
+    } finally {
+      replayRef.current = false;
+    }
+  }, []);
 
   const g = useStockGenerator({
     fileBase: () => `${folder}_${Date.now()}`,
@@ -936,13 +540,8 @@ export default function DarkArt() {
     auto: false,
     autoDownload: false,
     intervalMs: 3000,
-    buildSvg: async () => {
-      const draw = drawDarkArtRef.current;
-      const rec = new VectorRecorder(1, 1);
-      if (draw) await draw(rec.canvas);
-      return { svg: rec.toSVG(), eps: rec.toEPS(), ai: rec.toAI() };
-    },
-    draw: drawDarkArt,
+    buildSvg,
+    draw: drawCircuitArt,
   });
 
   function swapDims() {
@@ -957,20 +556,20 @@ export default function DarkArt() {
   }
 
   function randomizeColors() {
-    const seed = Date.now();
-    setColor1(genRef.current.randomColor(seed, 1));
-    setColor2(genRef.current.randomColor(seed, 2));
-    setColor3(genRef.current.randomColor(seed, 3));
-    setBgColor(genRef.current.randomBgColor(seed));
+    const p = randomPalette(Date.now());
+    setColor1(p.c1);
+    setColor2(p.c2);
+    setColor3(p.c3);
+    setBgColor(p.bg);
   }
 
   return (
     <ToolPanel
       engine={g}
-      icon={Sparkles}
-      title="Dark Art Generator"
-      subtitle="Cinematic smoke, neon, galaxy and plasma backgrounds"
-      accent="from-fuchsia-500 to-purple-700"
+      icon={CircuitBoard}
+      title="Circuit Generator"
+      subtitle="PCB traces, pads and bus lines — a brand-new unique board on every Generate, never twice the same"
+      accent="from-cyan-500 to-blue-700"
     >
       <Section icon={Ruler} title="Dimensions">
         <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
@@ -979,11 +578,11 @@ export default function DarkArt() {
         </button>
       </Section>
 
-      <Section icon={Sparkles} title="Art Style">
+      <Section icon={CircuitBoard} title="Circuit Style">
         <div className="grid grid-cols-2 gap-1.5">
-          {STYLE_OPTIONS.map((s) => (
-            <button key={s.id} onClick={() => setStyle(s.id)} className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all border ${style === s.id ? 'bg-violet-500 border-violet-500 text-white' : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-violet-400'}`}>
-              {s.label}
+          {PRESET_NAMES.map((id) => (
+            <button key={id} onClick={() => setStyle(id)} className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all border ${style === id ? 'bg-cyan-500 border-cyan-500 text-white' : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-cyan-400'}`}>
+              {PRESETS[id].label}
             </button>
           ))}
         </div>
@@ -1007,7 +606,7 @@ export default function DarkArt() {
         <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
         <label className="block">
           <span className="block text-[11px] text-gray-600 dark:text-gray-300 mb-1">Filename prefix</span>
-          <input type="text" value={folder} onChange={(e) => setFolder(e.target.value)} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-violet-400" />
+          <input type="text" value={folder} onChange={(e) => setFolder(e.target.value)} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-cyan-400" />
         </label>
       </Section>
     </ToolPanel>
