@@ -204,7 +204,7 @@ export const TOOL_SEO = {
   stockBuilder: {
     title: 'Stock Image Builder',
     description:
-      'Free in-browser Stock Image Builder. Generate poster art, dark art, neon backgrounds, heart and star patterns, sticky notes, badges, speech bubbles, halftone shapes, lens flares, starbursts and seeded orbit posters — seventeen procedural image generators, no upload, no signup.',
+      'Free in-browser Stock Image Builder. Generate poster art, dark art, neon backgrounds, heart and star patterns, sticky notes, badges, speech bubbles, halftone shapes, lens flares, starbursts, seeded orbit posters and reference-based background variations — eighteen procedural image generators, no upload, no signup.',
     keywords: [
       'stock image builder',
       'free image generator',
@@ -224,6 +224,9 @@ export const TOOL_SEO = {
       'starburst generator',
       'light flare generator',
       'orbit poster generator',
+      'background variation generator',
+      'christmas background generator',
+      'background variation studio',
       'abstract poster generator',
       'seeded poster generator',
       'eps poster export',
@@ -232,7 +235,7 @@ export const TOOL_SEO = {
       'procedural art generator',
     ],
     jsonLd: [
-      softwareLd({ name: 'Stock Image Builder', slug: '/tools/stock-builder', description: 'Seventeen procedural in-browser image generators bundled into one free tool.' }),
+      softwareLd({ name: 'Stock Image Builder', slug: '/tools/stock-builder', description: 'Eighteen procedural in-browser image generators bundled into one free tool.' }),
       breadcrumbLd('/tools/stock-builder', 'Stock Image Builder'),
     ],
   },

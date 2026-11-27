@@ -1,4 +1,4 @@
-// Stock Image Builder — an in-browser hub that bundles 17 procedural image
+// Stock Image Builder — an in-browser hub that bundles 18 procedural image
 // generators previously shipped as separate Chrome extensions. Everything
 // runs locally on a <canvas>; no upload, no signup, no API keys.
 //
@@ -11,7 +11,7 @@ import React, { useState } from 'react';
 import {
   Layers, Flame, Heart, Zap, Star, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Shapes, Badge, Wand2, Lightbulb, SquareStack, Sun, Compass,
+  Shapes, Badge, Wand2, Lightbulb, SquareStack, Sun, Compass, Wallpaper,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -37,6 +37,7 @@ import Y2KHalftone from '../tools/stock/Y2KHalftone';
 import StageSpotlight from '../tools/stock/StageSpotlight';
 import LightFlare from '../tools/stock/LightFlare';
 import OrbitPoster from '../tools/stock/OrbitPoster';
+import BackgroundVariation from '../tools/stock/BackgroundVariation';
 
 const TOOLS = [
   { id: 'neon',     label: 'Neon Background', Icon: Zap },
@@ -56,6 +57,7 @@ const TOOLS = [
   { id: 'halftone', label: 'Y2K Halftone',    Icon: ImageIcon },
   { id: 'lightflare', label: 'Light Flare',   Icon: Sun },
   { id: 'orbit', label: 'Orbit Poster', Icon: Compass },
+  { id: 'bgvar', label: 'Background Variation', Icon: Wallpaper },
 ];
 
 function renderTool(id) {
@@ -77,6 +79,7 @@ function renderTool(id) {
     case 'halftone': return <Y2KHalftone />;
     case 'lightflare': return <LightFlare />;
     case 'orbit': return <OrbitPoster />;
+    case 'bgvar': return <BackgroundVariation />;
     default: return <NeonBackground />;
   }
 }
@@ -101,7 +104,7 @@ export default function ToolStockBuilder() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Stock Image Builder</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Seventeen procedural image generators bundled into one workspace — canvases, gradients, posters, stickers, flares and patterns for your stock library. Everything runs locally in your browser.
+                Eighteen procedural image generators bundled into one workspace — canvases, gradients, posters, stickers, flares, patterns and background variations for your stock library. Everything runs locally in your browser.
               </p>
             </div>
           </header>
