@@ -130,6 +130,90 @@ export function sortedToolKeys(settings) {
     .map((x) => x.key);
 }
 
+// ───── Stock Builder sub-tools (Admin → Tools → Stock Builder section) ─────
+// Canonical list of the 18 procedural generators bundled in the Stock
+// Image Builder hub (src/pages/ToolStockBuilder.jsx). `id` is the stable
+// key the hub's render switch uses and must never change; `label` is the
+// admin-editable display name; `order` is the default tab order
+// (lower = further left). The hub's icon map must list the same ids in
+// the same order — tests pin that so the two lists cannot drift apart.
+// Admin edits live in `settings.tools.stockBuilder.subTools`:
+//   { [id]: { enabled, label, order } }
+// — written by the Tools tab through the same settingsDraft / "Save
+// settings" flow as every other tool. A missing subTools object behaves
+// exactly like all-defaults (no migration, no crash on old settings).
+export const STOCK_BUILDER_SUBTOOLS = [
+  { id: 'neon', label: 'Neon Background', order: 0 },
+  { id: 'poster', label: 'Abstract Poster', order: 1 },
+  { id: 'dark', label: 'Dark Art', order: 2 },
+  { id: 'frame', label: 'Frame Cutout', order: 3 },
+  { id: 'letter', label: 'Cutout Letter', order: 4 },
+  { id: 'bubble', label: 'Speech Bubble', order: 5 },
+  { id: 'paper', label: 'Paper Sticker', order: 6 },
+  { id: 'pattern', label: 'Pattern', order: 7 },
+  { id: 'badge', label: 'Text Badge', order: 8 },
+  { id: 'star', label: 'Star Pattern', order: 9 },
+  { id: 'heart', label: 'Heart Pattern', order: 10 },
+  { id: 'sticky', label: 'Sticky Note', order: 11 },
+  { id: 'stagefx', label: 'Stage FX', order: 12 },
+  { id: 'spotlight', label: 'Spotlight', order: 13 },
+  { id: 'halftone', label: 'Y2K Halftone', order: 14 },
+  { id: 'lightflare', label: 'Light Flare', order: 15 },
+  { id: 'orbit', label: 'Orbit Poster', order: 16 },
+  { id: 'bgvar', label: 'Background Variation', order: 17 },
+];
+
+/**
+ * Effective Stock Builder sub-tool config for a settings object.
+ * Missing / malformed entries fall back to the canonical defaults, so a
+ * settings doc written before this feature (or a corrupt edit) behaves
+ * exactly like all-18-enabled in hub order. Unknown saved ids are
+ * ignored — they can never render, the hub only knows the 18 canonical
+ * ids. Returns a NEW array sorted by (order, canonical index), each
+ * entry { id, label, enabled, order }.
+ */
+export function getStockBuilderSubTools(settings) {
+  const saved = settings?.tools?.stockBuilder?.subTools;
+  const savedObj = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  return STOCK_BUILDER_SUBTOOLS
+    .map((def, index) => {
+      const raw = savedObj[def.id];
+      const cfg = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      const orderRaw = Number(cfg.order);
+      const label = typeof cfg.label === 'string' && cfg.label.trim() ? cfg.label.trim() : def.label;
+      return {
+        id: def.id,
+        label,
+        enabled: cfg.enabled !== false,
+        order: Number.isFinite(orderRaw) ? orderRaw : def.order,
+        index,
+      };
+    })
+    .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.index - b.index))
+    .map(({ id, label, enabled, order }) => ({ id, label, enabled, order }));
+}
+
+/**
+ * Sub-tools the current viewer may use in the hub. Admins see all 18
+ * (disabled ones render muted with an "Off" badge so they can verify and
+ * re-enable); everyone else sees only the enabled ones, in admin order.
+ */
+export function getVisibleStockBuilderSubTools(settings, isAdminUser) {
+  const all = getStockBuilderSubTools(settings);
+  return isAdminUser ? all : all.filter((t) => t.enabled);
+}
+
+/**
+ * Which sub-tool the hub should show. Returns the requested id when it
+ * is visible, otherwise the first visible tool, otherwise null (no tool
+ * is visible — the hub shows its empty state instead of a blank page).
+ */
+export function resolveStockBuilderActive(visibleTools, activeId) {
+  if (!Array.isArray(visibleTools) || visibleTools.length === 0) return null;
+  if (visibleTools.some((t) => t.id === activeId)) return activeId;
+  return visibleTools[0].id;
+}
+
 // Tools that have a batch / multi-file upload queue. Admin can edit
 // `uploadLimit` for these from the Tools & Credits tab. Other tools
 // either accept a single file or don't take an upload at all.

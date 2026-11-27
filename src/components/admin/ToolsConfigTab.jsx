@@ -1,8 +1,9 @@
 import React from 'react';
 import {
   Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, FileText, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage,
+  Layers, Flame, Heart, Zap, Newspaper, Tags, Scissors, Shapes, Badge, Tv, Lightbulb, Image as ImageIcon, Sun, Compass, Wallpaper, ChevronDown,
 } from 'lucide-react';
-import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder } from '../../services/userService';
+import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder, STOCK_BUILDER_SUBTOOLS, getStockBuilderSubTools } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
 import { listNavOthersTools, saveNavOthersTool, deleteNavOthersTool, seedDefaultOthersTools, planNavOthersSync } from '../../services/navOthersToolsService';
 import NavOthersToolsTab from './NavOthersToolsTab';
@@ -28,6 +29,30 @@ const ICONS = {
   epsToJpg: FileImage,
 };
 
+// Icons for the 18 Stock Builder sub-tools (same glyphs as the hub's tab
+// strip, so the admin list and the hub agree at a glance). Keys must
+// match STOCK_BUILDER_SUBTOOLS ids — tests pin that.
+const SUBTOOL_ICONS = {
+  neon: Zap,
+  poster: Layers,
+  dark: Flame,
+  frame: Grid3x3,
+  letter: Tags,
+  bubble: Newspaper,
+  paper: Scissors,
+  pattern: Shapes,
+  badge: Badge,
+  star: Star,
+  heart: Heart,
+  sticky: SquareStack,
+  stagefx: Tv,
+  spotlight: Lightbulb,
+  halftone: ImageIcon,
+  lightflare: Sun,
+  orbit: Compass,
+  bgvar: Wallpaper,
+};
+
 const ACCESS_TONES = {
   free:     'bg-[#F0FDF4]  text-[#15803D]  border-[#BBF7D0]  dark:bg-green-900/20  dark:text-green-300  dark:border-green-800/60',
   premium:  'bg-[#FFFBEB]  text-[#B45309]  border-[#FDE68A]  dark:bg-amber-900/20  dark:text-amber-300  dark:border-amber-800/60',
@@ -42,6 +67,23 @@ const ACCESS_TONES = {
 export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave, saving, filter = 'all' }) {
   const tools = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
   const [previewAsUser, setPreviewAsUser] = React.useState(false);
+  // Stock Builder sub-tools section: collapsed by default so the Tools
+  // page stays tidy; the header shows the on/off counts at a glance.
+  const [stockSubOpen, setStockSubOpen] = React.useState(false);
+  // Resolved sub-tool list (admin order, defaults for anything missing)
+  // and the raw saved map (the rename inputs show the raw value so
+  // clearing a field leaves it empty — the resolver falls back to the
+  // default label on read). Preview-as-user hides disabled sub-tools,
+  // exactly like the top-level list hides disabled tools.
+  const subResolved = getStockBuilderSubTools(settingsDraft);
+  const subVisible = previewAsUser ? subResolved.filter((t) => t.enabled) : subResolved;
+  const rawSubTools = (() => {
+    const sb = tools.stockBuilder || {};
+    const raw = sb.subTools;
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  })();
+  const subOnCount = subResolved.filter((t) => t.enabled).length;
+  const subOffCount = subResolved.length - subOnCount;
   // Admin-controlled display order — the rail / dropdown / marketing pages
   // all read `sortedToolKeys`. Render the rows in this order and number
   // them so "move up / move down" is intuitive.
@@ -158,6 +200,33 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         [b]: { ...cur[b], order: oa },
       },
     });
+  }
+
+  // Stock Builder sub-tool edits. They ride the same draft / "Save
+  // settings" flow as every other tool: patchTool merges into
+  // tools.stockBuilder, so enabled / requireLogin / order / section are
+  // preserved and nothing is saved until the admin hits Save.
+  function patchSubTool(id, patch) {
+    const subTools = { ...(rawSubTools || {}) };
+    subTools[id] = { ...subTools[id], ...patch };
+    patchTool('stockBuilder', { subTools });
+  }
+
+  // Swap the explicit `order` values of two adjacent sub-tools. One
+  // setSettingsDraft call (like swapOrder) so the two writes cannot
+  // clobber each other through the stale `tools` closure.
+  function swapSubToolOrder(a, b) {
+    const resolved = getStockBuilderSubTools(settingsDraft);
+    const orderOf = (id) => {
+      const found = resolved.find((t) => t.id === id);
+      return found ? found.order : 0;
+    };
+    const oa = orderOf(a);
+    const ob = orderOf(b);
+    const subTools = { ...(rawSubTools || {}) };
+    subTools[a] = { ...subTools[a], order: ob };
+    subTools[b] = { ...subTools[b], order: oa };
+    patchTool('stockBuilder', { subTools });
   }
 
   return (
@@ -366,6 +435,92 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                     <option value="others">Others Tools</option>
                   </select>
                 </div>
+
+                {key === 'stockBuilder' && (
+                  <div className="col-span-2 sm:col-span-4 pt-2 mt-1 border-t border-[#E6EBE8] dark:border-[#1E3327]">
+                    <button
+                      type="button"
+                      onClick={() => setStockSubOpen(!stockSubOpen)}
+                      aria-expanded={stockSubOpen}
+                      title={stockSubOpen ? 'Hide the 18 sub-tools' : 'Show the 18 sub-tools — turn each on/off, rename it, or move it'}
+                      className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 hover:text-[#15803D] transition-colors"
+                    >
+                      <SquareStack size={10} /> Stock Builder sub-tools
+                      <span className="normal-case font-mono tracking-normal">
+                        {subOnCount} on · {subOffCount} off
+                      </span>
+                      <ChevronDown size={11} className={`transition-transform ${stockSubOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                    {stockSubOpen && (
+                      <div className="grid gap-2 mt-2">
+                        {subVisible.length === 0 && (
+                          <p className="text-[11px] text-[#64748B] dark:text-gray-400">
+                            No sub-tools visible to users — every sub-tool is turned off.
+                          </p>
+                        )}
+                        {subVisible.map((sub, subRank) => {
+                          const SubIcon = SUBTOOL_ICONS[sub.id] || Wrench;
+                          const rawLabel = rawSubTools[sub.id]?.label;
+                          const defaultLabel = (STOCK_BUILDER_SUBTOOLS.find((d) => d.id === sub.id) || {}).label || sub.label;
+                          return (
+                            <div
+                              key={sub.id}
+                              className="flex items-center gap-2 flex-wrap p-2 rounded-[12px] bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327]"
+                            >
+                              <div className="w-7 h-7 rounded-[10px] bg-gradient-to-br from-[#CCFBF1] to-[#99F6E4] text-[#0F766E] dark:from-teal-900/40 dark:to-teal-800/40 dark:text-teal-300 flex items-center justify-center shrink-0">
+                                <SubIcon size={12} />
+                              </div>
+                              <input
+                                type="text"
+                                value={typeof rawLabel === 'string' ? rawLabel : ''}
+                                placeholder={defaultLabel}
+                                title={`Display name for ${sub.id} — shown in the Stock Builder tab strip. Leave blank for the default (“${defaultLabel}”).`}
+                                onChange={(e) => patchSubTool(sub.id, { label: e.target.value })}
+                                className={`min-w-[140px] flex-1 px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-xs font-bold text-[#0B1F14] dark:text-gray-100 placeholder-[#94A3B8] focus:outline-none ${theme.focus} transition-all`}
+                              />
+                              <span className="text-[10px] font-mono text-[#94A3B8] dark:text-gray-500">{sub.id}</span>
+                              {!sub.enabled && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#FEE2E2] dark:bg-red-900/30 text-[#B91C1C] dark:text-red-300 font-bold uppercase tracking-wider">
+                                  off
+                                </span>
+                              )}
+                              <span className="text-[10px] text-[#64748B] dark:text-gray-400">#{subRank + 1}</span>
+                              <button
+                                type="button"
+                                onClick={() => subRank > 0 && swapSubToolOrder(sub.id, subVisible[subRank - 1].id)}
+                                disabled={subRank <= 0}
+                                title="Move up in the Stock Builder tab strip"
+                                className={`p-1.5 rounded-md border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 hover:text-[#15803D] hover:border-[#86EFAC] ${ADMIN_DISABLED_BTN} transition-colors`}
+                              >
+                                <ArrowUp size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => subRank < subVisible.length - 1 && swapSubToolOrder(sub.id, subVisible[subRank + 1].id)}
+                                disabled={subRank >= subVisible.length - 1}
+                                title="Move down in the Stock Builder tab strip"
+                                className={`p-1.5 rounded-md border border-[#E6EBE8] dark:border-[#1E3327] bg-white dark:bg-[#0F1F16] text-[#64748B] dark:text-gray-400 hover:text-[#15803D] hover:border-[#86EFAC] ${ADMIN_DISABLED_BTN} transition-colors`}
+                              >
+                                <ArrowDown size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => patchSubTool(sub.id, { enabled: !sub.enabled })}
+                                title={sub.enabled ? 'Turn this sub-tool off (hidden from non-admin users)' : 'Turn this sub-tool back on'}
+                                className={`w-10 h-5 rounded-full flex items-center transition-colors ${sub.enabled ? `${theme.toggleOn} justify-end` : 'bg-[#DDE6DF] dark:bg-gray-700 justify-start'}`}
+                              >
+                                <span className="block w-4 h-4 rounded-full bg-white shadow mx-0.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                        <p className="text-[10px] text-[#64748B] dark:text-gray-400 leading-tight">
+                          Turning a sub-tool off hides it from the Stock Builder tab strip for everyone except the admin (you still see it marked “off”). Renames change only the tab-strip label — tool ids, files and routes never change. Changes apply live the moment you hit <em>Save settings</em>.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {supportsUploadLimit && (
                   <div className="col-span-2 sm:col-span-4 flex items-center gap-2 flex-wrap pt-2 mt-1 border-t border-[#E6EBE8] dark:border-[#1E3327]">

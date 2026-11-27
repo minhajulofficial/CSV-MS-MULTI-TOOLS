@@ -6,8 +6,17 @@
 // non-admin users to a separate external site; that redirect is gone —
 // everyone sees this internal page now. The external subdomain stays live
 // as a fallback and is NOT retired by this change.
+//
+// ADMIN-CONTROLLED SUB-TOOLS (2026-11-27): which sub-tools show, in what
+// order, and under what name is admin-controlled from Admin → Tools →
+// Stock Builder sub-tools (`settings.tools.stockBuilder.subTools`).
+// Non-admins see only enabled sub-tools; the admin still sees disabled
+// ones muted with an "Off" badge. A settings doc without subTools behaves
+// exactly like the hardcoded defaults, and a settings-load failure can
+// never blank the hub — the resolvers in userService fall back to
+// defaults. Sub-tool ids, component files and routes are never renamed.
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Layers, Flame, Heart, Zap, Star, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
@@ -19,6 +28,13 @@ import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import SiteMeta from '../components/SiteMeta';
 import { getToolSeo } from '../data/toolSeo';
+import { useSiteSettings } from '../contexts/SettingsContext';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  isAdmin,
+  getVisibleStockBuilderSubTools,
+  resolveStockBuilderActive,
+} from '../services/userService';
 
 import NeonBackground from '../tools/stock/NeonBackground';
 import StarPattern from '../tools/stock/StarPattern';
@@ -39,26 +55,29 @@ import LightFlare from '../tools/stock/LightFlare';
 import OrbitPoster from '../tools/stock/OrbitPoster';
 import BackgroundVariation from '../tools/stock/BackgroundVariation';
 
-const TOOLS = [
-  { id: 'neon',     label: 'Neon Background', Icon: Zap },
-  { id: 'poster',   label: 'Abstract Poster', Icon: Layers },
-  { id: 'dark',     label: 'Dark Art',        Icon: Flame },
-  { id: 'frame',    label: 'Frame Cutout',    Icon: Grid3x3 },
-  { id: 'letter',   label: 'Cutout Letter',   Icon: Tags },
-  { id: 'bubble',   label: 'Speech Bubble',   Icon: Newspaper },
-  { id: 'paper',    label: 'Paper Sticker',   Icon: Scissors },
-  { id: 'pattern',  label: 'Pattern',         Icon: Shapes },
-  { id: 'badge',    label: 'Text Badge',      Icon: Badge },
-  { id: 'star',     label: 'Star Pattern',    Icon: Star },
-  { id: 'heart',    label: 'Heart Pattern',   Icon: Heart },
-  { id: 'sticky',   label: 'Sticky Note',     Icon: SquareStack },
-  { id: 'stagefx',  label: 'Stage FX',        Icon: Tv },
-  { id: 'spotlight',label: 'Spotlight',        Icon: Lightbulb },
-  { id: 'halftone', label: 'Y2K Halftone',    Icon: ImageIcon },
-  { id: 'lightflare', label: 'Light Flare',   Icon: Sun },
-  { id: 'orbit', label: 'Orbit Poster', Icon: Compass },
-  { id: 'bgvar', label: 'Background Variation', Icon: Wallpaper },
-];
+// Tab-strip glyphs, keyed by sub-tool id. Keys must match
+// STOCK_BUILDER_SUBTOOLS ids in the same order (tests pin that) — the
+// resolver in userService owns labels and order; this map owns icons only.
+const SUBTOOL_ICONS = {
+  neon: Zap,
+  poster: Layers,
+  dark: Flame,
+  frame: Grid3x3,
+  letter: Tags,
+  bubble: Newspaper,
+  paper: Scissors,
+  pattern: Shapes,
+  badge: Badge,
+  star: Star,
+  heart: Heart,
+  sticky: SquareStack,
+  stagefx: Tv,
+  spotlight: Lightbulb,
+  halftone: ImageIcon,
+  lightflare: Sun,
+  orbit: Compass,
+  bgvar: Wallpaper,
+};
 
 function renderTool(id) {
   switch (id) {
@@ -85,7 +104,21 @@ function renderTool(id) {
 }
 
 export default function ToolStockBuilder() {
+  const { settings } = useSiteSettings();
+  const auth = useAuth();
+  const admin = isAdmin(auth?.currentUser);
+  // Live settings (SettingsProvider keeps them subscribed); the
+  // resolvers fall back to the 18-tool defaults when subTools is
+  // missing or malformed, so the hub never blanks on bad settings.
+  const visible = useMemo(
+    () => getVisibleStockBuilderSubTools(settings, admin),
+    [settings, admin],
+  );
   const [active, setActive] = useState('neon');
+  // Derived every render (not synced state): if the active tool is
+  // disabled while the admin edits settings, the hub falls back to the
+  // first visible tool instead of showing a dead tab.
+  const activeId = resolveStockBuilderActive(visible, active);
   const meta = getToolSeo('stockBuilder') || {};
 
   return (
@@ -104,30 +137,53 @@ export default function ToolStockBuilder() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Stock Image Builder</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Eighteen procedural image generators bundled into one workspace — canvases, gradients, posters, stickers, flares, patterns and background variations for your stock library. Everything runs locally in your browser.
+                {visible.length} procedural image generators bundled into one workspace — canvases, gradients, posters, stickers, flares, patterns and background variations for your stock library. Everything runs locally in your browser.
               </p>
             </div>
           </header>
 
-          <div className="flex gap-2 overflow-x-auto pb-2 mb-5 -mx-1 px-1">
-            {TOOLS.map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                onClick={() => setActive(id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors border ${
-                  active === id
-                    ? 'bg-green-500 text-white border-green-500 shadow-sm'
-                    : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-green-400'
-                }`}
-              >
-                <Icon size={13} /> {label}
-              </button>
-            ))}
-          </div>
+          {visible.length === 0 ? (
+            <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-5 py-10 text-center">
+              <p className="text-sm font-bold">All Stock Builder tools are currently turned off.</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Check back soon — the admin can switch them back on any time.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex gap-2 overflow-x-auto pb-2 mb-5 -mx-1 px-1">
+                {visible.map(({ id, label, enabled }) => {
+                  const Icon = SUBTOOL_ICONS[id] || Wand2;
+                  return (
+                    <button
+                      key={id}
+                      onClick={() => setActive(id)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors border ${
+                        activeId === id
+                          ? 'bg-green-500 text-white border-green-500 shadow-sm'
+                          : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-green-400'
+                      } ${!enabled ? 'opacity-60' : ''}`}
+                    >
+                      <Icon size={13} /> {label}
+                      {!enabled && (
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
+                          activeId === id
+                            ? 'bg-white/25 text-white'
+                            : 'bg-[#FEE2E2] dark:bg-red-900/30 text-[#B91C1C] dark:text-red-300'
+                        }`}>
+                          Off
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
 
-          <div key={active} className="animate-[fadeIn_0.15s_ease]">
-            {renderTool(active)}
-          </div>
+              <div key={activeId} className="animate-[fadeIn_0.15s_ease]">
+                {renderTool(activeId)}
+              </div>
+            </>
+          )}
         </div>
         <AdSlot slotId="tools-bottom" />
         <Footer />
