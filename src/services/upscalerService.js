@@ -23,8 +23,8 @@
 
 export const UPSCALE_MODES = [
   { id: 'fast', label: 'Fast', hint: 'Instant, in your browser — best for large images' },
-  { id: 'ai-fast', label: 'AI Fast', hint: 'Real-ESRGAN x4v3 — balanced quality' },
-  { id: 'ai-plus', label: 'AI Plus', hint: 'Real-ESRGAN x4plus — best quality' },
+  { id: 'ai-fast', label: 'AI Fast', hint: 'Real-ESRGAN x4v3 — balanced quality, fastest AI' },
+  { id: 'ai-plus', label: 'AI Plus', hint: 'Real-ESRGAN x4plus — best quality, slowest on large images' },
   { id: 'anime', label: 'Anime', hint: 'Real-ESRGAN anime — illustrations & line art' },
 ];
 export const UPSCALE_MODE_IDS = UPSCALE_MODES.map((m) => m.id);
@@ -644,10 +644,15 @@ function mapServerError(data, res, fallback) {
 }
 
 // ── AI modes: async start -> poll ─────────────────────────────────────
-// The Space takes 20–90 s/image (plus cold starts) and a Vercel
-// function dies at 60 s, so start answers 202 immediately and each
-// poll does one bounded (~40 s) read of the Space queue, advancing the
-// Firestore job. The client polls sequentially until done/error.
+// One AI job takes minutes on the free Space, not seconds: measured
+// 2026-11-27, one x4v3 job on a 3.7 MP image is ~80 s of inference
+// with an empty queue, and x4plus/anime take several times longer
+// (AI_STREAM_TIMEOUTS_MS below carries the per-mode budgets) — plus
+// queue waits behind other users' jobs (the free Space runs one job
+// at a time) and cold starts. A Vercel function dies at 60 s, so
+// start answers 202 immediately and each poll does one bounded
+// (~40 s) read of the Space queue, advancing the Firestore job. The
+// client polls sequentially until done/error.
 
 // Cold-start back-off for the Space (S3/E2): the free Space wakes in
 // 30–60 s, but the start used to retry exactly ONCE after 3 s — the
@@ -840,6 +845,31 @@ export async function waitAiUpscale({ jobId, idToken = '', onProgress, maxPolls 
 // The SSE parsing and failure-detail rules below mirror the server's
 // api/_lib/hfSpaceClient.js (parseSseEvents / extractQueueFailureDetail
 // / handleQueueEvent) so a Space failure reads the same from either side.
+export const AI_STREAM_TIMEOUTS_MS = {
+  // Per-mode stream timeouts. Measured live 2026-11-27 on a 3.7 MP image
+  // (stock_image_7, 2560x1440, empty Space queue): one x4v3 job takes
+  // ~80 s of inference, one x4plus job takes ~24.4 min (probe-x4plus-
+  // run1.log: process duration 1464 s, 97 heartbeats, stream alive
+  // throughout), anime ~8.0 min (probe-anime-run1.log: 477.5 s total,
+  // 10-min timeout fired while Plus/Anime jobs were still legitimately
+  // running — 0/10 on both live checks — and aborting the stream
+  // deletes the Gradio session, so the job was lost, not merely
+  // delayed. ai-plus (35 min) deliberately exceeds the 27.5-min job
+  // TTL: the job itself takes ~24.4 min, so no in-TTL budget could
+  // cover it plus queue waits. That is safe because the finish report
+  // is best-effort — past the TTL it answers 410, the page catches
+  // it, and the already-streamed result is still delivered (the item
+  // is marked done from the streamed result, not from the job doc).
+  // Queue waits behind other users' jobs (the free Space runs one job
+  // at a time) are the remaining variance, which is why each mode gets
+  // headroom above its measured inference time.
+  'ai-fast': 15 * 60 * 1000,
+  anime: 20 * 60 * 1000,
+  'ai-plus': 35 * 60 * 1000,
+};
+export function aiStreamTimeoutMsForMode(mode) {
+  return AI_STREAM_TIMEOUTS_MS[mode] || AI_STREAM_DEFAULT_TIMEOUT_MS;
+}
 export const AI_STREAM_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 export const AI_STREAM_SPACE = 'minhajulofficial/pixelboost-upscaler';
 
@@ -1003,14 +1033,20 @@ export function handleSpaceQueueEvent(ev, origin) {
 // Hold ONE SSE stream to the Space until the job completes. The fetch
 // is never re-opened: a reconnect after a close 404s (see the section
 // comment above), so the only window is the overall timeout. onProgress
-// is called with { status, rank, queueSize } on estimation /
-// process_starts. A throw from onProgress (the page throws 'cancelled'
-// from it when Stop was hit) aborts the stream and propagates. An
-// aborted signal rejects with code 'cancelled'; the overall timeout
-// rejects with code 'ai-timeout'. Returns { outputUrl, fileName }.
+// is called with { status, rank, queueSize, elapsedMs } on estimation /
+// process_starts — elapsedMs is the honest wall time since the stream
+// opened, so the page can show "AI working… 3:12 elapsed" instead of
+// leaving the user staring at a spinner with no sense of progress. A
+// throw from onProgress (the page throws 'cancelled' from it when Stop
+// was hit) aborts the stream and propagates. An aborted signal rejects
+// with code 'cancelled'; the overall timeout rejects with code
+// 'ai-timeout'. The timeout is per-mode (aiStreamTimeoutMsForMode):
+// one 10-min budget for every model was the 2026-11-26 failure —
+// x4plus/anime jobs on 3.7 MP images legitimately run past 10 min.
+// Returns { outputUrl, fileName }.
 export async function streamAiUpscale({
-  sessionHash, eventId, space, onProgress,
-  signal, timeoutMs = AI_STREAM_DEFAULT_TIMEOUT_MS, fetchFn = fetch,
+  sessionHash, eventId, space, onProgress, mode,
+  signal, timeoutMs = aiStreamTimeoutMsForMode(mode), fetchFn = fetch,
 } = {}) {
   if (!sessionHash || !eventId) {
     const err = new Error('Could not start the AI stream — the job has no queue coordinates.');
@@ -1019,6 +1055,8 @@ export async function streamAiUpscale({
   }
   const origin = spaceStreamOrigin(space);
   const url = spaceQueueUrl({ sessionHash, eventId, space });
+  const startedAt = Date.now();
+  const elapsedMs = () => Date.now() - startedAt;
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   let timer = null;
   let onAbort = null;
@@ -1055,7 +1093,16 @@ export async function streamAiUpscale({
         cancelled.code = 'cancelled';
         throw cancelled;
       }
-      throw err;
+      // A raw fetch rejection is the "network error" the 2026-11-26
+      // device check saw on Plus image 7: the long SSE connection
+      // dropped (proxy / Space restart / network blip). The job is
+      // lost with it — no re-attach exists — so say so honestly with
+      // code 'ai-failed' instead of leaking the bare "network error"
+      // (which also left a dead entry in the resume strip: only
+      // 'ai-failed' removes it).
+      const lost = new Error('The connection to the AI service dropped — the job was lost. Please try again.');
+      lost.code = 'ai-failed';
+      throw lost;
     }
     if (!res.ok) {
       if (res.status === 503) {
@@ -1076,10 +1123,10 @@ export async function streamAiUpscale({
       const { events } = parseSpaceSseEvents(text);
       for (const ev of events) {
         if (typeof onProgress === 'function' && ev && ev.msg === 'estimation') {
-          onProgress({ status: 'running', rank: ev.rank ?? null, queueSize: ev.queue_size ?? null });
+          onProgress({ status: 'running', rank: ev.rank ?? null, queueSize: ev.queue_size ?? null, elapsedMs: elapsedMs() });
         }
         if (typeof onProgress === 'function' && ev && ev.msg === 'process_starts') {
-          onProgress({ status: 'running', rank: null, queueSize: null });
+          onProgress({ status: 'running', rank: null, queueSize: null, elapsedMs: elapsedMs() });
         }
         const done = handleSpaceQueueEvent(ev, origin);
         if (done) {
@@ -1114,7 +1161,11 @@ export async function streamAiUpscale({
             cancelled.code = 'cancelled';
             throw cancelled;
           }
-          throw err;
+          // Same dropped-connection mapping as the fetch above: the
+          // stream died mid-read and the job is lost with it.
+          const lost = new Error('The connection to the AI service dropped — the job was lost. Please try again.');
+          lost.code = 'ai-failed';
+          throw lost;
         }
         if (chunk.done) {
           // The stream ended with no terminal event: the session is
@@ -1129,10 +1180,10 @@ export async function streamAiUpscale({
         buf = tail;
         for (const ev of events) {
           if (typeof onProgress === 'function' && ev && ev.msg === 'estimation') {
-            onProgress({ status: 'running', rank: ev.rank ?? null, queueSize: ev.queue_size ?? null });
+            onProgress({ status: 'running', rank: ev.rank ?? null, queueSize: ev.queue_size ?? null, elapsedMs: elapsedMs() });
           }
           if (typeof onProgress === 'function' && ev && ev.msg === 'process_starts') {
-            onProgress({ status: 'running', rank: null, queueSize: null });
+            onProgress({ status: 'running', rank: null, queueSize: null, elapsedMs: elapsedMs() });
           }
           const done = handleSpaceQueueEvent(ev, origin);
           if (done) {

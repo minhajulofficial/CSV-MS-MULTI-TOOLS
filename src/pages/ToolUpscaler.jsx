@@ -8,7 +8,9 @@
 //     engine). Instant, no server call.
 //   ai-fast / ai-plus / anime — Real-ESRGAN on the user's own FREE
 //     HuggingFace Space via /api/upscale (async start -> the browser
-//     streams the Space queue itself, 20–90 s per image). AI jobs run
+//     streams the Space queue itself, minutes per large image — the
+//     per-mode budgets live in AI_STREAM_TIMEOUTS_MS
+//     (upscalerService.js). AI jobs run
 //     strictly one at a time, in order.
 //
 // FREE — no credits, no API key, no charge anywhere on this page.
@@ -386,17 +388,23 @@ export default function ToolUpscaler() {
           sessionHash: started.sessionHash,
           eventId: started.eventId,
           space: started.space,
+          mode,
           signal: streamController.signal,
-          onProgress: ({ queueRank, queueSize }) => {
+          onProgress: ({ queueRank, queueSize, elapsedMs }) => {
             if (cancelledRef.current) {
               const err = new Error('Cancelled.');
               err.code = 'cancelled';
               throw err;
             }
+            // Elapsed wall time, not a fake %: the user waits minutes
+            // on large images and needs to see the job is alive.
+            const elapsed = typeof elapsedMs === 'number' && elapsedMs >= 0
+              ? ` · ${Math.floor(elapsedMs / 60000)}:${String(Math.floor((elapsedMs % 60000) / 1000)).padStart(2, '0')} elapsed`
+              : '';
             updateItem(item.id, {
               progress: queueRank !== null && queueRank !== undefined
-                ? `AI working… (queue #${queueRank}${queueSize ? ` of ${queueSize}` : ''})`
-                : 'AI working…',
+                ? `AI working… (queue #${queueRank}${queueSize ? ` of ${queueSize}` : ''})${elapsed}`
+                : `AI working…${elapsed}`,
             });
           },
         });
@@ -467,9 +475,13 @@ export default function ToolUpscaler() {
       // A terminal failure (ai-failed) means the job is dead — drop
       // it from the resume strip and report it so the job doc is
       // 'error' with the real message. A client-side give-up
-      // (ai-timeout / poll-failed, resume path only) keeps it
-      // resumable: the Space job may still finish.
-      if (e && e.code === 'ai-failed' && started?.jobId) {
+      // (ai-timeout) is the same: aborting the browser stream deletes
+      // the Gradio session (clean_events marks the event dead and
+      // removes it from the queue), so the Space job cannot finish or
+      // resume — keeping it in the strip only offers a resume that
+      // 404s as 'lost'. (poll-failed on the resume path is different:
+      // the server poll never held a stream, so that entry stays.)
+      if (e && (e.code === 'ai-failed' || e.code === 'ai-timeout') && started?.jobId) {
         removePendingAiJob(started.jobId);
         setPendingJobs(loadPendingAiJobs());
         finishAiUpscale({ jobId: started.jobId, idToken, error: e.message || 'AI upscaling failed.' }).catch(() => {});
@@ -612,6 +624,14 @@ export default function ToolUpscaler() {
     setPendingJobs(loadPendingAiJobs());
   }, []);
 
+  // Dismiss every entry at once: after a batch of timeouts the strip
+  // accumulates dead entries, and dismissing them one by one reads as
+  // "Dismiss doesn't work" (the banner stays until the last one goes).
+  const dismissAllPendingJobs = useCallback(() => {
+    pendingJobs.forEach((job) => removePendingAiJob(job.jobId));
+    setPendingJobs([]);
+  }, [pendingJobs]);
+
   const downloadZip = useCallback(async () => {
     const ready = zippableItems;
     if (!ready.length || zipBusy) return;
@@ -657,6 +677,15 @@ export default function ToolUpscaler() {
       </div>
     );
   }
+
+  // The resume strip shows jobs from an EARLIER tab, not the one
+  // running now: a job saved at start appears in the strip the moment
+  // it starts, so a running job was labelled "interrupted" with a
+  // disabled Resume button (the 2026-11-26 live-check nit). Hide the
+  // jobs this tab is currently running; they are not interrupted.
+  const visiblePendingJobs = pendingJobs.filter(
+    (job) => !items.some((it) => it.jobId === job.jobId && it.status === 'working'),
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -713,16 +742,25 @@ export default function ToolUpscaler() {
                 </div>
               )}
 
-              {pendingJobs.length > 0 && (
+              {visiblePendingJobs.length > 0 && (
                 <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/30 p-4">
-                  <p className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 mb-2">
-                    Interrupted AI upscale{pendingJobs.length === 1 ? '' : 's'} — resume?
-                  </p>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                      Interrupted AI upscale{visiblePendingJobs.length === 1 ? '' : 's'} — resume?
+                    </p>
+                    <button
+                      type="button"
+                      onClick={dismissAllPendingJobs}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-blue-300 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-[11px] font-bold"
+                    >
+                      Dismiss all
+                    </button>
+                  </div>
                   <p className="text-[11px] text-blue-600 dark:text-blue-300/80 mb-3 leading-relaxed">
                     These AI jobs were started earlier but the tab was closed or refreshed. Resume fetches a finished result — a job that was still running when the tab closed is gone with it, and resuming it will fail.
                   </p>
                   <div className="space-y-2">
-                    {pendingJobs.map((job) => (
+                    {visiblePendingJobs.map((job) => (
                       <div key={job.jobId} className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold truncate min-w-0 flex-1" title={job.fileName || job.jobId}>
                           {job.fileName || 'upscale'} · {job.mode || 'ai-plus'} {job.scale ? `${job.scale}×` : ''}
@@ -992,7 +1030,9 @@ export default function ToolUpscaler() {
 
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
                       Fast runs in your browser — instant, and free. Server AI runs Real-ESRGAN on our free service and
-                      takes 20–90 seconds per image; PC AI runs the same model on your device (the ~5 MB model downloads
+                      takes minutes per image — AI Fast about 1–4 minutes on large images, AI Plus the longest (about
+                      25 minutes for a large image), Anime in between; the free service runs one job at a time, so a
+                      batch takes a while. PC AI runs the same model on your device (the ~5 MB model downloads
                       once, then it is cached). Keep this tab open for AI runs. A failed upscale is free too — nothing
                       is ever charged.
                     </p>
@@ -1001,7 +1041,7 @@ export default function ToolUpscaler() {
 
               {(busyAll || workingCount > 0) && aiMode && (
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center">
-                  AI upscaling runs one image at a time — this can take a few minutes for a batch. Please keep this tab open.
+                  AI upscaling runs one image at a time — this can take a few minutes for a batch, much longer for AI Plus. Please keep this tab open.
                 </p>
               )}
             </div>

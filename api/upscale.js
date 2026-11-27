@@ -15,8 +15,11 @@
 // comment claiming it never had 8x was wrong; ALLOWED_SCALES in
 // /tmp/pb-main.py is {2, 3, 4, 6, 8} and the Space accepts the same).
 //
-// The hard problem: the Space takes 20-90 s per image (plus a 30-60 s
-// cold start on free CPU) but a Vercel Hobby function dies at 60 s.
+// The hard problem: one Space job takes minutes (an x4v3 job on a
+// 3.7 MP image is ~80 s of inference with an empty queue; x4plus /
+// anime take several times longer — see AI_STREAM_TIMEOUTS_MS in
+// src/services/upscalerService.js) plus a 30-60 s cold start on free
+// CPU, but a Vercel Hobby function dies at 60 s.
 // The original backend solved this with async jobs, and this route
 // does the same — with job state in Firestore, because no worker
 // survives a serverless invocation:
