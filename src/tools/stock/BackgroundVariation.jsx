@@ -398,7 +398,11 @@ export default function BackgroundVariation() {
       const dw = src.width * s, dh = src.height * s;
       g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
     } else {
-      renderDesign(g, D, A, analysesRef.current, w / D.art.W, { measure });
+      // renderDesign replaces the transform (setTransform), so the DPR
+      // factor must be part of the scale: without it, on DPR>1 screens
+      // (most phones, HiDPI desktops) the design is painted at 1/DPR size
+      // in the top-left of the preview, leaving the rest checkerboard.
+      renderDesign(g, D, A, analysesRef.current, (w / D.art.W) * dpr, { measure });
     }
     // Selection overlay.
     const s = selRef.current;
