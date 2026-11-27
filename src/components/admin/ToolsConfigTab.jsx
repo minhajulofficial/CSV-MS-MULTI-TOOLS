@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, FileText, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage,
-  Layers, Flame, Heart, Zap, Newspaper, Tags, Scissors, Shapes, Badge, Tv, Lightbulb, Image as ImageIcon, Sun, Compass, Wallpaper, ChevronDown,
+  Layers, Flame, Heart, Zap, Newspaper, Tags, Scissors, Shapes, Badge, Tv, Lightbulb, Image as ImageIcon, Sun, ChevronDown,
 } from 'lucide-react';
 import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder, STOCK_BUILDER_SUBTOOLS, getStockBuilderSubTools } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
@@ -29,7 +29,7 @@ const ICONS = {
   epsToJpg: FileImage,
 };
 
-// Icons for the 18 Stock Builder sub-tools (same glyphs as the hub's tab
+// Icons for the 16 Stock Builder sub-tools (same glyphs as the hub's tab
 // strip, so the admin list and the hub agree at a glance). Keys must
 // match STOCK_BUILDER_SUBTOOLS ids — tests pin that.
 const SUBTOOL_ICONS = {
@@ -49,8 +49,6 @@ const SUBTOOL_ICONS = {
   spotlight: Lightbulb,
   halftone: ImageIcon,
   lightflare: Sun,
-  orbit: Compass,
-  bgvar: Wallpaper,
 };
 
 const ACCESS_TONES = {
@@ -442,7 +440,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                       type="button"
                       onClick={() => setStockSubOpen(!stockSubOpen)}
                       aria-expanded={stockSubOpen}
-                      title={stockSubOpen ? 'Hide the 18 sub-tools' : 'Show the 18 sub-tools — turn each on/off, rename it, or move it'}
+                      title={stockSubOpen ? 'Hide the 16 sub-tools' : 'Show the 16 sub-tools — turn each on/off, rename it, or move it'}
                       className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 hover:text-[#15803D] transition-colors"
                     >
                       <SquareStack size={10} /> Stock Builder sub-tools

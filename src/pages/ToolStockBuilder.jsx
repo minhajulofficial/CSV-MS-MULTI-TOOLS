@@ -1,4 +1,4 @@
-// Stock Image Builder — an in-browser hub that bundles 18 procedural image
+// Stock Image Builder — an in-browser hub that bundles 16 procedural image
 // generators previously shipped as separate Chrome extensions. Everything
 // runs locally on a <canvas>; no upload, no signup, no API keys.
 //
@@ -20,7 +20,7 @@ import React, { useState, useMemo } from 'react';
 import {
   Layers, Flame, Heart, Zap, Star, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Shapes, Badge, Wand2, Lightbulb, SquareStack, Sun, Compass, Wallpaper,
+  Shapes, Badge, Wand2, Lightbulb, SquareStack, Sun,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -52,8 +52,6 @@ import TornPaperSticker from '../tools/stock/TornPaperSticker';
 import Y2KHalftone from '../tools/stock/Y2KHalftone';
 import StageSpotlight from '../tools/stock/StageSpotlight';
 import LightFlare from '../tools/stock/LightFlare';
-import OrbitPoster from '../tools/stock/OrbitPoster';
-import BackgroundVariation from '../tools/stock/BackgroundVariation';
 
 // Tab-strip glyphs, keyed by sub-tool id. Keys must match
 // STOCK_BUILDER_SUBTOOLS ids in the same order (tests pin that) — the
@@ -75,8 +73,6 @@ const SUBTOOL_ICONS = {
   spotlight: Lightbulb,
   halftone: ImageIcon,
   lightflare: Sun,
-  orbit: Compass,
-  bgvar: Wallpaper,
 };
 
 function renderTool(id) {
@@ -97,8 +93,6 @@ function renderTool(id) {
     case 'spotlight': return <StageSpotlight />;
     case 'halftone': return <Y2KHalftone />;
     case 'lightflare': return <LightFlare />;
-    case 'orbit': return <OrbitPoster />;
-    case 'bgvar': return <BackgroundVariation />;
     default: return <NeonBackground />;
   }
 }
@@ -108,7 +102,7 @@ export default function ToolStockBuilder() {
   const auth = useAuth();
   const admin = isAdmin(auth?.currentUser);
   // Live settings (SettingsProvider keeps them subscribed); the
-  // resolvers fall back to the 18-tool defaults when subTools is
+  // resolvers fall back to the 16-tool defaults when subTools is
   // missing or malformed, so the hub never blanks on bad settings.
   const visible = useMemo(
     () => getVisibleStockBuilderSubTools(settings, admin),

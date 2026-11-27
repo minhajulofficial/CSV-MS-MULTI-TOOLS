@@ -131,7 +131,7 @@ export function sortedToolKeys(settings) {
 }
 
 // ───── Stock Builder sub-tools (Admin → Tools → Stock Builder section) ─────
-// Canonical list of the 18 procedural generators bundled in the Stock
+// Canonical list of the 16 procedural generators bundled in the Stock
 // Image Builder hub (src/pages/ToolStockBuilder.jsx). `id` is the stable
 // key the hub's render switch uses and must never change; `label` is the
 // admin-editable display name; `order` is the default tab order
@@ -145,7 +145,7 @@ export function sortedToolKeys(settings) {
 export const STOCK_BUILDER_SUBTOOLS = [
   { id: 'neon', label: 'Neon Background', order: 0 },
   { id: 'poster', label: 'Abstract Poster', order: 1 },
-  { id: 'dark', label: 'Dark Art', order: 2 },
+  { id: 'dark', label: 'Circuit Generator', order: 2 },
   { id: 'frame', label: 'Frame Cutout', order: 3 },
   { id: 'letter', label: 'Cutout Letter', order: 4 },
   { id: 'bubble', label: 'Speech Bubble', order: 5 },
@@ -159,16 +159,14 @@ export const STOCK_BUILDER_SUBTOOLS = [
   { id: 'spotlight', label: 'Spotlight', order: 13 },
   { id: 'halftone', label: 'Y2K Halftone', order: 14 },
   { id: 'lightflare', label: 'Light Flare', order: 15 },
-  { id: 'orbit', label: 'Orbit Poster', order: 16 },
-  { id: 'bgvar', label: 'Background Variation', order: 17 },
 ];
 
 /**
  * Effective Stock Builder sub-tool config for a settings object.
  * Missing / malformed entries fall back to the canonical defaults, so a
  * settings doc written before this feature (or a corrupt edit) behaves
- * exactly like all-18-enabled in hub order. Unknown saved ids are
- * ignored — they can never render, the hub only knows the 18 canonical
+ * exactly like all-16-enabled in hub order. Unknown saved ids are
+ * ignored — they can never render, the hub only knows the 16 canonical
  * ids. Returns a NEW array sorted by (order, canonical index), each
  * entry { id, label, enabled, order }.
  */
@@ -194,7 +192,7 @@ export function getStockBuilderSubTools(settings) {
 }
 
 /**
- * Sub-tools the current viewer may use in the hub. Admins see all 18
+ * Sub-tools the current viewer may use in the hub. Admins see all 16
  * (disabled ones render muted with an "Off" badge so they can verify and
  * re-enable); everyone else sees only the enabled ones, in admin order.
  */
