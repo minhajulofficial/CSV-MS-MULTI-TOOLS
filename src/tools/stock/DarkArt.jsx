@@ -6,6 +6,12 @@ import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, Ratio
 import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
+// Neon LED minimum dot brightness (follow-up fix): the radial falloff fades
+// edge dots toward 0, so without a floor the field thins out to nothing at
+// the corners. Every dot keeps at least this brightness, so the grid stays
+// visible edge to edge while the centre-to-edge falloff shape is preserved.
+const NEON_DOT_MIN_BRIGHTNESS = 0.2;
+
 class DarkArtGenerator {
   constructor() {
     this.generationCount = 0;
@@ -169,7 +175,20 @@ class DarkArtGenerator {
         const y = r * dotSpacingY;
         const distFromCenter = Math.sqrt(Math.pow(x - w / 2, 2) + Math.pow(y - h * 0.4, 2));
         const maxDist = Math.sqrt(Math.pow(w / 2, 2) + Math.pow(h * 0.5, 2));
-        const brightness = Math.pow(1 - distFromCenter / maxDist, 1.5) * this.rnd(seed, 200 + r * 100 + c, 0.3, 1.2);
+        // ROOT-CAUSE FIX (follow-up): the dot grid overshoots the canvas —
+        // cols = ceil(w / spacingX) + 2, so the last column sits at
+        // x ≈ w + spacingX…w + 2.5·spacingX — and corner dots have
+        // distFromCenter > maxDist, so 1 - dist/maxDist goes NEGATIVE.
+        // Math.pow(negative, 1.5) is NaN, so brightness and alpha became
+        // NaN and the first such dot threw inside addColorStop
+        // ('rgba(…,NaN)'), aborting the whole draw mid-loop: only row 0
+        // ever painted, and the perspective lines + beam bar never ran.
+        // The last dot ALWAYS exceeds maxDist at default size (dist ≥
+        // ~1839 > 1802.8 for every spacing in range), so the draw could
+        // never complete on any seed. Clamp the falloff at 0 so brightness
+        // can never be NaN, and floor it so no dot can fade to invisible.
+        const falloff = Math.max(0, 1 - distFromCenter / maxDist);
+        const brightness = Math.max(NEON_DOT_MIN_BRIGHTNESS, Math.pow(falloff, 1.5) * this.rnd(seed, 200 + r * 100 + c, 0.3, 1.2));
         if (brightness <= 0) continue;
 
         const alpha = Math.min(1, brightness * 0.9);
