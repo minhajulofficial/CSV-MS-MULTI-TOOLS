@@ -36,9 +36,9 @@
  */
 
 import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
-import { Sparkles, Ruler, Palette, Image as ImageIcon, LayoutGrid } from 'lucide-react';
+import { Sparkles, Ruler, Palette, Image as ImageIcon, LayoutGrid, Layers, Archive } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, hexToRgb, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, hexToRgb, RATIO_SIZES, resolveRatioSize, downloadBlob } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
 const TAU = Math.PI * 2;
@@ -1082,6 +1082,59 @@ export function renderDesignToCanvas(design, canvas) {
   });
 }
 
+// --- Multi-preset + bundle ---------------------------------------------------
+// The preset picker lets the user select several presets at once; Generate
+// Bundle then makes one unique image per selected preset, in a single run.
+// The same no-repeat session set backs single Generate AND bundles, so a
+// bundle image can never repeat another bundle image or any earlier image.
+// The ZIP reuses the upscaler's buildUpscaleZip (JSZip, one JPG + one SVG
+// per image, file names carrying the preset name).
+export function togglePresetSelection(selected, name) {
+  const list = Array.isArray(selected) ? selected.slice() : [];
+  const i = list.indexOf(name);
+  if (i >= 0) list.splice(i, 1);
+  else list.push(name);
+  return list;
+}
+
+export function bundleSelectionStatus(selected) {
+  const count = Array.isArray(selected) ? selected.length : 0;
+  if (count === 0) return { count, canBundle: false, message: 'Select at least 2 presets to build a bundle.' };
+  if (count === 1) return { count, canBundle: false, message: 'Select at least one more preset to build a bundle.' };
+  return { count, canBundle: true, message: `${count} presets selected — ready to build a bundle.` };
+}
+
+export function presetSlug(name) {
+  const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return slug || 'preset';
+}
+
+export function bundleZipFileNames(fileBase, selected) {
+  const list = Array.isArray(selected) ? selected : [];
+  return list.map((preset) => {
+    const slug = presetSlug(preset);
+    return { preset, jpg: `${fileBase}_${slug}.jpg`, svg: `${fileBase}_${slug}.svg` };
+  });
+}
+
+// ZIP entries for a finished bundle: one JPG + one SVG per image, named
+// after the preset. Passed straight to the upscaler's buildUpscaleZip.
+export function bundleZipEntries(items) {
+  const out = [];
+  (Array.isArray(items) ? items : []).forEach((it) => {
+    if (!it) return;
+    if (it.jpgBlob) out.push({ name: it.jpg, blob: it.jpgBlob });
+    if (it.svgText) out.push({ name: it.svg, blob: new Blob([it.svgText], { type: 'image/svg+xml' }) });
+  });
+  return out;
+}
+
+function canvasToJpgBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/jpeg', 0.92);
+  });
+}
+
 export default function AbstractPoster() {
   const usedSignaturesRef = useRef(new Set());
   // The plan currently on screen. Both the canvas draw and the SVG export
@@ -1089,6 +1142,12 @@ export default function AbstractPoster() {
   const planRef = useRef(null);
 
   const [preset, setPreset] = useState('Random Mix');
+  const [selectedPresets, setSelectedPresets] = useState(['Random Mix']);
+  const [bundle, setBundle] = useState(null);
+  const [bundleBase, setBundleBase] = useState('');
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleNotice, setBundleNotice] = useState('');
+  const [zipBusy, setZipBusy] = useState(false);
   const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState('3000');
   const [height, setHeight] = useState('2000');
@@ -1137,6 +1196,84 @@ export default function AbstractPoster() {
     }, [ratio, width, height, randomBg, randomPalette, bgColor, colorA, colorB, transparent, preset]),
   });
 
+  // Multi-select: toggling a preset adds/removes it from the bundle set.
+  // Single Generate keeps following the latest picked preset, so the
+  // one-image flow is unchanged when only one preset is selected.
+  const togglePreset = (name) => {
+    if (!selectedPresets.includes(name)) setPreset(name);
+    setSelectedPresets((prev) => togglePresetSelection(prev, name));
+  };
+
+  // One unique image per selected preset, in a single run. Every image
+  // rolls through the same session used-set as single Generate, so no
+  // bundle image can repeat another bundle image or any earlier image.
+  // Each image's SVG comes from the same stored plan through buildSvg,
+  // so it always matches its JPG.
+  const generateBundle = async () => {
+    const status = bundleSelectionStatus(selectedPresets);
+    if (!status.canBundle || bundleBusy) {
+      setBundleNotice(status.message);
+      return;
+    }
+    setBundleBusy(true);
+    setBundleNotice('');
+    try {
+      const [dw, dh] = resolveRatioSize(ratio, width, height);
+      const base = `abstract_bundle_${Date.now()}`;
+      const names = bundleZipFileNames(base, selectedPresets);
+      const items = [];
+      for (const entry of names) {
+        const opts = { width: dw, height: dh, preset: entry.preset };
+        if (!randomBg) opts.bgColor = bgColor;
+        if (!randomPalette) opts.paletteColors = [colorA, colorB, bgColor];
+        opts.transparent = transparent;
+        const { plan } = createUniquePlan(usedSignaturesRef.current, opts);
+        const canvas = document.createElement('canvas');
+        renderDesignToCanvas(plan, canvas);
+        const jpgBlob = await canvasToJpgBlob(canvas);
+        planRef.current = plan;
+        const built = buildSvg();
+        const svgText = built && built.svg ? built.svg : null;
+        if (!svgText) throw new Error('SVG build failed');
+        items.push({ ...entry, label: entry.preset, jpgBlob, svgText, thumbUrl: canvas.toDataURL('image/jpeg', 0.55), plan });
+      }
+      setBundleBase(base);
+      setBundle(items);
+      // Show the first bundle image on the main canvas.
+      const first = items[0];
+      if (first && g.canvasRef.current) {
+        renderDesignToCanvas(first.plan, g.canvasRef.current);
+        planRef.current = first.plan;
+      }
+      setBundleNotice(`Bundle ready — ${items.length} unique images, one per preset.`);
+    } catch {
+      setBundleNotice('Bundle failed — try again.');
+    } finally {
+      setBundleBusy(false);
+    }
+  };
+
+  // The whole bundle as one ZIP (one JPG + one SVG per image), through the
+  // upscaler's buildUpscaleZip. The service is loaded on demand so the
+  // upscaler service (and its local-AI chain) never joins this tool's
+  // first-load bundle.
+  const downloadBundleZip = async () => {
+    if (!bundle || !bundle.length || zipBusy) return;
+    setZipBusy(true);
+    try {
+      const { buildUpscaleZip } = await import('../services/upscalerService');
+      const zipBlob = await buildUpscaleZip(bundleZipEntries(bundle), { mode: 'bundle' });
+      downloadBlob(zipBlob, `${bundleBase}_bundle.zip`);
+      setBundleNotice(`Bundle ZIP downloaded — ${bundle.length} images (JPG + SVG each).`);
+    } catch {
+      setBundleNotice('Could not build the ZIP — download the images one by one instead.');
+    } finally {
+      setZipBusy(false);
+    }
+  };
+
+  const bundleStatus = bundleSelectionStatus(selectedPresets);
+
   return (
     <ToolPanel
       engine={g}
@@ -1151,12 +1288,15 @@ export default function AbstractPoster() {
             <button
               key={name}
               type="button"
-              onClick={() => setPreset(name)}
-              aria-pressed={preset === name}
-              title={name}
-              className={`overflow-hidden rounded-md border text-left transition ${preset === name ? 'border-violet-400 ring-2 ring-violet-400/60' : 'border-white/10 hover:border-white/30'}`}
+              onClick={() => togglePreset(name)}
+              aria-pressed={selectedPresets.includes(name)}
+              title={`${name} — tap to ${selectedPresets.includes(name) ? 'remove from' : 'add to'} the bundle`}
+              className={`relative overflow-hidden rounded-md border text-left transition ${selectedPresets.includes(name) ? 'border-violet-400 ring-2 ring-violet-400/60' : 'border-white/10 hover:border-white/30'}`}
             >
               <PresetThumb preset={name} />
+              {selectedPresets.includes(name) ? (
+                <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-violet-500 text-[10px] font-bold text-white" aria-hidden="true">✓</span>
+              ) : null}
               <span className="block px-1.5 py-1 text-[10px] leading-tight">
                 <span className="font-semibold">{String(i + 1).padStart(2, '0')}</span>
                 {' · '}
@@ -1165,6 +1305,44 @@ export default function AbstractPoster() {
             </button>
           ))}
         </div>
+        <p className="mt-2 text-[11px] text-gray-600 dark:text-gray-300">Tap presets to select more than one — the bundle makes one image per selected preset.</p>
+      </Section>
+
+      <Section icon={Layers} title="Bundle">
+        <p className="mb-2 text-[11px] text-gray-600 dark:text-gray-300">{bundleStatus.message}</p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={generateBundle}
+            disabled={!bundleStatus.canBundle || bundleBusy}
+            className="flex-1 rounded-lg bg-violet-500 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-white transition hover:bg-violet-600 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {bundleBusy ? 'Building…' : 'Generate Bundle'}
+          </button>
+          <button
+            type="button"
+            onClick={downloadBundleZip}
+            disabled={!bundle || !bundle.length || zipBusy}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+          >
+            <Archive size={12} /> Download Bundle (.zip)
+          </button>
+        </div>
+        {bundleNotice ? <p className="mt-2 text-[11px] text-gray-600 dark:text-gray-300">{bundleNotice}</p> : null}
+        {bundle && bundle.length ? (
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {bundle.map((it, i) => (
+              <figure key={it.preset} className="overflow-hidden rounded-md border border-white/10">
+                <img src={it.thumbUrl} alt={it.label} className="h-auto w-full" />
+                <figcaption className="block px-1.5 py-1 text-[10px] leading-tight">
+                  <span className="font-semibold">{String(i + 1).padStart(2, '0')}</span>
+                  {' · '}
+                  {it.label}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        ) : null}
       </Section>
 
       <Section icon={Ruler} title="Size">
