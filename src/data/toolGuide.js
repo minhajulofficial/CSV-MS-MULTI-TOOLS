@@ -86,8 +86,8 @@ const TOOL_GUIDE = [
     name: 'Stock Image Builder',
     route: '/tools/stock-builder',
     category: 'Design',
-    tagline: 'Compose sellable stock images with 16 procedural generators.',
-    what: 'A bundled studio of 16 procedural art generators (neon, posters, patterns, stickers, FX, flares and more) that create ready-to-sell stock graphics on a canvas.',
+    tagline: 'Compose sellable stock images with 17 procedural generators.',
+    what: 'A bundled studio of 17 procedural art generators (neon, posters, patterns, stickers, FX, flares, orbit posters and more) that create ready-to-sell stock graphics on a canvas.',
     how: [
       'Open the Stock Image Builder from the sidebar.',
       'Pick a generator tab — Neon Background, Pattern, Sticker, Stage FX…',
@@ -95,7 +95,7 @@ const TOOL_GUIDE = [
       'Export the generated graphic for your portfolio.',
     ],
     options: [
-      { label: 'Generator tabs', desc: '16 tools: Neon, Abstract Poster, Dark Art, Frame Cutout, Cutout Letter, Speech Bubble, Paper Sticker, Pattern, Text Badge, Star/Heart Pattern, Sticky Note, Stage FX, Spotlight, Y2K Halftone, Light Flare.' },
+      { label: 'Generator tabs', desc: '17 tools: Neon, Abstract Poster, Dark Art, Frame Cutout, Cutout Letter, Speech Bubble, Paper Sticker, Pattern, Text Badge, Star/Heart Pattern, Sticky Note, Stage FX, Spotlight, Y2K Halftone, Light Flare, Orbit Poster.' },
     ],
   },
   {
