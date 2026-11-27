@@ -387,7 +387,16 @@ export default function BackgroundVariation() {
       for (let x = ((y / sq) % 2) * sq; x < w; x += sq * 2) g.fillRect(x, y, sq, sq);
     }
     if (compare) {
-      g.drawImage(A.srcCanvas || A.plate, 0, 0, w, h);
+      // Show the untouched reference at its own aspect ratio, centred
+      // (letterboxed) — the artifact's compare overlay. Stretching it to
+      // the artboard (0, 0, w, h) squashed a 3:2 reference into a square
+      // preview, so the original never lined up with the design: Compare
+      // showed a dense squashed pattern while the design showed a few
+      // large motifs with empty space.
+      const src = A.srcCanvas || A.plate;
+      const s = Math.min(w / src.width, h / src.height);
+      const dw = src.width * s, dh = src.height * s;
+      g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
     } else {
       renderDesign(g, D, A, analysesRef.current, w / D.art.W, { measure });
     }
@@ -1066,9 +1075,9 @@ export default function BackgroundVariation() {
 
   const doJPG = useCallback(async () => {
     const D = designRef.current;
-    if (!D) return;
+    if (!D) { flash('Nothing to export yet — pick a reference first.'); return; }
     const A = analysesRef.current[D.ref];
-    if (!A) return;
+    if (!A) { flash('The reference is still being analysed — try again in a moment.'); return; }
     const mp = (D.art.W * D.art.H) / 1e6;
     if (mp < 4) {
       flash('This artboard is below 4 MP. Both stock sites need at least 4 MP; enlarge it in Artboard first.');
@@ -1098,9 +1107,9 @@ export default function BackgroundVariation() {
 
   const doPNG = useCallback(async () => {
     const D = designRef.current;
-    if (!D) return;
+    if (!D) { flash('Nothing to export yet — pick a reference first.'); return; }
     const A = analysesRef.current[D.ref];
-    if (!A) return;
+    if (!A) { flash('The reference is still being analysed — try again in a moment.'); return; }
     const mp = (D.art.W * D.art.H) / 1e6;
     if (mp < 4 && !transparentOpt) {
       flash('This artboard is below 4 MP. Both stock sites need at least 4 MP; enlarge it in Artboard first.');
@@ -1129,9 +1138,9 @@ export default function BackgroundVariation() {
 
   const doEPS = useCallback(async () => {
     const D = designRef.current;
-    if (!D) return;
+    if (!D) { flash('Nothing to export yet — pick a reference first.'); return; }
     const A = analysesRef.current[D.ref];
-    if (!A) return;
+    if (!A) { flash('The reference is still being analysed — try again in a moment.'); return; }
     setBusy('Building EPS…');
     try {
       const provider = outlineProvider();

@@ -1405,9 +1405,11 @@ export async function exportEPS(D, A, analyses, opt = {}) {
   const c = e.makeCanvas(iw, ih);
   const g = c.getContext('2d', { willReadFrequently: true });
   let keyColor = null;
+  let px;
   if (rasterBg) {
     renderDesign(g, D, A, analyses, k, { layers: { bg: true, motifs: true, text: false, fx: true } });
     notes.push('background texture/lighting is part of the embedded image');
+    px = g.getImageData(0, 0, iw, ih).data;
   } else {
     const mot = e.makeCanvas(iw, ih);
     const mg = mot.getContext('2d', { willReadFrequently: true });
@@ -1427,9 +1429,12 @@ export async function exportEPS(D, A, analyses, opt = {}) {
       }
     }
     g.putImageData(im, 0, 0);
+    // putImageData wrote exactly im's pixels back, so the canvas now holds
+    // im.data byte-for-byte — re-reading it would allocate a second 100 MB
+    // copy for nothing at 5000x5000. Reuse im.data instead.
+    px = im.data;
     mot.width = mot.height = 1;
   }
-  const px = g.getImageData(0, 0, iw, ih).data;
   const rgb = new Uint8Array(iw * ih * 3);
   for (let i = 0, j = 0; i < px.length; i += 4) {
     rgb[j++] = px[i]; rgb[j++] = px[i + 1]; rgb[j++] = px[i + 2];
@@ -1545,7 +1550,20 @@ export function validateEPS(txt, W, H) {
   if (!txt.includes(`%%BoundingBox: 0 0 ${W} ${H}`)) errs.push('BoundingBox mismatch');
   if (!txt.includes('%%EOF')) errs.push('missing %%EOF');
   if (!txt.includes('showpage')) errs.push('missing showpage');
-  if (/undefined|NaN/.test(txt)) errs.push('undefined/NaN in output');
+  // The embedded raster is ASCII85 text: the trigram "NaN" occurs in it by
+  // chance (~1-2 per MB of payload), so the undefined/NaN check must only
+  // run on the PostScript code around the payload — never on the payload
+  // itself. This was the live EPS failure: at full artboard sizes the
+  // payload is ~1 MB and the check tripped on random base85 bytes, so
+  // doEPS threw "EPS check failed: undefined/NaN in output" even though
+  // the EPS was valid. '~' is outside the base85 alphabet, so the EOD
+  // marker '~>' occurs exactly once, at the end of the payload.
+  const ds = txt.indexOf('/DataSource currentfile');
+  if (ds >= 0) {
+    const eod = txt.indexOf('~>', ds);
+    if (eod < 0) errs.push('raster payload is truncated');
+    else if (/undefined|NaN/.test(txt.slice(0, ds) + txt.slice(eod + 2))) errs.push('undefined/NaN in output');
+  } else if (/undefined|NaN/.test(txt)) errs.push('undefined/NaN in output');
   const paths = (txt.match(/\bm\b/g) || []).length;
   return { ok: errs.length === 0, errs, paths };
 }
