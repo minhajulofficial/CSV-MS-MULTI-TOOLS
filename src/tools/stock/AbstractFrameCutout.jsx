@@ -1,451 +1,961 @@
-/* eslint-disable */
+/* Abstract Frame Cutout Generator — reference-driven rebuild (2026-11-27).
+ *
+ * Reference: ~30 user-supplied frame images
+ * (~/workspace/user/media_library/image/imgi_*.jpg), all read directly:
+ * diagonal capsule dashes ringing a dark centre (imgi_17); translucent
+ * overlapping geometric shards (imgi_23, imgi_432); bauhaus shapes over a
+ * bold square frame (imgi_77, imgi_748, imgi_479); diagonal-stripe band +
+ * thin double-line frame, clear centre (imgi_267); diagonal dashed bars +
+ * circles (imgi_365); layered offset frames (imgi_370, imgi_731); wavy
+ * lines + blobs + rings around a thin frame (imgi_376); diagonal shards
+ * behind a thin black frame (imgi_426); rounded frame + capsule dashes
+ * (imgi_459); interwoven ribbons (imgi_485); organic blob corners
+ * (imgi_519); fluid gradient blobs behind a thin frame (imgi_524); corner
+ * sweep bands (imgi_525); corner diamond clusters + dot grid (imgi_527);
+ * curved ribbon bands forming a diamond window (imgi_580); rainbow rings
+ * + petals (imgi_606); layered wavy paper-cut rings (imgi_611, imgi_636);
+ * organic wave ring + dots (imgi_637); diagonal neon stripes + dot grids
+ * (imgi_700); rough brush strokes + thin frame + splatter (imgi_715);
+ * hand-drawn cut-out frames — scallop, cloud, dotted, wobbly (imgi_719);
+ * diagonal green shards + dot grids (imgi_735); capsule bars + circles
+ * around a transparent centre (imgi_763); playful geometric border band
+ * with a thin inner rule (imgi_765); striped corner bands + thin L-rules
+ * over a transparent centre (imgi_770). All art here is procedural
+ * (canvas fills + strokes) — no copied raster, no watermark.
+ *
+ * What a frame is here: every pattern draws ONLY in the border band
+ * between the outer rect and the inner window. The centre window is never
+ * painted — not by the background, not by the band base, not by any
+ * pattern — so the export stays a usable frame / cutout overlay (PNG and
+ * SVG keep the centre truly transparent). The old code did not do this:
+ * it filled the whole canvas with a scene and drew blob clusters and
+ * poster cards in the middle, so the "frame" had no clear centre at all.
+ * Making the centre clear is the point of this rebuild, not a side effect.
+ *
+ * HARD RULE (user, applies to every tool):
+ * "ek image duibar gen korbe na, per genaret e new image make korbe" —
+ * NEVER generate the same image twice; EVERY Generate produces a NEW
+ * unique image. How it is enforced here (same rigour as the Neon round):
+ *   - Every generation rolls a crypto-random seed (randomSeed).
+ *   - rollPlan(seed) deterministically samples a full composition
+ *     (palette, layers + their params, frame geometry, variant,
+ *     background, locked frame colour) from that seed.
+ *   - planSignature(plan) is a stable string of the composition's
+ *     CONTENT (NOT the seed) — two plans with the same signature would
+ *     render the same image.
+ *   - createUniquePlan keeps a session-level Set of used signatures and
+ *     re-rolls with a fresh seed until the signature is new (with a
+ *     variant-dial fallback so it can never return a repeat).
+ *   - The canvas draw and the SVG replay render the SAME stored plan
+ *     (planRef + replayRef), so the exported SVG matches the JPG/PNG.
+ * Seeded determinism is kept: rollPlan(same seed, same opts) always gives
+ * the same plan, so a look can be reproduced from its seed.
+ *
+ * MULTI-PRESET + BUNDLE (added 2026-11-27): the preset picker is a
+ * checkbox-style multi-select (one Toggle per preset + selected chips and
+ * a count). One preset selected = the old single-preset behaviour.
+ * "Generate Bundle" (needs >= 2 selected) mints one unique image per
+ * selected preset in one run — buildBundle rolls every plan against the
+ * SAME session used-set, so no bundle image duplicates another bundle
+ * image or any earlier generation. "Download Bundle (.zip)" saves one JPG
+ * + one SVG per bundle image, file names carrying the preset name, using
+ * the repo's existing on-demand jszip path (GeneratorWorkbench: dynamic
+ * `await import('jszip')`, generateAsync blob, downloadBlob).
+ */
 
 import React, { useRef, useState, useCallback } from 'react';
-import { Shapes, Palette, Ruler, Lock } from 'lucide-react';
+import { Shapes, Palette, Ruler, Lock, Sparkles, Layers, Package, Download } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, hexToRgb, downloadBlob, RATIO_SIZES, resolveRatioSize } from './utils';
+import { drawToFormats } from './vectorRecorder.js';
 
-function rand(min, max) { return min + Math.random() * (max - min); }
-function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
-function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-function n(v) { return Number.isFinite(v) ? +v.toFixed(3) : 0; }
-
-function hexToRgb(hex) {
-  hex = hex.replace('#', '');
-  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-  const num = parseInt(hex, 16);
-  return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+// --- Seeded RNG (mulberry32) ------------------------------------------------
+// All randomness in this tool flows through a seeded RNG, never through an
+// unseeded source. That is what makes a plan reproducible from its seed —
+// and what lets the no-repeat rule be enforced on the plan's content
+// instead of on luck.
+export function createRng(seed) {
+  let a = (seed >>> 0) || 0x9e3779b9;
+  const next = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    next,
+    range: (min, max) => min + next() * (max - min),
+    int: (min, max) => Math.floor(min + next() * (max - min + 1)),
+    pick: (arr) => arr[Math.floor(next() * arr.length)],
+    chance: (p) => next() < p,
+  };
 }
 
-function lerpColor(hexA, hexB, t) {
-  const a = hexToRgb(hexA), b = hexToRgb(hexB);
-  const r = Math.round(a.r + (b.r - a.r) * t);
-  const g = Math.round(a.g + (b.g - a.g) * t);
-  const bl = Math.round(a.b + (b.b - a.b) * t);
-  return `rgb(${r},${g},${bl})`;
-}
-
-function circlePath(cx, cy, r) {
-  return `M ${n(cx - r)} ${n(cy)} A ${n(r)} ${n(r)} 0 1 0 ${n(cx + r)} ${n(cy)} A ${n(r)} ${n(r)} 0 1 0 ${n(cx - r)} ${n(cy)} Z`;
-}
-function capsuleH(cx, cy, w, h) {
-  const rr = h / 2;
-  const left = cx - w / 2 + rr, right = cx + w / 2 - rr;
-  return `M ${n(left)} ${n(cy - rr)} L ${n(right)} ${n(cy - rr)} A ${n(rr)} ${n(rr)} 0 0 1 ${n(right)} ${n(cy + rr)} L ${n(left)} ${n(cy + rr)} A ${n(rr)} ${n(rr)} 0 0 1 ${n(left)} ${n(cy - rr)} Z`;
-}
-function capsuleV(cx, cy, w, h) {
-  const rr = w / 2;
-  const top = cy - h / 2 + rr, bottom = cy + h / 2 - rr;
-  return `M ${n(cx - rr)} ${n(top)} A ${n(rr)} ${n(rr)} 0 0 1 ${n(cx + rr)} ${n(top)} L ${n(cx + rr)} ${n(bottom)} A ${n(rr)} ${n(rr)} 0 0 1 ${n(cx - rr)} ${n(bottom)} L ${n(cx - rr)} ${n(top)} Z`;
-}
-function roundRectPath(cx, cy, w, h, radius) {
-  const x = cx - w / 2, y = cy - h / 2, r = Math.min(radius, w / 2, h / 2);
-  return `M ${n(x + r)} ${n(y)} L ${n(x + w - r)} ${n(y)} A ${n(r)} ${n(r)} 0 0 1 ${n(x + w)} ${n(y + r)} L ${n(x + w)} ${n(y + h - r)} A ${n(r)} ${n(r)} 0 0 1 ${n(x + w - r)} ${n(y + h)} L ${n(x + r)} ${n(y + h)} A ${n(r)} ${n(r)} 0 0 1 ${n(x)} ${n(y + h - r)} L ${n(x)} ${n(y + r)} A ${n(r)} ${n(r)} 0 0 1 ${n(x + r)} ${n(y)} Z`;
-}
-
-function buildCluster(targetW, targetH) {
-  const cols = randInt(2, 4);
-  const rows = randInt(2, 4);
-  const cell = Math.min(targetW / cols, targetH / rows);
-  const occupied = Array.from({ length: rows }, () => Array(cols).fill(false));
-  const blobs = [];
-  let d = '';
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (occupied[r][c]) continue;
-      const roll = Math.random();
-      const cx = (c + 0.5) * cell + rand(-cell * 0.06, cell * 0.06);
-      const cy = (r + 0.5) * cell + rand(-cell * 0.06, cell * 0.06);
-
-      if (roll < 0.14 && c + 1 < cols && !occupied[r][c + 1]) {
-        const w = cell * 2 * rand(0.82, 0.94);
-        const h = cell * rand(0.78, 0.92);
-        d += capsuleH((c + 1) * cell, cy, w, h) + ' ';
-        blobs.push({ cx: (c + 1) * cell, cy, r: h / 2, w, h, type: 'capsuleH' });
-        occupied[r][c] = true; occupied[r][c + 1] = true;
-      } else if (roll < 0.28 && r + 1 < rows && !occupied[r + 1][c]) {
-        const w = cell * rand(0.78, 0.92);
-        const h = cell * 2 * rand(0.82, 0.94);
-        d += capsuleV(cx, (r + 1) * cell, w, h) + ' ';
-        blobs.push({ cx, cy: (r + 1) * cell, r: w / 2, w, h, type: 'capsuleV' });
-        occupied[r][c] = true; occupied[r + 1][c] = true;
-      } else if (roll < 0.36) {
-        occupied[r][c] = true;
-        continue;
-      } else {
-        const rad = cell / 2 * rand(0.8, 0.98);
-        d += circlePath(cx, cy, rad) + ' ';
-        blobs.push({ cx, cy, r: rad, type: 'circle' });
-        occupied[r][c] = true;
-      }
+// Crypto-random 32-bit seed for every generation. Falls back to a
+// time-derived value where WebCrypto is unavailable; uniqueness never
+// depends on the seed source alone — createUniquePlan rejects repeats by
+// signature no matter where the seed came from. The fallback mixes in a
+// monotonic counter so rapid successive calls can never collide even when
+// the clock has not ticked between them.
+let fallbackSeedCounter = 0;
+export function randomSeed() {
+  try {
+    // `window` is in the lint env's browser globals; `globalThis` is not.
+    // In Node (tests) `window` is undefined and the typeof guard falls
+    // through to the time-derived seed below.
+    const w = typeof window !== 'undefined' ? window : null;
+    const c = w && w.crypto;
+    if (c && typeof c.getRandomValues === 'function') {
+      const a = new Uint32Array(1);
+      c.getRandomValues(a);
+      return a[0] >>> 0;
     }
+  } catch {
+    // fall through to the time-derived seed below
   }
-  if (blobs.length === 0) {
-    const rad = cell / 2;
-    d = circlePath(cell / 2, cell / 2, rad);
-    blobs.push({ cx: cell / 2, cy: cell / 2, r: rad, type: 'circle' });
+  const t = (Date.now() % 4294967296) >>> 0;
+  const p = typeof performance !== 'undefined' ? Math.floor(performance.now() * 1000) >>> 0 : 0;
+  fallbackSeedCounter = (fallbackSeedCounter + 1) >>> 0;
+  return ((Math.imul(t ^ 0x9e3779b9, 2654435761) ^ p ^ Math.imul(fallbackSeedCounter, 2246822519)) >>> 0) || 1;
+}
+
+// Quantise a sampled value so plan signatures are stable strings.
+const q = (v) => Math.round(v * 1000) / 1000;
+
+// Page-background choices when "Random background" is on (same list the
+// old tool used). 'transparent' leaves the sheet clear outside the frame
+// too, so the export is a pure overlay.
+export const BG_CHOICES = ['#1E1F29', '#F4F1EA', '#0D1117', '#FFFFFF', 'transparent'];
+
+// --- Palettes (reference-tuned) ---------------------------------------------
+// bg = band base colour (the frame's own base; 'transparent' = art only,
+// a true overlay like the transparent-centre references). c1..c3 = art
+// colours. frame = main line / frame colour (overridden by Lock colour).
+export const PALETTES = [
+  { bg: '#0d1b2a', c1: '#ff5d8f', c2: '#00c2a8', c3: '#ffc300', frame: '#ffffff' },
+  { bg: '#ffffff', c1: '#ff2e63', c2: '#08d9d6', c3: '#f9ed69', frame: '#252a34' },
+  { bg: 'transparent', c1: '#ff2e63', c2: '#ffc300', c3: '#00b8f0', frame: '#111111' },
+  { bg: '#f4f1ea', c1: '#e4572e', c2: '#17a398', c3: '#ffc914', frame: '#1d3557' },
+  { bg: '#1e1f29', c1: '#ff6b9d', c2: '#c084fc', c3: '#f472b6', frame: '#f8e71c' },
+  { bg: '#0d1117', c1: '#00e5ff', c2: '#2979ff', c3: '#76ff03', frame: '#ffffff' },
+  { bg: 'transparent', c1: '#111111', c2: '#ffc300', c3: '#111111', frame: '#111111' },
+  { bg: '#fff7d6', c1: '#ff5d8f', c2: '#2ec4b6', c3: '#ff9f1c', frame: '#011627' },
+  { bg: '#2b2d42', c1: '#ef476f', c2: '#ffd166', c3: '#06d6a0', frame: '#f8f7ff' },
+  { bg: '#fdf0f5', c1: '#ff70a6', c2: '#ff9770', c3: '#ffd670', frame: '#e36414' },
+  { bg: 'transparent', c1: '#00b4d8', c2: '#ff5d8f', c3: '#ffc300', frame: '#03045e' },
+  { bg: '#081c15', c1: '#74c69d', c2: '#d8f3dc', c3: '#ffd60a', frame: '#b7e4c7' },
+  { bg: '#fff1e6', c1: '#e76f51', c2: '#2a9d8f', c3: '#e9c46a', frame: '#264653' },
+  { bg: '#10002b', c1: '#c77dff', c2: '#ff5d8f', c3: '#00f5d4', frame: '#e0aaff' },
+  { bg: '#ffffff', c1: '#1d3557', c2: '#e63946', c3: '#f1fa8c', frame: '#1d3557' },
+  { bg: '#000000', c1: '#ffea00', c2: '#ff206e', c3: '#00f5d4', frame: '#ffffff' },
+  { bg: 'transparent', c1: '#2ec4b6', c2: '#ff9f1c', c3: '#e71d73', frame: '#ffffff' },
+  { bg: '#f8f9fa', c1: '#4361ee', c2: '#f72585', c3: '#4cc9f0', frame: '#3a0ca3' },
+];
+
+// --- Patterns (14 reference frame systems) ----------------------------------
+// Every pattern draws only inside the border band (the renderer clips
+// decorative layers to the band); the centre window stays clear.
+export const PATTERNS = [
+  'bauhaus', 'capsuleDash', 'geoShard', 'diagonalBand',
+  'layeredFrame', 'ribbonWeave', 'waveRibbon', 'paperCut',
+  'brushStroke', 'organicBlob', 'handDrawn', 'cornerOrnament',
+  'lineMinimal', 'dotGrid',
+];
+
+// One-click reference looks. `palettes` restricts the palette pool (null =
+// any palette); `patterns` is the exact layer stack for that look. Every
+// generation still samples fresh params + a fresh seed, so even a fixed
+// preset never repeats an image.
+export const PRESETS = {
+  'Random Mix': { patterns: null, palettes: null },
+  'Bauhaus Pop': { patterns: ['bauhaus', 'lineMinimal'], palettes: [3, 8, 12, 14] },
+  'Capsule Ring': { patterns: ['capsuleDash'], palettes: [0, 1, 2, 4, 15] },
+  'Shard Frame': { patterns: ['geoShard', 'diagonalBand'], palettes: [1, 3, 8, 17] },
+  'Layered Depth': { patterns: ['layeredFrame', 'lineMinimal'], palettes: [0, 3, 7, 12] },
+  'Ribbon Flow': { patterns: ['ribbonWeave', 'waveRibbon'], palettes: [5, 9, 13, 16] },
+  'Paper Cut': { patterns: ['paperCut', 'handDrawn'], palettes: [6, 10, 11, 13] },
+  'Brush & Blob': { patterns: ['brushStroke', 'organicBlob'], palettes: [1, 7, 9, 14] },
+  'Corner Story': { patterns: ['cornerOrnament', 'dotGrid', 'lineMinimal'], palettes: [2, 6, 10, 16] },
+};
+export const PRESET_NAMES = Object.keys(PRESETS);
+
+function pickDistinct(rng, arr, n) {
+  const pool = arr.slice();
+  const out = [];
+  while (out.length < n && pool.length > 0) {
+    out.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
   }
-  return { d: d.trim(), bbox: { x: 0, y: 0, w: cols * cell, h: rows * cell }, blobs, cell };
-}
-
-function meanderLine(bbox, complexity) {
-  const pts = [];
-  const count = complexity || randInt(4, 7);
-  for (let i = 0; i < count; i++) {
-    pts.push([
-      rand(bbox.x + bbox.w * 0.08, bbox.x + bbox.w * 0.92),
-      rand(bbox.y + bbox.h * 0.08, bbox.y + bbox.h * 0.92)
-    ]);
-  }
-  let d = `M ${n(pts[0][0])} ${n(pts[0][1])} `;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i === 0 ? 0 : i - 1];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[i + 2] || p2;
-    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
-    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
-    d += `C ${n(c1x)} ${n(c1y)} ${n(c2x)} ${n(c2y)} ${n(p2[0])} ${n(p2[1])} `;
-  }
-  return d.trim();
-}
-
-function cloudPuff(cx, cy, size) {
-  let d = '';
-  const puffs = randInt(3, 5);
-  for (let i = 0; i < puffs; i++) {
-    const px = cx + rand(-size * 0.5, size * 0.5);
-    const py = cy + rand(-size * 0.22, size * 0.22);
-    const pr = size * rand(0.28, 0.42);
-    d += circlePath(px, py, pr) + ' ';
-  }
-  return d.trim();
-}
-
-function hillPath(x, y, w, h) {
-  const bumpH = h * rand(0.3, 0.6);
-  const midY = y + rand(-bumpH * 0.4, bumpH * 0.4);
-  return `M ${n(x)} ${n(y + h)} L ${n(x)} ${n(y + bumpH)} ` +
-    `Q ${n(x + w * 0.25)} ${n(midY - bumpH)} ${n(x + w * 0.5)} ${n(midY)} ` +
-    `Q ${n(x + w * 0.75)} ${n(midY + bumpH)} ${n(x + w)} ${n(y + bumpH)} ` +
-    `L ${n(x + w)} ${n(y + h)} Z`;
-}
-
-function leafPath(cx, cy, size, angle) {
-  const a = (angle * Math.PI) / 180;
-  const dx = Math.cos(a), dy = Math.sin(a);
-  const px = -dy, py = dx;
-  const tipX = cx + dx * size, tipY = cy + dy * size;
-  const bulge = size * 0.55;
-  const c1x = cx + px * bulge, c1y = cy + py * bulge;
-  const c2x = cx - px * bulge, c2y = cy - py * bulge;
-  return `M ${n(cx)} ${n(cy)} Q ${n(c1x)} ${n(c1y)} ${n(tipX)} ${n(tipY)} Q ${n(c2x)} ${n(c2y)} ${n(cx)} ${n(cy)} Z`;
-}
-
-function applyCanvasTransform(ctx, t) {
-  if (!t) return;
-  const [tx, ty] = t.translate || [0, 0];
-  ctx.translate(tx, ty);
-  if (t.rotate) ctx.rotate((t.rotate * Math.PI) / 180);
-  if (t.scale && t.scale !== 1) ctx.scale(t.scale, t.scale);
-}
-
-function makeCanvasGradient(ctx, fill, bboxSize) {
-  const s = bboxSize || 400;
-  const x1 = fill.x1 * s, y1 = fill.y1 * s;
-  const x2 = fill.x2 * s, y2 = fill.y2 * s;
-  const g = ctx.createLinearGradient(x1, y1, x2, y2);
-  fill.stops.forEach(([offset, color]) => g.addColorStop(offset, color));
-  return g;
-}
-
-function drawNode(ctx, node, boardSize) {
-  ctx.save();
-  applyCanvasTransform(ctx, node.transform);
-
-  if (node.type === 'clip') {
-    const clipPath = new Path2D(node.clipD);
-    ctx.clip(clipPath, 'nonzero');
-    node.children.forEach((child) => drawNode(ctx, child, boardSize));
-    ctx.restore();
-    return;
-  }
-
-  const path = new Path2D(node.d);
-  ctx.globalAlpha = node.opacity != null ? node.opacity : 1;
-  if (node.fill) {
-    if (node.fill.type === 'solid') {
-      ctx.fillStyle = node.fill.color;
-    } else if (node.fill.type === 'linear') {
-      ctx.fillStyle = makeCanvasGradient(ctx, node.fill, boardSize);
-    }
-    ctx.fill(path, 'nonzero');
-  }
-  if (node.stroke) {
-    ctx.strokeStyle = node.stroke.color;
-    ctx.lineWidth = node.stroke.width || 1;
-    ctx.globalAlpha = (node.stroke.opacity != null ? node.stroke.opacity : 1) * (node.opacity != null ? node.opacity : 1);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.stroke(path);
-  }
-  ctx.restore();
-}
-
-function drawTreeToCanvas(ctx, tree, boardSize) {
-  tree.forEach((node) => drawNode(ctx, node, boardSize));
-}
-
-function esc(str) {
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function buildSVGBody(tree, ctx) {
-  let out = '';
-  tree.forEach((node) => {
-    const t = node.transform || {};
-    const [tx, ty] = t.translate || [0, 0];
-    const rot = t.rotate || 0;
-    const scale = t.scale || 1;
-    const transformAttr = `translate(${tx} ${ty}) rotate(${rot}) scale(${scale})`;
-
-    if (node.type === 'clip') {
-      const id = `clip${ctx.clipId++}`;
-      ctx.defs += `<clipPath id="${id}" clipPathUnits="userSpaceOnUse"><path d="${node.clipD}" clip-rule="nonzero"/></clipPath>`;
-      out += `<g transform="${transformAttr}" clip-path="url(#${id})">${buildSVGBody(node.children, ctx)}</g>`;
-      return;
-    }
-
-    let fillAttr = 'none';
-    if (node.fill) {
-      if (node.fill.type === 'solid') {
-        fillAttr = node.fill.color;
-      } else if (node.fill.type === 'linear') {
-        const id = `g${ctx.clipId++}`;
-        const stops = node.fill.stops
-          .map(([offset, color]) => `<stop offset="${(offset * 100).toFixed(1)}%" stop-color="${esc(color)}"/>`)
-          .join('');
-        ctx.defs += `<linearGradient id="${id}" x1="${node.fill.x1}" y1="${node.fill.y1}" x2="${node.fill.x2}" y2="${node.fill.y2}">${stops}</linearGradient>`;
-        fillAttr = `url(#${id})`;
-      }
-    }
-    const strokeAttr = node.stroke
-      ? `stroke="${esc(node.stroke.color)}" stroke-width="${node.stroke.width || 1}" stroke-linejoin="round" stroke-linecap="round"`
-      : 'stroke="none"';
-    const strokeOpacity = node.stroke && node.stroke.opacity != null ? ` stroke-opacity="${node.stroke.opacity}"` : '';
-    const opacity = node.opacity != null ? ` opacity="${node.opacity}"` : '';
-
-    out += `<path d="${node.d}" fill="${fillAttr}" fill-rule="nonzero" ${strokeAttr}${strokeOpacity}${opacity} transform="${transformAttr}"/>`;
-  });
   return out;
 }
 
-function buildSVGDocument(tree, width, height, backgroundColor) {
-  const ctx = { defs: '', clipId: 0 };
-  const body = buildSVGBody(tree, ctx);
-  return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-<defs>${ctx.defs}</defs>
-<rect x="0" y="0" width="${width}" height="${height}" fill="${backgroundColor === 'transparent' ? 'none' : esc(backgroundColor)}"/>
-<g>${body}</g>
-</svg>`;
+// --- Plan sampling (deterministic from a seed) ------------------------------
+// Every param is a unit fraction (0..1) or a small integer, quantised to 3
+// decimals — plans are resolution-independent, so the same plan renders at
+// any canvas size and its signature is stable.
+export function sampleParams(name, rng) {
+  switch (name) {
+    case 'bauhaus':
+      return { shapes: rng.int(4, 9), thick: q(rng.range(0.35, 0.7)) };
+    case 'capsuleDash':
+      return { count: rng.int(24, 60), angle: q(rng.range(0.5, 1.1)) * (rng.chance(0.5) ? 1 : -1), lenMin: q(rng.range(0.02, 0.05)), lenMax: q(rng.range(0.06, 0.14)), thick: q(rng.range(0.22, 0.45)) };
+    case 'geoShard':
+      return { shards: rng.int(10, 22), alpha: q(rng.range(0.45, 0.8)) };
+    case 'diagonalBand':
+      return { stripes: rng.int(8, 20), angle: q(rng.range(0.5, 1.1)), gap: q(rng.range(0.04, 0.1)), doubleLine: rng.chance(0.6) ? 1 : 0 };
+    case 'layeredFrame':
+      return { layers: rng.int(2, 3), gap: q(rng.range(0.01, 0.03)) };
+    case 'ribbonWeave':
+      return { ribbons: rng.int(3, 6), width: q(rng.range(0.3, 0.7)), angle: q(rng.range(0.6, 1.0)) };
+    case 'waveRibbon':
+      return { loops: rng.int(3, 5), wobble: q(rng.range(0.02, 0.09)), phase: q(rng.range(0, 6.28)) };
+    case 'paperCut':
+      return { layers: rng.int(3, 5), wobble: q(rng.range(0.03, 0.1)), phase: q(rng.range(0, 6.28)), shadow: rng.chance(0.7) ? 1 : 0 };
+    case 'brushStroke':
+      return { strokes: rng.int(8, 16), width: q(rng.range(0.25, 0.6)), splatter: rng.int(6, 20) };
+    case 'organicBlob':
+      return { blobs: rng.int(5, 10), rings: rng.int(2, 6), dots: rng.int(6, 16) };
+    case 'handDrawn':
+      return { style: rng.pick(['scallop', 'cloud', 'dots', 'wobbly']), bumps: rng.int(8, 16), wobble: q(rng.range(0.1, 0.5)) };
+    case 'cornerOrnament':
+      return { style: rng.pick(['stripes', 'diamonds', 'sweep']), corners: rng.chance(0.5) ? 4 : 2 };
+    case 'lineMinimal':
+      return { lines: rng.int(1, 3), weight: q(rng.range(0.02, 0.08)), ticks: rng.chance(0.5) ? 1 : 0 };
+    case 'dotGrid':
+      return { cols: rng.int(24, 48), rows: rng.int(12, 24), size: q(rng.range(0.15, 0.4)), fade: rng.chance(0.6) ? 1 : 0 };
+    default:
+      return {};
+  }
 }
 
-const SCENES = {
-  skyGrass: { sky: ['#CFE8F5', '#EAF6FB'], ground: ['#8FB93B', '#5E8C2A'], splitRange: [0.6, 0.78] },
-  sunset:   { sky: ['#FF9A6C', '#FFD98E'], ground: ['#B65A3C', '#7A3A28'], splitRange: [0.55, 0.72] },
-  ocean:    { sky: ['#A7D8F0', '#DCF2FA'], ground: ['#1B6FA8', '#124E78'], splitRange: [0.45, 0.6] },
-  night:    { sky: ['#1B1E3A', '#2B2F5C'], ground: ['#101227', '#05060F'], splitRange: [0.65, 0.82] },
-  meadow:   { sky: ['#FCEFD8', '#FFF6E8'], ground: ['#C6D96A', '#96B23E'], splitRange: [0.58, 0.74] }
-};
-const SCENE_NAMES = Object.keys(SCENES);
-
-const CARD_COLORS = ['#0E6E66', '#4A2E7A', '#7A2E4A', '#22406B', '#2E5C3D', '#7A5A2E'];
-const ACCENT_COLORS = ['#F5A623', '#F8E71C', '#264B6B', '#E5533D', '#3FA796'];
-
-const history = [];
-const HISTORY_LIMIT = 60;
-function sigOf(obj) { return JSON.stringify(obj); }
-
-function buildSceneChildren(sceneName, bbox) {
-  const scene = SCENES[sceneName];
-  const split = rand(scene.splitRange[0], scene.splitRange[1]);
-  const splitY = bbox.y + bbox.h * split;
-  const children = [];
-
-  children.push({
-    type: 'path',
-    d: `M ${bbox.x} ${bbox.y} L ${bbox.x + bbox.w} ${bbox.y} L ${bbox.x + bbox.w} ${splitY} L ${bbox.x} ${splitY} Z`,
-    fill: { type: 'linear', stops: [[0, scene.sky[0]], [1, scene.sky[1]]], x1: 0, y1: 0, x2: 0, y2: 1 },
-    stroke: null, opacity: 1
-  });
-  children.push({
-    type: 'path',
-    d: `M ${bbox.x} ${splitY} L ${bbox.x + bbox.w} ${splitY} L ${bbox.x + bbox.w} ${bbox.y + bbox.h} L ${bbox.x} ${bbox.y + bbox.h} Z`,
-    fill: { type: 'linear', stops: [[0, scene.ground[0]], [1, scene.ground[1]]], x1: 0, y1: 0, x2: 0, y2: 1 },
-    stroke: null, opacity: 1
-  });
-
-  if (sceneName === 'skyGrass' || sceneName === 'meadow') {
-    const cloudCount = randInt(1, 3);
-    for (let i = 0; i < cloudCount; i++) {
-      const cx = rand(bbox.x + bbox.w * 0.15, bbox.x + bbox.w * 0.85);
-      const cy = rand(bbox.y + bbox.h * 0.1, splitY - bbox.h * 0.08);
-      const size = Math.min(bbox.w, bbox.h) * rand(0.14, 0.22);
-      children.push({ type: 'path', d: cloudPuff(cx, cy, size), fill: { type: 'solid', color: '#FFFFFF' }, stroke: null, opacity: rand(0.85, 1) });
-    }
-  }
-  if (sceneName === 'night') {
-    const moonR = Math.min(bbox.w, bbox.h) * rand(0.08, 0.12);
-    children.push({ type: 'path', d: circlePath(bbox.x + bbox.w * rand(0.6, 0.8), bbox.y + bbox.h * rand(0.18, 0.3), moonR), fill: { type: 'solid', color: '#F4F0E0' }, stroke: null, opacity: 0.95 });
-    const stars = randInt(4, 8);
-    for (let i = 0; i < stars; i++) {
-      const sx = rand(bbox.x + bbox.w * 0.1, bbox.x + bbox.w * 0.9);
-      const sy = rand(bbox.y + bbox.h * 0.08, splitY - bbox.h * 0.05);
-      children.push({ type: 'path', d: circlePath(sx, sy, Math.min(bbox.w, bbox.h) * 0.008), fill: { type: 'solid', color: '#FFFFFF' }, stroke: null, opacity: rand(0.6, 1) });
-    }
-  }
-  if (sceneName === 'ocean') {
-    const waves = randInt(2, 4);
-    for (let i = 0; i < waves; i++) {
-      const wy = splitY + (bbox.y + bbox.h - splitY) * ((i + 1) / (waves + 1));
-      children.push({
-        type: 'path',
-        d: `M ${bbox.x} ${wy} Q ${bbox.x + bbox.w * 0.25} ${wy - bbox.h * 0.015} ${bbox.x + bbox.w * 0.5} ${wy} Q ${bbox.x + bbox.w * 0.75} ${wy + bbox.h * 0.015} ${bbox.x + bbox.w} ${wy}`,
-        fill: null,
-        stroke: { color: '#E9F7FF', width: Math.min(bbox.w, bbox.h) * 0.006, opacity: 0.5 },
-        opacity: 1
-      });
-    }
-  }
-  return children;
+// A plan is the complete, deterministic recipe for one image. Same seed +
+// same opts => byte-identical plan (deepEqual), so any look can be
+// reproduced from its seed.
+export function rollPlan(seed, opts = {}) {
+  const rng = createRng(seed);
+  const presetId = opts.preset && PRESETS[opts.preset] ? opts.preset : 'Random Mix';
+  const preset = PRESETS[presetId];
+  const paletteIndex = (preset.palettes || PALETTES.map((_, i) => i))[rng.int(0, (preset.palettes || PALETTES).length - 1)];
+  const palette = { ...PALETTES[paletteIndex] };
+  if (opts.lockColor) palette.frame = opts.lockColor;
+  const background = opts.background || BG_CHOICES[rng.int(0, BG_CHOICES.length - 1)];
+  const layerNames = preset.patterns
+    ? preset.patterns.slice()
+    : pickDistinct(rng, PATTERNS, rng.int(1, 2));
+  const layers = layerNames.map((name) => ({
+    name,
+    alpha: q(rng.range(0.75, 1)),
+    params: sampleParams(name, rng),
+  }));
+  // Frame geometry: thickness and margin are fractions of the smaller
+  // canvas side; radius is a fraction of the thickness.
+  const frame = {
+    thickness: q(rng.range(0.08, 0.2)),
+    margin: q(rng.range(0, 0.05)),
+    radius: q(rng.range(0, 0.5)),
+    wobble: q(rng.range(0, 1)),
+  };
+  // variant: a small global shift of the inner window (part of both the
+  // signature and the render). It gives the re-roll fallback a guaranteed
+  // way to mint a fresh signature.
+  const variant = rng.int(0, 999);
+  return {
+    seed: seed >>> 0,
+    preset: presetId,
+    paletteIndex,
+    palette,
+    background,
+    lockColor: opts.lockColor || null,
+    layers,
+    frame,
+    variant,
+  };
 }
 
-function buildClusterComposition(width, height, backgroundColor, lockColor) {
-  const cluster = buildCluster(width * rand(0.82, 0.98), height * rand(0.82, 0.98));
-  const offsetX = (width - cluster.bbox.w) / 2;
-  const offsetY = (height - cluster.bbox.h) / 2;
-  const sceneName = pick(SCENE_NAMES);
-  const sceneChildren = buildSceneChildren(sceneName, cluster.bbox);
+// The signature is the plan's CONTENT (palette, layers + params, frame
+// geometry, variant, background, locked colour) — never the seed. Two plans
+// with the same signature render the same image; different signatures
+// render different images.
+export function planSignature(plan) {
+  return JSON.stringify([
+    plan.preset,
+    plan.paletteIndex,
+    plan.palette.frame,
+    plan.background,
+    plan.lockColor,
+    plan.layers.map((l) => [l.name, l.alpha, l.params]),
+    plan.frame,
+    plan.variant,
+  ]);
+}
 
-  const lineColor = lockColor || '#181818';
-  sceneChildren.push({
-    type: 'path',
-    d: meanderLine(cluster.bbox, randInt(4, 7)),
-    fill: null,
-    stroke: { color: lineColor, width: Math.min(cluster.bbox.w, cluster.bbox.h) * 0.012, opacity: 0.9 },
-    opacity: 1
+// Roll fresh crypto-random plans until one is new to this session. `used` is
+// a Set of signatures (session-level; a new page load starts a fresh set).
+// `seedFn` is injectable so tests can force collisions. Returns
+// { plan, signature, attempts, rerolled }.
+export function createUniquePlan(used, opts = {}, seedFn = randomSeed) {
+  for (let attempt = 1; attempt <= 200; attempt++) {
+    const plan = rollPlan(seedFn(), opts);
+    const sig = planSignature(plan);
+    if (!used.has(sig)) {
+      used.add(sig);
+      return { plan, signature: sig, attempts: attempt, rerolled: attempt > 1 };
+    }
+  }
+  // Practically unreachable (200 fresh 32-bit seeds colliding on content):
+  // walk the variant dial on one plan until its signature is new. The
+  // variant shifts the inner window, so the result is a genuinely
+  // different image.
+  let plan = rollPlan(seedFn(), opts);
+  for (let v = 0; v < 10000; v++) {
+    plan = { ...plan, variant: v };
+    const sig = planSignature(plan);
+    if (!used.has(sig)) {
+      used.add(sig);
+      return { plan, signature: sig, attempts: 201 + v, rerolled: true };
+    }
+  }
+  // Last resort (only if all 10,000 variants were somehow used): fresh seed.
+  plan = rollPlan(seedFn(), opts);
+  const sig = planSignature(plan);
+  used.add(sig);
+  return { plan, signature: sig, attempts: 10201, rerolled: true };
+}
+
+// --- Frame geometry ---------------------------------------------------------
+// The frame is the band between the outer rect and the inner window. The
+// window is shifted a touch by the variant dial (part of the signature, so
+// the re-roll fallback mints a visibly different image), never far enough
+// to touch the outer rect: |shift| <= 2% of the smaller side, thickness
+// >= 8% of it.
+export function planFrameRect(W, H, plan) {
+  const m = Math.min(W, H);
+  const f = plan.frame;
+  const margin = f.margin * m;
+  const ox = margin;
+  const oy = margin;
+  const ow = W - margin * 2;
+  const oh = H - margin * 2;
+  const t = Math.max(8, f.thickness * m);
+  const dx = (((plan.variant % 21) - 10) / 10) * 0.02 * m;
+  const dy = ((((plan.variant >> 5) % 21) - 10) / 10) * 0.02 * m;
+  const ix = ox + t + dx;
+  const iy = oy + t + dy;
+  const iw = ow - 2 * t;
+  const ih = oh - 2 * t;
+  return { ox, oy, ow, oh, ix, iy, iw, ih, t, radius: f.radius * t };
+}
+
+function midRect(R) {
+  return { x: R.ix - R.t / 2, y: R.iy - R.t / 2, w: R.iw + R.t, h: R.ih + R.t };
+}
+
+// Four strips covering exactly the band (outer rect minus inner window).
+function bandStrips(R) {
+  return [
+    [R.ox, R.oy, R.ow, R.iy - R.oy],
+    [R.ox, R.iy + R.ih, R.ow, R.oy + R.oh - (R.iy + R.ih)],
+    [R.ox, R.iy, R.ix - R.ox, R.ih],
+    [R.ix + R.iw, R.iy, R.ox + R.ow - (R.ix + R.iw), R.ih],
+  ];
+}
+
+// Clip to the band: outer rect clockwise + inner window counter-clockwise,
+// so the default nonzero winding leaves the centre window unpainted — on
+// canvas and in the SVG recorder alike (neither needs a fill-rule arg).
+function clipToBand(ctx, R) {
+  ctx.beginPath();
+  ctx.moveTo(R.ox, R.oy);
+  ctx.lineTo(R.ox + R.ow, R.oy);
+  ctx.lineTo(R.ox + R.ow, R.oy + R.oh);
+  ctx.lineTo(R.ox, R.oy + R.oh);
+  ctx.closePath();
+  ctx.moveTo(R.ix, R.iy);
+  ctx.lineTo(R.ix, R.iy + R.ih);
+  ctx.lineTo(R.ix + R.iw, R.iy + R.ih);
+  ctx.lineTo(R.ix + R.iw, R.iy);
+  ctx.closePath();
+  ctx.clip();
+}
+
+// --- Small drawing helpers (absolute coords only — no ctx transforms, so
+// a recording stub sees true coordinates and the SVG replay matches) --------
+function rgba(hex, a) {
+  const c = hexToRgb(hex);
+  return `rgba(${c.r},${c.g},${c.b},${a})`;
+}
+
+function polyPath(ctx, pts) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+}
+
+function fillPoly(ctx, pts, color) {
+  polyPath(ctx, pts);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function strokePoly(ctx, pts, color, width) {
+  polyPath(ctx, pts);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+function disc(ctx, x, y, r, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(0.5, r), 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function ring(ctx, x, y, r, color, width) {
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(0.5, r), 0, Math.PI * 2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+function thickLine(ctx, x0, y0, x1, y1, w, color) {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+function strokeRectPath(ctx, x, y, w, h, color, width) {
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+// Points walking the perimeter of rect clockwise, with edge direction.
+function perimeterPoints(rect, step) {
+  const pts = [];
+  const { x, y, w, h } = rect;
+  for (let px = x; px <= x + w; px += step) pts.push({ x: px, y, ang: 0 });
+  for (let py = y + step; py <= y + h; py += step) pts.push({ x: x + w, y: py, ang: Math.PI / 2 });
+  for (let px = x + w - step; px >= x; px -= step) pts.push({ x: px, y: y + h, ang: Math.PI });
+  for (let py = y + h - step; py > y; py -= step) pts.push({ x, y: py, ang: -Math.PI / 2 });
+  return pts;
+}
+
+function randomBandPoint(rng, R) {
+  const edge = rng.int(0, 3);
+  const along = rng.range(0.05, 0.95);
+  const across = rng.range(0.08, 0.92);
+  if (edge === 0) return { x: R.ox + along * R.ow, y: R.oy + across * (R.iy - R.oy) };
+  if (edge === 1) return { x: R.ox + along * R.ow, y: R.iy + R.ih + across * (R.oy + R.oh - (R.iy + R.ih)) };
+  if (edge === 2) return { x: R.ox + across * (R.ix - R.ox), y: R.iy + along * R.ih };
+  return { x: R.ix + R.iw + across * (R.ox + R.ow - (R.ix + R.iw)), y: R.iy + along * R.ih };
+}
+
+// Wavy closed loop around (cx, cy): ellipse radii modulated by sines.
+function wavyLoopPoints(cx, cy, rx, ry, wobble, phase, steps) {
+  const pts = [];
+  for (let i = 0; i < steps; i++) {
+    const th = (i / steps) * Math.PI * 2;
+    const mod = 1 + wobble * Math.sin(3 * th + phase) + wobble * 0.5 * Math.sin(5 * th + phase * 2);
+    pts.push([cx + Math.cos(th) * rx * mod, cy + Math.sin(th) * ry * mod]);
+  }
+  return pts;
+}
+
+function fillWavyRing(ctx, cx, cy, rx0, ry0, rx1, ry1, wobble, phase, color) {
+  // Outer loop clockwise + inner loop counter-clockwise: nonzero winding
+  // fills the ring and leaves the middle clear, on canvas and in SVG.
+  const outer = wavyLoopPoints(cx, cy, rx1, ry1, wobble, phase, 48);
+  const inner = wavyLoopPoints(cx, cy, rx0, ry0, wobble, phase, 48).reverse();
+  ctx.beginPath();
+  ctx.moveTo(outer[0][0], outer[0][1]);
+  for (let i = 1; i < outer.length; i++) ctx.lineTo(outer[i][0], outer[i][1]);
+  ctx.closePath();
+  ctx.moveTo(inner[0][0], inner[0][1]);
+  for (let i = 1; i < inner.length; i++) ctx.lineTo(inner[i][0], inner[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function strokeWavyLoop(ctx, cx, cy, rx, ry, wobble, phase, color, width) {
+  const pts = wavyLoopPoints(cx, cy, rx, ry, wobble, phase, 48);
+  strokePoly(ctx, pts, color, width);
+}
+
+// --- Patterns ---------------------------------------------------------------
+// Each draw fn takes one env object { ctx, W, H, pal, p, rng, R, mid } and
+// uses only what it needs. Everything is drawn in absolute coordinates
+// inside the band clip, so renderPlan is a pure function of the plan.
+
+function drawBauhaus(env) {
+  const { ctx, pal, p, rng, R, mid } = env;
+  const cols = [pal.c1, pal.c2, pal.c3];
+  strokeRectPath(ctx, mid.x, mid.y, mid.w, mid.h, pal.frame, Math.max(2, R.t * p.thick));
+  const pts = perimeterPoints(mid, Math.max(40, R.t * 2.2));
+  for (let i = 0; i < p.shapes; i++) {
+    const pt = pts[rng.int(0, pts.length - 1)];
+    const col = cols[i % cols.length];
+    const kind = rng.int(0, 2);
+    const r = R.t * rng.range(0.45, 0.9);
+    if (kind === 0) {
+      disc(ctx, pt.x, pt.y, r, rgba(col, 0.92));
+    } else if (kind === 1) {
+      const s = r * 1.6;
+      fillPoly(ctx, [[pt.x, pt.y - s], [pt.x + s, pt.y + s * 0.7], [pt.x - s, pt.y + s * 0.7]], rgba(col, 0.92));
+    } else {
+      const dx = Math.cos(pt.ang);
+      const dy = Math.sin(pt.ang);
+      thickLine(ctx, pt.x - dx * r * 1.4, pt.y - dy * r * 1.4, pt.x + dx * r * 1.4, pt.y + dy * r * 1.4, Math.max(2, R.t * 0.16), rgba(col, 0.95));
+    }
+  }
+}
+
+function drawCapsuleDash(env) {
+  const { ctx, W, H, pal, p, rng, R, mid } = env;
+  const m = Math.min(W, H);
+  const cols = [pal.c1, pal.c2, pal.c3, pal.frame];
+  const pts = perimeterPoints(mid, Math.max(30, R.t * 1.1));
+  const count = Math.min(p.count, pts.length);
+  const start = rng.int(0, Math.max(0, pts.length - 1));
+  for (let i = 0; i < count; i++) {
+    const pt = pts[(start + i) % pts.length];
+    const len = m * rng.range(p.lenMin, p.lenMax);
+    const a = pt.ang + p.angle;
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    thickLine(ctx, pt.x - dx * len / 2, pt.y - dy * len / 2, pt.x + dx * len / 2, pt.y + dy * len / 2, Math.max(3, R.t * p.thick * rng.range(0.8, 1.2)), rgba(cols[i % cols.length], 0.95));
+    if (rng.chance(0.25)) disc(ctx, pt.x + dx * len, pt.y + dy * len, Math.max(2, R.t * 0.08), rgba(cols[(i + 1) % cols.length], 0.9));
+  }
+}
+
+function drawGeoShard(env) {
+  const { ctx, W, H, pal, p, rng, R, mid } = env;
+  const m = Math.min(W, H);
+  const cols = [pal.c1, pal.c2, pal.c3, '#ffffff'];
+  for (let i = 0; i < p.shards; i++) {
+    const pt = randomBandPoint(rng, R);
+    const rad = m * rng.range(0.03, 0.09);
+    const sides = rng.int(3, 4);
+    const base = rng.range(0, Math.PI * 2);
+    const poly = [];
+    for (let k = 0; k < sides; k++) {
+      const a = base + (k / sides) * Math.PI * 2 + rng.range(-0.3, 0.3);
+      const rr = rad * rng.range(0.6, 1.3);
+      poly.push([pt.x + Math.cos(a) * rr, pt.y + Math.sin(a) * rr]);
+    }
+    fillPoly(ctx, poly, rgba(cols[i % cols.length], p.alpha));
+  }
+  strokeRectPath(ctx, mid.x, mid.y, mid.w, mid.h, pal.frame, Math.max(2, R.t * 0.05));
+}
+
+function drawDiagonalBand(env) {
+  const { ctx, W, H, pal, p, R, mid } = env;
+  const m = Math.min(W, H);
+  const gap = Math.max(24, m * p.gap);
+  const cols = [pal.c1, pal.c2];
+  const slope = Math.tan(p.angle);
+  let stripe = 0;
+  for (let k = -2 * H; k < W + 2 * H; k += gap) {
+    thickLine(ctx, k, -10, k + H * slope, H + 10, Math.max(3, gap * 0.42), rgba(cols[stripe % cols.length], 0.85));
+    stripe += 1;
+  }
+  strokeRectPath(ctx, mid.x, mid.y, mid.w, mid.h, pal.frame, Math.max(2, R.t * 0.05));
+  if (p.doubleLine) {
+    const inset = R.t * 0.18;
+    strokeRectPath(ctx, R.ix - inset, R.iy - inset, R.iw + inset * 2, R.ih + inset * 2, pal.frame, Math.max(1.5, R.t * 0.03));
+  }
+}
+
+function drawLayeredFrame(env) {
+  const { ctx, W, H, pal, p, R } = env;
+  const m = Math.min(W, H);
+  const cols = [pal.frame, pal.c1, pal.c2];
+  for (let k = 0; k < p.layers; k++) {
+    const off = m * p.gap * k;
+    const x = R.ox + off;
+    const y = R.oy + off;
+    const w = R.ow - off * 2;
+    const h = R.oh - off * 2;
+    strokeRectPath(ctx, x + R.t * 0.08, y + R.t * 0.08, w, h, rgba('#000000', 0.12), Math.max(2, R.t * 0.1));
+    strokeRectPath(ctx, x, y, w, h, cols[k % cols.length], Math.max(2, R.t * 0.1));
+  }
+}
+
+function drawRibbonWeave(env) {
+  const { ctx, pal, p, rng, R, mid } = env;
+  const corners = [
+    [R.ox, R.oy, 1, 1], [R.ox + R.ow, R.oy, -1, 1],
+    [R.ox + R.ow, R.oy + R.oh, -1, -1], [R.ox, R.oy + R.oh, 1, -1],
+  ];
+  const cols = [pal.c1, pal.c2, pal.c3];
+  for (let i = 0; i < p.ribbons; i++) {
+    const c = corners[i % 4];
+    const baseAng = Math.atan2(c[3], c[2]);
+    const a = baseAng + (p.angle - 0.8) * 0.5;
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const px = -dy;
+    const py = dx;
+    const off = (i / Math.max(1, p.ribbons)) * R.t * 1.2 - R.t * 0.6;
+    const sx = c[0] - dx * R.t * 2 + px * off;
+    const sy = c[1] - dy * R.t * 2 + py * off;
+    const ex = c[0] + dx * R.t * 2.4 + px * off;
+    const ey = c[1] + dy * R.t * 2.4 + py * off;
+    thickLine(ctx, sx, sy, ex, ey, Math.max(4, R.t * p.width * rng.range(0.7, 1.3)), rgba(cols[i % 3], 0.9));
+  }
+  strokeRectPath(ctx, mid.x, mid.y, mid.w, mid.h, pal.frame, Math.max(2, R.t * 0.05));
+}
+
+function drawWaveRibbon(env) {
+  const { ctx, W, H, pal, p, R } = env;
+  const cx = W / 2;
+  const cy = H / 2;
+  const cols = [pal.c1, pal.c2, pal.c3];
+  for (let k = 0; k < p.loops; k++) {
+    const rx = R.iw / 2 + R.t * (0.25 + k * 0.4);
+    const ry = R.ih / 2 + R.t * (0.25 + k * 0.4);
+    strokeWavyLoop(ctx, cx, cy, rx, ry, p.wobble, p.phase + k * 0.7, cols[k % cols.length], Math.max(2, R.t * 0.16));
+  }
+}
+
+function drawPaperCut(env) {
+  const { ctx, W, H, pal, p, R } = env;
+  const cx = W / 2;
+  const cy = H / 2;
+  const cols = [pal.c1, pal.c2, pal.c3];
+  const layers = p.layers;
+  if (p.shadow) {
+    const rx = R.iw / 2 + R.t * (0.3 + (layers - 1) * 0.45);
+    const ry = R.ih / 2 + R.t * (0.3 + (layers - 1) * 0.45);
+    fillWavyRing(ctx, cx + R.t * 0.1, cy + R.t * 0.1, rx - R.t * 0.42, ry - R.t * 0.42, rx, ry, p.wobble, p.phase, rgba('#000000', 0.15));
+  }
+  for (let k = layers - 1; k >= 0; k--) {
+    const rx = R.iw / 2 + R.t * (0.3 + k * 0.45);
+    const ry = R.ih / 2 + R.t * (0.3 + k * 0.45);
+    fillWavyRing(ctx, cx, cy, rx - R.t * 0.42, ry - R.t * 0.42, rx, ry, p.wobble, p.phase + k * 0.5, cols[k % cols.length]);
+  }
+}
+
+function drawBrushStroke(env) {
+  const { ctx, pal, p, rng, R, mid } = env;
+  const cols = [pal.c1, pal.c2, pal.c3];
+  const pts = perimeterPoints(mid, Math.max(36, R.t * 1.4));
+  for (let i = 0; i < p.strokes; i++) {
+    const pt = pts[rng.int(0, pts.length - 1)];
+    const len = R.t * rng.range(1.5, 3.5);
+    const dx = Math.cos(pt.ang);
+    const dy = Math.sin(pt.ang);
+    const px = -dy;
+    const py = dx;
+    const wob = R.t * 0.25 * rng.range(-1, 1);
+    const x0 = pt.x - dx * len / 2;
+    const y0 = pt.y - dy * len / 2;
+    const x1 = pt.x + dx * len / 2;
+    const y1 = pt.y + dy * len / 2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(pt.x + px * wob, pt.y + py * wob, x1, y1);
+    ctx.strokeStyle = rgba(cols[i % cols.length], rng.range(0.7, 0.95));
+    ctx.lineWidth = Math.max(3, R.t * p.width * rng.range(0.7, 1.3));
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+  for (let i = 0; i < p.splatter; i++) {
+    const pt = randomBandPoint(rng, R);
+    disc(ctx, pt.x, pt.y, rng.range(1, Math.max(2, R.t * 0.06)), rgba(cols[i % cols.length], 0.85));
+  }
+  strokeRectPath(ctx, mid.x, mid.y, mid.w, mid.h, pal.frame, Math.max(2, R.t * 0.05));
+}
+
+function drawOrganicBlob(env) {
+  const { ctx, W, H, pal, p, rng, R } = env;
+  const m = Math.min(W, H);
+  const cols = [pal.c1, pal.c2, pal.c3];
+  for (let i = 0; i < p.blobs; i++) {
+    const pt = randomBandPoint(rng, R);
+    const r = R.t * rng.range(0.5, 1.1);
+    const pts = wavyLoopPoints(pt.x, pt.y, r, r * rng.range(0.7, 1), 0.35, rng.range(0, 6.28), 32);
+    fillPoly(ctx, pts, rgba(cols[i % cols.length], 0.92));
+  }
+  for (let i = 0; i < p.rings; i++) {
+    const pt = randomBandPoint(rng, R);
+    ring(ctx, pt.x, pt.y, R.t * rng.range(0.15, 0.35), cols[(i + 1) % cols.length], Math.max(2, R.t * 0.06));
+  }
+  for (let i = 0; i < p.dots; i++) {
+    const pt = randomBandPoint(rng, R);
+    disc(ctx, pt.x, pt.y, Math.max(2, m * 0.004), rgba(cols[i % cols.length], 0.9));
+  }
+}
+
+function drawHandDrawn(env) {
+  const { ctx, pal, p, rng, R, mid } = env;
+  const step = Math.max(24, R.t);
+  const pts = perimeterPoints(mid, step);
+  // Wobbly hand-drawn base stroke along the whole frame.
+  ctx.beginPath();
+  pts.forEach((pt, i) => {
+    const nx = Math.cos(pt.ang - Math.PI / 2);
+    const ny = Math.sin(pt.ang - Math.PI / 2);
+    const j = R.t * 0.14 * p.wobble * rng.range(-1, 1);
+    const x = pt.x + nx * j;
+    const y = pt.y + ny * j;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
   });
+  ctx.closePath();
+  ctx.strokeStyle = pal.frame;
+  ctx.lineWidth = Math.max(2, R.t * 0.16);
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  const bumpCount = Math.min(p.bumps, pts.length);
+  for (let i = 0; i < bumpCount; i++) {
+    const pt = pts[Math.floor((i * pts.length) / bumpCount)];
+    const nx = Math.cos(pt.ang - Math.PI / 2);
+    const ny = Math.sin(pt.ang - Math.PI / 2);
+    if (p.style === 'scallop' || p.style === 'cloud') {
+      disc(ctx, pt.x + nx * R.t * 0.12, pt.y + ny * R.t * 0.12, R.t * (p.style === 'cloud' ? 0.32 : 0.22), rgba(pal.c1, 0.9));
+    } else if (p.style === 'dots') {
+      disc(ctx, pt.x, pt.y, Math.max(2, R.t * 0.12), rgba(pal.frame, 0.95));
+    }
+  }
+}
 
-  const ringCount = randInt(0, 2);
-  for (let i = 0; i < ringCount; i++) {
-    const rx = rand(cluster.bbox.x + cluster.bbox.w * 0.15, cluster.bbox.x + cluster.bbox.w * 0.85);
-    const ry = rand(cluster.bbox.y + cluster.bbox.h * 0.1, cluster.bbox.y + cluster.bbox.h * 0.4);
-    const rr = Math.min(cluster.bbox.w, cluster.bbox.h) * rand(0.025, 0.045);
-    sceneChildren.push({
-      type: 'path', d: circlePath(rx, ry, rr), fill: null,
-      stroke: { color: lineColor, width: rr * 0.28, opacity: 0.8 }, opacity: 1
+function drawCornerOrnament(env) {
+  const { ctx, W, H, pal, p, rng, R, mid } = env;
+  const m = Math.min(W, H);
+  const allCorners = [
+    { x: R.ox, y: R.oy, sx: 1, sy: 1, a0: 0, a1: Math.PI / 2 },
+    { x: R.ox + R.ow, y: R.oy, sx: -1, sy: 1, a0: Math.PI / 2, a1: Math.PI },
+    { x: R.ox + R.ow, y: R.oy + R.oh, sx: -1, sy: -1, a0: Math.PI, a1: Math.PI * 1.5 },
+    { x: R.ox, y: R.oy + R.oh, sx: 1, sy: -1, a0: Math.PI * 1.5, a1: Math.PI * 2 },
+  ];
+  const useCorners = p.corners === 4 ? allCorners : [allCorners[0], allCorners[2]];
+  const cols = [pal.c1, pal.c2, pal.c3];
+  useCorners.forEach((c, ci) => {
+    if (p.style === 'stripes') {
+      for (let j = 0; j < 4; j++) {
+        const off = j * R.t * 0.22;
+        const ox = c.x + c.sx * off;
+        const oy = c.y + c.sy * off;
+        thickLine(ctx, ox - c.sx * R.t * 0.4, oy + c.sy * R.t * 1.1, ox + c.sx * R.t * 1.1, oy - c.sy * R.t * 0.4, Math.max(2, R.t * 0.09), j % 2 === 0 ? pal.frame : rgba(cols[(ci + j) % 3], 0.9));
+      }
+    } else if (p.style === 'diamonds') {
+      for (let j = 0; j < 3; j++) {
+        const d = R.t * (0.3 + j * 0.35) * rng.range(0.8, 1.2);
+        const cx = c.x + c.sx * R.t * (0.5 + j * 0.3);
+        const cy = c.y + c.sy * R.t * (0.5 + j * 0.3);
+        fillPoly(ctx, [[cx, cy - d], [cx + d, cy], [cx, cy + d], [cx - d, cy]], rgba(cols[(ci + j) % 3], 0.92));
+      }
+    } else {
+      for (let j = 0; j < 3; j++) {
+        const r = R.t * (0.4 + j * 0.35);
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, r, c.a0, c.a1);
+        ctx.strokeStyle = j === 0 ? pal.frame : rgba(cols[(ci + j) % 3], 0.9);
+        ctx.lineWidth = Math.max(2, R.t * 0.07);
+        ctx.stroke();
+      }
+    }
+  });
+  // Thin L-rules at the corners without ornaments.
+  allCorners.forEach((c, ci) => {
+    if (useCorners.includes(c)) return;
+    const ix = R.ix + (ci === 1 || ci === 2 ? R.iw : 0);
+    const iy = R.iy + (ci === 2 || ci === 3 ? R.ih : 0);
+    const dx = ci === 0 || ci === 3 ? 1 : -1;
+    const dy = ci === 0 || ci === 1 ? 1 : -1;
+    const arm = Math.max(10, m * 0.03);
+    thickLine(ctx, ix, iy, ix + dx * arm, iy, Math.max(2, R.t * 0.05), pal.frame);
+    thickLine(ctx, ix, iy, ix, iy + dy * arm, Math.max(2, R.t * 0.05), pal.frame);
+  });
+  strokeRectPath(ctx, mid.x, mid.y, mid.w, mid.h, pal.frame, Math.max(1.5, R.t * 0.04));
+}
+
+function drawLineMinimal(env) {
+  const { ctx, W, H, pal, p, R, mid } = env;
+  const m = Math.min(W, H);
+  const cols = [pal.frame, pal.c1, pal.c2];
+  for (let k = 0; k < p.lines; k++) {
+    const inset = R.t * 0.45 * k;
+    strokeRectPath(ctx, mid.x - inset, mid.y - inset, mid.w + inset * 2, mid.h + inset * 2, k === 0 ? cols[0] : rgba(cols[k % cols.length], 0.8), Math.max(1, R.t * p.weight));
+  }
+  if (p.ticks) {
+    const edges = [
+      [mid.x + mid.w / 2, mid.y, 0], [mid.x + mid.w / 2, mid.y + mid.h, 0],
+      [mid.x, mid.y + mid.h / 2, 1], [mid.x + mid.w, mid.y + mid.h / 2, 1],
+    ];
+    edges.forEach(([x, y, vertical]) => {
+      const arm = Math.max(8, m * 0.02);
+      if (vertical) thickLine(ctx, x, y - arm, x, y + arm, Math.max(1.5, R.t * 0.05), pal.frame);
+      else thickLine(ctx, x - arm, y, x + arm, y, Math.max(1.5, R.t * 0.05), pal.frame);
     });
   }
-
-  const tree = [{
-    type: 'clip',
-    clipD: cluster.d,
-    transform: { translate: [offsetX, offsetY], rotate: 0, scale: 1 },
-    children: sceneChildren
-  }];
-
-  return { tree, styleLabel: `cluster-${sceneName}`, boardSize: Math.min(width, height) };
 }
 
-function buildPosterComposition(width, height, backgroundColor, lockColor) {
-  const cardColor = lockColor || pick(CARD_COLORS);
-  const accent = pick(ACCENT_COLORS.filter((c) => c !== cardColor)) || '#F5A623';
-  const tree = [];
-
-  tree.push({ type: 'path', d: `M 0 0 L ${width} 0 L ${width} ${height} L 0 ${height} Z`, fill: { type: 'solid', color: cardColor }, stroke: null, opacity: 1 });
-
-  const sunR = Math.min(width, height) * rand(0.07, 0.11);
-  const sunX = width * rand(0.22, 0.4), sunY = height * rand(0.14, 0.24);
-  tree.push({ type: 'path', d: circlePath(sunX, sunY, sunR), fill: { type: 'solid', color: accent }, stroke: null, opacity: 1 });
-
-  const ringR = sunR * 0.32;
-  tree.push({
-    type: 'path', d: circlePath(sunX + sunR * 1.6, sunY - sunR * 0.5, ringR), fill: null,
-    stroke: { color: '#FFFFFF', width: ringR * 0.22, opacity: 0.85 }, opacity: 1
-  });
-
-  const cloudW = width * rand(0.55, 0.75), cloudH = height * rand(0.28, 0.4);
-  const cluster = buildCluster(cloudW, cloudH);
-  const cOffX = width * rand(0.18, 0.3), cOffY = height * rand(0.14, 0.22);
-  tree.push({
-    type: 'clip',
-    clipD: cluster.d,
-    transform: { translate: [cOffX, cOffY], rotate: 0, scale: 1 },
-    children: [{ type: 'path', d: `M 0 0 L ${cluster.bbox.w} 0 L ${cluster.bbox.w} ${cluster.bbox.h} L 0 ${cluster.bbox.h} Z`, fill: { type: 'solid', color: '#EAF6FB' }, stroke: null, opacity: 0.96 }]
-  });
-
-  tree.push({
-    type: 'path',
-    d: hillPath(0, height * rand(0.68, 0.8), width, height * 0.32),
-    fill: { type: 'solid', color: pick(['#2E5C3D', '#1F4A55', '#3A6B3A']) },
-    stroke: null, opacity: 1
-  });
-
-  const leafSize = Math.min(width, height) * rand(0.05, 0.08);
-  tree.push({
-    type: 'path',
-    d: leafPath(width * rand(0.72, 0.85), height * rand(0.86, 0.94), leafSize, rand(20, 70)),
-    fill: { type: 'solid', color: pick(['#264B6B', '#1B3A2A', '#5A2E4A']) },
-    stroke: null, opacity: 1
-  });
-
-  return { tree, styleLabel: 'poster-card', boardSize: Math.min(width, height) };
+function drawDotGrid(env) {
+  const { ctx, W, H, pal, p, R, mid } = env;
+  const sx = W / p.cols;
+  const sy = H / p.rows;
+  const cx = W / 2;
+  const cy = H / 2;
+  const maxD = Math.sqrt(cx * cx + cy * cy);
+  for (let gx = 0; gx < p.cols; gx++) {
+    for (let gy = 0; gy < p.rows; gy++) {
+      const x = (gx + 0.5) * sx;
+      const y = (gy + 0.5) * sy;
+      const inOuter = x >= R.ox && x <= R.ox + R.ow && y >= R.oy && y <= R.oy + R.oh;
+      const inWindow = x > R.ix && x < R.ix + R.iw && y > R.iy && y < R.iy + R.ih;
+      if (!inOuter || inWindow) continue;
+      const d = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / maxD;
+      const fade = p.fade ? 1 - d * 0.6 : 1;
+      disc(ctx, x, y, Math.max(1, R.t * 0.06 * p.size * fade * 4), (gx + gy) % 5 === 0 ? pal.c1 : pal.frame);
+    }
+  }
+  strokeRectPath(ctx, mid.x, mid.y, mid.w, mid.h, pal.frame, Math.max(1.5, R.t * 0.04));
 }
 
-function generateComposition(opts) {
-  const { width, height, background, lockColor } = opts;
-  let result, sig, attempts = 0;
-  do {
-    const styleChoice = pick(['cluster', 'cluster', 'poster']);
-    result = styleChoice === 'poster'
-      ? buildPosterComposition(width, height, background, lockColor)
-      : buildClusterComposition(width, height, background, lockColor);
-    sig = sigOf({ label: result.styleLabel, w: width, h: height, lockColor });
-    attempts++;
-  } while (history.includes(sig) && attempts < 30);
-  history.push(sig);
-  if (history.length > HISTORY_LIMIT) history.shift();
-
-  const bg = background === 'random'
-    ? pick(['#1E1F29', '#F4F1EA', '#0D1117', '#FFFFFF', 'transparent'])
-    : background;
-
-  return { primitives: result.tree, width, height, background: bg, styles: [result.styleLabel] };
+function drawLayer(env, name) {
+  switch (name) {
+    case 'bauhaus': drawBauhaus(env); break;
+    case 'capsuleDash': drawCapsuleDash(env); break;
+    case 'geoShard': drawGeoShard(env); break;
+    case 'diagonalBand': drawDiagonalBand(env); break;
+    case 'layeredFrame': drawLayeredFrame(env); break;
+    case 'ribbonWeave': drawRibbonWeave(env); break;
+    case 'waveRibbon': drawWaveRibbon(env); break;
+    case 'paperCut': drawPaperCut(env); break;
+    case 'brushStroke': drawBrushStroke(env); break;
+    case 'organicBlob': drawOrganicBlob(env); break;
+    case 'handDrawn': drawHandDrawn(env); break;
+    case 'cornerOrnament': drawCornerOrnament(env); break;
+    case 'lineMinimal': drawLineMinimal(env); break;
+    case 'dotGrid': drawDotGrid(env); break;
+    default: break;
+  }
 }
 
-function renderToCanvas(comp, canvas) {
-  canvas.width = comp.width;
-  canvas.height = comp.height;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, comp.width, comp.height);
-  if (comp.background !== 'transparent') {
-    ctx.fillStyle = comp.background;
-    ctx.fillRect(0, 0, comp.width, comp.height);
+// Render a whole plan. Deterministic: same plan + same size => same pixels.
+// The centre window is never painted: the background and the band base are
+// drawn as strips around it, and the decorative layers are clipped to the
+// band, so PNG and SVG exports keep a truly transparent centre.
+export function renderPlan(ctx, W, H, plan) {
+  const pal = plan.palette;
+  const R = planFrameRect(W, H, plan);
+  if (plan.background && plan.background !== 'transparent') {
+    ctx.fillStyle = plan.background;
+    ctx.fillRect(0, 0, W, R.iy);
+    ctx.fillRect(0, R.iy + R.ih, W, H - (R.iy + R.ih));
+    ctx.fillRect(0, R.iy, R.ix, R.ih);
+    ctx.fillRect(R.ix + R.iw, R.iy, W - (R.ix + R.iw), R.ih);
+  }
+  if (pal.bg !== 'transparent') {
+    ctx.fillStyle = pal.bg;
+    bandStrips(R).forEach(([x, y, w, h]) => ctx.fillRect(x, y, w, h));
   }
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, comp.width, comp.height);
-  ctx.clip();
-  drawTreeToCanvas(ctx, comp.primitives, Math.min(comp.width, comp.height));
+  clipToBand(ctx, R);
+  const mid = midRect(R);
+  plan.layers.forEach((layer, i) => {
+    const rng = createRng((plan.seed ^ Math.imul(i + 1, 2654435761)) >>> 0);
+    ctx.save();
+    ctx.globalAlpha = layer.alpha;
+    drawLayer({ ctx, W, H, pal, p: layer.params, rng, R, mid }, layer.name);
+    ctx.restore();
+  });
   ctx.restore();
 }
 
-export default function AbstractFrameCutout() {
-  const compRef = useRef(null);
+// --- Multi-preset selection + bundle ----------------------------------------
+// The preset picker is a checkbox-style multi-select: any number of presets
+// can be on at once. With exactly one selected, the tool behaves exactly
+// like the old single-preset picker (Generate uses that one preset).
+// With two or more, "Generate Bundle" mints one unique image per selected
+// preset in a single run, and "Download Bundle (.zip)" saves the whole
+// bundle as one ZIP (one JPG + one SVG per image).
 
+// Toggle one preset in the selection. Never leaves the selection empty —
+// unchecking the last selected preset keeps it selected.
+export function togglePreset(selected, name) {
+  const list = Array.isArray(selected) ? selected.slice() : [];
+  const i = list.indexOf(name);
+  if (i >= 0) {
+    if (list.length === 1) return list;
+    list.splice(i, 1);
+    return list;
+  }
+  if (!PRESETS[name]) return list;
+  list.push(name);
+  return list;
+}
+
+// A bundle needs at least 2 selected presets; with 1 the button stays
+// disabled and the UI says so.
+export function canGenerateBundle(selected) {
+  return Array.isArray(selected) && selected.length >= 2;
+}
+
+export function presetSlug(name) {
+  const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return slug || 'preset';
+}
+
+// One JPG + one SVG per bundle image, preset name in the file name.
+export function bundleFileNames(bundle) {
+  const names = [];
+  bundle.forEach((entry, i) => {
+    const slug = presetSlug(entry.preset);
+    names.push(`frame_cutout_${slug}_${i + 1}.jpg`);
+    names.push(`frame_cutout_${slug}_${i + 1}.svg`);
+  });
+  return names;
+}
+
+// One unique plan per preset name, all rolled against the SAME session
+// used-set, so no bundle image can duplicate another bundle image or any
+// earlier generation this session. `seedFn` is injectable for tests.
+export function buildBundle(used, presetNames, opts = {}, seedFn = randomSeed) {
+  const names = (Array.isArray(presetNames) ? presetNames : []).filter((n) => PRESETS[n]);
+  return names.map((preset) => {
+    const { plan, signature, attempts } = createUniquePlan(used, { ...opts, preset }, seedFn);
+    return { preset, plan, signature, attempts };
+  });
+}
+
+// ZIP assembly. The JSZip class is injected (the component passes the real
+// one from the repo's on-demand `await import('jszip')`; tests pass the
+// same class from the local tooling install). files: [{ name, content }]
+// where content is a Blob, string or Uint8Array. Returns a Promise<Blob>.
+export async function buildBundleZip(JSZipClass, files) {
+  const zip = new JSZipClass();
+  files.forEach((f) => zip.file(f.name, f.content));
+  return zip.generateAsync({ type: 'blob' });
+}
+
+export default function AbstractFrameCutout() {
+  // No-repeat session state: every signature ever generated in this page
+  // session. A new page load starts a fresh set (the rule is per session).
+  const usedSignaturesRef = useRef(new Set());
+  // The plan currently on screen. Both the canvas draw and the SVG export
+  // render THIS plan — the SVG can never be a different image than the JPG.
+  const planRef = useRef(null);
+  // True only while drawToFormats replays the draw for an SVG export.
+  const replayRef = useRef(false);
+  // The last generated bundle: [{ preset, plan, signature, attempts }].
+  const bundleRef = useRef([]);
+  // The plan a bundle SVG replay should render (one per bundle image).
+  const svgPlanRef = useRef(null);
+
+  const [selectedPresets, setSelectedPresets] = useState(['Random Mix']);
   const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState('3000');
   const [height, setHeight] = useState('2000');
@@ -453,11 +963,52 @@ export default function AbstractFrameCutout() {
   const [bgColor, setBgColor] = useState('#1E1F29');
   const [lockColor, setLockColor] = useState(false);
   const [lockColorValue, setLockColorValue] = useState('#181818');
+  const [bundleInfo, setBundleInfo] = useState({ count: 0, presets: [] });
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleStatus, setBundleStatus] = useState('');
 
   const handleRatioChange = (v) => {
     setRatio(v);
     if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
   };
+
+  const drawFnRef = useRef(null);
+
+  const drawFrame = useCallback((canvas) => {
+    if (!canvas) return;
+    const [W, H] = resolveRatioSize(ratio, width, height);
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, W, H);
+    // Fresh generation (Generate button, Auto loop, first mount): roll a
+    // brand-new plan whose signature was never used this session. SVG
+    // replay: render the stored plan, never roll a new one. With one
+    // preset selected, Generate uses that preset; with several, it uses
+    // the first selected (the bundle button covers all of them).
+    if (!replayRef.current || !planRef.current) {
+      const preset = selectedPresets[0] || 'Random Mix';
+      const { plan } = createUniquePlan(usedSignaturesRef.current, {
+        preset,
+        background: randomBg ? null : bgColor,
+        lockColor: lockColor ? lockColorValue : null,
+      });
+      planRef.current = plan;
+    }
+    renderPlan(ctx, W, H, planRef.current);
+  }, [ratio, width, height, randomBg, bgColor, lockColor, lockColorValue, selectedPresets]);
+  drawFnRef.current = drawFrame;
+
+  // SVG export replays the CURRENT plan (same image as the canvas), not a
+  // fresh random one.
+  const buildSvg = useCallback(() => {
+    replayRef.current = true;
+    try {
+      return drawToFormats(drawFnRef.current);
+    } finally {
+      replayRef.current = false;
+    }
+  }, []);
 
   const g = useStockGenerator({
     fileBase: () => `frame_cutout_${Date.now()}`,
@@ -465,30 +1016,114 @@ export default function AbstractFrameCutout() {
     auto: false,
     autoDownload: false,
     intervalMs: 3000,
-    buildSvg: () => {
-      const comp = compRef.current;
-      return comp ? buildSVGDocument(comp.primitives, comp.width, comp.height, comp.background) : '';
-    },
-    draw: useCallback((canvas) => {
-      if (!canvas) return;
-      const [w, h] = resolveRatioSize(ratio, width, height);
-      const background = randomBg ? 'random' : bgColor;
-      const lock = lockColor ? lockColorValue : null;
-      const comp = generateComposition({ width: w, height: h, background, lockColor: lock });
-      compRef.current = comp;
-      if (!randomBg) setBgColor(comp.background === 'transparent' ? '#1e1f29' : comp.background);
-      renderToCanvas(comp, canvas);
-    }, [ratio, width, height, randomBg, bgColor, lockColor, lockColorValue]),
+    buildSvg,
+    draw: drawFrame,
   });
+
+  // One unique image per selected preset, in a single run. The preview
+  // shows the first bundle image; Download Bundle saves all of them.
+  const handleGenerateBundle = useCallback(() => {
+    if (!canGenerateBundle(selectedPresets)) return;
+    const entries = buildBundle(usedSignaturesRef.current, selectedPresets, {
+      background: randomBg ? null : bgColor,
+      lockColor: lockColor ? lockColorValue : null,
+    });
+    bundleRef.current = entries;
+    setBundleInfo({ count: entries.length, presets: entries.map((e) => e.preset) });
+    setBundleStatus(`Bundle ready: ${entries.length} images — first one on screen.`);
+    planRef.current = entries[0].plan;
+    const canvas = g.canvasRef.current;
+    if (canvas) {
+      const [W, H] = resolveRatioSize(ratio, width, height);
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (ctx) renderPlan(ctx, W, H, entries[0].plan);
+    }
+  }, [selectedPresets, randomBg, bgColor, lockColor, lockColorValue, ratio, width, height, g]);
+
+  // Replay one stored bundle plan into the vector recorder (SVG == JPG).
+  const replayDraw = useCallback((canvas) => {
+    if (!canvas || !svgPlanRef.current) return;
+    const [W, H] = resolveRatioSize(ratio, width, height);
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (ctx) renderPlan(ctx, W, H, svgPlanRef.current);
+  }, [ratio, width, height]);
+
+  const handleDownloadBundle = useCallback(async () => {
+    const entries = bundleRef.current;
+    if (!entries || entries.length < 2) return;
+    setBundleBusy(true);
+    setBundleStatus('Building bundle ZIP…');
+    try {
+      const [W, H] = resolveRatioSize(ratio, width, height);
+      const names = bundleFileNames(entries);
+      const files = [];
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+        if (ctx) renderPlan(ctx, W, H, entry.plan);
+        const jpg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+        if (jpg) files.push({ name: names[i * 2], content: jpg });
+        svgPlanRef.current = entry.plan;
+        const formats = drawToFormats(replayDraw);
+        if (formats && formats.svg) files.push({ name: names[i * 2 + 1], content: formats.svg });
+      }
+      // Same on-demand ZIP path the repo already uses (GeneratorWorkbench):
+      // jszip is a repo dependency, loaded only when a ZIP is requested.
+      const { default: JSZip } = await import('jszip');
+      const blob = await buildBundleZip(JSZip, files);
+      downloadBlob(blob, `frame_cutout_bundle_${Date.now()}.zip`);
+      setBundleStatus(`✓ Bundle saved (${entries.length} presets, ${files.length} files).`);
+    } catch {
+      setBundleStatus('Bundle download failed — try again.');
+    } finally {
+      setBundleBusy(false);
+    }
+  }, [ratio, width, height, replayDraw]);
+
+  const bundleEnabled = canGenerateBundle(selectedPresets);
+  const bundleBtn = 'inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider shadow-md hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed';
 
   return (
     <ToolPanel
       engine={g}
       icon={Shapes}
       title="Abstract Frame Cutout Generator"
-      subtitle="Blob-cluster frames and poster cards from layered vector primitives"
+      subtitle="Reference-style frames with a clear centre — a brand-new unique frame on every Generate, never twice the same"
       accent="from-green-400 to-teal-600"
     >
+      <Section icon={Sparkles} title="Style — presets (pick more than one)">
+        {PRESET_NAMES.map((name) => (
+          <Toggle key={name} checked={selectedPresets.includes(name)} onChange={() => setSelectedPresets(togglePreset(selectedPresets, name))} label={name} />
+        ))}
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">
+          {selectedPresets.length} selected: {selectedPresets.join(', ')}
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {selectedPresets.map((name) => (
+            <span key={name} className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300">{name}</span>
+          ))}
+        </div>
+      </Section>
+
+      <Section icon={Layers} title="Bundle">
+        <button onClick={handleGenerateBundle} disabled={!bundleEnabled || bundleBusy} className={`${bundleBtn} bg-gradient-to-r from-green-400 to-teal-600 text-white`}>
+          <Package size={14} /> Generate Bundle ({selectedPresets.length})
+        </button>
+        <button onClick={handleDownloadBundle} disabled={bundleInfo.count < 2 || bundleBusy} className={`${bundleBtn} bg-gradient-to-r from-sky-500 to-blue-600 text-white`}>
+          <Download size={14} /> Download Bundle (.zip)
+        </button>
+        {!bundleEnabled && <p className="text-[11px] text-gray-500 dark:text-gray-400">Select at least 2 presets to generate a bundle.</p>}
+        {bundleInfo.count >= 2 && <p className="text-[11px] text-gray-500 dark:text-gray-400">Bundle: {bundleInfo.count} images ({bundleInfo.presets.join(', ')}) — one JPG + one SVG each in the ZIP.</p>}
+        {bundleStatus && <p className="text-[11px] text-gray-500 dark:text-gray-400">{bundleStatus}</p>}
+      </Section>
+
       <Section icon={Ruler} title="Size">
         <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
       </Section>
@@ -496,7 +1131,7 @@ export default function AbstractFrameCutout() {
       <Section icon={Palette} title="Colors">
         <Toggle checked={randomBg} onChange={setRandomBg} label="Random background" />
         <ColorField label="Background" value={bgColor} onChange={setBgColor} disabled={randomBg} />
-        <Toggle checked={lockColor} onChange={setLockColor} label="Lock line / card color" />
+        <Toggle checked={lockColor} onChange={setLockColor} label="Lock frame color" />
         <ColorField label="Locked color" value={lockColorValue} onChange={setLockColorValue} disabled={!lockColor} />
       </Section>
 
