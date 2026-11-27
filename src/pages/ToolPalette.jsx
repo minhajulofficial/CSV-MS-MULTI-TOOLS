@@ -11,6 +11,7 @@ import React, {
 import {
   Upload, Palette as PaletteIcon, Download,
   Sparkles, Sliders, Copy, Check, Trash2,
+  Contrast, Eye, Pipette,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -21,6 +22,20 @@ import { getToolSeo } from '../data/toolSeo';
 import { useToast } from '../contexts/ToastContext';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
+import {
+  PRESET_PALETTES,
+  presetToPalette,
+  tintsAndShades,
+  contrastRatio,
+  wcagResult,
+  paletteToTailwind,
+  paletteToHexList,
+  paletteToSvg,
+  paletteToAse,
+  pickPixelColor,
+  clientToImagePixel,
+  loupeSourceRect,
+} from '../utils/paletteUtils';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const SAMPLE_DIM = 160;
@@ -218,6 +233,51 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Loupe picking: draw the loaded image once onto an offscreen canvas at
+// natural size and keep its ImageData, so hovering the (possibly
+// downscaled) preview can read the exact pixel under the cursor —
+// including for very small images, where the display pixel is many
+// natural pixels wide. Returns false when the pixels can't be read.
+function prepareLoupeCanvas(img, sourceRef, dataRef) {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    sourceRef.current = canvas;
+    dataRef.current = data;
+    return true;
+  } catch {
+    sourceRef.current = null;
+    dataRef.current = null;
+    return false;
+  }
+}
+
+// Paint the magnified neighbourhood around (px, py) into the loupe
+// canvas (7x7 source pixels -> 84x84, nearest-neighbour) with a
+// centre crosshair.
+function drawLoupe(canvas, sourceCanvas, px, py) {
+  if (!canvas || !sourceCanvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const { sx, sy, sw, sh } = loupeSourceRect(px, py, sourceCanvas.width, sourceCanvas.height);
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(canvas.width / 2, 0);
+  ctx.lineTo(canvas.width / 2, canvas.height);
+  ctx.moveTo(0, canvas.height / 2);
+  ctx.lineTo(canvas.width, canvas.height / 2);
+  ctx.stroke();
+}
+
 // Render the palette as a downloadable PNG strip.
 async function paletteToPng(colors) {
   const W = 1200;
@@ -251,6 +311,10 @@ export default function ToolPalette() {
   const toast = useToast();
   const gate = useToolGate('palette');
   const fileInputRef = useRef();
+  const imgRef = useRef(null);
+  const loupeCanvasRef = useRef(null);
+  const loupeSourceRef = useRef(null);
+  const loupeDataRef = useRef(null);
   // Monotonic id of the latest extraction; stale runs (a Replace or a
   // size change fired while another run is in flight) bail out instead
   // of overwriting newer results or clearing `busy` early.
@@ -263,6 +327,22 @@ export default function ToolPalette() {
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [copiedHex, setCopiedHex] = useState('');
+  // 'extracted' | preset id | null — where the working palette came from.
+  const [paletteSource, setPaletteSource] = useState(null);
+  // Colors pinned by clicking the image through the loupe.
+  const [pickedColors, setPickedColors] = useState([]);
+  // { x, y (px inside the image wrapper), hex, px, py (natural px) }.
+  const [loupe, setLoupe] = useState(null);
+  // Index of the swatch whose tints/shades strip is open, or null.
+  const [expandedTint, setExpandedTint] = useState(null);
+  // Label of the last copy/export action, shown briefly on its button.
+  const [copiedAction, setCopiedAction] = useState('');
+
+  // Repaint the magnifier whenever the hovered pixel changes.
+  useEffect(() => {
+    if (!loupe) return;
+    drawLoupe(loupeCanvasRef.current, loupeSourceRef.current, loupe.px, loupe.py);
+  }, [loupe]);
 
   useEffect(() => () => {
     if (imageUrl) URL.revokeObjectURL(imageUrl);
@@ -288,6 +368,8 @@ export default function ToolPalette() {
       if (!pixels.length) {
         throw new Error('No pixels to sample from this image.');
       }
+      // Loupe source (natural-size pixels) for hover/click picking.
+      prepareLoupeCanvas(img, loupeSourceRef, loupeDataRef);
       // Defer to next tick so the spinner gets a chance to render before
       // the (synchronous) k-means takes over the main thread.
       await new Promise((r) => setTimeout(r, 16));
@@ -298,6 +380,10 @@ export default function ToolPalette() {
       }
       const palette = kmeans(pixels, K);
       setColors(palette);
+      setPaletteSource('extracted');
+      setPickedColors([]);
+      setLoupe(null);
+      setExpandedTint(null);
       // Replace any previous image url so we don't leak.
       setImageUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -320,6 +406,9 @@ export default function ToolPalette() {
         });
         setImageFile(null);
         setColors([]);
+        setPaletteSource(null);
+        setPickedColors([]);
+        setLoupe(null);
         toast.error(err?.message || 'Could not analyse image.');
       }
     } finally {
@@ -364,6 +453,74 @@ export default function ToolPalette() {
     setImageUrl(null);
     setImageFile(null);
     setColors([]);
+    setPaletteSource(null);
+    setPickedColors([]);
+    setLoupe(null);
+    setExpandedTint(null);
+    loupeSourceRef.current = null;
+    loupeDataRef.current = null;
+  }
+
+  // Load a preset as the working palette. The extracted-image flow is
+  // untouched: the image (if any) stays, and Re-extract restores the
+  // k-means palette from it.
+  function loadPreset(preset) {
+    if (busy) return;
+    setColors(presetToPalette(preset));
+    setPaletteSource(preset.id);
+    setExpandedTint(null);
+  }
+
+  async function copyText(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedAction(label);
+      setTimeout(() => setCopiedAction(''), 1200);
+    } catch {
+      toast.error('Could not copy to clipboard.');
+    }
+  }
+
+  // Hover the image: show the loupe with the exact pixel under the
+  // cursor. Click: pin that color and copy its hex.
+  function onImageMove(e) {
+    const img = imgRef.current;
+    if (!img || !loupeDataRef.current) {
+      setLoupe(null);
+      return;
+    }
+    const rect = img.getBoundingClientRect();
+    const pos = clientToImagePixel(e.clientX, e.clientY, rect, img.naturalWidth, img.naturalHeight);
+    if (!pos) {
+      setLoupe(null);
+      return;
+    }
+    const hex = pickPixelColor(loupeDataRef.current, pos.x, pos.y);
+    if (!hex) {
+      setLoupe(null);
+      return;
+    }
+    const wrapRect = e.currentTarget.getBoundingClientRect();
+    setLoupe({
+      x: e.clientX - wrapRect.left,
+      y: e.clientY - wrapRect.top,
+      hex,
+      px: pos.x,
+      py: pos.y,
+    });
+  }
+
+  function onImageClick() {
+    if (!loupe) return;
+    setPickedColors((prev) => {
+      if (prev.includes(loupe.hex)) return prev;
+      return [loupe.hex, ...prev].slice(0, 12);
+    });
+    copy(loupe.hex);
+  }
+
+  function removePicked(hex) {
+    setPickedColors((prev) => prev.filter((h) => h !== hex));
   }
 
   async function copy(hex) {
@@ -403,6 +560,19 @@ export default function ToolPalette() {
     downloadBlob(blob, `${baseName}-palette.css`);
   }
 
+  function downloadSvg() {
+    if (!colors.length) return;
+    const blob = new Blob([paletteToSvg(colors)], { type: 'image/svg+xml' });
+    downloadBlob(blob, `${baseName}-palette.svg`);
+  }
+
+  function downloadAse() {
+    if (!colors.length) return;
+    const bytes = paletteToAse(colors);
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    downloadBlob(blob, `${baseName}-palette.ase`);
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta {...(getToolSeo('palette') || {})} />
@@ -422,7 +592,7 @@ export default function ToolPalette() {
                 <CreditCostBadge cost={gate.cost} />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Drop an image and get its dominant color palette extracted by k-means in your browser. Export as a PNG strip, JSON, or CSS variables.
+                Drop an image and get its dominant color palette extracted by k-means in your browser — or start from a preset. Check WCAG contrast, explore tints and shades, pick any pixel with the loupe, and export as PNG, SVG, ASE, JSON, or CSS variables.
               </p>
             </div>
           </header>
@@ -486,53 +656,120 @@ export default function ToolPalette() {
                     </div>
                   </div>
 
-                  <div className="rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 mb-4">
-                    <img
-                      src={imageUrl}
-                      alt={imageFile?.name || 'Reference'}
-                      className="block w-full h-auto max-h-[360px] object-contain mx-auto"
-                    />
+                  <div className="relative mb-4">
+                    <div
+                      className="rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800"
+                      onMouseMove={onImageMove}
+                      onMouseLeave={() => setLoupe(null)}
+                      onClick={onImageClick}
+                    >
+                      <img
+                        ref={imgRef}
+                        src={imageUrl}
+                        alt={imageFile?.name || 'Reference'}
+                        className="block w-full h-auto max-h-[360px] object-contain mx-auto cursor-crosshair"
+                      />
+                    </div>
+                    {loupe && (
+                      <div
+                        className="absolute z-10 pointer-events-none -translate-x-1/2 -translate-y-[115%] rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg p-1.5"
+                        style={{ left: loupe.x, top: loupe.y }}
+                      >
+                        <canvas
+                          ref={loupeCanvasRef}
+                          width={84}
+                          height={84}
+                          className="block rounded-md"
+                          style={{ imageRendering: 'pixelated' }}
+                        />
+                        <p className="text-[11px] font-bold text-center mt-1">{loupe.hex}</p>
+                      </div>
+                    )}
                   </div>
 
-                  {busy ? (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 text-center py-6">Extracting palette…</p>
-                  ) : (
-                    <div className="flex w-full overflow-x-auto rounded-xl shadow-sm">
-                      {colors.map((c, i) => {
-                        const hex = rgbToHex(c.r, c.g, c.b).toUpperCase();
-                        const text = readableTextColor(c.r, c.g, c.b);
-                        const totalPop = colors.reduce((s, x) => s + x.pop, 0) || 1;
-                        const widthPct = (c.pop / totalPop) * 100;
-                        return (
-                          <button
-                            key={`${hex}-${i}`}
-                            onClick={() => copy(hex)}
-                            className="relative h-32 shrink-0 group flex flex-col justify-between p-2 sm:p-3 transition-transform hover:-translate-y-0.5"
-                            style={{ backgroundColor: hex, color: text, flexBasis: `${widthPct}%`, minWidth: '64px' }}
-                            title="Click to copy"
-                          >
-                            <span className="text-[10px] font-bold uppercase tracking-wider opacity-80">
-                              {Math.round(c.pop * 100)}%
-                            </span>
-                            <span className="flex items-center gap-1 text-[11px] sm:text-[12px] font-bold whitespace-nowrap">
-                              {hex}
-                              {copiedHex === hex
-                                ? <Check size={11} />
-                                : <Copy size={10} className="opacity-0 group-hover:opacity-90 transition-opacity" />}
-                            </span>
-                          </button>
-                        );
-                      })}
+                  <p className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+                    <Pipette size={11} /> Hover the image to inspect any pixel — click to pin its color below.
+                  </p>
+
+                  {pickedColors.length > 0 && (
+                    <div className="mb-4">
+                      <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Picked from image</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {pickedColors.map((hex) => (
+                          <span key={hex} className="flex items-center rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
+                            <button
+                              onClick={() => copy(hex)}
+                              className="flex items-center gap-1.5 pl-1.5 pr-1 py-1 hover:bg-gray-50 dark:hover:bg-gray-800"
+                              title="Click to copy"
+                            >
+                              <span className="w-4 h-4 rounded border border-gray-200 dark:border-gray-700" style={{ backgroundColor: hex }} />
+                              <span className="text-[11px] font-bold">{hex}</span>
+                            </button>
+                            <button
+                              onClick={() => removePicked(hex)}
+                              aria-label={`Remove ${hex}`}
+                              className="px-1.5 py-1 text-gray-400 hover:text-red-600 dark:hover:text-red-400 text-xs leading-none"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   )}
 
-                  {!busy && colors.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
-                      {colors.map((c, i) => {
-                        const hex = rgbToHex(c.r, c.g, c.b).toUpperCase();
-                        const [h, s, l] = rgbToHsl(c.r, c.g, c.b);
-                        return (
-                          <div key={`${hex}-${i}-row`} className="flex items-center gap-3 p-2 rounded-lg border border-gray-100 dark:border-gray-700">
+                </div>
+              )}
+
+              {busy && (
+                <p className="text-xs text-gray-500 dark:text-gray-400 text-center py-6">Extracting palette…</p>
+              )}
+
+              {!busy && colors.length > 0 && (
+                <>
+                  {paletteSource && paletteSource !== 'extracted' && (
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-3">
+                      Preset: <strong className="text-gray-700 dark:text-gray-300">{PRESET_PALETTES.find((p) => p.id === paletteSource)?.name}</strong>
+                      {' '}— Re-extract restores the palette from your image.
+                    </p>
+                  )}
+
+                  <div className="flex w-full overflow-x-auto rounded-xl shadow-sm">
+                    {colors.map((c, i) => {
+                      const hex = rgbToHex(c.r, c.g, c.b).toUpperCase();
+                      const text = readableTextColor(c.r, c.g, c.b);
+                      const totalPop = colors.reduce((s, x) => s + x.pop, 0) || 1;
+                      const widthPct = (c.pop / totalPop) * 100;
+                      return (
+                        <button
+                          key={`${hex}-${i}`}
+                          onClick={() => copy(hex)}
+                          className="relative h-32 shrink-0 group flex flex-col justify-between p-2 sm:p-3 transition-transform hover:-translate-y-0.5"
+                          style={{ backgroundColor: hex, color: text, flexBasis: `${widthPct}%`, minWidth: '64px' }}
+                          title="Click to copy"
+                        >
+                          <span className="text-[10px] font-bold uppercase tracking-wider opacity-80">
+                            {Math.round(c.pop * 100)}%
+                          </span>
+                          <span className="flex items-center gap-1 text-[11px] sm:text-[12px] font-bold whitespace-nowrap">
+                            {hex}
+                            {copiedHex === hex
+                              ? <Check size={11} />
+                              : <Copy size={10} className="opacity-0 group-hover:opacity-90 transition-opacity" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
+                    {colors.map((c, i) => {
+                      const hex = rgbToHex(c.r, c.g, c.b).toUpperCase();
+                      const [h, s, l] = rgbToHsl(c.r, c.g, c.b);
+                      const { tints, shades } = tintsAndShades(c.r, c.g, c.b);
+                      return (
+                        <div key={`${hex}-${i}-row`} className="rounded-lg border border-gray-100 dark:border-gray-700">
+                          <div className="flex items-center gap-3 p-2">
                             <span className="w-8 h-8 rounded-md shrink-0 border border-gray-200 dark:border-gray-700" style={{ backgroundColor: hex }} />
                             <div className="flex-1 min-w-0">
                               <p className="text-[12px] font-bold">{hex}</p>
@@ -541,6 +778,12 @@ export default function ToolPalette() {
                               </p>
                             </div>
                             <button
+                              onClick={() => setExpandedTint(expandedTint === i ? null : i)}
+                              className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                            >
+                              {expandedTint === i ? 'Hide tints' : 'Tints'}
+                            </button>
+                            <button
                               onClick={() => copy(hex)}
                               className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center gap-1"
                             >
@@ -548,11 +791,138 @@ export default function ToolPalette() {
                               {copiedHex === hex ? 'Copied' : 'Copy'}
                             </button>
                           </div>
-                        );
-                      })}
+                          {expandedTint === i && (
+                            <div className="px-2 pb-2">
+                              <div className="flex gap-1">
+                                {[...tints, hex, ...shades].map((step) => (
+                                  <button
+                                    key={step}
+                                    onClick={() => copy(step)}
+                                    title={`${step} — click to copy`}
+                                    className="flex-1 h-7 rounded-md border border-black/10 dark:border-white/10 hover:scale-110 transition-transform"
+                                    style={{ backgroundColor: step }}
+                                  />
+                                ))}
+                              </div>
+                              <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">Tints → base → shades · click a step to copy</p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-6">
+                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
+                      <Contrast size={11} /> Contrast · WCAG
                     </div>
-                  )}
-                </div>
+                    <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-gray-100 dark:border-gray-700 text-[10px] text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                            <th className="py-2 px-3">Swatch</th>
+                            <th className="py-2 px-3">Hex</th>
+                            <th className="py-2 px-3">On black</th>
+                            <th className="py-2 px-3">On white</th>
+                            <th className="py-2 px-3">Best text</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {colors.map((c, i) => {
+                            const hex = rgbToHex(c.r, c.g, c.b).toUpperCase();
+                            const onBlack = contrastRatio(c, { r: 0, g: 0, b: 0 });
+                            const onWhite = contrastRatio(c, { r: 255, g: 255, b: 255 });
+                            const blackMarks = wcagResult(onBlack);
+                            const whiteMarks = wcagResult(onWhite);
+                            const bestText = onBlack >= onWhite ? 'Black' : 'White';
+                            return (
+                              <tr key={`${hex}-${i}-wcag`} className="border-b border-gray-50 dark:border-gray-800 last:border-0">
+                                <td className="py-2 px-3">
+                                  <span className="block w-6 h-6 rounded-md border border-gray-200 dark:border-gray-700" style={{ backgroundColor: hex }} />
+                                </td>
+                                <td className="py-2 px-3 font-bold">{hex}</td>
+                                <td className="py-2 px-3">
+                                  {onBlack.toFixed(2)}:1{' '}
+                                  <span className={blackMarks.aaa ? 'text-emerald-600 dark:text-emerald-400 font-bold' : blackMarks.aa ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400'}>
+                                    {blackMarks.aaa ? 'AAA' : blackMarks.aa ? 'AA' : 'Fail'}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3">
+                                  {onWhite.toFixed(2)}:1{' '}
+                                  <span className={whiteMarks.aaa ? 'text-emerald-600 dark:text-emerald-400 font-bold' : whiteMarks.aa ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400'}>
+                                    {whiteMarks.aaa ? 'AAA' : whiteMarks.aa ? 'AA' : 'Fail'}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3">{bestText} text</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1.5 leading-relaxed">
+                      Ratios use the WCAG relative-luminance formula. AA needs 4.5:1, AAA needs 7:1.
+                    </p>
+                  </div>
+
+                  <div className="mt-6">
+                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
+                      <Eye size={11} /> Preview
+                    </div>
+                    <div
+                      className="h-3 rounded-full overflow-hidden mb-3"
+                      style={{ background: `linear-gradient(90deg, ${colors.map((c) => rgbToHex(c.r, c.g, c.b)).join(', ')})` }}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="rounded-xl bg-gray-900 text-white p-4">
+                        <span
+                          className="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold"
+                          style={{
+                            backgroundColor: rgbToHex((colors[1] || colors[0]).r, (colors[1] || colors[0]).g, (colors[1] || colors[0]).b),
+                            color: readableTextColor((colors[1] || colors[0]).r, (colors[1] || colors[0]).g, (colors[1] || colors[0]).b),
+                          }}
+                        >
+                          New drop
+                        </span>
+                        <p className="text-sm font-bold mt-2">Stock cover title</p>
+                        <p className="text-[11px] text-gray-300 mt-1 leading-relaxed">Headline and body copy on a dark card, with the palette accent on the badge and button.</p>
+                        <button
+                          type="button"
+                          onClick={() => copy(rgbToHex((colors[1] || colors[0]).r, (colors[1] || colors[0]).g, (colors[1] || colors[0]).b).toUpperCase())}
+                          className="mt-3 px-3 py-1.5 rounded-lg text-[11px] font-bold"
+                          style={{
+                            backgroundColor: rgbToHex((colors[1] || colors[0]).r, (colors[1] || colors[0]).g, (colors[1] || colors[0]).b),
+                            color: readableTextColor((colors[1] || colors[0]).r, (colors[1] || colors[0]).g, (colors[1] || colors[0]).b),
+                          }}
+                        >
+                          Download
+                        </button>
+                      </div>
+                      <div className="rounded-xl bg-white border border-gray-200 p-4">
+                        <p
+                          className="text-sm font-bold"
+                          style={{
+                            color: (() => {
+                              let best = { hex: rgbToHex(colors[0].r, colors[0].g, colors[0].b), ratio: 0 };
+                              for (const c of colors) {
+                                const ratio = contrastRatio(c, { r: 255, g: 255, b: 255 });
+                                if (ratio > best.ratio) best = { hex: rgbToHex(c.r, c.g, c.b), ratio };
+                              }
+                              return best.hex;
+                            })(),
+                          }}
+                        >
+                          Editorial heading
+                        </p>
+                        <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">Body copy on a light card, with the heading in the palette color that reads best on white.</p>
+                        <div
+                          className="h-2 rounded-full mt-3"
+                          style={{ background: `linear-gradient(90deg, ${colors.map((c) => rgbToHex(c.r, c.g, c.b)).join(', ')})` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
 
@@ -560,6 +930,32 @@ export default function ToolPalette() {
               <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">
                 <Sliders size={11} /> Settings
               </div>
+
+              <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Preset palettes</p>
+              <div className="space-y-1.5 mb-4">
+                {PRESET_PALETTES.map((preset) => (
+                  <button
+                    key={preset.id}
+                    onClick={() => loadPreset(preset)}
+                    disabled={busy}
+                    className={`w-full text-left rounded-xl border p-2 transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                      paletteSource === preset.id
+                        ? 'border-violet-500 ring-1 ring-violet-500'
+                        : 'border-gray-100 dark:border-gray-800 hover:border-violet-400'
+                    }`}
+                  >
+                    <span className="flex h-7 rounded-lg overflow-hidden mb-1.5">
+                      {preset.colors.map((hex) => (
+                        <span key={hex} className="flex-1" style={{ backgroundColor: hex }} />
+                      ))}
+                    </span>
+                    <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">{preset.name}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed -mt-2 mb-4">
+                A preset replaces the working palette. Re-extract restores the palette from your image.
+              </p>
 
               <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Palette Size</p>
               <div className="grid grid-cols-4 gap-1.5 mb-4">
@@ -594,11 +990,32 @@ export default function ToolPalette() {
                     <button onClick={downloadPng} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                       <Download size={12} /> PNG strip
                     </button>
+                    <button onClick={downloadSvg} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                      <Download size={12} /> SVG chips
+                    </button>
+                    <button onClick={downloadAse} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                      <Download size={12} /> ASE swatches
+                    </button>
                     <button onClick={downloadJson} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                       <Download size={12} /> JSON
                     </button>
                     <button onClick={downloadCss} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                       <Download size={12} /> CSS variables
+                    </button>
+                  </div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mt-4 mb-2">Copy</p>
+                  <div className="space-y-1.5">
+                    <button onClick={() => copyText(paletteToTailwind(colors), 'Tailwind')} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                      {copiedAction === 'Tailwind' ? <Check size={12} /> : <Copy size={12} />} {copiedAction === 'Tailwind' ? 'Copied' : 'Tailwind config'}
+                    </button>
+                    <button onClick={() => copyText(paletteToCss(colors), 'CSS')} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                      {copiedAction === 'CSS' ? <Check size={12} /> : <Copy size={12} />} {copiedAction === 'CSS' ? 'Copied' : 'CSS variables'}
+                    </button>
+                    <button onClick={() => copyText(paletteToJson(colors), 'JSON')} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                      {copiedAction === 'JSON' ? <Check size={12} /> : <Copy size={12} />} {copiedAction === 'JSON' ? 'Copied' : 'JSON palette'}
+                    </button>
+                    <button onClick={() => copyText(paletteToHexList(colors), 'HEX')} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                      {copiedAction === 'HEX' ? <Check size={12} /> : <Copy size={12} />} {copiedAction === 'HEX' ? 'Copied' : 'HEX list'}
                     </button>
                   </div>
                 </div>
@@ -611,7 +1028,7 @@ export default function ToolPalette() {
                 </p>
                 <p>
                   <strong className="text-gray-700 dark:text-gray-300">Tip:</strong>{' '}
-                  Click any swatch to copy its hex. Use the JSON export to keep a record alongside your stock collections.
+                  Click any swatch to copy its hex. Hover the image to loupe-pick a pixel, click it to pin the color. Use the JSON export to keep a record alongside your stock collections.
                 </p>
               </div>
             </aside>

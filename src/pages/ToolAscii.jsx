@@ -1,9 +1,13 @@
 // Image → ASCII art converter for retro-styled marketing assets.
 //
-// Pure-canvas implementation, no AI model. Configurable charset,
-// output width (in characters), inversion, and color mode. Output can
-// be copied to clipboard, downloaded as a .txt file, or rendered to a
-// PNG with the same monospace font.
+// Pure-canvas implementation, no AI model. Configurable charset
+// (including a user-typed custom glyph set), output width (in
+// characters), line-height row density, inversion, and color mode.
+// Font size, background/text colours and a transparent-background
+// option drive the on-screen preview and the PNG/SVG exports
+// identically. Output can be copied to clipboard, downloaded as
+// .txt, or exported as PNG or SVG — all rendered locally, the image
+// is never uploaded.
 
 import React, {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -22,6 +26,11 @@ import { useToast } from '../contexts/ToastContext';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
+// Default background / text colours (also the reference tool's
+// defaults): near-black backdrop, light-grey glyphs.
+const DEFAULT_BG_COLOR = '#0f1114';
+const DEFAULT_TEXT_COLOR = '#e8eaed';
+
 const CHARSETS = [
   { id: 'classic', label: 'Classic',  chars: '@%#*+=-:. ' },
   { id: 'block',   label: 'Blocks',   chars: '█▓▒░ ' },
@@ -32,6 +41,12 @@ const CHARSETS = [
 
 // Monospace cells aren't square — typical 1.0:1.8 (w:h) ratio. We
 // shrink rows accordingly so the output keeps the source aspect.
+// `lineHeight` is that row-density factor, exposed as a slider
+// (0.3–1.2, default 0.6 — the reference tool's range and default).
+// It changes the art itself, so preview, PNG and SVG all follow it.
+// The default parameter keeps the historical 0.55 factor so existing
+// 3-argument callers (and their tests) are unchanged; the UI passes
+// the slider value explicitly.
 const CELL_ASPECT = 0.55;
 
 // Tall images used to produce an unbounded row count (a 1:4 portrait at
@@ -40,11 +55,11 @@ const CELL_ASPECT = 0.55;
 // the column count is scaled down proportionally so the aspect is kept.
 const MAX_ROWS = 200;
 
-function asciiGridSize(naturalWidth, naturalHeight, width) {
+function asciiGridSize(naturalWidth, naturalHeight, width, lineHeight = CELL_ASPECT) {
   if (!naturalWidth || !naturalHeight) return { cols: 0, rows: 0, capped: false };
   const aspect = naturalHeight / naturalWidth;
   let cols = Math.max(8, Math.min(400, Math.round(width)));
-  let rows = Math.max(4, Math.round(cols * aspect * CELL_ASPECT));
+  let rows = Math.max(4, Math.round(cols * aspect * lineHeight));
   let capped = false;
   if (rows > MAX_ROWS) {
     cols = Math.max(8, Math.floor((cols * MAX_ROWS) / rows));
@@ -52,6 +67,48 @@ function asciiGridSize(naturalWidth, naturalHeight, width) {
     capped = true;
   }
   return { cols, rows, capped };
+}
+
+// Effective charset: a non-empty custom glyph set wins over the
+// selected preset; otherwise the preset (or Classic) is used.
+// Glyphs are handled as code points (Array.from) so emoji and other
+// astral characters survive as single glyphs, and duplicates are
+// dropped. Whitespace-only input counts as empty — spaces inside a
+// longer set are kept, they are valid glyphs.
+function resolveCharset(charsetId, customChars) {
+  if (typeof customChars === 'string' && customChars.trim().length > 0) {
+    const seen = new Set();
+    const unique = [];
+    for (const glyph of Array.from(customChars)) {
+      if (!seen.has(glyph)) {
+        seen.add(glyph);
+        unique.push(glyph);
+      }
+    }
+    if (unique.length > 0) return unique.join('');
+  }
+  return CHARSETS.find((c) => c.id === charsetId)?.chars || CHARSETS[0].chars;
+}
+
+// Shared monospace metrics for the preview, the PNG export and the
+// SVG export, so all three render the same art at the same size.
+function asciiCellMetrics(fontPx) {
+  return { charW: fontPx * 0.6, charH: fontPx * 1.2 };
+}
+
+// Validate a picked file. Returns null when the file is usable, or
+// the toast message otherwise. Kept pure so the failure branches of
+// handleFiles are testable without rendering the page.
+function validateImageFile(file) {
+  if (!file) return null;
+  // Some systems report an empty MIME type for images; fall back to
+  // the file extension instead of rejecting a real image.
+  const typeOk = file.type
+    ? file.type.startsWith('image/')
+    : /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i.test(file.name || '');
+  if (!typeOk) return 'Pick an image file.';
+  if (file.size > MAX_FILE_BYTES) return 'File too large (max 25 MB).';
+  return null;
 }
 
 function loadImageElement(src) {
@@ -69,13 +126,16 @@ function rgbToLuminance(r, g, b) {
 }
 
 // Convert image to a 2D array of {char, color}.
-function imageToAsciiCells(img, width, charset, invert, color) {
+function imageToAsciiCells(img, width, charset, invert, color, lineHeight = CELL_ASPECT) {
   if (!img.naturalWidth || !img.naturalHeight) {
     throw new Error('This image has no size information (for example, an SVG without width or height).');
   }
-  const charsRaw = charset || ' ';
-  const chars = invert ? charsRaw.split('').reverse().join('') : charsRaw;
-  const { cols, rows } = asciiGridSize(img.naturalWidth, img.naturalHeight, width);
+  // Glyphs as code points, not UTF-16 units, so a custom set with
+  // emoji maps one glyph per luminance step instead of splitting a
+  // surrogate pair. Inverting reverses the glyph order, as before.
+  const glyphs = Array.from(charset || ' ');
+  const ordered = invert ? [...glyphs].reverse() : glyphs;
+  const { cols, rows } = asciiGridSize(img.naturalWidth, img.naturalHeight, width, lineHeight);
 
   const canvas = document.createElement('canvas');
   canvas.width = cols;
@@ -96,11 +156,11 @@ function imageToAsciiCells(img, width, charset, invert, color) {
       const b = data[i + 2];
       const a = data[i + 3];
       const lum = a < 8 ? 0 : rgbToLuminance(r, g, b);
-      const idx = Math.min(chars.length - 1, Math.floor(lum * (chars.length - 1)));
+      const idx = Math.min(ordered.length - 1, Math.floor(lum * (ordered.length - 1)));
       // Transparent pixels are always blank: without this, inverting
       // turned every transparent pixel into the densest character.
       row[x] = {
-        char: a < 8 ? ' ' : chars[chars.length - 1 - idx],
+        char: a < 8 ? ' ' : ordered[ordered.length - 1 - idx],
         color: a < 8 || !color ? null : `rgb(${r}, ${g}, ${b})`,
       };
     }
@@ -113,11 +173,13 @@ function cellsToText(cells) {
   return cells.map((row) => row.map((c) => c.char).join('')).join('\n');
 }
 
-// Render the ASCII art to a downloadable PNG.
+// Render the ASCII art to a downloadable PNG. Uses the same
+// monospace metrics as the preview and the SVG export. With
+// `transparent` set, no background is painted, so the PNG keeps an
+// alpha channel (transparent pixels stay transparent).
 function cellsToPng(cells, options) {
-  const { foreground, background, color, fontPx } = options;
-  const charW = fontPx * 0.6;
-  const charH = fontPx * 1.05;
+  const { foreground, background, color, fontPx, transparent } = options;
+  const { charW, charH } = asciiCellMetrics(fontPx);
   const cols = cells[0]?.length || 0;
   const rows = cells.length;
   const width = Math.ceil(cols * charW);
@@ -126,8 +188,10 @@ function cellsToPng(cells, options) {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, width, height);
+  if (!transparent) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
+  }
   ctx.font = `${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textBaseline = 'top';
   for (let y = 0; y < rows; y += 1) {
@@ -140,6 +204,43 @@ function cellsToPng(cells, options) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed.'))), 'image/png');
   });
+}
+
+function escapeXmlText(value) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+// Render the ASCII art as a vector SVG string: one <text> element
+// per non-blank cell, positioned on the same monospace grid as the
+// preview and the PNG export. With `transparent` set, no background
+// rectangle is emitted. Glyphs are XML-escaped, so custom sets
+// containing & < > export safely.
+function cellsToSvg(cells, options) {
+  const { foreground, background, color, fontPx, transparent } = options;
+  const { charW, charH } = asciiCellMetrics(fontPx);
+  const cols = cells[0]?.length || 0;
+  const rows = cells.length;
+  const width = Math.ceil(cols * charW);
+  const height = Math.ceil(rows * charH);
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`;
+  svg += `<style>text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: ${fontPx}px; }</style>`;
+  if (!transparent) {
+    svg += `<rect width="100%" height="100%" fill="${background}" />`;
+  }
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      const c = cells[y][x];
+      if (c.char === ' ') continue;
+      const fill = color && c.color ? c.color : foreground;
+      // Baseline sits one row-height down, inset 2px so descenders
+      // (g, y, p) don't clip the row below.
+      svg += `<text x="${x * charW}" y="${(y + 1) * charH - 2}" fill="${fill}">${escapeXmlText(c.char)}</text>`;
+    }
+  }
+  return `${svg}</svg>`;
 }
 
 function downloadBlob(blob, filename) {
@@ -162,6 +263,12 @@ export default function ToolAscii() {
   const [img, setImg] = useState(null);
   const [width, setWidth] = useState(120);
   const [charsetId, setCharsetId] = useState('classic');
+  const [customChars, setCustomChars] = useState('');
+  const [fontPx, setFontPx] = useState(10);
+  const [lineHeight, setLineHeight] = useState(0.6);
+  const [bgColor, setBgColor] = useState(DEFAULT_BG_COLOR);
+  const [textColor, setTextColor] = useState(DEFAULT_TEXT_COLOR);
+  const [transparentBg, setTransparentBg] = useState(false);
   const [invert, setInvert] = useState(false);
   const [color, setColor] = useState(true);
   const [dragOver, setDragOver] = useState(false);
@@ -174,9 +281,10 @@ export default function ToolAscii() {
     if (imageUrl) URL.revokeObjectURL(imageUrl);
   }, [imageUrl]);
 
+  // A custom glyph set (when non-empty) overrides the preset.
   const charset = useMemo(
-    () => CHARSETS.find((c) => c.id === charsetId)?.chars || CHARSETS[0].chars,
-    [charsetId],
+    () => resolveCharset(charsetId, customChars),
+    [charsetId, customChars],
   );
 
   // Conversion runs in an effect (not a memo) so a throw can surface as
@@ -191,7 +299,7 @@ export default function ToolAscii() {
     }
     let cancelled = false;
     try {
-      const result = imageToAsciiCells(img, width, charset, invert, color);
+      const result = imageToAsciiCells(img, width, charset, invert, color, lineHeight);
       if (!cancelled) {
         setCells(result);
         setConvertError(null);
@@ -203,7 +311,23 @@ export default function ToolAscii() {
       }
     }
     return () => { cancelled = true; };
-  }, [img, width, charset, invert, color]);
+  }, [img, width, charset, invert, color, lineHeight]);
+
+  // Clear every trace of the loaded image: revoke its object URL and
+  // drop the file, element, cells and any conversion error, so the
+  // page returns to the empty state. Used by Clear, by a failed load,
+  // and — the live-check fix — by a failed replace, so a rejected
+  // file never leaves the old art and filename on screen.
+  const clearLoadedImage = useCallback(() => {
+    setImageUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setImageFile(null);
+    setImg(null);
+    setCells(null);
+    setConvertError(null);
+  }, []);
 
   const handleFiles = useCallback(async (files) => {
     const file = files[0];
@@ -212,17 +336,13 @@ export default function ToolAscii() {
     // one (and could revoke its URL mid-load). Ignore it; the dropzone
     // shows "Reading image…" while busy.
     if (busy) return;
-    // Some systems report an empty MIME type for images; fall back to
-    // the file extension instead of rejecting a real image.
-    const typeOk = file.type
-      ? file.type.startsWith('image/')
-      : /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i.test(file.name || '');
-    if (!typeOk) {
-      toast.error('Pick an image file.');
-      return;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      toast.error('File too large (max 25 MB).');
+    const problem = validateImageFile(file);
+    if (problem) {
+      // A failed replace used to toast and return, leaving the old
+      // image, art and filename on screen as if nothing had happened.
+      // Clear the old image first so the failure is visible.
+      clearLoadedImage();
+      toast.error(problem);
       return;
     }
     const url = URL.createObjectURL(file);
@@ -240,17 +360,12 @@ export default function ToolAscii() {
       // the previous image as if nothing had happened. Revoke the new
       // URL and clear the stale image so the failure is visible.
       URL.revokeObjectURL(url);
-      setImageUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
-      setImageFile(null);
-      setImg(null);
+      clearLoadedImage();
       toast.error('Could not read image.');
     } finally {
       setBusy(false);
     }
-  }, [toast, busy]);
+  }, [toast, busy, clearLoadedImage]);
 
   function onFileChange(e) {
     const files = Array.from(e.target.files || []);
@@ -266,16 +381,17 @@ export default function ToolAscii() {
   }
 
   function clearAll() {
-    if (imageUrl) URL.revokeObjectURL(imageUrl);
-    setImageUrl(null);
-    setImageFile(null);
-    setImg(null);
+    clearLoadedImage();
   }
 
   const grid = useMemo(
-    () => (img ? asciiGridSize(img.naturalWidth, img.naturalHeight, width) : null),
-    [img, width],
+    () => (img ? asciiGridSize(img.naturalWidth, img.naturalHeight, width, lineHeight) : null),
+    [img, width, lineHeight],
   );
+
+  // Shared preview/export metrics (charW is unused on screen — the
+  // monospace font lays glyphs out — but charH drives line height).
+  const metrics = useMemo(() => asciiCellMetrics(fontPx), [fontPx]);
 
   const text = useMemo(() => (cells ? cellsToText(cells) : ''), [cells]);
   const baseName = useMemo(
@@ -324,14 +440,32 @@ export default function ToolAscii() {
     if (!cells) return;
     try {
       const blob = await cellsToPng(cells, {
-        foreground: '#0fff7a',
-        background: '#0a1a0f',
+        foreground: textColor,
+        background: bgColor,
         color,
-        fontPx: 14,
+        fontPx,
+        transparent: transparentBg,
       });
       downloadBlob(blob, `${baseName}-ascii.png`);
     } catch (err) {
       toast.error(err?.message || 'Could not export PNG.');
+    }
+  }
+
+  function downloadSvg() {
+    if (!cells) return;
+    try {
+      const svg = cellsToSvg(cells, {
+        foreground: textColor,
+        background: bgColor,
+        color,
+        fontPx,
+        transparent: transparentBg,
+      });
+      const blob = new Blob([svg], { type: 'image/svg+xml' });
+      downloadBlob(blob, `${baseName}-ascii.svg`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not export SVG.');
     }
   }
 
@@ -351,7 +485,7 @@ export default function ToolAscii() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">ASCII Vision</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Turn any image into ASCII art for retro-styled marketing assets. Pick a charset, width, and color mode. Copy as text or export as PNG.
+                Turn any image into ASCII art for retro-styled marketing assets. Pick a charset or type your own glyphs, tune the size and colours, then copy as text or export as PNG or SVG.
               </p>
             </div>
           </header>
@@ -435,16 +569,19 @@ export default function ToolAscii() {
                       </p>
                     </div>
                   ) : (
-                    <div className="rounded-xl overflow-auto bg-[#0a1a0f] p-3 max-h-[480px] border border-gray-100 dark:border-gray-800">
+                    <div
+                      className="rounded-xl overflow-auto p-3 max-h-[480px] border border-gray-100 dark:border-gray-800"
+                      style={{ backgroundColor: transparentBg ? 'transparent' : bgColor }}
+                    >
                       {busy && <p className="text-xs text-gray-400 text-center py-6">Reading image…</p>}
                       {!busy && cells && (
                         <pre
-                          className="text-[8px] leading-[8px] m-0 whitespace-pre font-mono"
-                          style={{ color: '#0fff7a' }}
+                          className="m-0 whitespace-pre font-mono"
+                          style={{ fontSize: `${fontPx}px`, lineHeight: `${metrics.charH}px`, color: textColor }}
                         >
                           {color
                             ? cells.map((row, y) => (
-                              <span key={y} className="block" style={{ lineHeight: '8px' }}>
+                              <span key={y} className="block" style={{ lineHeight: `${metrics.charH}px` }}>
                                 {row.map((c, x) => (
                                   <span key={x} style={{ color: c.color || undefined }}>{c.char}</span>
                                 ))}
@@ -486,6 +623,24 @@ export default function ToolAscii() {
               </div>
 
               <div className="mb-4">
+                <label htmlFor="ascii-custom-chars" className="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
+                  Custom characters
+                </label>
+                <input
+                  id="ascii-custom-chars"
+                  type="text"
+                  value={customChars}
+                  onChange={(e) => setCustomChars(e.target.value)}
+                  placeholder="@%#*+=-:. "
+                  aria-label="Custom characters"
+                  className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 text-xs font-mono text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-emerald-500"
+                />
+                <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                  When set, these glyphs replace the preset above — darkest to lightest, left to right. Leave empty to use the preset.
+                </p>
+              </div>
+
+              <div className="mb-4">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Width (chars)</span>
                   <span className="text-[11px] font-bold text-gray-900 dark:text-white">{width}</span>
@@ -499,6 +654,44 @@ export default function ToolAscii() {
                   onChange={(e) => setWidth(Number(e.target.value))}
                   className="w-full"
                 />
+              </div>
+
+              <div className="mb-4">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Font size</span>
+                  <span className="text-[11px] font-bold text-gray-900 dark:text-white">{fontPx}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={4}
+                  max={24}
+                  step={1}
+                  value={fontPx}
+                  onChange={(e) => setFontPx(Number(e.target.value))}
+                  aria-label="Font size"
+                  className="w-full"
+                />
+              </div>
+
+              <div className="mb-4">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Line height</span>
+                  <span className="text-[11px] font-bold text-gray-900 dark:text-white">{lineHeight.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.3}
+                  max={1.2}
+                  step={0.05}
+                  value={lineHeight}
+                  onChange={(e) => setLineHeight(Number(e.target.value))}
+                  aria-label="Line height"
+                  title="Row density: higher values make taller art"
+                  className="w-full"
+                />
+                <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                  Row density — higher values make taller art.
+                </p>
               </div>
 
               <div className="space-y-2 mb-4">
@@ -524,6 +717,40 @@ export default function ToolAscii() {
                 </button>
               </div>
 
+              <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Colours</p>
+              <div className="grid grid-cols-2 gap-1.5 mb-2">
+                <label className="block">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Background</span>
+                  <input
+                    type="color"
+                    value={bgColor}
+                    onChange={(e) => setBgColor(e.target.value)}
+                    aria-label="Background color"
+                    className="w-full h-9 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-1 cursor-pointer"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Text</span>
+                  <input
+                    type="color"
+                    value={textColor}
+                    onChange={(e) => setTextColor(e.target.value)}
+                    aria-label="Text color"
+                    className="w-full h-9 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-1 cursor-pointer"
+                  />
+                </label>
+              </div>
+              <label className="flex items-center gap-2 mb-4 text-xs font-bold text-gray-700 dark:text-gray-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={transparentBg}
+                  onChange={(e) => setTransparentBg(e.target.checked)}
+                  aria-label="Transparent background"
+                  className="accent-emerald-500"
+                />
+                Transparent background
+              </label>
+
               <button
                 onClick={copyText}
                 disabled={!text}
@@ -541,6 +768,9 @@ export default function ToolAscii() {
                   </button>
                   <button onClick={downloadPng} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                     <Download size={12} /> .png
+                  </button>
+                  <button onClick={downloadSvg} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                    <Download size={12} /> .svg
                   </button>
                 </div>
               )}
@@ -566,4 +796,7 @@ export default function ToolAscii() {
 }
 
 // Surfaced for tests / future tooling.
-export { CHARSETS, imageToAsciiCells, cellsToText, asciiGridSize };
+export {
+  CHARSETS, imageToAsciiCells, cellsToText, cellsToPng, cellsToSvg,
+  asciiGridSize, asciiCellMetrics, resolveCharset, validateImageFile,
+};

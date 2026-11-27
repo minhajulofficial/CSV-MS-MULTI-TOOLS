@@ -30,6 +30,13 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { getToolUploadLimit } from '../services/userService';
 import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
+import {
+  BACKDROP_COLORS, STUDIO_GREEN, GRADIENT_PRESETS, EDGE_PRESETS,
+  DEFAULT_BACKDROP, DEFAULT_SHADOW, BACKDROP_TYPES, BG_SETTINGS_STORAGE,
+  applyEdgePreset, resolveEdgePreset, paintBackdrop, paintCutout,
+  backdropPreviewStyle, effectiveBackdrop, resolveDownloadMime,
+  clampQuality, formatHasAlpha,
+} from '../services/bgExport';
 
 const MODEL_OPTIONS = [
   {
@@ -55,21 +62,46 @@ const MODEL_OPTIONS = [
 ];
 
 const DOWNLOAD_FORMATS = [
-  { id: 'png',  label: 'PNG',  ext: 'png',  mime: 'image/png',  blurb: 'Transparent', alpha: true  },
-  { id: 'webp', label: 'WebP', ext: 'webp', mime: 'image/webp', blurb: 'Smaller',     alpha: true  },
-];
-
-const BG_OPTIONS = [
-  { id: 'transparent', label: 'Transparent', color: null },
-  { id: 'white',       label: 'White',       color: '#ffffff' },
-  { id: 'black',       label: 'Black',       color: '#000000' },
-  { id: 'green',       label: 'Studio Green', color: '#00b140' },
+  { id: 'png',  label: 'PNG',  ext: 'png', blurb: 'Transparent', alpha: true  },
+  { id: 'webp', label: 'WebP', ext: 'webp', blurb: 'Smaller',     alpha: true  },
+  { id: 'jpeg', label: 'JPEG', ext: 'jpg', blurb: 'No transparency', alpha: false },
 ];
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 // MAX_BATCH_FILES is now admin-configurable via settings.tools.bgRemover.uploadLimit
 // (read at render-time below). 0 / blank → Infinity (no batch cap).
 const MODEL_STORAGE = 'csvtree_bg_remover_model';
+
+// Backdrop / shadow / edge-preset / export settings, persisted under
+// BG_SETTINGS_STORAGE ('csvtree_bg_remover_settings'). Validated on
+// load so a stale or hand-edited value can never break the page.
+function loadExportSettings() {
+  try {
+    const raw = localStorage.getItem(BG_SETTINGS_STORAGE);
+    if (!raw) return {};
+    const s = JSON.parse(raw);
+    if (!s || typeof s !== 'object') return {};
+    const out = {};
+    if (s.backdrop && typeof s.backdrop === 'object'
+      && BACKDROP_TYPES.some((t) => t.id === s.backdrop.type)) {
+      out.backdrop = { ...DEFAULT_BACKDROP, ...s.backdrop };
+    }
+    if (s.shadow && typeof s.shadow === 'object') {
+      out.shadow = { ...DEFAULT_SHADOW, ...s.shadow };
+    }
+    if (typeof s.edgePreset === 'string' && EDGE_PRESETS.some((p) => p.id === s.edgePreset)) {
+      out.edgePreset = s.edgePreset;
+    }
+    if (typeof s.downloadFormat === 'string'
+      && DOWNLOAD_FORMATS.some((f) => f.id === s.downloadFormat)) {
+      out.downloadFormat = s.downloadFormat;
+    }
+    if (typeof s.downloadQuality === 'number') {
+      out.downloadQuality = Math.max(50, Math.min(100, s.downloadQuality));
+    }
+    return out;
+  } catch { return {}; }
+}
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -92,9 +124,13 @@ function loadImageElement(src) {
   });
 }
 
-// Composite the cut-out onto a coloured background and re-encode.
-// featherPx softens only the alpha channel (edge fringe cleanup).
-async function composeWithBackground(srcBlobUrl, bg, format, qualityPct, featherPx = 0) {
+// Composite the cut-out onto the chosen backdrop and re-encode.
+// Order: edge preset (threshold + shift the alpha mask) → feather
+// (soften alpha) → backdrop paint → drop shadow + cutout → encode.
+// JPEG has no alpha, so a transparent backdrop falls back to white
+// (see effectiveBackdrop). `originalBlobUrl` is only needed for the
+// blurred backdrop, which reuses the original photo.
+async function composeWithBackground(srcBlobUrl, backdrop, format, qualityPct, featherPx = 0, edgePresetId = 'clean', shadow = DEFAULT_SHADOW, originalBlobUrl = null) {
   const fmt = DOWNLOAD_FORMATS.find((f) => f.id === format) || DOWNLOAD_FORMATS[0];
   const img = await loadImageElement(srcBlobUrl);
   const canvas = document.createElement('canvas');
@@ -102,6 +138,10 @@ async function composeWithBackground(srcBlobUrl, bg, format, qualityPct, feather
   canvas.height = img.naturalHeight;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(img, 0, 0);
+  const edged = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  applyEdgePreset(edged, resolveEdgePreset(edgePresetId));
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.putImageData(edged, 0, 0);
   if (featherPx > 0) {
     const { featherAlpha } = await import('../services/bgRemovalEngine');
     const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -109,18 +149,24 @@ async function composeWithBackground(srcBlobUrl, bg, format, qualityPct, feather
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.putImageData(imgData, 0, 0);
   }
-  if (bg && bg.color) {
-    const fg = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = bg.color;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.putImageData(fg, 0, 0);
+  const effBackdrop = effectiveBackdrop(backdrop, fmt.id);
+  const fg = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  let originalImg = null;
+  if (effBackdrop.type === 'blur' && originalBlobUrl) {
+    try { originalImg = await loadImageElement(originalBlobUrl); } catch { originalImg = null; }
   }
-  const quality = Math.max(0.4, Math.min(1, qualityPct / 100));
+  paintBackdrop(ctx, canvas.width, canvas.height, effBackdrop, originalImg);
+  const fgCanvas = document.createElement('canvas');
+  fgCanvas.width = canvas.width;
+  fgCanvas.height = canvas.height;
+  fgCanvas.getContext('2d').putImageData(fg, 0, 0);
+  paintCutout(ctx, fgCanvas, canvas.width, canvas.height, shadow, effBackdrop.type !== 'transparent');
   const blob = await new Promise((resolve, reject) => {
     canvas.toBlob(
       (b) => (b ? resolve(b) : reject(new Error('Could not encode image.'))),
-      fmt.mime,
-      quality,
+      resolveDownloadMime(fmt.id),
+      clampQuality(qualityPct),
     );
   });
   return { blob, format: fmt };
@@ -178,10 +224,14 @@ function statusBadge(status) {
   }
 }
 
-function CompareSlider({ originalUrl, resultUrl, bgChoice, checkerStyle }) {
+function CompareSlider({ originalUrl, resultUrl, backdrop, checkerStyle }) {
   const containerRef = useRef(null);
   const [sliderPos, setSliderPos] = useState(50);
   const dragging = useRef(false);
+  // Backdrop preview for the result side; transparent falls back to
+  // the checker pattern. The blur preview reuses the original photo
+  // (unblurred) — the export itself is really blurred.
+  const previewStyle = backdropPreviewStyle(backdrop, originalUrl);
 
   const updatePos = useCallback((clientX) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -221,13 +271,13 @@ function CompareSlider({ originalUrl, resultUrl, bgChoice, checkerStyle }) {
         draggable={false}
       />
       {/* Result overlay clipped at slider */}
-      <div
-        className="compare-slider__overlay"
-        style={{
-          clipPath: `inset(0 ${100 - sliderPos}% 0 0)`,
-          ...(bgChoice.color ? { backgroundColor: bgChoice.color } : checkerStyle),
-        }}
-      >
+        <div
+          className="compare-slider__overlay"
+          style={{
+            clipPath: `inset(0 ${100 - sliderPos}% 0 0)`,
+            ...(previewStyle || checkerStyle),
+          }}
+        >
         <img
           src={resultUrl}
           alt="Result"
@@ -268,9 +318,12 @@ export default function ToolBgRemover() {
     } catch { /* private mode */ }
     return 'isnet_fp16';
   });
-  const [bg, setBg] = useState('transparent');
-  const [downloadFormat, setDownloadFormat] = useState('png');
-  const [downloadQuality, setDownloadQuality] = useState(95);
+  const [savedSettings] = useState(loadExportSettings);
+  const [backdrop, setBackdrop] = useState(savedSettings.backdrop || DEFAULT_BACKDROP);
+  const [shadow, setShadow] = useState(savedSettings.shadow || DEFAULT_SHADOW);
+  const [edgePreset, setEdgePreset] = useState(savedSettings.edgePreset || 'clean');
+  const [downloadFormat, setDownloadFormat] = useState(savedSettings.downloadFormat || 'png');
+  const [downloadQuality, setDownloadQuality] = useState(savedSettings.downloadQuality ?? 95);
   const [feather, setFeather] = useState(0);
   const [refineId, setRefineId] = useState(null);
   const [processing, setProcessing] = useState(false);
@@ -280,6 +333,14 @@ export default function ToolBgRemover() {
   useEffect(() => {
     try { localStorage.setItem(MODEL_STORAGE, model); } catch { /* */ }
   }, [model]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BG_SETTINGS_STORAGE, JSON.stringify({
+        backdrop, shadow, edgePreset, downloadFormat, downloadQuality,
+      }));
+    } catch { /* private mode */ }
+  }, [backdrop, shadow, edgePreset, downloadFormat, downloadQuality]);
 
   useEffect(() => () => {
     setItems((curr) => {
@@ -298,7 +359,6 @@ export default function ToolBgRemover() {
     () => items.find((i) => i.id === expandedId) || null,
     [items, expandedId],
   );
-  const bgChoice = useMemo(() => BG_OPTIONS.find((b) => b.id === bg) || BG_OPTIONS[0], [bg]);
 
   const updateItem = useCallback((id, patch) => {
     setItems((curr) => curr.map((it) => (it.id === id ? { ...it, ...patch } : it)));
@@ -477,7 +537,10 @@ export default function ToolBgRemover() {
   async function downloadItem(item) {
     if (!item.resultUrl) return;
     try {
-      const { blob, format } = await composeWithBackground(item.resultUrl, bgChoice, downloadFormat, downloadQuality, feather);
+      const { blob, format } = await composeWithBackground(
+        item.resultUrl, backdrop, downloadFormat, downloadQuality,
+        feather, edgePreset, shadow, item.originalUrl,
+      );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -732,7 +795,7 @@ export default function ToolBgRemover() {
                       <CompareSlider
                         originalUrl={expandedItem.originalUrl}
                         resultUrl={expandedItem.resultUrl}
-                        bgChoice={bgChoice}
+                        backdrop={backdrop}
                         checkerStyle={checkerStyle}
                       />
                     </div>
@@ -784,27 +847,241 @@ export default function ToolBgRemover() {
                 />
               </div>
 
-              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Background</p>
-              <div className="grid grid-cols-2 gap-2 mb-4">
-                {BG_OPTIONS.map((opt) => (
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Edge quality</p>
+              <div className="space-y-1.5 mb-4">
+                {EDGE_PRESETS.map((preset) => (
                   <button
-                    key={opt.id}
-                    onClick={() => setBg(opt.id)}
-                    className={`px-2 py-2 rounded-lg text-left transition-all border flex items-center gap-2 ${
-                      bg === opt.id
-                        ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/20 text-gray-900 dark:text-white'
+                    key={preset.id}
+                    onClick={() => setEdgePreset(preset.id)}
+                    className={`w-full px-2.5 py-2 rounded-lg text-left transition-all border ${
+                      edgePreset === preset.id
+                        ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/20'
+                        : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 hover:border-pink-400'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-gray-900 dark:text-white">{preset.label}</span>
+                      <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-pink-100 dark:bg-pink-900/40 text-pink-700 dark:text-pink-300">{preset.badge}</span>
+                    </span>
+                    <span className="block text-[10px] text-gray-500 dark:text-gray-400 leading-snug mt-0.5">{preset.desc}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug -mt-2 mb-4">
+                Applies when you download — the queued cutout itself is untouched.
+              </p>
+
+              <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Background</p>
+              <div className="grid grid-cols-4 gap-1.5 mb-2">
+                {BACKDROP_TYPES.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setBackdrop((b) => ({ ...b, type: t.id }))}
+                    className={`px-1 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider transition-all border ${
+                      backdrop.type === t.id
+                        ? 'bg-pink-500 border-pink-500 text-white'
                         : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
                     }`}
                   >
-                    <span
-                      className="w-4 h-4 rounded border border-gray-200 dark:border-gray-700"
-                      style={opt.color
-                        ? { backgroundColor: opt.color }
-                        : { backgroundImage: 'conic-gradient(#bbb 0 25%, transparent 0 50%, #bbb 0 75%, transparent 0 100%)', backgroundSize: '8px 8px' }}
-                    />
-                    <span className="text-[10px] font-bold uppercase tracking-wider">{opt.label}</span>
+                    {t.label}
                   </button>
                 ))}
+              </div>
+
+              {backdrop.type === 'color' && (
+                <div className="grid grid-cols-2 gap-2 mb-2">
+                  {[...BACKDROP_COLORS, STUDIO_GREEN].map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => setBackdrop((b) => ({ ...b, type: 'color', color: opt.value }))}
+                      className={`px-2 py-2 rounded-lg text-left transition-all border flex items-center gap-2 ${
+                        backdrop.color === opt.value
+                          ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/20 text-gray-900 dark:text-white'
+                          : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-pink-400'
+                      }`}
+                    >
+                      <span
+                        className="w-4 h-4 rounded border border-gray-200 dark:border-gray-700 shrink-0"
+                        style={{ backgroundColor: opt.value }}
+                      />
+                      <span className="text-[10px] font-bold uppercase tracking-wider leading-tight">{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {backdrop.type === 'color' && (
+                <label className="flex items-center gap-2 mb-4 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  Custom
+                  <input
+                    type="color"
+                    value={backdrop.color}
+                    onChange={(e) => setBackdrop((b) => ({ ...b, type: 'color', color: e.target.value }))}
+                    className="w-8 h-6 p-0 border-0 bg-transparent cursor-pointer"
+                    title="Pick any background colour"
+                  />
+                  <span className="normal-case tracking-normal text-gray-900 dark:text-white">{backdrop.color}</span>
+                </label>
+              )}
+
+              {backdrop.type === 'gradient' && (
+                <div className="mb-4">
+                  <div className="grid grid-cols-2 gap-2 mb-2">
+                    {GRADIENT_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        onClick={() => setBackdrop((b) => ({
+                          ...b, type: 'gradient',
+                          gradientFrom: preset.from, gradientTo: preset.to, gradientType: preset.type,
+                        }))}
+                        className={`px-2 py-2 rounded-lg text-left transition-all border flex items-center gap-2 ${
+                          backdrop.gradientFrom === preset.from && backdrop.gradientTo === preset.to
+                            ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/20'
+                            : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 hover:border-pink-400'
+                        }`}
+                      >
+                        <span
+                          className="w-4 h-4 rounded border border-gray-200 dark:border-gray-700 shrink-0"
+                          style={{ backgroundImage: `linear-gradient(135deg, ${preset.from}, ${preset.to})` }}
+                        />
+                        <span className="text-[10px] font-bold uppercase tracking-wider leading-tight text-gray-700 dark:text-gray-300">{preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <label className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                      From
+                      <input
+                        type="color"
+                        value={backdrop.gradientFrom}
+                        onChange={(e) => setBackdrop((b) => ({ ...b, gradientFrom: e.target.value }))}
+                        className="w-8 h-6 p-0 border-0 bg-transparent cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                      To
+                      <input
+                        type="color"
+                        value={backdrop.gradientTo}
+                        onChange={(e) => setBackdrop((b) => ({ ...b, gradientTo: e.target.value }))}
+                        className="w-8 h-6 p-0 border-0 bg-transparent cursor-pointer"
+                      />
+                    </label>
+                    <div className="flex gap-1 ml-auto">
+                      {['radial', 'linear'].map((gt) => (
+                        <button
+                          key={gt}
+                          onClick={() => setBackdrop((b) => ({ ...b, gradientType: gt }))}
+                          className={`px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wider border ${
+                            backdrop.gradientType === gt
+                              ? 'bg-pink-500 border-pink-500 text-white'
+                              : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300'
+                          }`}
+                        >
+                          {gt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {backdrop.type === 'blur' && (
+                <div className="mb-4">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Blur strength</span>
+                    <span className="text-[11px] font-bold text-gray-900 dark:text-white">{backdrop.blurAmount}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={40}
+                    step={1}
+                    value={backdrop.blurAmount}
+                    onChange={(e) => setBackdrop((b) => ({ ...b, blurAmount: Number(e.target.value) }))}
+                    className="w-full"
+                    title="Blur the original photo behind the cutout"
+                  />
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mt-1">
+                    Blurs your original photo behind the cutout.
+                  </p>
+                </div>
+              )}
+
+              {backdrop.type === 'transparent' && <div className="mb-4" />}
+
+              <div className="mb-4">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Drop shadow</span>
+                  <button
+                    onClick={() => setShadow((s) => ({ ...s, enabled: !s.enabled }))}
+                    className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider transition-colors ${
+                      shadow.enabled
+                        ? 'bg-pink-500 text-white'
+                        : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                    }`}
+                  >
+                    {shadow.enabled ? 'On' : 'Off'}
+                  </button>
+                </div>
+                {shadow.enabled && backdrop.type === 'transparent' && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug mb-2">
+                    Shadow needs a background — pick a colour, gradient or blur above.
+                  </p>
+                )}
+                {shadow.enabled && (
+                  <>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Blur</span>
+                      <span className="text-[11px] font-bold text-gray-900 dark:text-white">{shadow.blur}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={60}
+                      step={1}
+                      value={shadow.blur}
+                      onChange={(e) => setShadow((s) => ({ ...s, blur: Number(e.target.value) }))}
+                      className="w-full"
+                    />
+                    <div className="flex items-center justify-between mb-1 mt-2">
+                      <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Opacity</span>
+                      <span className="text-[11px] font-bold text-gray-900 dark:text-white">{Math.round(shadow.opacity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(shadow.opacity * 100)}
+                      onChange={(e) => setShadow((s) => ({ ...s, opacity: Number(e.target.value) / 100 }))}
+                      className="w-full"
+                    />
+                    <div className="flex items-center justify-between mb-1 mt-2">
+                      <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Offset</span>
+                      <span className="text-[11px] font-bold text-gray-900 dark:text-white">{shadow.offsetY}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={40}
+                      step={1}
+                      value={shadow.offsetY}
+                      onChange={(e) => setShadow((s) => ({ ...s, offsetY: Number(e.target.value) }))}
+                      className="w-full"
+                    />
+                    <label className="flex items-center gap-2 mt-2 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      Colour
+                      <input
+                        type="color"
+                        value={shadow.color}
+                        onChange={(e) => setShadow((s) => ({ ...s, color: e.target.value }))}
+                        className="w-8 h-6 p-0 border-0 bg-transparent cursor-pointer"
+                      />
+                      <span className="normal-case tracking-normal text-gray-900 dark:text-white">{shadow.color}</span>
+                    </label>
+                  </>
+                )}
               </div>
 
               <button
@@ -834,7 +1111,7 @@ export default function ToolBgRemover() {
                   <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
                     <FileImage size={11} /> Download Format
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 mb-3">
+                  <div className="grid grid-cols-3 gap-1.5 mb-3">
                     {DOWNLOAD_FORMATS.map((fmt) => (
                       <button
                         key={fmt.id}
@@ -853,7 +1130,7 @@ export default function ToolBgRemover() {
                     ))}
                   </div>
 
-                  {downloadFormat === 'webp' && (
+                  {downloadFormat !== 'png' && (
                     <div className="mb-3">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Quality</span>
@@ -869,6 +1146,12 @@ export default function ToolBgRemover() {
                         className="w-full"
                       />
                     </div>
+                  )}
+
+                  {!formatHasAlpha(downloadFormat) && (
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-3">
+                      JPEG has no transparency — a transparent backdrop exports as white.
+                    </p>
                   )}
 
                   <button
