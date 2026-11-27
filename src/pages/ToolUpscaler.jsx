@@ -61,6 +61,8 @@ import {
   startAiUpscale,
   streamAiUpscale,
   finishAiUpscale,
+  formatAiWorkingProgress,
+  startAiElapsedTicker,
   waitAiUpscale,
   warmSpace,
   fetchUpscaledImage,
@@ -107,6 +109,17 @@ export default function ToolUpscaler() {
   // so Stop aborts a stalled stream or fetch instead of leaving the
   // item stuck on "working" (E3).
   const fetchAbortRef = useRef(null);
+  // Elapsed ticker for a running Server AI job (timer fix 2026-11-27):
+  // the Space sends only estimation + process_starts in the first
+  // ~2 s and then nothing but heartbeats for the whole inference, so
+  // a display fed only by onProgress freezes at "0:00 elapsed". A
+  // local 1 s ticker (startAiElapsedTicker) re-renders the running
+  // item's progress from the stream start instead. The stop function
+  // lives in a ref so re-renders and the stream's finally can both
+  // clear it; aiQueueRef keeps the last known queue rank (estimation
+  // is the only event that carries one) so the ticker keeps showing it.
+  const aiElapsedStopRef = useRef(null);
+  const aiQueueRef = useRef({ rank: null, queueSize: null });
 
   const [items, setItems] = useState([]); // { id, file, preview, dims, status, progress, progressPct, result, error }
   const [selectedId, setSelectedId] = useState(null);
@@ -159,6 +172,13 @@ export default function ToolUpscaler() {
       .catch(() => { if (alive) setModelCached(false); });
     return () => { alive = false; };
   }, [engine]);
+
+  // A ticker left running after unmount would keep calling setItems
+  // forever (the stream's finally never runs if the component is gone).
+  useEffect(() => () => {
+    try { aiElapsedStopRef.current?.(); } catch { /* already stopped */ }
+    aiElapsedStopRef.current = null;
+  }, []);
 
 
   const selected = items.find((it) => it.id === selectedId) || items[0] || null;
@@ -382,6 +402,32 @@ export default function ToolUpscaler() {
       // aborts it); the stream then rejects with 'cancelled'.
       const streamController = new AbortController();
       fetchAbortRef.current = streamController;
+      // Start the elapsed ticker: onProgress alone cannot move the
+      // display during a long inference — the Space sends only
+      // estimation + process_starts in the first ~2 s, then nothing
+      // but heartbeats (see the ref comment above). The ticker stops
+      // in the stream's finally below, on Stop / clearAll (the
+      // cancelled check inside the tick), and on unmount.
+      aiQueueRef.current = { rank: null, queueSize: null };
+      if (aiElapsedStopRef.current) aiElapsedStopRef.current();
+      aiElapsedStopRef.current = startAiElapsedTicker({
+        onTick: (tickElapsedMs) => {
+          if (cancelledRef.current) {
+            // Stop / clearAll: unwind the ticker at once instead of
+            // ticking a removed item until the stream settles.
+            try { aiElapsedStopRef.current?.(); } catch { /* already stopped */ }
+            aiElapsedStopRef.current = null;
+            return;
+          }
+          updateItem(item.id, {
+            progress: formatAiWorkingProgress({
+              rank: aiQueueRef.current.rank,
+              queueSize: aiQueueRef.current.queueSize,
+              elapsedMs: tickElapsedMs,
+            }),
+          });
+        },
+      });
       let streamed;
       try {
         streamed = await streamAiUpscale({
@@ -390,7 +436,7 @@ export default function ToolUpscaler() {
           space: started.space,
           mode,
           signal: streamController.signal,
-          onProgress: ({ queueRank, queueSize, elapsedMs }) => {
+          onProgress: ({ rank, queueSize, elapsedMs }) => {
             if (cancelledRef.current) {
               const err = new Error('Cancelled.');
               err.code = 'cancelled';
@@ -398,18 +444,25 @@ export default function ToolUpscaler() {
             }
             // Elapsed wall time, not a fake %: the user waits minutes
             // on large images and needs to see the job is alive.
-            const elapsed = typeof elapsedMs === 'number' && elapsedMs >= 0
-              ? ` · ${Math.floor(elapsedMs / 60000)}:${String(Math.floor((elapsedMs % 60000) / 1000)).padStart(2, '0')} elapsed`
-              : '';
+            // The service sends `rank` — the old destructure read a
+            // field that never arrives, so the queue position never
+            // showed. Only estimation carries a rank; process_starts
+            // and heartbeats send null, which must NOT clobber the
+            // known rank.
+            if (typeof rank === 'number') aiQueueRef.current = { rank, queueSize };
             updateItem(item.id, {
-              progress: queueRank !== null && queueRank !== undefined
-                ? `AI working… (queue #${queueRank}${queueSize ? ` of ${queueSize}` : ''})${elapsed}`
-                : `AI working…${elapsed}`,
+              progress: formatAiWorkingProgress({
+                rank: aiQueueRef.current.rank,
+                queueSize: aiQueueRef.current.queueSize,
+                elapsedMs,
+              }),
             });
           },
         });
       } finally {
         fetchAbortRef.current = null;
+        try { aiElapsedStopRef.current?.(); } catch { /* already stopped */ }
+        aiElapsedStopRef.current = null;
       }
       // Report the outcome so the Firestore job becomes done (resume
       // + job hygiene). Best-effort: a failed report never fails the

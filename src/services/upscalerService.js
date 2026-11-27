@@ -1030,16 +1030,65 @@ export function handleSpaceQueueEvent(ev, origin) {
   return null;
 }
 
+// "M:SS" for an elapsed-ms value; anything non-numeric, negative or
+// NaN reads 0:00 — the display must never show a negative or NaN time.
+export function formatAiElapsedMs(elapsedMs) {
+  const totalSeconds = typeof elapsedMs === 'number' && Number.isFinite(elapsedMs) && elapsedMs > 0
+    ? Math.floor(elapsedMs / 1000)
+    : 0;
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
+
+// The running-job line the page shows: "AI working… (queue #0 of 1) ·
+// 1:15 elapsed". The queue part appears only when a rank is known —
+// the service sends rank on estimation only; process_starts and
+// heartbeats carry none, so the page keeps the last known rank.
+export function formatAiWorkingProgress({ rank, queueSize, elapsedMs } = {}) {
+  const elapsed = typeof elapsedMs === 'number' && elapsedMs >= 0
+    ? ` · ${formatAiElapsedMs(elapsedMs)} elapsed`
+    : '';
+  return rank !== null && rank !== undefined
+    ? `AI working… (queue #${rank}${queueSize ? ` of ${queueSize}` : ''})${elapsed}`
+    : `AI working…${elapsed}`;
+}
+
+// Elapsed ticker for the page. The Space sends only estimation +
+// process_starts in the first ~2 s and then nothing but heartbeat
+// data events for the whole inference (a 25-min x4plus job: 97
+// heartbeats, no other events — probe-x4plus-run1.log), so a display
+// fed only by onProgress freezes at "0:00 elapsed" (live check
+// 2026-11-27). The page ticks its own 1 s clock from the stream
+// start instead and re-renders the running item's progress from it.
+// Returns a stop function; stop() is safe to call twice. The ticker
+// keeps ticking through SSE silence by design — that is the fix.
+export function startAiElapsedTicker({ onTick, intervalMs = 1000 } = {}) {
+  const startedAt = Date.now();
+  const timer = setInterval(() => {
+    onTick(Date.now() - startedAt);
+  }, intervalMs);
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
 // Hold ONE SSE stream to the Space until the job completes. The fetch
 // is never re-opened: a reconnect after a close 404s (see the section
 // comment above), so the only window is the overall timeout. onProgress
 // is called with { status, rank, queueSize, elapsedMs } on estimation /
-// process_starts — elapsedMs is the honest wall time since the stream
-// opened, so the page can show "AI working… 3:12 elapsed" instead of
-// leaving the user staring at a spinner with no sense of progress. A
-// throw from onProgress (the page throws 'cancelled' from it when Stop
-// was hit) aborts the stream and propagates. An aborted signal rejects
-// with code 'cancelled'; the overall timeout rejects with code
+// process_starts / heartbeat — elapsedMs is the honest wall time since
+// the stream opened, so the page can show "AI working… 3:12 elapsed"
+// instead of leaving the user staring at a spinner with no sense of
+// progress. (The heartbeat call matters: estimation + process_starts
+// both arrive in the first ~2 s, and without it onProgress would not
+// fire again until the job completes minutes later — the 2026-11-27
+// "0:00 elapsed" freeze. The page ALSO runs its own 1 s ticker, so
+// the display moves every second even between the ~15 s heartbeats.)
+// A throw from onProgress (the page throws 'cancelled' from it when
+// Stop was hit) aborts the stream and propagates. An aborted signal
+// rejects with code 'cancelled'; the overall timeout rejects with code
 // 'ai-timeout'. The timeout is per-mode (aiStreamTimeoutMsForMode):
 // one 10-min budget for every model was the 2026-11-26 failure —
 // x4plus/anime jobs on 3.7 MP images legitimately run past 10 min.
@@ -1128,6 +1177,13 @@ export async function streamAiUpscale({
         if (typeof onProgress === 'function' && ev && ev.msg === 'process_starts') {
           onProgress({ status: 'running', rank: null, queueSize: null, elapsedMs: elapsedMs() });
         }
+        if (typeof onProgress === 'function' && ev && ev.msg === 'heartbeat') {
+          // Heartbeats are the ONLY events during a long inference
+          // (estimation + process_starts both arrive in the first
+          // ~2 s) — forwarding them keeps elapsedMs flowing so the
+          // page's display moves instead of freezing at 0:00.
+          onProgress({ status: 'running', rank: null, queueSize: null, elapsedMs: elapsedMs() });
+        }
         const done = handleSpaceQueueEvent(ev, origin);
         if (done) {
           if (done.outcome === 'completed') return { outputUrl: done.outputUrl, fileName: done.fileName };
@@ -1183,6 +1239,13 @@ export async function streamAiUpscale({
             onProgress({ status: 'running', rank: ev.rank ?? null, queueSize: ev.queue_size ?? null, elapsedMs: elapsedMs() });
           }
           if (typeof onProgress === 'function' && ev && ev.msg === 'process_starts') {
+            onProgress({ status: 'running', rank: null, queueSize: null, elapsedMs: elapsedMs() });
+          }
+          if (typeof onProgress === 'function' && ev && ev.msg === 'heartbeat') {
+            // Heartbeats are the ONLY events during a long inference
+            // (estimation + process_starts both arrive in the first
+            // ~2 s) — forwarding them keeps elapsedMs flowing so the
+            // page's display moves instead of freezing at 0:00.
             onProgress({ status: 'running', rank: null, queueSize: null, elapsedMs: elapsedMs() });
           }
           const done = handleSpaceQueueEvent(ev, origin);
