@@ -17,8 +17,22 @@
 //     image (before/after). Default view is the result.
 //   title, name, caption — header line, filename, dims/size line.
 //   status — 'ready' | 'working' | 'done' | 'failed' (badge top-left).
-//   statusText — badge text override. progress — working text.
-//   progressPct — 0-100 progress bar while working.
+//   statusText — badge text override. progress — working stage text
+//     (e.g. 'Sharpening…'), shown in the progress zone while working.
+//   progressPct — 0-100 while working. The card renders a labelled
+//     progress zone under the media: stage text + numeric % (fixed-width,
+//     tabular-nums, so the number never reflows siblings) over a
+//     full-width bar. When progressPct is not a number the zone is
+//     indeterminate (spinner + stage text, no fake % — Server AI only
+//     reports queue rank, never a percentage). The zone has a fixed
+//     height (h-[30px]) so a changing % never shifts the layout. The
+//     thin bar at the media's bottom edge (G6) stays as a second,
+//     ambient indicator. Card format: square media (aspect-square,
+//     min-h 160px — a true square at every grid width) + compact body,
+//     so the whole card is square-ish and slightly taller; root is
+//     flex-col h-full so cards in a grid row share one height and the
+//     footer pins to the bottom. Applies to the 'card' variant only —
+//     the generator uses variant 'media' (no body, no progress zone).
 //   error — failure text under the media.
 //   transparent — checkerboard background (PNG / cut-out results).
 //   fit — 'contain' | 'cover'. aspect — 'square' | 'wide' | 'auto'.
@@ -159,14 +173,18 @@ export default function ImagePreviewCard({
   // through the aspect ratio and Chrome sizes the box 240px WIDE
   // (the ratio derives the width from the forced height). A definite
   // `w-full` breaks that transfer: width stays 100% of the card and
-  // the height is max(width, 240px). The <img> also gets min-w-0 /
-  // min-h-0 so its automatic flex-item minimum can never force the
-  // box bigger, and the card shell gets min-w-0 so a grid/flex parent
-  // can never stretch it past its track.
+  // the height is max(width, 160px). The floor is 160px (was 240px):
+  // at the narrow ~390px viewport the 2-column card is ~165px wide,
+  // so 240px made the media a tall 165×240 portrait, not a square —
+  // 160px keeps it a true square at every grid width while still
+  // giving small thumbnails a usable minimum. The <img> also gets
+  // min-w-0 / min-h-0 so its automatic flex-item minimum can never
+  // force the box bigger, and the card shell gets min-w-0 so a
+  // grid/flex parent can never stretch it past its track.
   const media = (
     <div
-      className={`relative ${aspectCls} ${checkerCls} overflow-hidden flex items-center justify-center w-full ${
-        variant === 'media' ? 'rounded-xl border border-gray-200 dark:border-gray-700 h-full' : 'rounded-xl min-h-[240px]'
+      className={`relative ${aspectCls} ${checkerCls} overflow-hidden flex items-center justify-center w-full shrink-0 ${
+        variant === 'media' ? 'rounded-xl border border-gray-200 dark:border-gray-700 h-full' : 'rounded-xl min-h-[160px]'
       }`}
     >
       {loading ? (
@@ -270,16 +288,60 @@ export default function ImagePreviewCard({
 
   const showFooter = Boolean(onDownload || directUrl || actions || error || progress || captionLine || name);
   const hasHeader = Boolean(title || onRemove || headerActions);
+  // Labelled progress zone (card variant, working only): stage text +
+  // numeric % over a full-width bar. Determinate only when the caller
+  // supplies a real number — otherwise indeterminate (spinner, no fake
+  // %). Fixed height h-[30px] and a fixed-width (w-10) tabular-nums %
+  // slot, so a changing percentage can never reflow siblings or shift
+  // the card. The stage text truncates inside a flexible min-w-0 span,
+  // so a stage change moves nothing else either.
+  const clampedPct = typeof progressPct === 'number' && Number.isFinite(progressPct)
+    ? Math.max(0, Math.min(100, Math.round(progressPct)))
+    : null;
+  const progressZone = status === 'working' ? (
+    <div
+      className="mt-3 h-[30px] shrink-0"
+      data-testid="card-progress"
+      role="progressbar"
+      aria-label={progress || 'Working…'}
+      {...(clampedPct !== null ? { 'aria-valuenow': clampedPct, 'aria-valuemin': 0, 'aria-valuemax': 100 } : {})}
+    >
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-[11px] leading-4 font-semibold text-blue-600 dark:text-blue-400">
+          {progress || 'Working…'}
+        </span>
+        {clampedPct !== null ? (
+          <span className="w-10 shrink-0 text-right text-[11px] leading-4 font-bold tabular-nums text-blue-600 dark:text-blue-400">
+            {clampedPct}%
+          </span>
+        ) : (
+          <span className="w-10 shrink-0 flex justify-end text-blue-600 dark:text-blue-400" aria-hidden="true">
+            <Loader2 size={11} className="animate-spin" />
+          </span>
+        )}
+      </div>
+      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+        {clampedPct !== null ? (
+          <div
+            className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all duration-300"
+            style={{ width: `${clampedPct}%` }}
+          />
+        ) : (
+          <div className="h-full w-1/3 rounded-full bg-blue-500 dark:bg-blue-400 animate-pulse" />
+        )}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <div
       onClick={onSelect ? () => onSelect() : undefined}
-      className={`rounded-2xl border bg-white dark:bg-gray-900/50 p-4 shadow-sm transition-all min-w-0 ${
+      className={`rounded-2xl border bg-white dark:bg-gray-900/50 p-4 shadow-sm transition-all min-w-0 flex flex-col h-full ${
         selected ? 'border-blue-500 ring-1 ring-blue-500' : 'border-gray-200 dark:border-gray-700'
       } ${onSelect ? 'cursor-pointer hover:shadow-md hover:-translate-y-0.5' : 'hover:shadow-md'} ${className}`}
     >
       {hasHeader && (
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
           <p className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 truncate min-w-0">
             {title || name || 'Preview'}
           </p>
@@ -301,18 +363,15 @@ export default function ImagePreviewCard({
 
       {media}
 
+      {progressZone}
+
       {captionLine && (
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-3 truncate" title={captionLine}>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-2 truncate" title={captionLine}>
           {captionLine}
         </p>
       )}
       {name && !hasHeader && (
         <p className="text-xs font-bold truncate mt-1" title={name}>{name}</p>
-      )}
-      {showStatusLine && status === 'working' && progress && (
-        <p className="text-[11px] text-blue-600 dark:text-blue-400 mt-1.5 flex items-center gap-1">
-          <Loader2 size={11} className="animate-spin shrink-0" /> <span className="truncate">{progress}</span>
-        </p>
       )}
       {showStatusLine && status === 'done' && (
         <p className="text-[11px] text-green-600 dark:text-green-400 mt-1.5 flex items-center gap-1">
@@ -324,7 +383,7 @@ export default function ImagePreviewCard({
       )}
 
       {showFooter && (onDownload || directUrl || actions) && (
-        <div className="flex flex-wrap gap-2 mt-4">
+        <div className="flex flex-wrap gap-2 mt-auto pt-4 shrink-0">
           {onDownload && (
             <button
               type="button"

@@ -869,11 +869,16 @@ export default function ToolUpscaler() {
                               name={it.file?.name}
                               caption={[
                                 it.dims ? `${it.dims.width}×${it.dims.height}` : '',
-                                it.status === 'working' && it.progress ? it.progress : '',
                                 it.status === 'done' ? 'Done' : '',
                                 it.status === 'error' ? 'Failed' : '',
                               ].filter(Boolean).join(' · ')}
                               status={it.status === 'error' ? 'failed' : it.status}
+                              // Stage text for the card's labelled progress
+                              // zone (working only). The caption no longer
+                              // embeds it.progress — the zone shows the
+                              // stage + numeric % instead, so the caption
+                              // never changes mid-run.
+                              progress={it.status === 'working' ? it.progress : ''}
                               progressPct={it.status === 'working' ? (it.progressPct ?? undefined) : undefined}
                               error={it.status === 'error' ? it.error : ''}
                               // A failed result fetch keeps the Space
