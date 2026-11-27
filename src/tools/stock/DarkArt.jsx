@@ -696,7 +696,7 @@ export default function DarkArt() {
     if (!bundle || !bundle.length || zipBusy) return;
     setZipBusy(true);
     try {
-      const { buildUpscaleZip } = await import('../services/upscalerService');
+      const { buildUpscaleZip } = await import('../../services/upscalerService');
       const zipBlob = await buildUpscaleZip(bundleZipEntries(bundle), { mode: 'bundle' });
       downloadBlob(zipBlob, `${bundleBase}_bundle.zip`);
       setBundleNotice(`Bundle ZIP downloaded — ${bundle.length} images (JPG + SVG each).`);
