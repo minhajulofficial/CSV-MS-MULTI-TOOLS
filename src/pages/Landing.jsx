@@ -10,6 +10,7 @@ import {
 import { normalizeFreePlan, buildPricingTiers } from '../utils/pricing';
 import PricingSection from '../components/PricingSection';
 import Topbar from '../components/Topbar';
+import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import BannerSlider from '../components/BannerSlider';
 import AdSlot from '../components/AdSlot';
@@ -112,7 +113,11 @@ export default function Landing() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f7faf8] dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
+    // Redesign round 2: the homepage lives inside the same dark-green
+    // sidebar shell as every tool page (demo csv-tree-design-demos v3) —
+    // round 1 left it on the old top-nav-only layout. Content and order
+    // below are unchanged; only the shell + theme tokens are new.
+    <div className="min-h-screen flex flex-col bg-th-tint dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta
         title={brand.tagline || 'All-in-one toolkit for microstock creators — metadata, image-to-prompt, upscaler & more'}
         description={siteDesc}
@@ -120,15 +125,17 @@ export default function Landing() {
         jsonLd={jsonLd}
       />
 
-      <Topbar sidebarCollapsed={true} onToggleSidebar={() => {}} hideSidebarToggle />
+      <ToolNav />
+      <Topbar withToolNav hideSidebarToggle onToggleSidebar={() => {}} />
 
-      <main className="flex-1 pt-[56px]">
+      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <div className="max-w-6xl mx-auto px-4 w-full">
           <AnnouncementBanner />
           <Hero loggedIn={loggedIn} freeCredits={freePlan.credits} onDemo={() => setShowTutorial(true)} brand={brand} />
           <BannerSlider />
           <AdSlot slotId="landing-hero" />
           <ToolsGrid tools={settings?.tools} />
+          <PlatformStrip />
           <ExtensionsPanel />
           <HowItWorks />
           <CreatorStats />
@@ -163,40 +170,40 @@ export default function Landing() {
 function Hero({ loggedIn, freeCredits, onDemo, brand }) {
   const perks = ['25+ AI Tools', 'Batch Processing', 'Unlimited Possibilities', 'Built for Creators'];
   return (
-    <section className="relative overflow-hidden rounded-3xl mt-4 mb-10 bg-gradient-to-br from-white via-green-50/60 to-blue-50/60 dark:from-gray-900 dark:via-green-950/30 dark:to-gray-900 border border-green-100 dark:border-gray-800">
-      <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-green-200/40 dark:bg-green-900/20 blur-3xl" aria-hidden="true" />
-      <div className="absolute -bottom-32 -left-16 w-96 h-96 rounded-full bg-blue-200/40 dark:bg-blue-900/10 blur-3xl" aria-hidden="true" />
+    <section className="relative overflow-hidden rounded-3xl mt-4 mb-10 bg-gradient-to-br from-white via-th-tint to-th-soft dark:from-gray-900 dark:via-green-950/30 dark:to-gray-900 border border-gray-100 dark:border-gray-800">
+      <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-th-soft blur-3xl" aria-hidden="true" />
+      <div className="absolute -bottom-32 -left-16 w-96 h-96 rounded-full bg-th-primary-light opacity-40 blur-3xl" aria-hidden="true" />
       <div className="relative grid lg:grid-cols-2 gap-8 items-center p-6 md:p-10">
         {/* Left copy */}
         <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-gray-900 border border-green-200 dark:border-green-900 text-[10px] font-bold uppercase tracking-[0.18em] text-green-700 dark:text-green-300 shadow-sm mb-4">
-            <Star size={11} className="text-green-500" /> #1 AI Toolkit for Microstock Creators
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-gray-900 border border-th-soft dark:border-green-900 text-[10px] font-bold uppercase tracking-[0.18em] text-th-primary-dark dark:text-th-primary-light shadow-sm mb-4">
+            <Star size={11} className="text-th-primary" /> #1 AI Toolkit for Microstock Creators
           </div>
           <h1 className="text-4xl md:text-5xl font-extrabold leading-[1.05] tracking-tight">
             Create. Optimize.<br />
-            Upload. <span className="text-green-500">Earn More.</span>
+            Upload. <span className="text-th-primary">Earn More.</span>
           </h1>
           <p className="text-sm md:text-[15px] text-gray-500 dark:text-gray-400 leading-relaxed mt-4 max-w-lg">
             {brand.description || 'All-in-one AI powered toolkit to generate metadata, optimize files, remove backgrounds, upscale images and prepare your microstock assets — in seconds.'}
           </p>
           <div className="flex flex-wrap items-center gap-3 mt-6">
             {loggedIn ? (
-              <Link to="/tools/generator" className="px-5 py-3 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/25 inline-flex items-center gap-1.5">
+              <Link to="/tools/generator" className="px-5 py-3 rounded-xl bg-th-primary hover:bg-th-primary-dark text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg inline-flex items-center gap-1.5">
                 Open Your Workspace <ArrowRight size={13} />
               </Link>
             ) : (
-              <Link to="/signup" className="px-5 py-3 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg shadow-green-500/25 inline-flex items-center gap-1.5">
+              <Link to="/signup" className="px-5 py-3 rounded-xl bg-th-primary hover:bg-th-primary-dark text-white text-xs font-bold uppercase tracking-wider transition-all shadow-lg inline-flex items-center gap-1.5">
                 Open Your Workspace <ArrowRight size={13} />
               </Link>
             )}
-            <button onClick={onDemo} className="px-5 py-3 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-green-400 text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1.5">
+            <button onClick={onDemo} className="px-5 py-3 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-th-primary text-gray-700 dark:text-gray-200 text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1.5">
               <span className="w-5 h-5 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 flex items-center justify-center"><Play size={10} /></span> Watch Demo
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-6">
             {perks.map((p) => (
               <span key={p} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-600 dark:text-gray-300">
-                <span className="w-4 h-4 rounded-full bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-400 flex items-center justify-center"><Check size={10} /></span> {p}
+                <span className="w-4 h-4 rounded-full bg-th-soft text-th-primary dark:bg-green-900/40 dark:text-green-400 flex items-center justify-center"><Check size={10} /></span> {p}
               </span>
             ))}
           </div>
@@ -207,7 +214,7 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
 
         {/* Right visual — laptop mockup + floating cards */}
         <div className="relative mx-auto w-full max-w-md lg:max-w-none">
-          <p className="text-right text-[11px] font-semibold italic text-green-600 dark:text-green-400 mb-1">Turn your images<br />into income!</p>
+          <p className="text-right text-[11px] font-semibold italic text-th-primary dark:text-green-400 mb-1">Turn your images<br />into income!</p>
           <div className="relative rounded-2xl bg-gray-900 shadow-2xl overflow-hidden border border-gray-800">
             <div className="flex items-center gap-1.5 px-4 py-2.5 bg-gray-800">
               <span className="w-2.5 h-2.5 rounded-full bg-red-400" />
@@ -218,7 +225,7 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
             <div className="grid grid-cols-[110px_1fr] bg-white dark:bg-gray-900">
               <div className="bg-gray-50 dark:bg-gray-950 p-2.5 space-y-1 border-r border-gray-100 dark:border-gray-800">
                 {['Dashboard', 'AI Tools', 'My Projects', 'Exports', 'Credits', 'Support'].map((n, i) => (
-                  <div key={n} className={`px-2 py-1.5 rounded-lg text-[9px] font-semibold ${i === 1 ? 'bg-green-500 text-white' : 'text-gray-500 dark:text-gray-400'}`}>{n}</div>
+                  <div key={n} className={`px-2 py-1.5 rounded-lg text-[9px] font-semibold ${i === 1 ? 'bg-th-primary text-white' : 'text-gray-500 dark:text-gray-400'}`}>{n}</div>
                 ))}
               </div>
               <div className="p-3">
@@ -227,7 +234,7 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
                 <div className="rounded-lg border border-dashed border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 h-16 flex items-center justify-center text-[9px] text-gray-400 mb-2">Drop image here or browse</div>
                 <div className="h-1.5 rounded bg-gray-100 dark:bg-gray-800 mb-1" />
                 <div className="h-1.5 rounded bg-gray-100 dark:bg-gray-800 w-2/3 mb-2" />
-                <div className="rounded-lg bg-green-500 text-white text-[9px] font-bold text-center py-1.5">Generate</div>
+                <div className="rounded-lg bg-th-primary text-white text-[9px] font-bold text-center py-1.5">Generate</div>
               </div>
             </div>
           </div>
@@ -243,11 +250,11 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
           <div className="absolute -right-1 md:-right-3 -bottom-5 rounded-xl bg-white dark:bg-gray-900 shadow-xl border border-gray-100 dark:border-gray-800 px-3 py-2.5 flex items-center gap-2.5">
             <div className="flex items-end gap-1 h-8">
               {[10, 16, 12, 22, 18, 28].map((h, i) => (
-                <span key={i} style={{ height: h }} className={`w-1.5 rounded-sm ${i === 5 ? 'bg-green-500' : 'bg-green-200 dark:bg-green-900'}`} />
+                <span key={i} style={{ height: h }} className={`w-1.5 rounded-sm ${i === 5 ? 'bg-th-primary' : 'bg-th-soft dark:bg-green-900'}`} />
               ))}
             </div>
             <div>
-              <p className="text-[9px] text-gray-400 flex items-center gap-1">Creators Earned <TrendingUp size={10} className="text-green-500" /></p>
+              <p className="text-[9px] text-gray-400 flex items-center gap-1">Creators Earned <TrendingUp size={10} className="text-th-primary" /></p>
               <p className="text-sm font-extrabold">$2,847 <span className="text-[9px] font-semibold text-gray-400">This Month</span></p>
             </div>
           </div>
@@ -261,18 +268,18 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
 
 function ToolsGrid({ tools }) {
   const defs = [
-    { key: 'generator', to: '/tools/generator', label: 'AI Metadata Generator', Icon: Sparkles, iconBg: 'bg-green-500', blurb: 'Generate titles, descriptions and keywords optimized for Adobe Stock, Shutterstock, Freepik and more.' },
-    { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack, iconBg: 'bg-purple-500', blurb: 'Create multiple variations, bulk rename and prepare files for upload in one click.' },
-    { key: 'img2prompt', cfgKey: 'generator', to: '/tools/generator?mode=img2prompt', label: 'Image to Prompt', Icon: Wand2, iconBg: 'bg-orange-500', blurb: 'Convert any image to detailed AI prompts for MidJourney, DALL-E, Flux and more.' },
-    { key: 'upscaler', to: '/tools/upscaler', label: 'Image Upscaler', Icon: ZoomIn, iconBg: 'bg-blue-500', blurb: 'Upscale photos 2×–6× free — Fast in your browser or AI Real-ESRGAN.' },
-    { key: 'bgRemover', to: '/tools/bg-remover', label: 'Background Remover', Icon: ImageMinus, iconBg: 'bg-pink-500', blurb: 'Remove backgrounds in seconds with high accuracy. Perfect for PNG assets.' },
-    { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Zap, iconBg: 'bg-indigo-500', blurb: 'Get creative prompts for concepts, scenes, styles and more.' },
-    { key: 'converter', to: '/tools/converter', label: 'File Converter', Icon: FileSymlink, iconBg: 'bg-cyan-500', blurb: 'Convert, resize and optimize files (JPG, PNG, WebP, SVG, etc.).' },
-    { key: 'bento', to: '/tools/bento', label: 'Batch Builder', Icon: LayoutGrid, iconBg: 'bg-orange-600', blurb: 'Process hundreds of images with the same settings.' },
-    { key: 'palette', to: '/tools/palette', label: 'Color Palette', Icon: Palette, iconBg: 'bg-purple-600', blurb: 'Extract beautiful color palettes from your images.' },
-    { key: 'ascii', to: '/tools/ascii', label: 'ASCII Vision', Icon: Hash, iconBg: 'bg-emerald-600', blurb: 'Turn images into stylized ASCII art. Perfect for creative projects.' },
-    { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck, iconBg: 'bg-sky-600', blurb: 'Remove text, logos or unwanted elements using AI in seconds.' },
-    { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices, iconBg: 'bg-rose-500', blurb: 'Create stunning halftone and vintage effects for your designs.' },
+    { key: 'generator', to: '/tools/generator', label: 'AI Metadata Generator', Icon: Sparkles, blurb: 'Generate titles, descriptions and keywords optimized for Adobe Stock, Shutterstock, Freepik and more.' },
+    { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack, blurb: 'Create multiple variations, bulk rename and prepare files for upload in one click.' },
+    { key: 'img2prompt', cfgKey: 'generator', to: '/tools/generator?mode=img2prompt', label: 'Image to Prompt', Icon: Wand2, blurb: 'Convert any image to detailed AI prompts for MidJourney, DALL-E, Flux and more.' },
+    { key: 'upscaler', to: '/tools/upscaler', label: 'Image Upscaler', Icon: ZoomIn, blurb: 'Upscale photos 2×–6× free — Fast in your browser or AI Real-ESRGAN.' },
+    { key: 'bgRemover', to: '/tools/bg-remover', label: 'Background Remover', Icon: ImageMinus, blurb: 'Remove backgrounds in seconds with high accuracy. Perfect for PNG assets.' },
+    { key: 'promptGenerator', to: '/tools/prompt-generator', label: 'AI Prompt Generator', Icon: Zap, blurb: 'Get creative prompts for concepts, scenes, styles and more.' },
+    { key: 'converter', to: '/tools/converter', label: 'File Converter', Icon: FileSymlink, blurb: 'Convert, resize and optimize files (JPG, PNG, WebP, SVG, etc.).' },
+    { key: 'bento', to: '/tools/bento', label: 'Batch Builder', Icon: LayoutGrid, blurb: 'Process hundreds of images with the same settings.' },
+    { key: 'palette', to: '/tools/palette', label: 'Color Palette', Icon: Palette, blurb: 'Extract beautiful color palettes from your images.' },
+    { key: 'ascii', to: '/tools/ascii', label: 'ASCII Vision', Icon: Hash, blurb: 'Turn images into stylized ASCII art. Perfect for creative projects.' },
+    { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck, blurb: 'Remove text, logos or unwanted elements using AI in seconds.' },
+    { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices, blurb: 'Create stunning halftone and vintage effects for your designs.' },
   ];
 
   const items = defs
@@ -284,7 +291,7 @@ function ToolsGrid({ tools }) {
   return (
     <section className="my-12">
       <div className="text-center mb-7">
-        <div className="inline-flex items-center gap-1.5 text-green-600 dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
+        <div className="inline-flex items-center gap-1.5 text-th-primary dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
           <Sparkles size={11} /> Powerful AI Tools
         </div>
         <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Everything you need, in one workspace.</h2>
@@ -293,15 +300,17 @@ function ToolsGrid({ tools }) {
         </p>
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {items.map(({ key, to, label, Icon, iconBg, blurb, external }) => {
+        {items.map(({ key, to, label, Icon, blurb, external }) => {
           const inner = (
             <>
-              <div className={`w-9 h-9 rounded-lg ${iconBg} text-white flex items-center justify-center shadow mb-3`}>
+              {/* Demo-faithful icon chip: uniform theme tint, not a rainbow
+                  of per-tool colours — the chip recolours with the preset. */}
+              <div className="w-9 h-9 rounded-lg bg-th-soft text-th-primary flex items-center justify-center shadow mb-3">
                 <Icon size={16} />
               </div>
               <p className="text-[13px] font-extrabold tracking-tight mb-1">{label}</p>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed min-h-[48px]">{blurb}</p>
-              <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-green-600 dark:text-green-400 group-hover:gap-2 transition-all">
+              <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-th-primary dark:text-green-400 group-hover:gap-2 transition-all">
                 Open Tool {external ? <ExternalLink size={11} /> : <ArrowRight size={11} />}
               </span>
             </>
@@ -316,6 +325,26 @@ function ToolsGrid({ tools }) {
   );
 }
 
+/* ------------------------------ PLATFORM STRIP ------------------------------
+   Demo homepage (csv-tree-design-demos v3): dark shell strip under the
+   tools grid — "Works with" the stock platforms. Uses the fixed shell
+   text tokens, so it also proves the sidebar-contrast fix. */
+function PlatformStrip() {
+  const platforms = ['Adobe Stock', 'Freepik', 'Shutterstock', 'Vecteezy', 'Dreamstime'];
+  return (
+    <section className="my-10 flex flex-wrap items-center gap-3 rounded-2xl bg-th-shell px-5 py-4 text-[13px] font-bold text-th-shell-text-muted">
+      <span>Works with</span>
+      {platforms.map((p) => (
+        <React.Fragment key={p}>
+          <b className="text-white">{p}</b>
+          <span className="w-1 h-1 rounded-full bg-th-primary" aria-hidden="true" />
+        </React.Fragment>
+      ))}
+      <span className="ml-auto">CSV · XMP export</span>
+    </section>
+  );
+}
+
 /* ------------------------------ EXTENSIONS PANEL ------------------------------ */
 
 function ExtensionsPanel() {
@@ -324,19 +353,19 @@ function ExtensionsPanel() {
     { name: 'Image Assistant', desc: 'Quick edit and download images in one click.', to: '/extensions', Icon: ImageMinus, iconBg: 'bg-sky-500' },
   ];
   return (
-    <section className="my-10 rounded-2xl bg-green-50/70 dark:bg-green-950/20 border border-green-100 dark:border-green-900/40 p-5 md:p-7">
+    <section className="my-10 rounded-2xl bg-th-tint dark:bg-green-950/20 border border-th-soft dark:border-green-900/40 p-5 md:p-7">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-green-500 to-emerald-600 text-white flex items-center justify-center shadow shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-th-primary to-th-primary-dark text-white flex items-center justify-center shadow shrink-0">
             <Puzzle size={18} />
           </div>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-green-600 dark:text-green-400">Browser Extensions</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-th-primary dark:text-green-400">Browser Extensions</p>
             <h2 className="text-xl font-extrabold tracking-tight">Extend beyond the browser</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Install our browser extensions to bring the power of CSV Tree to your daily workflow.</p>
           </div>
         </div>
-        <Link to="/extensions" className="inline-flex items-center gap-1 text-xs font-bold text-green-600 dark:text-green-400 hover:underline shrink-0">
+        <Link to="/extensions" className="inline-flex items-center gap-1 text-xs font-bold text-th-primary dark:text-green-400 hover:underline shrink-0">
           View all extensions <ArrowRight size={12} />
         </Link>
       </div>
@@ -366,7 +395,7 @@ function HowItWorks() {
   return (
     <section className="my-12">
       <div className="text-center mb-7">
-        <div className="inline-flex items-center gap-1.5 text-green-600 dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
+        <div className="inline-flex items-center gap-1.5 text-th-primary dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
           <MousePointerClick size={11} /> How It Works
         </div>
         <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Three simple steps to upload-ready files.</h2>
@@ -375,8 +404,8 @@ function HowItWorks() {
       <div className="grid md:grid-cols-3 gap-3">
         {steps.map((s) => (
           <div key={s.n} className="relative rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 text-center">
-            <span className="mx-auto w-9 h-9 rounded-full bg-green-500 text-white text-sm font-extrabold flex items-center justify-center shadow-lg shadow-green-500/25 mb-3">{s.n}</span>
-            <s.Icon size={18} className="mx-auto text-green-500 mb-2" />
+            <span className="mx-auto w-9 h-9 rounded-full bg-th-primary text-white text-sm font-extrabold flex items-center justify-center shadow-lg mb-3">{s.n}</span>
+            <s.Icon size={18} className="mx-auto text-th-primary mb-2" />
             <p className="text-sm font-extrabold">{s.title}</p>
             <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">{s.body}</p>
           </div>
@@ -399,7 +428,7 @@ function CreatorStats() {
   return (
     <section className="my-12">
       <div className="text-center mb-6">
-        <div className="inline-flex items-center gap-1.5 text-green-600 dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
+        <div className="inline-flex items-center gap-1.5 text-th-primary dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
           <Users size={11} /> Why Creators Choose CSV Tree
         </div>
         <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Built for real creators, real results.</h2>
@@ -407,7 +436,7 @@ function CreatorStats() {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {stats.map((s) => (
           <div key={s.label} className="rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 text-center">
-            <s.Icon size={16} className="mx-auto text-green-500 mb-2" />
+            <s.Icon size={16} className="mx-auto text-th-primary mb-2" />
             <p className="text-xl font-extrabold tracking-tight">{s.value}</p>
             <p className="text-[11px] text-gray-500 dark:text-gray-400 font-semibold">{s.label}</p>
           </div>
@@ -422,17 +451,17 @@ function CreatorStats() {
 function DualFeatures() {
   return (
     <section className="grid md:grid-cols-2 gap-4 my-10">
-      <div className="rounded-2xl bg-green-50 dark:bg-green-950/25 border border-green-100 dark:border-green-900/40 p-6 overflow-hidden">
-        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-green-600 dark:text-green-400 mb-2">◎ AI Powered</p>
+      <div className="rounded-2xl bg-th-tint dark:bg-green-950/25 border border-th-soft dark:border-green-900/40 p-6 overflow-hidden">
+        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-th-primary dark:text-green-400 mb-2">◎ AI Powered</p>
         <h3 className="text-xl font-extrabold tracking-tight leading-snug">Ship microstock-ready metadata in seconds.</h3>
         <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mt-2 max-w-sm">
           Use our AI engine to generate perfect titles, descriptions and keywords for Shutterstock, Adobe Stock, Freepik and more.
         </p>
-        <Link to="/tools/generator" className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all">
+        <Link to="/tools/generator" className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-th-primary hover:bg-th-primary-dark text-white text-[11px] font-bold uppercase tracking-wider transition-all">
           Try Metadata Generator <ArrowRight size={12} />
         </Link>
-        <div className="mt-5 rounded-xl bg-white dark:bg-gray-900 border border-green-100 dark:border-green-900/40 p-4 flex flex-wrap gap-1.5 max-w-sm">
-          <span className="px-2.5 py-1 rounded-md bg-green-500 text-white text-[10px] font-bold">Boost</span>
+        <div className="mt-5 rounded-xl bg-white dark:bg-gray-900 border border-th-soft dark:border-green-900/40 p-4 flex flex-wrap gap-1.5 max-w-sm">
+          <span className="px-2.5 py-1 rounded-md bg-th-primary text-white text-[10px] font-bold">Boost</span>
           {['vector', 'business', 'modern', 'office', 'Minimalist', 'Illustrate'].map((t) => (
             <span key={t} className="px-2.5 py-1 rounded-md bg-gray-100 dark:bg-gray-800 text-[10px] font-semibold text-gray-600 dark:text-gray-300">{t}</span>
           ))}
@@ -454,7 +483,7 @@ function DualFeatures() {
               <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 mt-1">Before</span>
             </div>
             <div className="rounded-lg bg-gradient-to-br from-orange-100 to-amber-50 dark:from-orange-950 dark:to-amber-950 h-28 flex flex-col items-center justify-center relative overflow-hidden">
-              <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-green-500 text-white text-[8px] font-bold">AI</span>
+              <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-th-primary text-white text-[8px] font-bold">AI</span>
               <span className="text-4xl">🦋</span>
               <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 mt-1">After</span>
             </div>
@@ -484,7 +513,7 @@ function FaqSection() {
   return (
     <section className="my-12">
       <div className="text-center mb-6">
-        <div className="inline-flex items-center gap-1.5 text-green-600 dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
+        <div className="inline-flex items-center gap-1.5 text-th-primary dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
           <Layers size={11} /> Frequently Asked Questions
         </div>
         <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Got questions? We&apos;ve got answers.</h2>
@@ -494,10 +523,10 @@ function FaqSection() {
           const isOpen = open === i;
           return (
             <button key={it.q} onClick={() => setOpen(isOpen ? null : i)}
-              className={`text-left rounded-xl border px-4 py-3 transition-all ${isOpen ? 'border-green-400 bg-white dark:bg-gray-900 shadow' : 'border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900/60 hover:border-green-300'}`}>
+              className={`text-left rounded-xl border px-4 py-3 transition-all ${isOpen ? 'border-th-primary bg-white dark:bg-gray-900 shadow' : 'border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900/60 hover:border-th-primary'}`}>
               <span className="flex items-center justify-between gap-2">
                 <span className="text-[12px] font-bold">{it.q}</span>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${isOpen ? 'bg-green-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
+                <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${isOpen ? 'bg-th-primary text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'}`}>
                   <Plus size={12} className={`transition-transform ${isOpen ? 'rotate-45' : ''}`} />
                 </span>
               </span>
@@ -515,28 +544,28 @@ function FaqSection() {
 function FinalCTA({ loggedIn, freeCredits = 50 }) {
   return (
     <section className="my-10">
-      <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-emerald-900 via-emerald-800 to-green-600 p-8 md:p-10 text-white">
+      <div className="relative rounded-3xl overflow-hidden bg-th-shell p-8 md:p-10 text-white">
         <div className="absolute -right-10 -top-10 w-56 h-56 rounded-full bg-white/10" aria-hidden="true" />
         <div className="absolute right-24 -bottom-16 w-64 h-64 rounded-full bg-black/10" aria-hidden="true" />
         <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-green-200 mb-2">◎ Ready to create more?</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-th-shell-text-muted mb-2">◎ Ready to create more?</p>
             <h2 className="text-2xl md:text-[26px] font-extrabold tracking-tight leading-tight">Get your entire microstock toolkit in one tab.</h2>
-            <p className="text-[13px] text-green-100/80 mt-1.5">
+            <p className="text-[13px] text-th-shell-text-muted mt-1.5">
               {loggedIn ? 'You are signed in — your workspace is ready. Jump back in and ship your next batch.' : `Join thousands of creators and start saving time today.`}
             </p>
           </div>
           <div className="shrink-0 text-center md:text-right">
             {loggedIn ? (
-              <Link to="/tools/generator" className="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl bg-white text-emerald-900 text-xs font-bold uppercase tracking-wider hover:bg-green-50 transition-all">
+              <Link to="/tools/generator" className="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl bg-white text-th-shell text-xs font-bold uppercase tracking-wider hover:bg-th-tint transition-all">
                 Open Your Workspace <ArrowRight size={13} />
               </Link>
             ) : (
-              <Link to="/signup" className="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl bg-white text-emerald-900 text-xs font-bold uppercase tracking-wider hover:bg-green-50 transition-all">
+              <Link to="/signup" className="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl bg-white text-th-shell text-xs font-bold uppercase tracking-wider hover:bg-th-tint transition-all">
                 Open Your Workspace <ArrowRight size={13} />
               </Link>
             )}
-            {!loggedIn && <p className="text-[10px] text-green-100/70 mt-2">Get {freeCredits} free credits · No credit card required!</p>}
+            {!loggedIn && <p className="text-[10px] text-th-shell-text-muted mt-2">Get {freeCredits} free credits · No credit card required!</p>}
           </div>
         </div>
       </div>

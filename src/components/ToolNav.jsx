@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
-  Palette, Hash, Lock, Crown, X, Calendar,
+  Palette, Hash, Home, Lock, Crown, X, Calendar,
   Puzzle, SquareStack,
   Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage,
 } from 'lucide-react';
@@ -125,6 +125,32 @@ export default function ToolNav() {
           <p className={`px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-th-shell-text-muted ${collapsed ? 'lg:hidden' : ''}`}>Menu</p>
           {collapsed && <div className="hidden lg:block h-px bg-white/10 mx-2 my-1" />}
           <ul className={`space-y-1 stagger-children ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
+            {/* Home — the demo sidebar (csv-tree-design-demos v3) leads with
+                Home; the live sidebar had no way back to the homepage. */}
+            <li>
+              <Link
+                to="/"
+                onClick={close}
+                title={collapsed ? 'Home' : undefined}
+                aria-label="Home"
+                className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
+                  collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
+                } ${
+                  location.pathname === '/' || location.pathname === '/welcome'
+                    ? 'bg-th-primary text-white shadow-sm'
+                    : 'text-th-shell-text-muted hover:bg-white/10 hover:text-th-shell-text'
+                }`}
+              >
+                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                  location.pathname === '/' || location.pathname === '/welcome'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white/10 text-th-shell-text-muted'
+                }`}>
+                  <Home size={13} />
+                </span>
+                <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>Home</span>
+              </Link>
+            </li>
             {items.map((it) => (
               <Fragment key={it.key}>
                 <ToolLink
