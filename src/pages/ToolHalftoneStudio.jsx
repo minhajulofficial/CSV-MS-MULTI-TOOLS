@@ -1,10 +1,12 @@
-// Halftone Studio — professional halftone & stippling generator, cloned
-// feature-for-feature from halftonestudio.designwithabir.com into the CSV
-// Tree tool framework.
+// Halftone Studio — professional halftone & stippling generator in the
+// CSV Tree tool framework.
 //
 // Pure browser-side: amplitude-modulation dot grids (square / hexagonal /
 // radial) with circle / square / triangle / hexagon / character shapes,
-// plus a threshold-matrix mode. Exports PNG / SVG / clipboard.
+// plus a threshold-matrix mode. Exports PNG / JPG / SVG / clipboard.
+// Beyond the reference tool: a built-in procedural sample image (no
+// upload needed), named presets, before/after compare, zoom + pan +
+// fit-to-view, and every slider labelled with its min/max range.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -61,6 +63,74 @@ const DEFAULT_SETTINGS = {
   useSourceColors: false,
 };
 
+// Named presets. Each one is a full settings set layered over
+// DEFAULT_SETTINGS (applyPreset spreads the defaults first), so applying
+// a preset always resets every other control — a preset never leaves a
+// stale value behind from whatever was tweaked before it.
+const PRESETS = [
+  {
+    id: 'classic-print',
+    name: 'Classic Print',
+    hint: 'Tight round dots, like newsprint',
+    settings: {
+      algorithm: 'am', gridType: 'square', spacing: 12, rotation: 0,
+      channel: 'luminance', invertChannel: false, rendererType: 'circle',
+      outlineMode: false, minSize: 0.1, maxSize: 1, globalSize: 1,
+      blur: 0, gamma: 1, contrast: 0,
+      foregroundColor: '#000000', backgroundColor: '#ffffff', useSourceColors: false,
+    },
+  },
+  {
+    id: 'comic-dots',
+    name: 'Comic Dots',
+    hint: 'Big bold hexagonal dots, comic-book style',
+    settings: {
+      algorithm: 'am', gridType: 'hexagonal', spacing: 18, rotation: 0,
+      channel: 'luminance', invertChannel: false, rendererType: 'circle',
+      outlineMode: false, minSize: 0.25, maxSize: 1, globalSize: 1.3,
+      blur: 0, gamma: 1, contrast: 25,
+      foregroundColor: '#000000', backgroundColor: '#ffffff', useSourceColors: false,
+    },
+  },
+  {
+    id: 'fine-detail',
+    name: 'Fine Detail',
+    hint: 'Dense small dots that keep fine detail',
+    settings: {
+      algorithm: 'am', gridType: 'square', spacing: 6, rotation: 0,
+      channel: 'luminance', invertChannel: false, rendererType: 'circle',
+      outlineMode: false, minSize: 0.05, maxSize: 0.9, globalSize: 1,
+      blur: 0, gamma: 1, contrast: 0,
+      foregroundColor: '#000000', backgroundColor: '#ffffff', useSourceColors: false,
+    },
+  },
+  {
+    id: 'ascii-type',
+    name: 'ASCII Type',
+    hint: 'Characters instead of dots',
+    settings: {
+      algorithm: 'am', gridType: 'square', spacing: 12, rotation: 0,
+      channel: 'luminance', invertChannel: false, rendererType: 'character',
+      outlineMode: false, minSize: 0.1, maxSize: 1, globalSize: 1,
+      characterString: '@#*+=-:. ', fontFamily: 'monospace', fontSize: 14, fontWeight: 700,
+      blur: 0, gamma: 1, contrast: 0,
+      foregroundColor: '#000000', backgroundColor: '#ffffff', useSourceColors: false,
+    },
+  },
+  {
+    id: 'inverted-pop',
+    name: 'Inverted Pop',
+    hint: 'White dots on dark — the negative of Classic Print',
+    settings: {
+      algorithm: 'am', gridType: 'square', spacing: 10, rotation: 0,
+      channel: 'inverseLuminance', invertChannel: false, rendererType: 'circle',
+      outlineMode: false, minSize: 0.1, maxSize: 1, globalSize: 1,
+      blur: 0, gamma: 1, contrast: 0,
+      foregroundColor: '#ffffff', backgroundColor: '#000000', useSourceColors: false,
+    },
+  },
+];
+
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -83,6 +153,64 @@ function downloadBlob(blob, filename) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Built-in sample image, drawn procedurally to a canvas — no asset file,
+// no network fetch, so the tool works instantly with no upload. The
+// scene (gradient sky, sun, hills, foreground) exercises every channel
+// and shape, and the black-to-white ramp along the bottom shows the
+// dot-size response across the full tonal range at a glance.
+function makeSampleImageDataUrl() {
+  const w = 800;
+  const h = 600;
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const ctx = cv.getContext('2d');
+  const sky = ctx.createLinearGradient(0, 0, 0, 420);
+  sky.addColorStop(0, '#7db8e8');
+  sky.addColorStop(0.6, '#cfe8f7');
+  sky.addColorStop(1, '#f6d9a8');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, 420);
+  const sun = ctx.createRadialGradient(620, 110, 8, 620, 110, 78);
+  sun.addColorStop(0, '#fff7c0');
+  sun.addColorStop(0.55, '#ffd76e');
+  sun.addColorStop(1, '#ffb347');
+  ctx.fillStyle = sun;
+  ctx.beginPath();
+  ctx.arc(620, 110, 78, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#8aa8b8';
+  ctx.beginPath();
+  ctx.moveTo(0, 420);
+  ctx.lineTo(210, 210);
+  ctx.lineTo(430, 420);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#5d7d8a';
+  ctx.beginPath();
+  ctx.moveTo(300, 420);
+  ctx.lineTo(540, 180);
+  ctx.lineTo(800, 420);
+  ctx.closePath();
+  ctx.fill();
+  const ground = ctx.createLinearGradient(0, 420, 0, 520);
+  ground.addColorStop(0, '#4e7a4a');
+  ground.addColorStop(1, '#2c4d2a');
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, 420, w, 100);
+  ctx.fillStyle = '#1e3a1c';
+  ctx.beginPath();
+  ctx.arc(150, 470, 42, 0, Math.PI * 2);
+  ctx.arc(640, 465, 55, 0, Math.PI * 2);
+  ctx.fill();
+  const ramp = ctx.createLinearGradient(0, 0, w, 0);
+  ramp.addColorStop(0, '#000000');
+  ramp.addColorStop(1, '#ffffff');
+  ctx.fillStyle = ramp;
+  ctx.fillRect(0, 520, w, 80);
+  return cv.toDataURL('image/png');
 }
 
 // Deterministic pseudo-random from an integer seed. The jitter used to
@@ -627,6 +755,12 @@ function Section({ title, defaultOpen, children }) {
 }
 
 function Control({ label, value, children }) {
+  // Every slider shows its min/max range under the track (the reference
+  // labels none). The range is read off the slider's own min/max props,
+  // so a control can never display a range its slider does not have.
+  const child = React.Children.only(children);
+  const min = child && child.props ? child.props.min : undefined;
+  const max = child && child.props ? child.props.max : undefined;
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
@@ -634,6 +768,12 @@ function Control({ label, value, children }) {
         <span className="text-[11px] font-bold text-gray-900 dark:text-white">{value}</span>
       </div>
       {children}
+      {min !== undefined && max !== undefined && (
+        <div className="flex items-center justify-between text-[9px] font-bold text-gray-400 dark:text-gray-500 mt-0.5">
+          <span>{min}</span>
+          <span>{max}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -673,6 +813,8 @@ export default function ToolHalftoneStudio() {
   const denseRef = useRef(false);
   const [items, setItems] = useState([]);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [activePreset, setActivePreset] = useState(null);
+  const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [exportScale, setExportScale] = useState(1);
@@ -682,7 +824,49 @@ export default function ToolHalftoneStudio() {
   const [outSize, setOutSize] = useState(null);
   const processedRef = useRef(null);
 
-  const patch = (key, value) => setSettings((s) => ({ ...s, [key]: value }));
+  // Any manual tweak clears the active preset — the settings no longer
+  // match the preset exactly, so the highlight must not claim they do.
+  const patch = (key, value) => {
+    setActivePreset(null);
+    setSettings((s) => ({ ...s, [key]: value }));
+  };
+
+  function applyPreset(preset) {
+    setSettings({ ...DEFAULT_SETTINGS, ...preset.settings });
+    setActivePreset(preset.id);
+  }
+
+  function fitToView() {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }
+
+  function zoomBy(factor) {
+    setZoom((z) => Math.max(0.1, Math.min(5, z * factor)));
+  }
+
+  // Built-in sample image: same single-image replace semantics as an
+  // upload (addFiles), but the source is the procedural canvas image,
+  // so no file picker and no gate surprise after the click — the gate is
+  // checked first, exactly like an upload.
+  async function loadSampleImage() {
+    const pre = gate.preflight();
+    if (!pre.allowed) { handleGateBlock(pre, toast); return; }
+    const url = makeSampleImageDataUrl();
+    try {
+      const img = await loadImageElement(url);
+      setItems((curr) => {
+        curr.forEach((it) => { if (it.url && !it.url.startsWith('data:')) URL.revokeObjectURL(it.url); });
+        return [{ id: uid(), url, img, name: 'Sample image' }];
+      });
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      setShowOriginal(false);
+      setDenseWarning(null);
+    } catch {
+      toast.error('Could not build the sample image.');
+    }
+  }
 
   // Single-image tool: a new image always replaces the current one.
   // (Replace used to append while the preview/export always used
@@ -708,6 +892,7 @@ export default function ToolHalftoneStudio() {
       });
       setZoom(1);
       setPan({ x: 0, y: 0 });
+      setShowOriginal(false);
       setDenseWarning(null);
     } catch {
       URL.revokeObjectURL(url);
@@ -736,12 +921,23 @@ export default function ToolHalftoneStudio() {
     processedRef.current = null;
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setShowOriginal(false);
     setDenseWarning(null);
     setOutSize(null);
   }
 
+  // Restores every control to its default — settings and palette
+  // (foreground/background live in DEFAULT_SETTINGS), plus the view and
+  // export state that belongs to those settings (zoom, pan, compare
+  // toggle, PNG scale, active preset). The loaded image is kept: reset
+  // is about the settings, not the work.
   function resetSettings() {
     setSettings(DEFAULT_SETTINGS);
+    setActivePreset(null);
+    setShowOriginal(false);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setExportScale(1);
   }
 
   useEffect(() => { itemsRef.current = items; }, [items]);
@@ -755,10 +951,12 @@ export default function ToolHalftoneStudio() {
 
   function randomizeColors() {
     const rand = () => `#${Array.from({ length: 6 }, () => '0123456789ABCDEF'[Math.floor(Math.random() * 16)]).join('')}`;
+    setActivePreset(null);
     setSettings((s) => ({ ...s, foregroundColor: rand(), backgroundColor: rand() }));
   }
 
   function resetColors() {
+    setActivePreset(null);
     setSettings((s) => ({ ...s, foregroundColor: '#000000', backgroundColor: '#ffffff' }));
   }
 
@@ -859,14 +1057,22 @@ export default function ToolHalftoneStudio() {
     return true;
   }
 
-  function downloadPng() {
-    if (!checkExportReady()) return;
+  // Shared export-size guard: PNG and JPG share the same browser limit
+  // and the same message, so a too-large export fails identically in
+  // both formats instead of one silently succeeding.
+  function checkExportSize() {
     const outW = Math.round(processedRef.current.processed.width * exportScale);
     const outH = Math.round(processedRef.current.processed.height * exportScale);
     if (outW > MAX_EXPORT_DIMENSION || outH > MAX_EXPORT_DIMENSION) {
       toast.error('Export too large for this browser — choose a smaller PNG Scale.');
-      return;
+      return null;
     }
+    return { outW, outH };
+  }
+
+  function downloadPng() {
+    if (!checkExportReady()) return;
+    if (!checkExportSize()) return;
     const cv = renderExportCanvas();
     if (!cv) return;
     cv.toBlob((b) => {
@@ -877,6 +1083,34 @@ export default function ToolHalftoneStudio() {
       downloadBlob(b, `halftone-${Date.now()}.png`);
       gate.charge().catch(() => {});
     }, 'image/png');
+  }
+
+  function downloadJpg() {
+    if (!checkExportReady()) return;
+    if (!checkExportSize()) return;
+    const cv = renderExportCanvas();
+    if (!cv) return;
+    // JPEG has no alpha channel: a transparent halftone would export on
+    // black, so flatten onto white first (same white the preview shows
+    // behind a transparent background is not guaranteed — be explicit).
+    let jpgCanvas = cv;
+    if (settings.transparent) {
+      jpgCanvas = document.createElement('canvas');
+      jpgCanvas.width = cv.width;
+      jpgCanvas.height = cv.height;
+      const jctx = jpgCanvas.getContext('2d');
+      jctx.fillStyle = '#ffffff';
+      jctx.fillRect(0, 0, jpgCanvas.width, jpgCanvas.height);
+      jctx.drawImage(cv, 0, 0);
+    }
+    jpgCanvas.toBlob((b) => {
+      if (!b) {
+        toast.error('Export failed — the image is too large for this browser. Try a smaller PNG Scale.');
+        return;
+      }
+      downloadBlob(b, `halftone-${Date.now()}.jpg`);
+      gate.charge().catch(() => {});
+    }, 'image/jpeg', 0.92);
   }
 
   function downloadSvg() {
@@ -923,6 +1157,11 @@ export default function ToolHalftoneStudio() {
   const isAM = settings.algorithm === 'am';
   const isDither = settings.algorithm === 'dithering';
   const modeLabel = isAM ? 'Halftone' : 'Threshold Matrix';
+  // Explicit export pixel dimensions at the chosen scale, shown in the
+  // Export section so a download is never a surprise size.
+  const exportDims = outSize
+    ? { width: Math.round(outSize.width * exportScale), height: Math.round(outSize.height * exportScale) }
+    : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -943,7 +1182,7 @@ export default function ToolHalftoneStudio() {
                 <CreditCostBadge cost={gate.cost} />
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Professional halftone & stippling generator — amplitude-modulation dot grids, threshold matrices and character patterns. Export PNG, SVG or copy to clipboard.
+                Professional halftone & stippling generator — amplitude-modulation dot grids, threshold matrices and character patterns. Export PNG, JPG, SVG or copy to clipboard — or start instantly with the built-in sample image.
               </p>
             </div>
           </header>
@@ -954,31 +1193,43 @@ export default function ToolHalftoneStudio() {
             {/* Left: workspace */}
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-4 sm:p-5">
               {!sourceImg ? (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={onDrop}
-                  className={`w-full min-h-[300px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-center px-4 transition-colors ${
-                    dragOver
-                      ? 'border-orange-500 bg-orange-50 dark:bg-orange-900/20'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-orange-400 dark:hover:border-orange-500 hover:bg-gray-50 dark:hover:bg-gray-800/40'
-                  }`}
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-400 to-red-500 text-white flex items-center justify-center mb-3 shadow-md">
-                    <Upload size={20} />
-                  </div>
-                  <p className="text-sm font-bold mb-1">Choose Image</p>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400">or drag and drop · up to 25 MB</p>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={onFileChange}
-                    className="hidden"
-                  />
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={onDrop}
+                    className={`w-full min-h-[300px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-center px-4 transition-colors ${
+                      dragOver
+                        ? 'border-orange-500 bg-orange-50 dark:bg-orange-900/20'
+                        : 'border-gray-200 dark:border-gray-700 hover:border-orange-400 dark:hover:border-orange-500 hover:bg-gray-50 dark:hover:bg-gray-800/40'
+                    }`}
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-400 to-red-500 text-white flex items-center justify-center mb-3 shadow-md">
+                      <Upload size={20} />
+                    </div>
+                    <p className="text-sm font-bold mb-1">Choose Image</p>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">or drag and drop · up to 25 MB</p>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={onFileChange}
+                      className="hidden"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={loadSampleImage}
+                    className="mt-3 w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                  >
+                    <ImageIcon size={12} /> Try a sample image — no upload needed
+                  </button>
+                  <p className="mt-2 text-center text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                    Built-in sample: gradient sky, sun and hills over a black-to-white ramp — try every style, grid and preset instantly.
+                  </p>
+                </div>
               ) : (
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1024,13 +1275,79 @@ export default function ToolHalftoneStudio() {
                     <canvas
                       ref={canvasRef}
                       className="max-w-full max-h-full"
-                      style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, imageRendering: 'pixelated', transformOrigin: 'center' }}
+                      style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, imageRendering: 'pixelated', transformOrigin: 'center', display: showOriginal ? 'none' : undefined }}
                     />
+                    {/* Before/after: the untouched source image, under the
+                        same zoom/pan transform as the halftone canvas, so
+                        the compare is at the same position and scale. */}
+                    <img
+                      src={source.url}
+                      alt="Original"
+                      draggable={false}
+                      className="max-w-full max-h-full"
+                      style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center', display: showOriginal ? undefined : 'none' }}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700">
+                        <button
+                          type="button"
+                          onClick={() => setShowOriginal(false)}
+                          className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${!showOriginal ? 'bg-orange-500 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}
+                        >
+                          Halftone
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowOriginal(true)}
+                          className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${showOriginal ? 'bg-orange-500 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}
+                        >
+                          Original
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onPointerDown={() => setShowOriginal(true)}
+                        onPointerUp={() => setShowOriginal(false)}
+                        onPointerLeave={() => setShowOriginal(false)}
+                        onPointerCancel={() => setShowOriginal(false)}
+                        className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                      >
+                        Hold to compare
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => zoomBy(1 / 1.25)}
+                        aria-label="Zoom out"
+                        className="w-6 h-6 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                      >
+                        −
+                      </button>
+                      <span className="text-[10px] text-gray-500 dark:text-gray-400">Zoom: <b className="text-gray-800 dark:text-gray-200">{Math.round(zoom * 100)}%</b></span>
+                      <button
+                        type="button"
+                        onClick={() => zoomBy(1.25)}
+                        aria-label="Zoom in"
+                        className="w-6 h-6 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        onClick={fitToView}
+                        className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                      >
+                        Fit to view
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-[10px] text-gray-500 dark:text-gray-400">
                     <div className="flex gap-3">
-                      <span>Zoom: <b className="text-gray-800 dark:text-gray-200">{Math.round(zoom * 100)}%</b></span>
                       <span>Mode: <b className="text-gray-800 dark:text-gray-200">{modeLabel}</b></span>
                       <span>Dimensions: <b className="text-gray-800 dark:text-gray-200">{outSize ? `${outSize.width} x ${outSize.height}` : `${sourceImg.naturalWidth} x ${sourceImg.naturalHeight}`}</b></span>
                     </div>
@@ -1042,6 +1359,29 @@ export default function ToolHalftoneStudio() {
 
             {/* Right: controls */}
             <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden h-fit lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-88px)] overflow-y-auto">
+              <Section title="Presets" defaultOpen>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyPreset(p)}
+                      title={p.hint}
+                      className={`px-2 py-2 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                        activePreset === p.id
+                          ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-sm'
+                          : 'border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'
+                      }`}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                  A preset resets every setting, then applies its look. Tweak any control after applying — the highlight clears once you do.
+                </p>
+              </Section>
+
               <Section title="Canvas & Adjustments" defaultOpen>
                 <Select
                   label="Algorithm"
@@ -1168,9 +1508,13 @@ export default function ToolHalftoneStudio() {
                     <input
                       type="text"
                       value={settings.characterString}
+                      placeholder="@#*+=-:. "
                       onChange={(e) => patch('characterString', e.target.value)}
                       className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-mono focus:border-green-500 focus:ring-2 focus:ring-green-500/30 focus:outline-none"
                     />
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed mt-1">
+                      Type the characters to draw with — darkest first, lightest last. A single character draws that character everywhere.
+                    </p>
                   </div>
                   <Select
                     label="Font Family"
@@ -1256,6 +1600,13 @@ export default function ToolHalftoneStudio() {
                     {[1, 2, 4, 8].map((s) => <option key={s} value={s}>{s}x Scale</option>)}
                   </select>
                 </div>
+                {exportDims ? (
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                    Export size: <b className="text-gray-800 dark:text-gray-200">{exportDims.width} × {exportDims.height} px</b> at {exportScale}x
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400">Export size: load an image to see dimensions.</p>
+                )}
                 <button
                   onClick={downloadPng}
                   disabled={!sourceImg || !gate.allowed}
@@ -1263,6 +1614,16 @@ export default function ToolHalftoneStudio() {
                 >
                   <Download size={12} /> Download PNG
                 </button>
+                <button
+                  onClick={downloadJpg}
+                  disabled={!sourceImg || !gate.allowed}
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-white text-[10px] font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                >
+                  <Download size={12} /> Download JPG
+                </button>
+                <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                  JPG has no transparency — a transparent background exports on white.
+                </p>
                 <button
                   onClick={downloadSvg}
                   disabled={!sourceImg || !gate.allowed}
@@ -1290,7 +1651,7 @@ export default function ToolHalftoneStudio() {
 
               <div className="px-3 py-3 text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed space-y-1.5">
                 <p><strong className="text-gray-700 dark:text-gray-300">100% local:</strong> everything runs in your browser — nothing is uploaded.</p>
-                <p><strong className="text-gray-700 dark:text-gray-300">Tip:</strong> bump <em>Spacing</em> up for stippling, or switch to <em>Character</em> style for ASCII-like halftone.</p>
+                <p><strong className="text-gray-700 dark:text-gray-300">Tip:</strong> try a Preset first, or bump <em>Spacing</em> up for stippling, or switch to <em>Character</em> style for ASCII-like halftone. Hold the compare button to peek at the original.</p>
                 <p className="flex items-center gap-1"><Sparkles size={10} className="text-orange-500" /> Created with ❤️ by CSV Tree.</p>
               </div>
             </aside>

@@ -1,15 +1,23 @@
-// Dither Studio — premium image dithering, cloned feature-for-feature from
-// ditherstudio.designwithabir.com into the CSV Tree tool framework.
+// Dither Studio — premium image dithering in the CSV Tree tool framework.
 //
 // Pure browser-side: thresholds, Bayer ordered dithering, error diffusion
 // (Floyd–Steinberg / Atkinson / Sierra / Jarvis / Stucki / Burkes),
 // scanlines, crosshatch and dot halftone, plus adjustments, effects,
-// palette mapping and PNG / SVG / clipboard export.
+// palette mapping and PNG / JPG / SVG / clipboard export.
+//
+// Upgrade notes (vs the reference dither studio): a built-in procedural
+// sample image so the tool works with no upload, named presets, named
+// palettes with a palette Reset that truly restores defaults, a working
+// Reset Settings, before/after compare, zoom/pan/fit-to-view, JPG export
+// with explicit pixel dimensions, min/max labels on every slider, and a
+// tall-image processing cap with an explicit message (same class of fix
+// as ASCII Vision's tall-row cap).
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Upload, RefreshCw, Trash2, Download, Copy,
   Image as ImageIcon, Grid3x3, Sliders, Sparkles, Move,
+  Pipette, RotateCcw, Maximize, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -399,6 +407,174 @@ const EXPORT_SCALES = [1, 2, 4, 8];
 // so the slider is disabled for these (see the Algorithm section).
 const DIFFUSION_METHODS = ['floyd-steinberg', 'atkinson', 'sierra', 'jarvis', 'stucki', 'burkes'];
 
+// ── Upgrade: caps, palettes, presets, sample image ────────────────────────
+// Tall-image cap: very tall (or wide) sources are processed at a capped
+// size so dithering stays fast — the same class of cap ASCII Vision uses
+// (it caps tall art and says so). Preview, PNG/JPG and SVG exports all
+// use the capped size, and the UI says so explicitly.
+const MAX_PROCESS_DIM = 2000;
+
+function fitProcessSize(w, h, maxDim = MAX_PROCESS_DIM) {
+  const longest = Math.max(w, h);
+  if (longest <= maxDim) return { width: w, height: h, scaled: false, scale: 1 };
+  const scale = maxDim / longest;
+  return {
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale)),
+    scaled: true,
+    scale,
+  };
+}
+
+function tallCapMessage(w, h, proc) {
+  if (!proc.scaled) return null;
+  const side = h >= w ? 'height' : 'width';
+  return `Scaled down to ${MAX_PROCESS_DIM} px ${side} to keep dithering fast — original ${w} × ${h}, working at ${proc.width} × ${proc.height}. Exports use the scaled size.`;
+}
+
+function clampChannel(v) {
+  return Math.max(0, Math.min(255, Math.round(Number(v) || 0)));
+}
+
+function rgbToHex(r, g, b) {
+  return `#${[r, g, b].map((v) => clampChannel(v).toString(16).padStart(2, '0')).join('')}`;
+}
+
+// Default palette per colour count (grayscale ramps — the true defaults
+// a palette Reset restores; the old count-change padded with white).
+const DEFAULT_PALETTE_BY_COUNT = {
+  2: ['#000000', '#ffffff'],
+  4: ['#000000', '#555555', '#aaaaaa', '#ffffff'],
+  8: ['#000000', '#242424', '#494949', '#6d6d6d', '#929292', '#b6b6b6', '#dbdbdb', '#ffffff'],
+  10: ['#000000', '#1c1c1c', '#383838', '#555555', '#717171', '#8e8e8e', '#aaaaaa', '#c6c6c6', '#e3e3e3', '#ffffff'],
+};
+
+function defaultPaletteForCount(count) {
+  return [...(DEFAULT_PALETTE_BY_COUNT[count] || DEFAULT_PALETTE_BY_COUNT[2])];
+}
+
+const NAMED_PALETTES = [
+  { name: 'Classic B/W', colors: ['#000000', '#ffffff'] },
+  { name: 'Newspaper', colors: ['#000000', '#555555', '#aaaaaa', '#ffffff'] },
+  { name: 'Retro 4-Color', colors: ['#22223b', '#d90429', '#ffb703', '#f8f9fa'] },
+  { name: 'Sepia', colors: ['#2b1d0e', '#7b5e3a', '#c9a86a', '#f5e9d0'] },
+  { name: 'Ocean', colors: ['#03045e', '#0077b6', '#00b4d8', '#caf0f8'] },
+  { name: 'Grayscale 8', colors: ['#000000', '#242424', '#494949', '#6d6d6d', '#929292', '#b6b6b6', '#dbdbdb', '#ffffff'] },
+  { name: 'Candy 10', colors: ['#000000', '#d90429', '#f3722c', '#f8961e', '#f9c74f', '#90be6d', '#43aa8b', '#577590', '#9b5de5', '#ffffff'] },
+];
+
+function paletteByName(name) {
+  const p = NAMED_PALETTES.find((x) => x.name === name);
+  return p ? [...p.colors] : defaultPaletteForCount(2);
+}
+
+function namedPaletteForColors(colors) {
+  const hit = NAMED_PALETTES.find((p) => p.colors.length === colors.length
+    && p.colors.every((c, i) => c.toLowerCase() === String(colors[i]).toLowerCase()));
+  return hit ? hit.name : 'Custom';
+}
+
+const DEFAULT_SETTINGS = {
+  algorithm: 'bayer8',
+  pixelSize: 1,
+  threshold: 127,
+  palette: ['#000000', '#ffffff'],
+  highlights: 0,
+  midtones: 0,
+  shadows: 0,
+  brightness: 0,
+  contrast: 0,
+  invert: false,
+  blur: 0,
+  grain: 0,
+  posterize: 0,
+  pixelate: 0,
+  colorCount: 2,
+};
+
+const PRESETS = [
+  {
+    name: 'Classic B/W',
+    description: 'Bayer 8×8, black & white',
+    settings: { ...DEFAULT_SETTINGS },
+  },
+  {
+    name: 'Retro 4-Color',
+    description: 'Floyd–Steinberg, warm retro palette',
+    settings: {
+      ...DEFAULT_SETTINGS,
+      algorithm: 'floyd-steinberg',
+      palette: paletteByName('Retro 4-Color'),
+      colorCount: 4,
+    },
+  },
+  {
+    name: 'Newspaper',
+    description: 'Hard threshold, newsprint greys',
+    settings: {
+      ...DEFAULT_SETTINGS,
+      algorithm: 'threshold',
+      threshold: 140,
+      palette: paletteByName('Newspaper'),
+      colorCount: 4,
+    },
+  },
+  {
+    name: 'Dot Halftone Poster',
+    description: 'Dot halftone, chunky pixels',
+    settings: {
+      ...DEFAULT_SETTINGS,
+      algorithm: 'halftone',
+      pixelSize: 2,
+      palette: paletteByName('Classic B/W'),
+      colorCount: 2,
+    },
+  },
+];
+
+// Procedural sample image (no asset file, no network fetch): sky gradient,
+// sun, hills, a black-to-white ramp and a checker strip — gradients plus
+// hard edges show off every dither method the moment the tool opens.
+function drawSampleImage(ctx, w, h) {
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+  sky.addColorStop(0, '#7ec8f7');
+  sky.addColorStop(1, '#eaf7ff');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h * 0.62);
+  ctx.fillStyle = '#ffd93b';
+  ctx.beginPath();
+  ctx.arc(w * 0.78, h * 0.18, h * 0.11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3f7d4e';
+  ctx.beginPath();
+  ctx.moveTo(0, h * 0.62);
+  ctx.lineTo(w * 0.35, h * 0.34);
+  ctx.lineTo(w * 0.7, h * 0.62);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#2c5d3a';
+  ctx.beginPath();
+  ctx.moveTo(w * 0.4, h * 0.62);
+  ctx.lineTo(w * 0.72, h * 0.3);
+  ctx.lineTo(w, h * 0.62);
+  ctx.closePath();
+  ctx.fill();
+  const ramp = ctx.createLinearGradient(0, 0, w, 0);
+  ramp.addColorStop(0, '#000000');
+  ramp.addColorStop(1, '#ffffff');
+  ctx.fillStyle = ramp;
+  ctx.fillRect(0, h * 0.62, w, h * 0.16);
+  const s = Math.max(8, Math.round(w / 32));
+  for (let y = 0; y < 2; y += 1) {
+    for (let x = 0; x < Math.ceil(w / s); x += 1) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#111111' : '#ffffff';
+      ctx.fillRect(x * s, h * 0.78 + y * s, s, s);
+    }
+  }
+  ctx.fillStyle = '#e8e0d0';
+  ctx.fillRect(0, h * 0.78 + 2 * s, w, h - (h * 0.78 + 2 * s));
+}
+
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -559,7 +735,7 @@ function Section({ title, defaultOpen, children }) {
   );
 }
 
-function Control({ label, value, children }) {
+function Control({ label, value, min, max, children }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
@@ -567,6 +743,12 @@ function Control({ label, value, children }) {
         <span className="text-[11px] font-bold text-gray-900 dark:text-white">{value}</span>
       </div>
       {children}
+      {min !== undefined && max !== undefined && (
+        <div className="flex items-center justify-between text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">
+          <span>{min}</span>
+          <span>{max}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -576,28 +758,25 @@ export default function ToolDitherStudio() {
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
   const [items, setItems] = useState([]); // [{ id, url, img }]
-  const [settings, setSettings] = useState({
-    algorithm: 'bayer8',
-    pixelSize: 1,
-    threshold: 127,
-    palette: ['#000000', '#ffffff'],
-    highlights: 0,
-    midtones: 0,
-    shadows: 0,
-    brightness: 0,
-    contrast: 0,
-    invert: false,
-    blur: 0,
-    grain: 0,
-    posterize: 0,
-    pixelate: 0,
-    colorCount: 2,
-  });
+  const [settings, setSettings] = useState(() => ({
+    ...DEFAULT_SETTINGS,
+    palette: [...DEFAULT_SETTINGS.palette],
+  }));
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [exportScale, setExportScale] = useState(1);
   const [dragOver, setDragOver] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // Before/after compare: show the (capped) original instead of the dither.
+  const [showOriginal, setShowOriginal] = useState(false);
+  // Tall-image cap notice, set by renderPreview (null = no cap applied).
+  const [tallCapNote, setTallCapNote] = useState(null);
+  // Which palette swatch the colour editor is open for (null = closed).
+  const [editingSwatch, setEditingSwatch] = useState(null);
+  const [hexDraft, setHexDraft] = useState('#000000');
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const viewportRef = useRef(null);
+  const originalCanvasRef = useRef(null);
   // Which queued image is being edited (null = first in the queue).
   const [activeId, setActiveId] = useState(null);
   // Set by the Replace button so the next picker choice replaces the
@@ -688,15 +867,10 @@ export default function ToolDitherStudio() {
   const isDiffusion = DIFFUSION_METHODS.includes(settings.algorithm);
 
   function changeColorCount(count) {
-    setSettings((s) => {
-      const cur = [...s.palette];
-      if (cur.length < count) {
-        while (cur.length < count) cur.push('#ffffff');
-      } else {
-        cur.length = count;
-      }
-      return { ...s, palette: cur, colorCount: count };
-    });
+    setSettings((s) => ({
+      ...s, palette: defaultPaletteForCount(count), colorCount: count,
+    }));
+    setEditingSwatch(null);
   }
 
   function randomizePalette() {
@@ -706,24 +880,107 @@ export default function ToolDitherStudio() {
     }));
   }
 
+  // Palette Reset: restores the true default palette for the current
+  // colour count (the reference's randomize is one-way — its swatches
+  // stay randomised; ours restores).
+  function resetPalette() {
+    patch('palette', defaultPaletteForCount(settings.colorCount));
+    toast.success('Palette reset to defaults.');
+  }
+
+  function applyNamedPalette(name) {
+    const p = NAMED_PALETTES.find((x) => x.name === name);
+    if (!p) return;
+    setSettings((s) => ({ ...s, palette: [...p.colors], colorCount: p.colors.length }));
+    setEditingSwatch(null);
+  }
+
+  function applyPreset(preset) {
+    setSettings({ ...preset.settings, palette: [...preset.settings.palette] });
+    setEditingSwatch(null);
+    toast.success(`${preset.name} preset applied.`);
+  }
+
+  // Reset Settings: every control back to its default. The image queue
+  // is untouched — only settings reset.
+  function resetSettings() {
+    setSettings({ ...DEFAULT_SETTINGS, palette: [...DEFAULT_SETTINGS.palette] });
+    setExportScale(1);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setShowOriginal(false);
+    setEditingSwatch(null);
+    toast.success('Settings reset to defaults.');
+  }
+
+  async function loadSampleImage() {
+    if (sampleLoading) return;
+    setSampleLoading(true);
+    try {
+      const c = document.createElement('canvas');
+      c.width = 640;
+      c.height = 480;
+      drawSampleImage(c.getContext('2d'), c.width, c.height);
+      const url = c.toDataURL('image/png');
+      const img = await loadImageElement(url);
+      const item = { id: uid(), url, img, name: 'Sample image' };
+      setItems((curr) => [...curr, item]);
+      setActiveId(item.id);
+    } catch {
+      toast.error('Could not create the sample image.');
+    } finally {
+      setSampleLoading(false);
+    }
+  }
+
+  // Eyedropper for the swatch being edited (Chromium/Edge; hidden elsewhere).
+  const eyedropperSupported = typeof window !== 'undefined' && 'EyeDropper' in window;
+  async function pickWithEyedropper() {
+    if (editingSwatch === null) return;
+    try {
+      const dropper = new window.EyeDropper();
+      const { sRGBHex } = await dropper.open();
+      if (/^#[0-9a-fA-F]{6}$/.test(sRGBHex || '')) {
+        const next = [...settings.palette];
+        next[editingSwatch] = sRGBHex.toLowerCase();
+        patch('palette', next);
+        setHexDraft(sRGBHex.toLowerCase());
+      }
+    } catch {
+      // User cancelled the eyedropper — nothing to do.
+    }
+  }
+
   // Render the dithered preview onto the canvas (synchronous).
+  // Very tall/wide sources are processed at the capped size (see
+  // fitProcessSize) and the UI says so — see tallCapNote.
   const renderPreview = useCallback(() => {
     const cv = canvasRef.current;
     if (!cv || !sourceImg) return;
     const W = sourceImg.naturalWidth;
     const H = sourceImg.naturalHeight;
+    const proc = fitProcessSize(W, H);
+    setTallCapNote(tallCapMessage(W, H, proc));
     const off = document.createElement('canvas');
-    off.width = W;
-    off.height = H;
+    off.width = proc.width;
+    off.height = proc.height;
     const octx = off.getContext('2d');
-    octx.drawImage(sourceImg, 0, 0);
-    const imageData = octx.getImageData(0, 0, W, H);
-    const out = runPipeline(imageData.data, W, H, settings);
-    cv.width = W;
-    cv.height = H;
+    octx.drawImage(sourceImg, 0, 0, proc.width, proc.height);
+    const imageData = octx.getImageData(0, 0, proc.width, proc.height);
+    const out = runPipeline(imageData.data, proc.width, proc.height, settings);
+    cv.width = proc.width;
+    cv.height = proc.height;
     const ctx = cv.getContext('2d');
     ctx.imageSmoothingEnabled = false;
-    ctx.putImageData(new ImageData(out, W, H), 0, 0);
+    ctx.putImageData(new ImageData(out, proc.width, proc.height), 0, 0);
+    // Original (capped, un-dithered) for the before/after compare.
+    const orig = originalCanvasRef.current;
+    if (orig) {
+      orig.width = proc.width;
+      orig.height = proc.height;
+      const octx2 = orig.getContext('2d');
+      octx2.drawImage(sourceImg, 0, 0, proc.width, proc.height);
+    }
   }, [sourceImg, settings]);
 
   // Render preview, debounced: the full-res pipeline re-runs on every
@@ -749,6 +1006,26 @@ export default function ToolDitherStudio() {
       if (b) downloadBlob(b, 'dithered-image.png');
       else toast.error('Could not create PNG — please try again.');
     }, 'image/png');
+  }
+
+  // JPG has no alpha channel, so paint white underneath first; the
+  // dithered output is an opaque palette anyway.
+  function downloadJpg() {
+    if (!sourceImg) return;
+    renderPreview();
+    const cv = canvasRef.current;
+    const out = document.createElement('canvas');
+    out.width = cv.width * exportScale;
+    out.height = cv.height * exportScale;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, 0, out.width, out.height);
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(cv, 0, 0, out.width, out.height);
+    out.toBlob((b) => {
+      if (b) downloadBlob(b, 'dithered-image.jpg');
+      else toast.error('Could not create JPG — please try again.');
+    }, 'image/jpeg', 0.92);
   }
 
   function downloadSvg() {
@@ -795,6 +1072,15 @@ export default function ToolDitherStudio() {
     return toSvgString(data, cv.width, cv.height);
   }
 
+  function fitToView() {
+    const vp = viewportRef.current;
+    const cv = canvasRef.current;
+    if (!vp || !cv || !cv.width || !cv.height) return;
+    const z = Math.min(vp.clientWidth / cv.width, vp.clientHeight / cv.height);
+    setZoom(Math.max(0.1, Math.min(8, z)));
+    setPan({ x: 0, y: 0 });
+  }
+
   function onWheel(e) {
     if (!sourceImg) return;
     const factor = e.deltaY > 0 ? 0.9 : 1.1;
@@ -817,6 +1103,14 @@ export default function ToolDitherStudio() {
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
   }
+
+  // Export pixel dimensions at the chosen scale (capped source size).
+  const exportDims = sourceImg
+    ? fitProcessSize(sourceImg.naturalWidth, sourceImg.naturalHeight)
+    : null;
+  const editRgb = editingSwatch !== null
+    ? hexToRgb(settings.palette[editingSwatch])
+    : [0, 0, 0];
 
   const grouped = [];
   ALGORITHMS.forEach((a) => {
@@ -841,7 +1135,7 @@ export default function ToolDitherStudio() {
             <div>
               <h1 className="text-2xl md:text-3xl font-bold">Dither Studio</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                Premium image dithering — thresholds, Bayer matrices, error diffusion, scanlines, crosshatch and dot halftone. Export PNG, SVG or copy to clipboard.
+                Premium image dithering — thresholds, Bayer matrices, error diffusion, scanlines, crosshatch and dot halftone. Try the built-in sample image or a one-click preset, compare before/after, and export PNG, JPG, SVG or copy to clipboard.
               </p>
             </div>
           </header>
@@ -850,6 +1144,7 @@ export default function ToolDitherStudio() {
             {/* Left: workspace */}
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-5 sm:p-6">
               {!sourceImg ? (
+                <>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -867,6 +1162,7 @@ export default function ToolDitherStudio() {
                   </div>
                   <p className="text-sm font-bold mb-1">Choose Image</p>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400">or drag and drop · up to 25 MB</p>
+                  <span className="text-[11px] text-gray-400 dark:text-gray-500 mt-2">No image handy?</span>
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -875,6 +1171,15 @@ export default function ToolDitherStudio() {
                     className="hidden"
                   />
                 </button>
+                <button
+                  type="button"
+                  onClick={loadSampleImage}
+                  disabled={sampleLoading}
+                  className="mt-2 w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <ImageIcon size={12} /> {sampleLoading ? 'Loading sample…' : 'Try a sample image'}
+                </button>
+                </>
               ) : (
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -885,6 +1190,13 @@ export default function ToolDitherStudio() {
                         className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                       >
                         <Upload size={11} /> Replace
+                      </button>
+                      <button
+                        onClick={loadSampleImage}
+                        disabled={sampleLoading}
+                        className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 transition-colors"
+                      >
+                        <ImageIcon size={11} /> Sample
                       </button>
                       <button
                         onClick={clearAll}
@@ -902,7 +1214,64 @@ export default function ToolDitherStudio() {
                     </div>
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                    <div className="flex rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setShowOriginal(false)}
+                        className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${!showOriginal ? 'bg-lime-500 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}
+                      >
+                        Dithered
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowOriginal(true)}
+                        className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${showOriginal ? 'bg-lime-500 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}
+                      >
+                        Original
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onMouseDown={() => setShowOriginal(true)}
+                      onMouseUp={() => setShowOriginal(false)}
+                      onMouseLeave={() => setShowOriginal(false)}
+                      title="Hold to see the original"
+                      className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                    >
+                      Hold to compare
+                    </button>
+                    <button
+                      type="button"
+                      onClick={fitToView}
+                      title="Fit to view"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                    >
+                      <Maximize size={11} /> Fit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoom((z) => Math.max(0.1, z / 1.25))}
+                      aria-label="Zoom out"
+                      title="Zoom out"
+                      className="p-1 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                    >
+                      <ZoomOut size={12} />
+                    </button>
+                    <span className="text-[11px] font-bold text-gray-800 dark:text-gray-200 w-11 text-center">{Math.round(zoom * 100)}%</span>
+                    <button
+                      type="button"
+                      onClick={() => setZoom((z) => Math.min(8, z * 1.25))}
+                      aria-label="Zoom in"
+                      title="Zoom in"
+                      className="p-1 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                    >
+                      <ZoomIn size={12} />
+                    </button>
+                  </div>
+
                   <div
+                    ref={viewportRef}
                     onWheel={onWheel}
                     onMouseDown={onMouseDown}
                     className="rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 border border-gray-100 dark:border-gray-800 flex items-center justify-center relative"
@@ -910,25 +1279,56 @@ export default function ToolDitherStudio() {
                   >
                     <canvas
                       ref={canvasRef}
-                      className="max-w-full max-h-full"
+                      className={showOriginal ? 'hidden' : 'max-w-full max-h-full'}
                       style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, imageRendering: 'pixelated', transformOrigin: 'center' }}
+                    />
+                    <canvas
+                      ref={originalCanvasRef}
+                      className={showOriginal ? 'max-w-full max-h-full' : 'hidden'}
+                      style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}
                     />
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-[10px] text-gray-500 dark:text-gray-400">
                     <div className="flex gap-3">
                       <span>Zoom: <b className="text-gray-800 dark:text-gray-200">{Math.round(zoom * 100)}%</b></span>
-                      <span>Mode: <b className="text-gray-800 dark:text-gray-200">Dithered</b></span>
+                      <span>Mode: <b className="text-gray-800 dark:text-gray-200">{showOriginal ? 'Original' : 'Dithered'}</b></span>
                       <span>Dimensions: <b className="text-gray-800 dark:text-gray-200">{sourceImg.naturalWidth} x {sourceImg.naturalHeight}</b></span>
                     </div>
                     <span className="flex items-center gap-1"><Move size={10} /> drag to pan · scroll to zoom</span>
                   </div>
+                  {tallCapNote && (
+                    <p className="mt-2 text-[11px] leading-relaxed rounded-lg bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 px-2.5 py-2">{tallCapNote}</p>
+                  )}
                 </div>
               )}
             </div>
 
             {/* Right: controls */}
             <aside className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden h-fit lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-88px)] lg:overflow-y-auto">
+              <div className="px-3 pt-3 pb-2 border-b border-gray-100 dark:border-gray-800">
+                <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Presets</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PRESETS.map((p) => (
+                    <button
+                      key={p.name}
+                      type="button"
+                      onClick={() => applyPreset(p)}
+                      title={p.description}
+                      className="px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={resetSettings}
+                  className="mt-1.5 w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                >
+                  <RotateCcw size={11} /> Reset Settings
+                </button>
+              </div>
               {items.length > 1 && (
                 <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-800">
                   <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Queue</p>
@@ -957,19 +1357,19 @@ export default function ToolDitherStudio() {
               )}
 
               <Section title="Image Adjustments" defaultOpen>
-                <Control label="Highlights" value={settings.highlights}>
+                <Control label="Highlights" value={settings.highlights} min={-100} max={100}>
                   <input type="range" min={-100} max={100} value={settings.highlights} onChange={(e) => patch('highlights', Number(e.target.value))} className="w-full" />
                 </Control>
-                <Control label="Midtones" value={settings.midtones}>
+                <Control label="Midtones" value={settings.midtones} min={-100} max={100}>
                   <input type="range" min={-100} max={100} value={settings.midtones} onChange={(e) => patch('midtones', Number(e.target.value))} className="w-full" />
                 </Control>
-                <Control label="Shadows" value={settings.shadows}>
+                <Control label="Shadows" value={settings.shadows} min={-100} max={100}>
                   <input type="range" min={-100} max={100} value={settings.shadows} onChange={(e) => patch('shadows', Number(e.target.value))} className="w-full" />
                 </Control>
-                <Control label="Brightness" value={settings.brightness}>
+                <Control label="Brightness" value={settings.brightness} min={-100} max={100}>
                   <input type="range" min={-100} max={100} value={settings.brightness} onChange={(e) => patch('brightness', Number(e.target.value))} className="w-full" />
                 </Control>
-                <Control label="Contrast" value={settings.contrast}>
+                <Control label="Contrast" value={settings.contrast} min={-100} max={100}>
                   <input type="range" min={-100} max={100} value={settings.contrast} onChange={(e) => patch('contrast', Number(e.target.value))} className="w-full" />
                 </Control>
                 <div className="flex items-center justify-between">
@@ -993,10 +1393,10 @@ export default function ToolDitherStudio() {
                     ))}
                   </select>
                 </div>
-                <Control label="Pixel Size" value={settings.pixelSize}>
+                <Control label="Pixel Size" value={settings.pixelSize} min={1} max={16}>
                   <input type="range" min={1} max={16} value={settings.pixelSize} onChange={(e) => patch('pixelSize', Number(e.target.value))} className="w-full" />
                 </Control>
-                <Control label="Filter Threshold" value={settings.threshold}>
+                <Control label="Filter Threshold" value={settings.threshold} min={0} max={255}>
                   <input type="range" min={0} max={255} value={settings.threshold} disabled={isDiffusion} onChange={(e) => patch('threshold', Number(e.target.value))} className="w-full disabled:opacity-40" />
                   {isDiffusion && (
                     <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">Threshold doesn&apos;t apply to error-diffusion methods — the nearest palette colour decides each pixel.</p>
@@ -1005,21 +1405,32 @@ export default function ToolDitherStudio() {
               </Section>
 
               <Section title="Image Effects">
-                <Control label="Blur" value={settings.blur}>
+                <Control label="Blur" value={settings.blur} min={0} max={20}>
                   <input type="range" min={0} max={20} value={settings.blur} onChange={(e) => patch('blur', Number(e.target.value))} className="w-full" />
                 </Control>
-                <Control label="Grain" value={settings.grain}>
+                <Control label="Grain" value={settings.grain} min={0} max={100}>
                   <input type="range" min={0} max={100} value={settings.grain} onChange={(e) => patch('grain', Number(e.target.value))} className="w-full" />
                 </Control>
-                <Control label="Posterize" value={settings.posterize}>
+                <Control label="Posterize" value={settings.posterize} min={0} max={64}>
                   <input type="range" min={0} max={64} value={settings.posterize} onChange={(e) => patch('posterize', Number(e.target.value))} className="w-full" />
                 </Control>
-                <Control label="Pixelate" value={settings.pixelate}>
+                <Control label="Pixelate" value={settings.pixelate} min={0} max={32}>
                   <input type="range" min={0} max={32} value={settings.pixelate} onChange={(e) => patch('pixelate', Number(e.target.value))} className="w-full" />
                 </Control>
               </Section>
 
               <Section title="Colors & Palette">
+                <div>
+                  <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 block">Palette</label>
+                  <select
+                    value={namedPaletteForColors(settings.palette)}
+                    onChange={(e) => applyNamedPalette(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-bold"
+                  >
+                    {NAMED_PALETTES.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                    <option value="Custom">Custom</option>
+                  </select>
+                </div>
                 <div>
                   <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1 block">Color Count</label>
                   <select
@@ -1032,26 +1443,109 @@ export default function ToolDitherStudio() {
                 </div>
                 <div className="grid grid-cols-4 gap-1.5">
                   {settings.palette.map((color, i) => (
-                    <div key={i} className="relative w-full aspect-square rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden" style={{ backgroundColor: color }}>
-                      <input
-                        type="color"
-                        value={color}
-                        onChange={(e) => {
-                          const next = [...settings.palette];
-                          next[i] = e.target.value;
-                          patch('palette', next);
-                        }}
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                      />
-                    </div>
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => { setEditingSwatch(i); setHexDraft(color); }}
+                      title={`${color} — click to edit`}
+                      aria-label={`Edit colour ${i + 1}: ${color}`}
+                      className={`relative w-full aspect-square rounded-lg border ${editingSwatch === i ? 'border-lime-500 ring-2 ring-lime-500' : 'border-gray-200 dark:border-gray-700'}`}
+                      style={{ backgroundColor: color }}
+                    />
                   ))}
                 </div>
-                <button
-                  onClick={randomizePalette}
-                  className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                >
-                  <RefreshCw size={11} /> Randomize Palette
-                </button>
+                {editingSwatch !== null && (
+                  <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-gray-700 dark:text-gray-200">Colour {editingSwatch + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingSwatch(null)}
+                        className="text-[10px] font-bold uppercase tracking-wider text-lime-600 dark:text-lime-400"
+                      >
+                        Done
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={settings.palette[editingSwatch]}
+                        onChange={(e) => {
+                          const next = [...settings.palette];
+                          next[editingSwatch] = e.target.value;
+                          patch('palette', next);
+                          setHexDraft(e.target.value);
+                        }}
+                        aria-label="Pick a colour"
+                        className="h-9 w-12 shrink-0 cursor-pointer bg-transparent"
+                      />
+                      <input
+                        type="text"
+                        value={hexDraft}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setHexDraft(v);
+                          if (/^#[0-9a-fA-F]{6}$/.test(v)) {
+                            const next = [...settings.palette];
+                            next[editingSwatch] = v.toLowerCase();
+                            patch('palette', next);
+                          }
+                        }}
+                        aria-label="Hex colour"
+                        spellCheck={false}
+                        className="min-w-0 flex-1 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-mono"
+                      />
+                      {eyedropperSupported && (
+                        <button
+                          type="button"
+                          onClick={pickWithEyedropper}
+                          title="Pick a colour from anywhere on screen"
+                          className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 shrink-0"
+                        >
+                          <Pipette size={11} /> Eyedropper
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {['R', 'G', 'B'].map((ch, ci) => (
+                        <label key={ch} className="block">
+                          <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase">{ch}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={255}
+                            value={editRgb[ci]}
+                            onChange={(e) => {
+                              const next = [...editRgb];
+                              next[ci] = clampChannel(e.target.value);
+                              const pal = [...settings.palette];
+                              pal[editingSwatch] = rgbToHex(next[0], next[1], next[2]);
+                              patch('palette', pal);
+                              setHexDraft(pal[editingSwatch]);
+                            }}
+                            aria-label={`${ch} value 0 to 255`}
+                            className="w-full px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={randomizePalette}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                  >
+                    <RefreshCw size={11} /> Randomize Palette
+                  </button>
+                  <button
+                    onClick={resetPalette}
+                    title="Restore the default palette for this colour count"
+                    className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                  >
+                    <RotateCcw size={11} /> Reset Palette
+                  </button>
+                </div>
               </Section>
 
               <Section title="Export">
@@ -1065,12 +1559,25 @@ export default function ToolDitherStudio() {
                     {EXPORT_SCALES.map((s) => <option key={s} value={s}>{s}x Scale</option>)}
                   </select>
                 </div>
+                {exportDims && (
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                    Export size: <b className="text-gray-800 dark:text-gray-200">{exportDims.width * exportScale} × {exportDims.height * exportScale} px</b>
+                    {exportDims.scaled ? ' (scaled down from the original — see the note under the preview)' : ''}
+                  </p>
+                )}
                 <button
                   onClick={downloadPng}
                   disabled={!sourceImg}
                   className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-lime-500 to-green-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
                 >
                   <Download size={12} /> Download PNG
+                </button>
+                <button
+                  onClick={downloadJpg}
+                  disabled={!sourceImg}
+                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-lime-500 to-green-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                >
+                  <Download size={12} /> Download JPG
                 </button>
                 <button
                   onClick={downloadSvg}
