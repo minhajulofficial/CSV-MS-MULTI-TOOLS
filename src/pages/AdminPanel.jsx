@@ -74,6 +74,7 @@ import { PROVIDERS } from '../services/aiApi';
 import { buildProviderRows, summarizeDailyStats, getLatestDailyStats } from '../services/apiAnalytics';
 import SiteConfigEditor from '../components/admin/SiteConfigEditor';
 import ToolsConfigTab from '../components/admin/ToolsConfigTab';
+import ThemeTab from '../components/admin/ThemeTab';
 import PricingTiersEditor from '../components/admin/PricingTiersEditor';
 import PlanMigrationCard from '../components/admin/PlanMigrationCard';
 import UserSubscriptionManager from '../components/admin/UserSubscriptionManager';
@@ -159,6 +160,7 @@ const TAB_GROUPS = [
     label: 'System',
     icon: Monitor,
     items: [
+      { id: 'theme', label: 'Theme', icon: Palette },
       { id: 'system-status', label: 'System Status', icon: Monitor },
     ],
   },
@@ -207,6 +209,7 @@ function mergeSettings(s) {
     api: { ...DEFAULT_SETTINGS.api, ...(s?.api || {}) },
     chatbot: { ...DEFAULT_SETTINGS.chatbot, ...(s?.chatbot || {}) },
     adTracker: { ...DEFAULT_SETTINGS.adTracker, ...(s?.adTracker || {}) },
+    theme: { ...DEFAULT_SETTINGS.theme, ...(s?.theme || {}) },
     tools,
     creditReset: { ...DEFAULT_SETTINGS.creditReset, ...(s?.creditReset || {}) },
     globalScripts: { ...DEFAULT_SETTINGS.globalScripts, ...(s?.globalScripts || {}) },
@@ -1624,6 +1627,16 @@ export default function AdminPanel() {
             </div>
           </div>
         </div>
+      )}
+
+      {tab === 'theme' && settingsDraft && (
+        <ThemeTab
+          settingsDraft={settingsDraft}
+          setSettingsDraft={setSettingsDraft}
+          onSave={handleSaveSettings}
+          saving={savingSettings}
+          theme={theme}
+        />
       )}
 
       {tab === 'usefullinks' && (

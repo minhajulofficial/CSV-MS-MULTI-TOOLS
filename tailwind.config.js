@@ -20,6 +20,22 @@ module.exports = {
           light: '#4ade80',
           dark: '#16a34a',
         },
+        // Site theme tokens (redesign round 1): each value is a CSS
+        // variable set on documentElement by ThemeContext, so the whole
+        // site recolours when the admin picks another preset. Never use
+        // an opacity modifier on these (bg-th-primary/20 renders as
+        // rgb(var(--th-primary) / 0.2) — invalid, the variable holds hex).
+        th: {
+          primary: 'var(--th-primary)',
+          primaryDark: 'var(--th-primary-dark)',
+          primaryLight: 'var(--th-primary-light)',
+          soft: 'var(--th-primary-soft)',
+          shell: 'var(--th-shell)',
+          shellMuted: 'var(--th-shell-muted)',
+          shellText: 'var(--th-shell-text)',
+          shellTextMuted: 'var(--th-shell-text-muted)',
+          tint: 'var(--th-tint)',
+        },
       },
     },
   },

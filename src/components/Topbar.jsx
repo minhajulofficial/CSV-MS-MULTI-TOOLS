@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink, Puzzle, Eraser, Crown, BarChart3, Menu, X,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink, Puzzle, Eraser, Crown, BarChart3, Menu, X, Search,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -12,6 +12,7 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import { isAdmin, getToolOrder } from '../services/userService';
 import { subscribeNavOthersTools } from '../services/navOthersToolsService';
+import { ALL_TOOLS_MAP } from './ToolNav';
 import SiteBrand from './SiteBrand';
 import NotificationPopup, { useUnreadNotifications } from './popups/NotificationPopup';
 import DeveloperBioPopup from './popups/DeveloperBioPopup';
@@ -98,7 +99,7 @@ export default function Topbar({
           {header.showGeneratorLink !== false && (
             (() => {
               const genUrl = header.generatorUrl || '/tools/generator';
-              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1';
+              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-th-primary uppercase tracking-wider transition-colors flex items-center gap-1';
               return genUrl.startsWith('/')
                 ? <Link key="generator" to={genUrl} className={linkCls}><Sparkles size={11} /> Generator</Link>
                 : <a key="generator" href={genUrl} target="_blank" rel="noopener noreferrer" className={linkCls}><Sparkles size={11} /> Generator</a>;
@@ -108,7 +109,7 @@ export default function Topbar({
           {header.showEventsLink !== false && (
             (() => {
               const evUrl = header.eventsUrl || '/events';
-              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1';
+              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-th-primary uppercase tracking-wider transition-colors flex items-center gap-1';
               return evUrl.startsWith('/')
                 ? <Link key="events" to={evUrl} className={linkCls}><Calendar size={11} /> Events</Link>
                 : <a key="events" href={evUrl} target="_blank" rel="noopener noreferrer" className={linkCls}><Calendar size={11} /> Events</a>;
@@ -117,7 +118,7 @@ export default function Topbar({
           {header.showPricingLink !== false && (
             (() => {
               const prUrl = header.pricingUrl || '/pricing';
-              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors';
+              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-th-primary uppercase tracking-wider transition-colors';
               return prUrl.startsWith('/')
                 ? <Link key="pricing" to={prUrl} className={linkCls}>Pricing</Link>
                 : <a key="pricing" href={prUrl} target="_blank" rel="noopener noreferrer" className={linkCls}>Pricing</a>;
@@ -137,7 +138,7 @@ export default function Topbar({
             .filter((l) => l && l.enabled !== false && String(l.label || '').trim() && String(l.href || '').trim())
             .map((l) => {
               const href = String(l.href).trim();
-              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors';
+              const linkCls = 'text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-th-primary uppercase tracking-wider transition-colors';
               return href.startsWith('/')
                 ? <Link key={l.id || href} to={href} className={linkCls}>{l.label}</Link>
                 : <a key={l.id || href} href={href} target="_blank" rel="noopener noreferrer" className={linkCls}>{l.label}</a>;
@@ -145,11 +146,12 @@ export default function Topbar({
         </nav>
 
         <div className="flex items-center gap-1.5">
+          <TopbarSearch admin={admin} tools={settings?.tools || {}} />
           {currentUser && (
             <>
               {header.showCreditsBadge !== false && (
                 <Link to="/credits" title={docLoading ? 'Loading credits…' : `${credits} credits`}
-                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/50 transition-colors">
+                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-th-soft text-th-primary hover:opacity-80 transition-colors">
                   <Coins size={13} />
                   <span className="text-xs font-bold">{docLoading ? '…' : credits}</span>
                 </Link>
@@ -160,7 +162,7 @@ export default function Topbar({
                 <div className="relative">
                   <button
                     onClick={() => { setNotifOpen((v) => !v); setDevOpen(false); }}
-                    className={`relative p-2 rounded-lg transition-colors ${notifOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+                    className={`relative p-2 rounded-lg transition-colors ${notifOpen ? 'bg-th-soft text-th-primary' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
                     title="Notifications"
                   >
                     <Bell size={16} />
@@ -179,7 +181,7 @@ export default function Topbar({
                 <div className="relative">
                   <button
                     onClick={() => { setDevOpen((v) => !v); setNotifOpen(false); }}
-                    className={`p-2 rounded-lg transition-colors ${devOpen ? 'bg-green-50 dark:bg-green-900/20 text-green-500' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+                    className={`p-2 rounded-lg transition-colors ${devOpen ? 'bg-th-soft text-th-primary' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
                     title="Meet the developer"
                   >
                     <Code size={16} />
@@ -215,7 +217,7 @@ export default function Topbar({
               {/* Status indicator (admin-editable) */}
               {header.showStatusIcon !== false && (
                 <span
-                  className="p-2 rounded-lg text-green-500 hidden md:inline-flex"
+                  className="p-2 rounded-lg text-th-primary hidden md:inline-flex"
                   title={header.statusLabel || 'All systems healthy'}
                 >
                   <CircleDot size={16} />
@@ -233,7 +235,7 @@ export default function Topbar({
           {currentUser ? (
             <div className="relative ml-1">
               <button onClick={() => setProfileOpen(!profileOpen)}
-                className="w-8 h-8 rounded-full bg-green-500 flex items-center justify-center cursor-pointer hover:bg-green-600 transition-all">
+                className="w-8 h-8 rounded-full bg-th-primary flex items-center justify-center cursor-pointer hover:opacity-90 transition-all">
                 {currentUser.photoURL ? (
                   <img src={currentUser.photoURL} alt="" className="w-8 h-8 rounded-full object-cover" />
                 ) : (
@@ -250,10 +252,10 @@ export default function Topbar({
                       <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{currentUser.displayName || 'User'}</p>
                       <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>
                       <div className="flex items-center gap-1.5 mt-1.5">
-                        {admin && <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 font-bold uppercase">Admin</span>}
+                        {admin && <span className="text-[9px] px-1.5 py-0.5 rounded bg-th-soft text-th-primary font-bold uppercase">Admin</span>}
                         <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
                           docLoading || planLabel === 'free' ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
-                          : 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+                          : 'bg-th-soft text-th-primary'
                         }`}>
                           {docLoading ? '…' : (<>
                             {planLabel}
@@ -289,7 +291,7 @@ export default function Topbar({
                       <History size={13} /> History
                     </Link>
                     {admin && (
-                      <Link to="/admin" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-green-600 dark:text-green-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+                      <Link to="/admin" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-th-primary hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                         <Shield size={13} /> Admin Panel
                       </Link>
                     )}
@@ -304,7 +306,7 @@ export default function Topbar({
             </div>
           ) : (
             <Link to="/login"
-              className="ml-2 px-4 py-2 rounded-full text-sm font-bold text-white bg-green-500 hover:bg-green-600 uppercase tracking-wider transition-all">
+              className="ml-2 px-4 py-2 rounded-full text-sm font-bold text-white bg-th-primary hover:opacity-90 uppercase tracking-wider transition-all">
               Sign In
             </Link>
           )}
@@ -313,6 +315,90 @@ export default function Topbar({
 
       {tutOpen && <TutorialModal onClose={() => setTutOpen(false)} />}
     </>
+  );
+}
+
+// Topbar search (redesign round 1): filters the tool list (ToolNav's
+// ALL_TOOLS_MAP, so search and the sidebar can never disagree on routes)
+// plus key pages, and navigates on select. Client-side only; disabled
+// tools stay hidden from non-admins, same rule as the nav. No new
+// dependency, no server call.
+const SEARCH_PAGES = [
+  { key: 'generator', to: '/tools/generator', label: 'Metadata Generator' },
+  { key: 'tools', to: '/tools', label: 'All Tools' },
+  { key: 'pricing', to: '/pricing', label: 'Pricing' },
+  { key: 'admin', to: '/admin', label: 'Admin Panel' },
+  { key: 'api', to: '/api', label: 'API Hub' },
+  { key: 'history', to: '/history', label: 'History' },
+];
+
+function TopbarSearch({ admin, tools }) {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const toolResults = Object.entries(ALL_TOOLS_MAP)
+      .filter(([key, t]) => {
+        const cfg = tools?.[key] || {};
+        if (!admin && (cfg.enabled === false || cfg.accessLevel === 'disabled')) return false;
+        return t.label.toLowerCase().includes(q);
+      })
+      .map(([key, t]) => ({ key, to: t.to, label: t.label }));
+    const pageResults = SEARCH_PAGES.filter(
+      (p) => p.label.toLowerCase().includes(q) && (p.key !== 'admin' || admin),
+    );
+    return [...toolResults, ...pageResults].slice(0, 8);
+  }, [query, admin, tools]);
+
+  function go(to) {
+    setQuery('');
+    setOpen(false);
+    navigate(to);
+  }
+
+  return (
+    <div className="hidden lg:block relative">
+      <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800 focus-within:ring-2 focus-within:ring-[var(--th-ring)] transition-shadow">
+        <Search size={14} className="text-gray-400 shrink-0" />
+        <input
+          value={query}
+          onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') { setQuery(''); setOpen(false); }
+            if (e.key === 'Enter' && results.length > 0) go(results[0].to);
+          }}
+          placeholder="Search tools…"
+          aria-label="Search tools"
+          className="w-44 xl:w-56 bg-transparent text-xs text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none"
+        />
+        {query && (
+          <button type="button" onClick={() => setQuery('')} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="Clear search">
+            <X size={12} />
+          </button>
+        )}
+      </div>
+      {open && query.trim().length >= 2 && (
+        <>
+          <PopoverBackdrop onClose={() => setOpen(false)} />
+          <div className="absolute left-0 top-full mt-2 w-72 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-lg overflow-hidden z-50">
+            {results.length === 0 ? (
+              <p className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">No tools match “{query.trim()}”.</p>
+            ) : (
+              results.map((r) => (
+                <button key={r.key} type="button" onClick={() => go(r.to)}
+                  className="w-full text-left px-3 py-2 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-th-soft hover:text-th-primary transition-colors">
+                  {r.label}
+                </button>
+              ))
+            )}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -376,7 +462,7 @@ function ToolsDropdown() {
       <button
         onClick={() => setOpen((v) => !v)}
         onMouseEnter={() => setOpen(true)}
-        className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-green-500 uppercase tracking-wider transition-colors flex items-center gap-1"
+        className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-th-primary uppercase tracking-wider transition-colors flex items-center gap-1"
       >
         Tools <ChevronDown size={11} />
       </button>
@@ -415,8 +501,8 @@ function ToolsDropdown() {
       : access === 'premium'
         ? { text: 'Premium', cls: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' }
         : cost > 0
-          ? { text: `${cost} cr`, cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' }
-          : { text: 'Free', cls: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' };
+          ? { text: `${cost} cr`, cls: 'bg-th-soft text-th-primary' }
+          : { text: 'Free', cls: 'bg-th-soft text-th-primary' };
     const cls = "flex items-center justify-between gap-2 px-3 py-2 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors";
     const inner = (
       <>

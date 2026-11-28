@@ -22,7 +22,7 @@ import { isAdmin, DEFAULT_TOOLS, getToolOrder, getToolSection } from '../service
 
 // Master list of all tools with route + icon. Section is determined by
 // admin settings (getToolSection) at render time, not hardcoded here.
-const ALL_TOOLS_MAP = {
+export const ALL_TOOLS_MAP = {
   flowAiPro:       { to: '/tools/flow-ai-pro',      label: 'Flow AI Pro',       Icon: Crown },
   generator:       { to: '/tools/generator',          label: 'Generator',         Icon: Sparkles },
   bgRemover:       { to: '/tools/bg-remover',         label: 'BG Remover',        Icon: ImageMinus },
@@ -107,23 +107,23 @@ export default function ToolNav() {
       )}
 
       <aside
-        className={`fixed top-[56px] left-0 h-[calc(100vh-56px)] w-[220px] lg:w-[var(--toolnav-w,220px)] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 z-40 flex flex-col transition-[width,transform] duration-300 ${
+        className={`fixed top-[56px] left-0 h-[calc(100vh-56px)] w-[220px] lg:w-[var(--toolnav-w,220px)] bg-th-shell border-r border-white/10 z-40 flex flex-col transition-[width,transform] duration-300 ${
           navOpen ? 'translate-x-0' : '-translate-x-full'
         } lg:translate-x-0`}
       >
         {/* Mobile-only drawer head (desktop collapse lives in the header).
             The brand mark lives in the header on every page, so the rail
             never renders a second, mismatched logo. */}
-        <div className="lg:hidden h-12 flex items-center justify-between px-4 border-b border-gray-100 dark:border-gray-800 shrink-0">
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">Menu</span>
-          <button onClick={close} className="p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" aria-label="Close navigation">
+        <div className="lg:hidden h-12 flex items-center justify-between px-4 border-b border-white/10 shrink-0">
+          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-th-shell-text-muted">Menu</span>
+          <button onClick={close} className="p-1 rounded text-th-shell-text-muted hover:text-th-shell-text transition-colors" aria-label="Close navigation">
             <X size={16} />
           </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto py-3">
-          <p className={`px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>Menu</p>
-          {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
+          <p className={`px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-th-shell-text-muted ${collapsed ? 'lg:hidden' : ''}`}>Menu</p>
+          {collapsed && <div className="hidden lg:block h-px bg-white/10 mx-2 my-1" />}
           <ul className={`space-y-1 stagger-children ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
             {items.map((it) => (
               <Fragment key={it.key}>
@@ -148,14 +148,14 @@ export default function ToolNav() {
                         collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
                       } ${
                         othersOpen
-                          ? 'bg-green-500 text-white shadow-sm'
-                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+                          ? 'bg-th-primary text-white shadow-sm'
+                          : 'text-th-shell-text-muted hover:bg-white/10 hover:text-th-shell-text'
                       }`}
                     >
                       <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         othersOpen
                           ? 'bg-white/20 text-white'
-                          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                          : 'bg-white/10 text-th-shell-text-muted'
                       }`}>
                         <LayoutGrid size={13} />
                       </span>
@@ -168,8 +168,8 @@ export default function ToolNav() {
             ))}
           </ul>
 
-          <p className={`mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>More tools</p>
-          {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
+          <p className={`mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-th-shell-text-muted ${collapsed ? 'lg:hidden' : ''}`}>More tools</p>
+          {collapsed && <div className="hidden lg:block h-px bg-white/10 mx-2 my-1" />}
           <ul className={`space-y-1 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
             {/* Adobe Tracker lives pinned here (above Tools Guide) instead
                 of the Others flyout — unless the admin moved it to the
@@ -199,9 +199,9 @@ export default function ToolNav() {
                 aria-label="Tools Guide"
                 className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
                   collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                } ${location.pathname.startsWith('/guide') ? 'bg-green-500 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'}`}
+                } ${location.pathname.startsWith('/guide') ? 'bg-th-primary text-white shadow-sm' : 'text-th-shell-text-muted hover:bg-white/10 hover:text-th-shell-text'}`}
               >
-                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${location.pathname.startsWith('/guide') ? 'bg-white/20 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'}`}>
+                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${location.pathname.startsWith('/guide') ? 'bg-white/20 text-white' : 'bg-white/10 text-th-shell-text-muted'}`}>
                   <BookOpen size={13} />
                 </span>
                 <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>Tools Guide</span>
@@ -221,14 +221,14 @@ export default function ToolNav() {
                       collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
                     } ${
                       isActive
-                        ? 'bg-green-500 text-white shadow-sm'
-                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+                        ? 'bg-th-primary text-white shadow-sm'
+                        : 'text-th-shell-text-muted hover:bg-white/10 hover:text-th-shell-text'
                     }`}
                   >
                     <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                       isActive
                         ? 'bg-white/20 text-white'
-                        : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                        : 'bg-white/10 text-th-shell-text-muted'
                     }`}>
                       <Icon size={13} />
                     </span>
@@ -243,11 +243,11 @@ export default function ToolNav() {
                 onClick={close}
                 title={collapsed ? 'Events' : undefined}
                 aria-label="Events"
-                className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-colors ${
+                className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold text-th-shell-text-muted hover:bg-white/10 hover:text-th-shell-text transition-colors ${
                   collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
                 }`}
               >
-                <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
+                <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-white/10 text-th-shell-text-muted">
                   <Calendar size={13} />
                 </span>
                 <span className={collapsed ? 'lg:hidden' : ''}>Events</span>
@@ -256,7 +256,7 @@ export default function ToolNav() {
           </ul>
         </nav>
 
-        <div className={`px-3 py-3 border-t border-gray-100 dark:border-gray-800 text-[10px] text-gray-400 dark:text-gray-500 text-center ${
+        <div className={`px-3 py-3 border-t border-white/10 text-[10px] text-th-shell-text-muted text-center ${
           collapsed ? 'lg:hidden' : ''
         }`}>
           csvtree.pro.bd
@@ -291,13 +291,13 @@ export default function ToolNav() {
                       role="menuitem"
                       className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-[11px] font-semibold transition-colors ${
                         isActive
-                          ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
+                          ? 'bg-th-soft text-th-primary'
                           : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
                       }`}
                     >
                       <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         isActive
-                          ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+                          ? 'bg-th-soft text-th-primary'
                           : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
                       }`}>
                         <Icon size={13} />
@@ -332,15 +332,15 @@ function ToolLink({ item, location, admin, currentUser, onNavigate, collapsed })
     collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
   } ${
     isActive
-      ? 'bg-green-500 text-white shadow-sm'
-      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+      ? 'bg-th-primary text-white shadow-sm'
+      : 'text-th-shell-text-muted hover:bg-white/10 hover:text-th-shell-text'
   }`;
   const inner = (
     <>
       <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
         isActive
           ? 'bg-white/20 text-white'
-          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white'
+          : 'bg-white/10 text-th-shell-text-muted group-hover:text-th-shell-text'
       }`}>
         <Icon size={13} />
       </span>
@@ -359,7 +359,7 @@ function ToolLink({ item, location, admin, currentUser, onNavigate, collapsed })
         <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${collapsed ? 'lg:hidden' : ''} ${
           isActive
             ? 'bg-white/20 text-white'
-            : 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
+            : 'bg-white/10 text-th-shell-text'
         }`}>
           {cost}cr
         </span>

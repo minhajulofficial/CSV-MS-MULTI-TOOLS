@@ -283,17 +283,20 @@ function AppRoutes() {
 function App() {
   return (
     <Router>
-      <ThemeProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <SettingsProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <SettingsProvider>
+            {/* ThemeProvider lives INSIDE SettingsProvider (redesign round 1):
+                it reads settings.theme to apply the admin-chosen preset /
+                custom colours. Moving it out would leave it on defaults. */}
+            <ThemeProvider>
               <ToolNavProvider>
-              <AppRoutes />
+                <AppRoutes />
               </ToolNavProvider>
-            </SettingsProvider>
-          </AuthProvider>
-        </ToastProvider>
-      </ThemeProvider>
+            </ThemeProvider>
+          </SettingsProvider>
+        </AuthProvider>
+      </ToastProvider>
     </Router>
   );
 }

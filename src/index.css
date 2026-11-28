@@ -4,6 +4,28 @@
 
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 
+/* ── Site theme tokens (redesign round 1) ──────────────────────────────
+   Defaults are the Emerald preset — the live site's own theme colour
+   (#10B981). ThemeContext overwrites these variables on documentElement
+   whenever the admin saves a different preset / custom colour, and the
+   `th` colour scale in tailwind.config.js reads them (bg-th-primary,
+   text-th-shell-text, …). Never use an opacity modifier on a `th-*`
+   class: Tailwind renders rgb(var(--th-…) / <alpha>) and the variable
+   holds a hex value, so the colour silently breaks. */
+:root {
+  --th-primary: #10B981;
+  --th-primary-dark: #059669;
+  --th-primary-light: #6EE7B7;
+  --th-primary-soft: #D1FAE5;
+  --th-shell: #0A1A0F;
+  --th-shell-muted: #14301F;
+  --th-shell-text: #ECFDF5;
+  --th-shell-text-muted: #A7F3D0;
+  --th-tint: #F0FDF4;
+  --th-ring: rgba(16, 185, 129, 0.35);
+}
+
+
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {
@@ -48,7 +70,7 @@ input[type='range']::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #22c55e;
+  background: var(--th-primary);
   cursor: pointer;
   margin-top: -5px;
 }
@@ -56,7 +78,7 @@ input[type='range']::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #22c55e;
+  background: var(--th-primary);
   cursor: pointer;
   border: none;
 }

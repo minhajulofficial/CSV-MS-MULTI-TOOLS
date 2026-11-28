@@ -15,7 +15,7 @@ export default function PageLayout({
   hideFooter = false,
 }) {
   return (
-    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-th-shell text-gray-900 dark:text-gray-100 transition-colors">
       {!hideToolNav && <ToolNav />}
       <Topbar
         withToolNav={!hideToolNav}

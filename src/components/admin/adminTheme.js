@@ -337,6 +337,7 @@ export const GROUP_OF_TAB = {
   chatbot: 'content',
   settings: 'system',
   'site-config': 'system',
+  'theme': 'system',
   'system-status': 'system',
 };
 

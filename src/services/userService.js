@@ -17,6 +17,7 @@ import {
   deleteField,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import { DEFAULT_SITE_THEME } from './siteTheme.js';
 import {
   notifyPlanExpired,
   notifyLowCredits,
@@ -1228,6 +1229,11 @@ export const DEFAULT_SETTINGS = {
     footerLogoUrl: '',
     favicon: '/favicon.png',
   },
+
+  // Site theme (redesign round 1): admin-chosen preset + custom colours,
+  // edited in Admin → Theme. mergeSettings() deep-merges this over old
+  // docs that predate the key, so existing settings keep working.
+  theme: DEFAULT_SITE_THEME,
 
   // Header / Topbar
   header: {

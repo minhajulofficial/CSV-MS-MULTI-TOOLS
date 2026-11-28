@@ -7,7 +7,7 @@ function Section({ title, icon, defaultOpen = true, children }) {
   return (
     <div>
       <button onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-4 py-3 text-[10px] font-bold text-green-500 uppercase tracking-[0.15em] hover:text-green-600 transition-colors">
+        className="w-full flex items-center justify-between px-4 py-3 text-[10px] font-bold text-th-primary uppercase tracking-[0.15em] hover:text-th-primary-dark transition-colors">
         <span className="flex items-center gap-1.5">{icon}{title}</span>
         <ChevronDown size={12} className={`transition-transform duration-200 ${open ? '' : '-rotate-90'}`} />
       </button>
@@ -36,7 +36,7 @@ function Toggle({ label, checked, onChange }) {
       <span className="text-[10px] font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1">
         {label} <Info size={9} className="text-gray-300 dark:text-gray-600" />
       </span>
-      <button onClick={() => onChange(!checked)} className={`w-9 h-5 rounded-full flex items-center transition-colors ${checked ? 'bg-green-500 justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}>
+      <button onClick={() => onChange(!checked)} className={`w-9 h-5 rounded-full flex items-center transition-colors ${checked ? 'bg-th-primary justify-end' : 'bg-gray-200 dark:bg-gray-700 justify-start'}`}>
         <div className="w-4 h-4 rounded-full bg-white shadow-sm mx-0.5" />
       </button>
     </div>
@@ -60,22 +60,22 @@ export default function Sidebar({ mode, setMode, settings, updateSetting, collap
       <aside className={`fixed top-[56px] left-0 h-[calc(100vh-56px)] w-[200px] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 z-40 overflow-y-auto transition-transform duration-300 ${collapsed ? '-translate-x-full' : 'translate-x-0'}`}>
         <Section title="AI Workflow" icon={<Sparkles size={11} />}>
           <button onClick={() => setMode('metadata')}
-            className={`w-full text-left px-3 py-2.5 rounded-lg mb-1.5 transition-all ${mode === 'metadata' ? 'bg-green-500 text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
+            className={`w-full text-left px-3 py-2.5 rounded-lg mb-1.5 transition-all ${mode === 'metadata' ? 'bg-th-primary text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
             <div className="flex items-center gap-2">
               <Sparkles size={14} />
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider">{mode === 'metadata' ? 'Metadata Vision' : 'Metadata Vision'}</p>
-                <p className={`text-[9px] ${mode === 'metadata' ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>Stock SEO Extraction</p>
+                <p className={`text-[9px] ${mode === 'metadata' ? 'text-white/80' : 'text-gray-400 dark:text-gray-500'}`}>Stock SEO Extraction</p>
               </div>
             </div>
           </button>
           <button onClick={() => setMode('img2prompt')}
-            className={`w-full text-left px-3 py-2.5 rounded-lg transition-all ${mode === 'img2prompt' ? 'bg-green-500 text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
+            className={`w-full text-left px-3 py-2.5 rounded-lg transition-all ${mode === 'img2prompt' ? 'bg-th-primary text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
             <div className="flex items-center gap-2">
               <ImageIcon size={14} />
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider">Prompt Reverse</p>
-                <p className={`text-[9px] ${mode === 'img2prompt' ? 'text-green-100' : 'text-gray-400 dark:text-gray-500'}`}>Creative Engineering</p>
+                <p className={`text-[9px] ${mode === 'img2prompt' ? 'text-white/80' : 'text-gray-400 dark:text-gray-500'}`}>Creative Engineering</p>
               </div>
             </div>
           </button>
@@ -103,7 +103,7 @@ export default function Sidebar({ mode, setMode, settings, updateSetting, collap
               value={settings.customPrompt || ''}
               onChange={(e) => updateSetting('customPrompt', e.target.value)}
               placeholder="Enter custom instructions..."
-              className="w-full mt-2 px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:border-green-500 resize-none h-20 transition-all"
+              className="w-full mt-2 px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:border-th-primary resize-none h-20 transition-all"
             />
           )}
         </Section>
