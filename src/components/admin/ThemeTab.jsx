@@ -83,6 +83,12 @@ export default function ThemeTab({ settingsDraft, setSettingsDraft, onSave, savi
   }
 
   const hasCustom = Object.keys(draftTheme.custom || {}).length > 0;
+  // Round-3 guard: when a custom Sidebar colour would have made the
+  // preset text unreadable, resolveSiteTheme() flips the sidebar text
+  // automatically — say so, so the admin is not surprised by the change.
+  const shellTextDerived = Boolean(
+    resolved.derived && (resolved.derived.shellText || resolved.derived.shellTextMuted),
+  );
 
   return (
     <div className="space-y-4">
@@ -157,6 +163,11 @@ export default function ThemeTab({ settingsDraft, setSettingsDraft, onSave, savi
             );
           })}
         </div>
+        {shellTextDerived && (
+          <p className="text-[11px] font-semibold text-[#64748B] dark:text-gray-400 mt-2">
+            Sidebar text derived automatically — your custom Sidebar colour would have made the preset text unreadable, so the text flipped to stay readable. Picking a preset clears it.
+          </p>
+        )}
         {hasCustom && (
           <button
             type="button"

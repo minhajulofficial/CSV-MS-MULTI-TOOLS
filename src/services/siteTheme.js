@@ -187,20 +187,117 @@ export function getPreset(presetId) {
   return THEME_PRESETS.find((p) => p.id === presetId) || THEME_PRESETS[0];
 }
 
+// --- WCAG contrast helpers (round 3, dependency-free, pure) -----------
+// Used to keep sidebar text readable when an admin sets a custom `shell`
+// colour: the preset's light text is unreadable on a light shell, so the
+// text is derived from the shell's luminance instead.
+
+// Parse #rgb / #rrggbb → [r, g, b] (0–255), or null when not a hex.
+export function hexToRgb(hex) {
+  if (typeof hex !== 'string') return null;
+  const v = hex.trim();
+  const short = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(v);
+  if (short) {
+    return [
+      parseInt(short[1] + short[1], 16),
+      parseInt(short[2] + short[2], 16),
+      parseInt(short[3] + short[3], 16),
+    ];
+  }
+  const long = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(v);
+  if (long) {
+    return [parseInt(long[1], 16), parseInt(long[2], 16), parseInt(long[3], 16)];
+  }
+  return null;
+}
+
+// WCAG 2.x relative luminance, 0 (black) to 1 (white). Null when not a hex.
+export function relativeLuminance(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return null;
+  const linear = rgb.map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+// WCAG contrast ratio between two hex colours, 1 to 21. Null when either
+// value is not a hex.
+export function contrastRatio(fg, bg) {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  if (l1 === null || l2 === null) return null;
+  const hi = Math.max(l1, l2);
+  const lo = Math.min(l1, l2);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// Derived sidebar-text poles. Pure black / pure white are the only pair
+// whose best-of-two contrast is ≥ 4.5:1 against EVERY shell luminance
+// (worst case at the crossover is ≈ 4.58:1); near-black / near-white poles
+// leave a mid-tone dead zone (luminance ≈ 0.15–0.26) where neither pole
+// reaches 4.5:1.
+export const DERIVED_SHELL_TEXT_LIGHT = '#FFFFFF';
+export const DERIVED_SHELL_TEXT_DARK = '#000000';
+
+export const MIN_SHELL_TEXT_CONTRAST = 4.5;
+
+// Pick the sidebar text for a shell: keep the preset's designed text
+// when it already reads (≥ 4.5:1), otherwise flip to the pure pole with
+// the better contrast. Returns { value, derived }.
+function deriveShellText(shellHex, presetValue) {
+  const presetContrast = contrastRatio(presetValue, shellHex);
+  if (presetContrast !== null && presetContrast >= MIN_SHELL_TEXT_CONTRAST) {
+    return { value: presetValue, derived: false };
+  }
+  const light = contrastRatio(DERIVED_SHELL_TEXT_LIGHT, shellHex);
+  const dark = contrastRatio(DERIVED_SHELL_TEXT_DARK, shellHex);
+  if (light !== null && dark !== null) {
+    return light >= dark
+      ? { value: DERIVED_SHELL_TEXT_LIGHT, derived: true }
+      : { value: DERIVED_SHELL_TEXT_DARK, derived: true };
+  }
+  return { value: presetValue, derived: false };
+}
+
 // Resolve the effective tokens for a stored theme object. Unknown preset
 // ids, missing shapes and invalid custom values all fall back to the
 // Emerald preset values — the site can never render with a broken theme.
+//
+// Round-3 guard: when a custom `shell` override is present, the preset's
+// light sidebar text can go invisible on a light shell (the 2026-11-28
+// morning bug). shellText / shellTextMuted are then derived from the
+// shell's luminance — UNLESS the admin explicitly overrode that text token
+// too, in which case their choice is respected. `derived` reports which
+// text tokens were auto-flipped, so the Theme tab can say so; it is
+// additive — existing callers only read `.presetId` / `.tokens`.
 export function resolveSiteTheme(theme) {
   const preset = getPreset(theme && typeof theme.preset === 'string' ? theme.preset : null);
   const custom = theme && theme.custom && typeof theme.custom === 'object' ? theme.custom : {};
   const tokens = { ...preset.tokens };
+  const overridden = {};
   for (const key of THEME_TOKEN_KEYS) {
     const override = custom[key];
     if (typeof override === 'string' && isValidColourValue(override)) {
       tokens[key] = override.trim();
+      overridden[key] = true;
     }
   }
-  return { presetId: preset.id, tokens };
+  const derived = { shellText: false, shellTextMuted: false };
+  if (overridden.shell && isValidHex(tokens.shell)) {
+    if (!overridden.shellText) {
+      const d = deriveShellText(tokens.shell, preset.tokens.shellText);
+      tokens.shellText = d.value;
+      derived.shellText = d.derived;
+    }
+    if (!overridden.shellTextMuted) {
+      const d = deriveShellText(tokens.shell, preset.tokens.shellTextMuted);
+      tokens.shellTextMuted = d.value;
+      derived.shellTextMuted = d.derived;
+    }
+  }
+  return { presetId: preset.id, tokens, derived };
 }
 
 // CSS-variable map for a resolved token set, e.g. { '--th-primary': '#10B981', … }.
