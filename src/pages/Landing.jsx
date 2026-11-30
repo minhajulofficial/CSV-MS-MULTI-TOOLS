@@ -10,7 +10,6 @@ import {
 import { normalizeFreePlan, buildPricingTiers } from '../utils/pricing';
 import PricingSection from '../components/PricingSection';
 import Topbar from '../components/Topbar';
-import ToolNav from '../components/ToolNav';
 import Footer from '../components/Footer';
 import BannerSlider from '../components/BannerSlider';
 import AdSlot from '../components/AdSlot';
@@ -113,10 +112,8 @@ export default function Landing() {
   ];
 
   return (
-    // Redesign round 2: the homepage lives inside the same dark-green
-    // sidebar shell as every tool page (demo csv-tree-design-demos v3) —
-    // round 1 left it on the old top-nav-only layout. Content and order
-    // below are unchanged; only the shell + theme tokens are new.
+    // Home has no sidebar (top-nav only, as before the redesign) — the
+    // sidebar lives on tool / app / admin pages.
     <div className="min-h-screen flex flex-col bg-th-tint dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
       <SiteMeta
         title={brand.tagline || 'All-in-one toolkit for microstock creators — metadata, image-to-prompt, upscaler & more'}
@@ -125,10 +122,9 @@ export default function Landing() {
         jsonLd={jsonLd}
       />
 
-      <ToolNav />
-      <Topbar withToolNav hideSidebarToggle onToggleSidebar={() => {}} />
+      <Topbar sidebarCollapsed={true} onToggleSidebar={() => {}} hideSidebarToggle />
 
-      <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
+      <main className="flex-1 pt-[56px]">
         <div className="max-w-6xl mx-auto px-4 w-full">
           <AnnouncementBanner />
           <Hero loggedIn={loggedIn} freeCredits={freePlan.credits} onDemo={() => setShowTutorial(true)} brand={brand} />

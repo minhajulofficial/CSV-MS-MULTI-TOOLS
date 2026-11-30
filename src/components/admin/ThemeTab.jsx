@@ -165,7 +165,7 @@ export default function ThemeTab({ settingsDraft, setSettingsDraft, onSave, savi
         </div>
         {shellTextDerived && (
           <p className="text-[11px] font-semibold text-[#64748B] dark:text-gray-400 mt-2">
-            Sidebar text derived automatically — your custom Sidebar colour would have made the preset text unreadable, so the text flipped to stay readable. Picking a preset clears it.
+            Shell text derived automatically — your custom Shell colour would have made the preset text unreadable, so the text flipped to stay readable. Picking a preset clears it.
           </p>
         )}
         {hasCustom && (
@@ -182,11 +182,11 @@ export default function ThemeTab({ settingsDraft, setSettingsDraft, onSave, savi
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mt-5 mb-2">Live preview — unsaved draft</h3>
         <div className="rounded-[14px] border border-[#E6EBE8] dark:border-[#1E3327] overflow-hidden" style={previewVars}>
           <div className="flex h-36">
-            <div className="w-28 shrink-0 flex flex-col gap-1.5 p-2.5" style={{ backgroundColor: 'var(--th-shell)' }}>
-              <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--th-shell-text-muted)' }}>Menu</span>
+            <div className="w-28 shrink-0 flex flex-col gap-1.5 p-2.5 bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500">Menu</span>
               <span className="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-white" style={{ backgroundColor: 'var(--th-primary)' }}>Generator</span>
-              <span className="px-2 py-1.5 rounded-lg text-[11px] font-semibold" style={{ color: 'var(--th-shell-text-muted)' }}>BG Remover</span>
-              <span className="px-2 py-1.5 rounded-lg text-[11px] font-semibold" style={{ color: 'var(--th-shell-text-muted)' }}>Upscaler</span>
+              <span className="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-gray-600 dark:text-gray-300">BG Remover</span>
+              <span className="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-gray-600 dark:text-gray-300">Upscaler</span>
             </div>
             <div className="flex-1 flex flex-col bg-white dark:bg-[#101F17]">
               <div className="h-9 flex items-center gap-2 px-3 border-b border-gray-100 dark:border-[#1E3327]">
