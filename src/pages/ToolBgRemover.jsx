@@ -224,21 +224,92 @@ function statusBadge(status) {
   }
 }
 
-function CompareSlider({ originalUrl, resultUrl, backdrop, checkerStyle }) {
+// Before/after comparison slider for one finished item.
+//
+// The two images render with `object-contain` inside a `max-h-[480px]`
+// box, so for a tall (or square) photo the visible picture is a centred
+// column NARROWER than the container — the flanks are empty. The split
+// must therefore be measured against the rendered *content* box of the
+// photo, not the container: mapping the pointer to the container (what
+// HEAD did) leaves dead zones over the flanks where the handle moves
+// but the photo's split does not — for a 1200x1800 portrait in a
+// ~660px panel, ~52% of the handle's travel did nothing visible.
+// The result overlay is clipped on its LEFT edge, so the ORIGINAL
+// stays on the left and the RESULT on the right — the before/after
+// convention the labels already state (HEAD clipped the result to the
+// left, so the labels were backwards).
+export function CompareSlider({ originalUrl, resultUrl, backdrop, checkerStyle }) {
   const containerRef = useRef(null);
+  const imgRef = useRef(null);
   const [sliderPos, setSliderPos] = useState(50);
   const dragging = useRef(false);
+  // Rendered content box of the photo, relative to the container:
+  // { containerWidth, contentLeft, contentWidth }. Null until the
+  // photo has loaded and been measured; until then the split falls
+  // back to container coordinates, exactly like HEAD.
+  const [layout, setLayout] = useState(null);
   // Backdrop preview for the result side; transparent falls back to
   // the checker pattern. The blur preview reuses the original photo
   // (unblurred) — the export itself is really blurred.
   const previewStyle = backdropPreviewStyle(backdrop, originalUrl);
 
+  // object-fit: contain — the photo is centred in the element box.
+  // Returns the measured layout and stores it, or null when the photo
+  // has not loaded yet (naturalWidth is 0).
+  const measureLayout = useCallback(() => {
+    const container = containerRef.current;
+    const img = imgRef.current;
+    if (!container || !img) return null;
+    const cRect = container.getBoundingClientRect();
+    const iRect = img.getBoundingClientRect();
+    const iw = img.naturalWidth;
+    const ih = img.naturalHeight;
+    if (!cRect.width || !iRect.width || !iw || !ih) return null;
+    const scale = Math.min(iRect.width / iw, iRect.height / ih);
+    const contentWidth = iw * scale;
+    const next = {
+      containerWidth: cRect.width,
+      contentLeft: (iRect.left - cRect.left) + (iRect.width - contentWidth) / 2,
+      contentWidth,
+    };
+    setLayout((prev) => (
+      prev && prev.containerWidth === next.containerWidth
+      && prev.contentLeft === next.contentLeft
+      && prev.contentWidth === next.contentWidth ? prev : next
+    ));
+    return next;
+  }, []);
+
+  // Measure once the photo loads (a cached photo may already be
+  // complete before this effect runs) and whenever it changes.
+  useEffect(() => {
+    measureLayout();
+  }, [originalUrl, measureLayout]);
+
+  // Re-measure when the panel resizes (sidebar collapse, window resize).
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const container = containerRef.current;
+    if (!container) return undefined;
+    const ro = new ResizeObserver(() => measureLayout());
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [measureLayout]);
+
+  // sliderPos is the split as a percentage *within the photo* (0 = all
+  // original, 100 = all result) once the layout is known.
   const updatePos = useCallback((clientX) => {
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const x = Math.max(0, Math.min(clientX - rect.left, rect.width));
-    setSliderPos((x / rect.width) * 100);
-  }, []);
+    const l = layout || measureLayout();
+    if (!l) {
+      const x = Math.max(0, Math.min(clientX - rect.left, rect.width));
+      setSliderPos((x / rect.width) * 100);
+      return;
+    }
+    const x = Math.max(0, Math.min(clientX - rect.left - l.contentLeft, l.contentWidth));
+    setSliderPos((x / l.contentWidth) * 100);
+  }, [layout, measureLayout]);
 
   const onPointerDown = useCallback((e) => {
     dragging.current = true;
@@ -255,6 +326,15 @@ function CompareSlider({ originalUrl, resultUrl, backdrop, checkerStyle }) {
     dragging.current = false;
   }, []);
 
+  // Split edge in container pixels; the overlay (inset-0) is clipped
+  // on its left edge, as a percentage of the container width.
+  const splitX = layout
+    ? layout.contentLeft + (sliderPos / 100) * layout.contentWidth
+    : null;
+  const clipLeftPct = layout
+    ? (splitX / layout.containerWidth) * 100
+    : sliderPos;
+
   return (
     <div
       ref={containerRef}
@@ -265,16 +345,18 @@ function CompareSlider({ originalUrl, resultUrl, backdrop, checkerStyle }) {
     >
       {/* Original (full width behind) */}
       <img
+        ref={imgRef}
         src={originalUrl}
         alt="Original"
         className="block w-full h-auto max-h-[480px] object-contain mx-auto"
         draggable={false}
+        onLoad={measureLayout}
       />
-      {/* Result overlay clipped at slider */}
+      {/* Result overlay clipped at slider — result on the right */}
         <div
           className="compare-slider__overlay"
           style={{
-            clipPath: `inset(0 ${100 - sliderPos}% 0 0)`,
+            clipPath: `inset(0 0 0 ${clipLeftPct}%)`,
             ...(previewStyle || checkerStyle),
           }}
         >
@@ -288,7 +370,9 @@ function CompareSlider({ originalUrl, resultUrl, backdrop, checkerStyle }) {
       {/* Slider handle */}
       <div
         className="compare-slider__handle"
-        style={{ left: `${sliderPos}%`, transform: 'translateX(-50%)' }}
+        style={splitX === null
+          ? { left: `${sliderPos}%`, transform: 'translateX(-50%)' }
+          : { left: splitX, transform: 'translateX(-50%)' }}
       />
       {/* Labels */}
       <span className="absolute top-2 left-2 text-[9px] font-bold uppercase tracking-wider bg-black/50 text-white px-2 py-0.5 rounded pointer-events-none">
