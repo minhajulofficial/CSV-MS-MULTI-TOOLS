@@ -4,12 +4,190 @@
 //
 // Model weights (~170 MB) download once from HuggingFace and are cached
 // by the browser (IndexedDB + HTTP cache).
+//
+// Inside the CSV Tree desktop app the same model ships embedded in the
+// app bundle (BRIA RMBG-1.4 ONNX + the onnxruntime-web WASM binary,
+// exposed via window.electronAPI.getEmbeddedModel). When that bridge is
+// present the embedded bytes are loaded through onnxruntime-web directly
+// instead of the HuggingFace download — no network, no cache wait.
+// Plain browsers (no electronAPI) take the transformers.js path exactly
+// as before.
 
 let segmenterPromise = null;
 let segmenterDevice = null;
 
-async function getSegmenter(onProgress, signal) {
+// Embedded-model files served by the desktop app's preload bridge
+// (see csvtree-pc-app/src/main/preload.js: getEmbeddedModel). The model
+// is the same BRIA RMBG-1.4 quantized ONNX the browser path downloads.
+const EMBEDDED_MODEL_FILE = 'bria-rmbg-1.4.onnx';
+const EMBEDDED_WASM_FILE = 'ort-wasm-simd-threaded.jsep.wasm';
+const EMBEDDED_INPUT_SIZE = 1024;
+
+/** True when the desktop app's embedded-model bridge is available. */
+export function hasEmbeddedModel() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.electronAPI?.getEmbeddedModel === 'function'
+  );
+}
+
+/**
+ * Normalize whatever the bridge returns to an ArrayBuffer (or null).
+ * The bridge returns an ArrayBuffer; tolerate a Uint8Array / Node Buffer
+ * view and the { buffer } wrapper shape as well.
+ */
+export function embeddedBytesToArrayBuffer(value) {
+  if (!value) return null;
+  if (value instanceof ArrayBuffer) return value;
+  if (ArrayBuffer.isView(value)) {
+    return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+  }
+  if (value.buffer) return embeddedBytesToArrayBuffer(value.buffer);
+  return null;
+}
+
+async function getEmbeddedModelBytes(name) {
+  const raw = await window.electronAPI.getEmbeddedModel(name);
+  const buf = embeddedBytesToArrayBuffer(raw);
+  if (!buf || !buf.byteLength) {
+    throw new Error(`Embedded model file unavailable: ${name}`);
+  }
+  return buf;
+}
+
+async function webGpuAvailable() {
+  if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
+  try {
+    return !!(await navigator.gpu.requestAdapter());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * RGBA pixels (size x size) -> NCHW float32 tensor, pixels normalized
+ * (x/255 - 0.5) — the RMBG-1.4 input contract, shared with the desktop
+ * app's offline remover.
+ */
+export function rgbaToRmbgTensor(rgba, size = EMBEDDED_INPUT_SIZE) {
+  const px = size * size;
+  const tensor = new Float32Array(3 * px);
+  for (let i = 0; i < px; i++) {
+    const p = i * 4;
+    tensor[i] = rgba[p] / 255 - 0.5;
+    tensor[px + i] = rgba[p + 1] / 255 - 0.5;
+    tensor[2 * px + i] = rgba[p + 2] / 255 - 0.5;
+  }
+  return tensor;
+}
+
+/** RMBG-1.4 raw mask output (0..1 floats) -> 8-bit single-channel mask. */
+export function rmbgOutputToMask(data, size = EMBEDDED_INPUT_SIZE) {
+  const px = size * size;
+  const mask = new Uint8ClampedArray(px);
+  for (let i = 0; i < px; i++) {
+    mask[i] = Math.max(0, Math.min(255, Math.round(data[i] * 255)));
+  }
+  return { data: mask, width: size, height: size };
+}
+
+function loadImageElement(url) {
+  return new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = reject;
+    el.src = url;
+  });
+}
+
+// Load the embedded model through onnxruntime-web and return a segmenter
+// with the same call shape as the transformers.js pipeline:
+// segmenter(url) -> [{ mask: { data, width, height } }].
+async function loadEmbeddedSegmenter(onProgress, signal) {
+  const ort = await import('onnxruntime-web');
+  // Point onnxruntime-web at the embedded WASM binary so no wasm file is
+  // fetched from a CDN. If the embedded binary is missing, keep the
+  // default bundled wasm paths — the model load below still uses the
+  // embedded bytes.
+  try {
+    const wasmBuf = await getEmbeddedModelBytes(EMBEDDED_WASM_FILE);
+    ort.env.wasm.wasmBinary = wasmBuf;
+    ort.env.wasm.numThreads = 1;
+  } catch {
+    // Fall back to the default wasm loading.
+  }
+  throwIfAborted(signal);
+  onProgress?.(20, 'Loading embedded BiRefNet…');
+  const modelBuf = await getEmbeddedModelBytes(EMBEDDED_MODEL_FILE);
+  throwIfAborted(signal);
+  const providers = (await webGpuAvailable()) ? ['webgpu', 'wasm'] : ['wasm'];
+  let session;
+  try {
+    session = await raceWithAbort(
+      ort.InferenceSession.create(modelBuf, {
+        executionProviders: providers,
+        graphOptimizationLevel: 'all',
+      }),
+      signal,
+    );
+  } catch (err) {
+    if (providers[0] === 'webgpu') {
+      // GPU init failed (e.g. no adapter after all): retry on WASM, same
+      // as the browser path's webgpu -> wasm fallback.
+      session = await raceWithAbort(
+        ort.InferenceSession.create(modelBuf, {
+          executionProviders: ['wasm'],
+          graphOptimizationLevel: 'all',
+        }),
+        signal,
+      );
+    } else {
+      throw err;
+    }
+  }
+  const inputName = session.inputNames[0];
+  const outputName = session.outputNames[0];
+  return async (url) => {
+    const img = await loadImageElement(url);
+    const canvas = document.createElement('canvas');
+    canvas.width = EMBEDDED_INPUT_SIZE;
+    canvas.height = EMBEDDED_INPUT_SIZE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Could not get 2D rendering context for preprocessing');
+    ctx.drawImage(img, 0, 0, EMBEDDED_INPUT_SIZE, EMBEDDED_INPUT_SIZE);
+    const { data: rgba } = ctx.getImageData(0, 0, EMBEDDED_INPUT_SIZE, EMBEDDED_INPUT_SIZE);
+    const tensor = rgbaToRmbgTensor(rgba, EMBEDDED_INPUT_SIZE);
+    const feeds = {
+      [inputName]: new ort.Tensor('float32', tensor, [1, 3, EMBEDDED_INPUT_SIZE, EMBEDDED_INPUT_SIZE]),
+    };
+    const results = await raceWithAbort(session.run(feeds), signal);
+    const output = results?.[outputName];
+    if (!output || !output.data) throw new Error('BiRefNet returned no mask.');
+    return [{ mask: rmbgOutputToMask(output.data, EMBEDDED_INPUT_SIZE) }];
+  };
+}
+
+export async function getSegmenter(onProgress, signal) {
   if (segmenterPromise && segmenterDevice) return segmenterPromise;
+  if (hasEmbeddedModel()) {
+    try {
+      // Pre-check: raceWithAbort short-circuits on an already-aborted
+      // signal without consuming the load promise, so an abort here
+      // would leave its rejection unhandled.
+      throwIfAborted(signal);
+      onProgress?.(8, 'Loading embedded BiRefNet…');
+      segmenterPromise = loadEmbeddedSegmenter(onProgress, signal);
+      const seg = await raceWithAbort(segmenterPromise, signal);
+      segmenterDevice = 'embedded';
+      return seg;
+    } catch (err) {
+      segmenterPromise = null;
+      segmenterDevice = null;
+      if (signal?.aborted || err?.name === 'AbortError') throw err;
+      // Embedded load failed (missing file, bad bytes): fall through to
+      // the browser path below so removal still works online.
+    }
+  }
   const { pipeline } = await import('@huggingface/transformers');
   const tryDevices = ['webgpu', 'wasm'];
   let lastErr = null;
