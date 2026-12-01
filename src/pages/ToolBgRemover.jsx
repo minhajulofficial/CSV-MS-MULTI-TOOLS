@@ -296,8 +296,33 @@ export function CompareSlider({ originalUrl, resultUrl, backdrop, checkerStyle }
     return () => ro.disconnect();
   }, [measureLayout]);
 
+  // Opaque checkerboard for the compare overlay ONLY (live check
+  // 2026-12-01). The page-wide checkerStyle is a FAINT TRANSPARENT
+  // pattern (#2222 on transparent): where the result cutout is
+  // transparent the original photo shows through from the layer
+  // underneath, so the "Result" side could never read as a clean
+  // cutout-on-checkerboard — at the left edge the sharp original
+  // background stayed visible across the whole photo. This local
+  // style keeps the same 16px tile (same look) but on an opaque white
+  // base with opaque gray squares, so transparent regions of the
+  // cutout read as transparency instead of leaking the original.
+  // The global checkerStyle is untouched: the queue thumbnails use it
+  // (line ~775) and keep the faint look.
+  const compareCheckerStyle = {
+    backgroundColor: '#ffffff',
+    backgroundImage:
+      'linear-gradient(45deg, #d4d4d4 25%, transparent 25%), linear-gradient(-45deg, #d4d4d4 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #d4d4d4 75%), linear-gradient(-45deg, transparent 75%, #d4d4d4 75%)',
+    backgroundSize: '16px 16px',
+    backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+  };
+
   // sliderPos is the split as a percentage *within the photo* (0 = all
-  // original, 100 = all result) once the layout is known.
+  // result, 100 = all original) once the layout is known: the handle
+  // at the photo's left edge shows the whole Result, at the right edge
+  // the whole Original — the standard before/after convention matching
+  // the Original-left / Result-right labels. (An earlier comment had
+  // this backwards; the live check 2026-12-01 confirmed the code's
+  // behaviour is the label-consistent one.)
   const updatePos = useCallback((clientX) => {
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -357,7 +382,7 @@ export function CompareSlider({ originalUrl, resultUrl, backdrop, checkerStyle }
           className="compare-slider__overlay"
           style={{
             clipPath: `inset(0 0 0 ${clipLeftPct}%)`,
-            ...(previewStyle || checkerStyle),
+            ...(previewStyle || compareCheckerStyle),
           }}
         >
         <img
