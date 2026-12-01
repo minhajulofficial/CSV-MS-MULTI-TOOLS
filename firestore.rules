@@ -242,6 +242,19 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Desktop auth one-time codes (desktop app link): one doc per code,
+    // doc id = sha256(code) in desktopAuthCodes, written ONLY by the
+    // /api/desktop-auth backend via the Firebase Admin SDK (which
+    // bypasses rules). NO client — not even the admin, not even the code
+    // owner — may read or write these docs from the client SDK: the doc
+    // id is a hash of a live credential, and any client read would let
+    // the code be replayed. The mint/exchange endpoints are the only
+    // access path. (Unmatched collections default to deny, so this block
+    // is defence-in-depth + documentation, not the only protection.)
+    match /desktopAuthCodes/{codeHash} {
+      allow read, write: if false;
+    }
+
     // Contact form submissions — anyone (including signed-out) can create,
     // only admin can read/update/delete.
     match /contact_messages/{messageId} {
