@@ -5,6 +5,7 @@ import SiteMeta from '../components/SiteMeta';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import ApiDashboard from '../components/ApiDashboard';
+import DesktopConnectCard from '../components/DesktopConnectCard';
 import { getApiMode } from '../services/aiApi';
 import { planHasIncludedApi } from '../utils/pricing';
 import { useAuth } from '../contexts/AuthContext';
@@ -67,6 +68,12 @@ export default function ApiSettings() {
        <ApiDashboard />
       </>
      )}
+
+     {/* Desktop app: link this signed-in session to the CSV Tree
+         desktop app (one-time code + csvtree:// deep link). Renders in
+         both branches above — connecting the desktop app has nothing
+         to do with whether AI access is included. */}
+     <DesktopConnectCard />
     </div>
     <Footer />
    </main>
