@@ -6,6 +6,7 @@ import {
   buildDesktopAuthUrl,
   desktopConnectErrorMessage,
   generateDesktopConnectState,
+  getDesktopAuthBridge,
   mintDesktopCode,
   openDesktopAuthUrl,
   readDesktopAuthState,
@@ -101,6 +102,15 @@ export default function DesktopConnectCard() {
 
   const busy = status === 'minting' || status === 'waiting';
 
+  // Inside the desktop app the card must NEVER offer "Connect desktop
+  // app": that flow mints a code and opens csvtree://auth, which would
+  // deep-link back into this same app in a loop. When the desktop
+  // bridge is present the card shows the connected state (once the
+  // desktop reports signedIn) or a short note that signing in here is
+  // the connection — nothing else to link. In a plain browser
+  // (no electronAPI) this is false and the render below is unchanged.
+  const inDesktopApp = getDesktopAuthBridge() !== null;
+
   return (
     <section
       className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-6"
@@ -121,6 +131,17 @@ export default function DesktopConnectCard() {
           />
           <p className="text-sm font-semibold text-green-700 dark:text-green-300">
             Desktop connected{desktopEmail ? ` as ${desktopEmail}` : ''}
+          </p>
+        </div>
+      ) : inDesktopApp ? (
+        <div className="mt-4 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 px-4 py-3">
+          <p className="text-sm font-medium">
+            You are running inside the desktop app.
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+            Sign in here with your CSV Tree account and the app is
+            connected — there is nothing else to link. The “Connect
+            desktop app” step is only for a web browser.
           </p>
         </div>
       ) : (

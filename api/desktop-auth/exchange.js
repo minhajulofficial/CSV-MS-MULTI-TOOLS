@@ -7,7 +7,19 @@
 //           "version": "<app version>" }
 //
 //   200: { "ok": true, "session": { "userId", "email", "displayName",
-//          "plan", "credits", "expiresAt" } }   (expiresAt: now + 1 hour)
+//          "plan", "credits", "expiresAt" },   // (expiresAt: now + 1 hour)
+//          "customToken": "<Firebase custom token>" | null }
+//        The session stays identity-only (see below). `customToken` is
+//        the §0.5 fix (v0.4.0): a Firebase custom token minted with the
+//        Admin SDK for the same uid, returned ALONGSIDE the session so
+//        the desktop app can sign the embedded web app in with
+//        signInWithCustomToken and give it a real Firebase session.
+//        It is minted per successful exchange, never stored server-side,
+//        and the desktop must use it immediately and never persist it.
+//        It is null only when minting itself failed — the exchange still
+//        succeeds and the desktop falls back to its identity-only
+//        session (the one-time code is already spent, so failing the
+//        exchange here would burn the user's code for nothing).
 //   400: { "ok": false, "error": "invalid-code" | "expired-code" |
 //          "used-code" | "invalid-request" }
 //   429: { "ok": false, "error": "too-many-attempts" }
@@ -18,7 +30,11 @@
 // single-use (marked used:true in a transaction before responding) and
 // the session contains NO token of any kind: no Firebase custom token,
 // no refresh token, no ID token, no API keys. The desktop never calls
-// Firebase or any authed API with it.
+// Firebase or any authed API with the session itself. The custom token
+// returned alongside the session (see the 200 shape above) is NOT part
+// of the session and must never be stored — it is a one-time,
+// short-lived (1 h) credential for the immediate signInWithCustomToken
+// call only.
 //
 // `token` / `access_token` / `id_token` / `session` in the body are
 // rejected outright (400 invalid-request): the exchange accepts ONLY
@@ -116,12 +132,35 @@ module.exports = async function handler(req, res) {
       code,
       getUserProfile,
     });
+    // §0.5 fix: mint a Firebase custom token for the same uid AFTER the
+    // code is spent (so no token is ever minted for a failed exchange).
+    // createCustomToken signs locally with the service-account key, so
+    // it needs no extra IAM role beyond the Admin SDK credential the
+    // mint endpoint already requires. The token is returned, never
+    // stored; the desktop signs in with it immediately and discards it.
+    let customToken = null;
+    try {
+      customToken = await getAdminApp()
+        .auth()
+        .createCustomToken(session.userId);
+    } catch (err) {
+      // Minting failed — do NOT fail the exchange: the one-time code is
+      // already spent, and the desktop falls back to its identity-only
+      // session. Log server-side only (uid, never the code or token).
+      // eslint-disable-next-line no-console
+      console.error(
+        `desktop-auth exchange: custom token mint failed uid=${session.userId}: ${
+          err && err.message ? err.message : err
+        }`,
+      );
+      customToken = null;
+    }
     // Log only the hash prefix + uid — never the code value.
     // eslint-disable-next-line no-console
     console.info(
-      `desktop-auth exchange ok uid=${session.userId} code=${shaPrefix(code)}`,
+      `desktop-auth exchange ok uid=${session.userId} code=${shaPrefix(code)} customToken=${customToken ? 'minted' : 'unavailable'}`,
     );
-    sendJson(res, 200, { ok: true, session });
+    sendJson(res, 200, { ok: true, session, customToken });
   } catch (err) {
     if (err instanceof DesktopAuthError) {
       sendJson(res, err.status, { ok: false, error: err.errorCode });
