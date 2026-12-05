@@ -54,6 +54,7 @@ const ToolDitherStudio = React.lazy(() => import('./pages/ToolDitherStudio'));
 const ToolHalftoneStudio = React.lazy(() => import('./pages/ToolHalftoneStudio'));
 const ToolFlowAiPro = React.lazy(() => import('./pages/ToolFlowAiPro'));
 const ToolEpsToJpg = React.lazy(() => import('./pages/ToolEpsToJpg'));
+const ToolSvgVectorizer = React.lazy(() => import('./pages/ToolSvgVectorizer'));
 const ToolAdobeTracker = React.lazy(() => import('./pages/ToolAdobeTracker'));
 const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
 const FlowAiProCheckout = React.lazy(() => import('./pages/FlowAiProCheckout'));
@@ -250,6 +251,16 @@ function AppRoutes() {
                     <ToolGateGuard toolKey="epsToJpg">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolEpsToJpg />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/svg-vectorizer"
+                  element={
+                    <ToolGateGuard toolKey="svgVectorizer">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolSvgVectorizer />
                       </Suspense>
                     </ToolGateGuard>
                   }

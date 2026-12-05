@@ -386,6 +386,27 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/eps-to-jpg', 'AI / EPS to JPG Converter'),
     ],
   },
+  svgVectorizer: {
+    title: 'Magic Layer Pro — JPG to Editable SVG',
+    description:
+      'Turn JPGs into editable vector SVGs. FREE offline mode: OCR text becomes live text over a cleaned background. AI REBUILD mode: Gemini rebuilds the whole design as named layers with gradients and embedded photos. Export SVG, EPS or AI.',
+    keywords: [
+      'JPG to SVG converter',
+      'JPG to editable SVG',
+      'image to vector online free',
+      'OCR to SVG',
+      'editable text SVG converter',
+      'JPG to EPS converter',
+      'JPG to AI converter',
+      'vectorize image online',
+      'image to vector with editable text',
+      'raster to vector SVG',
+    ],
+    jsonLd: [
+      softwareLd({ name: 'Magic Layer Pro', slug: '/tools/svg-vectorizer', description: 'Turn JPGs into editable vector SVGs — OCR text stays real text, export SVG, EPS or AI.' }),
+      breadcrumbLd('/tools/svg-vectorizer', 'Magic Layer Pro'),
+    ],
+  },
   adobeTracker: {
     title: 'Adobe Tracker — Real Download Stats & Portfolio Research',
     description:

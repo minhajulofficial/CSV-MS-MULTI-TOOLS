@@ -7,7 +7,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, Crown, TrendingUp,
+  Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, Crown, TrendingUp, PenTool,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -31,6 +31,7 @@ const ICONS = {
   halftoneStudio: Dices,
   flowAiPro: Crown,
   adobeTracker: TrendingUp,
+  svgVectorizer: PenTool,
 };
 
 export default function Tools() {

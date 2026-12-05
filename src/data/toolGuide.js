@@ -256,6 +256,28 @@ const TOOL_GUIDE = [
       { label: 'Open in new tab', desc: 'Cards open the target site in a new tab.' },
     ],
   },
+  {
+    key: 'svgVectorizer',
+    name: 'Magic Layer Pro',
+    route: '/tools/svg-vectorizer',
+    category: 'Vector & Art',
+    tagline: 'Turn JPGs into editable vector SVGs — OCR text stays real text, export SVG, EPS or AI.',
+    what: 'Converts JPG/PNG images into editable SVGs. FREE mode runs fully offline: OCR reads the text, inpainting removes it from the background, and the SVG keeps the text as live <text> over the cleaned background. AI REBUILD mode asks Gemini to rebuild the whole design as named layers with gradients, live text and embedded photos.',
+    how: [
+      'Pick a mode: FREE (offline OCR) or AI REBUILD (full design rebuild).',
+      'Drop one or more JPG/PNG/WebP/BMP images (25 MB max each).',
+      'Hit Vectorize / Rebuild — each file costs 1 credit on success.',
+      'Open Review to correct any misread text or numbers, then download the SVG, EPS or AI.',
+    ],
+    options: [
+      { label: 'Mode', desc: 'FREE is offline and vectorizes text only; AI REBUILD rebuilds the whole design as layers.' },
+      { label: 'Background image', desc: 'JPG (smaller file) or PNG (lossless) for the embedded background layer.' },
+      { label: 'Save cleaned background', desc: 'Also downloads the text-free background as a PNG.' },
+      { label: 'Include EPS + AI in ZIP', desc: 'Adds .eps and .ai exports to Download All (shapes + live text only, photos omitted).' },
+      { label: 'Run self-test', desc: 'Renders a synthetic 3-phrase image and checks the FREE pipeline finds it.' },
+      { label: 'Review', desc: 'Edit any text, toggle bold, and check LOW_CONFIDENCE / CHECK_NUMBERS flags before downloading.' },
+    ],
+  },
 ];
 
 export default TOOL_GUIDE;
@@ -277,4 +299,5 @@ export const SEED_GUIDE_ICONS = {
   ditherStudio: 'Grid3x3',
   halftoneStudio: 'Dices',
   usefulLinks: 'Link2',
+  svgVectorizer: 'PenTool',
 };

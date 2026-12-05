@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
-  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink, Puzzle, Eraser, Crown, BarChart3, Menu, X, Search,
+  Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink, Puzzle, Eraser, Crown, BarChart3, Menu, X, Search, PenTool,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -451,6 +451,7 @@ function ToolsDropdown() {
     { key: 'aiLabelRemover', to: '/tools/ai-label-remover', label: 'AI Label Remover', Icon: BadgeCheck },
     { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
     { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
+    { key: 'svgVectorizer', to: '/tools/svg-vectorizer', label: 'Magic Layer Pro', Icon: PenTool },
   ];
   const othersSource = navOthers || OTHERS_FALLBACK;
   const othersItems = othersSource

@@ -25,7 +25,7 @@ import {
   Sparkles, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
   Palette, Hash, Home, Lock, Crown, X, Calendar,
   Puzzle, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage,
+  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage, PenTool,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -52,6 +52,7 @@ export const ALL_TOOLS_MAP = {
   halftoneStudio:  { to: '/tools/halftone-studio',    label: 'Halftone Studio',   Icon: Dices },
   adobeTracker:       { to: '/tools/adobe-tracker',   label: 'Adobe Tracker',     Icon: TrendingUp },
   epsToJpg:        { to: '/tools/eps-to-jpg',         label: 'AI/EPS to JPG',     Icon: FileImage },
+  svgVectorizer:   { to: '/tools/svg-vectorizer',      label: 'Magic Layer Pro',   Icon: PenTool },
 };
 
 // Secondary section entries that bypass the tool-gating config — they

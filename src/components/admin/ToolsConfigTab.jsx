@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, FileText, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage,
+  Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, FileText, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage, PenTool,
   Layers, Flame, Heart, Zap, Newspaper, Tags, Scissors, Shapes, Badge, Tv, Lightbulb, Image as ImageIcon, Sun, ChevronDown,
 } from 'lucide-react';
 import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder, STOCK_BUILDER_SUBTOOLS, getStockBuilderSubTools } from '../../services/userService';
@@ -27,6 +27,7 @@ const ICONS = {
   flowAiPro: Crown,
   adobeTracker: TrendingUp,
   epsToJpg: FileImage,
+  svgVectorizer: PenTool,
 };
 
 // Icons for the 16 Stock Builder sub-tools (same glyphs as the hub's tab

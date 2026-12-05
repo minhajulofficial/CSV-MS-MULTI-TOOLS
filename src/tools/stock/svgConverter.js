@@ -73,8 +73,13 @@ function parseXml(xml) {
       continue;
     }
     if (tok.name === "#text") {
-      const prev = top.children[top.children.length - 1];
-      if (prev && prev.children) prev.text = (prev.text || "") + tok.text;
+      // Text belongs to the currently OPEN element (top of the stack).
+      // The old code appended it to top's last CHILD, which meant the
+      // text inside <text>…</text> was always dropped (top.children is
+      // empty while the <text> element is open) — svgToVector exported
+      // empty "() show" / "() Tj" for every text element. Found by the
+      // Magic Layer Pro EPS/AI matrix test (2026-12-05).
+      top.text = (top.text || "") + tok.text;
       continue;
     }
     const node = { name: tok.name, attrs: tok.attrs, children: [], parent: top, text: "" };

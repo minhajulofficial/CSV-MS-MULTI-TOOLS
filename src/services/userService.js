@@ -31,7 +31,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'usefulLinks'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'svgVectorizer', 'usefulLinks'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -49,6 +49,7 @@ export const TOOL_META = {
   flowAiPro:    { label: 'Flow AI Pro', route: '/tools/flow-ai-pro', tagline: 'Google AI Pro subscriptions, premium extensions & external tools — all in one flow.' },
   adobeTracker: { label: 'Adobe Tracker', route: '/tools/adobe-tracker', tagline: 'Track Adobe Stock downloads, keywords and competitor portfolios.' },
   epsToJpg: { label: 'AI/EPS to JPG', route: '/tools/eps-to-jpg', tagline: 'Batch convert AI, EPS, PS and PDF files to full-color JPG using Ghostscript WASM — 100% client-side.' },
+  svgVectorizer: { label: 'Magic Layer Pro', route: '/tools/svg-vectorizer', tagline: 'Turn JPGs into editable vector SVGs — OCR text stays real text, export SVG, EPS or AI.' },
   usefulLinks: { label: 'Useful Links', route: '/tools/useful-links', tagline: 'Curated links to sites, tools and downloads the CSV Tree community finds useful.' },
 };
 
@@ -86,6 +87,11 @@ export const DEFAULT_TOOLS = {
   flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true, section: 'main' },
   adobeTracker: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 130, featured: false, section: 'others' },
   epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false, section: 'others' },
+  // Magic Layer Pro — FREE offline OCR mode + AI REBUILD mode, 1 credit
+  // per successful file in both modes (bgRemover precedent: browser-local
+  // work still costs 1). Order 135 sits it after adobeTracker (130);
+  // section 'others' matches the nav Others list.
+  svgVectorizer:    { enabled: true,  accessLevel: 'free',     cost: 1, requireLogin: true,  uploadLimit: 20, order: 135, featured: false, section: 'others' },
   // Public directory — free, no sign-in, no cost. requireLogin: false
   // matters: ToolNav / useToolGate default requireLogin to true when a
   // tool has no registry entry, which showed this tool as locked to
@@ -216,7 +222,7 @@ export function resolveStockBuilderActive(visibleTools, activeId) {
 // Tools that have a batch / multi-file upload queue. Admin can edit
 // `uploadLimit` for these from the Tools & Credits tab. Other tools
 // either accept a single file or don't take an upload at all.
-export const TOOLS_WITH_UPLOAD_LIMIT = ['generator', 'bgRemover', 'converter'];
+export const TOOLS_WITH_UPLOAD_LIMIT = ['generator', 'bgRemover', 'converter', 'svgVectorizer'];
 
 /**
  * Effective upload limit for a tool. Returns `Infinity` when admin has

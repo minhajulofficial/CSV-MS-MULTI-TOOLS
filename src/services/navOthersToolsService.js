@@ -50,6 +50,7 @@ export async function seedDefaultOthersTools() {
     { key: 'ditherStudio', label: 'Dither Studio', to: '/tools/dither-studio', icon: 'Grid3x3', order: 6, enabled: true },
     { key: 'halftoneStudio', label: 'Halftone Studio', to: '/tools/halftone-studio', icon: 'Dices', order: 7, enabled: true },
     { key: 'epsToJpg', label: 'AI/EPS to JPG', to: '/tools/eps-to-jpg', icon: 'FileImage', order: 8, enabled: true },
+    { key: 'svgVectorizer', label: 'Magic Layer Pro', to: '/tools/svg-vectorizer', icon: 'PenTool', order: 9, enabled: true },
   ];
   for (const t of defaults) {
     const snap = await getDoc(docRef(t.key));
@@ -64,8 +65,8 @@ export const NAV_OTHERS_FALLBACK_KEYS = [
   'usefulLinks', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',
 ];
 
-// Keys seeded by seedDefaultOthersTools (fallback keys + epsToJpg).
-export const NAV_OTHERS_SEED_KEYS = [...NAV_OTHERS_FALLBACK_KEYS, 'epsToJpg'];
+// Keys seeded by seedDefaultOthersTools (fallback keys + epsToJpg + svgVectorizer).
+export const NAV_OTHERS_SEED_KEYS = [...NAV_OTHERS_FALLBACK_KEYS, 'epsToJpg', 'svgVectorizer'];
 
 // Registry tools the sync must never create a header-box doc for.
 // adobeTracker is placed in 'others' by default but is excluded from
