@@ -10,10 +10,10 @@
 // content).
 //
 // The actual vision calls are injected (visionCall / parseJson) so this
-// module is unit-testable without keys: production wires runVisionAi +
-// extractBalancedJsonObject from aiApi.js (see svgVectorizerService.js).
-// runVisionAi takes no AbortSignal, so Stop is a guard flag checked
-// between section calls; an in-flight call's late result is ignored.
+// module is unit-testable without keys: production wires runVisionAi
+// (see svgVectorizerService.js) and the robust parseAiJson in this
+// module. runVisionAi takes no AbortSignal, so Stop is a guard flag
+// checked between section calls; an in-flight call's late result is ignored.
 
 import { xmlEscape } from './svgVectorizerFree.js';
 
@@ -46,8 +46,8 @@ export function slugifyTitle(title) {
 // Prompts (the JSON contract the model must answer with)
 // ---------------------------------------------------------------------------
 
-export function buildAnalysisPrompt() {
-  return [
+export function buildAnalysisPrompt(strict) {
+  const lines = [
     'You are a senior graphic designer rebuilding a slide/poster as structured SVG.',
     'Analyse the image and return ONLY a JSON object, no other text, no markdown fences.',
     'Exact shape:',
@@ -60,7 +60,16 @@ export function buildAnalysisPrompt() {
     '- sections are the top-level layers in paint order, background first. At most 8 sections.',
     '- each section bbox is in source pixels and must stay inside the canvas.',
     '- section ids are short PascalCase names (letters, digits, underscore only).',
-  ].join('\n');
+  ];
+  if (strict) {
+    // Retry prompt (live failure 2026-12-05): the first analysis call
+    // returned output the parser could not use, so the retry repeats
+    // the contract in the strongest possible terms.
+    lines.push(
+      'STRICT: Reply with ONLY the raw JSON object. No markdown fences, no code block, no explanation, no text before or after the JSON. Keep the JSON compact.',
+    );
+  }
+  return lines.join('\n');
 }
 
 export function buildSectionPrompt(section, title, gradientIds) {
@@ -81,6 +90,102 @@ export function buildSectionPrompt(section, title, gradientIds) {
     '- photos: rectangular photo regions only — give the local bbox and format jpeg (or png when the photo needs transparency). Do NOT describe photo content; the photo is cropped from the source image.',
     '- omit any array that is empty.',
   ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Robust AI JSON parsing (fix round 2026-12-05 — live failures)
+// ---------------------------------------------------------------------------
+
+/**
+ * All balanced {...} spans in `text`, in order. Brace counting is
+ * string-aware (braces inside "..." do not count, backslash escapes
+ * respected). A truncated object (braces never balance) yields no span
+ * for that start position. Same scan as aiApi.js extractBalancedJsonObject,
+ * but returning every span instead of only the first.
+ */
+function balancedObjectSpans(text) {
+  const spans = [];
+  let i = 0;
+  while (i < text.length) {
+    const start = text.indexOf('{', i);
+    if (start === -1) break;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let j = start;
+    for (; j < text.length; j++) {
+      const ch = text[j];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          spans.push(text.slice(start, j + 1));
+          break;
+        }
+      }
+    }
+    i = j + 1;
+  }
+  return spans;
+}
+
+/**
+ * Parse an AI JSON response robustly. The pre-fix parser (service
+ * parseVisionJson at 75b00526) only stripped ``` fences and fell back to
+ * the FIRST balanced object; the 2026-12-05 live check failed on it
+ * twice ("Failed to parse the AI response as JSON." then, on the retry
+ * button, "Design analysis failed: No usable sections in the analysis
+ * result." — the second response parsed but had no usable sections).
+ *
+ * Candidates are tried in order, each at most once:
+ *   1. the first fenced code block (```json ... ``` or ``` ... ```);
+ *   2. the whole trimmed response;
+ *   3. every balanced {...} span in the response, in order (so prose
+ *      that itself contains braces, e.g. "{see note}", does not shadow
+ *      the real JSON that follows it).
+ * Each candidate is tried as-is, then once more with trailing commas
+ * repaired (",}" -> "}", ",]" -> "]") — a common model slip.
+ * Only a plain object is accepted (the contract is always an object).
+ * Throws 'Provider returned an empty response.' for blank input and
+ * 'Failed to parse the AI response as JSON.' when nothing parses —
+ * the same messages the page already surfaces.
+ */
+export function parseAiJson(text) {
+  const raw = String(text || '');
+  if (!raw.trim()) throw new Error('Provider returned an empty response.');
+  const candidates = [];
+  const fence = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+  if (fence) candidates.push(fence[1]);
+  candidates.push(raw.trim());
+  for (const span of balancedObjectSpans(raw)) candidates.push(span);
+  const tried = new Set();
+  for (const candidate of candidates) {
+    const c = candidate.trim();
+    if (!c || tried.has(c)) continue;
+    tried.add(c);
+    try {
+      const parsed = JSON.parse(c);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
+      const repaired = c.replace(/,\s*([}\]])/g, '$1');
+      if (repaired !== c) {
+        try {
+          const parsed = JSON.parse(repaired);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        } catch {
+          // fall through to the next candidate
+        }
+      }
+    }
+  }
+  throw new Error('Failed to parse the AI response as JSON.');
 }
 
 // ---------------------------------------------------------------------------
@@ -422,14 +527,42 @@ export async function rebuildDesignFlow(deps) {
 
   onProgress('analysis', 0, 1, 'Analysing the design…');
   const full = await getFullImage();
-  const analysisRaw = await visionCall(buildAnalysisPrompt(), full.base64, full.mimeType, { maxTokens: AI_ANALYSIS_MAX_TOKENS });
-  const analysisParsed = parseJson(analysisRaw.text);
-  const checked = validateAnalysisLayout(analysisParsed, sourceWidth, sourceHeight);
-  if (!checked.layout) {
-    throw new Error(`Design analysis failed: ${checked.errors.join(' ')}`);
+  // Analysis with ONE retry (live failure 2026-12-05): the first call
+  // can return output that does not parse, or parses but has no usable
+  // sections — either way the flow used to fail outright. A visionCall
+  // THROW (providers/keys/network) is NOT retried here — it propagates
+  // unchanged, because the provider path already retries internally.
+  // Only parse/validation failures retry, once, with the stricter
+  // prompt (buildAnalysisPrompt(true)).
+  let layout = null;
+  let lastAnalysisError = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const analysisRaw = await visionCall(
+      buildAnalysisPrompt(attempt === 1),
+      full.base64,
+      full.mimeType,
+      { maxTokens: AI_ANALYSIS_MAX_TOKENS },
+    );
+    try {
+      const analysisParsed = parseJson(analysisRaw.text);
+      const checked = validateAnalysisLayout(analysisParsed, sourceWidth, sourceHeight);
+      if (checked.layout) {
+        layout = checked.layout;
+        warnings.push(...checked.warnings);
+        lastAnalysisError = null;
+        break;
+      }
+      lastAnalysisError = new Error(`Design analysis failed: ${checked.errors.join(' ')}`);
+    } catch (e) {
+      lastAnalysisError = e;
+    }
+    if (attempt === 0) {
+      warnings.push('The first analysis response was unusable — retrying once with a stricter prompt.');
+    }
   }
-  warnings.push(...checked.warnings);
-  const layout = checked.layout;
+  if (!layout) {
+    throw lastAnalysisError || new Error('Design analysis failed.');
+  }
   const gradientIds = layout.gradients.map((g) => g.id);
 
   for (let i = 0; i < layout.sections.length; i++) {

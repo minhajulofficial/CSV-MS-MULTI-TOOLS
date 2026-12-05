@@ -24,6 +24,59 @@ export function assertCvAvailable(cv) {
   }
 }
 
+/**
+ * Wait until the OpenCV.js WASM runtime has initialised and the photo
+ * module is attached, then return cv.
+ *
+ * WHY THIS EXISTS (live failure 2026-12-05): the UMD script defines
+ * `cv` synchronously, but the API functions (inpaint, Mat, ...) are
+ * only attached once the WASM runtime initialises — ~200 ms AFTER the
+ * script executes. The inpaint worker used to assert immediately after
+ * importScripts, so it ALWAYS threw "inpaint is unavailable (this
+ * build has no photo module)" even though the build DOES have the photo
+ * module. The fix round's real-browser smoke test proved it: on the
+ * exact production URL, `typeof cv.inpaint` is "undefined" right after
+ * load and "function" ~200 ms later, and a real cv.inpaint call then
+ * succeeds (window + worker, both candidate URLs).
+ *
+ * Polling is deliberate: it is race-free (works whether init already
+ * happened or happens later), unlike onRuntimeInitialized, which never
+ * fires if it is assigned after init — and unlike awaiting the Module,
+ * which never settles (the Module is thenable; see the cv test header).
+ *
+ * Resolves to `undefined` ON PURPOSE — never to the cv Module itself.
+ * Awaiting a promise that resolves to the Emscripten Module hangs
+ * forever: the await machinery calls Module.then, which calls the
+ * resolve callback with the Module again, which calls Module.then
+ * again — an infinite microtask loop that also starves timers (caught
+ * by the fix round's CPU profile: Module.then hot + a promise-hook
+ * storm, the cv test spinning for 13+ min). Callers must use the `cv`
+ * they already hold; this function only waits.
+ * Throws the same "no photo module" error as assertCvAvailable if the
+ * API never appears within `timeoutMs` (default 30 s).
+ */
+export async function waitForCvReady(cv, timeoutMs) {
+  const timeout = timeoutMs == null ? 30000 : timeoutMs;
+  const deadline = Date.now() + timeout;
+  let lastError = null;
+  while (Date.now() <= deadline) {
+    try {
+      assertCvAvailable(cv);
+      return;
+    } catch (e) {
+      lastError = e;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw (
+    lastError ||
+    new Error(
+      'OpenCV.js inpaint is unavailable (this build has no photo module). ' +
+        'Reload the page — if it persists, the FREE mode cannot run in this browser.',
+    )
+  );
+}
+
 function deleteAll(mats) {
   for (const m of mats) {
     try {

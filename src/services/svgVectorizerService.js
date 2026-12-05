@@ -17,7 +17,7 @@
 //   Arimo 400/700 woff2 (@fontsource/arimo@5.3.0) — metric-compatible
 //   with Liberation Sans / Arial, used for deterministic font measuring.
 
-import { runVisionAi, extractBalancedJsonObject } from './aiApi.js';
+import { runVisionAi } from './aiApi.js';
 import {
   SVG_VECTORIZER_CFG,
   TESSERACT_MIN_CONFIDENCE,
@@ -38,6 +38,7 @@ import {
   assembleRebuildSvg,
   layoutToReviewItems,
   applyTextCorrections,
+  parseAiJson,
 } from './svgVectorizerAi.js';
 
 export { RebuildStoppedError, assembleRebuildSvg, layoutToReviewItems, applyTextCorrections };
@@ -470,15 +471,16 @@ export async function vectorizeFree(file, options, onStage) {
 // ---------------------------------------------------------------------------
 
 function parseVisionJson(text) {
-  const safe = String(text || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
-  if (!safe) throw new Error('Provider returned an empty response.');
-  try {
-    return JSON.parse(safe);
-  } catch {
-    const balanced = extractBalancedJsonObject(safe);
-    if (balanced) return JSON.parse(balanced);
-    throw new Error('Failed to parse the AI response as JSON.');
-  }
+  // Robust parser (fix round 2026-12-05): fenced/prose-wrapped JSON,
+  // brace-in-prose shadowing, and trailing commas all defeated the old
+  // fence-strip + first-balanced-object fallback ("Failed to parse the
+  // AI response as JSON." live, 2026-12-05). parseAiJson tries the
+  // fence, the whole response, then every balanced object span, each
+  // with a trailing-comma repair — and throws the same messages the
+  // page already surfaces.
+  const safe = String(text || '');
+  if (!safe.trim()) throw new Error('Provider returned an empty response.');
+  return parseAiJson(safe);
 }
 
 async function cropPhotoDataUrl(sourceCanvas, globalRect, format) {

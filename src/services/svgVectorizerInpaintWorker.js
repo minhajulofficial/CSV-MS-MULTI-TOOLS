@@ -11,8 +11,13 @@
 // OpenCV.js itself is NOT bundled: a classic worker cannot import() the
 // ESM bundle, so the UMD build is loaded with importScripts from the
 // pinned jsDelivr URL (verified 2026-12-05: @techstark/opencv-js
-// 4.12.0-release.1; cv.inpaint / cv.INPAINT_TELEA proven at the binding
-// level, and asserted again here at runtime).
+// 4.12.0-release.1). The build DOES include the photo module — proven
+// by the fix round's real-browser smoke test (2026-12-05, headless
+// Chrome, this exact URL): typeof cv.inpaint is "undefined" immediately
+// after load and "function" ~200 ms later, INPAINT_TELEA === 1, and a
+// real cv.inpaint call succeeds in both the window and a worker. The
+// worker therefore WAITS for runtime init (waitForCvReady) before
+// asserting — asserting immediately was the 2026-12-05 live failure.
 //
 // Protocol (postMessage both ways, plain objects):
 //   main -> worker  { type: 'prepare', id, width, height, data, scale }
@@ -30,7 +35,7 @@
 //                     data is the cleaned RGBA pixels, TRANSFERRED back.
 //                   { type: 'error', id, message }
 
-import { prepareForOcr, analyzeAndClean, assertCvAvailable } from './svgVectorizerCv.js';
+import { prepareForOcr, analyzeAndClean, assertCvAvailable, waitForCvReady } from './svgVectorizerCv.js';
 
 const OPENCV_URL =
   'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js';
@@ -57,6 +62,16 @@ function loadCvInWorker() {
       if (!cv) throw new Error('OpenCV.js did not define cv after importScripts.');
       // The photo module must be present — a minimal/custom build can
       // exclude it, and inpaint would then fail silently later.
+      // WAIT for the WASM runtime to initialise FIRST: the UMD script
+      // defines `cv` synchronously, but inpaint/Mat are only attached
+      // ~200 ms later. Asserting immediately after importScripts
+      // ALWAYS reported the photo module as missing — the exact live
+      // failure of 2026-12-05 ("inpaint is unavailable (this build has
+      // no photo module)", reproduced twice incl. after reload), even
+      // though the build DOES have it (proven by the fix round's
+      // real-browser smoke test on this exact URL). waitForCvReady
+      // polls until the API appears (max 30 s) and only then asserts.
+      await waitForCvReady(cv);
       assertCvAvailable(cv);
       return cv;
     })();
