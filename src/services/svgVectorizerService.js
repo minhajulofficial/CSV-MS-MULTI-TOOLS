@@ -39,6 +39,9 @@ import {
   layoutToReviewItems,
   applyTextCorrections,
   parseAiJson,
+  sectionCropSize,
+  applyOcrReconciliation,
+  layoutNeedsOcrCheck,
 } from './svgVectorizerAi.js';
 
 export { RebuildStoppedError, assembleRebuildSvg, layoutToReviewItems, applyTextCorrections };
@@ -54,7 +57,6 @@ export const ARIMO_FONTS = {
 export const MAX_DECODE_PIXELS = 40_000_000;
 
 const AI_FULL_MAX_DIM = 1536;
-const AI_SECTION_MAX_DIM = 1024;
 const PHOTO_MAX_DIM = 2048;
 
 // ---------------------------------------------------------------------------
@@ -470,6 +472,42 @@ export async function vectorizeFree(file, options, onStage) {
 // AI REBUILD mode pipeline
 // ---------------------------------------------------------------------------
 
+/**
+ * OCR lines for the whole source image, in source coordinates.
+ * Used only by the AI-mode OCR cross-check (small-text repair). Mirrors
+ * the FREE-mode line extraction (confidence filter + ocrScale division),
+ * but upscales with a plain canvas draw instead of the inpaint worker
+ * — the AI flow must not depend on the OpenCV worker.
+ */
+async function ocrFullImageLines(sourceCanvas) {
+  const worker = await ensureTesseract();
+  const scale = SVG_VECTORIZER_CFG.ocrScale;
+  const up = document.createElement('canvas');
+  up.width = Math.max(1, Math.round(sourceCanvas.width * scale));
+  up.height = Math.max(1, Math.round(sourceCanvas.height * scale));
+  up.getContext('2d').drawImage(sourceCanvas, 0, 0, up.width, up.height);
+  const blob = await new Promise((resolve, reject) => {
+    up.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the image for OCR.'))), 'image/png');
+  });
+  const ocr = await worker.recognize(blob);
+  const lines = ((ocr && ocr.data && ocr.data.lines) || []).filter(
+    (line) => line && typeof line.text === 'string' && line.text.trim() !== '' && Number(line.confidence) >= TESSERACT_MIN_CONFIDENCE,
+  );
+  return lines.map((line) => {
+    const b = line.bbox || {};
+    return {
+      text: line.text.trim(),
+      confidence: Number(line.confidence),
+      bbox: {
+        x0: (b.x0 || 0) / scale,
+        y0: (b.y0 || 0) / scale,
+        x1: (b.x1 || 0) / scale,
+        y1: (b.y1 || 0) / scale,
+      },
+    };
+  });
+}
+
 function parseVisionJson(text) {
   // Robust parser (fix round 2026-12-05): fenced/prose-wrapped JSON,
   // brace-in-prose shadowing, and trailing commas all defeated the old
@@ -517,14 +555,19 @@ export async function rebuildWithAi(file, options, onProgress, isStopped) {
   const fullBase64 = await canvasToBase64Jpeg(fullCanvas);
   const getFullImage = async () => ({ base64: fullBase64, mimeType: 'image/jpeg' });
   const getSectionImage = async (section) => {
+    // Upscale the crop so small text stays legible to the model (live
+    // 2026-12-05: the 82x1024 sidebar strip went in at native size and
+    // its 7px text came back as 5–6 char fragments). sectionCropSize
+    // raises the short side to 512px within the long-side/pixel caps;
+    // already-legible crops are sent at native size.
     const b = section.bbox;
+    const { width, height } = sectionCropSize(b.w, b.h);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(b.w));
-    canvas.height = Math.max(1, Math.round(b.h));
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(sourceCanvas, b.x, b.y, b.w, b.h, 0, 0, canvas.width, canvas.height);
-    const resized = resizedCanvas(canvas, AI_SECTION_MAX_DIM);
-    return { base64: await canvasToBase64Jpeg(resized), mimeType: 'image/jpeg' };
+    ctx.drawImage(sourceCanvas, b.x, b.y, b.w, b.h, 0, 0, width, height);
+    return { base64: await canvasToBase64Jpeg(canvas), mimeType: 'image/jpeg' };
   };
   const visionCall = async (prompt, imageBase64, mimeType, callOpts) => {
     const out = await runVisionAi(prompt, imageBase64, mimeType, {
@@ -536,7 +579,7 @@ export async function rebuildWithAi(file, options, onProgress, isStopped) {
     return { text: out.text };
   };
 
-  const { layout, warnings } = await rebuildDesignFlow({
+  let { layout, warnings } = await rebuildDesignFlow({
     visionCall,
     parseJson: parseVisionJson,
     getFullImage,
@@ -546,6 +589,24 @@ export async function rebuildWithAi(file, options, onProgress, isStopped) {
     onProgress: (s, d, t, l) => stage(s, d, t, l),
     isStopped,
   });
+
+  // OCR cross-check (AI-quality round 2026-12-05): the model misreads
+  // small text in tight crops and returns fragments ('PROJE'). Run
+  // Tesseract once on the full image and let OCR repair truncated
+  // small texts (prefix-gated, so a wrong OCR read cannot corrupt a
+  // good AI text). Advisory only — any OCR failure is swallowed and
+  // the rebuild proceeds with the AI texts as returned.
+  if (layoutNeedsOcrCheck(layout)) {
+    try {
+      stage('ocr', 0, 1, 'Cross-checking small text with OCR…');
+      const ocrLines = await ocrFullImageLines(sourceCanvas);
+      const reconciled = applyOcrReconciliation(layout, ocrLines);
+      layout = reconciled.layout;
+      warnings.push(...reconciled.warnings);
+    } catch (e) {
+      warnings.push(`OCR cross-check skipped (${e.message}).`);
+    }
+  }
 
   stage('photos', 0, 1, 'Embedding photo regions…');
   const photoDataUrls = new Map();

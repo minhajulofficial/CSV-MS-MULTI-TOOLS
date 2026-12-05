@@ -18,7 +18,12 @@
 import { xmlEscape } from './svgVectorizerFree.js';
 
 export const AI_MAX_SECTIONS = 8;
-export const AI_ANALYSIS_MAX_TOKENS = 2048;
+// Raised 2048 -> 4096 (AI-quality round 2026-12-05): the fix round's own
+// REPORT §6.3 flagged that a truncated analysis JSON could still occur,
+// and the live 2026-12-05 run's first analysis was unusable — a larger
+// budget leaves room for all 8 sections. Per-section calls already use
+// 4096.
+export const AI_ANALYSIS_MAX_TOKENS = 4096;
 export const AI_SECTION_MAX_TOKENS = 4096;
 
 const TEXT_WEIGHTS = new Set(['normal', 'bold', '900', '400', '700']);
@@ -59,6 +64,7 @@ export function buildAnalysisPrompt(strict) {
     '- gradients: invent semantic ids ending in Grad, with hex stops. Omit the array if the design has no gradients.',
     '- sections are the top-level layers in paint order, background first. At most 8 sections.',
     '- each section bbox is in source pixels and must stay inside the canvas.',
+    '- bbox numbers are plain numbers in source pixels (never strings, never 0–1 fractions).',
     '- section ids are short PascalCase names (letters, digits, underscore only).',
   ];
   if (strict) {
@@ -87,6 +93,7 @@ export function buildSectionPrompt(section, title, gradientIds) {
     '- shapes: type is rect, circle, ellipse, polygon or path. Keep the count small — only the shapes that define the section.',
     `- ${grads}`,
     '- texts: one object per visible text line. Copy the text EXACTLY, numbers included. x/y are the text position in local pixels, size in px, weight is normal, bold or 900, fill is a hex colour, anchor is start (default) or middle for centred text.',
+    '- if a text is small, read it carefully letter by letter — never shorten or truncate a word.',
     '- photos: rectangular photo regions only — give the local bbox and format jpeg (or png when the photo needs transparency). Do NOT describe photo content; the photo is cropped from the source image.',
     '- omit any array that is empty.',
   ].join('\n');
@@ -196,8 +203,94 @@ function isFiniteNumber(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+/**
+ * Coerce a model number: plain numbers pass through; numeric strings
+ * ("120", "0.5") become numbers; anything else is NaN. Gemini
+ * sometimes returns bbox/coordinate numbers as strings.
+ */
+function toFiniteNumber(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  return NaN;
+}
+
 function validHex(color) {
   return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color);
+}
+
+/**
+ * Normalize one section bbox into source-pixel {x, y, w, h}.
+ * Accepts the forms Gemini actually returns:
+ *   - {x, y, w, h} with plain numbers (the contract);
+ *   - the same with numeric strings ("120") — coerced;
+ *   - normalized 0–1 coordinates (all four fields in [0, 1]) — scaled
+ *     by the canvas size;
+ *   - {x1, y1, x2, y2} (or string variants) — converted to x/y/w/h.
+ * Out-of-bounds boxes are CLAMPED to the canvas instead of dropped.
+ * Returns { bbox, notes } (notes name what was normalized, for the
+ * review warnings) or null when truly unrecoverable: no numeric info
+ * at all, w/h <= 0 after coercion, or the box lies entirely outside
+ * the canvas.
+ */
+export function normalizeSectionBbox(b, width, height) {
+  if (!b || typeof b !== 'object') return null;
+  let x;
+  let y;
+  let w;
+  let h;
+  let form = 'pixels';
+  if (b.x2 != null || b.y2 != null) {
+    // x1/y1/x2/y2 form (x1/y1 default to 0 / to x/y when absent).
+    x = toFiniteNumber(b.x1 != null ? b.x1 : b.x != null ? b.x : 0);
+    y = toFiniteNumber(b.y1 != null ? b.y1 : b.y != null ? b.y : 0);
+    const x2 = toFiniteNumber(b.x2);
+    const y2 = toFiniteNumber(b.y2);
+    if (![x, y, x2, y2].every((v) => Number.isFinite(v))) return null;
+    w = x2 - x;
+    h = y2 - y;
+    form = 'x1/y1/x2/y2';
+  } else {
+    x = toFiniteNumber(b.x);
+    y = toFiniteNumber(b.y);
+    w = toFiniteNumber(b.w);
+    h = toFiniteNumber(b.h);
+    if (![x, y, w, h].every((v) => Number.isFinite(v))) return null;
+  }
+  const notes = [];
+  const rawFields = form === 'x1/y1/x2/y2' ? [b.x1, b.y1, b.x2, b.y2] : [b.x, b.y, b.w, b.h];
+  if (rawFields.some((v) => typeof v === 'string')) {
+    notes.push('bbox numbers were strings and were coerced to numbers');
+  }
+  if (form === 'x1/y1/x2/y2') notes.push('bbox was in x1/y1/x2/y2 form and was converted to x/y/w/h');
+  // Normalized 0–1 coordinates: coherent only when ALL four fields are
+  // in [0, 1] AND at least one is strictly fractional (0 < v < 1). An
+  // exact {0, 0, 1, 1} is ambiguous — normalized full-canvas or a 1px
+  // box — and is read as pixels (and dropped, w/h < 4), matching the
+  // pre-existing "1x1 section is invalid" pin. A mixed form (pixel
+  // x/y with fractional w/h) is incoherent and drops below.
+  const inUnit = (v) => v >= 0 && v <= 1;
+  const hasFraction = [x, y, w, h].some((v) => v > 0 && v < 1);
+  if (inUnit(x) && inUnit(y) && inUnit(w) && inUnit(h) && w > 0 && h > 0 && hasFraction) {
+    x *= width;
+    y *= height;
+    w *= width;
+    h *= height;
+    notes.push('bbox was in normalized 0–1 coordinates and was scaled to source pixels');
+  }
+  if (w <= 0 || h <= 0) return null;
+  // Clamp to the canvas instead of dropping.
+  const cx = Math.max(0, Math.min(Math.round(x), width - 1));
+  const cy = Math.max(0, Math.min(Math.round(y), height - 1));
+  const cw = Math.min(Math.round(w), width - cx);
+  const ch = Math.min(Math.round(h), height - cy);
+  if (cx !== Math.round(x) || cy !== Math.round(y) || cw !== Math.round(w) || ch !== Math.round(h)) {
+    notes.push('bbox was clamped to the canvas');
+  }
+  if (cw < 4 || ch < 4) return null;
+  return { bbox: { x: cx, y: cy, w: cw, h: ch }, notes };
 }
 
 /**
@@ -256,11 +349,24 @@ export function validateAnalysisLayout(obj, sourceWidth, sourceHeight) {
   const sections = [];
   const seenIds = new Set();
   for (const s of obj.sections.slice(0, AI_MAX_SECTIONS)) {
-    if (!s || !s.bbox) continue;
-    const b = s.bbox;
-    if (![b.x, b.y, b.w, b.h].every(isFiniteNumber) || b.w < 4 || b.h < 4) {
+    if (!s) continue;
+    if (!s.bbox) {
+      warnings.push(`Section "${s.name || s.id || '?'}" has no bbox and was skipped.`);
+      continue;
+    }
+    // Normalize instead of dropping (AI-quality round 2026-12-05): the
+    // live run dropped two sections ("Strategic Highlights and Expected
+    // Outcomes", "Project Metrics and Footer Info") with only an
+    // 'invalid bbox' warning — the old check required all four fields
+    // to be finite numbers, so string numbers, normalized 0–1 coords
+    // and x1/y1/x2/y2 boxes were all silently dropped.
+    const normalized = normalizeSectionBbox(s.bbox, sourceWidth, sourceHeight);
+    if (!normalized) {
       warnings.push(`Section "${s.name || s.id || '?'}" has an invalid bbox and was skipped.`);
       continue;
+    }
+    for (const note of normalized.notes) {
+      warnings.push(`Section "${s.name || s.id || '?'}": ${note}.`);
     }
     let id = sanitizeId(s.id || s.name, `Section_${sections.length + 1}`);
     if (seenIds.has(id)) id = `${id}_${sections.length + 1}`;
@@ -268,12 +374,7 @@ export function validateAnalysisLayout(obj, sourceWidth, sourceHeight) {
     sections.push({
       id,
       name: String(s.name || id),
-      bbox: {
-        x: Math.max(0, Math.round(b.x)),
-        y: Math.max(0, Math.round(b.y)),
-        w: Math.min(Math.round(b.w), width - Math.max(0, Math.round(b.x))),
-        h: Math.min(Math.round(b.h), height - Math.max(0, Math.round(b.y))),
-      },
+      bbox: normalized.bbox,
       shapes: [],
       texts: [],
       photos: [],
@@ -327,7 +428,11 @@ export function validateSectionLayout(obj, gradientIds) {
       if (!s || typeof s.type !== 'string') continue;
       const shape = { type: s.type };
       const nums = ['x', 'y', 'w', 'h', 'rx', 'cx', 'cy', 'r', 'strokeWidth', 'opacity'];
-      for (const k of nums) if (isFiniteNumber(s[k])) shape[k] = s[k];
+      // Numeric strings coerced (same model quirk as analysis bboxes).
+      for (const k of nums) {
+        const v = toFiniteNumber(s[k]);
+        if (Number.isFinite(v)) shape[k] = v;
+      }
       if (typeof s.points === 'string') shape.points = s.points;
       if (typeof s.d === 'string') shape.d = s.d;
       shape.fill = resolveFill(s.fill, `shape ${s.type}`);
@@ -339,39 +444,196 @@ export function validateSectionLayout(obj, gradientIds) {
   if (Array.isArray(obj.texts)) {
     for (const t of obj.texts) {
       if (!t || typeof t.text !== 'string' || t.text.trim() === '') continue;
-      if (!isFiniteNumber(t.x) || !isFiniteNumber(t.y) || !isFiniteNumber(t.size)) {
+      const tx = toFiniteNumber(t.x);
+      const ty = toFiniteNumber(t.y);
+      const tsize = toFiniteNumber(t.size);
+      if (![tx, ty, tsize].every(Number.isFinite)) {
         warnings.push(`Text "${String(t.text).slice(0, 30)}" is missing position/size and was skipped.`);
         continue;
       }
       let weight = TEXT_WEIGHTS.has(String(t.weight)) ? String(t.weight) : 'normal';
       if (weight === '700') weight = 'bold';
       if (weight === '400') weight = 'normal';
+      const ls = toFiniteNumber(t.letterSpacing);
       texts.push({
-        x: t.x,
-        y: t.y,
-        size: Math.max(6, Math.min(200, t.size)),
+        x: tx,
+        y: ty,
+        size: Math.max(6, Math.min(200, tsize)),
         weight,
         fill: validHex(t.fill) ? t.fill.toUpperCase() : '#111111',
         anchor: t.anchor === 'middle' || t.anchor === 'end' ? t.anchor : 'start',
         text: t.text,
-        letterSpacing: isFiniteNumber(t.letterSpacing) ? t.letterSpacing : null,
+        letterSpacing: Number.isFinite(ls) ? ls : null,
       });
     }
   }
   const photos = [];
   if (Array.isArray(obj.photos)) {
     for (const p of obj.photos) {
-      if (!p || ![p.x, p.y, p.w, p.h].every(isFiniteNumber) || p.w < 4 || p.h < 4) continue;
+      if (!p) continue;
+      const px = toFiniteNumber(p.x);
+      const py = toFiniteNumber(p.y);
+      const pw = toFiniteNumber(p.w);
+      const ph = toFiniteNumber(p.h);
+      if (![px, py, pw, ph].every(Number.isFinite) || pw < 4 || ph < 4) continue;
       photos.push({
-        x: p.x,
-        y: p.y,
-        w: p.w,
-        h: p.h,
+        x: px,
+        y: py,
+        w: pw,
+        h: ph,
         format: p.format === 'png' ? 'png' : 'jpeg',
       });
     }
   }
   return { section: { shapes, texts, photos }, errors, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// Section-crop sizing + OCR cross-check (AI-quality round 2026-12-05)
+// ---------------------------------------------------------------------------
+
+/** Section crops are upscaled so small text stays legible to the model. */
+export const SECTION_CROP_MIN_SHORT_SIDE = 512;
+export const SECTION_CROP_MAX_LONG_SIDE = 4096;
+export const SECTION_CROP_MAX_PIXELS = 4_000_000;
+
+/**
+ * Size for a section crop sent to the vision call. The live 2026-12-05
+ * run sent the 82x1024 sidebar strip at native resolution, so its 7px
+ * text was illegible and the model returned 5–6 char fragments
+ * ('PROJE', 'OVERVI', 'Annual Expenc'). The crop is upscaled until its
+ * short side is 512px, bounded by a 4096px long side and a 4 MP total;
+ * crops already above the caps are downscaled to fit. A crop that needs
+ * upscaling is never downscaled below its native size.
+ * Returns { scale, width, height } (integers for width/height).
+ */
+export function sectionCropSize(w, h) {
+  const width = Math.max(1, Math.round(w));
+  const height = Math.max(1, Math.round(h));
+  const minSide = Math.min(width, height);
+  const maxSide = Math.max(width, height);
+  const needsUpscale = minSide < SECTION_CROP_MIN_SHORT_SIDE;
+  let scale = needsUpscale ? SECTION_CROP_MIN_SHORT_SIDE / minSide : 1;
+  scale = Math.min(
+    scale,
+    SECTION_CROP_MAX_LONG_SIDE / maxSide,
+    Math.sqrt(SECTION_CROP_MAX_PIXELS / (width * height)),
+  );
+  if (needsUpscale) scale = Math.max(scale, 1);
+  return {
+    scale,
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+/** AI texts smaller than this (source px) are cross-checked with OCR. */
+export const OCR_CROSSCHECK_MAX_SIZE = 16;
+/** OCR lines below this confidence are ignored. */
+export const OCR_CROSSCHECK_MIN_CONFIDENCE = 50;
+
+function normalizeOcrText(s) {
+  return String(s || '').trim().replace(/\s+/g, ' ');
+}
+
+/** Strip trailing characters that are not letters/digits (model junk like '!' in 'USD 44!'). */
+function stripTrailingJunk(s) {
+  return String(s || '').replace(/[^A-Za-z0-9]+$/g, '');
+}
+
+/**
+ * Repair truncated small AI texts using OCR lines.
+ *
+ * The model misreads small text in tight crops and returns fragments
+ * ('PROJE' for 'PROJECT', 'USD 44!' for 'USD 440 Billion'). Tesseract
+ * reads the same text from the full image. A replacement happens only
+ * when ALL of these hold, so a wrong OCR read cannot corrupt a good
+ * AI text:
+ *   - the AI text is small (size < OCR_CROSSCHECK_MAX_SIZE);
+ *   - an OCR line of sufficient confidence has a bbox whose
+ *     tolerance-expanded box contains the AI text's anchor point
+ *     (section-local coords converted with sectionBbox);
+ *   - the OCR text starts with the AI text (case-insensitive, after
+ *     stripping trailing junk) and is strictly longer.
+ * Returns { texts, replaced: [{ index, from, to }] } — the input array
+ * is not mutated.
+ */
+export function reconcileAiTextsWithOcr(aiTexts, ocrLines, sectionBbox, opts = {}) {
+  const maxSize = opts.maxSize != null ? opts.maxSize : OCR_CROSSCHECK_MAX_SIZE;
+  const minConfidence = opts.minConfidence != null ? opts.minConfidence : OCR_CROSSCHECK_MIN_CONFIDENCE;
+  const tolerance = opts.tolerancePx != null ? opts.tolerancePx : 12;
+  const lines = Array.isArray(ocrLines) ? ocrLines : [];
+  const baseX = sectionBbox && Number.isFinite(toFiniteNumber(sectionBbox.x)) ? toFiniteNumber(sectionBbox.x) : 0;
+  const baseY = sectionBbox && Number.isFinite(toFiniteNumber(sectionBbox.y)) ? toFiniteNumber(sectionBbox.y) : 0;
+  const texts = (aiTexts || []).map((t) => ({ ...t }));
+  const replaced = [];
+  texts.forEach((t, index) => {
+    if (!t || typeof t.text !== 'string') return;
+    const size = toFiniteNumber(t.size);
+    if (!Number.isFinite(size) || size >= maxSize) return;
+    const stripped = stripTrailingJunk(normalizeOcrText(t.text));
+    if (stripped.length < 2) return;
+    const tx = toFiniteNumber(t.x);
+    const ty = toFiniteNumber(t.y);
+    const gx = baseX + (Number.isFinite(tx) ? tx : 0);
+    const gy = baseY + (Number.isFinite(ty) ? ty : 0);
+    let best = null;
+    for (const line of lines) {
+      if (!line || typeof line.text !== 'string') continue;
+      if (Number(line.confidence) < minConfidence) continue;
+      const b = line.bbox || {};
+      const x0 = toFiniteNumber(b.x0);
+      const y0 = toFiniteNumber(b.y0);
+      const x1 = toFiniteNumber(b.x1);
+      const y1 = toFiniteNumber(b.y1);
+      if (![x0, y0, x1, y1].every(Number.isFinite)) continue;
+      if (gx < x0 - tolerance || gx > x1 + tolerance) continue;
+      if (gy < y0 - tolerance || gy > y1 + tolerance) continue;
+      const ocrText = normalizeOcrText(line.text);
+      if (ocrText.length <= stripped.length) continue;
+      if (!ocrText.toLowerCase().startsWith(stripped.toLowerCase())) continue;
+      if (
+        !best ||
+        Number(line.confidence) > Number(best.line.confidence) ||
+        (Number(line.confidence) === Number(best.line.confidence) && ocrText.length > best.ocrText.length)
+      ) {
+        best = { line, ocrText };
+      }
+    }
+    if (best) {
+      replaced.push({ index, from: t.text, to: best.ocrText });
+      texts[index] = { ...t, text: best.ocrText };
+    }
+  });
+  return { texts, replaced };
+}
+
+/** True when the layout has any text small enough to OCR cross-check. */
+export function layoutNeedsOcrCheck(layout, maxSize = OCR_CROSSCHECK_MAX_SIZE) {
+  return (layout.sections || []).some((s) =>
+    (s.texts || []).some((t) => Number.isFinite(toFiniteNumber(t.size)) && toFiniteNumber(t.size) < maxSize),
+  );
+}
+
+/**
+ * Apply the OCR cross-check to every section of a layout.
+ * Returns { layout, warnings, replacedCount } — the input layout is not
+ * mutated (deep copy, like applyTextCorrections).
+ */
+export function applyOcrReconciliation(layout, ocrLines, opts = {}) {
+  const next = JSON.parse(JSON.stringify(layout));
+  const warnings = [];
+  let replacedCount = 0;
+  for (const section of next.sections || []) {
+    const { texts, replaced } = reconcileAiTextsWithOcr(section.texts || [], ocrLines, section.bbox, opts);
+    if (!replaced.length) continue;
+    section.texts = texts;
+    replacedCount += replaced.length;
+    for (const r of replaced) {
+      warnings.push(`Section "${section.name}": text "${r.from}" corrected to "${r.to}" from OCR.`);
+    }
+  }
+  return { layout: next, warnings, replacedCount };
 }
 
 // ---------------------------------------------------------------------------
