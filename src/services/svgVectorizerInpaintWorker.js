@@ -9,15 +9,18 @@
 // chunk — no build-config change, no new dependency.
 //
 // OpenCV.js itself is NOT bundled: a classic worker cannot import() the
-// ESM bundle, so the UMD build is loaded with importScripts from the
-// pinned jsDelivr URL (verified 2026-12-05: @techstark/opencv-js
-// 4.12.0-release.1). The build DOES include the photo module — proven
-// by the fix round's real-browser smoke test (2026-12-05, headless
-// Chrome, this exact URL): typeof cv.inpaint is "undefined" immediately
-// after load and "function" ~200 ms later, INPAINT_TELEA === 1, and a
-// real cv.inpaint call succeeds in both the window and a worker. The
-// worker therefore WAITS for runtime init (waitForCvReady) before
-// asserting — asserting immediately was the 2026-12-05 live failure.
+// ESM bundle, so the UMD build is loaded by loadCvFromCandidates
+// (svgVectorizerCv.js): fetch (bounded per candidate) + importScripts
+// on a blob URL, trying the site's own copy first, then jsDelivr, then
+// unpkg (reliability round 2026-12-06 — jsDelivr alone never finished
+// loading on the user's connection, 90 s timeout, three times). The
+// build DOES include the photo module — proven by the fix round's
+// real-browser smoke test (2026-12-05, headless Chrome, the jsDelivr
+// URL): typeof cv.inpaint is "undefined" immediately after load and
+// "function" ~200 ms later, INPAINT_TELEA === 1, and a real cv.inpaint
+// call succeeds in both the window and a worker. The worker therefore
+// WAITS for runtime init (waitForCvReady) before asserting — asserting
+// immediately was the 2026-12-05 live failure.
 //
 // Protocol (postMessage both ways, plain objects):
 //   main -> worker  { type: 'prepare', id, width, height, data, scale }
@@ -27,6 +30,8 @@
 //                   { type: 'cancel' } sets the between-boxes flag.
 //   worker -> main  { type: 'ready' }            posted once OpenCV.js
 //                     loaded AND the inpaint assertion passed.
+//                   { type: 'load-progress', label }
+//                     posted per load attempt (which source is tried).
 //                   { type: 'load-error', message }
 //                     OpenCV.js could not load, or cv.inpaint is missing
 //                     (build without the photo module).
@@ -35,10 +40,7 @@
 //                     data is the cleaned RGBA pixels, TRANSFERRED back.
 //                   { type: 'error', id, message }
 
-import { prepareForOcr, analyzeAndClean, assertCvAvailable, waitForCvReady } from './svgVectorizerCv.js';
-
-const OPENCV_URL =
-  'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js';
+import { prepareForOcr, analyzeAndClean, loadCvFromCandidates, OPENCV_CANDIDATES } from './svgVectorizerCv.js';
 
 // `self` is the worker scope here (this file only ever runs in a
 // worker); the react-app rule restricts it because in a window
@@ -52,29 +54,19 @@ let cvPromise = null;
 
 function loadCvInWorker() {
   if (!cvPromise) {
-    cvPromise = (async () => {
-      if (typeof workerScope.cv === 'undefined') {
-        // UMD build: a classic worker's importScripts executes it in
-        // the worker's global scope, defining workerScope.cv.
-        workerScope.importScripts(OPENCV_URL);
-      }
-      const cv = workerScope.cv;
-      if (!cv) throw new Error('OpenCV.js did not define cv after importScripts.');
-      // The photo module must be present — a minimal/custom build can
-      // exclude it, and inpaint would then fail silently later.
-      // WAIT for the WASM runtime to initialise FIRST: the UMD script
-      // defines `cv` synchronously, but inpaint/Mat are only attached
-      // ~200 ms later. Asserting immediately after importScripts
-      // ALWAYS reported the photo module as missing — the exact live
-      // failure of 2026-12-05 ("inpaint is unavailable (this build has
-      // no photo module)", reproduced twice incl. after reload), even
-      // though the build DOES have it (proven by the fix round's
-      // real-browser smoke test on this exact URL). waitForCvReady
-      // polls until the API appears (max 30 s) and only then asserts.
-      await waitForCvReady(cv);
-      assertCvAvailable(cv);
-      return cv;
-    })();
+    // loadCvFromCandidates resolves to undefined, NEVER to the cv
+    // Module (see svgVectorizerCv.js: the Emscripten Module is
+    // thenable, so awaiting a promise that resolves TO it deadlocks
+    // in a microtask loop). Read the Module from the worker scope
+    // AFTER awaiting — never `return cv` here and never
+    // `const cv = await loadCvInWorker()` at the call site (the HEAD
+    // code did both, which is why FREE mode never posted 'ready' once
+    // OpenCV.js had loaded: the main thread's timeout then fired).
+    cvPromise = loadCvFromCandidates(OPENCV_CANDIDATES, {
+      importScripts: (url) => workerScope.importScripts(url),
+      getCv: () => workerScope.cv,
+      onProgress: (label) => workerScope.postMessage({ type: 'load-progress', label }),
+    });
   }
   return cvPromise;
 }
@@ -94,7 +86,13 @@ workerScope.onmessage = async (event) => {
   if (msg.type !== 'prepare' && msg.type !== 'analyze') return;
   const id = msg.id;
   try {
-    const cv = await loadCvInWorker();
+    // Read the Module from the worker scope AFTER awaiting the load —
+    // never `const cv = await loadCvInWorker()`: loadCvInWorker's
+    // promise resolves to undefined, and awaiting a promise that
+    // resolves TO the thenable Emscripten Module deadlocks (see
+    // loadCvInWorker above; the HEAD code did exactly that).
+    await loadCvInWorker();
+    const cv = workerScope.cv;
     const image = { width: msg.width, height: msg.height, data: msg.data };
     if (msg.type === 'prepare') {
       cancelled = false;

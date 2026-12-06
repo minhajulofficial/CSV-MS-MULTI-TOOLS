@@ -77,6 +77,142 @@ export async function waitForCvReady(cv, timeoutMs) {
   );
 }
 
+/**
+ * OpenCV.js load candidates (reliability round 2026-12-06).
+ *
+ * Live 2026-12-06: jsDelivr never finished loading on the user's
+ * connection (90 s timeout, three times on the device browser and
+ * once in the cloud browser) although the same URL loaded in live
+ * check #1 — a single CDN is a single point of failure. The loader
+ * now tries, in order: the site's own copy (same origin, fastest
+ * once the user has uploaded it — see REPORT §3), jsDelivr (the
+ * pinned URL), unpkg (the same npm package from a second CDN).
+ *
+ * The @techstark 4.12.0-release.1 UMD build embeds its WASM as a
+ * base64 data URI INSIDE opencv.js (verified in the installed
+ * package: wasmBinaryFile is a data: URI, and dist/ contains no
+ * .wasm file) — so there is no separate wasm file to locate: any
+ * mirror of the same opencv.js file works as-is, and self-hosting
+ * needs exactly one file (public/opencv/opencv.js).
+ */
+export const OPENCV_CANDIDATES = [
+  { label: 'this site', scriptUrl: '/opencv/opencv.js' },
+  {
+    label: 'jsDelivr',
+    scriptUrl: 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js',
+  },
+  {
+    label: 'unpkg',
+    scriptUrl: 'https://unpkg.com/@techstark/opencv-js@4.12.0-release.1/dist/opencv.js',
+  },
+];
+
+/** Per-candidate download budget: a stalled CDN must not eat the whole run. */
+export const OPENCV_CANDIDATE_TIMEOUT_MS = 60000;
+
+/**
+ * Fetch a URL's text with a hard timeout (AbortController).
+ * Throws on timeout, network error, or HTTP error.
+ */
+export async function fetchTextWithTimeout(url, timeoutMs, fetchImpl) {
+  const doFetch = fetchImpl || fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await doFetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error(`Timed out after ${Math.round(timeoutMs / 1000)} s`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Load OpenCV.js from the first candidate that works.
+ *
+ * hooks: { importScripts, getCv, onProgress, fetchImpl, createObjectUrl, revokeObjectUrl }
+ *   - importScripts(url): loads a script URL into the global scope (required).
+ *   - getCv(): returns the cv namespace once defined, undefined before.
+ *   - onProgress(label): called with a human-readable label per attempt.
+ *   - fetchImpl: fetch-compatible function (defaults to global fetch).
+ *   - createObjectUrl/revokeObjectUrl: default to URL.createObjectURL/revokeObjectURL.
+ *
+ * The script is downloaded with fetch (bounded per candidate) and then
+ * executed via importScripts on a blob URL — importScripts alone has NO
+ * timeout, so a stalled CDN used to hang the worker until the
+ * main-thread 90 s timeout killed the whole load (live 2026-12-06).
+ * A candidate that answers HTML (the site's SPA fallback for a missing
+ * /opencv/opencv.js) is treated as missing, not as a script.
+ * A candidate whose script executed far enough to define cv but never
+ * initialised is a build problem, not a CDN problem — the loop stops
+ * there instead of trying further candidates.
+ *
+ * Resolves to `undefined`, NEVER to the cv Module — callers read the
+ * Module via hooks.getCv() AFTER awaiting. The Emscripten Module is
+ * thenable (the @techstark build defines Module.then = func => {
+ * if (calledRun) func(Module) ... }), so awaiting a promise that
+ * resolves TO the Module assimilates forever in a microtask loop
+ * (~100% CPU, no further messages, timers starved) — the exact live
+ * 2026-12-06 FREE failure ("took too long to load (90 s)" although
+ * the load itself finished in ~2 s), and the same trap the fix round
+ * already hit in waitForCvReady (which resolves undefined for this
+ * reason). Proven in Node: `await Promise.resolve(Module)` hangs
+ * (killed by timeout 5); `await Promise.resolve(undefined)` resolves
+ * instantly. The HEAD worker had the same latent bug: its
+ * loadCvInWorker returned cv and onmessage did
+ * `const cv = await loadCvInWorker()`.
+ */
+export async function loadCvFromCandidates(candidates, hooks) {
+  const h = hooks || {};
+  const importScriptsFn = h.importScripts;
+  if (typeof importScriptsFn !== 'function') {
+    throw new Error('loadCvFromCandidates needs hooks.importScripts.');
+  }
+  const getCv = h.getCv || (() => undefined);
+  const onProgress = h.onProgress || (() => {});
+  const createObjectUrl = h.createObjectUrl || ((blob) => URL.createObjectURL(blob));
+  const revokeObjectUrl = h.revokeObjectUrl || ((url) => URL.revokeObjectURL(url));
+  const errors = [];
+  for (const candidate of candidates || []) {
+    try {
+      onProgress(`Loading OpenCV.js from ${candidate.label}…`);
+      const text = await fetchTextWithTimeout(candidate.scriptUrl, OPENCV_CANDIDATE_TIMEOUT_MS, h.fetchImpl);
+      // The site's SPA fallback answers unknown paths with index.html
+      // (HTTP 200, text/html) — that is not a script.
+      const head = text.slice(0, 2048);
+      if (/<!doctype html/i.test(head) || /<\s*html[\s>]/i.test(head)) {
+        throw new Error('Not found (the server answered with an HTML page).');
+      }
+      const blobUrl = createObjectUrl(new Blob([text], { type: 'text/javascript' }));
+      try {
+        importScriptsFn(blobUrl);
+      } finally {
+        revokeObjectUrl(blobUrl);
+      }
+      const cv = getCv();
+      if (!cv) throw new Error('OpenCV.js did not define cv after importScripts.');
+      await waitForCvReady(cv);
+      assertCvAvailable(cv);
+      // Resolve to undefined, NEVER to cv — see the JSDoc above
+      // (the Emscripten Module is thenable; awaiting it deadlocks).
+      return;
+    } catch (e) {
+      errors.push(`${candidate.label}: ${e.message || String(e)}`);
+      // A script that executed far enough to define cv would fight a
+      // second copy — stop trying further candidates.
+      if (typeof getCv() !== 'undefined') {
+        throw new Error(
+          `OpenCV.js started from ${candidate.label} but did not initialise: ${e.message || String(e)}`,
+        );
+      }
+    }
+  }
+  throw new Error(`OpenCV.js could not be loaded from any source. Tried: ${errors.join(' | ')}`);
+}
+
 function deleteAll(mats) {
   for (const m of mats) {
     try {

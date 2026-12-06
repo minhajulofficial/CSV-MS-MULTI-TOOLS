@@ -90,11 +90,11 @@ export function buildAnalysisPrompt(strict) {
   return lines.join('\n');
 }
 
-export function buildSectionPrompt(section, title, gradientIds) {
+export function buildSectionPrompt(section, title, gradientIds, strict) {
   const grads = (gradientIds || []).length
     ? `Only these gradients exist (use fill "url(#id)" or a hex colour): ${gradientIds.join(', ')}.`
     : 'There are no gradients in this design — use hex fills only.';
-  return [
+  const lines = [
     `You are a senior graphic designer rebuilding one section of "${title}".`,
     `Rebuild ONLY the section "${section.name}". The image is the cropped section: local coordinates, origin at the section's top-left, size ${section.bbox.w}x${section.bbox.h} px.`,
     // Layout round 2026-12-05: the crop image sent to the model is
@@ -124,7 +124,64 @@ export function buildSectionPrompt(section, title, gradientIds) {
     '- if a text is small, read it carefully letter by letter — never shorten or truncate a word.',
     '- photos: rectangular photo regions only — give the local bbox and format jpeg (or png when the photo needs transparency). Do NOT describe photo content; the photo is cropped from the source image.',
     '- omit any array that is empty.',
-  ].join('\n');
+  ];
+  if (strict) {
+    lines.push(
+      'STRICT: Reply with ONLY the raw JSON object. No markdown fences, no code block, no explanation, no text before or after the JSON. Keep the JSON compact.',
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Prompt for a BACKGROUND section (reliability round 2026-12-06).
+ *
+ * A background section is the flat base colour/gradient behind
+ * everything else — it has no text, no photos and no shapes of its
+ * own, so the full section schema is unanswerable for it. Live check
+ * #3 (2026-12-06) died twice on Section "Background" returning
+ * unparsable output: the crop is the whole design, the model answers
+ * with a huge/truncated JSON (or prose) and the run dies. This prompt
+ * asks for ONE fill only — a response too small to truncate.
+ */
+export function buildBackgroundPrompt(section, title, gradientIds, strict) {
+  const grads = (gradientIds || []).length
+    ? `Only these gradients exist (use "gradient": "id"): ${gradientIds.join(', ')}.`
+    : 'There are no gradients in this design — use a hex fill only.';
+  const lines = [
+    `You are a senior graphic designer rebuilding one section of "${title}".`,
+    `This section is the page BACKGROUND — the flat base colour (or gradient) behind everything else. It has no text, no photos and no shapes of its own.`,
+    'Return ONLY a JSON object, no other text, no markdown fences. Exact shape:',
+    '{"fill": "#05132E"}',
+    'Rules:',
+    `- fill is the single hex colour of the background. If the background is a gradient, return {"gradient": "<id>"} instead. ${grads}`,
+    '- Do NOT return shapes, texts or photos — the background is one flat fill only.',
+  ];
+  if (strict) {
+    lines.push(
+      'STRICT: Reply with ONLY the raw JSON object. No markdown fences, no code block, no explanation, no text before or after the JSON. Keep the JSON compact.',
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * True when a section is the page background: named like a background
+ * AND covering (nearly) the whole canvas. Both conditions — a small
+ * panel merely named "Background" is a normal section, and a
+ * full-canvas section with a content name is not a background.
+ */
+export function isBackgroundSection(section, sourceWidth, sourceHeight) {
+  if (!section || !section.bbox) return false;
+  const name = String(section.id || section.name || '').toLowerCase();
+  if (!name.includes('background')) return false;
+  const b = section.bbox;
+  const canvasArea = (sourceWidth || 0) * (sourceHeight || 0);
+  if (!canvasArea) return false;
+  const area = (b.w || 0) * (b.h || 0);
+  if (area < 0.85 * canvasArea) return false;
+  if ((b.x || 0) > 0.05 * sourceWidth || (b.y || 0) > 0.05 * sourceHeight) return false;
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -522,6 +579,41 @@ export function validateSectionLayout(obj, gradientIds) {
     }
   }
   return { section: { shapes, texts, photos }, errors, warnings };
+}
+
+/**
+ * Validate a BACKGROUND section answer (reliability round 2026-12-06).
+ * The answer is one fill only: {"fill": "#hex"} or {"gradient": "id"}.
+ * Returns { section, errors } — section is null when the answer is
+ * unusable. A valid section is a single full-bbox rect with the fill;
+ * it has no texts and no photos by construction.
+ */
+export function validateBackgroundSection(obj, gradientIds, bbox) {
+  const errors = [];
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { section: null, errors: ['Background result is not a JSON object.'] };
+  }
+  const knownGradients = new Set(gradientIds || []);
+  let fill = null;
+  if (typeof obj.gradient === 'string' && knownGradients.has(obj.gradient)) {
+    fill = `url(#${obj.gradient})`;
+  } else if (typeof obj.fill === 'string' && validHex(obj.fill)) {
+    fill = obj.fill.toUpperCase();
+  } else if (typeof obj.gradient === 'string') {
+    errors.push(`Background gradient "${obj.gradient}" is unknown.`);
+  } else {
+    errors.push('Background result has no valid fill or gradient.');
+  }
+  if (!fill) return { section: null, errors };
+  const b = bbox || { x: 0, y: 0, w: 0, h: 0 };
+  return {
+    section: {
+      shapes: [{ type: 'rect', x: 0, y: 0, w: b.w, h: b.h, fill }],
+      texts: [],
+      photos: [],
+    },
+    errors,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2999,49 +3091,102 @@ export async function rebuildDesignFlow(deps) {
   }
   const gradientIds = layout.gradients.map((g) => g.id);
 
+  // Per-section failure tolerance (reliability round 2026-12-06): one
+  // bad section used to kill the whole run — live check #3 died on
+  // Section "Background" returning unparsable output twice, and live
+  // check #2 died the same way on "Sidebar Navigation". A section that
+  // still fails after its strict retry is now SKIPPED with a warning
+  // and the run completes with the remaining sections. Skipped sections
+  // are removed from the layout so retention counts stay honest.
+  // Background sections get a fill-only prompt (see
+  // buildBackgroundPrompt): the full section schema is unanswerable
+  // for a flat base colour.
+  const skippedSections = [];
   for (let i = 0; i < layout.sections.length; i++) {
     if (isStopped()) throw new RebuildStoppedError();
     const section = layout.sections[i];
     onProgress('section', i, layout.sections.length, `Rebuilding “${section.name}” (${i + 1}/${layout.sections.length})…`);
+    const isBg = isBackgroundSection(section, sourceWidth, sourceHeight);
     let sectionImage;
     try {
       sectionImage = await getSectionImage(section);
     } catch (e) {
       throw new Error(`Could not crop section "${section.name}": ${e.message}`);
     }
-    let sectionRaw;
-    try {
-      sectionRaw = await visionCall(
-        buildSectionPrompt(section, layout.title, gradientIds),
-        sectionImage.base64,
-        sectionImage.mimeType,
-        { maxTokens: AI_SECTION_MAX_TOKENS },
+    // One strict retry on parse failure, same as the analysis call:
+    // the first call can return prose/truncated JSON, the retry repeats
+    // the contract in the strongest terms. A visionCall THROW
+    // (providers/keys/network) is NOT retried — it propagates, as in
+    // the analysis loop.
+    let sectionParsed = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let sectionRaw;
+      try {
+        sectionRaw = await visionCall(
+          isBg
+            ? buildBackgroundPrompt(section, layout.title, gradientIds, attempt === 1)
+            : buildSectionPrompt(section, layout.title, gradientIds, attempt === 1),
+          sectionImage.base64,
+          sectionImage.mimeType,
+          { maxTokens: AI_SECTION_MAX_TOKENS },
+        );
+      } catch (e) {
+        throw new Error(`Section "${section.name}" failed: ${e.message}`);
+      }
+      try {
+        sectionParsed = parseJson(sectionRaw.text);
+        break;
+      } catch (e) {
+        // Unparsable — fall through to the strict retry, then the skip.
+      }
+      if (attempt === 0) {
+        warnings.push(`Section "${section.name}" returned unusable output — retrying once with a stricter prompt.`);
+      }
+    }
+    if (!sectionParsed) {
+      warnings.push(
+        `Section "${section.name}" returned unparsable output twice and was skipped. The rebuild continues without it.`,
       );
-    } catch (e) {
-      throw new Error(`Section "${section.name}" failed: ${e.message}`);
+      skippedSections.push(section);
+      continue;
     }
-    let sectionParsed;
-    try {
-      sectionParsed = parseJson(sectionRaw.text);
-    } catch (e) {
-      throw new Error(`Section "${section.name}" returned unparsable output.`);
-    }
-    const validated = validateSectionLayout(sectionParsed, gradientIds);
+    const validated = isBg
+      ? validateBackgroundSection(sectionParsed, gradientIds, section.bbox)
+      : validateSectionLayout(sectionParsed, gradientIds);
     if (!validated.section) {
-      throw new Error(`Section "${section.name}" failed: ${validated.errors.join(' ')}`);
+      warnings.push(
+        `Section "${section.name}" failed validation and was skipped: ${validated.errors.join(' ')} The rebuild continues without it.`,
+      );
+      skippedSections.push(section);
+      continue;
     }
-    warnings.push(...validated.warnings.map((w) => `${section.name}: ${w}`));
+    warnings.push(...(validated.warnings || []).map((w) => `${section.name}: ${w}`));
     // Layout round 2026-12-05: the section image is upscaled (see
     // getSectionImage), and the model reports y in the enlarged
     // pixels. getSectionImage may return the crop scale; when the bulk
     // of the section's texts sit outside the bbox and dividing by the
     // scale brings them inside, the coords are rescaled to the stated
     // size here (older mocks return no scale, which is a no-op).
-    const rescaled = maybeRescaleSectionCoords(validated.section, section.bbox, (sectionImage && sectionImage.scale) || 1);
-    if (rescaled.rescaled) warnings.push(`${section.name}: ${rescaled.reason}.`);
+    // Background sections have no texts, so there is nothing to rescale.
+    if (!isBg) {
+      const rescaled = maybeRescaleSectionCoords(validated.section, section.bbox, (sectionImage && sectionImage.scale) || 1);
+      if (rescaled.rescaled) warnings.push(`${section.name}: ${rescaled.reason}.`);
+    }
     section.shapes = validated.section.shapes;
     section.texts = validated.section.texts;
     section.photos = validated.section.photos;
+  }
+  if (skippedSections.length) {
+    const skipped = new Set(skippedSections);
+    layout.sections = layout.sections.filter((s) => !skipped.has(s));
+    warnings.push(
+      `Skipped ${skippedSections.length} section${skippedSections.length === 1 ? '' : 's'}: ${skippedSections.map((s) => `"${s.name}"`).join(', ')}.`,
+    );
+  }
+  if (!layout.sections.length) {
+    throw new Error(
+      `All sections failed to rebuild (${skippedSections.map((s) => `"${s.name}"`).join(', ')}). Try again — the model may answer on a retry.`,
+    );
   }
 
   onProgress('done', layout.sections.length, layout.sections.length, 'Rebuild complete.');

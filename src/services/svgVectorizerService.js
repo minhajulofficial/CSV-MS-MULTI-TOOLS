@@ -281,15 +281,39 @@ export function ensureTesseract() {
 
 let inpaintWorker = null;
 let inpaintReadyPromise = null;
+let inpaintLoadProgress = null;
 let inpaintRequestId = 0;
 const inpaintPending = new Map();
 
-export function ensureInpaintWorker(timeoutMs) {
+/**
+ * Create the inpaint worker and wait for OpenCV.js to load in it.
+ * onProgress(label) — called with a human-readable label per load
+ * attempt (which source is being tried), forwarded to the page's
+ * stage display so a slow load shows progress instead of a spinner.
+ *
+ * Default timeout 180 s (raised from 90 s, reliability round
+ * 2026-12-06): opencv.js is ~11 MB with its WASM embedded, and a
+ * slow connection needs more than 90 s for two CDN attempts (60 s
+ * each) plus script parse/init. The message states the actual
+ * timeout — the old text said "(90 s)" even when a caller passed
+ * a different value.
+ *
+ * A failed load must NOT poison retries: the page's Retry calls
+ * ensureInpaintWorker() again, and a cached rejection used to fail
+ * instantly without a new load attempt — live 2026-12-06 the FREE
+ * Retry "did not start a new run". On failure the cached promise is
+ * cleared and the dead worker terminated, so the next call starts a
+ * fresh load. (A race that only rejects the waitForInpaintWorker
+ * 15 s race does NOT touch this — the shared promise keeps loading.)
+ */
+export function ensureInpaintWorker(timeoutMs, onProgress) {
+  if (typeof onProgress === 'function') inpaintLoadProgress = onProgress;
   if (!inpaintReadyPromise) {
-    inpaintReadyPromise = new Promise((resolve, reject) => {
+    const created = new Promise((resolve, reject) => {
+      const limit = timeoutMs || 180000;
       const timeout = setTimeout(
-        () => reject(new Error('OpenCV.js took too long to load (90 s). Check your connection and try again.')),
-        timeoutMs || 90000,
+        () => reject(new Error(`OpenCV.js took too long to load (${Math.round(limit / 1000)} s). Check your connection and try again.`)),
+        limit,
       );
       try {
         const worker = new Worker(new URL('./svgVectorizerInpaintWorker.js', import.meta.url));
@@ -299,6 +323,10 @@ export function ensureInpaintWorker(timeoutMs) {
           if (msg.type === 'ready') {
             clearTimeout(timeout);
             resolve(worker);
+            return;
+          }
+          if (msg.type === 'load-progress') {
+            if (typeof inpaintLoadProgress === 'function') inpaintLoadProgress(msg.label);
             return;
           }
           if (msg.type === 'load-error') {
@@ -321,6 +349,21 @@ export function ensureInpaintWorker(timeoutMs) {
         reject(e);
       }
     });
+    inpaintReadyPromise = created;
+    created.catch(() => {
+      // Only clear if this promise is still the cached one — a newer
+      // attempt may already have replaced it.
+      if (inpaintReadyPromise === created) {
+        inpaintReadyPromise = null;
+        if (inpaintWorker) {
+          try {
+            inpaintWorker.terminate();
+          } catch {}
+          inpaintWorker = null;
+        }
+        inpaintPending.clear();
+      }
+    });
   }
   return inpaintReadyPromise;
 }
@@ -338,7 +381,7 @@ function inpaintWorkerCall(message, transfer) {
  * the shared promise (layout fix round 2). The AI path must NOT call
  * ensureInpaintWorker() with a short timeout: the promise is cached,
  * so a rejection at 15 s would poison FREE mode too. Instead race the
- * shared (90 s) promise against a timeout that only rejects the race
+ * shared (180 s) promise against a timeout that only rejects the race
  * — the shared promise keeps loading in the background.
  */
 export async function waitForInpaintWorker(timeoutMs) {
@@ -454,7 +497,13 @@ export async function vectorizeFree(file, options, onStage) {
   stage('engines', 'Loading OCR + inpainting engines…');
   const canvas = await decodeToCanvas(file);
   const source = canvasToImageData(canvas);
-  const [worker] = await Promise.all([ensureTesseract(), ensureInpaintWorker()]);
+  // Load progress flows into the engines stage (reliability round
+  // 2026-12-06): while OpenCV.js is still downloading, the entry
+  // shows which source is being tried instead of a bare spinner.
+  const [worker] = await Promise.all([
+    ensureTesseract(),
+    ensureInpaintWorker(undefined, (label) => stage('engines', label)),
+  ]);
   await ensureFonts();
   const fontUsed = fontsReady ? 'Arimo (metric-compatible with Arial)' : 'system Arial (Arimo font file could not load)';
 
@@ -747,7 +796,7 @@ export async function rebuildWithAi(file, options, onProgress, isStopped) {
   // Inpaint the text-bearing photos the repair marked (layout fix
   // round 2): the worker is raced against a 15 s timeout that never
   // settles the shared promise, so a slow AI-path load cannot poison
-  // FREE mode (the shared promise keeps its 90 s timeout). A photo
+  // FREE mode (the shared promise keeps its 180 s timeout). A photo
   // whose cleaning fails stays as-is here and falls back below.
   const markedPhotos = [];
   for (const section of layout.sections) {
