@@ -40,8 +40,10 @@ import {
   applyTextCorrections,
   parseAiJson,
   sectionCropSize,
-  applyOcrReconciliation,
   layoutNeedsOcrCheck,
+  detectLayoutDefects,
+  repairRebuildLayout,
+  applyPhotoCleaningFallback,
 } from './svgVectorizerAi.js';
 
 export { RebuildStoppedError, assembleRebuildSvg, layoutToReviewItems, applyTextCorrections };
@@ -331,6 +333,73 @@ function inpaintWorkerCall(message, transfer) {
   });
 }
 
+/**
+ * Wait for the inpaint worker with a SHORT timeout, without poisoning
+ * the shared promise (layout fix round 2). The AI path must NOT call
+ * ensureInpaintWorker() with a short timeout: the promise is cached,
+ * so a rejection at 15 s would poison FREE mode too. Instead race the
+ * shared (90 s) promise against a timeout that only rejects the race
+ * — the shared promise keeps loading in the background.
+ */
+export async function waitForInpaintWorker(timeoutMs) {
+  let timer = null;
+  try {
+    await Promise.race([
+      ensureInpaintWorker(),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Inpaint worker did not become ready within ${Math.round((timeoutMs || 15000) / 1000)} s.`)),
+          timeoutMs || 15000,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Inpaint the baked-in text out of one AI photo (layout fix round 2).
+ * Crops the photo at native resolution, masks the live-text boxes
+ * (photo-local coords, dilated ~6px by the repair) and runs the
+ * shared inpaint worker's analyze pass on the crop. Returns a data
+ * URL of the cleaned crop (JPEG 0.9 / PNG, like cropPhotoDataUrl).
+ * Throws on any worker failure — the caller keeps the original photo.
+ */
+export async function cleanPhotoWithInpaint(sourceCanvas, globalRect, cleanBoxes, format) {
+  const { x, y, w, h } = globalRect;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w));
+  canvas.height = Math.max(1, Math.round(h));
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(sourceCanvas, x, y, w, h, 0, 0, canvas.width, canvas.height);
+  const image = canvasToImageData(canvas);
+  const boxes = (cleanBoxes || []).map((b, i) => ({
+    n: i + 1,
+    poly: [
+      [b.x, b.y],
+      [b.x + b.w, b.y],
+      [b.x + b.w, b.y + b.h],
+      [b.x, b.y + b.h],
+    ],
+    text: '',
+    score: 1,
+  }));
+  const analyzed = await inpaintWorkerCall(
+    {
+      type: 'analyze',
+      width: image.width,
+      height: image.height,
+      data: image.data,
+      boxes,
+      cfg: {},
+    },
+    [image.data.buffer],
+  );
+  const cleaned = { width: analyzed.width, height: analyzed.height, data: analyzed.data };
+  return imageDataToDataUrl(cleaned, format === 'png' ? 'png' : 'jpeg', 0.9);
+}
+
 export function cancelInpaintWork() {
   if (inpaintWorker) {
     try {
@@ -473,13 +542,17 @@ export async function vectorizeFree(file, options, onStage) {
 // ---------------------------------------------------------------------------
 
 /**
- * OCR lines for the whole source image, in source coordinates.
- * Used only by the AI-mode OCR cross-check (small-text repair). Mirrors
- * the FREE-mode line extraction (confidence filter + ocrScale division),
- * but upscales with a plain canvas draw instead of the inpaint worker
- * — the AI flow must not depend on the OpenCV worker.
+ * OCR the whole source image once, in source coordinates.
+ * Used by the AI-mode layout repair: lines for the content
+ * cross-check, words for the positional snap (layout round
+ * 2026-12-05). One recognition serves both, so the repair costs a
+ * single Tesseract pass. Mirrors the FREE-mode line extraction
+ * (confidence filter + ocrScale division), but upscales with a plain
+ * canvas draw instead of the inpaint worker — the AI flow must not
+ * depend on the OpenCV worker.
+ * Returns { lines, words } — each entry { text, confidence, bbox }.
  */
-async function ocrFullImageLines(sourceCanvas) {
+async function ocrFullImage(sourceCanvas) {
   const worker = await ensureTesseract();
   const scale = SVG_VECTORIZER_CFG.ocrScale;
   const up = document.createElement('canvas');
@@ -490,22 +563,19 @@ async function ocrFullImageLines(sourceCanvas) {
     up.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not encode the image for OCR.'))), 'image/png');
   });
   const ocr = await worker.recognize(blob);
-  const lines = ((ocr && ocr.data && ocr.data.lines) || []).filter(
-    (line) => line && typeof line.text === 'string' && line.text.trim() !== '' && Number(line.confidence) >= TESSERACT_MIN_CONFIDENCE,
-  );
-  return lines.map((line) => {
-    const b = line.bbox || {};
-    return {
-      text: line.text.trim(),
-      confidence: Number(line.confidence),
-      bbox: {
-        x0: (b.x0 || 0) / scale,
-        y0: (b.y0 || 0) / scale,
-        x1: (b.x1 || 0) / scale,
-        y1: (b.y1 || 0) / scale,
-      },
-    };
+  const toBox = (b) => ({
+    x0: ((b && b.x0) || 0) / scale,
+    y0: ((b && b.y0) || 0) / scale,
+    x1: ((b && b.x1) || 0) / scale,
+    y1: ((b && b.y1) || 0) / scale,
   });
+  const lines = ((ocr && ocr.data && ocr.data.lines) || [])
+    .filter((line) => line && typeof line.text === 'string' && line.text.trim() !== '' && Number(line.confidence) >= TESSERACT_MIN_CONFIDENCE)
+    .map((line) => ({ text: line.text.trim(), confidence: Number(line.confidence), bbox: toBox(line.bbox) }));
+  const words = ((ocr && ocr.data && ocr.data.words) || [])
+    .filter((word) => word && typeof word.text === 'string' && word.text.trim() !== '' && Number(word.confidence) >= TESSERACT_MIN_CONFIDENCE)
+    .map((word) => ({ text: word.text.trim(), confidence: Number(word.confidence), bbox: toBox(word.bbox) }));
+  return { lines, words };
 }
 
 function parseVisionJson(text) {
@@ -537,6 +607,43 @@ async function cropPhotoDataUrl(sourceCanvas, globalRect, format) {
 }
 
 /**
+ * Average colour of a photo region, for the flat replacement rect
+ * when a text-bearing photo is dropped (layout round 2026-12-05).
+ * Samples the region down to 16x16 and averages it: the average of a
+ * gradient banner is a faithful flat stand-in (the footer banners
+ * average to muted gold/blue, and the banner texts keep >= 3:1
+ * contrast against it — the drop step checks that). A mode colour was
+ * tried first and rejected: the mode bucket of a varied photo holds
+ * only 4–8% of pixels, so it says nothing about the background.
+ * Pure canvas work, no OCR.
+ */
+function dominantPhotoColor(sourceCanvas, globalRect) {
+  try {
+    const sample = document.createElement('canvas');
+    sample.width = 16;
+    sample.height = 16;
+    const ctx = sample.getContext('2d');
+    ctx.drawImage(sourceCanvas, globalRect.x, globalRect.y, globalRect.w, globalRect.h, 0, 0, 16, 16);
+    const data = ctx.getImageData(0, 0, 16, 16).data;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      r += data[i];
+      g += data[i + 1];
+      b += data[i + 2];
+      n++;
+    }
+    if (!n) return null;
+    const hex = (v) => Math.round(v).toString(16).padStart(2, '0');
+    return { fill: `#${hex(r / n)}${hex(g / n)}${hex(b / n)}`.toUpperCase() };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Rebuild one image with the AI REBUILD mode (sectioned layout JSON).
  * onProgress(stage, done, total, label) — stage: 'analysis' | 'section' | 'photos' | 'done'.
  * isStopped() — checked between section calls (in-flight call can't be aborted).
@@ -561,13 +668,16 @@ export async function rebuildWithAi(file, options, onProgress, isStopped) {
     // raises the short side to 512px within the long-side/pixel caps;
     // already-legible crops are sent at native size.
     const b = section.bbox;
-    const { width, height } = sectionCropSize(b.w, b.h);
+    const { width, height, scale } = sectionCropSize(b.w, b.h);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(sourceCanvas, b.x, b.y, b.w, b.h, 0, 0, width, height);
-    return { base64: await canvasToBase64Jpeg(canvas), mimeType: 'image/jpeg' };
+    // The scale is returned so the flow can divide the model's
+    // crop-pixel coords back to the stated section size (layout round
+    // 2026-12-05: the model reports y in the enlarged pixels).
+    return { base64: await canvasToBase64Jpeg(canvas), mimeType: 'image/jpeg', scale };
   };
   const visionCall = async (prompt, imageBase64, mimeType, callOpts) => {
     const out = await runVisionAi(prompt, imageBase64, mimeType, {
@@ -590,25 +700,96 @@ export async function rebuildWithAi(file, options, onProgress, isStopped) {
     isStopped,
   });
 
-  // OCR cross-check (AI-quality round 2026-12-05): the model misreads
-  // small text in tight crops and returns fragments ('PROJE'). Run
-  // Tesseract once on the full image and let OCR repair truncated
-  // small texts (prefix-gated, so a wrong OCR read cannot corrupt a
-  // good AI text). Advisory only — any OCR failure is swallowed and
-  // the rebuild proceeds with the AI texts as returned.
-  if (layoutNeedsOcrCheck(layout)) {
-    try {
-      stage('ocr', 0, 1, 'Cross-checking small text with OCR…');
-      const ocrLines = await ocrFullImageLines(sourceCanvas);
-      const reconciled = applyOcrReconciliation(layout, ocrLines);
-      layout = reconciled.layout;
-      warnings.push(...reconciled.warnings);
-    } catch (e) {
-      warnings.push(`OCR cross-check skipped (${e.message}).`);
+  // Dominant colour per photo (layout round 2026-12-05): a photo that
+  // overlaps live text is cleaned by inpainting (layout fix round 2);
+  // the dominant colour is the flat-fill fallback when inpainting
+  // fails — computed here, before the repair, because the repair
+  // needs the fill.
+  for (const section of layout.sections) {
+    for (const photo of section.photos || []) {
+      const globalRect = {
+        x: section.bbox.x + photo.x,
+        y: section.bbox.y + photo.y,
+        w: photo.w,
+        h: photo.h,
+      };
+      const dominant = dominantPhotoColor(sourceCanvas, globalRect);
+      if (dominant) photo.fallbackFill = dominant.fill;
     }
   }
 
+  // Layout repair (layout rounds 2026-12-05): OCR positional snap +
+  // hardened content cross-check + stranded-text reflow + truncated
+  // line restore + photo resolve (inpaint marking) + garbage-drop +
+  // overlap resolve. OCR runs when the layout has small texts (the old
+  // cross-check trigger) or when the layout has defects the snap can
+  // fix (texts past the canvas, overlaps, text-bearing photos).
+  // Advisory only — any OCR failure is swallowed and the rebuild
+  // proceeds with the OCR-free repairs.
+  try {
+    const defects = detectLayoutDefects(layout);
+    if (layoutNeedsOcrCheck(layout) || defects.needsRepair) {
+      stage('ocr', 0, 1, 'Cross-checking layout with OCR…');
+      const ocr = await ocrFullImage(sourceCanvas);
+      const repaired = repairRebuildLayout(layout, ocr);
+      layout = repaired.layout;
+      warnings.push(...repaired.warnings);
+    } else {
+      const repaired = repairRebuildLayout(layout, null);
+      layout = repaired.layout;
+      warnings.push(...repaired.warnings);
+    }
+  } catch (e) {
+    warnings.push(`Layout repair skipped (${e.message}).`);
+  }
+
   stage('photos', 0, 1, 'Embedding photo regions…');
+  // Inpaint the text-bearing photos the repair marked (layout fix
+  // round 2): the worker is raced against a 15 s timeout that never
+  // settles the shared promise, so a slow AI-path load cannot poison
+  // FREE mode (the shared promise keeps its 90 s timeout). A photo
+  // whose cleaning fails stays as-is here and falls back below.
+  const markedPhotos = [];
+  for (const section of layout.sections) {
+    for (const photo of section.photos || []) {
+      if (photo.textBearing && photo.cleaning === 'inpaint' && (photo.cleanBoxes || []).length) {
+        markedPhotos.push({ section, photo });
+      }
+    }
+  }
+  if (markedPhotos.length) {
+    stage('photos', 0, markedPhotos.length, `Cleaning ${markedPhotos.length} photo${markedPhotos.length === 1 ? '' : 's'} with baked-in text…`);
+    let workerReady = false;
+    try {
+      await waitForInpaintWorker(15000);
+      workerReady = true;
+    } catch (e) {
+      warnings.push(`Photo cleaning skipped (${e.message}) — photos kept as-is.`);
+    }
+    if (workerReady) {
+      for (const { section, photo } of markedPhotos) {
+        const globalRect = {
+          x: section.bbox.x + photo.x,
+          y: section.bbox.y + photo.y,
+          w: photo.w,
+          h: photo.h,
+        };
+        try {
+          photo.cleanedDataUrl = await cleanPhotoWithInpaint(sourceCanvas, globalRect, photo.cleanBoxes, photo.format);
+          photo.cleaned = true;
+        } catch (e) {
+          warnings.push(`Section "${section.name}": photo cleaning failed (${e.message}) — kept as-is.`);
+        }
+      }
+    }
+  }
+  // Inpaint-unavailable fallback: banners flatten to their legible
+  // flat fill (a banner IS a uniform background); a true photo is
+  // never flattened — it stays, with a warning.
+  {
+    const fb = applyPhotoCleaningFallback(layout);
+    warnings.push(...fb.warnings);
+  }
   const photoDataUrls = new Map();
   let photoCount = 0;
   for (const section of layout.sections) {
@@ -620,7 +801,7 @@ export async function rebuildWithAi(file, options, onProgress, isStopped) {
         w: photo.w,
         h: photo.h,
       };
-      const dataUrl = await cropPhotoDataUrl(sourceCanvas, globalRect, photo.format);
+      const dataUrl = photo.cleanedDataUrl || (await cropPhotoDataUrl(sourceCanvas, globalRect, photo.format));
       photoDataUrls.set(`${section.id}:${pi}`, dataUrl);
       photoCount++;
     }
