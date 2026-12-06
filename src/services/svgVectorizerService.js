@@ -508,13 +508,17 @@ export async function vectorizeFree(file, options, onStage) {
   const fontUsed = fontsReady ? 'Arimo (metric-compatible with Arial)' : 'system Arial (Arimo font file could not load)';
 
   stage('ocr', 'Reading the text…');
+  // NOTE (offset-fix round 2026-12-06): the prepare call must NOT
+  // transfer source.data.buffer — the pixels are needed AGAIN by the
+  // analyze call below, and a transferred buffer is detached on this
+  // side. The copy cost is negligible next to OCR/inpaint time.
   const prepared = await inpaintWorkerCall({
     type: 'prepare',
     width: source.width,
     height: source.height,
     data: source.data,
     scale: SVG_VECTORIZER_CFG.ocrScale,
-  }, [source.data.buffer]);
+  });
   const upscaled = { width: prepared.width, height: prepared.height, data: prepared.data };
   // Tesseract.js v5.1.1 loadImage does NOT accept raw pixel objects
   // ({width,height,data} or ImageData) — it falls through to
@@ -549,14 +553,22 @@ export async function vectorizeFree(file, options, onStage) {
   });
 
   stage('inpaint', boxes.length ? `Cleaning ${boxes.length} text area${boxes.length === 1 ? '' : 's'}…` : 'No text found — keeping the background as-is.');
+  // NOTE (offset-fix round 2026-12-06): the analyze pass runs on the
+  // ORIGINAL pixels, not the upscaled ones — the boxes above are in
+  // original coordinates (divided by ocrScale). The HEAD code sent
+  // `data: upscaled.data` (1.5x pixels, 2.25x bytes) with the original
+  // width/height, and the worker's cv.matFromImageData threw RangeError
+  // "offset is out of bounds" — the deterministic FREE failure of live
+  // check #4. This is also why the prepare call above must not
+  // transfer source.data.buffer: the buffer is needed here.
   const analyzed = await inpaintWorkerCall({
     type: 'analyze',
     width: source.width,
     height: source.height,
-    data: upscaled.data,
+    data: source.data,
     boxes,
     cfg: {},
-  }, [upscaled.data.buffer]);
+  }, [source.data.buffer]);
   const cleaned = { width: analyzed.width, height: analyzed.height, data: analyzed.data };
   if (opts.isStopped && opts.isStopped()) throw new Error('Stopped by you.');
   const analysisByN = new Map((analyzed.items || []).map((item) => [item.n, item]));

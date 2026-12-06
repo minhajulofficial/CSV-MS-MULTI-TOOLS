@@ -85,6 +85,10 @@ export function buildAnalysisPrompt(strict) {
     // the contract in the strongest possible terms.
     lines.push(
       'STRICT: Reply with ONLY the raw JSON object. No markdown fences, no code block, no explanation, no text before or after the JSON. Keep the JSON compact.',
+      // Offset-fix round 2026-12-06: live check #4 lost 7 of 8
+      // sections to invalid bboxes — restate the bbox object shape
+      // exactly, and forbid the alternate shapes the model drifts to.
+      'STRICT bbox: every section bbox MUST be exactly {"x": <number>, "y": <number>, "w": <number>, "h": <number>} in source pixels — do not use width/height, left/top, right/bottom, arrays, or 0–1 fractions.',
     );
   }
   return lines.join('\n');
@@ -313,7 +317,10 @@ function validHex(color) {
  *   - the same with numeric strings ("120") — coerced;
  *   - normalized 0–1 coordinates (all four fields in [0, 1]) — scaled
  *     by the canvas size;
- *   - {x1, y1, x2, y2} (or string variants) — converted to x/y/w/h.
+ *   - {x1, y1, x2, y2} (or string variants) — converted to x/y/w/h;
+ *   - key aliases: width/height for w/h, left/top for x/y,
+ *     right/bottom (or x_max/y_max) for x2/y2, x_min/y_min for x/y;
+ *   - the array form [x, y, w, h].
  * Out-of-bounds boxes are CLAMPED to the canvas instead of dropped.
  * Returns { bbox, notes } (notes name what was normalized, for the
  * review warnings) or null when truly unrecoverable: no numeric info
@@ -321,35 +328,65 @@ function validHex(color) {
  * the canvas.
  */
 export function normalizeSectionBbox(b, width, height) {
+  // Array form: [x, y, w, h] (the common box-array convention).
+  if (Array.isArray(b)) {
+    if (b.length !== 4) return null;
+    const viaObject = normalizeSectionBbox({ x: b[0], y: b[1], w: b[2], h: b[3] }, width, height);
+    if (!viaObject) return null;
+    viaObject.notes.unshift('bbox was an array [x, y, w, h] and was converted to an object');
+    return viaObject;
+  }
   if (!b || typeof b !== 'object') return null;
+  // First non-null value wins, canonical keys first (offset-fix round
+  // 2026-12-06: live check #4 dropped 7 sections as "invalid bbox" —
+  // the validator only knew the contract keys, while Gemini also
+  // returns width/height, left/top, right/bottom and arrays).
+  const pick = (...keys) => {
+    for (const k of keys) if (b[k] != null) return b[k];
+    return undefined;
+  };
   let x;
   let y;
   let w;
   let h;
   let form = 'pixels';
-  if (b.x2 != null || b.y2 != null) {
+  let rawFields;
+  let usedAlias = false;
+  if (pick('x2', 'right', 'x_max', 'xmax') != null || pick('y2', 'bottom', 'y_max', 'ymax') != null) {
     // x1/y1/x2/y2 form (x1/y1 default to 0 / to x/y when absent).
-    x = toFiniteNumber(b.x1 != null ? b.x1 : b.x != null ? b.x : 0);
-    y = toFiniteNumber(b.y1 != null ? b.y1 : b.y != null ? b.y : 0);
-    const x2 = toFiniteNumber(b.x2);
-    const y2 = toFiniteNumber(b.y2);
+    const x1raw = pick('x1', 'x', 'left', 'x_min', 'xmin');
+    const y1raw = pick('y1', 'y', 'top', 'y_min', 'ymin');
+    const x2raw = pick('x2', 'right', 'x_max', 'xmax');
+    const y2raw = pick('y2', 'bottom', 'y_max', 'ymax');
+    x = toFiniteNumber(x1raw != null ? x1raw : 0);
+    y = toFiniteNumber(y1raw != null ? y1raw : 0);
+    const x2 = toFiniteNumber(x2raw);
+    const y2 = toFiniteNumber(y2raw);
     if (![x, y, x2, y2].every((v) => Number.isFinite(v))) return null;
     w = x2 - x;
     h = y2 - y;
     form = 'x1/y1/x2/y2';
+    rawFields = [x1raw, y1raw, x2raw, y2raw];
+    usedAlias = b.x1 == null || b.y1 == null || b.x2 == null || b.y2 == null;
   } else {
-    x = toFiniteNumber(b.x);
-    y = toFiniteNumber(b.y);
-    w = toFiniteNumber(b.w);
-    h = toFiniteNumber(b.h);
+    const xraw = pick('x', 'left', 'x_min', 'xmin');
+    const yraw = pick('y', 'top', 'y_min', 'ymin');
+    const wraw = pick('w', 'width');
+    const hraw = pick('h', 'height');
+    x = toFiniteNumber(xraw);
+    y = toFiniteNumber(yraw);
+    w = toFiniteNumber(wraw);
+    h = toFiniteNumber(hraw);
     if (![x, y, w, h].every((v) => Number.isFinite(v))) return null;
+    rawFields = [xraw, yraw, wraw, hraw];
+    usedAlias = b.x == null || b.y == null || b.w == null || b.h == null;
   }
   const notes = [];
-  const rawFields = form === 'x1/y1/x2/y2' ? [b.x1, b.y1, b.x2, b.y2] : [b.x, b.y, b.w, b.h];
   if (rawFields.some((v) => typeof v === 'string')) {
     notes.push('bbox numbers were strings and were coerced to numbers');
   }
   if (form === 'x1/y1/x2/y2') notes.push('bbox was in x1/y1/x2/y2 form and was converted to x/y/w/h');
+  if (usedAlias) notes.push('bbox keys were aliases (width/height, left/top, right/bottom, x_min/…) and were converted to x/y/w/h');
   // Normalized 0–1 coordinates: coherent only when ALL four fields are
   // in [0, 1] AND at least one is strictly fractional (0 < v < 1). An
   // exact {0, 0, 1, 1} is ambiguous — normalized full-canvas or a 1px
@@ -388,7 +425,7 @@ export function validateAnalysisLayout(obj, sourceWidth, sourceHeight) {
   const errors = [];
   const warnings = [];
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-    return { layout: null, errors: ['Analysis result is not a JSON object.'], warnings };
+    return { layout: null, errors: ['Analysis result is not a JSON object.'], warnings, totalSections: 0, droppedSections: 0 };
   }
   const width = isFiniteNumber(obj.width) && obj.width > 0 ? Math.round(obj.width) : sourceWidth;
   const height = isFiniteNumber(obj.height) && obj.height > 0 ? Math.round(obj.height) : sourceHeight;
@@ -426,11 +463,15 @@ export function validateAnalysisLayout(obj, sourceWidth, sourceHeight) {
   }
   if (!Array.isArray(obj.sections) || obj.sections.length === 0) {
     errors.push('No sections found in the analysis result.');
-    return { layout: null, errors, warnings };
+    return { layout: null, errors, warnings, totalSections: 0, droppedSections: 0 };
   }
   if (obj.sections.length > AI_MAX_SECTIONS) {
     warnings.push(`Analysis returned ${obj.sections.length} sections; only the first ${AI_MAX_SECTIONS} are rebuilt.`);
   }
+  // How many sections were considered vs dropped (offset-fix round
+  // 2026-12-06): the flow retries the analysis when it loses at
+  // least half its sections, so the counts are part of the result.
+  const totalSections = Math.min(obj.sections.length, AI_MAX_SECTIONS);
   const sections = [];
   const seenIds = new Set();
   for (const s of obj.sections.slice(0, AI_MAX_SECTIONS)) {
@@ -467,7 +508,7 @@ export function validateAnalysisLayout(obj, sourceWidth, sourceHeight) {
   }
   if (!sections.length) {
     errors.push('No usable sections in the analysis result.');
-    return { layout: null, errors, warnings };
+    return { layout: null, errors, warnings, totalSections, droppedSections: totalSections };
   }
   return {
     layout: {
@@ -479,6 +520,8 @@ export function validateAnalysisLayout(obj, sourceWidth, sourceHeight) {
     },
     errors,
     warnings,
+    totalSections,
+    droppedSections: totalSections - sections.length,
   };
 }
 
@@ -3060,8 +3103,18 @@ export async function rebuildDesignFlow(deps) {
   // unchanged, because the provider path already retries internally.
   // Only parse/validation failures retry, once, with the stricter
   // prompt (buildAnalysisPrompt(true)).
+  // Keep the BEST analysis attempt (offset-fix round 2026-12-06):
+  // the old loop retried only when NO section survived, so a run that
+  // kept 1 of 8 sections never retried — 7 sections were silently
+  // lost (live check #4). A heavy loss (at least half the sections
+  // dropped) now retries once with the stricter bbox prompt, and the
+  // attempt with more surviving sections wins. A worse retry never
+  // replaces a better first result — its section warnings are dropped
+  // with it, so the review panel only ever describes the layout used.
   let layout = null;
+  let layoutWarnings = [];
   let lastAnalysisError = null;
+  let bestSections = -1;
   for (let attempt = 0; attempt < 2; attempt++) {
     const analysisRaw = await visionCall(
       buildAnalysisPrompt(attempt === 1),
@@ -3069,26 +3122,50 @@ export async function rebuildDesignFlow(deps) {
       full.mimeType,
       { maxTokens: AI_ANALYSIS_MAX_TOKENS },
     );
+    let checked = null;
     try {
       const analysisParsed = parseJson(analysisRaw.text);
-      const checked = validateAnalysisLayout(analysisParsed, sourceWidth, sourceHeight);
-      if (checked.layout) {
-        layout = checked.layout;
-        warnings.push(...checked.warnings);
-        lastAnalysisError = null;
-        break;
-      }
-      lastAnalysisError = new Error(`Design analysis failed: ${checked.errors.join(' ')}`);
+      checked = validateAnalysisLayout(analysisParsed, sourceWidth, sourceHeight);
     } catch (e) {
       lastAnalysisError = e;
     }
+    if (checked && checked.layout) {
+      const kept = checked.layout.sections.length;
+      const dropped = checked.droppedSections || 0;
+      const total = checked.totalSections || kept;
+      const prevBest = bestSections;
+      if (kept > bestSections) {
+        layout = checked.layout;
+        layoutWarnings = checked.warnings;
+        bestSections = kept;
+        lastAnalysisError = null;
+      }
+      if (attempt === 0) {
+        if (dropped > 0 && kept <= total / 2) {
+          warnings.push(`The first analysis lost ${dropped} of ${total} sections to invalid bboxes — retrying once with a stricter bbox prompt.`);
+          continue;
+        }
+        break;
+      }
+      if (kept < prevBest) {
+        warnings.push(`The retry returned fewer usable sections (${kept}) than the first analysis (${prevBest}) — keeping the first result.`);
+      }
+      break;
+    }
+    // No usable layout this attempt.
+    if (checked) {
+      lastAnalysisError = new Error(`Design analysis failed: ${checked.errors.join(' ')}`);
+    }
     if (attempt === 0) {
       warnings.push('The first analysis response was unusable — retrying once with a stricter prompt.');
+    } else if (layout) {
+      warnings.push(`The retry returned no usable sections — keeping the first analysis result (${bestSections} section${bestSections === 1 ? '' : 's'}).`);
     }
   }
   if (!layout) {
     throw lastAnalysisError || new Error('Design analysis failed.');
   }
+  warnings.push(...layoutWarnings);
   const gradientIds = layout.gradients.map((g) => g.id);
 
   // Per-section failure tolerance (reliability round 2026-12-06): one

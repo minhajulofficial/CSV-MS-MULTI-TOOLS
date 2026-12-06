@@ -199,15 +199,22 @@ export default function ToolSvgVectorizer() {
     for (const entry of pending) {
       if (stopRef.current) break;
       updateEntry(entry.id, { status: 'processing', progress: 'Checking credits…', error: null, mode });
-      // One preflight per file: the gate's cost is charged only after a
-      // successful run, once per file (never on failure, never twice).
-      const pre = gate.preflight();
-      if (!pre.allowed) {
-        updateEntry(entry.id, { status: 'error', error: pre.reason === 'out-of-credits' ? 'Out of credits.' : 'Access denied.', progress: null });
-        continue;
-      }
       const onProgress = (stage, d, t, label) => updateEntry(entry.id, { progress: label || stage });
       try {
+        // One preflight per file: the gate's cost is charged only after a
+        // successful run, once per file (never on failure, never twice).
+        // NOTE (offset-fix round 2026-12-06): the preflight MUST stay
+        // inside this try — it used to sit above it, so a throw here
+        // bypassed the catch below and left the entry stuck at
+        // "processing" with no error and no completion (a silent
+        // failure that swallows the error — the shape of live check
+        // #4 attempts 1-2, which showed no stage, no progress and no
+        // error at all).
+        const pre = gate.preflight();
+        if (!pre.allowed) {
+          updateEntry(entry.id, { status: 'error', error: pre.reason === 'out-of-credits' ? 'Out of credits.' : 'Access denied.', progress: null });
+          continue;
+        }
         let result;
         if (mode === 'ai') {
           result = await rebuildWithAi(entry.file, {}, onProgress, () => stopRef.current);

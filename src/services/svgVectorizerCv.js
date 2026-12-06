@@ -224,10 +224,34 @@ function deleteAll(mats) {
 }
 
 /**
+ * Guard: the pixel buffer must belong to the declared dimensions.
+ *
+ * WHY THIS EXISTS (live failure 2026-12-06, "offset is out of bounds"):
+ * vectorizeFree's analyze call sent the 1.5x-UPSCALED pixels with the
+ * ORIGINAL width/height, and cv.matFromImageData does
+ * mat.data.set(imageData.data) — a TypedArray.set whose source is
+ * longer than the target throws RangeError "offset is out of bounds",
+ * with nothing in the message saying which side mismatched. The guard
+ * fails first, with the expected vs actual lengths, so a future
+ * mismatch is diagnosable instead of cryptic. It is checked in both
+ * matFromImageData callers (prepareForOcr, analyzeAndClean).
+ */
+export function assertImageDataMatches(image, where) {
+  const expected = image.width * image.height * 4;
+  const actual = image.data ? image.data.length : 0;
+  if (actual !== expected) {
+    throw new Error(
+      `${where}: image data length ${actual} does not match ${image.width}x${image.height}x4 (${expected}) — the pixels and dimensions are from different images.`,
+    );
+  }
+}
+
+/**
  * Upscale an RGBA image by `scale` with INTER_CUBIC (core.py run_ocr).
  * Returns a new { width, height, data } RGBA image.
  */
 export function prepareForOcr(cv, image, scale) {
+  assertImageDataMatches(image, 'prepareForOcr');
   const src = cv.matFromImageData(image);
   const dst = new cv.Mat();
   try {
@@ -394,6 +418,7 @@ export function analyzeBoxPixels(cv, cropData, cropW, cropH, localPoly, boxW, bo
  */
 export function analyzeAndClean(cv, image, boxes, cfg, isCancelled) {
   assertCvAvailable(cv);
+  assertImageDataMatches(image, 'analyzeAndClean');
   const radius = (cfg && cfg.inpaintRadius) || 3;
   const { width: W, height: H } = image;
   const src = cv.matFromImageData(image);
