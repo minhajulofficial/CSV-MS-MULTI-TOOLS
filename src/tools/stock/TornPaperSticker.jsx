@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, memo } from 'react';
-import { Scissors, Download, Palette, Ruler, LayoutGrid } from 'lucide-react';
+import { Scissors, Download, Palette, Ruler, LayoutGrid, Layers } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import { useStockGenerator, downloadCanvas } from './utils';
 
 // ---------------------------------------------------------------------------
 // Seeded RNG + seed helpers (no-repeat rule: seeded randomness only)
@@ -524,44 +524,45 @@ function rollThumbPlan(presetName) {
 }
 
 // ---------------------------------------------------------------------------
-// Multi-preset + bundle helpers (pure — unit-tested below the component)
+// Single-select style + bundle-mode helpers (pure — unit-tested below the
+// component)
 // ---------------------------------------------------------------------------
 
-function togglePresetSelection(selected, name) {
-  const next = selected.includes(name)
-    ? selected.filter((n) => n !== name)
-    : [...selected, name];
-  // Never empty: dropping the last selected preset falls back to Random Mix.
-  return next.length ? next : ['Random Mix'];
+// Single-select style: clicking a card REPLACES the selection. The selection
+// is one preset name, never an array, so it can never be empty and never
+// hold two styles at once.
+function pickPreset(_current, name) {
+  return name;
 }
 
-function canGenerateBundle(selected) {
-  return Array.isArray(selected) && selected.length >= 2;
+// Bundle count: default 4 designs, min 1, max 12.
+const BUNDLE_COUNT_DEFAULT = 4;
+const BUNDLE_COUNT_MIN = 1;
+const BUNDLE_COUNT_MAX = 12;
+
+function clampBundleCount(value, min, max) {
+  const lo = min === undefined ? BUNDLE_COUNT_MIN : min;
+  const hi = max === undefined ? BUNDLE_COUNT_MAX : max;
+  const n = parseInt(value, 10);
+  if (Number.isNaN(n)) return BUNDLE_COUNT_DEFAULT;
+  return clamp(n, lo, hi);
 }
 
 function slugifyPreset(name) {
   return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'preset';
 }
 
-// One unique plan per selected preset, all drawn from the SAME used-set, so
-// no bundle image can duplicate another bundle image or any earlier
+// N variations of the ONE selected style, all drawn from the SAME used-set,
+// so no bundle image can duplicate another bundle image or any earlier
 // generation. Each item gets its own fresh seed.
-function rollBundlePlans(selected, opts, used, seedFn) {
-  return selected.map((name) => {
-    const { plan, signature } = createUniquePlan(used, Object.assign({}, opts, { preset: name }), seedFn);
-    return { preset: name, plan, signature };
-  });
-}
-
-// One JPG + one SVG per bundle image, file names carrying the preset name.
-function bundleZipEntries(bundle) {
-  const entries = [];
-  bundle.forEach((item) => {
-    const slug = slugifyPreset(item.preset);
-    entries.push({ name: 'torn_paper_' + slug + '_01.jpg', kind: 'jpg', preset: item.preset });
-    entries.push({ name: 'torn_paper_' + slug + '_01.svg', kind: 'svg', preset: item.preset });
-  });
-  return entries;
+function rollBundleVariations(presetName, count, opts, used, seedFn) {
+  const items = [];
+  const n = clampBundleCount(count);
+  for (let i = 0; i < n; i++) {
+    const { plan, signature } = createUniquePlan(used, Object.assign({}, opts, { preset: presetName }), seedFn);
+    items.push({ preset: presetName, plan, signature });
+  }
+  return items;
 }
 
 // ---------------------------------------------------------------------------
@@ -907,16 +908,17 @@ export default function TornPaperSticker() {
   // The plan currently on screen. Both the canvas draw and the SVG export
   // render THIS plan — the SVG can never be a different image than the JPG.
   const planRef = useRef(null);
-  // The last generated bundle: one stored plan per selected preset.
-  const bundleRef = useRef([]);
   const gRef = useRef(null);
 
-  // Active preset drives the single Generate; selectedPresets drives the
-  // bundle. Clicking a card toggles its membership and makes it active.
+  // Single-select style: `preset` is the one selected style. It drives the
+  // single Generate and, in bundle mode, every bundle variation. Clicking
+  // a card replaces it — there is no multi-select array anywhere.
   const [preset, setPreset] = useState('Random Mix');
-  const [selectedPresets, setSelectedPresets] = useState(['Random Mix']);
+  // Bundle mode: 'single' = today's Generate (one image, one style);
+  // 'bundle' = N variations of the ONE selected style, each downloadable.
+  const [mode, setMode] = useState('single');
+  const [bundleCount, setBundleCount] = useState('4');
   const [bundle, setBundle] = useState([]);
-  const [bundleBusy, setBundleBusy] = useState(false);
 
   const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState('3000');
@@ -932,9 +934,7 @@ export default function TornPaperSticker() {
   };
 
   const handlePresetClick = (name) => {
-    const next = togglePresetSelection(selectedPresets, name);
-    setSelectedPresets(next);
-    setPreset(next.includes(name) ? name : next[0]);
+    setPreset(pickPreset(preset, name));
   };
 
   const dimsFor = useCallback(() => {
@@ -964,68 +964,41 @@ export default function TornPaperSticker() {
       };
       if (customColor) opts.paletteColors = [color];
       if (customBg) opts.bgColor = bgColor;
-      const { plan } = createUniquePlan(usedSignaturesRef.current, opts);
-      planRef.current = plan;
-      renderPlanToCanvas(plan, canvas);
-    }, [dimsFor, customColor, color, customBg, bgColor, preset]),
+      // BUNDLE mode: the main Generate rolls N variations of the ONE
+      // selected style through the same session used-set — variation #1
+      // goes on the main canvas, the rest into the gallery below.
+      // SINGLE mode is today's one-image Generate.
+      if (mode === 'bundle') {
+        const items = rollBundleVariations(preset, bundleCount, opts, usedSignaturesRef.current);
+        planRef.current = items[0].plan;
+        setBundle(items);
+        renderPlanToCanvas(items[0].plan, canvas);
+      } else {
+        const { plan } = createUniquePlan(usedSignaturesRef.current, opts);
+        planRef.current = plan;
+        setBundle([]);
+        renderPlanToCanvas(plan, canvas);
+      }
+    }, [dimsFor, customColor, color, customBg, bgColor, preset, mode, bundleCount]),
   });
 
   gRef.current = g;
 
-  // One unique image per selected preset, in a single run. All items share
-  // the session used-set, so no bundle image can repeat another bundle
-  // image or any earlier generation.
-  const handleGenerateBundle = () => {
-    if (!canGenerateBundle(selectedPresets) || bundleBusy) return;
-    setBundleBusy(true);
-    try {
-      const [dw, dh] = dimsFor();
-      const opts = { width: dw, height: dh, format: 'jpg' };
-      if (customColor) opts.paletteColors = [color];
-      if (customBg) opts.bgColor = bgColor;
-      const items = rollBundlePlans(selectedPresets, opts, usedSignaturesRef.current);
-      bundleRef.current = items;
-      setBundle(items);
-    } finally {
-      setBundleBusy(false);
-    }
-  };
-
-  // One ZIP: one JPG + one SVG per bundle image, file names carry the
-  // preset name. Same jszip path the repo already uses (dynamic import so
-  // the main bundle stays light — see GeneratorWorkbench downloadEmbeddedZip).
-  const handleDownloadBundle = async () => {
-    const items = bundleRef.current;
-    if (!items.length) return;
-    try {
-      const { default: JSZip } = await import('jszip');
-      const zip = new JSZip();
-      // File names come from bundleZipEntries — one JPG + one SVG per
-      // bundle image, each name carrying its preset name.
-      for (const entry of bundleZipEntries(items)) {
-        const item = items.find((it) => it.preset === entry.preset);
-        if (!item) continue;
-        if (entry.kind === 'svg') {
-          zip.file(entry.name, buildSvgMarkup(item.plan));
-          continue;
-        }
-        const canvas = document.createElement('canvas');
-        renderPlanToCanvas(item.plan, canvas, true);
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-        if (blob) zip.file(entry.name, blob);
-      }
-      const content = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(content);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'torn_paper_bundle_' + Date.now() + '.zip';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (e) {
-      console.warn('Bundle ZIP download failed', e);
-    }
+  // Per-image download for one stored bundle plan, through the same
+  // single-download path as g.download(): the plan is replayed onto an
+  // offscreen canvas and handed to downloadCanvas with the current format.
+  // Raster (jpg/png) comes from the canvas; SVG is the true vector from the
+  // stored plan. downloadCanvas only accepts a bare <svg> string, so the
+  // XML prolog is stripped first (mirrors utils toVectorPayload).
+  const handleDownloadGalleryImage = (item, index) => {
+    const format = gRef.current ? gRef.current.format : 'jpg';
+    const base = 'torn_paper_' + slugifyPreset(item.preset) + '_' + String(index + 1).padStart(2, '0');
+    const canvas = document.createElement('canvas');
+    renderPlanToCanvas(item.plan, canvas, format === 'jpg');
+    const svgText = format === 'svg'
+      ? buildSvgMarkup(item.plan).replace(/^<\?xml[^>]*\?>\s*/i, '')
+      : null;
+    downloadCanvas(canvas, base + '.' + (format === 'svg' ? 'svg' : format), format, 0.92, svgText);
   };
 
   return (
@@ -1039,14 +1012,14 @@ export default function TornPaperSticker() {
       <Section icon={LayoutGrid} title="Style">
         <div className="grid grid-cols-3 gap-2">
           {PRESET_NAMES.map((name, i) => {
-            const selected = selectedPresets.includes(name);
+            const selected = preset === name;
             return (
               <button
                 key={name}
                 type="button"
                 onClick={() => handlePresetClick(name)}
                 aria-pressed={selected}
-                title={name + (selected ? ' (selected)' : ' — click to select for bundle')}
+                title={name + (selected ? ' (selected)' : ' — click to select')}
                 className={`overflow-hidden rounded-md border text-left transition ${selected ? 'border-violet-400 ring-2 ring-violet-400/60' : 'border-white/10 hover:border-white/30'}`}
               >
                 <span className="relative block">
@@ -1065,31 +1038,32 @@ export default function TornPaperSticker() {
           })}
         </div>
         <p className="mt-2 text-[11px] opacity-70">
-          {selectedPresets.length} preset{selectedPresets.length === 1 ? '' : 's'} selected
-          {selectedPresets.length === 1
-            ? ' — pick at least one more to enable Generate Bundle.'
-            : ' — Generate Bundle makes one unique image per preset.'}
+          One style at a time — clicking a card replaces the selection.
         </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleGenerateBundle}
-            disabled={!canGenerateBundle(selectedPresets) || bundleBusy}
-            title={canGenerateBundle(selectedPresets) ? 'Generate one unique image per selected preset' : 'Select at least 2 presets to generate a bundle'}
-            className="rounded-md bg-violet-500 px-3 py-2 text-xs font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {bundleBusy ? 'Generating…' : 'Generate Bundle (' + selectedPresets.length + ')'}
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadBundle}
-            disabled={bundle.length === 0}
-            title={bundle.length ? 'Download the whole bundle as one ZIP (JPG + SVG per image)' : 'Generate a bundle first'}
-            className="rounded-md border border-white/20 px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Download Bundle (.zip)
-          </button>
+      </Section>
+
+      <Section icon={Layers} title="Mode">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-gray-100 dark:bg-gray-800">
+          {['single', 'bundle'].map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMode(m)}
+              aria-pressed={mode === m}
+              className={`px-2 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors ${mode === m ? 'bg-white dark:bg-gray-700 text-green-500 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}
+            >
+              {m}
+            </button>
+          ))}
         </div>
+        {mode === 'bundle' && (
+          <NumberField label="Exact number of designs" value={bundleCount} onChange={setBundleCount} min={1} max={12} />
+        )}
+        <p className="text-[11px] opacity-70">
+          {mode === 'bundle'
+            ? 'Generate makes N unique variations of the one selected style — each one downloadable below.'
+            : 'Generate makes one new unique sticker in the selected style.'}
+        </p>
       </Section>
 
       {bundle.length > 0 && (
@@ -1103,6 +1077,14 @@ export default function TornPaperSticker() {
                   {' · '}
                   {item.preset}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadGalleryImage(item, i)}
+                  title={'Download this image (' + (gRef.current ? gRef.current.format : 'jpg').toUpperCase() + ')'}
+                  className="m-1.5 flex items-center gap-1 rounded-md border border-white/20 px-2 py-1 text-[11px] font-semibold transition hover:border-white/40"
+                >
+                  <Download size={12} /> Download
+                </button>
               </div>
             ))}
           </div>

@@ -26,9 +26,9 @@
  * the same plan, so a look can be reproduced from its seed.
  */
 
-import React, { useRef, useState, useCallback } from 'react';
-import { Wand2, Ruler, Image as ImageIcon, Palette, Sparkles, Layers, Archive } from 'lucide-react';
-import ToolPanel, { Section, Toggle, ColorField, SelectField, RatioSizeFields } from './ToolPanel';
+import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
+import { Wand2, Ruler, Image as ImageIcon, Palette, Sparkles, Layers } from 'lucide-react';
+import ToolPanel, { Section, Toggle, ColorField, SelectField, NumberField, RatioSizeFields } from './ToolPanel';
 import { useStockGenerator, hexToRgb, RATIO_SIZES, resolveRatioSize, downloadBlob } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
@@ -1007,26 +1007,41 @@ export function renderPlan(ctx, W, H, plan) {
   if (plan.frame) drawPlanFrame(ctx, W, H, pal, plan.frame);
 }
 
-// --- Multi-preset + bundle ---------------------------------------------------
-// The preset picker lets the user select several presets at once; Generate
-// Bundle then makes one unique image per selected preset, in a single run.
-// The same no-repeat session set backs single Generate AND bundles, so a
-// bundle image can never repeat another bundle image or any earlier image.
-// The ZIP reuses the upscaler's buildUpscaleZip (JSZip, one JPG + one SVG
-// per image, file names carrying the preset name).
-export function togglePresetSelection(selected, name) {
-  const list = Array.isArray(selected) ? selected.slice() : [];
-  const i = list.indexOf(name);
-  if (i >= 0) list.splice(i, 1);
-  else list.push(name);
-  return list;
+// --- Single-select style + bundle mode -------------------------------------
+// Style is ONE preset at a time: picking a card REPLACES the selection
+// (the old multi-select array state allowed several presets at once —
+// that was the multi-select bug, now deleted). The "never empty" guard
+// lives in pickPreset: an unknown name keeps the current preset, so the
+// selection can never become empty.
+// Bundle is a MODE, not a preset list: BUNDLE generates N variations of
+// the ONE selected style, each rolled through the same session used-set
+// as single Generate, so N images are unique vs each other AND vs every
+// earlier generation this session. There is no ZIP anywhere in this tool
+// any more — every bundle image downloads individually (JPG/SVG).
+export function presetThumbSeed(name) {
+  const idx = PRESET_NAMES.indexOf(name);
+  return ((0x51ab ^ Math.imul(idx + 1, 2654435761)) >>> 0) || 1;
 }
 
-export function bundleSelectionStatus(selected) {
-  const count = Array.isArray(selected) ? selected.length : 0;
-  if (count === 0) return { count, canBundle: false, message: 'Select at least 2 presets to build a bundle.' };
-  if (count === 1) return { count, canBundle: false, message: 'Select at least one more preset to build a bundle.' };
-  return { count, canBundle: true, message: `${count} presets selected — ready to build a bundle.` };
+// Thumbnail plan for a style card: fixed seed, small size, same draw path
+// (renderPlan) — the same preset always shows the same mini preview, so
+// the card grid is stable.
+export function rollThumbPlan(name) {
+  return rollPlan(presetThumbSeed(name), { preset: name });
+}
+
+// Single-select pick: a known preset name replaces the selection; anything
+// else keeps the current preset (selection never empty).
+export function pickPreset(current, name) {
+  return PRESET_NAMES.includes(name) ? name : current;
+}
+
+// Bundle count: default 4, clamped to 1..12. Accepts the raw NumberField
+// string value; anything unparseable falls back to the default.
+export function clampBundleCount(value, fallback = 4) {
+  const n = parseInt(value, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(12, Math.max(1, n));
 }
 
 export function presetSlug(name) {
@@ -1034,24 +1049,12 @@ export function presetSlug(name) {
   return slug || 'preset';
 }
 
-export function bundleZipFileNames(fileBase, selected) {
-  const list = Array.isArray(selected) ? selected : [];
-  return list.map((preset) => {
-    const slug = presetSlug(preset);
-    return { preset, jpg: `${fileBase}_${slug}.jpg`, svg: `${fileBase}_${slug}.svg` };
-  });
-}
-
-// ZIP entries for a finished bundle: one JPG + one SVG per image, named
-// after the preset. Passed straight to the upscaler's buildUpscaleZip.
-export function bundleZipEntries(items) {
-  const out = [];
-  (Array.isArray(items) ? items : []).forEach((it) => {
-    if (!it) return;
-    if (it.jpgBlob) out.push({ name: it.jpg, blob: it.jpgBlob });
-    if (it.svgText) out.push({ name: it.svg, blob: new Blob([it.svgText], { type: 'image/svg+xml' }) });
-  });
-  return out;
+// File name for ONE bundle image's individual download: base + 2-digit
+// index + style slug + format extension. No ZIP, no shared archive name.
+export function bundleFileName(fileBase, index, preset, format) {
+  const n = String(index + 1).padStart(2, '0');
+  const ext = format === 'svg' ? 'svg' : 'jpg';
+  return `${fileBase}_${n}_${presetSlug(preset)}.${ext}`;
 }
 
 function canvasToJpgBlob(canvas) {
@@ -1072,12 +1075,15 @@ export default function NeonBackground() {
   const replayRef = useRef(false);
 
   const [preset, setPreset] = useState('Random Mix');
-  const [selectedPresets, setSelectedPresets] = useState(['Random Mix']);
+  // Bundle mode: 'single' = today's one-image Generate; 'bundle' =
+  // N variations of the ONE selected style. Count defaults to 4 (1..12).
+  const [mode, setMode] = useState('single');
+  const [bundleCount, setBundleCount] = useState('4');
   const [bundle, setBundle] = useState(null);
   const [bundleBase, setBundleBase] = useState('');
-  const [bundleBusy, setBundleBusy] = useState(false);
   const [bundleNotice, setBundleNotice] = useState('');
-  const [zipBusy, setZipBusy] = useState(false);
+  // Index of the bundle image currently downloading (-1 = none).
+  const [downloadingIdx, setDownloadingIdx] = useState(-1);
   const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState('3000');
   const [height, setHeight] = useState('2000');
@@ -1109,11 +1115,39 @@ export default function NeonBackground() {
       const customPalette = useCustom
         ? { bg: colorBg, c1: color1, c2: color2, c3: color3, frame: colorFrame }
         : null;
-      const { plan } = createUniquePlan(usedSignaturesRef.current, { preset, customPalette });
-      planRef.current = plan;
+      // BUNDLE mode: the main Generate rolls N variations of the ONE
+      // selected style through the same session used-set — variation #1
+      // goes on the main canvas, the rest into the gallery below.
+      // SINGLE mode is today's one-image Generate.
+      if (mode === 'bundle') {
+        const count = clampBundleCount(bundleCount, 4);
+        const base = `neon_bundle_${Date.now()}`;
+        const items = [];
+        for (let i = 0; i < count; i++) {
+          const { plan } = createUniquePlan(usedSignaturesRef.current, { preset, customPalette });
+          const thumb = document.createElement('canvas');
+          thumb.width = W;
+          thumb.height = H;
+          const tctx = thumb.getContext('2d');
+          if (tctx) {
+            tctx.clearRect(0, 0, W, H);
+            renderPlan(tctx, W, H, plan);
+          }
+          items.push({ label: preset, index: i, thumbUrl: thumb.toDataURL('image/jpeg', 0.55), plan });
+        }
+        setBundleBase(base);
+        setBundle(items);
+        setBundleNotice(`Bundle ready — ${items.length} unique ${preset} images.`);
+        planRef.current = items[0].plan;
+      } else {
+        const { plan } = createUniquePlan(usedSignaturesRef.current, { preset, customPalette });
+        planRef.current = plan;
+        setBundle(null);
+        setBundleNotice('');
+      }
     }
     renderPlan(ctx, W, H, planRef.current);
-  }, [ratio, width, height, useCustom, colorBg, color1, color2, color3, colorFrame, preset]);
+  }, [ratio, width, height, useCustom, colorBg, color1, color2, color3, colorFrame, preset, mode, bundleCount]);
   drawFnRef.current = drawNeon;
 
   // SVG export replays the CURRENT plan (same image as the canvas), not a
@@ -1135,91 +1169,49 @@ export default function NeonBackground() {
     draw: drawNeon,
   });
 
-  // Multi-select: toggling a preset adds/removes it from the bundle set.
-  // Single Generate keeps following the latest picked preset, so the
-  // one-image flow is unchanged when only one preset is selected.
-  const togglePreset = (name) => {
-    if (!selectedPresets.includes(name)) setPreset(name);
-    setSelectedPresets((prev) => togglePresetSelection(prev, name));
+  // Single-select: picking a card REPLACES the style. Clicking the
+  // already-selected card keeps it — the selection is never empty.
+  const pickPresetCard = (name) => {
+    setPreset((prev) => pickPreset(prev, name));
   };
 
-  // One unique image per selected preset, in a single run. Every image
-  // rolls through the same session used-set as single Generate, so no
-  // bundle image can repeat another bundle image or any earlier image.
-  // Each image's SVG comes from the same stored plan through buildSvg,
-  // so it always matches its JPG.
-  const generateBundle = async () => {
-    const status = bundleSelectionStatus(selectedPresets);
-    if (!status.canBundle || bundleBusy) {
-      setBundleNotice(status.message);
-      return;
-    }
-    setBundleBusy(true);
-    setBundleNotice('');
+  // One gallery image, downloaded on its own in the current output format
+  // (JPG or SVG), replayed from its stored plan at click time — the SVG
+  // is the stored-plan replay, so it matches its thumbnail.
+  const downloadGalleryImage = async (item, index) => {
+    if (!item || !item.plan || downloadingIdx >= 0) return;
+    setDownloadingIdx(index);
     try {
-      const [W, H] = resolveRatioSize(ratio, width, height);
-      const base = `neon_bundle_${Date.now()}`;
-      const names = bundleZipFileNames(base, selectedPresets);
-      const customPalette = useCustom
-        ? { bg: colorBg, c1: color1, c2: color2, c3: color3, frame: colorFrame }
-        : null;
-      const items = [];
-      for (const entry of names) {
-        const { plan } = createUniquePlan(usedSignaturesRef.current, { preset: entry.preset, customPalette });
+      const fmt = g.format === 'svg' ? 'svg' : 'jpg';
+      const name = bundleFileName(bundleBase, index, item.label, fmt);
+      if (fmt === 'svg') {
+        const prevPlan = planRef.current;
+        planRef.current = item.plan;
+        try {
+          const built = buildSvg();
+          if (!built || !built.svg) throw new Error('No SVG for this image');
+          downloadBlob(new Blob([built.svg], { type: 'image/svg+xml' }), name);
+        } finally {
+          planRef.current = prevPlan;
+        }
+      } else {
+        const [W, H] = resolveRatioSize(ratio, width, height);
         const canvas = document.createElement('canvas');
         canvas.width = W;
         canvas.height = H;
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, W, H);
-        renderPlan(ctx, W, H, plan);
+        renderPlan(ctx, W, H, item.plan);
         const jpgBlob = await canvasToJpgBlob(canvas);
-        planRef.current = plan;
-        const built = buildSvg();
-        const svgText = built && built.svg ? built.svg : null;
-        if (!svgText) throw new Error('SVG build failed');
-        items.push({ ...entry, label: entry.preset, jpgBlob, svgText, thumbUrl: canvas.toDataURL('image/jpeg', 0.55), plan });
+        downloadBlob(jpgBlob, name);
       }
-      setBundleBase(base);
-      setBundle(items);
-      // Show the first bundle image on the main canvas.
-      const first = items[0];
-      if (first && g.canvasRef.current) {
-        const c = g.canvasRef.current;
-        c.width = W;
-        c.height = H;
-        const mainCtx = c.getContext('2d');
-        mainCtx.clearRect(0, 0, W, H);
-        renderPlan(mainCtx, W, H, first.plan);
-        planRef.current = first.plan;
-      }
-      setBundleNotice(`Bundle ready — ${items.length} unique images, one per preset.`);
+      setBundleNotice(`Downloaded ${name}.`);
     } catch {
-      setBundleNotice('Bundle failed — try again.');
+      setBundleNotice('Download failed — try again.');
     } finally {
-      setBundleBusy(false);
+      setDownloadingIdx(-1);
     }
   };
-
-  // The whole bundle as one ZIP (one JPG + one SVG per image), through the
-  // upscaler's buildUpscaleZip. The service is loaded on demand so the
-  // upscaler service (and its local-AI chain) never joins this tool's
-  // first-load bundle.
-  const downloadBundleZip = async () => {
-    if (!bundle || !bundle.length || zipBusy) return;
-    setZipBusy(true);
-    try {
-      const { buildUpscaleZip } = await import('../../services/upscalerService');
-      const zipBlob = await buildUpscaleZip(bundleZipEntries(bundle), { mode: 'bundle' });
-      downloadBlob(zipBlob, `${bundleBase}_bundle.zip`);
-      setBundleNotice(`Bundle ZIP downloaded — ${bundle.length} images (JPG + SVG each).`);
-    } catch {
-      setBundleNotice('Could not build the ZIP — download the images one by one instead.');
-    } finally {
-      setZipBusy(false);
-    }
-  };
-
-  const bundleStatus = bundleSelectionStatus(selectedPresets);
 
   return (
     <ToolPanel
@@ -1230,58 +1222,78 @@ export default function NeonBackground() {
       accent="from-fuchsia-500 to-purple-600"
     >
       <Section icon={Sparkles} title="Style">
-        <div className="grid grid-cols-2 gap-1.5">
-          {PRESET_NAMES.map((name) => (
+        <div className="grid grid-cols-3 gap-2">
+          {PRESET_NAMES.map((name, i) => (
             <button
               key={name}
               type="button"
-              onClick={() => togglePreset(name)}
-              aria-pressed={selectedPresets.includes(name)}
-              title={`${name} — tap to ${selectedPresets.includes(name) ? 'remove from' : 'add to'} the bundle`}
-              className={`px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all border ${selectedPresets.includes(name) ? 'bg-fuchsia-500 border-fuchsia-500 text-white' : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-fuchsia-400'}`}
+              onClick={() => pickPresetCard(name)}
+              aria-pressed={preset === name}
+              title={`${name} — tap to select this style`}
+              className={`relative overflow-hidden rounded-md border text-left transition ${preset === name ? 'border-fuchsia-400 ring-2 ring-fuchsia-400/60' : 'border-white/10 hover:border-white/30'}`}
             >
-              {selectedPresets.includes(name) ? '✓ ' : ''}{name}
+              <PresetThumb preset={name} />
+              {preset === name ? (
+                <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-fuchsia-500 text-[10px] font-bold text-white" aria-hidden="true">✓</span>
+              ) : null}
+              <span className="block px-1.5 py-1 text-[10px] leading-tight">
+                <span className="font-semibold">{String(i + 1).padStart(2, '0')}</span>
+                {' · '}
+                {name}
+              </span>
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-gray-600 dark:text-gray-300">Tap presets to select more than one — the bundle makes one image per selected preset.</p>
+        <p className="mt-2 text-[11px] text-gray-600 dark:text-gray-300">One style at a time — Generate makes a brand-new image in the selected style, never twice the same.</p>
       </Section>
 
-      <Section icon={Layers} title="Bundle">
-        <p className="mb-2 text-[11px] text-gray-600 dark:text-gray-300">{bundleStatus.message}</p>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={generateBundle}
-            disabled={!bundleStatus.canBundle || bundleBusy}
-            className="flex-1 rounded-lg bg-fuchsia-500 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-white transition hover:bg-fuchsia-600 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {bundleBusy ? 'Building…' : 'Generate Bundle'}
-          </button>
-          <button
-            type="button"
-            onClick={downloadBundleZip}
-            disabled={!bundle || !bundle.length || zipBusy}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
-          >
-            <Archive size={12} /> Download Bundle (.zip)
-          </button>
+      <Section icon={Layers} title="Mode">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-gray-100 dark:bg-gray-800">
+          {['single', 'bundle'].map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => setMode(m)}
+              className={`px-2 py-1.5 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors ${mode === m ? 'bg-white dark:bg-gray-700 text-fuchsia-500 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}
+            >
+              {m}
+            </button>
+          ))}
         </div>
-        {bundleNotice ? <p className="mt-2 text-[11px] text-gray-600 dark:text-gray-300">{bundleNotice}</p> : null}
-        {bundle && bundle.length ? (
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {bundle.map((it, i) => (
-              <figure key={it.preset} className="overflow-hidden rounded-md border border-white/10">
-                <img src={it.thumbUrl} alt={it.label} className="h-auto w-full" />
-                <figcaption className="block px-1.5 py-1 text-[10px] leading-tight">
-                  <span className="font-semibold">{String(i + 1).padStart(2, '0')}</span>
-                  {' · '}
-                  {it.label}
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-        ) : null}
+        {mode === 'bundle' ? (
+          <>
+            <div className="mt-2">
+              <NumberField label="Exact number of designs" value={bundleCount} onChange={setBundleCount} min={1} max={12} />
+            </div>
+            <p className="mt-2 text-[11px] text-gray-600 dark:text-gray-300">Bundle — Generate makes N unique variations of the selected style, each downloadable below.</p>
+            {bundleNotice ? <p className="mt-2 text-[11px] text-gray-600 dark:text-gray-300">{bundleNotice}</p> : null}
+            {bundle && bundle.length ? (
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {bundle.map((it, i) => (
+                  <figure key={it.index} className="overflow-hidden rounded-md border border-white/10">
+                    <img src={it.thumbUrl} alt={it.label} className="h-auto w-full" />
+                    <figcaption className="block px-1.5 py-1 text-[10px] leading-tight">
+                      <span className="font-semibold">{String(i + 1).padStart(2, '0')}</span>
+                      {' · '}
+                      {it.label}
+                    </figcaption>
+                    <button
+                      type="button"
+                      onClick={() => downloadGalleryImage(it, i)}
+                      disabled={downloadingIdx >= 0}
+                      className="mx-1.5 mb-1.5 block w-[calc(100%-12px)] rounded-md bg-fuchsia-500 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-white transition hover:bg-fuchsia-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {downloadingIdx === i ? 'Saving…' : `Download ${g.format === 'svg' ? 'SVG' : 'JPG'}`}
+                    </button>
+                  </figure>
+                ))}
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <p className="mt-2 text-[11px] text-gray-600 dark:text-gray-300">Single — one brand-new image in the selected style. Switch to Bundle for several variations of the same style at once.</p>
+        )}
       </Section>
 
       <Section icon={Ruler} title="Canvas Size">
@@ -1303,3 +1315,20 @@ export default function NeonBackground() {
     </ToolPanel>
   );
 }
+
+// --- Visual preset card ------------------------------------------------------
+// One thumbnail per preset: a live mini render of the preset through the
+// tool's own draw path (rollThumbPlan — fixed seed, 240x160), cached in
+// the canvas itself (renders once per preset, never on re-render).
+// Defined below the component so the pure helpers above stay JSX-free.
+const PresetThumb = memo(function PresetThumb({ preset }) {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    renderPlan(ctx, 240, 160, rollThumbPlan(preset));
+  }, [preset]);
+  return <canvas ref={canvasRef} width={240} height={160} className="h-auto w-full rounded-sm" aria-hidden="true" />;
+});

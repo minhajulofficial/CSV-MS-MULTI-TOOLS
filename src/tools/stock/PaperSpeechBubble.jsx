@@ -39,23 +39,32 @@
  * mini preview of its preset through the tool's own SVG path at 240x160
  * with a FIXED seed, so the thumbnail is stable.
  *
- * MULTI-PRESET + BUNDLE: the preset picker is checkbox-style multi-select
- * (togglePresetSelection — the last remaining preset can never be removed,
- * so one preset chosen behaves exactly like the old single preset and
- * Generate uses the first selected preset). Generate Bundle rolls one
- * unique image per selected preset in a single run (rollBundle — every
- * image gets its own fresh seed, all rolling against the same session-level
- * used set, so no bundle image duplicates another bundle image or any
- * earlier generation). Each bundle image keeps the SVG==JPG match (its
- * stored plan is replayed onto the main canvas when picked from the
- * gallery). Download Bundle (.zip) ships one JPG + one SVG per bundle
- * image, file names carrying the preset name, zipped with the repo's JSZip
- * path (dynamic import, same as the upscaler's buildUpscaleZip).
+ * STYLE — SINGLE-SELECT: the Style section is a grid of visual thumbnail
+ * cards (same pattern as the Abstract Poster round). Each card renders a
+ * live mini preview of its preset through the tool's own SVG path at
+ * 240x160 with a FIXED seed, so the thumbnail is stable. Clicking a card
+ * REPLACES the selection (selectPreset) — exactly one preset is ever
+ * selected, and clicking the selected card again keeps it, so the picker
+ * is never empty. Single Generate uses that one preset.
+ *
+ * BUNDLE = MODE: the Mode section's SINGLE / BUNDLE toggle defines the
+ * bundle. SINGLE = today's single Generate (one image, one style).
+ * BUNDLE = generate N separate images, each ONE variation of the ONE
+ * selected style (rollBundleImages — every image gets its own fresh seed,
+ * all rolling against the same session-level used set, so no bundle image
+ * duplicates another bundle image or any earlier generation). Each bundle
+ * image keeps the SVG==JPG match (its stored plan is replayed onto the
+ * main canvas when picked from the gallery) and each has its own Download
+ * button (JPG/PNG via rasterizePlanToBlob, SVG straight from the stored
+ * plan). There is no sheet output: rollPlan always makes ONE design —
+ * the old mode='bundle' path that tiled N designs on one canvas is gone —
+ * and there is no ZIP download anywhere.
  *
  * Contract kept from HEAD: id `bubble`, same hub registration (no hub
  * edit), same ToolPanel + useStockGenerator engine, same default output
- * 3000x2000, same Mode / Artboard Size / Color Control / Export sections
- * (ratios, main + second colours, random toggles, auto interval).
+ * 3000x2000, same Artboard Size / Color Control / Export sections
+ * (ratios, main + second colours, random toggles, auto interval). The
+ * Mode section is kept, redefined as above (count default 4, max 12).
  * Reference-driven changes (flagged): a `png` format option (the tool
  * promises cutout assets — transparent PNG is the natural export) and a
  * Transparent background toggle; both are engine-native (downloadCanvas
@@ -63,7 +72,7 @@
  */
 
 import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
-import { MessageSquare, Palette, Ruler, Layers, Download, LayoutGrid, Package } from 'lucide-react';
+import { MessageSquare, Palette, Ruler, Layers, Download, LayoutGrid } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
 import { useStockGenerator, RATIO_SIZES, resolveRatioSize, guardDim, downloadBlob } from './utils';
 
@@ -143,7 +152,6 @@ export function quantiseLayers(layers) {
   return layers.map((l) => qv(l));
 }
 
-function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
 function esc(str) { return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c])); }
 
 // --- Shapes (32) + textures (21) --------------------------------------------
@@ -541,9 +549,13 @@ export function rollPlan(seed, opts = {}) {
   const preset = PRESETS[presetId];
   const width = opts.width || 3000;
   const height = opts.height || 2000;
-  const mode = opts.mode === 'bundle' ? 'bundle' : 'single';
-  const parsedCount = Number.parseInt(opts.count, 10);
-  const count = mode === 'bundle' ? clamp(Number.isFinite(parsedCount) ? parsedCount : 12, 1, 200) : 1;
+  // Bundle mode no longer tiles N designs on one canvas: every plan is
+  // ONE design. Bundle output (N separate images) is produced by
+  // rollBundleImages, which rolls N single-design plans. `opts.mode` /
+  // `opts.count` are ignored here on purpose — a stale sheet request can
+  // never resurrect the tiled sheet.
+  const mode = 'single';
+  const count = 1;
   const pool = preset.palettes || PALETTES.map((_, i) => i);
   const pickedIdx = pool[rng.int(0, pool.length - 1)];
   const sampled = PALETTES[pickedIdx];
@@ -737,86 +749,65 @@ export function buildSvgFromPlan(plan) {
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="${plan.width}" height="${plan.height}" viewBox="0 0 ${plan.width} ${plan.height}" preserveAspectRatio="xMidYMid meet" color-interpolation="sRGB" color-interpolation-filters="sRGB" shape-rendering="geometricPrecision"><title>Paper Speech Bubble Generator</title><desc>Exactly ${plan.count} unique ${esc(plan.mode)} paper speech-bubble design${plan.count === 1 ? '' : 's'}, preset ${esc(plan.preset)}, seed ${plan.seed}. All colors use Illustrator-compatible RGB hex values.</desc><defs><clipPath id="artboardClip"><rect x="0" y="0" width="${plan.width}" height="${plan.height}"/></clipPath>${defs.join('')}</defs>${bgRect}<g clip-path="url(#artboardClip)">${items.join('')}</g></svg>`;
 }
 
-// --- Multi-preset selection ---------------------------------------------------
-// Pure toggle for the checkbox-style preset picker. Selecting a preset
-// adds it; selecting it again removes it — except the last remaining
-// preset can never be removed, so the picker is never empty and the
-// single-preset default behaviour (one preset chosen) is preserved.
-export function togglePresetSelection(selected, name) {
-  if (!PRESETS[name]) return selected.slice();
-  if (selected.includes(name)) {
-    if (selected.length <= 1) return selected.slice();
-    return selected.filter((n) => n !== name);
-  }
-  return [...selected, name];
+// --- Single-select preset ----------------------------------------------------
+// Pure select for the visual preset cards. Picking a card REPLACES the
+// selection — exactly one preset is ever selected. Picking the already
+// selected card (or an unknown name) keeps the current selection, so the
+// picker is never empty.
+export function selectPreset(current, name) {
+  if (!PRESETS[name]) return current;
+  return name;
 }
 
-// --- Bundle ------------------------------------------------------------------
-// One unique image per selected preset, in a single run. Every image gets
-// its own fresh seed, and all of them roll against the SAME session-level
-// `used` set — so no bundle image can duplicate another bundle image or
-// any earlier generation (single or bundle). Each item carries its stored
-// plan + SVG, so every bundle image keeps the SVG==JPG match when it is
-// loaded onto the main canvas (stored-plan replay).
-export function rollBundle(used, presetNames, opts = {}, seedFn = randomSeed) {
-  if (!Array.isArray(presetNames) || presetNames.length < 2) {
-    throw new Error('Bundle needs at least 2 selected presets.');
+// --- Bundle (Mode = BUNDLE) --------------------------------------------------
+// Bundle count limits for the Mode section's "Exact number of designs"
+// field: default 4, min 1, max 12. The old sheet-mode field (default 12,
+// max 200) is gone with the sheet.
+export const BUNDLE_COUNT_DEFAULT = 4;
+export const BUNDLE_COUNT_MIN = 1;
+export const BUNDLE_COUNT_MAX = 12;
+
+// Clamp a raw count-field value to the bundle range. Non-numeric / empty
+// input falls back to the default (4) instead of 0 or NaN.
+export function clampBundleCount(value) {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n)) return BUNDLE_COUNT_DEFAULT;
+  return Math.max(BUNDLE_COUNT_MIN, Math.min(BUNDLE_COUNT_MAX, n));
+}
+
+// One unique image per bundle slot, all variations of the ONE selected
+// style, in a single run. Every image gets its own fresh seed, and all of
+// them roll against the SAME session-level `used` set — so no bundle image
+// can duplicate another bundle image or any earlier generation (single or
+// bundle). Each item carries its stored plan + SVG, so every bundle image
+// keeps the SVG==JPG match when it is loaded onto the main canvas
+// (stored-plan replay) or downloaded on its own. This replaces BOTH old
+// meanings of "bundle": the per-preset bundle (rollBundle — gone, there
+// is only one selected preset now) and the tiled sheet (rollPlan with
+// mode='bundle' — gone, every plan is one design).
+export function rollBundleImages(used, presetName, count, opts = {}, seedFn = randomSeed) {
+  if (!PRESETS[presetName]) {
+    throw new Error(`Unknown preset: ${presetName}`);
   }
+  const n = clampBundleCount(count);
   const items = [];
   let attempts = 0;
   let rerolled = false;
-  for (const name of presetNames) {
-    const r = createUniquePlan(used, { ...opts, preset: name }, seedFn);
+  for (let i = 0; i < n; i++) {
+    const r = createUniquePlan(used, { ...opts, preset: presetName }, seedFn);
     attempts += r.attempts;
     rerolled = rerolled || r.rerolled;
-    items.push({ preset: name, plan: r.plan, signature: r.signature, svg: buildSvgFromPlan(r.plan) });
+    items.push({ preset: presetName, plan: r.plan, signature: r.signature, svg: buildSvgFromPlan(r.plan) });
   }
   return { items, attempts, rerolled };
 }
 
-// Bundle file names carry the preset name, so a ZIP's files are
-// self-describing: paper_speech_bubble_comic-ink_1.jpg / _1.svg, …
+// Bundle file names carry the preset name, so a downloaded bundle image
+// is self-describing: paper_speech_bubble_comic-ink_1.jpg / _1.svg, …
+// (Kept from the old ZIP naming — the name, not the ZIP, survives.)
 export function bundleFileName(preset, index, ext) {
   const slug = String(preset).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'preset';
   return `paper_speech_bubble_${slug}_${index + 1}.${ext}`;
-}
-
-// The ZIP entry list for a bundle: one JPG + one SVG per bundle image.
-// Pure (no JSZip, no DOM) so the naming/count contract is unit-testable;
-// the actual zipping is buildBundleZip below.
-export function bundleZipEntries(items, jpgBlobs) {
-  if (!Array.isArray(jpgBlobs) || jpgBlobs.length !== items.length) {
-    throw new Error('Bundle ZIP needs exactly one JPG per bundle image.');
-  }
-  const entries = [];
-  items.forEach((item, i) => {
-    entries.push({ name: bundleFileName(item.preset, i, 'jpg'), blob: jpgBlobs[i] });
-    entries.push({ name: bundleFileName(item.preset, i, 'svg'), blob: new Blob([item.svg], { type: 'image/svg+xml;charset=utf-8' }) });
-  });
-  return entries;
-}
-
-// ZIP builder — the repo's existing ZIP approach, exactly as the upscaler
-// does it (src/services/upscalerService.js buildUpscaleZip): JSZip is
-// imported DYNAMICALLY so this module stays importable in Node (pure-logic
-// tests) without the dependency, `zip.file(name, blob)` per entry, then
-// `generateAsync({ type: 'blob' })`. jszip ^3.10.1 is a repo dependency.
-// The one deliberate difference: the upscaler's builder lives in
-// upscalerService.js, whose top level re-exports ./localAiUpscale.js —
-// importing that 1434-line service (AI engines, Space client) into a stock
-// tool just for six lines of ZIP code would drag the whole upscaler
-// service into this tool's bundle, and no stock tool imports from
-// services/ today. So the same six lines live here instead.
-// `loadZip` is injectable so tests can supply their own JSZip module;
-// the component calls buildBundleZip(entries) and takes the default path.
-export async function buildBundleZip(entries, loadZip) {
-  const mod = await (loadZip ? loadZip() : import('jszip'));
-  const JSZip = mod.default || mod;
-  const zip = new JSZip();
-  for (const entry of entries || []) {
-    if (entry && entry.blob) zip.file(entry.name || 'image.jpg', entry.blob);
-  }
-  return zip.generateAsync({ type: 'blob' });
 }
 
 function svgToBlob(svg) {
@@ -833,8 +824,8 @@ function loadSvgImage(svg) {
   });
 }
 
-// Rasterise one stored plan to a JPG blob (used for bundle ZIPs). The JPG
-// is painted over white when the plan has no background, so a transparent
+// Rasterise one stored plan to a JPG/PNG blob (used for per-image bundle
+// downloads). The JPG is painted over white when the plan has no background, so a transparent
 // bundle image never flattens to black in the JPG.
 export function rasterizePlanToBlob(plan, mime = 'image/jpeg', quality = 0.92) {
   return new Promise((resolve, reject) => {
@@ -867,11 +858,11 @@ export default function PaperSpeechBubble() {
   const drawTokenRef = useRef(0);
   const paintedRef = useRef(false);
 
-  // Multi-select presets (checkbox-style): one preset chosen behaves
-  // exactly like the old single preset; Generate uses the first selected.
-  const [selectedPresets, setSelectedPresets] = useState(['Random Mix']);
+  // Single-select preset: exactly one preset is ever selected; clicking
+  // a card replaces the selection (never empty — see selectPreset).
+  const [preset, setPreset] = useState('Random Mix');
   const [mode, setMode] = useState('single');
-  const [bundleCount, setBundleCount] = useState('12');
+  const [bundleCount, setBundleCount] = useState(String(BUNDLE_COUNT_DEFAULT));
   const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState('3000');
   const [height, setHeight] = useState('2000');
@@ -883,11 +874,8 @@ export default function PaperSpeechBubble() {
   const [transparent, setTransparent] = useState(false);
   const [bundle, setBundle] = useState(null);
   const [bundleThumbs, setBundleThumbs] = useState([]);
-  const [bundleBusy, setBundleBusy] = useState(false);
-  const [zipBusy, setZipBusy] = useState(false);
+  const [downloadingIndex, setDownloadingIndex] = useState(-1);
   const [bundleStatus, setBundleStatus] = useState('');
-
-  const preset = selectedPresets[0];
 
   const handleRatioChange = (v) => {
     setRatio(v);
@@ -941,44 +929,31 @@ export default function PaperSpeechBubble() {
     draw: useCallback((canvas) => {
       if (!canvas) return;
       const [dw, dh] = resolveRatioSize(ratio, width, height);
-      const opts = { width: dw, height: dh, preset, mode, count: bundleCount };
+      const opts = { width: dw, height: dh, preset };
       if (!randomBg) opts.bgColor = bgColor;
       if (!randomColor) opts.paletteColors = [mainColor, secondColor];
       opts.transparent = transparent;
-      const { plan } = createUniquePlan(usedSignaturesRef.current, opts);
-      paintPlan(plan, canvas);
-    }, [ratio, width, height, preset, mode, bundleCount, randomBg, bgColor, randomColor, mainColor, secondColor, transparent, paintPlan]),
+      // BUNDLE mode: the main Generate rolls N separate images, each ONE
+      // variation of the ONE selected style, through the same session
+      // used-set — the first goes on the main canvas, the rest into the
+      // gallery below. SINGLE mode is today's one-image Generate.
+      if (mode === 'bundle') {
+        const result = rollBundleImages(usedSignaturesRef.current, preset, clampBundleCount(bundleCount), opts);
+        setBundle(result);
+        setBundleStatus(`✓ Bundle ready — ${result.items.length} unique images, all ${preset}.`);
+        paintPlan(result.items[0].plan, canvas);
+      } else {
+        const { plan } = createUniquePlan(usedSignaturesRef.current, opts);
+        setBundle(null);
+        setBundleStatus('');
+        paintPlan(plan, canvas);
+      }
+    }, [ratio, width, height, preset, randomBg, bgColor, randomColor, mainColor, secondColor, transparent, paintPlan, mode, bundleCount]),
   });
 
   const togglePreset = useCallback((name) => {
-    setSelectedPresets((prev) => togglePresetSelection(prev, name));
+    setPreset((prev) => selectPreset(prev, name));
   }, []);
-
-  // Generate Bundle: one unique image per selected preset, in a single
-  // run. All images roll against the same session-level used set, so no
-  // bundle image duplicates another bundle image or any earlier
-  // generation. The first bundle image is shown on the main canvas.
-  const handleGenerateBundle = useCallback(() => {
-    if (selectedPresets.length < 2 || bundleBusy) return;
-    setBundleBusy(true);
-    setBundleStatus('');
-    try {
-      const [dw, dh] = resolveRatioSize(ratio, width, height);
-      const opts = { width: dw, height: dh, mode, count: bundleCount };
-      if (!randomBg) opts.bgColor = bgColor;
-      if (!randomColor) opts.paletteColors = [mainColor, secondColor];
-      opts.transparent = transparent;
-      const result = rollBundle(usedSignaturesRef.current, selectedPresets, opts);
-      setBundle(result);
-      setBundleStatus(`✓ Bundle ready — ${result.items.length} unique images, one per preset.`);
-      const canvas = g.canvasRef.current;
-      if (canvas && result.items.length > 0) paintPlan(result.items[0].plan, canvas);
-    } catch {
-      setBundleStatus('Could not generate the bundle — try again.');
-    } finally {
-      setBundleBusy(false);
-    }
-  }, [selectedPresets, bundleBusy, ratio, width, height, mode, bundleCount, randomBg, bgColor, randomColor, mainColor, secondColor, transparent, g, paintPlan]);
 
   // Load one bundle image onto the main canvas (stored-plan replay, so
   // its SVG export still matches the JPG on screen).
@@ -988,28 +963,30 @@ export default function PaperSpeechBubble() {
     if (canvas) paintPlan(bundle.items[index].plan, canvas);
   }, [bundle, g, paintPlan]);
 
-  // Download Bundle (.zip): one JPG + one SVG per bundle image, file
-  // names carrying the preset name. ZIP via the repo's JSZip path
-  // (dynamic import, same as the upscaler's buildUpscaleZip).
-  const handleDownloadBundle = useCallback(async () => {
-    if (!bundle || zipBusy) return;
-    setZipBusy(true);
-    setBundleStatus('Building ZIP…');
+  // Download ONE gallery image in the Export section's current format
+  // (JPG/PNG via rasterizePlanToBlob, SVG straight from the stored plan).
+  // The stored plan is replayed, so the download matches the gallery
+  // thumbnail. There is no ZIP download.
+  const handleDownloadGalleryItem = useCallback(async (index) => {
+    if (!bundle || !bundle.items[index] || downloadingIndex !== -1) return;
+    const item = bundle.items[index];
+    setDownloadingIndex(index);
     try {
-      const jpgBlobs = [];
-      for (const item of bundle.items) {
-        jpgBlobs.push(await rasterizePlanToBlob(item.plan));
+      const format = g.format === 'svg' ? 'svg' : (g.format === 'png' ? 'png' : 'jpg');
+      const fileName = bundleFileName(item.preset, index, format);
+      if (format === 'svg') {
+        downloadBlob(svgToBlob(item.svg), fileName);
+      } else {
+        const blob = await rasterizePlanToBlob(item.plan, format === 'png' ? 'image/png' : 'image/jpeg');
+        downloadBlob(blob, fileName);
       }
-      const entries = bundleZipEntries(bundle.items, jpgBlobs);
-      const zipBlob = await buildBundleZip(entries);
-      downloadBlob(zipBlob, `paper_speech_bubble_bundle_${Date.now()}.zip`);
-      setBundleStatus(`✓ Bundle ZIP saved — ${entries.length} files (${bundle.items.length} JPG + ${bundle.items.length} SVG).`);
+      setBundleStatus(`✓ Saved ${fileName}.`);
     } catch {
-      setBundleStatus('Could not build the ZIP — download the images one by one instead.');
+      setBundleStatus('Could not download that image — try again.');
     } finally {
-      setZipBusy(false);
+      setDownloadingIndex(-1);
     }
-  }, [bundle, zipBusy]);
+  }, [bundle, downloadingIndex, g.format]);
 
   // Bundle gallery thumbnails: blob URLs from each bundle item's SVG.
   useEffect(() => {
@@ -1033,14 +1010,14 @@ export default function PaperSpeechBubble() {
       <Section icon={LayoutGrid} title="Style">
         <div className="grid grid-cols-3 gap-2">
           {PRESET_NAMES.map((name, i) => {
-            const selected = selectedPresets.includes(name);
+            const selected = preset === name;
             return (
               <button
                 key={name}
                 type="button"
                 onClick={() => togglePreset(name)}
                 aria-pressed={selected}
-                title={selected ? `${name} — selected, click to remove` : `${name} — click to select`}
+                title={selected ? `${name} — selected` : `${name} — click to select`}
                 className={`overflow-hidden rounded-md border text-left transition ${selected ? 'border-violet-400 ring-2 ring-violet-400/60' : 'border-white/10 hover:border-white/30'}`}
               >
                 <PresetThumb preset={name} />
@@ -1053,79 +1030,9 @@ export default function PaperSpeechBubble() {
             );
           })}
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
-            {selectedPresets.length} selected:
-          </span>
-          {selectedPresets.map((name) => (
-            <button
-              key={name}
-              type="button"
-              onClick={() => togglePreset(name)}
-              aria-label={`Remove ${name}`}
-              title={`Remove ${name}`}
-              className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-200 dark:bg-violet-900/40 dark:text-violet-200 dark:hover:bg-violet-900/70"
-            >
-              {name} ×
-            </button>
-          ))}
-        </div>
-      </Section>
-
-      <Section icon={Package} title="Bundle">
-        <p className="text-[11px] text-gray-500 dark:text-gray-400">
-          Select 2 or more presets above, then generate one unique image per preset in a single run.
+        <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">
+          Selected: <span className="font-semibold text-gray-700 dark:text-gray-200">{preset}</span> — click a card to switch style.
         </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleGenerateBundle}
-            disabled={selectedPresets.length < 2 || bundleBusy}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold bg-gray-900 text-white dark:bg-white dark:text-gray-900 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {bundleBusy ? 'Generating bundle…' : `Generate Bundle (${selectedPresets.length} preset${selectedPresets.length === 1 ? '' : 's'})`}
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadBundle}
-            disabled={!bundle || zipBusy}
-            className="rounded-xl border border-gray-200 dark:border-gray-700 px-4 py-2.5 text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {zipBusy ? 'Building ZIP…' : 'Download Bundle (.zip)'}
-          </button>
-        </div>
-        {selectedPresets.length < 2 && (
-          <p className="text-[11px] text-gray-500 dark:text-gray-400">
-            Select at least 2 presets to enable Generate Bundle.
-          </p>
-        )}
-        {bundleStatus && (
-          <p className="text-[11px] text-gray-600 dark:text-gray-300">{bundleStatus}</p>
-        )}
-        {bundle && bundle.items.length > 0 && (
-          <div className="grid grid-cols-3 gap-2">
-            {bundle.items.map((item, i) => (
-              <button
-                key={`${item.preset}-${item.plan.seed}`}
-                type="button"
-                onClick={() => handleLoadBundleItem(i)}
-                title={`${item.preset} — click to show on the main canvas`}
-                className="overflow-hidden rounded-md border border-gray-200 text-left transition hover:border-gray-400 dark:border-gray-700 dark:hover:border-gray-500"
-              >
-                {bundleThumbs[i] ? (
-                  <img src={bundleThumbs[i]} alt={item.preset} className="h-auto w-full" />
-                ) : (
-                  <div className="aspect-[3/2] w-full bg-gray-100 dark:bg-gray-800" aria-hidden="true" />
-                )}
-                <span className="block px-1.5 py-1 text-[10px] leading-tight">
-                  <span className="font-semibold">{String(i + 1).padStart(2, '0')}</span>
-                  {' · '}
-                  {item.preset}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
       </Section>
 
       <Section icon={Layers} title="Mode">
@@ -1141,7 +1048,52 @@ export default function PaperSpeechBubble() {
           ))}
         </div>
         {mode === 'bundle' && (
-          <NumberField label="Exact number of designs" value={bundleCount} onChange={setBundleCount} min={1} max={200} />
+          <NumberField label="Exact number of designs" value={bundleCount} onChange={setBundleCount} min={BUNDLE_COUNT_MIN} max={BUNDLE_COUNT_MAX} />
+        )}
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">
+          {mode === 'bundle'
+            ? 'Generate makes N unique variations of the one selected style — each one downloadable below.'
+            : 'Generate makes one new unique bubble in the selected style.'}
+        </p>
+        {bundleStatus && (
+          <p className="text-[11px] text-gray-600 dark:text-gray-300">{bundleStatus}</p>
+        )}
+        {bundle && bundle.items.length > 0 && (
+          <div className="grid grid-cols-3 gap-2">
+            {bundle.items.map((item, i) => (
+              <div
+                key={`${item.preset}-${item.plan.seed}-${i}`}
+                data-bundle-item={i + 1}
+                className="overflow-hidden rounded-md border border-gray-200 dark:border-gray-700"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleLoadBundleItem(i)}
+                  title={`${item.preset} — click to show on the main canvas`}
+                  className="block w-full text-left transition hover:opacity-90"
+                >
+                  {bundleThumbs[i] ? (
+                    <img src={bundleThumbs[i]} alt={`${item.preset} ${i + 1}`} className="h-auto w-full" />
+                  ) : (
+                    <div className="aspect-[3/2] w-full bg-gray-100 dark:bg-gray-800" aria-hidden="true" />
+                  )}
+                  <span className="block px-1.5 py-1 text-[10px] leading-tight">
+                    <span className="font-semibold">{String(i + 1).padStart(2, '0')}</span>
+                    {' · '}
+                    {item.preset}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadGalleryItem(i)}
+                  disabled={downloadingIndex === i}
+                  className="m-1.5 rounded-lg border border-gray-200 dark:border-gray-700 px-2 py-1 text-[11px] font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {downloadingIndex === i ? 'Downloading…' : `Download ${g.format.toUpperCase()}`}
+                </button>
+              </div>
+            ))}
+          </div>
         )}
       </Section>
 
