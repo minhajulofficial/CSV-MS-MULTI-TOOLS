@@ -2742,12 +2742,16 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType, opts) {
   // (404 for new projects). Primary ids verified 2026-11-20 against
   // Google's model pages; gemini-2.5-flash is kept last because Google
   // routes it to gemini-3.5-flash-lite from 2026-12-01.
-  const models = [
+  const defaultModels = [
     'gemini-3.5-flash-lite',
     'gemini-3.8-flash',
     'gemini-3.1-flash-lite',
     'gemini-2.5-flash',
   ];
+  // A caller that needs quality over quota (Magic Layer Pro draws a whole
+  // design) can ask for its own model order via opts.geminiModels.
+  const preferred = opts && Array.isArray(opts.geminiModels) ? opts.geminiModels.filter((m) => typeof m === 'string' && m) : [];
+  const models = preferred.length ? [...preferred, ...defaultModels.filter((m) => !preferred.includes(m))] : defaultModels;
   let lastErr = null;
   const textMode = !!(opts && opts.textMode);
   const outTokens = (opts && Number(opts.maxTokens)) || 2048;
@@ -3847,7 +3851,8 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
     throw new Error(noKeyMessage(selected));
   }
   const maxTokens = Number(callbacks && callbacks.maxTokens) || undefined;
-  const callOpts = (maxTokens || textMode) ? { ...(maxTokens ? { maxTokens } : {}), ...(textMode ? { textMode: true } : {}) } : undefined;
+  const geminiModels = callbacks && Array.isArray(callbacks.geminiModels) ? callbacks.geminiModels : null;
+  const callOpts = (maxTokens || textMode || geminiModels) ? { ...(maxTokens ? { maxTokens } : {}), ...(textMode ? { textMode: true } : {}), ...(geminiModels ? { geminiModels } : {}) } : undefined;
   const errors = [];
   const tokenRetryDone = new Set();
   // Hedged race over the attempt plan (see apiHedge.js): same rules

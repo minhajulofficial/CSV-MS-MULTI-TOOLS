@@ -82,6 +82,8 @@ const visionCall = (onFallback) => async (prompt, base64, mimeType, opts) => {
   const out = await withLongGeneration(() => runVisionAi(prompt, base64, mimeType, {
     maxTokens: (opts && opts.maxTokens) || undefined,
     textMode: true,
+    // Quality first: the -lite model draws weak, misplaced layouts.
+    geminiModels: ['gemini-3.8-flash'],
     onFallback,
   }));
   return { text: out && out.text ? out.text : '' };
