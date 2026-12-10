@@ -1986,6 +1986,9 @@ function nowMs() {
 // that would have succeeded and burned two retries on each abort.
 const RETRY_DELAYS = [500];
 const REQUEST_TIMEOUT = 60_000;
+// Long-generation override (Magic Layer Pro writes a whole SVG in one
+// call, which can take 1-4 minutes). Set only inside withLongGeneration.
+let requestTimeoutOverride = 0;
 
 async function withRetry(providerId, fn, externalSignal) {
   let lastErr;
@@ -2050,7 +2053,7 @@ function cooldownForError(err) {
 
 async function timedFetch(url, options, externalSignal) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT);
+  const timer = setTimeout(() => ctrl.abort(), requestTimeoutOverride || REQUEST_TIMEOUT);
   let onExternalAbort = null;
   if (externalSignal) {
     if (externalSignal.aborted) {
@@ -2089,7 +2092,29 @@ export function getHedgeDelayMs() {
  * `{ value, index }`; throws the race error when every job fails.
  */
 async function runAttemptsHedged(plan, jobs) {
-  return raceWithHedge(jobs, { hedgeMs: hedgeDelayMs });
+  return raceWithHedge(jobs, { hedgeMs: hedgeOverrideMs || hedgeDelayMs });
+}
+
+let hedgeOverrideMs = 0;
+
+/**
+ * Run `fn` with a longer browser request timeout and a long hedge delay,
+ * for calls that generate a very long answer (Magic Layer Pro's SVG).
+ * Without it the 60s timeout aborts a call that is still writing, and
+ * the 4s hedge starts extra providers in parallel, burning their quota.
+ * A failing attempt still moves on to the next provider at once.
+ */
+export async function withLongGeneration(fn, { timeoutMs = 240_000, hedgeMs = 200_000 } = {}) {
+  const prevT = requestTimeoutOverride;
+  const prevH = hedgeOverrideMs;
+  requestTimeoutOverride = timeoutMs;
+  hedgeOverrideMs = hedgeMs;
+  try {
+    return await fn();
+  } finally {
+    requestTimeoutOverride = prevT;
+    hedgeOverrideMs = prevH;
+  }
 }
 
 // ---------------------------------------------------------------------------

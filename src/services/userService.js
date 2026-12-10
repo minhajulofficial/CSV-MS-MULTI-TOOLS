@@ -49,7 +49,7 @@ export const TOOL_META = {
   flowAiPro:    { label: 'Flow AI Pro', route: '/tools/flow-ai-pro', tagline: 'Google AI Pro subscriptions, premium extensions & external tools — all in one flow.' },
   adobeTracker: { label: 'Adobe Tracker', route: '/tools/adobe-tracker', tagline: 'Track Adobe Stock downloads, keywords and competitor portfolios.' },
   epsToJpg: { label: 'AI/EPS to JPG', route: '/tools/eps-to-jpg', tagline: 'Batch convert AI, EPS, PS and PDF files to full-color JPG using Ghostscript WASM — 100% client-side.' },
-  svgVectorizer: { label: 'Magic Layer Pro', route: '/tools/svg-vectorizer', tagline: 'Turn JPGs into editable vector SVGs — OCR text stays real text, export SVG, EPS or AI.' },
+  svgVectorizer: { label: 'Magic Layer Pro', route: '/tools/svg-vectorizer', tagline: 'Turn images into fully layered, editable SVG and EPS — AI redraws shapes, gradients and live text; photos stay real.' },
   usefulLinks: { label: 'Useful Links', route: '/tools/useful-links', tagline: 'Curated links to sites, tools and downloads the CSV Tree community finds useful.' },
 };
 

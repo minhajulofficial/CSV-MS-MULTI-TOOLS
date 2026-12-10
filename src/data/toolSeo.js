@@ -387,14 +387,14 @@ export const TOOL_SEO = {
     ],
   },
   svgVectorizer: {
-    title: 'Magic Layer Pro — JPG to Editable SVG',
+    title: 'Magic Layer Pro — Image to Layered, Editable SVG & EPS',
     description:
-      'Turn JPGs into editable vector SVGs. FREE offline mode: OCR text becomes live text over a cleaned background. AI REBUILD mode: Gemini rebuilds the whole design as named layers with gradients and embedded photos. Export SVG, EPS or AI.',
+      'Turn slides, posters and infographics into fully layered, editable vectors. AI redraws the design as named layers with clean shapes, gradients and live text; photos stay real photos inside clipping masks with their old text removed. Download SVG or EPS for Illustrator.',
     keywords: [
       'JPG to SVG converter',
       'JPG to editable SVG',
       'image to vector online free',
-      'OCR to SVG',
+      'image to layered SVG',
       'editable text SVG converter',
       'JPG to EPS converter',
       'JPG to AI converter',
@@ -403,7 +403,7 @@ export const TOOL_SEO = {
       'raster to vector SVG',
     ],
     jsonLd: [
-      softwareLd({ name: 'Magic Layer Pro', slug: '/tools/svg-vectorizer', description: 'Turn JPGs into editable vector SVGs — OCR text stays real text, export SVG, EPS or AI.' }),
+      softwareLd({ name: 'Magic Layer Pro', slug: '/tools/svg-vectorizer', description: 'Turn images into fully layered, editable SVG and EPS — AI redraws shapes, gradients and live text; photos stay real.' }),
       breadcrumbLd('/tools/svg-vectorizer', 'Magic Layer Pro'),
     ],
   },
