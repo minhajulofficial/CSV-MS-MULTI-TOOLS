@@ -3846,7 +3846,14 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   // orders anything (see buildAttemptPlan). Text-mode stats are still
   // recorded separately for analytics.
   const textMode = !!(callbacks && callbacks.textMode);
-  const plan = buildAttemptPlan();
+  // A caller can limit which providers may answer (Magic Layer Pro: only
+  // models that can draw a whole SVG). An empty result is a clear error,
+  // never a silent fall back to a model that cannot do the job.
+  const allow = callbacks && Array.isArray(callbacks.providers) && callbacks.providers.length ? callbacks.providers : null;
+  const plan = allow ? buildAttemptPlan().filter((slot) => allow.includes(slot.providerId)) : buildAttemptPlan();
+  if (allow && !plan.length) {
+    throw new Error(callbacks.providersMessage || `No usable key for: ${allow.join(', ')}.`);
+  }
   if (!plan.length) {
     throw new Error(noKeyMessage(selected));
   }

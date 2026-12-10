@@ -84,6 +84,10 @@ const visionCall = (onFallback) => async (prompt, base64, mimeType, opts) => {
     textMode: true,
     // Quality first: the -lite model draws weak, misplaced layouts.
     geminiModels: ['gemini-3.8-flash'],
+    // Only models that can draw a whole design. Llama-class models on
+    // Cloudflare/Groq/etc. return near-empty SVGs (seen in the live test).
+    providers: ['gemini', 'anthropic', 'openai'],
+    providersMessage: 'Magic Layer Pro needs a Gemini, Claude (Anthropic) or OpenAI key. Add one in API settings, or wait if your Gemini key hit its limit.',
     onFallback,
   }));
   return { text: out && out.text ? out.text : '' };
