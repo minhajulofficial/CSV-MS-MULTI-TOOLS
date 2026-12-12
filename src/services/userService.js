@@ -154,10 +154,13 @@ export const STOCK_BUILDER_SUBTOOLS = [
   { id: 'waves', label: 'Fluid Waves', order: 1 },
   { id: 'pattern', label: 'Seamless Pattern', order: 2 },
   { id: 'neon', label: 'Neon Background', order: 3 },
+  { id: 'neonfx', label: 'Neon FX', order: 3 },
   { id: 'poster', label: 'Abstract Poster', order: 4 },
+  { id: 'orbit', label: 'Orbit Poster', order: 4 },
   { id: 'dark', label: 'Circuit Generator', order: 5 },
   { id: 'halftone', label: 'Y2K Halftone', order: 6 },
   { id: 'lightflare', label: 'Light Flare', order: 7 },
+  { id: 'flarefx', label: 'Lens Flare FX', order: 7 },
   { id: 'stagefx', label: 'Stage FX', order: 8 },
   { id: 'spotlight', label: 'Spotlight', order: 9 },
   { id: 'star', label: 'Star Pattern', order: 10 },
@@ -172,8 +175,8 @@ export const STOCK_BUILDER_SUBTOOLS = [
 
 // Hub categories (v2). Every id above belongs to exactly one group.
 export const STOCK_BUILDER_GROUPS = [
-  { id: 'backgrounds', label: 'Backgrounds', ids: ['mesh', 'waves', 'neon', 'poster', 'dark', 'halftone'] },
-  { id: 'light', label: 'Light & Stage', ids: ['lightflare', 'stagefx', 'spotlight'] },
+  { id: 'backgrounds', label: 'Backgrounds', ids: ['mesh', 'waves', 'neon', 'neonfx', 'poster', 'orbit', 'dark', 'halftone'] },
+  { id: 'light', label: 'Light & Stage', ids: ['lightflare', 'flarefx', 'stagefx', 'spotlight'] },
   { id: 'patterns', label: 'Patterns', ids: ['pattern', 'star', 'heart'] },
   { id: 'paper', label: 'Paper, Stickers & Text', ids: ['frame', 'letter', 'bubble', 'paper', 'sticky', 'badge'] },
 ];
