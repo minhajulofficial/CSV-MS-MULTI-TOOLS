@@ -20,7 +20,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Layers, Flame, Heart, Zap, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Badge, Star, Wand2, Lightbulb, SquareStack, Sun, Blend, Waves, LayoutGrid,
+  Badge, Star, Wand2, Sparkles, Lightbulb, SquareStack, Sun, Blend, Waves, LayoutGrid,
   Search, X, ShieldCheck, FileType2, Cpu,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
@@ -39,6 +39,9 @@ import {
 } from '../services/userService';
 
 import NeonBackground from '../tools/stock/NeonBackground';
+import NeonClassic from '../tools/stock/NeonClassic';
+import OrbitPoster from '../tools/stock/OrbitPoster';
+import LightFlareClassic from '../tools/stock/LightFlareClassic';
 import HeartPattern from '../tools/stock/HeartPattern';
 import StarPattern from '../tools/stock/StarPattern';
 import StickyNote from '../tools/stock/StickyNote';
@@ -65,10 +68,13 @@ const SUBTOOL_ICONS = {
   waves: Waves,
   pattern: LayoutGrid,
   neon: Zap,
+  neonfx: Sparkles,
   poster: Layers,
+  orbit: Layers,
   dark: Flame,
   halftone: ImageIcon,
   lightflare: Sun,
+  flarefx: Sun,
   stagefx: Tv,
   spotlight: Lightbulb,
   star: Star,
@@ -86,10 +92,13 @@ const SUBTOOL_BLURBS = {
   waves: 'Layered waves, line art & ribbons',
   pattern: 'Repeat patterns that tile edge to edge',
   neon: 'Synthwave, neon shapes & frames',
+  neonfx: 'Tunnels, laser rain, energy rings',
   poster: 'Retro curves, waves & bauhaus',
+  orbit: 'Orbit & planet abstract posters',
   dark: 'Tech circuit board backgrounds',
   halftone: 'Y2K halftone shape sheets',
   lightflare: 'Lens flares, starbursts & flare sets',
+  flarefx: 'Bokeh, god rays, comet & eclipse flares',
   stagefx: 'Concert rigs, beam walls & lasers',
   spotlight: 'Spotlight beam cones & beam sets',
   star: 'Seamless star & sparkle patterns',
@@ -111,6 +120,9 @@ function renderTool(id) {
     case 'waves': return <FluidWaves />;
     case 'pattern': return <SeamlessPattern />;
     case 'neon': return <NeonBackground />;
+    case 'neonfx': return <NeonClassic />;
+    case 'orbit': return <OrbitPoster />;
+    case 'flarefx': return <LightFlareClassic />;
     case 'poster': return <AbstractPoster />;
     case 'dark': return <DarkArt />;
     case 'frame': return <AbstractFrameCutout />;
@@ -159,6 +171,16 @@ export default function ToolStockBuilder() {
   // first visible tool instead of showing a dead tab.
   const activeId = resolveStockBuilderActive(visible, active);
   const meta = getToolSeo('stockBuilder') || {};
+
+  // Follow #id links on the same page (they don't remount the hub).
+  useEffect(() => {
+    const onHash = () => {
+      const h = (window.location.hash || '').replace('#', '');
+      if (h && SUBTOOL_ICONS[h]) setActive(h);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   useEffect(() => {
     if (!activeId) return;

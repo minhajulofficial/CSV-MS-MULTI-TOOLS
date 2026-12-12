@@ -4,13 +4,27 @@
 // raster formats). SVG/EPS downloads are the engine's own vector, so they
 // open with named layers in Illustrator.
 
-import React, { useRef, useState, useCallback } from 'react';
-import { Palette, Ruler, Image as ImageIcon, Timer, SlidersHorizontal, Dices } from 'lucide-react';
+import React, { useRef, useState, useCallback, useMemo } from 'react';
+import { Palette, Ruler, Image as ImageIcon, Timer, SlidersHorizontal, Dices, Layers, Download, Loader2 } from 'lucide-react';
 import ToolPanel, { Section, Toggle, SelectField, RangeField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H, downloadBlob } from './utils';
+import { svgToEps as richSvgToEps } from '../../services/magicLayerSvg.js';
 import { PALETTE_OPTIONS, PALETTES, newSeed, paintSvg, applyGrain, crumpleOver } from './stockPalettes.js';
 
 const label = (id) => (PALETTES[id] ? PALETTES[id].label : id);
+const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Paint one engine result at full size: SVG, then paper crumple, then grain.
+async function renderOut(canvas, out, w, h, seed, grain, transparent) {
+  canvas.width = w;
+  canvas.height = h;
+  let ok = await paintSvg(canvas, out.svg, w, h);
+  if (ok && out.paperSvg) ok = await crumpleOver(canvas.getContext('2d'), out.paperSvg, w, h, seed, out.crumple || 1);
+  if (!ok || canvas.width !== w || canvas.height !== h) return false;
+  if (!transparent) applyGrain(canvas.getContext('2d'), w, h, grain);
+  return true;
+}
 
 export default function EngineTool({
   build, // (opts) => { svg, info }
@@ -45,27 +59,69 @@ export default function EngineTool({
     if (RATIO_SIZES[v]) { setWidth(String(RATIO_SIZES[v][0])); setHeight(String(RATIO_SIZES[v][1])); }
   };
 
+  const [mode, setMode] = useState('single');
+  const [bundleCount, setBundleCount] = useState(4);
+  const [bundle, setBundle] = useState([]); // [{ out, seed, thumb }]
+  const [bundleBusy, setBundleBusy] = useState('');
+
+  const args = useCallback((w, h, seed) => ({ width: w, height: h, style, palette, background: bg, seed, ...fixed, ...opts }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [style, palette, bg, opts]);
+
   const draw = useCallback((canvas) => {
     if (!canvas) return;
     const [w, h] = resolveRatioSize(ratio, width, height);
     if (!lockSeed) seedRef.current = newSeed();
-    const out = build({ width: w, height: h, style, palette, background: bg, seed: seedRef.current, ...fixed, ...opts });
-    lastRef.current = out;
-    canvas.width = w;
-    canvas.height = h;
-    paintedRef.current = false;
-    const transparent = bg === 'transparent';
     const seed = seedRef.current;
-    paintSvg(canvas, out.svg, w, h)
-      .then((ok) => (ok && out.paperSvg ? crumpleOver(canvas.getContext('2d'), out.paperSvg, w, h, seed, out.crumple || 1) : ok))
-      .then((ok) => {
-        if (!ok || canvas.width !== w || canvas.height !== h) return;
-        if (!transparent) applyGrain(canvas.getContext('2d'), w, h, grain);
-        paintedRef.current = true;
-      });
-    setInfo(`${out.info} · ${w}×${h} · ${((w * h) / 1e6).toFixed(1)}MP · seed ${seedRef.current}`);
+    const out = build(args(w, h, seed));
+    lastRef.current = out;
+    paintedRef.current = false;
+    renderOut(canvas, out, w, h, seed, grain, bg === 'transparent').then((ok) => { if (ok) paintedRef.current = true; });
+    setInfo(`${out.info} · ${w}×${h} · ${((w * h) / 1e6).toFixed(1)}MP · seed ${seed}`);
+    if (mode === 'bundle') {
+      // The preview is variation 1; the rest get fresh seeds.
+      const items = [{ out, seed }];
+      for (let i = 1; i < bundleCount; i++) {
+        const s = newSeed();
+        items.push({ out: build(args(w, h, s)), seed: s });
+      }
+      setBundle(items.map((it) => ({ ...it, thumb: svgUrl(build(args(360, Math.round((360 * h) / w), it.seed)).svg) })));
+    }
+  }, [build, args, ratio, width, height, grain, bg, lockSeed, mode, bundleCount]);
+
+  const downloadBundle = async (fmt) => {
+    if (!bundle.length || bundleBusy) return;
+    const [w, h] = resolveRatioSize(ratio, width, height);
+    const off = document.createElement('canvas');
+    const stamp = Date.now();
+    for (let i = 0; i < bundle.length; i++) {
+      setBundleBusy(`Saving ${i + 1}/${bundle.length}…`);
+      const { out, seed } = bundle[i];
+      const name = `${fileStem}_${stamp}_${String(i + 1).padStart(2, '0')}`;
+      try {
+        if (fmt === 'svg') downloadBlob(new Blob([out.svg], { type: 'image/svg+xml;charset=utf-8' }), `${name}.svg`);
+        else if (fmt === 'eps') downloadBlob(new Blob([await richSvgToEps(out.svg, name)], { type: 'application/postscript' }), `${name}.eps`);
+        else {
+          await renderOut(off, out, w, h, seed, grain, bg === 'transparent');
+          const type = fmt === 'png' ? 'image/png' : 'image/jpeg';
+          const blob = await new Promise((r) => off.toBlob(r, type, 0.92));
+          if (blob) downloadBlob(blob, `${name}.${fmt === 'png' ? 'png' : 'jpg'}`);
+        }
+      } catch { /* skip this one, keep going */ }
+      await sleep(350);
+    }
+    setBundleBusy('');
+  };
+
+  // Style picker thumbnails: each style drawn once, small, fixed seed.
+  const thumbs = useMemo(() => {
+    const t = {};
+    styles.forEach((s) => {
+      try { t[s] = svgUrl(build({ width: 300, height: 200, style: s, palette: 'random', background: 'palette', seed: 7, ...fixed, ...Object.fromEntries(extra.filter((x) => x.type !== 'text').map((x) => [x.key, x.initial])) }).svg); } catch { t[s] = ''; }
+    });
+    return t;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [build, ratio, width, height, style, palette, bg, grain, opts, lockSeed]);
+  }, [build, styles]);
 
   const g = useStockGenerator({
     fileBase: () => `${fileStem}_${Date.now()}`,
@@ -81,7 +137,22 @@ export default function EngineTool({
       {info && <p className="text-[10px] text-gray-500 dark:text-gray-400 pb-3 leading-relaxed">{info}</p>}
 
       <Section icon={SlidersHorizontal} title="Design">
-        <SelectField label="Style" value={style} onChange={setStyle} options={['random', ...styles]} className="w-36" />
+        <div className="grid grid-cols-3 gap-1.5">
+          {['random', ...styles].map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStyle(s)}
+              title={s}
+              className={`rounded-lg border p-0.5 text-left transition-colors ${style === s ? 'border-green-500 ring-1 ring-green-500/50' : 'border-gray-200 dark:border-gray-700 hover:border-green-400'}`}
+            >
+              {s === 'random'
+                ? <span className="flex aspect-[3/2] items-center justify-center rounded-md bg-gradient-to-br from-green-400 to-emerald-600 text-white"><Dices size={16} /></span>
+                : <img src={thumbs[s]} alt="" className="block aspect-[3/2] w-full rounded-md object-cover" loading="lazy" />}
+              <span className="block truncate px-0.5 pt-0.5 text-[9px] font-semibold capitalize text-gray-600 dark:text-gray-300">{s === 'random' ? 'Random mix' : s}</span>
+            </button>
+          ))}
+        </div>
         {extra.map((e) => (e.type === 'text' ? (
           <label key={e.key} className="flex flex-col gap-1">
             <span className="text-xs text-gray-600 dark:text-gray-300">{e.label}</span>
@@ -117,6 +188,35 @@ export default function EngineTool({
         )}
         {transparentOption && <SelectField label="Background" value={bg} onChange={setBg} options={hidePalette ? ['palette', 'transparent'] : ['palette', 'transparent']} />}
       </Section>}
+
+      <Section icon={Layers} title="Mode">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 dark:bg-gray-800 p-1">
+          {['single', 'bundle'].map((m) => (
+            <button key={m} type="button" onClick={() => { setMode(m); if (m === 'single') setBundle([]); }} className={`rounded-md py-1.5 text-[11px] font-bold uppercase tracking-wider ${mode === m ? 'bg-white dark:bg-gray-900 text-green-600 shadow-sm' : 'text-gray-500'}`}>{m}</button>
+          ))}
+        </div>
+        {mode === 'bundle' && (
+          <>
+            <SelectField label="Variations" value={bundleCount} onChange={(v) => setBundleCount(Math.max(2, Math.min(12, parseInt(v, 10) || 4)))} options={[2, 4, 6, 8, 12]} />
+            <p className="text-[10px] text-gray-500 dark:text-gray-400">Press Generate to make {bundleCount} variations of the selected style, then save them all at once.</p>
+            {bundle.length > 0 && (
+              <>
+                <div className="grid grid-cols-3 gap-1">
+                  {bundle.map((b, i) => <img key={b.seed} src={b.thumb} alt={`Variation ${i + 1}`} className="block w-full rounded border border-gray-200 dark:border-gray-700" />)}
+                </div>
+                <button
+                  type="button"
+                  disabled={!!bundleBusy}
+                  onClick={() => downloadBundle(g.format)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 py-2 text-[11px] font-bold uppercase tracking-wider text-white disabled:opacity-50"
+                >
+                  {bundleBusy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {bundleBusy || `Download all ${bundle.length} (${g.format.toUpperCase()})`}
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </Section>
 
       <Section icon={Ruler} title="Canvas Size">
         <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
