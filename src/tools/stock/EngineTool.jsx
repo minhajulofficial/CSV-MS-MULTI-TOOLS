@@ -23,6 +23,8 @@ export default function EngineTool({
   extra = [], // [{ key, label, options, initial }]
   grain: grainDefault = 0, // >0 shows a grain slider
   transparentOption = false,
+  hidePalette = false, // engines with their own colour sets (neon, light, sticky)
+  fixed = {}, // extra args always passed to build()
 }) {
   const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState(DEFAULT_W);
@@ -47,7 +49,7 @@ export default function EngineTool({
     if (!canvas) return;
     const [w, h] = resolveRatioSize(ratio, width, height);
     if (!lockSeed) seedRef.current = newSeed();
-    const out = build({ width: w, height: h, style, palette, background: bg, seed: seedRef.current, ...opts });
+    const out = build({ width: w, height: h, style, palette, background: bg, seed: seedRef.current, ...fixed, ...opts });
     lastRef.current = out;
     canvas.width = w;
     canvas.height = h;
@@ -62,6 +64,7 @@ export default function EngineTool({
         paintedRef.current = true;
       });
     setInfo(`${out.info} · ${w}×${h} · ${((w * h) / 1e6).toFixed(1)}MP · seed ${seedRef.current}`);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [build, ratio, width, height, style, palette, bg, grain, opts, lockSeed]);
 
   const g = useStockGenerator({
@@ -96,8 +99,8 @@ export default function EngineTool({
         {grainDefault > 0 && <RangeField label="Grain (JPG/PNG)" value={grain} onChange={(v) => setGrain(Number(v))} min={0} max={40} step={1} />}
       </Section>
 
-      <Section icon={Palette} title="Colour">
-        <label className="flex items-center justify-between gap-2">
+      {(!hidePalette || transparentOption) && <Section icon={Palette} title="Colour">
+        {!hidePalette && <label className="flex items-center justify-between gap-2">
           <span className="text-xs text-gray-600 dark:text-gray-300">Palette</span>
           <select
             value={palette}
@@ -106,14 +109,14 @@ export default function EngineTool({
           >
             {PALETTE_OPTIONS.map((p) => <option key={p} value={p}>{p === 'random' ? 'Random (trend mix)' : label(p)}</option>)}
           </select>
-        </label>
-        {palette !== 'random' && (
+        </label>}
+        {!hidePalette && palette !== 'random' && (
           <div className="flex gap-1">
             {PALETTES[palette].colors.map((c) => <span key={c} className="h-5 flex-1 rounded border border-black/10" style={{ background: c }} />)}
           </div>
         )}
-        {transparentOption && <SelectField label="Background" value={bg} onChange={setBg} options={['palette', 'transparent']} />}
-      </Section>
+        {transparentOption && <SelectField label="Background" value={bg} onChange={setBg} options={hidePalette ? ['palette', 'transparent'] : ['palette', 'transparent']} />}
+      </Section>}
 
       <Section icon={Ruler} title="Canvas Size">
         <RatioSizeFields ratio={ratio} onRatio={handleRatioChange} width={width} height={height} onWidth={setWidth} onHeight={setHeight} />
