@@ -91,7 +91,7 @@ function cropPhoto(it,x,y,w,h,tboxes){
     const id=g.getImageData(0,0,cw,ch),d=id.data,mask=new Uint8Array(cw*ch);const pad=Math.max(2,Math.round(3*k));
     for(const t of hits){
       // live text rarely sits exactly on the old letters: widen the search area around it
-      const ex=.12*t.w+.6*t.h,ey=.3*t.h;
+      const ex=.25*t.w+1.0*t.h,ey=1.0*t.h; // the model often places live text ~1 line away from the old letters
       const x0=Math.max(0,Math.floor((t.x-ex-x)*k)-pad),y0=Math.max(0,Math.floor((t.y-ey-y)*k)-pad),x1=Math.min(cw,Math.ceil((t.x+t.w+ex-x)*k)+pad),y1=Math.min(ch,Math.ceil((t.y+t.h+ey-y)*k)+pad);
       if(x1-x0<2||y1-y0<2)continue;
       // background = median of the box border; text = pixels clearly different from it
