@@ -452,6 +452,7 @@ function ToolsDropdown() {
     { key: 'ditherStudio', to: '/tools/dither-studio', label: 'Dither Studio', Icon: Grid3x3 },
     { key: 'halftoneStudio', to: '/tools/halftone-studio', label: 'Halftone Studio', Icon: Dices },
     { key: 'svgVectorizer', to: '/tools/svg-vectorizer', label: 'Magic Layer Pro', Icon: PenTool },
+    { key: 'iconBuilder', to: '/tools/icon-builder', label: 'Icon Builder Pro', Icon: Star },
   ];
   const othersSource = navOthers || OTHERS_FALLBACK;
   const othersItems = othersSource

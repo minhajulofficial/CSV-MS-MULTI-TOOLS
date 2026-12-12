@@ -386,6 +386,12 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/eps-to-jpg', 'AI / EPS to JPG Converter'),
     ],
   },
+  iconBuilder: {
+    title: 'Icon Builder Pro — Stock Icon Set Generator (SVG, EPS, PNG)',
+    description:
+      'Generate stock-ready icon sets in your browser: line, solid, duotone, flat colour, gradient and circle styles, titled sets, grids and style-variant sheets. Every generate is a new set from an original icon library, and AI can draw icons for any theme. Export SVG, EPS, transparent PNG or JPG with Adobe Stock titles and keywords.',
+    keywords: ['icon set generator', 'stock icon maker', 'line icon set', 'vector icons svg eps', 'icon pack generator', 'microstock icons', 'editable stroke icons', 'AI icon generator'],
+  },
   svgVectorizer: {
     title: 'Magic Layer Pro — Image to Layered, Editable SVG & EPS',
     description:

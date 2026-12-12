@@ -32,6 +32,7 @@ const ICONS = {
   flowAiPro: Crown,
   adobeTracker: TrendingUp,
   svgVectorizer: PenTool,
+  iconBuilder: Star,
 };
 
 export default function Tools() {

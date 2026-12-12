@@ -28,6 +28,7 @@ const ICONS = {
   adobeTracker: TrendingUp,
   epsToJpg: FileImage,
   svgVectorizer: PenTool,
+  iconBuilder: Star,
 };
 
 // Icons for the Stock Builder sub-tools (same glyphs as the hub's tab

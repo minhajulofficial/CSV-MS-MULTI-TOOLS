@@ -1,0 +1,186 @@
+// CSV Tree original icon library (Icon Builder Pro). Drawn for this tool on
+// a 24×24 grid — not copied from any icon set — so exported sets are the
+// contributor's own vector work.
+//
+// Element codes (space separated after the code letter):
+//   S <path>        closed outline shape (filled in solid styles)
+//   D <path>        inner detail line (knocked out of solid shapes)
+//   L <path>        open line (always a stroke)
+//   C cx cy r       circle shape            c cx cy r   circle detail
+//   R x y w h rx    rect shape              r x y w h rx rect detail
+//   P cx cy r       small solid dot
+
+export const ICON_THEMES = {
+  contact: 'Contact', business: 'Business', finance: 'Finance', tech: 'Technology', communication: 'Communication',
+  people: 'People', shopping: 'Shopping', media: 'Media', travel: 'Travel', nature: 'Weather & Nature',
+  education: 'Education', health: 'Health', ui: 'Interface',
+};
+
+const I = (name, theme, ...els) => ({ name, theme, els });
+
+export const ICONS = [
+  // contact
+  I('home', 'contact', 'S M3.5 11 L12 4 L20.5 11 V20 H3.5 Z', 'D M9.5 20 V14.5 H14.5 V20'),
+  I('phone', 'contact', 'S M6.5 3.5 H9.5 L11 8 L9 9.5 C10 12 12 14 14.5 15 L16 13 L20.5 14.5 V17.5 C20.5 19 19 20.5 17.5 20.5 C10 20 4 14 3.5 6.5 C3.5 5 5 3.5 6.5 3.5 Z'),
+  I('mail', 'contact', 'R 3 5.5 18 13 2', 'D M3.5 7 L12 13 L20.5 7'),
+  I('location pin', 'contact', 'S M12 21 C12 21 5 14.5 5 9.5 A7 7 0 0 1 19 9.5 C19 14.5 12 21 12 21 Z', 'c 12 9.5 2.6'),
+  I('globe', 'contact', 'C 12 12 9', 'D M3 12 H21 M12 3 C9 6 9 18 12 21 C15 18 15 6 12 3'),
+  I('at sign', 'contact', 'C 12 12 3.5', 'L M15.5 8.5 V13.5 C15.5 16 19.5 16 19.5 12 A7.5 7.5 0 1 0 16 18.5'),
+  I('chat', 'contact', 'S M4 5 H20 V16 H10 L5.5 19.5 V16 H4 Z', 'D M8 9.5 H16 M8 12.5 H13'),
+  I('clock', 'contact', 'C 12 12 9', 'D M12 7 V12 L15.5 14'),
+  I('calendar', 'contact', 'R 3.5 5 17 15.5 2', 'D M3.5 9.5 H20.5', 'L M8 3 V6.5 M16 3 V6.5', 'P 8.5 13.5 1', 'P 12 13.5 1', 'P 15.5 13.5 1', 'P 8.5 17 1'),
+  I('fax printer', 'contact', 'R 3.5 9 17 8 1.5', 'L M7 9 V3.5 H17 V9', 'S M7 14.5 H17 V20.5 H7 Z', 'P 17 11.5 0.9'),
+  I('headset', 'contact', 'L M4.5 13 V11 A7.5 7.5 0 0 1 19.5 11 V13', 'R 3.5 12.5 3.5 6 1.5', 'R 17 12.5 3.5 6 1.5', 'L M19 18.5 C19 20 17 21 13.5 21'),
+  I('info', 'contact', 'C 12 12 9', 'D M12 11 V16.5', 'P 12 7.8 1.1'),
+  // business
+  I('briefcase', 'business', 'R 3 7 18 12.5 2', 'L M9 7 V4.5 H15 V7', 'D M3.5 12 H20.5'),
+  I('chart bars', 'business', 'L M4 20 H20', 'R 5.5 12 3 6 0.5', 'R 10.5 8 3 10 0.5', 'R 15.5 4.5 3 13.5 0.5'),
+  I('growth chart', 'business', 'L M4 4 V20 H20', 'L M7 15 L11 11 L14 13.5 L19.5 7.5', 'L M16 7.5 H19.5 V11'),
+  I('pie chart', 'business', 'S M12 3.5 A8.5 8.5 0 1 0 20.5 12 H12 Z', 'S M14.5 3.5 A7 7 0 0 1 20.5 9.5 H14.5 Z'),
+  I('target', 'business', 'C 12 12 8.5', 'c 12 12 5', 'P 12 12 1.6'),
+  I('handshake', 'business', 'L M2.5 9.5 L6 7 L9.5 8.5 L12.5 7 L16 7 L21.5 9.5', 'S M6 13 L9.5 9.5 L13 11.5 L17.5 15.5 C18 16.5 17 17.5 16 17 L12 14', 'L M6 13 L10 17 M8.5 15.5 L11.5 18.5 M2.5 9.5 L6 13 M21.5 9.5 L17.5 15.5'),
+  I('lightbulb', 'business', 'S M9 16.5 C9 14 6 12.5 6 9 A6 6 0 0 1 18 9 C18 12.5 15 14 15 16.5 Z', 'L M9.5 19.5 H14.5 M10.5 21.5 H13.5'),
+  I('rocket', 'business', 'S M12 2.5 C16 5 17 10 15 15 H9 C7 10 8 5 12 2.5 Z', 'c 12 9 1.8', 'L M9 15 L6.5 18.5 L8.5 18.5 M15 15 L17.5 18.5 L15.5 18.5 M12 17 V21'),
+  I('gear', 'business', 'S M10.3 3 H13.7 L14.2 5.4 L16.3 6.6 L18.6 5.7 L20.3 8.6 L18.5 10.3 V13.7 L20.3 15.4 L18.6 18.3 L16.3 17.4 L14.2 18.6 L13.7 21 H10.3 L9.8 18.6 L7.7 17.4 L5.4 18.3 L3.7 15.4 L5.5 13.7 V10.3 L3.7 8.6 L5.4 5.7 L7.7 6.6 L9.8 5.4 Z', 'c 12 12 3'),
+  I('team', 'business', 'C 12 8 3', 'S M6.5 19.5 A5.5 5.5 0 0 1 17.5 19.5 Z', 'c 5 10 2', 'c 19 10 2', 'L M2 18 A3.5 3.5 0 0 1 5.5 14.5 M22 18 A3.5 3.5 0 0 0 18.5 14.5'),
+  I('presentation', 'business', 'R 3 4 18 11.5 1', 'L M12 15.5 V19 M8.5 21 L12 19 L15.5 21', 'D M7 11.5 L10 8.5 L12.5 10.5 L17 7'),
+  I('trophy', 'business', 'S M7 3.5 H17 V9 A5 5 0 0 1 7 9 Z', 'L M7 5.5 H4 C4 9 6 10.5 7.5 10.5 M17 5.5 H20 C20 9 18 10.5 16.5 10.5 M12 14 V18 M8 20.5 H16'),
+  I('award ribbon', 'business', 'C 12 9 5.5', 'c 12 9 2.5', 'L M8.5 13.5 L7 21 L12 18.5 L17 21 L15.5 13.5'),
+  I('document', 'business', 'S M6 2.5 H14 L19 7.5 V21.5 H6 Z', 'D M14 2.5 V7.5 H19 M9 12 H16 M9 15 H16 M9 18 H13'),
+  I('clipboard check', 'business', 'R 5 4.5 14 17 2', 'R 9 2.5 6 4 1', 'D M8.5 13 L11 15.5 L15.5 10.5'),
+  I('megaphone', 'business', 'S M3.5 10 H7 L17 5 V19 L7 14 H3.5 Z', 'L M7 14 L8.5 20 H11 L10 14.5 M19.5 9.5 C21 11 21 13 19.5 14.5'),
+  I('strategy', 'business', 'C 5 6 2.5', 'C 19 18 2.5', 'L M7.5 6 H13 A3 3 0 0 1 13 12 H11 A3 3 0 0 0 11 18 H16.5', 'L M16 3.5 L19.5 7 M19.5 3.5 L16 7'),
+  // finance
+  I('dollar coin', 'finance', 'C 12 12 9', 'D M14.5 9 C14 8 13 7.5 12 7.5 C10 7.5 9.5 9 9.5 9.7 C9.5 12 14.5 11 14.5 14 C14.5 15.3 13.3 16.5 12 16.5 C10.5 16.5 9.7 15.7 9.3 15 M12 6 V7.5 M12 16.5 V18'),
+  I('wallet', 'finance', 'S M4 6.5 H18 V8.5 H20 V19.5 H4 Z', 'D M4 6.5 L16 3.5 L17 6.5', 'R 14.5 11.5 6 4.5 1.5', 'P 17 13.8 0.9'),
+  I('credit card', 'finance', 'R 2.5 5 19 14 2', 'D M2.5 9.5 H21.5 M6 15 H10'),
+  I('bank', 'finance', 'S M3 9 L12 3.5 L21 9 Z', 'L M5 9 V17.5 M9.5 9 V17.5 M14.5 9 V17.5 M19 9 V17.5 M3 20.5 H21 M4 17.5 H20'),
+  I('piggy bank', 'finance', 'S M5 10 C6 7 9 6 12.5 6 C17 6 20 8.5 20 12 C20 14 19 15.5 17.5 16.5 V19.5 H15 V17.5 H10 V19.5 H7.5 V16.5 C6 15.5 5 14.5 4.8 13 H3 V10 Z', 'D M10 6.3 C10.5 4.5 12.5 3.8 14 4.8', 'P 16 10.5 0.9'),
+  I('money bag', 'finance', 'S M9 7.5 H15 C18.5 10 20 13.5 20 16 C20 19 17.5 21 12 21 C6.5 21 4 19 4 16 C4 13.5 5.5 10 9 7.5 Z', 'L M9 7.5 L7.5 3.5 H16.5 L15 7.5', 'D M12 11 V18 M14 12.5 H11 A1.5 1.5 0 0 0 11 15.5 H13 A1.5 1.5 0 0 1 13 18.5 H10'),
+  I('banknote', 'finance', 'R 2.5 6 19 12 1.5', 'c 12 12 3', 'P 6 12 0.9', 'P 18 12 0.9'),
+  I('percent tag', 'finance', 'S M3 12.5 V4 H11.5 L20.5 13 L13 20.5 Z', 'c 7.5 8 1.5'),
+  I('calculator', 'finance', 'R 5 2.5 14 19 2', 'r 7.5 5 9 4 0.5', 'P 8.5 13 1', 'P 12 13 1', 'P 15.5 13 1', 'P 8.5 17 1', 'P 12 17 1', 'P 15.5 17 1'),
+  I('invest growth', 'finance', 'C 8 15 5', 'D M8 12.5 V17.5', 'L M13 9 L17 5 L20.5 8.5 M17 5 V12'),
+  I('safe', 'finance', 'R 3.5 3.5 17 16 2', 'c 12 11.5 3.5', 'D M12 9 V11.5 L13.8 12.8', 'L M6.5 19.5 V21.5 M17.5 19.5 V21.5'),
+  I('bitcoin', 'finance', 'C 12 12 9', 'D M9.5 7.5 H13 A2.2 2.2 0 0 1 13 12 H9.5 V7.5 M9.5 12 H13.8 A2.2 2.2 0 0 1 13.8 16.5 H9.5 V12 M11 6 V7.5 M11 16.5 V18 M13 6 V7.5 M13 16.5 V18'),
+  // tech
+  I('laptop', 'tech', 'R 4.5 5 15 10.5 1.5', 'S M2.5 18 H21.5 L20 15.5 H4 Z'),
+  I('smartphone', 'tech', 'R 6.5 2.5 11 19 2.5', 'D M10.5 5.5 H13.5', 'P 12 18.5 1'),
+  I('monitor', 'tech', 'R 2.5 4 19 13 1.5', 'L M9 21 H15 M12 17 V21'),
+  I('cloud', 'tech', 'S M7 18.5 A4.5 4.5 0 0 1 6.5 9.5 A6 6 0 0 1 17.8 8.8 A4.8 4.8 0 0 1 17.5 18.5 Z'),
+  I('cloud upload', 'tech', 'S M7 18 A4.5 4.5 0 0 1 6.5 9 A6 6 0 0 1 17.8 8.3 A4.8 4.8 0 0 1 17.5 18 Z', 'D M12 16 V10.5 M9.5 13 L12 10.5 L14.5 13'),
+  I('wifi', 'tech', 'L M2.5 9 A13.5 13.5 0 0 1 21.5 9 M5.5 12.5 A9 9 0 0 1 18.5 12.5 M8.5 16 A5 5 0 0 1 15.5 16', 'P 12 19.5 1.4'),
+  I('database', 'tech', 'S M4.5 6 A7.5 3 0 0 1 19.5 6 V18 A7.5 3 0 0 1 4.5 18 Z', 'D M4.5 6 A7.5 3 0 0 0 19.5 6 M4.5 12 A7.5 3 0 0 0 19.5 12'),
+  I('chip', 'tech', 'R 6 6 12 12 1.5', 'r 9.5 9.5 5 5 0.5', 'L M9 3 V6 M12 3 V6 M15 3 V6 M9 18 V21 M12 18 V21 M15 18 V21 M3 9 H6 M3 12 H6 M3 15 H6 M18 9 H21 M18 12 H21 M18 15 H21'),
+  I('code', 'tech', 'L M8.5 7 L3.5 12 L8.5 17 M15.5 7 L20.5 12 L15.5 17 M13.5 4.5 L10.5 19.5'),
+  I('lock', 'tech', 'R 4.5 10.5 15 11 2', 'L M8 10.5 V7.5 A4 4 0 0 1 16 7.5 V10.5', 'D M12 14.5 V17'),
+  I('shield check', 'tech', 'S M12 2.5 L19.5 5.5 V11.5 C19.5 16.5 16 19.5 12 21.5 C8 19.5 4.5 16.5 4.5 11.5 V5.5 Z', 'D M8.5 12 L11 14.5 L15.5 9.5'),
+  I('network', 'tech', 'C 12 5 2.5', 'C 5 18.5 2.5', 'C 19 18.5 2.5', 'L M12 7.5 V12 M12 12 L6.5 16.5 M12 12 L17.5 16.5'),
+  I('robot', 'tech', 'R 5 8 14 11 2.5', 'L M12 8 V5', 'P 12 4 1.3', 'P 9.3 12.5 1.2', 'P 14.7 12.5 1.2', 'D M9.5 16 H14.5', 'L M5 13 H3 M19 13 H21'),
+  I('battery', 'tech', 'R 2.5 7.5 17 9 2', 'L M21.5 10.5 V13.5', 'r 5 10 8 4 0.5'),
+  I('search', 'tech', 'C 10.5 10.5 6.5', 'L M15.5 15.5 L20.5 20.5'),
+  // communication
+  I('bell', 'communication', 'S M6 16.5 V11 A6 6 0 0 1 18 11 V16.5 L19.5 18 H4.5 Z', 'L M10 20.5 A2 2 0 0 0 14 20.5'),
+  I('send', 'communication', 'S M3 11 L21 3.5 L14.5 21 L11.5 13.5 Z', 'D M11.5 13.5 L21 3.5'),
+  I('share', 'communication', 'C 17.5 5.5 2.5', 'C 6.5 12 2.5', 'C 17.5 18.5 2.5', 'L M8.7 10.7 L15.3 6.8 M8.7 13.3 L15.3 17.2'),
+  I('like thumb', 'communication', 'R 3 10 4 10 1', 'S M7 10.5 L10.5 3.5 C12 3.5 13 4.5 12.8 6 L12.3 9 H18.5 A2 2 0 0 1 20.4 11.5 L19 18.5 A2 2 0 0 1 17 20 H7 Z'),
+  I('heart', 'communication', 'S M12 20 C6 16 3 12.5 3 9 A4.5 4.5 0 0 1 12 7 A4.5 4.5 0 0 1 21 9 C21 12.5 18 16 12 20 Z'),
+  I('star', 'communication', 'S M12 3 L14.6 8.8 L21 9.4 L16.2 13.6 L17.6 20 L12 16.7 L6.4 20 L7.8 13.6 L3 9.4 L9.4 8.8 Z'),
+  I('comments', 'communication', 'S M3 4 H15 V12 H8 L4.5 15 V12 H3 Z', 'L M17.5 8.5 H21 V17 H19.5 V20 L16 17 H9.5 V14.5'),
+  I('video call', 'communication', 'R 2.5 6.5 13 11 2', 'S M15.5 10.5 L21.5 7 V17 L15.5 13.5 Z'),
+  I('microphone', 'communication', 'R 9 2.5 6 11 3', 'L M5.5 11 A6.5 6.5 0 0 0 18.5 11 M12 17.5 V21.5 M8.5 21.5 H15.5'),
+  I('inbox', 'communication', 'S M3 13 L6 4.5 H18 L21 13 V19.5 H3 Z', 'D M3 13 H8 L9.5 15.5 H14.5 L16 13 H21'),
+  I('broadcast', 'communication', 'P 12 12 1.8', 'L M8.5 8.5 A5 5 0 0 0 8.5 15.5 M15.5 8.5 A5 5 0 0 1 15.5 15.5 M5.5 5.5 A9.2 9.2 0 0 0 5.5 18.5 M18.5 5.5 A9.2 9.2 0 0 1 18.5 18.5'),
+  // people
+  I('user', 'people', 'C 12 8 4', 'S M4 21 A8 8 0 0 1 20 21 Z'),
+  I('user add', 'people', 'C 10 8 4', 'S M2.5 21 A7.5 7.5 0 0 1 17.5 21 Z', 'L M19 7 V13 M16 10 H22'),
+  I('user check', 'people', 'C 10 8 4', 'S M2.5 21 A7.5 7.5 0 0 1 17.5 21 Z', 'L M15.5 10 L17.5 12 L21.5 8'),
+  I('user circle', 'people', 'C 12 12 9.5', 'c 12 10 3', 'D M6.3 18.5 A6.5 6.5 0 0 1 17.7 18.5'),
+  I('family', 'people', 'C 7 5.5 2.3', 'C 17 5.5 2.3', 'C 12 12 1.8', 'S M3.5 20.5 V12 A3.5 3.5 0 0 1 10.5 12 V20.5 Z', 'S M13.5 20.5 V12 A3.5 3.5 0 0 1 20.5 12 V20.5 Z', 'S M10 21 V17 A2 2 0 0 1 14 17 V21 Z'),
+  I('employee badge', 'people', 'R 5 4.5 14 17 2', 'R 10 2.5 4 3.5 1', 'c 12 11 2.5', 'D M8.5 18 A3.5 3.5 0 0 1 15.5 18'),
+  I('support agent', 'people', 'C 12 10 4', 'S M5 21 A7 7 0 0 1 19 21 Z', 'L M6.5 10 A5.5 5.5 0 0 1 17.5 10 M17.5 10 V12.5 C17.5 14 16 14.5 13.5 14.5'),
+  I('crowd', 'people', 'C 12 6.5 2.5', 'C 5.5 9 2', 'C 18.5 9 2', 'S M8 15.5 A4 4 0 0 1 16 15.5 V21 H8 Z', 'L M2 20 V16 A3.5 3.5 0 0 1 5.5 12.5 M22 20 V16 A3.5 3.5 0 0 0 18.5 12.5'),
+  // shopping
+  I('shopping cart', 'shopping', 'L M2.5 3.5 H5.5 L8 15.5 H18.5 L20.5 7 H6.5', 'P 9 19.5 1.5', 'P 17.5 19.5 1.5'),
+  I('shopping bag', 'shopping', 'S M4.5 7.5 H19.5 L18.5 21 H5.5 Z', 'L M8.5 10 V6 A3.5 3.5 0 0 1 15.5 6 V10'),
+  I('store', 'shopping', 'S M3 9 L4.5 3.5 H19.5 L21 9 Z', 'L M4.5 9 V20.5 H19.5 V9', 'R 9.5 14 5 6.5 0.5', 'D M7.5 9 V10 A1.75 1.75 0 0 1 4 10 M12 9 V10 A2.25 2.25 0 0 1 7.5 10 M16.5 9 V10 A2.25 2.25 0 0 1 12 10 M20 9 V10 A1.75 1.75 0 0 1 16.5 10'),
+  I('gift', 'shopping', 'R 3.5 8 17 4 1', 'S M5 12 H19 V21 H5 Z', 'D M12 8 V21', 'L M12 8 C10 4 6.5 4 7 6.5 C7.3 8 10 8 12 8 C14 8 16.7 8 17 6.5 C17.5 4 14 4 12 8'),
+  I('price tag', 'shopping', 'S M2.5 12 L11 3.5 H20.5 V13 L12 21.5 Z', 'c 16.5 7.5 1.6'),
+  I('delivery truck', 'shopping', 'S M2.5 6 H14 V16.5 H2.5 Z', 'S M14 9.5 H18 L21.5 13 V16.5 H14 Z', 'C 6.5 17.5 2', 'C 17.5 17.5 2'),
+  I('package box', 'shopping', 'S M3.5 7.5 L12 3.5 L20.5 7.5 V17 L12 21 L3.5 17 Z', 'D M3.5 7.5 L12 11.5 L20.5 7.5 M12 11.5 V21 M7.7 5.5 L16.2 9.5'),
+  I('discount badge', 'shopping', 'S M12 2.5 L14.3 4.6 L17.4 4.2 L18 7.3 L20.7 8.8 L19.4 11.7 L20.7 14.6 L18 16.1 L17.4 19.2 L14.3 18.8 L12 21 L9.7 18.8 L6.6 19.2 L6 16.1 L3.3 14.6 L4.6 11.7 L3.3 8.8 L6 7.3 L6.6 4.2 L9.7 4.6 Z', 'D M9 15 L15 9', 'P 9.3 9.3 1.1', 'P 14.7 14.7 1.1'),
+  I('receipt', 'shopping', 'S M5.5 2.5 H18.5 V21.5 L16.3 20 L14.2 21.5 L12 20 L9.8 21.5 L7.7 20 L5.5 21.5 Z', 'D M8.5 7.5 H15.5 M8.5 11 H15.5 M8.5 14.5 H12.5'),
+  I('credit pay', 'shopping', 'R 2.5 7 15 10 1.5', 'D M2.5 10.5 H17.5', 'C 18 15.5 4', 'D M16.3 15.5 L17.6 16.8 L19.8 14.4'),
+  // media
+  I('camera', 'media', 'S M3 8 H7 L8.7 5 H15.3 L17 8 H21 V19 H3 Z', 'c 12 13 3.7'),
+  I('image', 'media', 'R 3 4 18 16 2', 'P 8.5 9 1.6', 'D M3.5 17 L9 12 L13 15.5 L16 13 L20.5 17'),
+  I('play button', 'media', 'C 12 12 9', 'S M10 8.3 L15.8 12 L10 15.7 Z'),
+  I('music note', 'media', 'L M9 17.5 V5.5 L19 3.5 V15.5', 'C 6.5 17.5 2.5', 'C 16.5 15.5 2.5'),
+  I('video camera', 'media', 'R 2.5 6.5 13 11 2', 'S M15.5 10.5 L21.5 7 V17 L15.5 13.5 Z', 'P 6 10 1'),
+  I('headphones', 'media', 'L M4 15 V12 A8 8 0 0 1 20 12 V15', 'R 3 14 4.5 6.5 1.5', 'R 16.5 14 4.5 6.5 1.5'),
+  I('film', 'media', 'R 3.5 3 17 18 1.5', 'D M7.5 3 V21 M16.5 3 V21 M3.5 7.5 H7.5 M3.5 12 H7.5 M3.5 16.5 H7.5 M16.5 7.5 H20.5 M16.5 12 H20.5 M16.5 16.5 H20.5'),
+  I('volume', 'media', 'S M3.5 9 H7.5 L12.5 5 V19 L7.5 15 H3.5 Z', 'L M15.5 9 A4 4 0 0 1 15.5 15 M18 6.5 A7.5 7.5 0 0 1 18 17.5'),
+  I('paint palette', 'media', 'S M12 3 A9 9 0 0 0 12 21 C13.5 21 14 20 13.5 18.8 C13 17.5 13.8 16 15.5 16 H17.5 A3.5 3.5 0 0 0 21 12.5 C21 7.3 17 3 12 3 Z', 'P 7.5 11 1.2', 'P 10 7 1.2', 'P 14.5 7 1.2', 'P 17 10.5 1.2'),
+  I('pen tool', 'media', 'S M12 2.5 L17.5 13 L12 20 L6.5 13 Z', 'D M12 2.5 V11', 'c 12 12.5 1.5', 'L M9 21.5 H15'),
+  // travel
+  I('airplane', 'travel', 'S M21 12 C21 11 20 10.5 19 10.5 H14.5 L10 3 H8 L10.5 10.5 H6 L4 8 H2.5 L3.5 12 L2.5 16 H4 L6 13.5 H10.5 L8 21 H10 L14.5 13.5 H19 C20 13.5 21 13 21 12 Z'),
+  I('car', 'travel', 'S M3 16.5 V12 L5 7 H19 L21 12 V16.5 Z', 'D M3 12 H21', 'C 7 17 2', 'C 17 17 2'),
+  I('suitcase', 'travel', 'R 4.5 7 15 13 2', 'L M9 7 V4 H15 V7 M7.5 20 V21.5 M16.5 20 V21.5', 'D M9 7 V20 M15 7 V20'),
+  I('map', 'travel', 'S M3 6 L9 3.5 L15 6 L21 3.5 V18 L15 20.5 L9 18 L3 20.5 Z', 'D M9 3.5 V18 M15 6 V20.5'),
+  I('compass', 'travel', 'C 12 12 9', 'S M15.5 8.5 L13.5 13.5 L8.5 15.5 L10.5 10.5 Z'),
+  I('hotel bed', 'travel', 'L M3 5 V19.5 M21 19.5 V12.5 H3 M3 16.5 H21', 'C 7 9.5 2', 'S M10.5 12.5 V9 H18.5 A2.5 2.5 0 0 1 21 11.5 V12.5 Z'),
+  I('bus', 'travel', 'R 4 3 16 15 2.5', 'D M4 11 H20 M8 6 H16', 'P 8 14.5 1', 'P 16 14.5 1', 'L M7 18 V21 M17 18 V21'),
+  I('ship', 'travel', 'S M3 14 H21 L18.5 19.5 H5.5 Z', 'S M6 14 V9.5 H18 V14 Z', 'L M12 9.5 V4.5 M12 4.5 H15', 'L M3 21.5 C5 20.5 7 20.5 9 21.5 C11 22.5 13 22.5 15 21.5 C17 20.5 19 20.5 21 21.5'),
+  I('mountain', 'travel', 'S M2.5 20 L9 8 L13 14 L15.5 10.5 L21.5 20 Z', 'P 17.5 5.5 1.8'),
+  I('ticket', 'travel', 'S M3 6.5 H21 V10 A2 2 0 0 0 21 14 V17.5 H3 V14 A2 2 0 0 0 3 10 Z', 'D M15 6.5 V8 M15 11 V13 M15 16 V17.5'),
+  // weather & nature
+  I('sun', 'nature', 'C 12 12 4', 'L M12 2.5 V4.5 M12 19.5 V21.5 M2.5 12 H4.5 M19.5 12 H21.5 M5.3 5.3 L6.7 6.7 M17.3 17.3 L18.7 18.7 M5.3 18.7 L6.7 17.3 M17.3 6.7 L18.7 5.3'),
+  I('moon', 'nature', 'S M20 14.5 A8.5 8.5 0 0 1 9.5 4 A8.5 8.5 0 1 0 20 14.5 Z'),
+  I('rain cloud', 'nature', 'S M7 15 A4 4 0 0 1 6.5 7 A5.5 5.5 0 0 1 17 6.5 A4.3 4.3 0 0 1 17 15 Z', 'L M8 18 L7 21 M12 18 L11 21 M16 18 L15 21'),
+  I('snowflake', 'nature', 'L M12 2.5 V21.5 M3.8 7.2 L20.2 16.8 M3.8 16.8 L20.2 7.2 M9.5 3.8 L12 6 L14.5 3.8 M9.5 20.2 L12 18 L14.5 20.2'),
+  I('leaf', 'nature', 'S M5 19 C3.5 11 8 4.5 20 4 C19.5 16 13 20.5 5 19 Z', 'D M5 19 C9 14 12 10.5 16 8'),
+  I('tree', 'nature', 'S M12 2.5 L18 11 H15 L19.5 17 H4.5 L9 11 H6 Z', 'L M12 17 V21.5'),
+  I('flower', 'nature', 'C 12 6.5 2.6', 'C 16.6 9.8 2.6', 'C 14.8 14.8 2.6', 'C 9.2 14.8 2.6', 'C 7.4 9.8 2.6', 'c 12 11 2', 'L M12 17.5 V22'),
+  I('water drop', 'nature', 'S M12 3 C12 3 5.5 10.5 5.5 14.5 A6.5 6.5 0 0 0 18.5 14.5 C18.5 10.5 12 3 12 3 Z', 'D M9 15 A3 3 0 0 0 12 18'),
+  I('lightning', 'nature', 'S M13.5 2.5 L5 13.5 H11 L10 21.5 L19 10 H13 Z'),
+  // education
+  I('book', 'education', 'S M3 5 C6 4 9 4 12 6 C15 4 18 4 21 5 V19 C18 18 15 18 12 20 C9 18 6 18 3 19 Z', 'D M12 6 V20'),
+  I('graduation cap', 'education', 'S M2 9 L12 4.5 L22 9 L12 13.5 Z', 'L M6 11 V16 C9 18.5 15 18.5 18 16 V11 M21 9.5 V15'),
+  I('pencil', 'education', 'S M15.5 3.5 L20.5 8.5 L8.5 20.5 H3.5 V15.5 Z', 'D M13 6 L18 11'),
+  I('backpack', 'education', 'S M5.5 9 A6.5 6.5 0 0 1 18.5 9 V20.5 H5.5 Z', 'L M9.5 4 A2.5 2.5 0 0 1 14.5 4', 'R 8.5 13 7 5 1'),
+  I('microscope', 'education', 'R 9 3 4 9 1', 'L M11 12 V15 M7.5 21 H19.5 M15.5 21 A6 6 0 0 0 13.5 9.5 M9 18 H14'),
+  I('atom', 'education', 'P 12 12 1.6', 'L M12 3 C17 3 17 21 12 21 C7 21 7 3 12 3 Z', 'L M4.2 7.5 C6.7 3.2 22.2 12.2 19.8 16.5 C17.3 20.8 1.8 11.8 4.2 7.5 Z', 'L M4.2 16.5 C1.8 12.2 17.3 3.2 19.8 7.5 C22.2 11.8 6.7 20.8 4.2 16.5 Z'),
+  I('certificate', 'education', 'R 3 3.5 18 13 1.5', 'D M7 8 H17 M7 11 H13', 'C 16.5 17 2.8', 'L M15 19.5 L14.5 22 L16.5 21 L18.5 22 L18 19.5'),
+  I('globe stand', 'education', 'C 11 9.5 6', 'L M17.5 4 A8.5 8.5 0 0 1 6 17 M11 18 V21 M8 21 H14'),
+  // health
+  I('medical cross', 'health', 'S M9 3 H15 V9 H21 V15 H15 V21 H9 V15 H3 V9 H9 Z'),
+  I('heartbeat', 'health', 'S M12 20 C6 16 3 12.5 3 9 A4.5 4.5 0 0 1 12 7 A4.5 4.5 0 0 1 21 9 C21 12.5 18 16 12 20 Z', 'D M4 12 H8.5 L10 9.5 L12.5 14.5 L14 12 H20'),
+  I('pill', 'health', 'S M10.5 4.5 A4.95 4.95 0 0 1 17.5 11.5 L11.5 17.5 A4.95 4.95 0 0 1 4.5 10.5 Z', 'D M7.5 7.5 L14.5 14.5'),
+  I('stethoscope', 'health', 'L M6 3.5 H4.5 V9 A4.5 4.5 0 0 0 13.5 9 V3.5 H12 M9 13.5 V16 A4.5 4.5 0 0 0 18 16 V14', 'C 18 11.5 2.5'),
+  I('hospital', 'health', 'S M4 21 V6 H20 V21 Z', 'D M10.5 10 H13.5 M12 8.5 V11.5 M10 21 V16 H14 V21', 'L M2.5 21 H21.5'),
+  I('syringe', 'health', 'S M14 4.5 L19.5 10 L9.5 20 L4 14.5 Z', 'L M18 2.5 L21.5 6 M17 7.5 L19.5 5 M4 20 L6.5 17.5', 'D M8 10.5 L10.5 13 M10.5 8 L13 10.5'),
+  I('tooth', 'health', 'S M7 3.5 C9 3.5 10 4.5 12 4.5 C14 4.5 15 3.5 17 3.5 C20 3.5 20.5 7 20 9.5 C19.3 13 18 14 17.5 18 C17.2 20.5 15 21.5 14.5 19 L13.5 14.5 H10.5 L9.5 19 C9 21.5 6.8 20.5 6.5 18 C6 14 4.7 13 4 9.5 C3.5 7 4 3.5 7 3.5 Z'),
+  I('fitness dumbbell', 'health', 'L M8 12 H16', 'R 4.5 7 3.5 10 1', 'R 16 7 3.5 10 1', 'L M2.5 10 V14 M21.5 10 V14'),
+  // interface
+  I('check circle', 'ui', 'C 12 12 9', 'D M7.5 12 L10.5 15 L16.5 9'),
+  I('close circle', 'ui', 'C 12 12 9', 'D M8.5 8.5 L15.5 15.5 M15.5 8.5 L8.5 15.5'),
+  I('plus circle', 'ui', 'C 12 12 9', 'D M12 7.5 V16.5 M7.5 12 H16.5'),
+  I('warning', 'ui', 'S M12 3 L21.5 20 H2.5 Z', 'D M12 9.5 V14', 'P 12 17 1.1'),
+  I('download', 'ui', 'L M12 3.5 V15 M7 10 L12 15 L17 10 M4 20.5 H20'),
+  I('upload', 'ui', 'L M12 15 V3.5 M7 8.5 L12 3.5 L17 8.5 M4 20.5 H20'),
+  I('trash', 'ui', 'L M3.5 6 H20.5 M9 6 V3.5 H15 V6', 'S M5.5 6 L6.5 21 H17.5 L18.5 6 Z', 'D M10 10 V17 M14 10 V17'),
+  I('edit', 'ui', 'S M16 3.5 L20.5 8 L9 19.5 L3.5 20.5 L4.5 15 Z', 'D M14 5.5 L18.5 10'),
+  I('menu', 'ui', 'L M3.5 6 H20.5 M3.5 12 H20.5 M3.5 18 H20.5'),
+  I('settings sliders', 'ui', 'L M4 6 H20 M4 12 H20 M4 18 H20', 'C 9 6 2', 'C 15 12 2', 'C 7.5 18 2'),
+  I('link', 'ui', 'L M10 14 A4 4 0 0 1 10 8.3 L12.5 5.8 A4 4 0 0 1 18.2 11.5 L16.5 13.2 M14 10 A4 4 0 0 1 14 15.7 L11.5 18.2 A4 4 0 0 1 5.8 12.5 L7.5 10.8'),
+  I('eye', 'ui', 'S M2 12 C5 6.5 8.5 5 12 5 C15.5 5 19 6.5 22 12 C19 17.5 15.5 19 12 19 C8.5 19 5 17.5 2 12 Z', 'c 12 12 3.2'),
+  I('filter', 'ui', 'S M3 4.5 H21 L14 12.5 V19.5 L10 21 V12.5 Z'),
+  I('bookmark', 'ui', 'S M6 3 H18 V21 L12 16.5 L6 21 Z'),
+];
+
+// Themed set names for titled sheets ("BUSINESS · 24 ICONS").
+export const SET_TITLES = {
+  contact: 'Contact', business: 'Business', finance: 'Finance & Money', tech: 'Technology', communication: 'Communication',
+  people: 'People & Team', shopping: 'Shopping & E-commerce', media: 'Media & Design', travel: 'Travel & Transport',
+  nature: 'Weather & Nature', education: 'Education', health: 'Health & Medical', ui: 'User Interface', mixed: 'Essential',
+};
