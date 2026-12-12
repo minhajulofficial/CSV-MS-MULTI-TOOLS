@@ -164,7 +164,7 @@ export const STOCK_BUILDER_SUBTOOLS = [
   { id: 'frame', label: 'Frame Cutout', order: 11 },
   { id: 'letter', label: 'Cutout Letter', order: 12 },
   { id: 'bubble', label: 'Speech Bubble', order: 13 },
-  { id: 'paper', label: 'Paper Sticker', order: 14 },
+  { id: 'paper', label: 'Torn Paper', order: 14 },
   { id: 'sticky', label: 'Sticky Note', order: 15 },
   { id: 'badge', label: 'Text Badge', order: 16 },
 ];

@@ -12,11 +12,12 @@ export default function PaperSpeechBubble() {
       styles={BUBBLE_SHAPES}
       icon={MessageCircle}
       title="Speech Bubble"
-      subtitle="Comic speech, thought, shout and chat bubbles — single or 6/9-bubble sets, editable text"
+      subtitle="Crumpled-paper or comic speech, thought, shout and chat bubbles — single or 6/9 sets"
       accent="from-pink-500 to-violet-600"
       fileStem="speech_bubbles"
       transparentOption
       extra={[
+        { key: 'look', label: 'Look', options: ['crumpled paper', 'comic'], initial: 'crumpled paper' },
         { key: 'layout', label: 'Layout', options: ['single', 'set of 6', 'set of 9'], initial: 'set of 6' },
         { key: 'text', type: 'text', label: 'Text (single bubble)', placeholder: 'Empty = random words', initial: '', maxLength: 16 },
       ]}

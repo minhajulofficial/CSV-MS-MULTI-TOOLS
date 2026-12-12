@@ -48,7 +48,7 @@ function bubble(rng, shape, cx, cy, S, word, c) {
     const d = shape === 'round'
       ? speechPath(cx, cy, S * 0.4, S * 0.38, side, rng)
       : speechPath(cx, cy - S * 0.06, rx, ry, side, rng);
-    parts.push(`<path d="${d}" transform="translate(${fx(S * 0.03)} ${fx(S * 0.03)})" fill="${c.shade}"/>`);
+    parts.push(`<path d="${d}" data-s="1" transform="translate(${fx(S * 0.03)} ${fx(S * 0.03)})" fill="${c.shade}"/>`);
     parts.push(`<path d="${d}" fill="${c.fill}" stroke="${stroke}" stroke-width="${fx(sw)}" stroke-linejoin="round"/>`);
     if (shape === 'round') { tw = S * 0.56; th = S * 0.5; } else cy -= S * 0.06;
   } else if (shape === 'thought') {
@@ -61,7 +61,7 @@ function bubble(rng, shape, cx, cy, S, word, c) {
     const cloud = pts.map(([x, y, r]) => `<circle cx="${fx(x)}" cy="${fx(y)}" r="${fx(r)}"/>`).join('');
     const core = `<ellipse cx="${fx(cx)}" cy="${fx(cy - S * 0.05)}" rx="${fx(rx * 0.86)}" ry="${fx(ry * 0.86)}"/>`;
     const dots = [[0.5, 1.45, 0.07], [0.72, 1.85, 0.045], [0.88, 2.15, 0.03]].map(([kx, ky, r]) => `<circle cx="${fx(cx - side * rx * kx)}" cy="${fx(cy - S * 0.05 + ry * ky * 0.75)}" r="${fx(S * r)}"/>`).join('');
-    parts.push(`<g fill="${stroke}" transform="translate(0 0)">${cloud.replace(/r="([\d.]+)"/g, (m, r) => `r="${fx(+r + sw)}"`)}${core}${dots.replace(/r="([\d.]+)"/g, (m, r) => `r="${fx(+r + sw)}"`)}</g>`);
+    parts.push(`<g data-s="1" fill="${stroke}" transform="translate(${fx(sw)} ${fx(sw)})">${cloud.replace(/r="([\d.]+)"/g, (m, r) => `r="${fx(+r + sw)}"`)}${core}${dots.replace(/r="([\d.]+)"/g, (m, r) => `r="${fx(+r + sw)}"`)}</g>`);
     parts.push(`<g fill="${c.fill}">${cloud}${core}${dots}</g>`);
     cy -= S * 0.05;
   } else if (shape === 'shout') {
@@ -72,7 +72,7 @@ function bubble(rng, shape, cx, cy, S, word, c) {
       const k = i % 2 ? rng.range(0.72, 0.8) : rng.range(0.98, 1.12);
       pts.push(`${fx(cx + rx * 1.05 * k * Math.cos(a))},${fx(cy + ry * 1.2 * k * Math.sin(a))}`);
     }
-    parts.push(`<polygon points="${pts.join(' ')}" transform="translate(${fx(S * 0.03)} ${fx(S * 0.03)})" fill="${c.shade}"/>`);
+    parts.push(`<polygon points="${pts.join(' ')}" data-s="1" transform="translate(${fx(S * 0.03)} ${fx(S * 0.03)})" fill="${c.shade}"/>`);
     parts.push(`<polygon points="${pts.join(' ')}" fill="${c.fill}" stroke="${stroke}" stroke-width="${fx(sw)}" stroke-linejoin="round"/>`);
     tw = rx * 1.2; th = ry * 0.9;
   } else if (shape === 'chat') {
@@ -92,7 +92,7 @@ function bubble(rng, shape, cx, cy, S, word, c) {
       const off = (2 - i) * S * 0.025;
       const pts = base.map(([x, y]) => [x + off, y + off]);
       const withTail = pts.slice(0, tailAt + 1).concat([[tip[0] + off, tip[1] + off]], pts.slice(tailAt + 1));
-      parts.push(`<path d="${smoothPath(withTail, true)}" fill="${col}"/>`);
+      parts.push(`<path${i < 2 ? ' data-s="1"' : ''} d="${smoothPath(withTail, true)}" fill="${col}"/>`);
     });
     cy -= S * 0.05;
   }
@@ -102,7 +102,8 @@ function bubble(rng, shape, cx, cy, S, word, c) {
   return parts.join('');
 }
 
-export function buildBubbles({ width: W, height: H, style = 'random', palette = 'random', layout = 'single', text = '', background = 'palette', seed }) {
+export function buildBubbles({ width: W, height: H, style = 'random', palette = 'random', layout = 'single', text = '', background = 'palette', look = 'crumpled paper', seed }) {
+  const paperLook = look === 'crumpled paper';
   const rng = makeRng(seed);
   const pal = resolvePalette(palette, rng);
   const bg = pal.colors[0];
@@ -115,6 +116,7 @@ export function buildBubbles({ width: W, height: H, style = 'random', palette = 
   const shapes = rng.shuffle(BUBBLE_SHAPES);
   const dark = luminance(bg) < 0.4;
   const items = [];
+  const paperItems = [];
   for (let i = 0; i < n; i++) {
     const cx = (i % cols + 0.5) * cw, cy = (Math.floor(i / cols) + 0.45) * ch;
     const shape = BUBBLE_SHAPES.includes(style) ? style : shapes[i % shapes.length];
@@ -122,13 +124,33 @@ export function buildBubbles({ width: W, height: H, style = 'random', palette = 
     const fill = shape === 'paper cut' || rng.chance(0.5) ? accent : '#FFFFFF';
     const line = dark ? '#0B0B0F' : mix(pal.colors[pal.colors.length - 1], '#000000', 0.7);
     const txt = luminance(fill) > 0.55 ? line : '#FFFFFF';
-    const c = { fill, line, text: txt, shade: mix(accent, '#000000', 0.35), mid: mix(accent, '#FFFFFF', 0.35) };
-    const word = n === 1 && String(text).trim() ? text : words[i % words.length];
-    items.push(`<g id="Bubble_${i + 1}">${bubble(rng, shape, cx, cy, S, word, c)}</g>`);
+    let c = { fill, line, text: txt, shade: mix(accent, '#000000', 0.35), mid: mix(accent, '#FFFFFF', 0.35) };
+    let word = n === 1 && String(text).trim() ? text : words[i % words.length];
+    if (paperLook) {
+      // White/grey paper bubbles, blank unless the user typed text — the
+      // best-selling "crumpled paper speech bubble" look.
+      const paper = rng.pick(['#F6F4F0', '#EFEDE8', '#F9F8F5', '#E9E6E0']);
+      const sh = mix(bg, '#000000', 0.4);
+      c = { fill: paper, line: sh, text: '#2A2A2A', shade: sh, mid: mix(paper, '#000000', 0.08) };
+      word = String(text).trim() ? text : '';
+    }
+    let markup = bubble(rng, shape, cx, cy, S, word, c);
+    if (paperLook) markup = markup.replace(/ stroke="[^"]*"/g, '').replace(/ stroke-width="[^"]*"/g, '');
+    items.push(`<g id="Bubble_${i + 1}">${markup}</g>`);
+    if (paperLook) {
+      paperItems.push(markup
+        .replace(/<text[^>]*>[^<]*<\/text>/g, '')
+        .replace(/<g data-s="1"[^>]*>.*?<\/g>/g, '')
+        .replace(/<[a-z]+ [^>]*data-s="1"[^>]*\/>/g, '')
+        .replace(/<path data-s="1"[^>]*\/>/g, ''));
+    }
   }
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
     (background === 'transparent' ? '' : `<g id="Background"><rect width="${W}" height="${H}" fill="${bg}"/></g>`) +
     items.join('') + '</svg>';
-  return { svg, info: `${n === 1 ? 'single bubble' : `${n} bubbles`} · ${pal.label}`, palette: pal, style };
+  const paperSvg = paperLook
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${paperItems.join('')}</svg>`
+    : null;
+  return { svg, paperSvg, info: `${n === 1 ? 'single bubble' : `${n} bubbles`} · ${look} · ${pal.label}`, palette: pal, style };
 }

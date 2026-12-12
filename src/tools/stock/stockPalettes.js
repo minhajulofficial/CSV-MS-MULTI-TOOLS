@@ -148,3 +148,84 @@ export function applyGrain(ctx, w, h, amount) {
   ctx.fillRect(0, 0, w / scale + 1, h / scale + 1);
   ctx.restore();
 }
+
+// Crumpled-paper finish (raster). `paperSvg` holds only the paper shapes;
+// they are painted off-screen, shaded with random fold lines (each fold
+// darkens one side and lightens the other, clipped to the paper with
+// source-atop), then laid over the main render. Vector exports stay clean.
+export function crumpleOver(ctx, paperSvg, w, h, seed, strength = 1) {
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  return paintSvg(off, paperSvg, w, h).then((ok) => {
+    if (!ok) return false;
+    const o = off.getContext('2d');
+    const rng = makeRng(seed ^ 0x5bd1e995);
+    // Turn the paper silhouette into a neutral-grey shading layer; it is
+    // composited with hard-light, so grey leaves the art (lines, tape,
+    // text) untouched and only the folds darken or lighten it.
+    o.globalCompositeOperation = 'source-in';
+    o.fillStyle = '#808080';
+    o.fillRect(0, 0, w, h);
+    o.globalCompositeOperation = 'source-atop';
+    const M = Math.max(w, h);
+    // Low-poly facets: a jittered grid split into triangles, each tinted by
+    // a random facet normal against a top-left light — reads as crumpled.
+    const cell = M / 46;
+    const cols = Math.ceil(w / cell) + 2, rows = Math.ceil(h / cell) + 2;
+    const P = [];
+    for (let j = 0; j < rows; j++) {
+      P.push([]);
+      for (let i = 0; i < cols; i++) P[j].push([(i - 0.5) * cell + rng.range(-0.4, 0.4) * cell, (j - 0.5) * cell + rng.range(-0.4, 0.4) * cell]);
+    }
+    const tri = (a1, b1, c1) => {
+      const v = rng.range(-1, 1);
+      const al = Math.abs(v) * 0.16 * strength;
+      o.fillStyle = v > 0 ? `rgba(255,255,255,${al.toFixed(3)})` : `rgba(0,0,0,${al.toFixed(3)})`;
+      o.beginPath(); o.moveTo(a1[0], a1[1]); o.lineTo(b1[0], b1[1]); o.lineTo(c1[0], c1[1]); o.closePath(); o.fill();
+    };
+    for (let j = 0; j < rows - 1; j++) {
+      for (let i = 0; i < cols - 1; i++) {
+        const p00 = P[j][i], p10 = P[j][i + 1], p01 = P[j + 1][i], p11 = P[j + 1][i + 1];
+        if (rng.chance(0.5)) { tri(p00, p10, p11); tri(p00, p11, p01); } else { tri(p00, p10, p01); tri(p10, p11, p01); }
+      }
+    }
+    // A few long creases on top.
+    for (let i = 0; i < 14; i++) {
+      const x = rng.range(0, w), y = rng.range(0, h);
+      const a = rng.range(0, Math.PI);
+      const nx = Math.cos(a + Math.PI / 2), ny = Math.sin(a + Math.PI / 2);
+      const d = M * rng.range(0.006, 0.02);
+      const L = M * rng.range(0.05, 0.15);
+      const ax = Math.cos(a) * L, ay = Math.sin(a) * L;
+      const g = o.createLinearGradient(x, y, x + nx * d, y + ny * d);
+      g.addColorStop(0, `rgba(0,0,0,${(0.25 * strength).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      o.fillStyle = g;
+      o.beginPath(); o.moveTo(x - ax, y - ay); o.lineTo(x + ax, y + ay); o.lineTo(x + ax * 0.6 + nx * d, y + ay * 0.6 + ny * d); o.lineTo(x - ax * 0.6 + nx * d, y - ay * 0.6 + ny * d); o.closePath(); o.fill();
+    }
+    // Fine paper fibre noise.
+    o.globalCompositeOperation = 'source-atop';
+    applyGrainAtop(o, w, h);
+    ctx.save();
+    ctx.globalCompositeOperation = 'hard-light';
+    ctx.drawImage(off, 0, 0);
+    ctx.restore();
+    return true;
+  });
+}
+
+function applyGrainAtop(o, w, h) {
+  const t = document.createElement('canvas');
+  t.width = t.height = 128;
+  const g = t.getContext('2d');
+  const id = g.createImageData(128, 128);
+  for (let i = 0; i < id.data.length; i += 4) {
+    const v = 110 + Math.random() * 40;
+    id.data[i] = id.data[i + 1] = id.data[i + 2] = v;
+    id.data[i + 3] = 18;
+  }
+  g.putImageData(id, 0, 0);
+  o.fillStyle = o.createPattern(t, 'repeat');
+  o.fillRect(0, 0, w, h);
+}

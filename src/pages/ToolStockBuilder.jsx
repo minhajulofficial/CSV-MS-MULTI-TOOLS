@@ -93,8 +93,8 @@ const SUBTOOL_BLURBS = {
   heart: 'Heart illustrations & patterns',
   frame: 'Paper frame cut-out compositions',
   letter: 'Ransom-note cut-out lettering',
-  bubble: 'Speech, thought & shout bubble sets',
-  paper: 'Torn paper stickers & notes',
+  bubble: 'Crumpled-paper & comic bubble sets',
+  paper: 'Ripped edges, torn strips & notes',
   sticky: 'Sticky notes on boards',
   badge: 'Sale badges, seals & ribbon sets',
 };

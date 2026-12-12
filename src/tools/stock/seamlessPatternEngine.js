@@ -8,7 +8,7 @@
 
 import { makeRng, resolvePalette, fx, luminance, mix } from './stockPalettes.js';
 
-export const PATTERN_STYLES = ['memphis', 'terrazzo', 'floral', 'bauhaus', 'polka', 'gingham', 'stripes', 'scallop', 'sparkles', 'hearts', 'confetti', 'leaves'];
+export const PATTERN_STYLES = ['wavy lines', 'line geometric', 'memphis', 'terrazzo', 'floral', 'bauhaus', 'polka', 'gingham', 'stripes', 'scallop', 'sparkles', 'hearts', 'confetti', 'leaves'];
 
 const r2 = (v) => fx(v);
 
@@ -106,7 +106,39 @@ function tileContent(st, rng, T, pal) {
   const parts = [];
   const P = () => rng.pick(ink);
 
-  if (st === 'polka') {
+  if (st === 'wavy lines') {
+    // Op-art wavy stroke lines; whole sine periods per tile keep the wrap.
+    const k = rng.pick([6, 8, 10]);
+    const gap = T / k;
+    const amp = gap * rng.range(0.6, 1.4);
+    const per = rng.pick([1, 2]);
+    const sw = gap * rng.range(0.28, 0.45);
+    const c = ink[ink.length - 1 - rng.int(0, 1)];
+    for (let i = -1; i <= k; i++) {
+      let d = '';
+      for (let s = 0; s <= 48; s++) {
+        const x = (s / 48) * T;
+        const y = i * gap + amp * Math.sin((x / T) * Math.PI * 2 * per);
+        d += `${s ? ' L' : 'M'}${r2(x)} ${r2(y)}`;
+      }
+      parts.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${r2(sw)}" stroke-linecap="butt"/>`);
+    }
+  } else if (st === 'line geometric') {
+    // Isometric cube / chevron line art on a k×k grid.
+    const k = 3;
+    const s = T / k;
+    const c = ink[ink.length - 1 - rng.int(0, 1)];
+    const sw = r2(s * 0.06);
+    const cube = rng.chance(0.5);
+    for (let i = 0; i < k; i++) {
+      for (let j = 0; j < k; j++) {
+        const x = i * s, y = j * s;
+        parts.push(cube
+          ? `<path d="M${r2(x + s / 2)} ${r2(y)} L${r2(x + s)} ${r2(y + s / 4)} L${r2(x + s)} ${r2(y + s * 0.75)} L${r2(x + s / 2)} ${r2(y + s)} L${r2(x)} ${r2(y + s * 0.75)} L${r2(x)} ${r2(y + s / 4)} Z M${r2(x)} ${r2(y + s / 4)} L${r2(x + s / 2)} ${r2(y + s / 2)} L${r2(x + s)} ${r2(y + s / 4)} M${r2(x + s / 2)} ${r2(y + s / 2)} L${r2(x + s / 2)} ${r2(y + s)}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"/>`
+          : `<path d="M${r2(x)} ${r2(y + s * 0.2)} L${r2(x + s / 2)} ${r2(y + s * 0.55)} L${r2(x + s)} ${r2(y + s * 0.2)} M${r2(x)} ${r2(y + s * 0.55)} L${r2(x + s / 2)} ${r2(y + s * 0.9)} L${r2(x + s)} ${r2(y + s * 0.55)}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="square"/>`);
+      }
+    }
+  } else if (st === 'polka') {
     const r = T * rng.range(0.07, 0.12);
     const c = P();
     const c2 = rng.chance(0.5) ? P() : c;

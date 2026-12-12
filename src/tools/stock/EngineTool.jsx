@@ -8,7 +8,7 @@ import React, { useRef, useState, useCallback } from 'react';
 import { Palette, Ruler, Image as ImageIcon, Timer, SlidersHorizontal, Dices } from 'lucide-react';
 import ToolPanel, { Section, Toggle, SelectField, RangeField, RatioSizeFields } from './ToolPanel';
 import { useStockGenerator, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
-import { PALETTE_OPTIONS, PALETTES, newSeed, paintSvg, applyGrain } from './stockPalettes.js';
+import { PALETTE_OPTIONS, PALETTES, newSeed, paintSvg, applyGrain, crumpleOver } from './stockPalettes.js';
 
 const label = (id) => (PALETTES[id] ? PALETTES[id].label : id);
 
@@ -53,8 +53,14 @@ export default function EngineTool({
     canvas.height = h;
     paintedRef.current = false;
     const transparent = bg === 'transparent';
-    paintSvg(canvas, out.svg, w, h, (ctx) => { if (!transparent) applyGrain(ctx, w, h, grain); })
-      .then((ok) => { if (ok) paintedRef.current = true; });
+    const seed = seedRef.current;
+    paintSvg(canvas, out.svg, w, h)
+      .then((ok) => (ok && out.paperSvg ? crumpleOver(canvas.getContext('2d'), out.paperSvg, w, h, seed, out.crumple || 1) : ok))
+      .then((ok) => {
+        if (!ok || canvas.width !== w || canvas.height !== h) return;
+        if (!transparent) applyGrain(canvas.getContext('2d'), w, h, grain);
+        paintedRef.current = true;
+      });
     setInfo(`${out.info} · ${w}×${h} · ${((w * h) / 1e6).toFixed(1)}MP · seed ${seedRef.current}`);
   }, [build, ratio, width, height, style, palette, bg, grain, opts, lockSeed]);
 
