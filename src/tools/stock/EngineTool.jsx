@@ -73,9 +73,20 @@ export default function EngineTool({
 
       <Section icon={SlidersHorizontal} title="Design">
         <SelectField label="Style" value={style} onChange={setStyle} options={['random', ...styles]} className="w-36" />
-        {extra.map((e) => (
+        {extra.map((e) => (e.type === 'text' ? (
+          <label key={e.key} className="flex flex-col gap-1">
+            <span className="text-xs text-gray-600 dark:text-gray-300">{e.label}</span>
+            <input
+              value={opts[e.key]}
+              maxLength={e.maxLength || 40}
+              placeholder={e.placeholder}
+              onChange={(ev) => { const v = ev.target.value; setOpts((o) => ({ ...o, [e.key]: v })); }}
+              className="w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-green-500"
+            />
+          </label>
+        ) : (
           <SelectField key={e.key} label={e.label} value={opts[e.key]} onChange={(v) => setOpts((o) => ({ ...o, [e.key]: v }))} options={e.options} className="w-36" />
-        ))}
+        )))}
         {grainDefault > 0 && <RangeField label="Grain (JPG/PNG)" value={grain} onChange={(v) => setGrain(Number(v))} min={0} max={40} step={1} />}
       </Section>
 

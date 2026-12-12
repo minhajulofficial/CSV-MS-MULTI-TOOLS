@@ -93,10 +93,10 @@ const SUBTOOL_BLURBS = {
   heart: 'Heart illustrations & patterns',
   frame: 'Paper frame cut-out compositions',
   letter: 'Ransom-note cut-out lettering',
-  bubble: 'Paper speech & thought bubbles',
+  bubble: 'Speech, thought & shout bubble sets',
   paper: 'Torn paper stickers & notes',
   sticky: 'Sticky notes on boards',
-  badge: 'Sale badges, stickers & labels',
+  badge: 'Sale badges, seals & ribbon sets',
 };
 
 const NEW_IDS = new Set(['mesh', 'waves', 'pattern']);
