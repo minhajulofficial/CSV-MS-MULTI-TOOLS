@@ -103,7 +103,11 @@ export default function ToolIconBuilder() {
   }, [pool, count, layout]);
 
   // New category → new set and default title.
-  useEffect(() => { setTitle(catMeta[1].replace(/ &.*$/, '')); newSet(pool); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [cat]);
+  useEffect(() => {
+    setTitle(catMeta[1].replace(/ &.*$/, ''));
+    newSet(pool);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cat]);
 
   const [W, H] = useMemo(() => {
     const s = SIZES.find((x) => x[0] === size) || SIZES[0];
