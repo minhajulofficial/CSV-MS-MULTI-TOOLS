@@ -1,0 +1,75 @@
+// Rule-based stock metadata (title + keywords) for Stock Builder output,
+// keyed by each tool's fileStem. Runs offline, costs no credits. CSV
+// follows Adobe Stock's upload template: Filename, Title, Keywords,
+// Category, Releases (category 8 = Graphic Resources).
+
+const BASE = ['background', 'vector', 'illustration', 'design', 'abstract', 'graphic', 'template', 'backdrop', 'wallpaper', 'modern', 'creative', 'decoration', 'element', 'banner', 'poster', 'cover', 'print', 'web', 'social media', 'presentation'];
+
+const META = {
+  mesh_gradient: ['Grainy mesh gradient background', ['gradient', 'mesh gradient', 'grainy', 'grain texture', 'noise', 'aurora', 'blur', 'soft', 'fluid', 'holographic', 'color', 'vibrant', 'smooth', 'trendy']],
+  fluid_waves: ['Abstract fluid wave background', ['wave', 'waves', 'fluid', 'flowing', 'curve', 'line', 'layered', 'ribbon', 'motion', 'dynamic', 'smooth', 'liquid']],
+  seamless_pattern: ['Seamless pattern design', ['seamless', 'pattern', 'seamless pattern', 'repeat', 'tile', 'textile', 'fabric', 'wrapping paper', 'surface pattern', 'ornament', 'geometric', 'texture']],
+  star_pattern: ['Seamless star pattern', ['star', 'stars', 'seamless', 'pattern', 'sparkle', 'night', 'sky', 'festive', 'celebration', 'kids']],
+  heart_pattern: ['Seamless heart pattern', ['heart', 'hearts', 'love', 'valentine', 'romantic', 'seamless', 'pattern', 'wedding', 'cute']],
+  neon_background: ['Neon glowing background', ['neon', 'glow', 'glowing', 'light', 'retro', 'synthwave', 'cyberpunk', 'futuristic', 'night', 'electric', 'laser', '80s']],
+  abstract_poster: ['Abstract poster background', ['retro', 'curves', 'corporate', 'business', 'gradient', 'bauhaus', 'geometric', 'shape', 'colorful', 'layout']],
+  light_flare: ['Lens flare light effect', ['lens flare', 'flare', 'light', 'light effect', 'glow', 'sparkle', 'shine', 'sun', 'star', 'beam', 'transparent', 'overlay']],
+  spotlight: ['Spotlight beam light effect', ['spotlight', 'beam', 'light', 'stage', 'show', 'scene', 'glow', 'cone', 'illumination', 'dark', 'presentation']],
+  stage_fx: ['Concert stage lights background', ['stage', 'concert', 'lights', 'spotlight', 'show', 'music', 'party', 'event', 'laser', 'scene', 'night', 'entertainment']],
+  circuit_board: ['Circuit board technology background', ['circuit', 'circuit board', 'technology', 'tech', 'digital', 'electronic', 'chip', 'data', 'network', 'computer', 'futuristic', 'cyber']],
+  halftone: ['Y2K halftone shapes set', ['y2k', 'halftone', 'dots', 'shapes', 'set', 'collection', 'retro', 'sparkle', 'star', 'grunge', 'streetwear', 'sticker']],
+  y2k_halftone: ['Y2K halftone shapes set', ['y2k', 'halftone', 'dots', 'shapes', 'set', 'collection', 'retro', 'sparkle', 'star', 'grunge', 'streetwear', 'sticker']],
+  abstract_frame: ['Abstract frame with copy space', ['frame', 'border', 'copy space', 'blank', 'empty', 'card', 'invitation', 'cutout', 'memphis', 'wavy']],
+  cutout_letters: ['Ransom note cut out letters', ['letters', 'alphabet', 'ransom note', 'cut out', 'collage', 'typography', 'font', 'paper', 'scrapbook', 'magazine', 'type']],
+  speech_bubbles: ['Paper speech bubbles set', ['speech bubble', 'bubble', 'talk', 'chat', 'dialog', 'message', 'comic', 'paper', 'crumpled', 'set', 'communication']],
+  torn_paper: ['Torn paper edge design', ['torn paper', 'ripped', 'paper', 'tear', 'edge', 'note', 'tape', 'texture', 'crumpled', 'collage', 'scrapbook']],
+  sticky_note: ['Sticky notes set', ['sticky note', 'note', 'paper', 'memo', 'reminder', 'post', 'pin', 'tape', 'office', 'board', 'message']],
+  badges: ['Sale badges and labels set', ['badge', 'label', 'sale', 'sticker', 'tag', 'ribbon', 'seal', 'offer', 'discount', 'promotion', 'shopping', 'set']],
+  low_poly: ['Low poly geometric background', ['low poly', 'polygon', 'triangle', 'geometric', 'mosaic', 'hexagon', 'isometric', 'cubes', 'crystal', 'faceted']],
+  line_art: ['Abstract line art background', ['line art', 'lines', 'topographic', 'contour', 'map', 'guilloche', 'wave lines', 'minimal', 'pattern', 'outline']],
+  paper_cut: ['Paper cut layered landscape', ['paper cut', 'paper art', 'layered', 'landscape', 'hills', 'mountains', 'craft', 'origami', '3d', 'depth', 'shadow']],
+  sunburst: ['Retro sunburst rays background', ['sunburst', 'rays', 'sun', 'retro', 'vintage', 'radial', 'beams', 'burst', 'starburst', 'shine']],
+  shapes_set: ['Abstract shapes set', ['shapes', 'set', 'collection', 'elements', 'organic', 'blob', 'boho', 'memphis', 'doodle', 'minimal', 'geometric']],
+  seasonal: ['Holiday greeting background', ['holiday', 'greeting', 'celebration', 'festive', 'season', 'card', 'invitation', 'event', 'decoration']],
+  brush_grunge: ['Brush strokes and grunge elements', ['brush', 'brush stroke', 'paint', 'ink', 'splatter', 'grunge', 'texture', 'artistic', 'hand drawn', 'set']],
+};
+
+const SEASON_KW = {
+  christmas: ['christmas', 'xmas', 'merry christmas', 'winter', 'snowflake', 'santa', 'december', 'ornament'],
+  newyear: ['new year', 'happy new year', '2027', 'countdown', 'party', 'confetti', 'fireworks'],
+  valentine: ['valentine', 'valentines day', 'love', 'heart', 'romantic', 'february'],
+  eid: ['eid', 'eid mubarak', 'ramadan', 'islamic', 'crescent', 'lantern', 'muslim'],
+  diwali: ['diwali', 'deepavali', 'festival of lights', 'diya', 'hindu', 'india', 'rangoli'],
+  halloween: ['halloween', 'pumpkin', 'bat', 'spooky', 'october', 'trick or treat', 'scary'],
+  easter: ['easter', 'egg', 'spring', 'bunny', 'flowers', 'pastel'],
+};
+
+const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
+
+export function metaFor(stem, out, opts = {}) {
+  const [baseTitle, kws] = META[stem] || ['Abstract background design', []];
+  const style = String(out && out.style ? out.style : '').trim();
+  const pal = out && out.palette ? out.palette.label : '';
+  let title = baseTitle;
+  const words = [...kws];
+  if (stem === 'seasonal' && SEASON_KW[style]) {
+    words.unshift(...SEASON_KW[style]);
+    title = `${titleCase(SEASON_KW[style][1] || style)} ${opts.layout === 'pattern' ? 'seamless pattern' : 'greeting background'} design`;
+  } else if (style) {
+    title = `${titleCase(style)} ${baseTitle.charAt(0).toLowerCase()}${baseTitle.slice(1)}`;
+    words.unshift(...style.split(/[\s&-]+/).filter((w) => w.length > 2));
+  }
+  if (pal) { title += ` in ${pal.toLowerCase()} colors`; words.push(...pal.toLowerCase().split(' ')); }
+  if (opts.background === 'transparent') words.push('transparent', 'isolated', 'png');
+  if (/set|sheet|bundle/i.test(`${opts.layout || ''}`)) words.push('set', 'collection', 'bundle');
+  const seen = new Set();
+  const keywords = [...words, ...BASE].map((w) => w.toLowerCase().trim()).filter((w) => w && !seen.has(w) && seen.add(w)).slice(0, 49);
+  return { title: title.slice(0, 190), keywords };
+}
+
+const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
+export function metaCsv(rows) {
+  return ['Filename,Title,Keywords,Category,Releases']
+    .concat(rows.map(({ filename, title, keywords }) => [q(filename), q(title), q(keywords.join(', ')), 8, ''].join(',')))
+    .join('\n');
+}

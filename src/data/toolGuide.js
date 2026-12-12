@@ -86,8 +86,8 @@ const TOOL_GUIDE = [
     name: 'Stock Image Builder',
     route: '/tools/stock-builder',
     category: 'Design',
-    tagline: 'Make stock-ready backgrounds, patterns and graphics with 17 generators.',
-    what: 'A studio of 17 design generators built around 2026 microstock demand — mesh gradients, fluid waves, seamless patterns, neon, posters, flares, stage lights, stickers and badges — that export 15MP+ JPG, PNG, SVG and EPS files ready for Adobe Stock and Shutterstock.',
+    tagline: 'Make stock-ready backgrounds, patterns and graphics with 30+ generators.',
+    what: 'A studio of 30+ design generators built around 2026 microstock demand — mesh gradients, fluid waves, seamless patterns, neon, posters, flares, stage lights, stickers and badges — that export 15MP+ JPG, PNG, SVG and EPS files ready for Adobe Stock and Shutterstock.',
     how: [
       'Open the Stock Image Builder from the sidebar.',
       'Search or pick a generator card — Mesh Gradient, Seamless Pattern, Light Flare, Sticker…',

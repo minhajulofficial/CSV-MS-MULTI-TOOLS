@@ -34,6 +34,13 @@ const ICONS = {
 // strip, so the admin list and the hub agree at a glance). Keys must
 // match STOCK_BUILDER_SUBTOOLS ids — tests pin that.
 const SUBTOOL_ICONS = {
+  seasonal: Sparkles,
+  lowpoly: Grid3x3,
+  lineart: PenTool,
+  papercut: Layers,
+  sunburst: Sun,
+  shapes: Shapes,
+  brush: PenTool,
   mesh: Blend,
   waves: Waves,
   neon: Zap,
