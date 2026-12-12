@@ -204,7 +204,7 @@ export const TOOL_SEO = {
   stockBuilder: {
     title: 'Stock Image Builder',
     description:
-      'Free in-browser Stock Image Builder for microstock. Generate grainy mesh gradients, fluid wave backgrounds, seamless patterns, neon and poster art, lens flares, stage lights, stickers, badges and speech bubbles — 17 generators with 15MP+ stock-ready JPG, PNG, SVG and EPS export. No upload, no signup.',
+      'Free in-browser Stock Image Builder for microstock. Generate grainy mesh gradients, fluid wave backgrounds, seamless patterns, neon and poster art, lens flares, stage lights, stickers, badges and speech bubbles — 30+ generators with 15MP+ stock-ready JPG, PNG, SVG and EPS export. No upload, no signup.',
     keywords: [
       'stock image builder',
       'free image generator',

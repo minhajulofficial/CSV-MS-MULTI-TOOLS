@@ -10,7 +10,7 @@ import { makeRng, resolvePalette, fx, luminance, mix } from './stockPalettes.js'
 
 export const STAR_STYLES = ['stars', 'star grid', 'outline stars', 'sparkles', 'confetti'];
 export const HEART_STYLES = ['hearts', 'heart grid', 'retro hearts', 'outline hearts'];
-export const PATTERN_STYLES = ['stars', 'star grid', 'outline stars', 'heart grid', 'retro hearts', 'outline hearts', 'wavy lines', 'line geometric', 'memphis', 'terrazzo', 'floral', 'bauhaus', 'polka', 'gingham', 'stripes', 'scallop', 'sparkles', 'hearts', 'confetti', 'leaves'];
+export const PATTERN_STYLES = ['boho', 'art deco', 'tropical', 'ikat', 'maze', 'stars', 'star grid', 'outline stars', 'heart grid', 'retro hearts', 'outline hearts', 'wavy lines', 'line geometric', 'memphis', 'terrazzo', 'floral', 'bauhaus', 'polka', 'gingham', 'stripes', 'scallop', 'sparkles', 'hearts', 'confetti', 'leaves'];
 
 const r2 = (v) => fx(v);
 
@@ -108,7 +108,41 @@ function tileContent(st, rng, T, pal) {
   const parts = [];
   const P = () => rng.pick(ink);
 
-  if (st === 'star grid' || st === 'heart grid') {
+  if (st === 'art deco') {
+    // Fan / shell motif with gold lines, rows offset (classic deco repeat).
+    const k = 3, sz = T / k;
+    const gold = ink.find((c) => luminance(c) > 0.5) || '#D4AF37';
+    for (let row = 0; row <= k * 2; row++) {
+      for (let col = -1; col <= k; col++) {
+        const x = col * sz + (row % 2 ? sz / 2 : 0) + sz / 2, y = row * sz / 2;
+        parts.push(`<path d="M${r2(x - sz / 2)} ${r2(y)} A${r2(sz / 2)} ${r2(sz / 2)} 0 0 1 ${r2(x + sz / 2)} ${r2(y)} Z" fill="${bg}"/>`);
+        [0.5, 0.36, 0.22].forEach((f) => parts.push(`<path d="M${r2(x - sz * f)} ${r2(y)} A${r2(sz * f)} ${r2(sz * f)} 0 0 1 ${r2(x + sz * f)} ${r2(y)}" fill="none" stroke="${gold}" stroke-width="${r2(sz * 0.025)}"/>`));
+      }
+    }
+  } else if (st === 'ikat') {
+    const k = 2, sz = T / k;
+    const cs = rng.shuffle(ink).slice(0, 2);
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) {
+      const x = i * sz + sz / 2, y = j * sz + sz / 2;
+      [1, 0.66, 0.34].forEach((f, n) => {
+        const w = sz * 0.42 * f, h = sz * 0.48 * f;
+        const jag = sz * 0.03;
+        parts.push(`<polygon points="${r2(x)},${r2(y - h)} ${r2(x + w * 0.5 + jag)},${r2(y - h * 0.5)} ${r2(x + w)},${r2(y)} ${r2(x + w * 0.5 - jag)},${r2(y + h * 0.5)} ${r2(x)},${r2(y + h)} ${r2(x - w * 0.5 + jag)},${r2(y + h * 0.5)} ${r2(x - w)},${r2(y)} ${r2(x - w * 0.5 - jag)},${r2(y - h * 0.5)}" fill="${n % 2 ? bg : cs[(i + j + n) % 2]}"/>`);
+      });
+    }
+  } else if (st === 'maze') {
+    // Truchet quarter-arc maze lines.
+    const k = 6, sz = T / k;
+    const c = ink[ink.length - 1 - rng.int(0, 1)];
+    let d = '';
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) {
+      const x = i * sz, y = j * sz, h = sz / 2;
+      d += rng.chance(0.5)
+        ? `M${r2(x + h)} ${r2(y)} A${r2(h)} ${r2(h)} 0 0 1 ${r2(x)} ${r2(y + h)} M${r2(x + sz)} ${r2(y + h)} A${r2(h)} ${r2(h)} 0 0 0 ${r2(x + h)} ${r2(y + sz)} `
+        : `M${r2(x + h)} ${r2(y)} A${r2(h)} ${r2(h)} 0 0 0 ${r2(x + sz)} ${r2(y + h)} M${r2(x)} ${r2(y + h)} A${r2(h)} ${r2(h)} 0 0 1 ${r2(x + h)} ${r2(y + sz)} `;
+    }
+    parts.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${r2(sz * 0.14)}" stroke-linecap="round"/>`);
+  } else if (st === 'star grid' || st === 'heart grid') {
     // Classic half-drop grid of one motif in two sizes.
     const k = 2;
     const s = T / k;
@@ -243,8 +277,8 @@ function tileContent(st, rng, T, pal) {
     }
   } else {
     // Scattered motif styles.
-    const density = { stars: 14, 'outline stars': 12, 'outline hearts': 9, memphis: 14, terrazzo: 24, floral: 7, sparkles: 10, hearts: 8, confetti: 22, leaves: 11 }[st] || 12;
-    const sizeK = { stars: 0.1, 'outline stars': 0.11, 'outline hearts': 0.16, memphis: 0.1, terrazzo: 0.06, floral: 0.2, sparkles: 0.13, hearts: 0.18, confetti: 0.05, leaves: 0.2 }[st] || 0.1;
+    const density = { boho: 9, tropical: 7, stars: 14, 'outline stars': 12, 'outline hearts': 9, memphis: 14, terrazzo: 24, floral: 7, sparkles: 10, hearts: 8, confetti: 22, leaves: 11 }[st] || 12;
+    const sizeK = { boho: 0.16, tropical: 0.24, stars: 0.1, 'outline stars': 0.11, 'outline hearts': 0.16, memphis: 0.1, terrazzo: 0.06, floral: 0.2, sparkles: 0.13, hearts: 0.18, confetti: 0.05, leaves: 0.2 }[st] || 0.1;
     const pts = scatter(rng, T, density, T * sizeK * 1.9);
     // Floral: leaves fill the gaps between flowers.
     if (st === 'floral') {
@@ -282,6 +316,22 @@ function tileContent(st, rng, T, pal) {
         fn = rng.chance(0.25)
           ? (X, Y) => `<circle cx="${r2(X)}" cy="${r2(Y)}" r="${r2(s * 0.1)}" fill="${c}"/>`
           : (X, Y) => `${sparkle(X, Y, r, 0)} fill="${c}"/>`;
+      } else if (st === 'boho') {
+        const earth = ['#C96F4A', '#E3B587', '#7D8F69', '#B5651D', '#8C5A3C'];
+        const kind = rng.int(0, 2);
+        const cs2 = rng.shuffle(earth);
+        fn = kind === 0
+          ? (X, Y) => [1, 0.7, 0.4].map((f, n) => `<path d="M${r2(X - s * f)} ${r2(Y + s * 0.4)} A${r2(s * f)} ${r2(s * f)} 0 0 1 ${r2(X + s * f)} ${r2(Y + s * 0.4)}" fill="none" stroke="${cs2[n]}" stroke-width="${r2(s * 0.24)}"/>`).join('')
+          : kind === 1
+            ? (X, Y) => `<circle cx="${r2(X)}" cy="${r2(Y)}" r="${r2(s * 0.4)}" fill="${cs2[0]}"/>` + Array.from({ length: 10 }, (_, q) => { const a = (q / 10) * Math.PI * 2; return `<line x1="${r2(X + s * 0.55 * Math.cos(a))}" y1="${r2(Y + s * 0.55 * Math.sin(a))}" x2="${r2(X + s * 0.85 * Math.cos(a))}" y2="${r2(Y + s * 0.85 * Math.sin(a))}" stroke="${cs2[0]}" stroke-width="${r2(s * 0.08)}" stroke-linecap="round"/>`; }).join('')
+            : (X, Y) => `<path d="M${r2(X - s * 0.6)} ${r2(Y + s * 0.6)} V${r2(Y)} A${r2(s * 0.6)} ${r2(s * 0.6)} 0 0 1 ${r2(X + s * 0.6)} ${r2(Y)} V${r2(Y + s * 0.6)} Z" fill="${cs2[1]}"/>`;
+      } else if (st === 'tropical') {
+        const green = mix(rng.pick(['#2D6A4F', '#40916C', '#1B4332', '#52B788']), c, 0.15);
+        const lr = rot;
+        // Monstera-style leaf: big blade with slits cut in the bg colour.
+        fn = (X, Y) => `<g transform="translate(${r2(X)} ${r2(Y)}) rotate(${r2(lr)})"><path d="M0 ${r2(-s)} C${r2(s * 0.9)} ${r2(-s * 0.8)} ${r2(s * 0.9)} ${r2(s * 0.6)} 0 ${r2(s)} C${r2(-s * 0.9)} ${r2(s * 0.6)} ${r2(-s * 0.9)} ${r2(-s * 0.8)} 0 ${r2(-s)} Z" fill="${green}"/>` +
+          [-0.5, -0.15, 0.2, 0.55].map((t) => `<path d="M${r2(s * 0.15)} ${r2(s * t)} L${r2(s * 0.85)} ${r2(s * (t - 0.15))} M${r2(-s * 0.15)} ${r2(s * t)} L${r2(-s * 0.85)} ${r2(s * (t - 0.15))}" stroke="${bg}" stroke-width="${r2(s * 0.07)}"/>`).join('') +
+          `<path d="M0 ${r2(-s * 0.9)} V${r2(s * 1.1)}" stroke="${mix(green, '#000', 0.25)}" stroke-width="${r2(s * 0.05)}"/></g>`;
       } else if (st === 'stars' || st === 'outline stars') {
         const r = s * (rng.chance(0.35) ? 0.45 : 0.7);
         const ol = st === 'outline stars';

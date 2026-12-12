@@ -20,7 +20,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Layers, Flame, Heart, Zap, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Badge, Star, Wand2, Sparkles, Lightbulb, SquareStack, Sun, Blend, Waves, LayoutGrid,
+  Badge, Star, Wand2, Sparkles, Pencil, Palette, Brush, Lightbulb, SquareStack, Sun, Blend, Waves, LayoutGrid,
   Search, X, ShieldCheck, FileType2, Cpu,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
@@ -53,6 +53,13 @@ import CutoutLetter from '../tools/stock/CutoutLetter';
 import PaperSpeechBubble from '../tools/stock/PaperSpeechBubble';
 import SeamlessPattern from '../tools/stock/SeamlessPattern';
 import MeshGradient from '../tools/stock/MeshGradient';
+import SeasonalPack from '../tools/stock/SeasonalPack';
+import LowPoly from '../tools/stock/LowPoly';
+import LineArt from '../tools/stock/LineArt';
+import PaperCut from '../tools/stock/PaperCut';
+import Sunburst from '../tools/stock/Sunburst';
+import ShapesSet from '../tools/stock/ShapesSet';
+import BrushGrunge from '../tools/stock/BrushGrunge';
 import FluidWaves from '../tools/stock/FluidWaves';
 import TextBadge from '../tools/stock/TextBadge';
 import TornPaperSticker from '../tools/stock/TornPaperSticker';
@@ -64,6 +71,13 @@ import LightFlare from '../tools/stock/LightFlare';
 // match STOCK_BUILDER_SUBTOOLS ids — the resolver in userService owns
 // labels and order; this file owns icons and blurbs only.
 const SUBTOOL_ICONS = {
+  seasonal: Sparkles,
+  lowpoly: Grid3x3,
+  lineart: Pencil,
+  papercut: Layers,
+  sunburst: Sun,
+  shapes: Palette,
+  brush: Brush,
   mesh: Blend,
   waves: Waves,
   pattern: LayoutGrid,
@@ -88,6 +102,13 @@ const SUBTOOL_ICONS = {
 };
 
 const SUBTOOL_BLURBS = {
+  seasonal: 'Holiday frames, banners & patterns',
+  lowpoly: 'Triangles, hexagons & isometric cubes',
+  lineart: 'Topographic, ridge lines & guilloche',
+  papercut: 'Layered paper-cut landscapes',
+  sunburst: 'Retro ray & sunburst backgrounds',
+  shapes: 'Blob, boho & memphis shape sheets',
+  brush: 'Brush strokes, splatter & grunge',
   mesh: 'Grainy mesh, aurora & glow gradients',
   waves: 'Layered waves, line art & ribbons',
   pattern: 'Repeat patterns that tile edge to edge',
@@ -111,11 +132,37 @@ const SUBTOOL_BLURBS = {
   badge: 'Sale badges, seals & ribbon sets',
 };
 
-const NEW_IDS = new Set(['mesh', 'waves', 'pattern']);
+const NEW_IDS = new Set(['seasonal', 'lowpoly', 'lineart', 'papercut', 'sunburst', 'shapes', 'brush']);
 const LS_KEY = 'csvtree-stock-builder-active';
+const FAV_KEY = 'csvtree-stock-builder-favs';
+
+// Stock buyers shop 1–3 months ahead of a holiday, so the hub nudges
+// contributors about events coming up in the next ~100 days.
+const EVENTS = [
+  ['Christmas', '2026-12-25'], ['New Year', '2027-01-01'], ["Valentine's Day", '2027-02-14'],
+  ['Eid al-Fitr', '2027-03-10'], ['Easter', '2027-03-28'], ['Eid al-Adha', '2027-05-17'],
+  ['Halloween', '2027-10-31'], ['Diwali', '2027-10-29'], ['Christmas', '2027-12-25'], ['New Year', '2028-01-01'],
+];
+function upcomingEvents(now = new Date()) {
+  return EVENTS.map(([name, d]) => ({ name, days: Math.ceil((new Date(`${d}T00:00:00`) - now) / 86400000) }))
+    .filter((e) => e.days >= 0 && e.days <= 100)
+    .sort((a, b) => a.days - b.days)
+    .slice(0, 3);
+}
+
+function loadFavs() {
+  try { const v = JSON.parse(window.localStorage.getItem(FAV_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
 
 function renderTool(id) {
   switch (id) {
+    case 'seasonal': return <SeasonalPack />;
+    case 'lowpoly': return <LowPoly />;
+    case 'lineart': return <LineArt />;
+    case 'papercut': return <PaperCut />;
+    case 'sunburst': return <Sunburst />;
+    case 'shapes': return <ShapesSet />;
+    case 'brush': return <BrushGrunge />;
     case 'mesh': return <MeshGradient />;
     case 'waves': return <FluidWaves />;
     case 'pattern': return <SeamlessPattern />;
@@ -166,6 +213,13 @@ export default function ToolStockBuilder() {
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('all');
   const workRef = useRef(null);
+  const [favs, setFavs] = useState(loadFavs);
+  const toggleFav = (id) => setFavs((f) => {
+    const next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id];
+    try { window.localStorage.setItem(FAV_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+    return next;
+  });
+  const events = useMemo(() => upcomingEvents(), []);
   // Derived every render (not synced state): if the active tool is
   // disabled while the admin edits settings, the hub falls back to the
   // first visible tool instead of showing a dead tab.
@@ -193,6 +247,7 @@ export default function ToolStockBuilder() {
   const groupOf = (id) => (STOCK_BUILDER_GROUPS.find((g) => g.ids.includes(id)) || STOCK_BUILDER_GROUPS[0]).id;
   const q = query.trim().toLowerCase();
   const shown = visible.filter((t) => {
+    if (group === 'favs') return favs.includes(t.id);
     if (group !== 'all' && groupOf(t.id) !== group) return false;
     if (!q) return true;
     return `${t.label} ${SUBTOOL_BLURBS[t.id] || ''}`.toLowerCase().includes(q);
@@ -246,6 +301,23 @@ export default function ToolStockBuilder() {
             </div>
           ) : (
             <>
+              {events.length > 0 && visible.some((t) => t.id === 'seasonal') && (
+                <button
+                  type="button"
+                  onClick={() => open('seasonal')}
+                  className="w-full mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-900/15 px-3 py-2 text-left"
+                >
+                  <Sparkles size={14} className="text-amber-500" />
+                  <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">Upload season:</span>
+                  {events.map((e) => (
+                    <span key={e.name + e.days} className={`text-[10px] font-bold rounded-full px-2 py-0.5 ${e.days < 21 ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-white dark:bg-gray-900 text-amber-700 dark:text-amber-300'}`}>
+                      {e.name} · {e.days === 0 ? 'today' : `${e.days} days`}{e.days < 21 ? ' (late)' : ''}
+                    </span>
+                  ))}
+                  <span className="ml-auto text-[10px] font-bold text-amber-700 dark:text-amber-300">Open Seasonal Pack →</span>
+                </button>
+              )}
+
               <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 md:p-4 mb-5">
                 <div className="flex flex-wrap items-center gap-2 mb-3">
                   <div className="relative flex-1 min-w-[180px] max-w-xs">
@@ -263,7 +335,7 @@ export default function ToolStockBuilder() {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {[{ id: 'all', label: 'All' }, ...STOCK_BUILDER_GROUPS].map((g) => (
+                    {[{ id: 'all', label: 'All' }, ...(favs.length ? [{ id: 'favs', label: `★ Favourites (${favs.length})` }] : []), ...STOCK_BUILDER_GROUPS].map((g) => (
                       <button
                         key={g.id}
                         type="button"
@@ -305,6 +377,14 @@ export default function ToolStockBuilder() {
                             <span className="text-[11px] font-bold leading-tight">{label}</span>
                           </div>
                           <p className="mt-1.5 text-[10px] leading-snug text-gray-500 dark:text-gray-400 line-clamp-2">{SUBTOOL_BLURBS[id]}</p>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            title={favs.includes(id) ? 'Remove from favourites' : 'Add to favourites'}
+                            onClick={(ev) => { ev.stopPropagation(); toggleFav(id); }}
+                            onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.stopPropagation(); toggleFav(id); } }}
+                            className={`absolute bottom-1.5 right-1.5 text-[13px] leading-none ${favs.includes(id) ? 'text-amber-400' : 'text-gray-300 dark:text-gray-600 hover:text-amber-400'}`}
+                          >★</span>
                           {NEW_IDS.has(id) && enabled && (
                             <span className="absolute top-1.5 right-1.5 text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider bg-amber-400 text-amber-950">New</span>
                           )}
@@ -316,6 +396,19 @@ export default function ToolStockBuilder() {
                     })}
                   </div>
                 )}
+              </div>
+
+              <div className="sticky top-[56px] z-20 -mx-1 mb-3 px-1 py-1.5 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur border-b border-gray-200/70 dark:border-gray-800">
+                <div className="flex gap-1 overflow-x-auto scrollbar-none">
+                  {[...visible].sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0)).map(({ id, label }) => {
+                    const Icon = SUBTOOL_ICONS[id] || Wand2;
+                    return (
+                      <button key={id} type="button" onClick={() => setActive(id)} className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold border ${activeId === id ? 'bg-green-500 text-white border-green-500' : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-green-400'}`}>
+                        <Icon size={11} />{favs.includes(id) ? '★ ' : ''}{label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div ref={workRef} key={activeId} className="scroll-mt-[72px] animate-[fadeIn_0.15s_ease]">

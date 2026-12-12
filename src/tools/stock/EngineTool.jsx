@@ -4,10 +4,11 @@
 // raster formats). SVG/EPS downloads are the engine's own vector, so they
 // open with named layers in Illustrator.
 
-import React, { useRef, useState, useCallback, useMemo } from 'react';
-import { Palette, Ruler, Image as ImageIcon, Timer, SlidersHorizontal, Dices, Layers, Download, Loader2 } from 'lucide-react';
+import React, { useRef, useState, useCallback, useMemo, useEffect } from 'react';
+import { Palette, Ruler, Image as ImageIcon, Timer, SlidersHorizontal, Dices, Layers, Download, Loader2, Tags, History, Copy, Keyboard } from 'lucide-react';
 import ToolPanel, { Section, Toggle, SelectField, RangeField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H, downloadBlob } from './utils';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H, downloadBlob, downloadText } from './utils';
+import { metaFor, metaCsv } from './stockMeta.js';
 import { svgToEps as richSvgToEps } from '../../services/magicLayerSvg.js';
 import { PALETTE_OPTIONS, PALETTES, newSeed, paintSvg, applyGrain, crumpleOver } from './stockPalettes.js';
 
@@ -53,6 +54,12 @@ export default function EngineTool({
   const lastRef = useRef(null);
   const seedRef = useRef(newSeed());
   const paintedRef = useRef(false);
+  const keepSeedRef = useRef(false); // live option changes keep the layout
+  const restoreRef = useRef(null); // seed to restore from history
+  const nameRef = useRef(`${fileStem}_${Date.now()}`);
+  const [meta, setMeta] = useState(null);
+  const [history, setHistory] = useState([]); // [{ seed, style, palette, opts, bg, thumb }]
+  const [copied, setCopied] = useState('');
 
   const handleRatioChange = (v) => {
     setRatio(v);
@@ -71,10 +78,17 @@ export default function EngineTool({
   const draw = useCallback((canvas) => {
     if (!canvas) return;
     const [w, h] = resolveRatioSize(ratio, width, height);
-    if (!lockSeed) seedRef.current = newSeed();
+    if (restoreRef.current) { seedRef.current = restoreRef.current; restoreRef.current = null; }
+    else if (!lockSeed && !keepSeedRef.current) seedRef.current = newSeed();
+    keepSeedRef.current = false;
     const seed = seedRef.current;
     const out = build(args(w, h, seed));
     lastRef.current = out;
+    nameRef.current = `${fileStem}_${seed}`;
+    setMeta(metaFor(fileStem, out, { ...opts, background: bg }));
+    const tw = 240, th = Math.round((240 * h) / w);
+    const snap = { seed, style, palette, opts, bg, thumb: svgUrl(build(args(tw, th, seed)).svg) };
+    setHistory((hs) => [snap, ...hs.filter((x) => !(x.seed === seed && x.style === style && x.palette === palette))].slice(0, 12));
     paintedRef.current = false;
     renderOut(canvas, out, w, h, seed, grain, bg === 'transparent').then((ok) => { if (ok) paintedRef.current = true; });
     setInfo(`${out.info} · ${w}×${h} · ${((w * h) / 1e6).toFixed(1)}MP · seed ${seed}`);
@@ -87,6 +101,7 @@ export default function EngineTool({
       }
       setBundle(items.map((it) => ({ ...it, thumb: svgUrl(build(args(360, Math.round((360 * h) / w), it.seed)).svg) })));
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [build, args, ratio, width, height, grain, bg, lockSeed, mode, bundleCount]);
 
   const downloadBundle = async (fmt) => {
@@ -94,10 +109,13 @@ export default function EngineTool({
     const [w, h] = resolveRatioSize(ratio, width, height);
     const off = document.createElement('canvas');
     const stamp = Date.now();
+    const csvRows = [];
     for (let i = 0; i < bundle.length; i++) {
       setBundleBusy(`Saving ${i + 1}/${bundle.length}…`);
       const { out, seed } = bundle[i];
       const name = `${fileStem}_${stamp}_${String(i + 1).padStart(2, '0')}`;
+      const m = metaFor(fileStem, out, { ...opts, background: bg });
+      csvRows.push({ filename: `${name}.${fmt === 'png' ? 'png' : fmt === 'svg' ? 'svg' : fmt === 'eps' ? 'eps' : 'jpg'}`, ...m });
       try {
         if (fmt === 'svg') downloadBlob(new Blob([out.svg], { type: 'image/svg+xml;charset=utf-8' }), `${name}.svg`);
         else if (fmt === 'eps') downloadBlob(new Blob([await richSvgToEps(out.svg, name)], { type: 'application/postscript' }), `${name}.eps`);
@@ -110,6 +128,7 @@ export default function EngineTool({
       } catch { /* skip this one, keep going */ }
       await sleep(350);
     }
+    downloadText(metaCsv(csvRows), `${fileStem}_${stamp}_metadata.csv`, 'text/csv;charset=utf-8');
     setBundleBusy('');
   };
 
@@ -124,13 +143,45 @@ export default function EngineTool({
   }, [build, styles]);
 
   const g = useStockGenerator({
-    fileBase: () => `${fileStem}_${Date.now()}`,
+    fileBase: () => nameRef.current,
     format: 'jpg',
     intervalMs: 4000,
     isReady: () => paintedRef.current,
     buildSvg: () => (lastRef.current ? lastRef.current.svg : ''),
     draw,
   });
+
+  // Live preview: re-render (same layout) shortly after any option change.
+  const firstRef = useRef(true);
+  useEffect(() => {
+    if (firstRef.current) { firstRef.current = false; return undefined; }
+    const t = setTimeout(() => { keepSeedRef.current = true; g.generate(); }, 450);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [style, palette, opts, bg, grain, ratio, width, height]);
+
+  // Keyboard: Space = generate, D = download (not while typing).
+  useEffect(() => {
+    const onKey = (ev) => {
+      const tag = (ev.target && ev.target.tagName) || '';
+      if (/INPUT|TEXTAREA|SELECT/.test(tag) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.code === 'Space') { ev.preventDefault(); g.generate(); }
+      else if (ev.key === 'd' || ev.key === 'D') g.download();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [g]);
+
+  const restore = (hItem) => {
+    restoreRef.current = hItem.seed;
+    setStyle(hItem.style); setPalette(hItem.palette); setOpts(hItem.opts); setBg(hItem.bg);
+    // If nothing changed the live effect will not fire, so render directly.
+    setTimeout(() => { if (restoreRef.current) g.generate(); }, 500);
+  };
+
+  const copy = (text, what) => {
+    try { navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(''), 1500); } catch { /* clipboard blocked */ }
+  };
 
   return (
     <ToolPanel engine={g} icon={icon} title={title} subtitle={subtitle} accent={accent}>
@@ -189,6 +240,31 @@ export default function EngineTool({
         {transparentOption && <SelectField label="Background" value={bg} onChange={setBg} options={hidePalette ? ['palette', 'transparent'] : ['palette', 'transparent']} />}
       </Section>}
 
+      {meta && (
+        <Section icon={Tags} title="Title & keywords">
+          <p className="text-[11px] font-semibold text-gray-700 dark:text-gray-200 leading-snug">{meta.title}</p>
+          <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-relaxed line-clamp-3">{meta.keywords.join(', ')}</p>
+          <div className="grid grid-cols-3 gap-1">
+            <button type="button" onClick={() => copy(meta.title, 'title')} className="inline-flex items-center justify-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 py-1.5 text-[10px] font-bold"><Copy size={11} />{copied === 'title' ? 'Copied' : 'Title'}</button>
+            <button type="button" onClick={() => copy(meta.keywords.join(', '), 'kw')} className="inline-flex items-center justify-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 py-1.5 text-[10px] font-bold"><Copy size={11} />{copied === 'kw' ? 'Copied' : `${meta.keywords.length} tags`}</button>
+            <button type="button" onClick={() => downloadText(metaCsv([{ filename: `${nameRef.current}.${g.format}`, ...meta }]), `${nameRef.current}_metadata.csv`, 'text/csv;charset=utf-8')} className="inline-flex items-center justify-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 py-1.5 text-[10px] font-bold"><Download size={11} />CSV</button>
+          </div>
+          <p className="text-[9px] text-gray-400">Adobe Stock CSV format · file name matches your download · edit before upload</p>
+        </Section>
+      )}
+
+      {history.length > 1 && (
+        <Section icon={History} title="History">
+          <div className="grid grid-cols-4 gap-1">
+            {history.map((hItem) => (
+              <button key={`${hItem.seed}-${hItem.style}-${hItem.palette}`} type="button" onClick={() => restore(hItem)} title="Bring this design back" className={`rounded border ${hItem.seed === seedRef.current ? 'border-green-500' : 'border-gray-200 dark:border-gray-700'} hover:border-green-400`}>
+                <img src={hItem.thumb} alt="" className="block w-full rounded" />
+              </button>
+            ))}
+          </div>
+        </Section>
+      )}
+
       <Section icon={Layers} title="Mode">
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 dark:bg-gray-800 p-1">
           {['single', 'bundle'].map((m) => (
@@ -230,6 +306,8 @@ export default function EngineTool({
         <Toggle checked={g.auto} onChange={g.setAuto} label="Auto-generate loop" />
         <SelectField label="Speed (ms)" value={g.interval} onChange={(v) => g.setInterval(parseInt(v, 10) || 4000)} options={[2000, 4000, 8000]} />
       </Section>
+
+      <p className="flex items-center gap-1 text-[9px] text-gray-400 pb-2"><Keyboard size={10} /> Space = generate · D = download · options update the preview live</p>
 
       <Section icon={ImageIcon} title="Output">
         <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
