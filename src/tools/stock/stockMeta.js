@@ -21,6 +21,10 @@ const TEXTURE_KW = {
 };
 
 const META = {
+  pattern_studio: ['Seamless pattern design', ['seamless', 'pattern', 'seamless pattern', 'repeat', 'tile', 'textile', 'fabric', 'wrapping paper', 'surface design', 'print', 'wallpaper', 'scrapbook']],
+  elements: ['Decorative design elements set', ['element', 'elements', 'set', 'collection', 'decorative', 'ornament', 'frame', 'border', 'divider', 'ribbon', 'label', 'clipart', 'isolated', 'hand drawn']],
+  template: ['Editable design template', ['template', 'layout', 'editable', 'printable', 'print', 'stationery', 'document', 'mockup', 'flyer', 'design template', 'a4', 'office']],
+  scene: ['Flat landscape illustration', ['landscape', 'scenery', 'nature', 'flat', 'illustration', 'outdoor', 'travel', 'panorama', 'sky', 'scene', 'horizon', 'adventure', 'layered', 'parallax']],
   mesh_gradient: ['Grainy mesh gradient background', ['gradient', 'mesh gradient', 'grainy', 'grain texture', 'noise', 'aurora', 'blur', 'soft', 'fluid', 'holographic', 'color', 'vibrant', 'smooth', 'trendy']],
   fluid_waves: ['Abstract fluid wave background', ['wave', 'waves', 'fluid', 'flowing', 'curve', 'line', 'layered', 'ribbon', 'motion', 'dynamic', 'smooth', 'liquid']],
   seamless_pattern: ['Seamless pattern design', ['seamless', 'pattern', 'seamless pattern', 'repeat', 'tile', 'textile', 'fabric', 'wrapping paper', 'surface pattern', 'ornament', 'geometric', 'texture']],
