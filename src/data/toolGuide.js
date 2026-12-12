@@ -263,7 +263,7 @@ const TOOL_GUIDE = [
     route: '/tools/icon-builder',
     category: 'Vector & Art',
     tagline: 'Stock-ready icon sets in line, solid, duotone, flat and circle styles — a new set every generate.',
-    what: 'Builds icon sets the way microstock sells them: single icons, grids, titled sets and style-variant sheets (line, solid, circle filled, circle outline). Icons come from an original 24×24 library of 130+ icons in 13 themes, combined with modifier badges so every generate is a new set. AI can draw a fresh set for any theme you type. Exports SVG, EPS, transparent PNG and JPG with Adobe Stock title, keywords and CSV.',
+    what: 'Builds icon sets the way microstock sells them: single icons, grids, titled sets and style-variant sheets (line, solid, circle filled, circle outline). Pick from 48 categories: an original 24×24 library of 200+ icons plus AI-drawn icons for any category, saved in your browser as your own library. Every New set is a fresh mix with compound badge icons. Exports SVG, EPS, transparent PNG and JPG with Adobe Stock title, keywords and CSV.',
     how: [
       'Pick a layout (grid set, titled set, style variants or single), a theme, a look and a count.',
       'Press Generate (or Space) for a new set; changing options updates the preview live.',
