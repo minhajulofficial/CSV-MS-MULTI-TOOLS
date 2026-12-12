@@ -5,6 +5,21 @@
 
 const BASE = ['background', 'vector', 'illustration', 'design', 'abstract', 'graphic', 'template', 'backdrop', 'wallpaper', 'modern', 'creative', 'decoration', 'element', 'banner', 'poster', 'cover', 'print', 'web', 'social media', 'presentation'];
 
+const TEXTURE_KW = {
+  bokeh: ['bokeh', 'lights', 'blur', 'defocused', 'glitter', 'glow', 'sparkle', 'festive', 'night', 'party', 'celebration', 'shiny'],
+  marble: ['marble', 'stone', 'luxury', 'elegant', 'veins', 'natural', 'interior', 'tile', 'granite', 'gold', 'wedding', 'surface'],
+  watercolor: ['watercolor', 'watercolour', 'paint', 'hand painted', 'artistic', 'brush', 'stain', 'splash', 'pastel', 'soft', 'wash', 'art'],
+  terrazzo: ['terrazzo', 'chips', 'stone', 'floor', 'tile', 'speckled', 'confetti', 'interior', 'pattern', 'mosaic', 'trendy'],
+  liquid: ['liquid', 'fluid', 'marbling', 'acrylic', 'pour', 'swirl', 'wavy', 'flow', 'psychedelic', 'retro', 'groovy', 'ink'],
+  glitter: ['glitter', 'sparkle', 'shiny', 'shimmer', 'confetti', 'glamour', 'starry', 'night', 'festive', 'party', 'luxury'],
+  grunge: ['grunge', 'distressed', 'dirty', 'old', 'vintage', 'rough', 'scratched', 'worn', 'aged', 'overlay', 'retro'],
+  paper: ['paper', 'paper texture', 'craft', 'parchment', 'recycled', 'fiber', 'blank', 'natural', 'rough', 'sheet', 'stationery'],
+  concrete: ['concrete', 'cement', 'wall', 'stone', 'gray', 'industrial', 'rough', 'urban', 'floor', 'plaster', 'loft'],
+  memphis: ['memphis', '80s', '90s', 'geometric', 'shapes', 'confetti', 'playful', 'retro', 'pop art', 'fun', 'kids'],
+  gradient: ['gradient', 'color gradient', 'smooth', 'soft', 'blurred', 'grainy', 'noise', 'pastel', 'vibrant', 'minimal'],
+  geometric: ['geometric', 'triangle', 'polygon', 'mosaic', 'low poly', 'grid', 'tech', 'corporate', 'business', 'pattern'],
+};
+
 const META = {
   mesh_gradient: ['Grainy mesh gradient background', ['gradient', 'mesh gradient', 'grainy', 'grain texture', 'noise', 'aurora', 'blur', 'soft', 'fluid', 'holographic', 'color', 'vibrant', 'smooth', 'trendy']],
   fluid_waves: ['Abstract fluid wave background', ['wave', 'waves', 'fluid', 'flowing', 'curve', 'line', 'layered', 'ribbon', 'motion', 'dynamic', 'smooth', 'liquid']],
@@ -54,6 +69,14 @@ export function metaFor(stem, out, opts = {}) {
     const words = [...name.toLowerCase().split(/[\s/'’-]+/).filter((w) => w.length > 2), name.toLowerCase(), kind, 'holiday', 'celebration', 'greeting', 'festive', 'event', 'background', 'vector', 'illustration', 'design', 'template', 'card', 'banner', 'poster', 'decoration', 'season', 'social media', 'invitation', 'flyer', 'print'];
     const seen = new Set();
     return { title: title.slice(0, 190), keywords: words.filter((w) => w && !seen.has(w) && seen.add(w)).slice(0, 49) };
+  }
+  if (stem === 'texture' && out && out.textureLabel) {
+    const kw = TEXTURE_KW[out.style] || [];
+    const lab = out.textureLabel;
+    const title = `${titleCase(lab)} ${/texture/.test(lab) ? 'background' : 'texture background'}${out.palette && out.palette.label ? ` in ${out.palette.label.toLowerCase()} colors` : ''}`;
+    const seen = new Set();
+    const words = [...lab.split(' '), ...kw, 'texture', 'textured', 'surface', 'backdrop', ...BASE];
+    return { title: title.slice(0, 190), keywords: words.map((w) => w.toLowerCase()).filter((w) => w && !seen.has(w) && seen.add(w)).slice(0, 49) };
   }
   if (stem === 'icon_set' && out) {
     const n = (out.names || []).length;

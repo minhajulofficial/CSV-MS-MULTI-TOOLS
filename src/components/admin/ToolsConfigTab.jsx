@@ -43,6 +43,7 @@ const SUBTOOL_ICONS = {
   shapes: Shapes,
   brush: PenTool,
   mesh: Blend,
+  texture: Layers,
   waves: Waves,
   neon: Zap,
   neonfx: Sparkles,
