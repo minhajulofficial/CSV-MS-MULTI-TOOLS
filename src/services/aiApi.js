@@ -1986,6 +1986,9 @@ function nowMs() {
 // that would have succeeded and burned two retries on each abort.
 const RETRY_DELAYS = [500];
 const REQUEST_TIMEOUT = 60_000;
+// Long-generation override (Magic Layer Pro writes a whole SVG in one
+// call, which can take 1-4 minutes). Set only inside withLongGeneration.
+let requestTimeoutOverride = 0;
 
 async function withRetry(providerId, fn, externalSignal) {
   let lastErr;
@@ -2050,7 +2053,7 @@ function cooldownForError(err) {
 
 async function timedFetch(url, options, externalSignal) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT);
+  const timer = setTimeout(() => ctrl.abort(), requestTimeoutOverride || REQUEST_TIMEOUT);
   let onExternalAbort = null;
   if (externalSignal) {
     if (externalSignal.aborted) {
@@ -2089,7 +2092,29 @@ export function getHedgeDelayMs() {
  * `{ value, index }`; throws the race error when every job fails.
  */
 async function runAttemptsHedged(plan, jobs) {
-  return raceWithHedge(jobs, { hedgeMs: hedgeDelayMs });
+  return raceWithHedge(jobs, { hedgeMs: hedgeOverrideMs || hedgeDelayMs });
+}
+
+let hedgeOverrideMs = 0;
+
+/**
+ * Run `fn` with a longer browser request timeout and a long hedge delay,
+ * for calls that generate a very long answer (Magic Layer Pro's SVG).
+ * Without it the 60s timeout aborts a call that is still writing, and
+ * the 4s hedge starts extra providers in parallel, burning their quota.
+ * A failing attempt still moves on to the next provider at once.
+ */
+export async function withLongGeneration(fn, { timeoutMs = 240_000, hedgeMs = 200_000 } = {}) {
+  const prevT = requestTimeoutOverride;
+  const prevH = hedgeOverrideMs;
+  requestTimeoutOverride = timeoutMs;
+  hedgeOverrideMs = hedgeMs;
+  try {
+    return await fn();
+  } finally {
+    requestTimeoutOverride = prevT;
+    hedgeOverrideMs = prevH;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2717,12 +2742,16 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType, opts) {
   // (404 for new projects). Primary ids verified 2026-11-20 against
   // Google's model pages; gemini-2.5-flash is kept last because Google
   // routes it to gemini-3.5-flash-lite from 2026-12-01.
-  const models = [
+  const defaultModels = [
     'gemini-3.5-flash-lite',
     'gemini-3.8-flash',
     'gemini-3.1-flash-lite',
     'gemini-2.5-flash',
   ];
+  // A caller that needs quality over quota (Magic Layer Pro draws a whole
+  // design) can ask for its own model order via opts.geminiModels.
+  const preferred = opts && Array.isArray(opts.geminiModels) ? opts.geminiModels.filter((m) => typeof m === 'string' && m) : [];
+  const models = preferred.length ? [...preferred, ...defaultModels.filter((m) => !preferred.includes(m))] : defaultModels;
   let lastErr = null;
   const textMode = !!(opts && opts.textMode);
   const outTokens = (opts && Number(opts.maxTokens)) || 2048;
@@ -3817,12 +3846,20 @@ export async function runVisionAi(instructionText, imageBase64 = null, mimeType 
   // orders anything (see buildAttemptPlan). Text-mode stats are still
   // recorded separately for analytics.
   const textMode = !!(callbacks && callbacks.textMode);
-  const plan = buildAttemptPlan();
+  // A caller can limit which providers may answer (Magic Layer Pro: only
+  // models that can draw a whole SVG). An empty result is a clear error,
+  // never a silent fall back to a model that cannot do the job.
+  const allow = callbacks && Array.isArray(callbacks.providers) && callbacks.providers.length ? callbacks.providers : null;
+  const plan = allow ? buildAttemptPlan().filter((slot) => allow.includes(slot.providerId)) : buildAttemptPlan();
+  if (allow && !plan.length) {
+    throw new Error(callbacks.providersMessage || `No usable key for: ${allow.join(', ')}.`);
+  }
   if (!plan.length) {
     throw new Error(noKeyMessage(selected));
   }
   const maxTokens = Number(callbacks && callbacks.maxTokens) || undefined;
-  const callOpts = (maxTokens || textMode) ? { ...(maxTokens ? { maxTokens } : {}), ...(textMode ? { textMode: true } : {}) } : undefined;
+  const geminiModels = callbacks && Array.isArray(callbacks.geminiModels) ? callbacks.geminiModels : null;
+  const callOpts = (maxTokens || textMode || geminiModels) ? { ...(maxTokens ? { maxTokens } : {}), ...(textMode ? { textMode: true } : {}), ...(geminiModels ? { geminiModels } : {}) } : undefined;
   const errors = [];
   const tokenRetryDone = new Set();
   // Hedged race over the attempt plan (see apiHedge.js): same rules
