@@ -47,6 +47,14 @@ const SEASON_KW = {
 const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function metaFor(stem, out, opts = {}) {
+  if (stem === 'occasion' && out && out.occasion) {
+    const name = out.occasion.replace(/\s*\(.*?\)\s*/g, ' ').trim();
+    const kind = { card: 'greeting card', post: 'social media post', story: 'story template', banner: 'banner', poster: 'poster', frame: 'frame with copy space', pattern: 'seamless pattern', 'copy space': 'background with copy space', stickers: 'sticker set' }[out.style] || 'design';
+    const title = `${name} ${kind} vector illustration`;
+    const words = [...name.toLowerCase().split(/[\s/'’-]+/).filter((w) => w.length > 2), name.toLowerCase(), kind, 'holiday', 'celebration', 'greeting', 'festive', 'event', 'background', 'vector', 'illustration', 'design', 'template', 'card', 'banner', 'poster', 'decoration', 'season', 'social media', 'invitation', 'flyer', 'print'];
+    const seen = new Set();
+    return { title: title.slice(0, 190), keywords: words.filter((w) => w && !seen.has(w) && seen.add(w)).slice(0, 49) };
+  }
   if (stem === 'icon_set' && out) {
     const n = (out.names || []).length;
     const look = out.look || 'line';

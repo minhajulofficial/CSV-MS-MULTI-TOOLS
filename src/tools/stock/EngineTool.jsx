@@ -40,6 +40,7 @@ export default function EngineTool({
   transparentOption = false,
   hidePalette = false, // engines with their own colour sets (neon, light, sticky)
   fixed = {}, // extra args always passed to build()
+  forceSize = null, // (style, opts) => [w, h] | null — fixed artboards per style
 }) {
   const [ratio, setRatio] = useState('landscape');
   const [width, setWidth] = useState(DEFAULT_W);
@@ -77,7 +78,7 @@ export default function EngineTool({
 
   const draw = useCallback((canvas) => {
     if (!canvas) return;
-    const [w, h] = resolveRatioSize(ratio, width, height);
+    const [w, h] = (forceSize && forceSize(style, opts)) || resolveRatioSize(ratio, width, height);
     if (restoreRef.current) { seedRef.current = restoreRef.current; restoreRef.current = null; }
     else if (!lockSeed && !keepSeedRef.current) seedRef.current = newSeed();
     keepSeedRef.current = false;
@@ -106,7 +107,7 @@ export default function EngineTool({
 
   const downloadBundle = async (fmt) => {
     if (!bundle.length || bundleBusy) return;
-    const [w, h] = resolveRatioSize(ratio, width, height);
+    const [w, h] = (forceSize && forceSize(style, opts)) || resolveRatioSize(ratio, width, height);
     const off = document.createElement('canvas');
     const stamp = Date.now();
     const csvRows = [];
@@ -216,7 +217,16 @@ export default function EngineTool({
             />
           </label>
         ) : (
-          <SelectField key={e.key} label={e.label} value={opts[e.key]} onChange={(v) => setOpts((o) => ({ ...o, [e.key]: v }))} options={e.options} className="w-36" />
+          e.optionLabels ? (
+            <label key={e.key} className="flex flex-col gap-1">
+              <span className="text-xs text-gray-600 dark:text-gray-300">{e.label}</span>
+              <select value={opts[e.key]} onChange={(ev) => { const v = ev.target.value; setOpts((o) => ({ ...o, [e.key]: v })); }} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:border-green-500">
+                {e.options.map((o) => <option key={o} value={o}>{e.optionLabels[o] || o}</option>)}
+              </select>
+            </label>
+          ) : (
+            <SelectField key={e.key} label={e.label} value={opts[e.key]} onChange={(v) => setOpts((o) => ({ ...o, [e.key]: v }))} options={e.options} className="w-36" />
+          )
         )))}
         {grainDefault > 0 && <RangeField label="Grain (JPG/PNG)" value={grain} onChange={(v) => setGrain(Number(v))} min={0} max={40} step={1} />}
       </Section>

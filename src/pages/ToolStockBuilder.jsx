@@ -73,7 +73,8 @@ import { buildMeshGradient } from '../tools/stock/meshGradientEngine';
 import { buildWaves } from '../tools/stock/waveEngine';
 import { buildSeamlessPattern } from '../tools/stock/seamlessPatternEngine';
 import { buildLowPoly, buildLineArt, buildPaperCut, buildSunburst, buildShapesSet } from '../tools/stock/moreEngines';
-import { buildSeasonal, buildBrush } from '../tools/stock/seasonBrushEngine';
+import { buildBrush } from '../tools/stock/seasonBrushEngine';
+import { buildOccasion } from '../tools/stock/occasionEngine';
 import { buildNeon } from '../tools/stock/neonEngine';
 import { buildSticky, buildPoster } from '../tools/stock/stickyPosterEngine';
 import { buildLight } from '../tools/stock/lightEngine';
@@ -119,7 +120,7 @@ const SUBTOOL_ICONS = {
 };
 
 const SUBTOOL_BLURBS = {
-  seasonal: 'Holiday frames, banners & patterns',
+  seasonal: '80+ occasions — cards, posts, banners',
   lowpoly: 'Triangles, hexagons & isometric cubes',
   lineart: 'Topographic, ridge lines & guilloche',
   papercut: 'Layered paper-cut landscapes',
@@ -149,7 +150,7 @@ const SUBTOOL_BLURBS = {
   badge: 'Sale badges, seals & ribbon sets',
 };
 
-const NEW_IDS = new Set(['seasonal', 'lowpoly', 'lineart', 'papercut', 'sunburst', 'shapes', 'brush']);
+const NEW_IDS = new Set(['seasonal']);
 const LS_KEY = 'csvtree-stock-builder-active';
 const FAV_KEY = 'csvtree-stock-builder-favs';
 
@@ -173,7 +174,7 @@ function loadFavs() {
 
 // Small fixed-seed previews for the rail (computed once per page load).
 const THUMB = {
-  seasonal: (a) => buildSeasonal({ ...a, style: 'christmas', layout: 'frame border' }),
+  seasonal: (a) => buildOccasion({ ...a, style: 'post', occasion: 'auto' }),
   mesh: (a) => buildMeshGradient({ ...a, style: 'mesh', palette: 'sunset' }),
   waves: (a) => buildWaves({ ...a, style: 'layered', palette: 'ocean' }),
   lowpoly: (a) => buildLowPoly({ ...a, style: 'triangles', palette: 'blueHour', scale: 'large' }),

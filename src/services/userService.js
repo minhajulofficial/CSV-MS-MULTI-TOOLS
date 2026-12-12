@@ -173,7 +173,7 @@ export const STOCK_BUILDER_SUBTOOLS = [
   { id: 'paper', label: 'Torn Paper', order: 14 },
   { id: 'sticky', label: 'Sticky Note', order: 15 },
   { id: 'badge', label: 'Text Badge', order: 16 },
-  { id: 'seasonal', label: 'Seasonal Pack', order: 0 },
+  { id: 'seasonal', label: 'Occasion Studio', order: 0 },
   { id: 'lowpoly', label: 'Low Poly', order: 2 },
   { id: 'lineart', label: 'Line Art', order: 2 },
   { id: 'papercut', label: 'Paper Cut', order: 2 },
