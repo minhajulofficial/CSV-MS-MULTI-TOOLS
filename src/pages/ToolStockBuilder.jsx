@@ -16,12 +16,13 @@
 // never blank the hub — the resolvers in userService fall back to
 // defaults. Sub-tool ids, component files and routes are never renamed.
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Layers, Flame, Heart, Zap, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
   Badge, Star, Wand2, Sparkles, Pencil, Palette, Brush, Lightbulb, SquareStack, Sun, Blend, Waves, LayoutGrid,
-  Search, X, ShieldCheck, FileType2, Cpu,
+  Search, X, Menu, CalendarDays, ArrowUpRight, ChevronDown,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -66,6 +67,22 @@ import TornPaperSticker from '../tools/stock/TornPaperSticker';
 import Y2KHalftone from '../tools/stock/Y2KHalftone';
 import StageSpotlight from '../tools/stock/StageSpotlight';
 import LightFlare from '../tools/stock/LightFlare';
+
+// Engines, only for the small live thumbnails in the studio rail.
+import { buildMeshGradient } from '../tools/stock/meshGradientEngine';
+import { buildWaves } from '../tools/stock/waveEngine';
+import { buildSeamlessPattern } from '../tools/stock/seamlessPatternEngine';
+import { buildLowPoly, buildLineArt, buildPaperCut, buildSunburst, buildShapesSet } from '../tools/stock/moreEngines';
+import { buildSeasonal, buildBrush } from '../tools/stock/seasonBrushEngine';
+import { buildNeon } from '../tools/stock/neonEngine';
+import { buildSticky, buildPoster } from '../tools/stock/stickyPosterEngine';
+import { buildLight } from '../tools/stock/lightEngine';
+import { buildY2K } from '../tools/stock/y2kHalftoneEngine';
+import { buildFrame } from '../tools/stock/frameEngine';
+import { buildCircuit, buildLetters } from '../tools/stock/circuitLetterEngine';
+import { buildBubbles } from '../tools/stock/bubbleEngine';
+import { buildTornPaper } from '../tools/stock/tornPaperEngine';
+import { buildBadges } from '../tools/stock/badgeEngine';
 
 // Card glyphs + one-line descriptions, keyed by sub-tool id. Keys must
 // match STOCK_BUILDER_SUBTOOLS ids — the resolver in userService owns
@@ -154,6 +171,42 @@ function loadFavs() {
   try { const v = JSON.parse(window.localStorage.getItem(FAV_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
+// Small fixed-seed previews for the rail (computed once per page load).
+const THUMB = {
+  seasonal: (a) => buildSeasonal({ ...a, style: 'christmas', layout: 'frame border' }),
+  mesh: (a) => buildMeshGradient({ ...a, style: 'mesh', palette: 'sunset' }),
+  waves: (a) => buildWaves({ ...a, style: 'layered', palette: 'ocean' }),
+  lowpoly: (a) => buildLowPoly({ ...a, style: 'triangles', palette: 'blueHour', scale: 'large' }),
+  lineart: (a) => buildLineArt({ ...a, style: 'topographic', palette: 'earthy' }),
+  papercut: (a) => buildPaperCut({ ...a, style: 'hills', palette: 'peach' }),
+  sunburst: (a) => buildSunburst({ ...a, style: 'retro badge', palette: 'kidult' }),
+  poster: (a) => buildPoster({ ...a, style: 'retro curves', palette: 'sunset' }),
+  dark: (a) => buildCircuit({ ...a, style: 'dark glow', density: 'low' }),
+  neon: (a) => buildNeon({ ...a, style: 'synthwave' }),
+  lightflare: (a) => buildLight({ ...a, mode: 'flare', style: 'lens flare', tint: 'gold' }),
+  stagefx: (a) => buildLight({ ...a, mode: 'stage', style: 'concert rig', tint: 'blue' }),
+  spotlight: (a) => buildLight({ ...a, mode: 'spot', style: 'beam row', tint: 'white' }),
+  pattern: (a) => buildSeamlessPattern({ ...a, style: 'memphis', palette: 'kidult', scale: 'large' }),
+  star: (a) => buildSeamlessPattern({ ...a, style: 'star grid', palette: 'blueHour', scale: 'large' }),
+  heart: (a) => buildSeamlessPattern({ ...a, style: 'retro hearts', palette: 'petal', scale: 'large' }),
+  paper: (a) => buildTornPaper({ ...a, style: 'torn notes', palette: 'earthy' }),
+  sticky: (a) => buildSticky({ ...a, style: 'note grid' }),
+  bubble: (a) => buildBubbles({ ...a, look: 'comic', layout: 'set of 6', palette: 'kidult' }),
+  letter: (a) => buildLetters({ ...a, style: 'word', text: 'ABC' }),
+  frame: (a) => buildFrame({ ...a, style: 'wavy cutout', palette: 'lavender' }),
+  badge: (a) => buildBadges({ ...a, layout: 'set of 6', palette: 'sunset' }),
+  shapes: (a) => buildShapesSet({ ...a, style: 'boho shapes' }),
+  brush: (a) => buildBrush({ ...a, style: 'ink splatter', ink: 'colour' }),
+  halftone: (a) => buildY2K({ ...a, layout: 'sheet 12', look: 'black & white' }),
+};
+function makeThumbs() {
+  const t = {};
+  Object.entries(THUMB).forEach(([id, fn]) => {
+    try { t[id] = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(fn({ width: 300, height: 200, seed: 11 }).svg)}`; } catch { /* icon fallback */ }
+  });
+  return t;
+}
+
 function renderTool(id) {
   switch (id) {
     case 'seasonal': return <SeasonalPack />;
@@ -211,8 +264,9 @@ export default function ToolStockBuilder() {
   );
   const [active, setActive] = useState(initialActive);
   const [query, setQuery] = useState('');
-  const [group, setGroup] = useState('all');
-  const workRef = useRef(null);
+  const [railOpen, setRailOpen] = useState(false); // mobile drawer
+  const [closed, setClosed] = useState({}); // collapsed rail sections
+  const thumbs = useMemo(makeThumbs, []);
   const [favs, setFavs] = useState(loadFavs);
   const toggleFav = (id) => setFavs((f) => {
     const next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id];
@@ -244,21 +298,74 @@ export default function ToolStockBuilder() {
     } catch { /* ignore */ }
   }, [activeId]);
 
-  const groupOf = (id) => (STOCK_BUILDER_GROUPS.find((g) => g.ids.includes(id)) || STOCK_BUILDER_GROUPS[0]).id;
   const q = query.trim().toLowerCase();
-  const shown = visible.filter((t) => {
-    if (group === 'favs') return favs.includes(t.id);
-    if (group !== 'all' && groupOf(t.id) !== group) return false;
-    if (!q) return true;
-    return `${t.label} ${SUBTOOL_BLURBS[t.id] || ''}`.toLowerCase().includes(q);
-  });
+  const match = (t) => !q || `${t.label} ${SUBTOOL_BLURBS[t.id] || ''}`.toLowerCase().includes(q);
+  const sections = [
+    ...(favs.length ? [{ id: 'favs', label: 'Favourites', ids: favs }] : []),
+    ...STOCK_BUILDER_GROUPS,
+  ].map((g) => ({ ...g, tools: g.ids.map((id) => visible.find((t) => t.id === id)).filter(Boolean).filter(match) }))
+    .filter((g) => g.tools.length);
+  // Tools the admin added that no group lists still show, under "More".
+  const grouped = new Set(STOCK_BUILDER_GROUPS.flatMap((g) => g.ids));
+  const extra = visible.filter((t) => !grouped.has(t.id) && match(t));
+  if (extra.length) sections.push({ id: 'more', label: 'More', tools: extra });
+  const current = visible.find((t) => t.id === activeId);
+  const open = (id) => { setActive(id); setRailOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
-  const open = (id) => {
-    setActive(id);
-    window.requestAnimationFrame(() => {
-      if (workRef.current) workRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  };
+  const rail = (
+    <nav className="flex h-full flex-col">
+      <div className="p-2.5 border-b border-gray-100 dark:border-gray-800">
+        <div className="relative">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${visible.length} generators`} className="w-full rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 pl-8 pr-7 py-2 text-xs focus:outline-none focus:border-green-500" />
+          {query && <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400" aria-label="Clear search"><X size={12} /></button>}
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto px-2 py-2">
+        {sections.map((g) => (
+          <div key={g.id} className="mb-1.5">
+            <button type="button" onClick={() => setClosed((c) => ({ ...c, [g.id]: !c[g.id] }))} className="flex w-full items-center gap-1 px-1.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400 hover:text-gray-600">
+              {g.label}<span className="font-normal normal-case">· {g.tools.length}</span>
+              <ChevronDown size={12} className={`ml-auto transition-transform ${closed[g.id] && !q ? '-rotate-90' : ''}`} />
+            </button>
+            {(!closed[g.id] || q) && g.tools.map(({ id, label, enabled }) => {
+              const Icon = SUBTOOL_ICONS[id] || Wand2;
+              const on = activeId === id;
+              return (
+                <div key={`${g.id}-${id}`} className={`group relative flex items-center gap-2 rounded-xl p-1.5 cursor-pointer ${on ? 'bg-green-500/10 ring-1 ring-green-500/50' : 'hover:bg-gray-100 dark:hover:bg-gray-800'} ${enabled === false ? 'opacity-50' : ''}`} onClick={() => open(id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') open(id); }}>
+                  {thumbs[id]
+                    ? <img src={thumbs[id]} alt="" loading="lazy" className="h-9 w-14 shrink-0 rounded-md object-cover border border-black/5" />
+                    : <span className="flex h-9 w-14 shrink-0 items-center justify-center rounded-md bg-gray-100 dark:bg-gray-800 text-gray-500"><Icon size={15} /></span>}
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate text-[12px] font-semibold ${on ? 'text-green-700 dark:text-green-300' : ''}`}>{label}</span>
+                    <span className="block truncate text-[10px] text-gray-500">{SUBTOOL_BLURBS[id]}</span>
+                  </span>
+                  {NEW_IDS.has(id) && <span className="rounded-full bg-amber-400 px-1.5 text-[8px] font-bold uppercase text-amber-950">New</span>}
+                  {enabled === false && <span className="rounded bg-red-100 px-1 text-[8px] font-bold uppercase text-red-700">Off</span>}
+                  <button type="button" onClick={(e) => { e.stopPropagation(); toggleFav(id); }} aria-label="Favourite" className={`text-[13px] leading-none ${favs.includes(id) ? 'text-amber-400' : 'text-gray-300 opacity-0 group-hover:opacity-100'}`}>★</button>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+        {!sections.length && <p className="px-2 py-6 text-center text-xs text-gray-500">No generator matches “{query}”.</p>}
+        <Link to="/tools/icon-builder" className="mt-1 flex items-center gap-2 rounded-xl border border-dashed border-orange-300 dark:border-orange-900 p-2 text-[12px] font-semibold text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-500/10">
+          <Star size={14} /> Icon Builder Pro <ArrowUpRight size={12} className="ml-auto" />
+        </Link>
+      </div>
+      {events.length > 0 && (
+        <div className="border-t border-gray-100 dark:border-gray-800 p-2.5">
+          <div className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-gray-400"><CalendarDays size={11} /> Upload soon</div>
+          {events.map((e) => (
+            <button key={e.name + e.days} type="button" onClick={() => open('seasonal')} className="flex w-full items-center justify-between rounded-lg px-1.5 py-1 text-[11px] hover:bg-gray-100 dark:hover:bg-gray-800">
+              <span className="truncate">{e.name}</span>
+              <span className={`text-[10px] font-bold ${e.days < 21 ? 'text-red-500' : 'text-amber-600'}`}>{e.days}d</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </nav>
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -268,153 +375,40 @@ export default function ToolStockBuilder() {
 
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <AdSlot slotId="tools-top" />
-        <div className="max-w-[1200px] mx-auto px-3 md:px-5 py-6">
-          <header className="flex flex-wrap items-start gap-4 mb-5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center shadow-lg shrink-0">
-              <Wand2 size={22} />
-            </div>
-            <div className="flex-1 min-w-[240px]">
-              <h1 className="text-2xl md:text-3xl font-bold">Stock Image Builder</h1>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                {visible.length} design generators for microstock — trend backgrounds, seamless patterns, light effects, paper and sticker graphics. Every file is stock-ready size and runs locally in your browser.
-              </p>
-              <div className="flex flex-wrap gap-1.5 mt-3">
-                {[
-                  [ShieldCheck, '15MP+ stock-ready sizes'],
-                  [FileType2, 'JPG · PNG · SVG · EPS'],
-                  [Cpu, 'No upload, no API'],
-                ].map(([I, t]) => (
-                  <span key={t} className="inline-flex items-center gap-1 rounded-full border border-green-200 dark:border-green-900/60 bg-green-50 dark:bg-green-900/15 px-2.5 py-1 text-[10px] font-bold text-green-700 dark:text-green-300">
-                    <I size={11} /> {t}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </header>
-
+        <div className="mx-auto max-w-[1600px] px-2 md:px-3 py-3">
           {visible.length === 0 ? (
             <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-5 py-10 text-center">
               <p className="text-sm font-bold">All Stock Builder tools are currently turned off.</p>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Check back soon — the admin can switch them back on any time.
-              </p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Check back soon — the admin can switch them back on any time.</p>
             </div>
           ) : (
-            <>
-              {events.length > 0 && visible.some((t) => t.id === 'seasonal') && (
-                <button
-                  type="button"
-                  onClick={() => open('seasonal')}
-                  className="w-full mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-900/15 px-3 py-2 text-left"
-                >
-                  <Sparkles size={14} className="text-amber-500" />
-                  <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">Upload season:</span>
-                  {events.map((e) => (
-                    <span key={e.name + e.days} className={`text-[10px] font-bold rounded-full px-2 py-0.5 ${e.days < 21 ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-white dark:bg-gray-900 text-amber-700 dark:text-amber-300'}`}>
-                      {e.name} · {e.days === 0 ? 'today' : `${e.days} days`}{e.days < 21 ? ' (late)' : ''}
-                    </span>
-                  ))}
-                  <span className="ml-auto text-[10px] font-bold text-amber-700 dark:text-amber-300">Open Seasonal Pack →</span>
-                </button>
-              )}
-
-              <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 md:p-4 mb-5">
-                <div className="flex flex-wrap items-center gap-2 mb-3">
-                  <div className="relative flex-1 min-w-[180px] max-w-xs">
-                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Search generators…"
-                      className="w-full rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 pl-8 pr-7 py-2 text-xs focus:outline-none focus:border-green-500"
-                    />
-                    {query && (
-                      <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600" aria-label="Clear search">
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[{ id: 'all', label: 'All' }, ...(favs.length ? [{ id: 'favs', label: `★ Favourites (${favs.length})` }] : []), ...STOCK_BUILDER_GROUPS].map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        onClick={() => setGroup(g.id)}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${
-                          group === g.id
-                            ? 'bg-green-500 text-white border-green-500'
-                            : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-green-400'
-                        }`}
-                      >
-                        {g.label}
-                      </button>
-                    ))}
-                  </div>
+            <div className="grid gap-3 lg:grid-cols-[264px_minmax(0,1fr)]">
+              <aside className="hidden lg:block rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 sticky top-[64px] h-[calc(100vh-76px)] overflow-hidden">
+                <div className="flex items-center gap-2 border-b border-gray-100 dark:border-gray-800 px-3 py-2.5">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-green-400 to-emerald-600 text-white"><Wand2 size={14} /></span>
+                  <div className="leading-tight"><p className="text-[13px] font-extrabold">Stock Image Builder</p><p className="text-[10px] text-gray-500">Studio · 15MP+ · JPG PNG SVG EPS</p></div>
                 </div>
+                <div className="h-[calc(100%-49px)]">{rail}</div>
+              </aside>
 
-                {shown.length === 0 ? (
-                  <p className="text-xs text-gray-500 dark:text-gray-400 py-4 text-center">No generator matches “{query}”.</p>
-                ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
-                    {shown.map(({ id, label, enabled }) => {
-                      const Icon = SUBTOOL_ICONS[id] || Wand2;
-                      const on = activeId === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => open(id)}
-                          className={`relative text-left rounded-xl border p-2.5 transition-all ${
-                            on
-                              ? 'border-green-500 bg-green-50 dark:bg-green-900/20 shadow-sm ring-1 ring-green-500/40'
-                              : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-green-400 hover:-translate-y-px'
-                          } ${!enabled ? 'opacity-60' : ''}`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${on ? 'bg-green-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
-                              <Icon size={14} />
-                            </span>
-                            <span className="text-[11px] font-bold leading-tight">{label}</span>
-                          </div>
-                          <p className="mt-1.5 text-[10px] leading-snug text-gray-500 dark:text-gray-400 line-clamp-2">{SUBTOOL_BLURBS[id]}</p>
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            title={favs.includes(id) ? 'Remove from favourites' : 'Add to favourites'}
-                            onClick={(ev) => { ev.stopPropagation(); toggleFav(id); }}
-                            onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.stopPropagation(); toggleFav(id); } }}
-                            className={`absolute bottom-1.5 right-1.5 text-[13px] leading-none ${favs.includes(id) ? 'text-amber-400' : 'text-gray-300 dark:text-gray-600 hover:text-amber-400'}`}
-                          >★</span>
-                          {NEW_IDS.has(id) && enabled && (
-                            <span className="absolute top-1.5 right-1.5 text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider bg-amber-400 text-amber-950">New</span>
-                          )}
-                          {!enabled && (
-                            <span className="absolute top-1.5 right-1.5 text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider bg-[#FEE2E2] dark:bg-red-900/30 text-[#B91C1C] dark:text-red-300">Off</span>
-                          )}
-                        </button>
-                      );
-                    })}
+              <div className="min-w-0">
+                <h1 className="sr-only">Stock Image Builder — {visible.length} stock image generators</h1>
+                {/* Mobile: compact bar + drawer */}
+                <div className="lg:hidden mb-2 flex items-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-2.5 py-2">
+                  <button type="button" onClick={() => setRailOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-green-500 px-3 py-1.5 text-xs font-bold text-white"><Menu size={14} /> Tools</button>
+                  <span className="truncate text-sm font-bold">{current ? current.label : ''}</span>
+                </div>
+                {railOpen && (
+                  <div className="fixed inset-0 z-50 lg:hidden">
+                    <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40" onClick={() => setRailOpen(false)} />
+                    <div className="absolute left-0 top-0 h-full w-[86%] max-w-[320px] bg-white dark:bg-gray-900 shadow-xl">{rail}</div>
                   </div>
                 )}
-              </div>
-
-              <div className="sticky top-[56px] z-20 -mx-1 mb-3 px-1 py-1.5 bg-gray-50/90 dark:bg-gray-950/90 backdrop-blur border-b border-gray-200/70 dark:border-gray-800">
-                <div className="flex gap-1 overflow-x-auto scrollbar-none">
-                  {[...visible].sort((a, b) => (favs.includes(b.id) ? 1 : 0) - (favs.includes(a.id) ? 1 : 0)).map(({ id, label }) => {
-                    const Icon = SUBTOOL_ICONS[id] || Wand2;
-                    return (
-                      <button key={id} type="button" onClick={() => setActive(id)} className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold border ${activeId === id ? 'bg-green-500 text-white border-green-500' : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-green-400'}`}>
-                        <Icon size={11} />{favs.includes(id) ? '★ ' : ''}{label}
-                      </button>
-                    );
-                  })}
+                <div key={activeId} className="animate-[fadeIn_0.15s_ease]">
+                  {renderTool(activeId)}
                 </div>
               </div>
-
-              <div ref={workRef} key={activeId} className="scroll-mt-[72px] animate-[fadeIn_0.15s_ease]">
-                {renderTool(activeId)}
-              </div>
-            </>
+            </div>
           )}
         </div>
         <AdSlot slotId="tools-bottom" />

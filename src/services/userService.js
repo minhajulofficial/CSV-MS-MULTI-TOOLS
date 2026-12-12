@@ -184,12 +184,13 @@ export const STOCK_BUILDER_SUBTOOLS = [
 
 // Hub categories (v2). Every id above belongs to exactly one group.
 export const STOCK_BUILDER_GROUPS = [
-  { id: 'backgrounds', label: 'Backgrounds', ids: ['mesh', 'waves', 'lowpoly', 'lineart', 'papercut', 'sunburst', 'neon', 'neonfx', 'poster', 'orbit', 'dark', 'halftone'] },
-  { id: 'light', label: 'Light & Stage', ids: ['lightflare', 'flarefx', 'stagefx', 'spotlight'] },
+  { id: 'occasions', label: 'Occasions', ids: ['seasonal'] },
+  { id: 'backgrounds', label: 'Backgrounds', ids: ['mesh', 'waves', 'lowpoly', 'lineart', 'papercut', 'sunburst', 'poster', 'orbit', 'dark'] },
+  { id: 'light', label: 'Light & Neon', ids: ['neon', 'neonfx', 'lightflare', 'flarefx', 'stagefx', 'spotlight'] },
   { id: 'patterns', label: 'Patterns', ids: ['pattern', 'star', 'heart'] },
-  { id: 'paper', label: 'Paper, Stickers & Text', ids: ['frame', 'letter', 'bubble', 'paper', 'sticky', 'badge', 'shapes', 'brush'] },
-  { id: 'seasonal', label: 'Seasonal', ids: ['seasonal'] },
-];
+  { id: 'paper', label: 'Paper & Stickers', ids: ['paper', 'sticky', 'bubble', 'letter'] },
+  { id: 'elements', label: 'Frames & Elements', ids: ['frame', 'badge', 'shapes', 'brush', 'halftone'] },
+]
 
 /**
  * Effective Stock Builder sub-tool config for a settings object.
