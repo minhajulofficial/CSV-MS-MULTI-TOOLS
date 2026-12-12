@@ -47,6 +47,19 @@ const SEASON_KW = {
 const titleCase = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function metaFor(stem, out, opts = {}) {
+  if (stem === 'icon_set' && out) {
+    const n = (out.names || []).length;
+    const look = out.look || 'line';
+    const theme = out.theme || 'Essential';
+    const kind = out.style === 'single' ? `${(out.names && out.names[0]) || 'symbol'} icon` : `${theme.toLowerCase()} icon set`;
+    const title = out.style === 'single'
+      ? `${titleCase(kind)} in ${look} style, vector symbol for web and app`
+      : `${theme} icons set — ${n} ${look} vector icons${look.includes('line') ? ' with editable stroke' : ''}`;
+    const nameWords = [...new Set((out.names || []).flatMap((nm) => nm.split(' ')).filter((w) => w.length > 2))];
+    const words = ['icon', 'icons', 'icon set', 'set', 'collection', 'symbol', 'sign', 'pictogram', 'vector', 'flat', look, `${look} icon`, theme.toLowerCase(), 'outline', 'line', 'web', 'app', 'ui', 'button', 'isolated', 'editable stroke', 'simple', 'minimal', 'illustration', 'graphic', ...nameWords];
+    const seen = new Set();
+    return { title: title.slice(0, 190), keywords: words.map((w) => w.toLowerCase().trim()).filter((w) => w && !seen.has(w) && seen.add(w)).slice(0, 49) };
+  }
   const [baseTitle, kws] = META[stem] || ['Abstract background design', []];
   const style = String(out && out.style ? out.style : '').trim();
   const pal = out && out.palette ? out.palette.label : '';

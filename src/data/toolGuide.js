@@ -258,6 +258,26 @@ const TOOL_GUIDE = [
     ],
   },
   {
+    key: 'iconBuilder',
+    name: 'Icon Builder Pro',
+    route: '/tools/icon-builder',
+    category: 'Vector & Art',
+    tagline: 'Stock-ready icon sets in line, solid, duotone, flat and circle styles — a new set every generate.',
+    what: 'Builds icon sets the way microstock sells them: single icons, grids, titled sets and style-variant sheets (line, solid, circle filled, circle outline). Icons come from an original 24×24 library of 130+ icons in 13 themes, combined with modifier badges so every generate is a new set. AI can draw a fresh set for any theme you type. Exports SVG, EPS, transparent PNG and JPG with Adobe Stock title, keywords and CSV.',
+    how: [
+      'Pick a layout (grid set, titled set, style variants or single), a theme, a look and a count.',
+      'Press Generate (or Space) for a new set; changing options updates the preview live.',
+      'Optional: type a theme in AI icons (e.g. solar energy) and press Draw with AI — 1 credit per set.',
+      'Download SVG, EPS, PNG (transparent) or JPG, or switch to Bundle for many sets at once with a CSV.',
+    ],
+    options: [
+      { label: 'Layout', desc: 'Grid set, titled set (banner with theme and count), style variants (same icons in 4 styles) or one big icon.' },
+      { label: 'Look', desc: 'Line, solid, duotone, flat colour, gradient, circle filled, circle outline, squircle colour or line with accent.' },
+      { label: 'Theme', desc: 'Mixed or one of 13 themes; AI icons when you have drawn a set.' },
+      { label: 'Labels', desc: 'Show the icon name under each icon.' },
+    ],
+  },
+  {
     key: 'svgVectorizer',
     name: 'Magic Layer Pro',
     route: '/tools/svg-vectorizer',
@@ -301,4 +321,5 @@ export const SEED_GUIDE_ICONS = {
   halftoneStudio: 'Dices',
   usefulLinks: 'Link2',
   svgVectorizer: 'PenTool',
+  iconBuilder: 'BadgeCheck',
 };

@@ -53,6 +53,7 @@ export const ALL_TOOLS_MAP = {
   adobeTracker:       { to: '/tools/adobe-tracker',   label: 'Adobe Tracker',     Icon: TrendingUp },
   epsToJpg:        { to: '/tools/eps-to-jpg',         label: 'AI/EPS to JPG',     Icon: FileImage },
   svgVectorizer:   { to: '/tools/svg-vectorizer',      label: 'Magic Layer Pro',   Icon: PenTool },
+  iconBuilder:     { to: '/tools/icon-builder',        label: 'Icon Builder Pro',  Icon: Star },
 };
 
 // Secondary section entries that bypass the tool-gating config — they

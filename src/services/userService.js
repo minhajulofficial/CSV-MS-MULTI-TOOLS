@@ -31,7 +31,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'svgVectorizer', 'usefulLinks'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'svgVectorizer', 'usefulLinks', 'iconBuilder'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -50,6 +50,7 @@ export const TOOL_META = {
   adobeTracker: { label: 'Adobe Tracker', route: '/tools/adobe-tracker', tagline: 'Track Adobe Stock downloads, keywords and competitor portfolios.' },
   epsToJpg: { label: 'AI/EPS to JPG', route: '/tools/eps-to-jpg', tagline: 'Batch convert AI, EPS, PS and PDF files to full-color JPG using Ghostscript WASM — 100% client-side.' },
   svgVectorizer: { label: 'Magic Layer Pro', route: '/tools/svg-vectorizer', tagline: 'Turn images into fully layered, editable SVG and EPS — AI redraws shapes, gradients and live text; photos stay real.' },
+  iconBuilder: { label: 'Icon Builder Pro', route: '/tools/icon-builder', tagline: 'Make stock-ready icon sets — line, solid, duotone, flat and circle styles; every generate is a new set; AI draws icons for any theme.' },
   usefulLinks: { label: 'Useful Links', route: '/tools/useful-links', tagline: 'Curated links to sites, tools and downloads the CSV Tree community finds useful.' },
 };
 
@@ -92,6 +93,7 @@ export const DEFAULT_TOOLS = {
   // work still costs 1). Order 135 sits it after adobeTracker (130);
   // section 'others' matches the nav Others list.
   svgVectorizer:    { enabled: true,  accessLevel: 'free',     cost: 1, requireLogin: true,  uploadLimit: 20, order: 135, featured: false, section: 'others' },
+  iconBuilder:      { enabled: true,  accessLevel: 'free',     cost: 1, requireLogin: false, order: 136, featured: true,  section: 'main' },
   // Public directory — free, no sign-in, no cost. requireLogin: false
   // matters: ToolNav / useToolGate default requireLogin to true when a
   // tool has no registry entry, which showed this tool as locked to
