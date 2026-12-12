@@ -74,7 +74,7 @@
 import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
 import { MessageSquare, Palette, Ruler, Layers, Download, LayoutGrid } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, RATIO_SIZES, resolveRatioSize, guardDim, downloadBlob } from './utils';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize, guardDim, downloadBlob, DEFAULT_W, DEFAULT_H } from './utils';
 
 const TAU = Math.PI * 2;
 
@@ -864,8 +864,8 @@ export default function PaperSpeechBubble() {
   const [mode, setMode] = useState('single');
   const [bundleCount, setBundleCount] = useState(String(BUNDLE_COUNT_DEFAULT));
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [randomColor, setRandomColor] = useState(true);
   const [mainColor, setMainColor] = useState('#f65c8a');
   const [secondColor, setSecondColor] = useState('#2f9b68');
@@ -1111,7 +1111,7 @@ export default function PaperSpeechBubble() {
       </Section>
 
       <Section icon={Download} title="Export">
-        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
+        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
         <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
         <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
       </Section>

@@ -3,7 +3,7 @@
 import React, { useRef, useState, useCallback } from 'react';
 import { Tag, Type, Shapes, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, pick, hexToRgb, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, pick, hexToRgb, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
 function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
@@ -359,8 +359,8 @@ export default function TextBadge() {
   const [text2, setText2] = useState('#980000');
   const [wg, setWg] = useState('#dfe3d8');
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [info, setInfo] = useState('');
 
   const handleRatioChange = (v) => {
@@ -458,7 +458,7 @@ export default function TextBadge() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
       </Section>
 
       <Section icon={Timer} title="Auto Generate">

@@ -3,7 +3,7 @@
 import React, { useRef, useState, useCallback } from 'react';
 import { StickyNote as StickyNoteIcon, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, randInt, pick, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, randInt, pick, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
 const NOTE_PALETTE = [
@@ -292,8 +292,8 @@ export default function StickyNote() {
   const lastSpecRef = useRef(null);
 
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [bgMode, setBgMode] = useState('random');
   const [customBg, setCustomBg] = useState('#ffffff');
   const [customPalette, setCustomPalette] = useState(false);
@@ -405,7 +405,7 @@ export default function StickyNote() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
         <SelectField label="Background" value={bgMode} onChange={setBgMode} options={['random', 'transparent', 'custom']} />
         {bgMode === 'custom' && (
           <ColorField label="Background" value={customBg} onChange={setCustomBg} />

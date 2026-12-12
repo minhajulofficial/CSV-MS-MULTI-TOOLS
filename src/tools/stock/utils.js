@@ -6,6 +6,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
 import { svgToVector } from './svgConverter.js';
+import { svgToEps as richSvgToEps } from '../../services/magicLayerSvg.js';
 
 // Standard stock ratios (decided as the expert per the user delegation):
 // 3:2 landscape and 2:3 portrait are the dominant stock-photo ratios,
@@ -14,13 +15,22 @@ import { svgToVector } from './svgConverter.js';
 // size through resolveRatioSize so the output matches the declared ratio
 // exactly; Custom unlocks the W/H fields (200-4000px, so even a square
 // custom stays inside the 16MP pixel budget below).
+// Stock-ready sizes (v2, Dec 2026): Adobe Stock needs >= 4MP for raster
+// illustrations and a >= 15MP artboard for AI/EPS vectors, so every preset
+// clears 15MP and one file works for JPG and EPS submissions alike.
 export const RATIO_SIZES = {
-  landscape: [3000, 2000],
-  portrait: [2000, 3000],
-  square: [2400, 2400],
+  landscape: [4800, 3200], // 3:2 · 15.4MP
+  portrait: [3200, 4800], // 2:3 · 15.4MP
+  square: [4000, 4000], // 1:1 · 16MP
+  wide: [5200, 2925], // 16:9 · 15.2MP
 };
+export const RATIO_OPTIONS = ['landscape', 'portrait', 'square', 'wide', 'custom'];
+export const STOCK_MIN_RASTER_MP = 4;
+export const STOCK_MIN_VECTOR_MP = 15;
+export const DEFAULT_W = String(RATIO_SIZES.landscape[0]);
+export const DEFAULT_H = String(RATIO_SIZES.landscape[1]);
 
-export function resolveRatioSize(ratio, width, height, min = 200, max = 4000) {
+export function resolveRatioSize(ratio, width, height, min = 200, max = 6000) {
   if (ratio && RATIO_SIZES[ratio]) return RATIO_SIZES[ratio].slice();
   const w = parseInt(width, 10);
   const h = parseInt(height, 10);
@@ -59,7 +69,7 @@ export const pick = (arr) => arr[randInt(0, arr.length - 1)];
 // Cap any raster output to a safe total-pixel budget. Per-pixel effects
 // (grain/noise) run getImageData over the full canvas; without this guard an
 // oversized random size × export scale can OOM the tab and blank the site.
-export const MAX_PIXELS = 16000000; // ~16MP (4096×4096)
+export const MAX_PIXELS = 25000000; // ~25MP (5000×5000); stock presets top out at 16MP
 
 export function clampScale(w, h, scale, maxPixels = MAX_PIXELS) {
   const area = w * h * scale * scale;
@@ -253,6 +263,15 @@ export function useStockGenerator({
           vector = toVectorPayload(built, canvas);
         } catch {
           vector = null; // fall through to raster-in-SVG rather than abort
+        }
+        // EPS: the Magic Layer converter keeps gradients (smooth shading),
+        // embedded images, clip paths and text; the legacy one flattened
+        // every gradient to its first stop. Legacy stays as the fallback.
+        if (resolved === 'eps' && vector && vector.svg) {
+          try {
+            const eps = await richSvgToEps(vector.svg, fileBase());
+            if (eps && eps.length > 200) vector = { ...vector, eps };
+          } catch { /* keep legacy EPS */ }
         }
       }
       downloadCanvas(canvas, `${fileBase()}.${ext}`, resolved, 0.92, vector);

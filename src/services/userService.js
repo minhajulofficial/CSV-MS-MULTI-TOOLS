@@ -138,7 +138,7 @@ export function sortedToolKeys(settings) {
 }
 
 // ───── Stock Builder sub-tools (Admin → Tools → Stock Builder section) ─────
-// Canonical list of the 16 procedural generators bundled in the Stock
+// Canonical list of the procedural generators bundled in the Stock
 // Image Builder hub (src/pages/ToolStockBuilder.jsx). `id` is the stable
 // key the hub's render switch uses and must never change; `label` is the
 // admin-editable display name; `order` is the default tab order
@@ -150,30 +150,39 @@ export function sortedToolKeys(settings) {
 // settings" flow as every other tool. A missing subTools object behaves
 // exactly like all-defaults (no migration, no crash on old settings).
 export const STOCK_BUILDER_SUBTOOLS = [
-  { id: 'neon', label: 'Neon Background', order: 0 },
-  { id: 'poster', label: 'Abstract Poster', order: 1 },
-  { id: 'dark', label: 'Circuit Generator', order: 2 },
-  { id: 'frame', label: 'Frame Cutout', order: 3 },
-  { id: 'letter', label: 'Cutout Letter', order: 4 },
-  { id: 'bubble', label: 'Speech Bubble', order: 5 },
-  { id: 'paper', label: 'Paper Sticker', order: 6 },
-  { id: 'pattern', label: 'Pattern', order: 7 },
-  { id: 'badge', label: 'Text Badge', order: 8 },
-  { id: 'star', label: 'Star Pattern', order: 9 },
+  { id: 'mesh', label: 'Mesh Gradient', order: 0 },
+  { id: 'waves', label: 'Fluid Waves', order: 1 },
+  { id: 'pattern', label: 'Seamless Pattern', order: 2 },
+  { id: 'neon', label: 'Neon Background', order: 3 },
+  { id: 'poster', label: 'Abstract Poster', order: 4 },
+  { id: 'dark', label: 'Circuit Generator', order: 5 },
+  { id: 'halftone', label: 'Y2K Halftone', order: 6 },
+  { id: 'lightflare', label: 'Light Flare', order: 7 },
+  { id: 'stagefx', label: 'Stage FX', order: 8 },
+  { id: 'spotlight', label: 'Spotlight', order: 9 },
   { id: 'heart', label: 'Heart Pattern', order: 10 },
-  { id: 'sticky', label: 'Sticky Note', order: 11 },
-  { id: 'stagefx', label: 'Stage FX', order: 12 },
-  { id: 'spotlight', label: 'Spotlight', order: 13 },
-  { id: 'halftone', label: 'Y2K Halftone', order: 14 },
-  { id: 'lightflare', label: 'Light Flare', order: 15 },
+  { id: 'frame', label: 'Frame Cutout', order: 11 },
+  { id: 'letter', label: 'Cutout Letter', order: 12 },
+  { id: 'bubble', label: 'Speech Bubble', order: 13 },
+  { id: 'paper', label: 'Paper Sticker', order: 14 },
+  { id: 'sticky', label: 'Sticky Note', order: 15 },
+  { id: 'badge', label: 'Text Badge', order: 16 },
+];
+
+// Hub categories (v2). Every id above belongs to exactly one group.
+export const STOCK_BUILDER_GROUPS = [
+  { id: 'backgrounds', label: 'Backgrounds', ids: ['mesh', 'waves', 'neon', 'poster', 'dark', 'halftone'] },
+  { id: 'light', label: 'Light & Stage', ids: ['lightflare', 'stagefx', 'spotlight'] },
+  { id: 'patterns', label: 'Patterns', ids: ['pattern', 'heart'] },
+  { id: 'paper', label: 'Paper, Stickers & Text', ids: ['frame', 'letter', 'bubble', 'paper', 'sticky', 'badge'] },
 ];
 
 /**
  * Effective Stock Builder sub-tool config for a settings object.
  * Missing / malformed entries fall back to the canonical defaults, so a
  * settings doc written before this feature (or a corrupt edit) behaves
- * exactly like all-16-enabled in hub order. Unknown saved ids are
- * ignored — they can never render, the hub only knows the 16 canonical
+ * exactly like all-enabled in hub order. Unknown saved ids are
+ * ignored — they can never render, the hub only knows the canonical
  * ids. Returns a NEW array sorted by (order, canonical index), each
  * entry { id, label, enabled, order }.
  */
@@ -199,7 +208,7 @@ export function getStockBuilderSubTools(settings) {
 }
 
 /**
- * Sub-tools the current viewer may use in the hub. Admins see all 16
+ * Sub-tools the current viewer may use in the hub. Admins see all
  * (disabled ones render muted with an "Off" badge so they can verify and
  * re-enable); everyone else sees only the enabled ones, in admin order.
  */

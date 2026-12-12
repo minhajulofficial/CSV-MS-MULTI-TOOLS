@@ -3,7 +3,7 @@
 import React, { useRef, useState, useCallback } from 'react';
 import { Scissors, Download, Palette, Ruler, Type } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
 
 const CUTOUT_FONTS = [
   '"Arial Black", Gadget, sans-serif',
@@ -392,8 +392,8 @@ export default function CutoutLetter() {
 
   const [text, setText] = useState('CUTOUT LETTER');
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [bgColor, setBgColor] = useState('#141414');
   const [randomBg, setRandomBg] = useState(true);
   const [transparent, setTransparent] = useState(true);
@@ -455,7 +455,7 @@ export default function CutoutLetter() {
       </Section>
 
       <Section icon={Download} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
       </Section>
     </ToolPanel>
   );

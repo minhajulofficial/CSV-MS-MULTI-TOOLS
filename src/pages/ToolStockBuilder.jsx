@@ -1,4 +1,4 @@
-// Stock Image Builder — an in-browser hub that bundles 16 procedural image
+// Stock Image Builder — an in-browser hub that bundles the procedural image
 // generators previously shipped as separate Chrome extensions. Everything
 // runs locally on a <canvas>; no upload, no signup, no API keys.
 //
@@ -16,11 +16,12 @@
 // never blank the hub — the resolvers in userService fall back to
 // defaults. Sub-tool ids, component files and routes are never renamed.
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
-  Layers, Flame, Heart, Zap, Star, Newspaper,
+  Layers, Flame, Heart, Zap, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Shapes, Badge, Wand2, Lightbulb, SquareStack, Sun,
+  Badge, Wand2, Lightbulb, SquareStack, Sun, Blend, Waves, LayoutGrid,
+  Search, X, ShieldCheck, FileType2, Cpu,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -34,10 +35,10 @@ import {
   isAdmin,
   getVisibleStockBuilderSubTools,
   resolveStockBuilderActive,
+  STOCK_BUILDER_GROUPS,
 } from '../services/userService';
 
 import NeonBackground from '../tools/stock/NeonBackground';
-import StarPattern from '../tools/stock/StarPattern';
 import HeartPattern from '../tools/stock/HeartPattern';
 import StickyNote from '../tools/stock/StickyNote';
 import AbstractPoster from '../tools/stock/AbstractPoster';
@@ -46,37 +47,66 @@ import StageFX from '../tools/stock/StageFX';
 import AbstractFrameCutout from '../tools/stock/AbstractFrameCutout';
 import CutoutLetter from '../tools/stock/CutoutLetter';
 import PaperSpeechBubble from '../tools/stock/PaperSpeechBubble';
-import PatternGenerator from '../tools/stock/PatternGenerator';
+import SeamlessPattern from '../tools/stock/SeamlessPattern';
+import MeshGradient from '../tools/stock/MeshGradient';
+import FluidWaves from '../tools/stock/FluidWaves';
 import TextBadge from '../tools/stock/TextBadge';
 import TornPaperSticker from '../tools/stock/TornPaperSticker';
 import Y2KHalftone from '../tools/stock/Y2KHalftone';
 import StageSpotlight from '../tools/stock/StageSpotlight';
 import LightFlare from '../tools/stock/LightFlare';
 
-// Tab-strip glyphs, keyed by sub-tool id. Keys must match
-// STOCK_BUILDER_SUBTOOLS ids in the same order (tests pin that) — the
-// resolver in userService owns labels and order; this map owns icons only.
+// Card glyphs + one-line descriptions, keyed by sub-tool id. Keys must
+// match STOCK_BUILDER_SUBTOOLS ids — the resolver in userService owns
+// labels and order; this file owns icons and blurbs only.
 const SUBTOOL_ICONS = {
+  mesh: Blend,
+  waves: Waves,
+  pattern: LayoutGrid,
   neon: Zap,
   poster: Layers,
   dark: Flame,
+  halftone: ImageIcon,
+  lightflare: Sun,
+  stagefx: Tv,
+  spotlight: Lightbulb,
+  heart: Heart,
   frame: Grid3x3,
   letter: Tags,
   bubble: Newspaper,
   paper: Scissors,
-  pattern: Shapes,
-  badge: Badge,
-  star: Star,
-  heart: Heart,
   sticky: SquareStack,
-  stagefx: Tv,
-  spotlight: Lightbulb,
-  halftone: ImageIcon,
-  lightflare: Sun,
+  badge: Badge,
 };
+
+const SUBTOOL_BLURBS = {
+  mesh: 'Grainy mesh, aurora & glow gradients',
+  waves: 'Layered waves, line art & ribbons',
+  pattern: 'Repeat patterns that tile edge to edge',
+  neon: 'Glowing neon light backgrounds',
+  poster: 'Bold abstract orbit posters',
+  dark: 'Tech circuit board backgrounds',
+  halftone: 'Y2K halftone shapes & dots',
+  lightflare: 'Lens flares, bokeh & light rays',
+  stagefx: 'Concert stage light beams',
+  spotlight: 'Coloured spotlight stage scenes',
+  heart: 'Heart illustrations & patterns',
+  frame: 'Paper frame cut-out compositions',
+  letter: 'Ransom-note cut-out lettering',
+  bubble: 'Paper speech & thought bubbles',
+  paper: 'Torn paper stickers & notes',
+  sticky: 'Sticky notes on boards',
+  badge: 'Sale badges, stickers & labels',
+};
+
+const NEW_IDS = new Set(['mesh', 'waves', 'pattern']);
+const LS_KEY = 'csvtree-stock-builder-active';
 
 function renderTool(id) {
   switch (id) {
+    case 'mesh': return <MeshGradient />;
+    case 'waves': return <FluidWaves />;
+    case 'pattern': return <SeamlessPattern />;
     case 'neon': return <NeonBackground />;
     case 'poster': return <AbstractPoster />;
     case 'dark': return <DarkArt />;
@@ -84,17 +114,25 @@ function renderTool(id) {
     case 'letter': return <CutoutLetter />;
     case 'bubble': return <PaperSpeechBubble />;
     case 'paper': return <TornPaperSticker />;
-    case 'pattern': return <PatternGenerator />;
     case 'badge': return <TextBadge />;
-    case 'star': return <StarPattern />;
     case 'heart': return <HeartPattern />;
     case 'sticky': return <StickyNote />;
     case 'stagefx': return <StageFX />;
     case 'spotlight': return <StageSpotlight />;
     case 'halftone': return <Y2KHalftone />;
     case 'lightflare': return <LightFlare />;
-    default: return <NeonBackground />;
+    default: return <MeshGradient />;
   }
+}
+
+function initialActive() {
+  try {
+    const h = (window.location.hash || '').replace('#', '');
+    if (h && SUBTOOL_ICONS[h]) return h;
+    const saved = window.localStorage.getItem(LS_KEY);
+    if (saved && SUBTOOL_ICONS[saved]) return saved;
+  } catch { /* storage blocked */ }
+  return 'mesh';
 }
 
 export default function ToolStockBuilder() {
@@ -102,18 +140,44 @@ export default function ToolStockBuilder() {
   const auth = useAuth();
   const admin = isAdmin(auth?.currentUser);
   // Live settings (SettingsProvider keeps them subscribed); the
-  // resolvers fall back to the 16-tool defaults when subTools is
+  // resolvers fall back to the default tool list when subTools is
   // missing or malformed, so the hub never blanks on bad settings.
   const visible = useMemo(
     () => getVisibleStockBuilderSubTools(settings, admin),
     [settings, admin],
   );
-  const [active, setActive] = useState('neon');
+  const [active, setActive] = useState(initialActive);
+  const [query, setQuery] = useState('');
+  const [group, setGroup] = useState('all');
+  const workRef = useRef(null);
   // Derived every render (not synced state): if the active tool is
   // disabled while the admin edits settings, the hub falls back to the
   // first visible tool instead of showing a dead tab.
   const activeId = resolveStockBuilderActive(visible, active);
   const meta = getToolSeo('stockBuilder') || {};
+
+  useEffect(() => {
+    if (!activeId) return;
+    try {
+      window.localStorage.setItem(LS_KEY, activeId);
+      window.history.replaceState(null, '', `#${activeId}`);
+    } catch { /* ignore */ }
+  }, [activeId]);
+
+  const groupOf = (id) => (STOCK_BUILDER_GROUPS.find((g) => g.ids.includes(id)) || STOCK_BUILDER_GROUPS[0]).id;
+  const q = query.trim().toLowerCase();
+  const shown = visible.filter((t) => {
+    if (group !== 'all' && groupOf(t.id) !== group) return false;
+    if (!q) return true;
+    return `${t.label} ${SUBTOOL_BLURBS[t.id] || ''}`.toLowerCase().includes(q);
+  });
+
+  const open = (id) => {
+    setActive(id);
+    window.requestAnimationFrame(() => {
+      if (workRef.current) workRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-[#0a1a0f] text-gray-900 dark:text-gray-100 transition-colors">
@@ -124,15 +188,26 @@ export default function ToolStockBuilder() {
       <main className="flex-1 pt-[56px] lg:pl-[var(--toolnav-w,220px)]">
         <AdSlot slotId="tools-top" />
         <div className="max-w-[1200px] mx-auto px-3 md:px-5 py-6">
-          <header className="flex items-start gap-4 mb-5">
+          <header className="flex flex-wrap items-start gap-4 mb-5">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-green-400 to-emerald-600 text-white flex items-center justify-center shadow-lg shrink-0">
               <Wand2 size={22} />
             </div>
-            <div>
+            <div className="flex-1 min-w-[240px]">
               <h1 className="text-2xl md:text-3xl font-bold">Stock Image Builder</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                {visible.length} procedural image generators bundled into one workspace — canvases, gradients, posters, stickers, flares, patterns and background variations for your stock library. Everything runs locally in your browser.
+                {visible.length} design generators for microstock — trend backgrounds, seamless patterns, light effects, paper and sticker graphics. Every file is stock-ready size and runs locally in your browser.
               </p>
+              <div className="flex flex-wrap gap-1.5 mt-3">
+                {[
+                  [ShieldCheck, '15MP+ stock-ready sizes'],
+                  [FileType2, 'JPG · PNG · SVG · EPS'],
+                  [Cpu, 'No upload, no API'],
+                ].map(([I, t]) => (
+                  <span key={t} className="inline-flex items-center gap-1 rounded-full border border-green-200 dark:border-green-900/60 bg-green-50 dark:bg-green-900/15 px-2.5 py-1 text-[10px] font-bold text-green-700 dark:text-green-300">
+                    <I size={11} /> {t}
+                  </span>
+                ))}
+              </div>
             </div>
           </header>
 
@@ -145,35 +220,79 @@ export default function ToolStockBuilder() {
             </div>
           ) : (
             <>
-              <div className="flex gap-2 overflow-x-auto pb-2 mb-5 -mx-1 px-1">
-                {visible.map(({ id, label, enabled }) => {
-                  const Icon = SUBTOOL_ICONS[id] || Wand2;
-                  return (
-                    <button
-                      key={id}
-                      onClick={() => setActive(id)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition-colors border ${
-                        activeId === id
-                          ? 'bg-green-500 text-white border-green-500 shadow-sm'
-                          : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-green-400'
-                      } ${!enabled ? 'opacity-60' : ''}`}
-                    >
-                      <Icon size={13} /> {label}
-                      {!enabled && (
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
-                          activeId === id
-                            ? 'bg-white/25 text-white'
-                            : 'bg-[#FEE2E2] dark:bg-red-900/30 text-[#B91C1C] dark:text-red-300'
-                        }`}>
-                          Off
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 md:p-4 mb-5">
+                <div className="flex flex-wrap items-center gap-2 mb-3">
+                  <div className="relative flex-1 min-w-[180px] max-w-xs">
+                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Search generators…"
+                      className="w-full rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 pl-8 pr-7 py-2 text-xs focus:outline-none focus:border-green-500"
+                    />
+                    {query && (
+                      <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600" aria-label="Clear search">
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[{ id: 'all', label: 'All' }, ...STOCK_BUILDER_GROUPS].map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setGroup(g.id)}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${
+                          group === g.id
+                            ? 'bg-green-500 text-white border-green-500'
+                            : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-green-400'
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {shown.length === 0 ? (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 py-4 text-center">No generator matches “{query}”.</p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
+                    {shown.map(({ id, label, enabled }) => {
+                      const Icon = SUBTOOL_ICONS[id] || Wand2;
+                      const on = activeId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => open(id)}
+                          className={`relative text-left rounded-xl border p-2.5 transition-all ${
+                            on
+                              ? 'border-green-500 bg-green-50 dark:bg-green-900/20 shadow-sm ring-1 ring-green-500/40'
+                              : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:border-green-400 hover:-translate-y-px'
+                          } ${!enabled ? 'opacity-60' : ''}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${on ? 'bg-green-500 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'}`}>
+                              <Icon size={14} />
+                            </span>
+                            <span className="text-[11px] font-bold leading-tight">{label}</span>
+                          </div>
+                          <p className="mt-1.5 text-[10px] leading-snug text-gray-500 dark:text-gray-400 line-clamp-2">{SUBTOOL_BLURBS[id]}</p>
+                          {NEW_IDS.has(id) && enabled && (
+                            <span className="absolute top-1.5 right-1.5 text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider bg-amber-400 text-amber-950">New</span>
+                          )}
+                          {!enabled && (
+                            <span className="absolute top-1.5 right-1.5 text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider bg-[#FEE2E2] dark:bg-red-900/30 text-[#B91C1C] dark:text-red-300">Off</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              <div key={activeId} className="animate-[fadeIn_0.15s_ease]">
+              <div ref={workRef} key={activeId} className="scroll-mt-[72px] animate-[fadeIn_0.15s_ease]">
                 {renderTool(activeId)}
               </div>
             </>

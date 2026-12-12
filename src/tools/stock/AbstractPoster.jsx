@@ -38,7 +38,7 @@
 import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
 import { Sparkles, Ruler, Palette, Image as ImageIcon, LayoutGrid, Layers, Download } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, SelectField, RatioSizeFields, NumberField } from './ToolPanel';
-import { useStockGenerator, hexToRgb, RATIO_SIZES, resolveRatioSize, downloadCanvas, resolveFormat, extFor } from './utils';
+import { useStockGenerator, hexToRgb, RATIO_SIZES, resolveRatioSize, downloadCanvas, resolveFormat, extFor, DEFAULT_W, DEFAULT_H } from './utils';
 import { VectorRecorder } from './vectorRecorder.js';
 
 const TAU = Math.PI * 2;
@@ -1112,8 +1112,8 @@ export default function AbstractPoster() {
   const [bundle, setBundle] = useState(null);
   const [bundleNotice, setBundleNotice] = useState('');
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [randomBg, setRandomBg] = useState(true);
   const [randomPalette, setRandomPalette] = useState(true);
   const [bgColor, setBgColor] = useState('#0e0e12');
@@ -1319,7 +1319,7 @@ export default function AbstractPoster() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
       </Section>
     </ToolPanel>
   );

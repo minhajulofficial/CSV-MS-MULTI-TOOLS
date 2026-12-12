@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, memo } from 'react';
 import { Scissors, Download, Palette, Ruler, LayoutGrid, Layers } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator, downloadCanvas } from './utils';
+import { useStockGenerator, downloadCanvas, RATIO_OPTIONS, DEFAULT_W, DEFAULT_H, RATIO_SIZES } from './utils';
 
 // ---------------------------------------------------------------------------
 // Seeded RNG + seed helpers (no-repeat rule: seeded randomness only)
@@ -146,11 +146,6 @@ const SHAPE_TYPES = ['ellipse', 'blob', 'rect', 'rect-slant', 'wide-rect', 'tria
 
 // Stock ratios contributors actually submit: 3:2 landscape, 2:3 portrait,
 // 1:1 square — plus custom W x H. Preset dims are exact pixel sizes.
-const RATIO_SIZES = {
-  landscape: [3000, 2000],
-  portrait: [2000, 3000],
-  square: [2400, 2400],
-};
 
 // ---------------------------------------------------------------------------
 // Torn-edge geometry (seeded port of the HEAD shape builder)
@@ -436,8 +431,8 @@ function rollPlan(seed, opts) {
   // The variant is mixed into the RNG seed so dialling it always changes
   // the draw (and the signature below carries it, so it can never repeat).
   const rng = createRng((seed ^ Math.imul(variant + 1, 2654435761)) >>> 0);
-  const w = clamp(opts.width || 3000, 80, 3000);
-  const h = clamp(opts.height || 2000, 80, 3000);
+  const w = clamp(opts.width || 4800, 80, 6000);
+  const h = clamp(opts.height || 3200, 80, 6000);
   const format = opts.format || 'jpg';
   const presetDef = PRESETS.find((p) => p.name === (opts.preset || 'Random Mix')) || PRESETS[0];
   const system = presetDef.system === 'random' ? pickRng(rng, SYSTEMS) : presetDef.system;
@@ -921,8 +916,8 @@ export default function TornPaperSticker() {
   const [bundle, setBundle] = useState([]);
 
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [customColor, setCustomColor] = useState(false);
   const [color, setColor] = useState('#fbc4d4');
   const [customBg, setCustomBg] = useState(false);
@@ -938,7 +933,7 @@ export default function TornPaperSticker() {
   };
 
   const dimsFor = useCallback(() => {
-    if (ratio === 'custom') return [parseInt(width, 10) || 3000, parseInt(height, 10) || 2000];
+    if (ratio === 'custom') return [parseInt(width, 10) || 4800, parseInt(height, 10) || 3200];
     const p = RATIO_SIZES[ratio] || RATIO_SIZES.landscape;
     return [p[0], p[1]];
   }, [ratio, width, height]);
@@ -1095,9 +1090,9 @@ export default function TornPaperSticker() {
       )}
 
       <Section icon={Ruler} title="Size">
-        <SelectField label="Ratio" value={ratio} onChange={handleRatioChange} options={['landscape', 'portrait', 'square', 'custom']} />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={80} max={3000} disabled={ratio !== 'custom'} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={80} max={3000} disabled={ratio !== 'custom'} />
+        <SelectField label="Ratio" value={ratio} onChange={handleRatioChange} options={RATIO_OPTIONS} />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={80} max={6000} disabled={ratio !== 'custom'} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={80} max={6000} disabled={ratio !== 'custom'} />
       </Section>
 
       <Section icon={Palette} title="Paper Color">
@@ -1111,7 +1106,7 @@ export default function TornPaperSticker() {
       </Section>
 
       <Section icon={Download} title="Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
       </Section>
     </ToolPanel>
   );

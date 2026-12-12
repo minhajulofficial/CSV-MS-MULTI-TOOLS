@@ -29,7 +29,7 @@
 import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
 import { Wand2, Ruler, Image as ImageIcon, Palette, Sparkles, Layers } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, SelectField, NumberField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, hexToRgb, RATIO_SIZES, resolveRatioSize, downloadBlob } from './utils';
+import { useStockGenerator, hexToRgb, RATIO_SIZES, resolveRatioSize, downloadBlob, DEFAULT_W, DEFAULT_H } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
 // --- Seeded RNG (mulberry32) ------------------------------------------------
@@ -1085,8 +1085,8 @@ export default function NeonBackground() {
   // Index of the bundle image currently downloading (-1 = none).
   const [downloadingIdx, setDownloadingIdx] = useState(-1);
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [useCustom, setUseCustom] = useState(false);
   const [colorBg, setColorBg] = useState('#000000');
   const [color1, setColor1] = useState('#ff00cc');
@@ -1301,7 +1301,7 @@ export default function NeonBackground() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
       </Section>
 
       <Section icon={Palette} title="Custom Palette">

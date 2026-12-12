@@ -1,0 +1,280 @@
+// Seamless pattern engine (Stock Builder v2).
+// One square tile is designed with toroidal wrap (anything crossing an edge
+// is drawn again on the opposite side), then repeated across the canvas.
+// The canvas size is snapped to whole tiles when possible, so the file
+// itself tiles seamlessly — the thing stock buyers look for in
+// "seamless pattern". Output is real vector shapes (no <pattern>/<use>),
+// so SVG/EPS open fully editable in Illustrator.
+
+import { makeRng, resolvePalette, fx, luminance, mix } from './stockPalettes.js';
+
+export const PATTERN_STYLES = ['memphis', 'terrazzo', 'floral', 'bauhaus', 'polka', 'gingham', 'stripes', 'scallop', 'sparkles', 'hearts', 'confetti', 'leaves'];
+
+const r2 = (v) => fx(v);
+
+// ---- motif painters: return SVG markup centred at (x, y), size s ----------
+function star(x, y, r, inner, spikes, rot) {
+  const pts = [];
+  for (let i = 0; i < spikes * 2; i++) {
+    const rr = i % 2 ? r * inner : r;
+    const a = rot + (i * Math.PI) / spikes - Math.PI / 2;
+    pts.push(`${r2(x + rr * Math.cos(a))},${r2(y + rr * Math.sin(a))}`);
+  }
+  return pts.join(' ');
+}
+
+function sparkle(x, y, r, rot) {
+  // 4-point sparkle with concave sides.
+  const k = r * 0.18;
+  let d = '';
+  for (let i = 0; i < 4; i++) {
+    const a = rot + (i * Math.PI) / 2;
+    const tx = x + r * Math.cos(a), ty = y + r * Math.sin(a);
+    const na = a + Math.PI / 2;
+    const nx = x + r * Math.cos(na), ny = y + r * Math.sin(na);
+    if (i === 0) d += `M${r2(tx)} ${r2(ty)}`;
+    d += ` Q${r2(x + k * Math.cos(a + Math.PI / 4))} ${r2(y + k * Math.sin(a + Math.PI / 4))} ${r2(nx)} ${r2(ny)}`;
+  }
+  return `<path d="${d} Z"`;
+}
+
+function heart(x, y, s, rot) {
+  const d = `M0 ${r2(s * 0.3)} C${r2(-s * 0.05)} ${r2(s * 0.2)} ${r2(-s * 0.5)} ${r2(-s * 0.05)} ${r2(-s * 0.5)} ${r2(-s * 0.3)} C${r2(-s * 0.5)} ${r2(-s * 0.55)} ${r2(-s * 0.2)} ${r2(-s * 0.62)} 0 ${r2(-s * 0.38)} C${r2(s * 0.2)} ${r2(-s * 0.62)} ${r2(s * 0.5)} ${r2(-s * 0.55)} ${r2(s * 0.5)} ${r2(-s * 0.3)} C${r2(s * 0.5)} ${r2(-s * 0.05)} ${r2(s * 0.05)} ${r2(s * 0.2)} 0 ${r2(s * 0.3)} Z`;
+  return `<path transform="translate(${r2(x)} ${r2(y)}) rotate(${r2(rot)})" d="${d}"`;
+}
+
+function flower(x, y, s, petals, petalColor, centerColor, rot) {
+  const out = [];
+  for (let i = 0; i < petals; i++) {
+    const a = rot + (i * 360) / petals;
+    out.push(`<ellipse cx="0" cy="${r2(-s * 0.32)}" rx="${r2(s * 0.17)}" ry="${r2(s * 0.3)}" fill="${petalColor}" transform="translate(${r2(x)} ${r2(y)}) rotate(${r2(a)})"/>`);
+  }
+  out.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s * 0.17)}" fill="${centerColor}"/>`);
+  return out.join('');
+}
+
+function leaf(x, y, s, rot, color, vein) {
+  const d = `M0 ${r2(-s * 0.5)} C${r2(s * 0.32)} ${r2(-s * 0.25)} ${r2(s * 0.32)} ${r2(s * 0.25)} 0 ${r2(s * 0.5)} C${r2(-s * 0.32)} ${r2(s * 0.25)} ${r2(-s * 0.32)} ${r2(-s * 0.25)} 0 ${r2(-s * 0.5)} Z`;
+  return `<g transform="translate(${r2(x)} ${r2(y)}) rotate(${r2(rot)})"><path d="${d}" fill="${color}"/><path d="M0 ${r2(-s * 0.42)} L0 ${r2(s * 0.48)}" stroke="${vein}" stroke-width="${r2(s * 0.035)}" fill="none" stroke-linecap="round"/></g>`;
+}
+
+function chip(rng, x, y, s) {
+  const n = rng.int(5, 7);
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rng.range(-0.3, 0.3);
+    const r = s * rng.range(0.55, 1);
+    pts.push(`${r2(x + r * Math.cos(a))},${r2(y + r * Math.sin(a))}`);
+  }
+  return `<polygon points="${pts.join(' ')}"`;
+}
+
+// Scatter points in a T×T torus with a minimum toroidal distance.
+function scatter(rng, T, count, minD) {
+  const pts = [];
+  let tries = 0;
+  while (pts.length < count && tries < count * 60) {
+    tries++;
+    const p = [rng.range(0, T), rng.range(0, T)];
+    const ok = pts.every(([x, y]) => {
+      let dx = Math.abs(x - p[0]); dx = Math.min(dx, T - dx);
+      let dy = Math.abs(y - p[1]); dy = Math.min(dy, T - dy);
+      return dx * dx + dy * dy >= minD * minD;
+    });
+    if (ok) pts.push(p);
+  }
+  return pts;
+}
+
+// Draw `fn(x, y)` at a point and at its wrapped copies when near an edge.
+function wrapped(T, x, y, reach, fn) {
+  const out = [];
+  for (const dx of [-T, 0, T]) {
+    for (const dy of [-T, 0, T]) {
+      const X = x + dx, Y = y + dy;
+      if (X + reach < 0 || X - reach > T || Y + reach < 0 || Y - reach > T) continue;
+      out.push(fn(X, Y));
+    }
+  }
+  return out.join('');
+}
+
+function tileContent(st, rng, T, pal) {
+  const ink = pal.colors.slice(1);
+  const bg = pal.colors[0];
+  const dark = luminance(bg) < 0.4;
+  const parts = [];
+  const P = () => rng.pick(ink);
+
+  if (st === 'polka') {
+    const r = T * rng.range(0.07, 0.12);
+    const c = P();
+    const c2 = rng.chance(0.5) ? P() : c;
+    [[T * 0.25, T * 0.25, c], [T * 0.75, T * 0.75, c2]].forEach(([x, y, col]) => parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(r)}" fill="${col}"/>`));
+  } else if (st === 'gingham') {
+    const c = P();
+    const band = T / 4;
+    const light = mix(bg, c, 0.45);
+    for (let i = 0; i < 2; i++) {
+      parts.push(`<rect x="${r2(i * 2 * band)}" y="0" width="${r2(band)}" height="${r2(T)}" fill="${light}"/>`);
+      parts.push(`<rect x="0" y="${r2(i * 2 * band)}" width="${r2(T)}" height="${r2(band)}" fill="${light}"/>`);
+    }
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) parts.push(`<rect x="${r2(i * 2 * band)}" y="${r2(j * 2 * band)}" width="${r2(band)}" height="${r2(band)}" fill="${c}"/>`);
+  } else if (st === 'stripes') {
+    // Diagonal 45° stripes; every band is also drawn one tile left/right
+    // so the wrap is exact.
+    const k = rng.pick([2, 4]);
+    const w = T / k;
+    const half = w * rng.range(0.35, 0.55);
+    const cs = [P(), P()];
+    for (let i = 0; i < k; i++) {
+      for (const m of [-1, 0, 1]) {
+        const o = i * w + m * T;
+        parts.push(`<polygon points="${r2(o)},0 ${r2(o + half)},0 ${r2(o + half + T)},${r2(T)} ${r2(o + T)},${r2(T)}" fill="${cs[i % 2]}"/>`);
+      }
+    }
+  } else if (st === 'scallop') {
+    // Fish-scale: overlapping circles, each lower row drawn on top.
+    const s = T / 2;
+    const cs = rng.shuffle(ink).slice(0, 2);
+    for (let row = 0; row < 4; row++) {
+      const y = row * s / 2 + s / 2;
+      for (let col = -1; col <= 2; col++) {
+        const x = col * s + (row % 2 ? s / 2 : 0) + s / 2;
+        const c = cs[row % 2];
+        parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s / 2)}" fill="${c}"/>`);
+        parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s * 0.32)}" fill="${mix(c, bg, 0.3)}"/>`);
+        parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s * 0.16)}" fill="${mix(c, bg, 0.6)}"/>`);
+      }
+    }
+  } else if (st === 'bauhaus') {
+    // Truchet-style grid of quarter / half circles and squares.
+    const k = 2;
+    const s = T / k;
+    for (let i = 0; i < k; i++) {
+      for (let j = 0; j < k; j++) {
+        const x = i * s, y = j * s;
+        const cellBg = P();
+        let fg = P();
+        if (fg === cellBg) fg = bg;
+        parts.push(`<rect x="${r2(x)}" y="${r2(y)}" width="${r2(s)}" height="${r2(s)}" fill="${cellBg}"/>`);
+        const kind = rng.int(0, 3);
+        const corner = rng.int(0, 3);
+        const cx = x + (corner % 2) * s, cy = y + (corner > 1 ? s : 0);
+        if (kind === 0) {
+          const sx = corner % 2 ? -1 : 1, sy = corner > 1 ? -1 : 1;
+          parts.push(`<path d="M${r2(cx)} ${r2(cy)} L${r2(cx + sx * s)} ${r2(cy)} A${r2(s)} ${r2(s)} 0 0 ${sx * sy > 0 ? 1 : 0} ${r2(cx)} ${r2(cy + sy * s)} Z" fill="${fg}"/>`);
+        } else if (kind === 1) {
+          parts.push(`<circle cx="${r2(x + s / 2)}" cy="${r2(y + s / 2)}" r="${r2(s * 0.32)}" fill="${fg}"/>`);
+        } else if (kind === 2) {
+          const vert = rng.chance(0.5);
+          parts.push(vert
+            ? `<path d="M${r2(x + s / 2)} ${r2(y)} A${r2(s / 2)} ${r2(s / 2)} 0 0 1 ${r2(x + s / 2)} ${r2(y + s)} Z" fill="${fg}"/>`
+            : `<path d="M${r2(x)} ${r2(y + s / 2)} A${r2(s / 2)} ${r2(s / 2)} 0 0 1 ${r2(x + s)} ${r2(y + s / 2)} Z" fill="${fg}"/>`);
+        } else {
+          parts.push(`<polygon points="${r2(x)},${r2(y + s)} ${r2(x + s)},${r2(y + s)} ${r2(x + (corner % 2 ? s : 0))},${r2(y)}" fill="${fg}"/>`);
+        }
+      }
+    }
+  } else {
+    // Scattered motif styles.
+    const density = { memphis: 14, terrazzo: 24, floral: 7, sparkles: 10, hearts: 8, confetti: 22, leaves: 11 }[st] || 12;
+    const sizeK = { memphis: 0.1, terrazzo: 0.06, floral: 0.2, sparkles: 0.13, hearts: 0.18, confetti: 0.05, leaves: 0.2 }[st] || 0.1;
+    const pts = scatter(rng, T, density, T * sizeK * 1.9);
+    // Floral: leaves fill the gaps between flowers.
+    if (st === 'floral') {
+      scatter(rng, T, 10, T * 0.12).forEach(([x, y]) => {
+        const s = T * rng.range(0.08, 0.12);
+        const c = mix(ink[ink.length - 1], dark ? '#FFFFFF' : '#2F5D3A', 0.45);
+        const lr = rng.range(0, 360);
+        parts.push(wrapped(T, x, y, s, (X, Y) => leaf(X, Y, s, lr, c, mix(c, bg, 0.4))));
+      });
+    }
+    pts.forEach(([x, y]) => {
+      const s = T * sizeK * rng.range(0.75, 1.25);
+      const c = P();
+      const rot = rng.range(0, 360);
+      let fn;
+      if (st === 'memphis') {
+        const kind = rng.int(0, 5);
+        const sw = r2(s * 0.22);
+        if (kind === 0) fn = (X, Y) => `<circle cx="${r2(X)}" cy="${r2(Y)}" r="${r2(s * 0.5)}" fill="${c}"/>`;
+        else if (kind === 1) fn = (X, Y) => `<circle cx="${r2(X)}" cy="${r2(Y)}" r="${r2(s * 0.5)}" fill="none" stroke="${c}" stroke-width="${sw}"/>`;
+        else if (kind === 2) fn = (X, Y) => `<polygon points="${star(X, Y, s * 0.65, 0.999, 3, (rot * Math.PI) / 180)}" fill="${c}"/>`;
+        else if (kind === 3) fn = (X, Y) => `<path transform="translate(${r2(X)} ${r2(Y)}) rotate(${r2(rot)})" d="M${r2(-s)} 0 Q${r2(-s / 2)} ${r2(-s / 2)} 0 0 T${r2(s)} 0" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round"/>`;
+        else if (kind === 4) fn = (X, Y) => `<path transform="translate(${r2(X)} ${r2(Y)}) rotate(${r2(rot)})" d="M${r2(-s * 0.5)} 0 L${r2(s * 0.5)} 0 M0 ${r2(-s * 0.5)} L0 ${r2(s * 0.5)}" stroke="${c}" stroke-width="${sw}" stroke-linecap="round"/>`;
+        else fn = (X, Y) => `<path transform="translate(${r2(X)} ${r2(Y)}) rotate(${r2(rot)})" d="M${r2(-s)} ${r2(s * 0.2)} L${r2(-s * 0.5)} ${r2(-s * 0.2)} L0 ${r2(s * 0.2)} L${r2(s * 0.5)} ${r2(-s * 0.2)} L${r2(s)} ${r2(s * 0.2)}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      } else if (st === 'terrazzo') {
+        const pc = chip(rng, 0, 0, s);
+        fn = (X, Y) => `<g transform="translate(${r2(X)} ${r2(Y)})">${pc} fill="${c}"/></g>`;
+      } else if (st === 'floral') {
+        const petals = rng.int(5, 8);
+        let center = rng.pick(ink);
+        if (center === c) center = bg;
+        fn = (X, Y) => flower(X, Y, s, petals, c, center, rot);
+      } else if (st === 'sparkles') {
+        const r = s * (rng.chance(0.3) ? 0.4 : 0.6);
+        fn = rng.chance(0.25)
+          ? (X, Y) => `<circle cx="${r2(X)}" cy="${r2(Y)}" r="${r2(s * 0.1)}" fill="${c}"/>`
+          : (X, Y) => `${sparkle(X, Y, r, 0)} fill="${c}"/>`;
+      } else if (st === 'hearts') {
+        const tilt = rng.range(-25, 25);
+        fn = (X, Y) => `${heart(X, Y, s, tilt)} fill="${c}"/>`;
+      } else if (st === 'confetti') {
+        const kind = rng.int(0, 2);
+        fn = kind === 0
+          ? (X, Y) => `<circle cx="${r2(X)}" cy="${r2(Y)}" r="${r2(s * 0.45)}" fill="${c}"/>`
+          : kind === 1
+            ? (X, Y) => `<rect x="${r2(X - s * 0.8)}" y="${r2(Y - s * 0.25)}" width="${r2(s * 1.6)}" height="${r2(s * 0.5)}" rx="${r2(s * 0.25)}" fill="${c}" transform="rotate(${r2(rot)} ${r2(X)} ${r2(Y)})"/>`
+            : (X, Y) => `<polygon points="${star(X, Y, s * 0.7, 0.999, 3, (rot * Math.PI) / 180)}" fill="${c}"/>`;
+      } else {
+        const vein = mix(c, bg, 0.5);
+        fn = (X, Y) => leaf(X, Y, s, rot, c, vein);
+      }
+      // Rotation-dependent lambdas captured above keep each copy identical.
+      parts.push(wrapped(T, x, y, s * 1.2, fn));
+    });
+  }
+  return parts.join('');
+}
+
+// Pick a tile count across so that H is a whole number of tiles too.
+function chooseTiles(W, H, target) {
+  for (let d = 0; d <= 4; d++) {
+    for (const n of [target - d, target + d]) {
+      if (n < 2) continue;
+      const T = W / n;
+      const rows = H / T;
+      if (Math.abs(rows - Math.round(rows)) < 1e-6) return { n, T, seamless: true };
+    }
+  }
+  return { n: target, T: W / target, seamless: false };
+}
+
+export function buildSeamlessPattern({ width: W, height: H, style = 'random', palette = 'random', scale = 'medium', background = 'palette', seed }) {
+  const rng = makeRng(seed);
+  const pal = resolvePalette(palette, rng);
+  const st = PATTERN_STYLES.includes(style) ? style : rng.pick(PATTERN_STYLES);
+  const target = scale === 'large' ? 3 : scale === 'small' ? 9 : 6;
+  const { n, T, seamless } = chooseTiles(W, H, target);
+  const tile = tileContent(st, rng, T, pal);
+  const rows = Math.ceil(H / T);
+  const transparent = background === 'transparent';
+  const tiles = [];
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < n; i++) tiles.push(`<g transform="translate(${r2(i * T)} ${r2(j * T)})">${tile}</g>`);
+  }
+  const clip = `<clipPath id="tile_clip"><rect width="${W}" height="${H}"/></clipPath>`;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+    `<defs>${clip}</defs>` +
+    (transparent ? '' : `<g id="Background"><rect width="${W}" height="${H}" fill="${pal.colors[0]}"/></g>`) +
+    `<g id="Pattern" clip-path="url(#tile_clip)">${tiles.join('')}</g></svg>`;
+  return {
+    svg,
+    seamless,
+    info: `${st} · ${pal.label} · ${n}×${rows} tiles of ${Math.round(T)}px${seamless ? ' · seamless' : ''}`,
+    palette: pal,
+    style: st,
+  };
+}

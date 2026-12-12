@@ -73,7 +73,7 @@
 import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
 import { Shapes, Palette, Ruler, Lock, Layers, Download, LayoutGrid } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, hexToRgb, downloadBlob, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, hexToRgb, downloadBlob, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
 // --- Seeded RNG (mulberry32) ------------------------------------------------
@@ -974,8 +974,8 @@ export default function AbstractFrameCutout() {
   // Index of the bundle image currently downloading (-1 = none).
   const [downloadingIndex, setDownloadingIndex] = useState(-1);
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [randomBg, setRandomBg] = useState(true);
   const [bgColor, setBgColor] = useState('#1E1F29');
   const [lockColor, setLockColor] = useState(false);
@@ -1222,7 +1222,7 @@ export default function AbstractFrameCutout() {
       </Section>
 
       <Section icon={Lock} title="Output">
-        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
+        <SelectField label="File format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
         <NumberField label="Auto interval (s)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
       </Section>
     </ToolPanel>

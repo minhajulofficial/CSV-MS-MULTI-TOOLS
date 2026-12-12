@@ -3,7 +3,7 @@
 import React, { useRef, useState, useCallback } from 'react';
 import { Heart, Palette, Ruler, Image as ImageIcon, Timer } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, rand, randInt, pick, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, rand, randInt, pick, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
 import { VectorRecorder, VectorPath2D } from './vectorRecorder.js';
 
 const HEART_PATH_D =
@@ -435,8 +435,8 @@ export default function HeartPattern() {
   const lastDesignRef = useRef(null);
 
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [randomColors, setRandomColors] = useState(true);
   const [skyColor, setSkyColor] = useState('#6fb3f7');
   const [hillColor, setHillColor] = useState('#5fd37a');
@@ -551,7 +551,7 @@ export default function HeartPattern() {
       </Section>
 
       <Section icon={ImageIcon} title="Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
       </Section>
 
       <Section icon={Palette} title="Colors">
