@@ -174,6 +174,7 @@ export const STOCK_BUILDER_SUBTOOLS = [
   { id: 'sticky', label: 'Sticky Note', order: 15 },
   { id: 'badge', label: 'Text Badge', order: 16 },
   { id: 'seasonal', label: 'Occasion Studio', order: 0 },
+  { id: 'texture', label: 'Texture Studio', order: 1 },
   { id: 'lowpoly', label: 'Low Poly', order: 2 },
   { id: 'lineart', label: 'Line Art', order: 2 },
   { id: 'papercut', label: 'Paper Cut', order: 2 },
@@ -185,7 +186,7 @@ export const STOCK_BUILDER_SUBTOOLS = [
 // Hub categories (v2). Every id above belongs to exactly one group.
 export const STOCK_BUILDER_GROUPS = [
   { id: 'occasions', label: 'Occasions', ids: ['seasonal'] },
-  { id: 'backgrounds', label: 'Backgrounds', ids: ['mesh', 'waves', 'lowpoly', 'lineart', 'papercut', 'sunburst', 'poster', 'orbit', 'dark'] },
+  { id: 'backgrounds', label: 'Backgrounds', ids: ['texture', 'mesh', 'waves', 'lowpoly', 'lineart', 'papercut', 'sunburst', 'poster', 'orbit', 'dark'] },
   { id: 'light', label: 'Light & Neon', ids: ['neon', 'neonfx', 'lightflare', 'flarefx', 'stagefx', 'spotlight'] },
   { id: 'patterns', label: 'Patterns', ids: ['pattern', 'star', 'heart'] },
   { id: 'paper', label: 'Paper & Stickers', ids: ['paper', 'sticky', 'bubble', 'letter'] },

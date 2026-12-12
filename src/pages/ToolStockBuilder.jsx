@@ -54,6 +54,7 @@ import CutoutLetter from '../tools/stock/CutoutLetter';
 import PaperSpeechBubble from '../tools/stock/PaperSpeechBubble';
 import SeamlessPattern from '../tools/stock/SeamlessPattern';
 import MeshGradient from '../tools/stock/MeshGradient';
+import TextureStudio from '../tools/stock/TextureStudio';
 import SeasonalPack from '../tools/stock/SeasonalPack';
 import LowPoly from '../tools/stock/LowPoly';
 import LineArt from '../tools/stock/LineArt';
@@ -70,6 +71,7 @@ import LightFlare from '../tools/stock/LightFlare';
 
 // Engines, only for the small live thumbnails in the studio rail.
 import { buildMeshGradient } from '../tools/stock/meshGradientEngine';
+import { buildTexture } from '../tools/stock/textureEngine';
 import { buildWaves } from '../tools/stock/waveEngine';
 import { buildSeamlessPattern } from '../tools/stock/seamlessPatternEngine';
 import { buildLowPoly, buildLineArt, buildPaperCut, buildSunburst, buildShapesSet } from '../tools/stock/moreEngines';
@@ -97,6 +99,7 @@ const SUBTOOL_ICONS = {
   shapes: Palette,
   brush: Brush,
   mesh: Blend,
+  texture: Layers,
   waves: Waves,
   pattern: LayoutGrid,
   neon: Zap,
@@ -128,6 +131,7 @@ const SUBTOOL_BLURBS = {
   shapes: 'Blob, boho & memphis shape sheets',
   brush: 'Brush strokes, splatter & grunge',
   mesh: 'Grainy mesh, aurora & glow gradients',
+  texture: 'Marble, watercolor, bokeh, terrazzo +8',
   waves: 'Layered waves, line art & ribbons',
   pattern: 'Repeat patterns that tile edge to edge',
   neon: 'Synthwave, neon shapes & frames',
@@ -150,7 +154,7 @@ const SUBTOOL_BLURBS = {
   badge: 'Sale badges, seals & ribbon sets',
 };
 
-const NEW_IDS = new Set(['seasonal']);
+const NEW_IDS = new Set(['seasonal', 'texture']);
 const LS_KEY = 'csvtree-stock-builder-active';
 const FAV_KEY = 'csvtree-stock-builder-favs';
 
@@ -176,6 +180,7 @@ function loadFavs() {
 const THUMB = {
   seasonal: (a) => buildOccasion({ ...a, style: 'post', occasion: 'auto' }),
   mesh: (a) => buildMeshGradient({ ...a, style: 'mesh', palette: 'sunset' }),
+  texture: (a) => buildTexture({ ...a, style: 'marble', palette: 'random' }),
   waves: (a) => buildWaves({ ...a, style: 'layered', palette: 'ocean' }),
   lowpoly: (a) => buildLowPoly({ ...a, style: 'triangles', palette: 'blueHour', scale: 'large' }),
   lineart: (a) => buildLineArt({ ...a, style: 'topographic', palette: 'earthy' }),
@@ -218,6 +223,7 @@ function renderTool(id) {
     case 'shapes': return <ShapesSet />;
     case 'brush': return <BrushGrunge />;
     case 'mesh': return <MeshGradient />;
+    case 'texture': return <TextureStudio />;
     case 'waves': return <FluidWaves />;
     case 'pattern': return <SeamlessPattern />;
     case 'neon': return <NeonBackground />;
