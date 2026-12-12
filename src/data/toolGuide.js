@@ -86,16 +86,17 @@ const TOOL_GUIDE = [
     name: 'Stock Image Builder',
     route: '/tools/stock-builder',
     category: 'Design',
-    tagline: 'Compose sellable stock images with 18 procedural generators.',
-    what: 'A bundled studio of 18 procedural art generators (neon, posters, patterns, stickers, FX, flares, orbit posters, background variations and more) that create ready-to-sell stock graphics on a canvas.',
+    tagline: 'Make stock-ready backgrounds, patterns and graphics with 17 generators.',
+    what: 'A studio of 17 design generators built around 2026 microstock demand — mesh gradients, fluid waves, seamless patterns, neon, posters, flares, stage lights, stickers and badges — that export 15MP+ JPG, PNG, SVG and EPS files ready for Adobe Stock and Shutterstock.',
     how: [
       'Open the Stock Image Builder from the sidebar.',
-      'Pick a generator tab — Neon Background, Pattern, Sticker, Stage FX…',
+      'Search or pick a generator card — Mesh Gradient, Seamless Pattern, Light Flare, Sticker…',
       'Adjust that generator\u2019s controls.',
       'Export the generated graphic for your portfolio.',
     ],
     options: [
-      { label: 'Generator tabs', desc: '18 tools: Neon, Abstract Poster, Dark Art, Frame Cutout, Cutout Letter, Speech Bubble, Paper Sticker, Pattern, Text Badge, Star/Heart Pattern, Sticky Note, Stage FX, Spotlight, Y2K Halftone, Light Flare, Orbit Poster, Background Variation.' },
+      { label: 'Generators', desc: '17 tools in 4 groups — Backgrounds (Mesh Gradient, Fluid Waves, Neon, Abstract Poster, Circuit, Y2K Halftone), Light & Stage (Light Flare, Stage FX, Spotlight), Patterns (Seamless Pattern, Heart Pattern), Paper & Text (Frame Cutout, Cutout Letter, Speech Bubble, Paper Sticker, Sticky Note, Text Badge).' },
+      { label: 'Stock-ready output', desc: 'Presets are 15MP+ (3:2, 2:3, 1:1, 16:9) so one design passes both the 4MP raster and 15MP vector minimums. Export JPG, PNG, SVG or EPS.' },
     ],
   },
   {

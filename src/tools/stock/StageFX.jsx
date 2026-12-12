@@ -3,7 +3,7 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { Wand2, Palette, Ruler, Image as ImageIcon } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
 const STYLES = [
@@ -889,8 +889,8 @@ function drawFX(canvas, style, bgColors, lightColors) {
 export default function StageFX() {
   const drawStageFXRef = useRef(null);
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [styleChoice, setStyleChoice] = useState('random');
   const [randomColor, setRandomColor] = useState(true);
   const [bgColor1, setBgColor1] = useState('#000000');
@@ -959,7 +959,7 @@ export default function StageFX() {
 
       <Section icon={ImageIcon} title="Output">
         <SelectField label="Style" value={styleChoice} onChange={setStyleChoice} options={['random', ...STYLES]} className="w-48" />
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
         <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
         <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
       </Section>

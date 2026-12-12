@@ -3,7 +3,7 @@
 import React, { useRef, useState, useCallback } from 'react';
 import { Lightbulb, Download, Palette, Ruler } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField } from './ToolPanel';
-import { useStockGenerator } from './utils';
+import { useStockGenerator, RATIO_OPTIONS, DEFAULT_W, DEFAULT_H, RATIO_SIZES } from './utils';
 
 function rand(min, max) { return Math.random() * (max - min) + min; }
 function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
@@ -119,11 +119,6 @@ function layoutBeams(width, height, minCount, maxCount) {
 
 // Stock ratios contributors actually submit: 3:2 landscape, 2:3 portrait,
 // 1:1 square — plus custom W x H. Preset dims are exact pixel sizes.
-const RATIO_SIZES = {
-  landscape: [3000, 2000],
-  portrait: [2000, 3000],
-  square: [2400, 2400],
-};
 
 function averagePoint(pts) {
   let x = 0, y = 0;
@@ -401,8 +396,8 @@ export default function StageSpotlight() {
   const gRef = useRef(null);
 
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [lockBg, setLockBg] = useState(false);
   const [bgColor, setBgColor] = useState('#05060c');
   const [lockBeam, setLockBeam] = useState(false);
@@ -429,10 +424,10 @@ export default function StageSpotlight() {
 
       // Fixed stock ratios: the canvas is exactly the declared ratio.
       const designWidth = ratio === 'custom'
-        ? Math.min(3000, Math.max(200, parseInt(width, 10) || 3000))
+        ? Math.min(6000, Math.max(200, parseInt(width, 10) || 4800))
         : RATIO_SIZES[ratio][0];
       const designHeight = ratio === 'custom'
-        ? Math.min(3000, Math.max(200, parseInt(height, 10) || 2000))
+        ? Math.min(6000, Math.max(200, parseInt(height, 10) || 3200))
         : RATIO_SIZES[ratio][1];
 
       let bgHex, bgHue;
@@ -488,9 +483,9 @@ export default function StageSpotlight() {
       accent="from-sky-400 to-blue-600"
     >
       <Section icon={Ruler} title="Canvas Size">
-        <SelectField label="Ratio" value={ratio} onChange={handleRatioChange} options={['landscape', 'portrait', 'square', 'custom']} />
-        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={3000} disabled={ratio !== 'custom'} />
-        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={3000} disabled={ratio !== 'custom'} />
+        <SelectField label="Ratio" value={ratio} onChange={handleRatioChange} options={RATIO_OPTIONS} />
+        <NumberField label="Width (px)" value={width} onChange={setWidth} min={200} max={6000} disabled={ratio !== 'custom'} />
+        <NumberField label="Height (px)" value={height} onChange={setHeight} min={200} max={6000} disabled={ratio !== 'custom'} />
       </Section>
 
       <Section icon={Palette} title="Colors">
@@ -506,7 +501,7 @@ export default function StageSpotlight() {
       </Section>
 
       <Section icon={Download} title="Format">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
       </Section>
     </ToolPanel>
   );

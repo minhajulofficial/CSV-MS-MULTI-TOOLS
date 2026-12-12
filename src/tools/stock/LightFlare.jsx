@@ -1,7 +1,7 @@
 import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
 import { Ruler, Image as ImageIcon, Palette, Sun, Layers, Package } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, SelectField, RatioSizeFields, RangeField, NumberField } from './ToolPanel';
-import { useStockGenerator, downloadBlob, downloadText, RATIO_SIZES, resolveRatioSize } from './utils';
+import { useStockGenerator, downloadBlob, downloadText, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H } from './utils';
 
 // Local hex parser (kept in-file so the pure layout/draw/SVG helpers below
 // are self-contained: the tests eval that section without the utils import).
@@ -1062,8 +1062,8 @@ export function bundleFileNames(entries, base) {
 
 export default function LightFlare() {
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [flareType, setFlareType] = useState('preset');
   const [themeId, setThemeId] = useState('preset');
   const [background, setBackground] = useState('transparent');
@@ -1304,7 +1304,7 @@ export default function LightFlare() {
       )}
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['png', 'jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['png', 'jpg', 'svg', 'eps']} />
       </Section>
     </ToolPanel>
   );

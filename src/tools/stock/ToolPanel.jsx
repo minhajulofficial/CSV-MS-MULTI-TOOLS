@@ -14,6 +14,7 @@
 //   ...control JSX, rendered in the right-hand settings column...
 // </ToolPanel>
 
+import { RATIO_OPTIONS } from './utils';
 import React from 'react';
 import { Wand2, Play, Square, Download, Loader2 } from 'lucide-react';
 
@@ -122,9 +123,9 @@ export function RangeField({ label, value, onChange, min, max, step }) {
 export function RatioSizeFields({ ratio, onRatio, width, height, onWidth, onHeight }) {
   return (
     <>
-      <SelectField label="Ratio" value={ratio} onChange={onRatio} options={['landscape', 'portrait', 'square', 'custom']} />
-      <NumberField label="Width (px)" value={width} onChange={onWidth} min={200} max={4000} disabled={ratio !== 'custom'} />
-      <NumberField label="Height (px)" value={height} onChange={onHeight} min={200} max={4000} disabled={ratio !== 'custom'} />
+      <SelectField label="Ratio" value={ratio} onChange={onRatio} options={RATIO_OPTIONS} />
+      <NumberField label="Width (px)" value={width} onChange={onWidth} min={200} max={6000} disabled={ratio !== 'custom'} />
+      <NumberField label="Height (px)" value={height} onChange={onHeight} min={200} max={6000} disabled={ratio !== 'custom'} />
     </>
   );
 }

@@ -27,7 +27,7 @@
 import React, { useRef, useState, useCallback, useEffect, memo } from 'react';
 import { CircuitBoard, Palette, Ruler, Image as ImageIcon, RefreshCw, ArrowLeftRight, Layers, Download } from 'lucide-react';
 import ToolPanel, { Section, Toggle, ColorField, NumberField, SelectField, RatioSizeFields } from './ToolPanel';
-import { useStockGenerator, RATIO_SIZES, resolveRatioSize, downloadBlob } from './utils';
+import { useStockGenerator, RATIO_SIZES, resolveRatioSize, downloadBlob, DEFAULT_W, DEFAULT_H } from './utils';
 import { drawToFormats } from './vectorRecorder.js';
 
 // --- Seeded RNG (mulberry32) ------------------------------------------------
@@ -521,8 +521,8 @@ export default function DarkArt() {
   const replayRef = useRef(false);
 
   const [ratio, setRatio] = useState('landscape');
-  const [width, setWidth] = useState('3000');
-  const [height, setHeight] = useState('2000');
+  const [width, setWidth] = useState(DEFAULT_W);
+  const [height, setHeight] = useState(DEFAULT_H);
   const [style, setStyle] = useState('circuit');
   const [mode, setMode] = useState('single');
   const [bundleCount, setBundleCount] = useState(String(BUNDLE_COUNT_DEFAULT));
@@ -770,7 +770,7 @@ export default function DarkArt() {
       </Section>
 
       <Section icon={ImageIcon} title="Output">
-        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'svg']} />
+        <SelectField label="Format" value={g.format} onChange={g.setFormat} options={['jpg', 'png', 'svg', 'eps']} />
         <NumberField label="Auto every (seconds)" value={Math.round(g.interval / 1000)} onChange={(v) => g.setInterval((parseInt(v, 10) || 3) * 1000)} min={1} max={60} />
         <Toggle checked={g.autosave} onChange={g.setAutosave} label="Auto download" />
         <label className="block">
