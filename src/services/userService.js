@@ -175,6 +175,10 @@ export const STOCK_BUILDER_SUBTOOLS = [
   { id: 'badge', label: 'Text Badge', order: 16 },
   { id: 'seasonal', label: 'Occasion Studio', order: 0 },
   { id: 'texture', label: 'Texture Studio', order: 1 },
+  { id: 'patternpro', label: 'Pattern Studio', order: 2 },
+  { id: 'elements', label: 'Elements Studio', order: 11 },
+  { id: 'templates', label: 'Template Studio', order: 17 },
+  { id: 'scenes', label: 'Scene Illustrations', order: 18 },
   { id: 'lowpoly', label: 'Low Poly', order: 2 },
   { id: 'lineart', label: 'Line Art', order: 2 },
   { id: 'papercut', label: 'Paper Cut', order: 2 },
@@ -188,9 +192,10 @@ export const STOCK_BUILDER_GROUPS = [
   { id: 'occasions', label: 'Occasions', ids: ['seasonal'] },
   { id: 'backgrounds', label: 'Backgrounds', ids: ['texture', 'mesh', 'waves', 'lowpoly', 'lineart', 'papercut', 'sunburst', 'poster', 'orbit', 'dark'] },
   { id: 'light', label: 'Light & Neon', ids: ['neon', 'neonfx', 'lightflare', 'flarefx', 'stagefx', 'spotlight'] },
-  { id: 'patterns', label: 'Patterns', ids: ['pattern', 'star', 'heart'] },
+  { id: 'patterns', label: 'Patterns', ids: ['patternpro', 'pattern', 'star', 'heart'] },
   { id: 'paper', label: 'Paper & Stickers', ids: ['paper', 'sticky', 'bubble', 'letter'] },
-  { id: 'elements', label: 'Frames & Elements', ids: ['frame', 'badge', 'shapes', 'brush', 'halftone'] },
+  { id: 'elements', label: 'Frames & Elements', ids: ['elements', 'frame', 'badge', 'shapes', 'brush', 'halftone'] },
+  { id: 'templates', label: 'Templates & Scenes', ids: ['templates', 'scenes'] },
 ]
 
 /**

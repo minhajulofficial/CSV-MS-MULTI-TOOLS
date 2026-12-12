@@ -22,6 +22,7 @@ import { useToolGate } from '../hooks/useToolGate';
 import ToolGateBanner, { CreditCostBadge } from '../components/ToolGateBanner';
 import { runVisionAi, withLongGeneration, extractBalancedJsonObject } from '../services/aiApi';
 import { svgToEps } from '../services/magicLayerSvg';
+import { expandStrokes } from '../tools/icons/strokeExpand';
 import { downloadBlob } from '../tools/stock/utils';
 import { paintSvg, newSeed } from '../tools/stock/stockPalettes';
 import { metaFor, metaCsv } from '../tools/stock/stockMeta';
@@ -75,6 +76,10 @@ export default function ToolIconBuilder() {
   const [cap, setCap] = useState('round');
   const [labels, setLabels] = useState(true);
   const [stockSafe, setStockSafe] = useState(false);
+  // Expand strokes → filled outlines in SVG/EPS (Illustrator "Expand").
+  const [expand, setExpand] = useState(() => { try { return localStorage.getItem('csvtree-icon-expand') !== '0'; } catch { return true; } });
+  const toggleExpand = (v) => { setExpand(v); try { localStorage.setItem('csvtree-icon-expand', v ? '1' : '0'); } catch { /* storage off */ } };
+  const vec = (svg) => (expand ? expandStrokes(svg) : svg);
   const [title, setTitle] = useState('');
   const [heroId, setHeroId] = useState('');
   const [count, setCount] = useState(24);
@@ -139,8 +144,8 @@ export default function ToolIconBuilder() {
     if (!selection.length || busy) return;
     setBusy(`Exporting ${fmt.toUpperCase()}…`);
     try {
-      if (fmt === 'svg') downloadBlob(new Blob([sheet], { type: 'image/svg+xml;charset=utf-8' }), `${fileBase}.svg`);
-      else if (fmt === 'eps') downloadBlob(new Blob([await svgToEps(sheet, fileBase)], { type: 'application/postscript' }), `${fileBase}.eps`);
+      if (fmt === 'svg') downloadBlob(new Blob([vec(sheet)], { type: 'image/svg+xml;charset=utf-8' }), `${fileBase}.svg`);
+      else if (fmt === 'eps') downloadBlob(new Blob([await svgToEps(vec(sheet), fileBase)], { type: 'application/postscript' }), `${fileBase}.eps`);
       else {
         const cv = document.createElement('canvas');
         cv.width = W; cv.height = H;
@@ -164,7 +169,7 @@ export default function ToolIconBuilder() {
         const ic = selection[i];
         const name = `${String(i + 1).padStart(2, '0')}_${ic.name.replace(/\s+/g, '-')}`;
         const svg = renderSingleSvg(ic, look, C, 1000, transparent, colors.bg);
-        zip.file(`svg/${name}.svg`, svg);
+        zip.file(`svg/${name}.svg`, vec(svg));
         const cv = document.createElement('canvas');
         cv.width = cv.height = 1000;
         await paintSvg(cv, svg, 1000, 1000);
@@ -175,7 +180,7 @@ export default function ToolIconBuilder() {
         if (i % 6 === 5) { setBusy(`Building ZIP… ${i + 1}/${selection.length}`); await sleep(0); }
       }
       zip.file('metadata.csv', metaCsv(rows));
-      zip.file('sheet.svg', sheet);
+      zip.file('sheet.svg', vec(sheet));
       downloadBlob(await zip.generateAsync({ type: 'blob' }), `${fileBase}_single_icons.zip`);
     } catch (e) { toast.error(`ZIP failed: ${e.message}`); }
     setBusy('');
@@ -357,6 +362,7 @@ export default function ToolIconBuilder() {
                 <div className="grid grid-cols-4 gap-1">{SIZES.map(([id, l]) => <Chip key={id} on={size === id} onClick={() => setSize(id)}>{l}</Chip>)}</div>
               </Panel>
               <Panel icon={Download} title="Export">
+                <label className="mb-2 flex items-center gap-2 text-xs" title="Converts every stroke into a filled outline in SVG, EPS and ZIP files — like Illustrator Object › Expand. Microstock prefers expanded icons."><input type="checkbox" checked={expand} onChange={(e) => toggleExpand(e.target.checked)} className="accent-orange-500" /> Expand strokes (outline) in SVG/EPS</label>
                 <div className="grid grid-cols-4 gap-1">
                   {['svg', 'eps', 'png', 'jpg'].map((f) => <button key={f} type="button" disabled={!!busy || !selection.length} onClick={() => exportSheet(f)} className="rounded-lg bg-gray-900 dark:bg-white dark:text-gray-900 py-2 text-[11px] font-bold uppercase text-white disabled:opacity-40">{f}</button>)}
                 </div>
