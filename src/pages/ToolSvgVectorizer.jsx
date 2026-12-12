@@ -40,8 +40,9 @@ import { getToolUploadLimit } from '../services/userService';
 import { runVisionAi, withLongGeneration } from '../services/aiApi';
 import {
   rebuildSvg, svgToEps, svgStats, setLayerVisible, applyMarks, marksFromSvg,
-  fixSvgForIllustrator, StoppedError,
+  fixSvgForIllustrator, refinePhotos, StoppedError,
 } from '../services/magicLayerSvg';
+import { ensureTesseract, ensureInpaintWorker, waitForInpaintWorker, cleanPhotoWithInpaint } from '../services/svgVectorizerService';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const SETTINGS_KEY = 'csvtree-magic-layer-pro-v2';
@@ -92,6 +93,47 @@ const visionCall = (onFallback) => async (prompt, base64, mimeType, opts) => {
   }));
   return { text: out && out.text ? out.text : '' };
 };
+
+
+// ---------------------------------------------------------------- photo text removal
+// Tesseract (CDN, already used by the old FREE mode) finds the baked-in text
+// inside each photo crop; the OpenCV inpaint worker removes it. Both are
+// best-effort: if either fails to load, the engine falls back to a simpler fill.
+const OCR_MIN_CONFIDENCE = 55;
+
+async function ocrPhoto(canvas) {
+  const worker = await ensureTesseract();
+  // small crops read better at 2x
+  const up = Math.max(1, Math.min(3, Math.round(900 / Math.max(canvas.width, canvas.height)) || 1));
+  let src = canvas;
+  if (up > 1) {
+    src = document.createElement('canvas');
+    src.width = canvas.width * up;
+    src.height = canvas.height * up;
+    const g = src.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(canvas, 0, 0, src.width, src.height);
+  }
+  const out = await worker.recognize(src);
+  const words = (out && out.data && out.data.words) || [];
+  return words
+    .filter((w) => w && typeof w.text === 'string' && /[A-Za-z0-9]{2,}/.test(w.text) && Number(w.confidence) >= OCR_MIN_CONFIDENCE)
+    .map((w) => {
+      const b = w.bbox || {};
+      return { x: (b.x0 || 0) / up, y: (b.y0 || 0) / up, w: ((b.x1 || 0) - (b.x0 || 0)) / up, h: ((b.y1 || 0) - (b.y0 || 0)) / up };
+    })
+    .filter((b) => b.w > 2 && b.h > 2);
+}
+
+async function inpaintPhoto(canvas, boxes) {
+  await waitForInpaintWorker(20000);
+  return cleanPhotoWithInpaint(canvas, { x: 0, y: 0, w: canvas.width, h: canvas.height }, boxes, 'jpeg');
+}
+
+function preloadPhotoEngines() {
+  ensureTesseract().catch(() => {});
+  ensureInpaintWorker().catch(() => {});
+}
 
 // ---------------------------------------------------------------- viewer pieces
 function CompareView({ origUrl, svgUrl }) {
@@ -249,8 +291,11 @@ export default function ToolSvgVectorizer() {
         updateEntry(entry.id, { status: 'error', error: pre.reason === 'out-of-credits' ? 'Out of credits.' : 'Access denied.', progress: null });
         return false;
       }
+      if (keepPhotos) preloadPhotoEngines();
       const result = await rebuildSvg(entry.file, {
         keepPhotos,
+        ocr: ocrPhoto,
+        inpaint: inpaintPhoto,
         font: opts.font,
         visionCall: visionCall((f) => { if (f && f.to) updateEntry(entry.id, { progress: `Switched AI provider (${f.to})…` }); }),
         onProgress: (label) => updateEntry(entry.id, { progress: label }),
@@ -296,6 +341,21 @@ export default function ToolSvgVectorizer() {
     updateEntry(entry.id, { eps });
     return eps;
   }, [updateEntry]);
+
+  const applyPhotoMarks = async (entry, marks) => {
+    const placed = applyMarks(entry.ctx, entry.svgText, marks);
+    updateEntry(entry.id, { svgText: placed, status: 'processing', progress: 'Removing old text from photos…' });
+    setView('compare');
+    preloadPhotoEngines();
+    try {
+      const refined = await refinePhotos(entry.ctx, placed, { ocr: ocrPhoto, inpaint: inpaintPhoto, onProgress: (l) => updateEntry(entry.id, { progress: l }) });
+      updateEntry(entry.id, { svgText: refined, status: 'done', progress: null });
+      toast.success('Photos applied');
+    } catch (e) {
+      updateEntry(entry.id, { status: 'done', progress: null });
+      toast.warn('Photos applied, but old text could not be removed from them.');
+    }
+  };
 
   const downloadSvgFile = (entry) => saveBlob(`${baseName(entry.name)}.svg`, new Blob([fixSvgForIllustrator(entry.svgText)], { type: 'image/svg+xml' }));
   const downloadEpsFile = async (entry) => {
@@ -478,7 +538,7 @@ export default function ToolSvgVectorizer() {
                 )}
                 {selected && view === 'mark' && (
                   selected.svgText
-                    ? <MarkView key={selected.id + (selected.svgText ? selected.svgText.length : 0)} entry={selected} onApply={(marks) => { updateEntry(selected.id, { svgText: applyMarks(selected.ctx, selected.svgText, marks) }); setView('compare'); toast.success('Photos applied'); }} />
+                    ? <MarkView key={selected.id + (selected.svgText ? selected.svgText.length : 0)} entry={selected} onApply={(marks) => applyPhotoMarks(selected, marks)} />
                     : <p className="text-sm text-gray-500 py-10 text-center">Convert the image first, then mark its photos.</p>
                 )}
                 {selected && (view === 'original' || ((view === 'compare' || view === 'vector') && !selected.svgUrl)) && selected.previewUrl && (

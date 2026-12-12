@@ -67,21 +67,26 @@ function textBoxesOf(r,it){
 }
 
 function fillHoles(d,mask,w,h){
-  // pyramid of premultiplied colour + weight; holes take the colour of the coarser level, then get smoothed
+  // Pyramid of premultiplied colour + weight. Holes take the BILINEAR colour of
+  // the coarser level (nearest-neighbour left visible blocks), then get smoothed.
   const L=[{w,h,c:new Float32Array(w*h*3),a:new Float32Array(w*h)}];
   for(let i=0;i<w*h;i++)if(!mask[i]){L[0].a[i]=1;L[0].c[i*3]=d[i*4];L[0].c[i*3+1]=d[i*4+1];L[0].c[i*3+2]=d[i*4+2]}
   while(L[L.length-1].w>1||L[L.length-1].h>1){const p=L[L.length-1],nw=Math.ceil(p.w/2),nh=Math.ceil(p.h/2),n={w:nw,h:nh,c:new Float32Array(nw*nh*3),a:new Float32Array(nw*nh)};
     for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){const i=y*p.w+x,j=(y>>1)*nw+(x>>1);n.a[j]+=p.a[i];n.c[j*3]+=p.c[i*3];n.c[j*3+1]+=p.c[i*3+1];n.c[j*3+2]+=p.c[i*3+2]}
     L.push(n);if(L.length>16)break}
+  // normalise every level to plain colour where it has weight
+  const top=L[L.length-1];for(let i=0;i<top.w*top.h;i++){const a=top.a[i]||1e-6;for(let k=0;k<3;k++)top.c[i*3+k]/=a;top.a[i]=1}
   for(let l=L.length-2;l>=0;l--){const p=L[l],q=L[l+1];
-    for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){const i=y*p.w+x;if(p.a[i]>=.999)continue;const j=(y>>1)*q.w+(x>>1),qa=q.a[j]||1e-6,t=p.a[i];
-      for(let k=0;k<3;k++){const qc=q.c[j*3+k]/qa;p.c[i*3+k]=t>0?p.c[i*3+k]+(1-t)*qc:qc}p.a[i]=1}}
+    const sample=(fx,fy,k)=>{const x0=Math.max(0,Math.min(q.w-1,Math.floor(fx))),y0=Math.max(0,Math.min(q.h-1,Math.floor(fy))),x1=Math.min(q.w-1,x0+1),y1=Math.min(q.h-1,y0+1),tx=Math.min(1,Math.max(0,fx-x0)),ty=Math.min(1,Math.max(0,fy-y0));
+      const v00=q.c[(y0*q.w+x0)*3+k],v10=q.c[(y0*q.w+x1)*3+k],v01=q.c[(y1*q.w+x0)*3+k],v11=q.c[(y1*q.w+x1)*3+k];
+      return (v00*(1-tx)+v10*tx)*(1-ty)+(v01*(1-tx)+v11*tx)*ty};
+    for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){const i=y*p.w+x,t=Math.min(1,p.a[i]);const fx=(x+0.5)/2-0.5,fy=(y+0.5)/2-0.5;
+      for(let k=0;k<3;k++){const own=p.a[i]>0?p.c[i*3+k]/p.a[i]:0;p.c[i*3+k]=t*own+(1-t)*sample(fx,fy,k)}p.a[i]=1}}
   const c=L[0].c;
   for(let pass=0;pass<4;pass++)for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(!mask[i])continue;
     for(let k=0;k<3;k++)c[i*3+k]=(c[i*3+k]*2+c[(i-1)*3+k]+c[(i+1)*3+k]+c[(i-w)*3+k]+c[(i+w)*3+k])/6}
   for(let i=0;i<w*h;i++)if(mask[i]){d[i*4]=c[i*3];d[i*4+1]=c[i*3+1];d[i*4+2]=c[i*3+2]}
 }
-
 function cropPhoto(it,x,y,w,h,tboxes){
   const k=it.ow/it.w,cw=Math.max(1,Math.round(w*k)),ch=Math.max(1,Math.round(h*k));
   const c=document.createElement('canvas');c.width=cw;c.height=ch;const g=c.getContext('2d');
@@ -411,6 +416,201 @@ showpage
 `;
 }
 
+
+// ---------------------------------------------------------------------------
+// Photo refinement (async, after the SVG exists)
+// ---------------------------------------------------------------------------
+// The model places photos and live text only approximately, so three
+// problems survive cleanSvg: (1) old baked-in text inside a photo that the
+// live text does not sit on, (2) a photo crop that spills over a panel next
+// to it (logo box, sidebar), (3) a photo drawn below the card it belongs in.
+// refinePhotos fixes them without AI:
+//   * each photo moves to just above the smallest filled shape that contains
+//     it (its card / frame), so it is neither hidden nor drawn over neighbours,
+//   * an edge strip of the photo that runs under a large opaque panel next
+//     to it is trimmed off,
+//   * the crop is re-cut from the source and its baked-in text is found by
+//     OCR (injected) and removed by inpainting (injected), with the
+//     live-text heuristic as fallback.
+
+const SHAPE_SEL = 'rect,circle,ellipse,polygon,polyline,path';
+
+// OCR / inpaint engines load from a CDN; never let a slow load hang a run.
+function withTimeout(promise, ms, label) {
+  let t = null;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { t = setTimeout(() => reject(new Error(`${label} timed out`)), ms); }),
+  ]).finally(() => clearTimeout(t));
+}
+
+function boxOfElement(el, vb) {
+  let bb, m;
+  try { bb = el.getBBox(); m = el.getCTM(); } catch (e) { return null; }
+  if (!bb || !m) return null;
+  const pts = [[bb.x, bb.y], [bb.x + bb.width, bb.y], [bb.x, bb.y + bb.height], [bb.x + bb.width, bb.y + bb.height]]
+    .map(([x, y]) => [m.a * x + m.c * y + m.e - vb[0], m.b * x + m.d * y + m.f - vb[1]]);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+}
+
+const inter = (a, b) => {
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  const w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
+};
+const contains = (outer, inner, tol) => outer.x <= inner.x + tol && outer.y <= inner.y + tol
+  && outer.x + outer.w >= inner.x + inner.w - tol && outer.y + outer.h >= inner.y + inner.h - tol;
+
+/** Same push-pull fill as the heuristic, for whole boxes (inpaint fallback). */
+export function fillBoxesOnCanvas(canvas, boxes) {
+  const g = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  const id = g.getImageData(0, 0, w, h);
+  const mask = new Uint8Array(w * h);
+  for (const b of boxes) {
+    const x0 = Math.max(0, Math.floor(b.x)), y0 = Math.max(0, Math.floor(b.y));
+    const x1 = Math.min(w, Math.ceil(b.x + b.w)), y1 = Math.min(h, Math.ceil(b.y + b.h));
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask[y * w + x] = 1;
+  }
+  fillHoles(id.data, mask, w, h);
+  g.putImageData(id, 0, 0);
+  return canvas.toDataURL('image/jpeg', 0.9);
+}
+
+/**
+ * ocr(canvas) -> Promise<[{x,y,w,h}]> boxes of text in canvas pixels (optional)
+ * inpaint(canvas, boxes) -> Promise<dataUrl> (optional; falls back to a fill)
+ * onProgress(label)
+ */
+export async function refinePhotos(it, svg, { ocr, inpaint, onProgress } = {}) {
+  const say = (l) => { if (typeof onProgress === 'function') onProgress(l); };
+  const d = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const r = d.documentElement;
+  if (d.querySelector('parsererror') || r.tagName !== 'svg') return svg;
+  const photos = [...r.querySelectorAll('image')];
+  if (!photos.length || !it || !it.bmp) return svg;
+  const vb = (r.getAttribute('viewBox') || `0 0 ${it.w} ${it.h}`).split(/[\s,]+/).map(Number);
+  const W = vb[2] || it.w, H = vb[3] || it.h;
+
+  // ---- measure everything once on a mounted copy (same element order as d)
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;opacity:0;pointer-events:none';
+  const live = document.importNode(r, true);
+  live.setAttribute('width', W); live.setAttribute('height', H);
+  host.appendChild(live); document.body.appendChild(host);
+  const shapesD = [...r.querySelectorAll(SHAPE_SEL)];
+  const shapesL = [...live.querySelectorAll(SHAPE_SEL)];
+  const imagesL = [...live.querySelectorAll('image')];
+  const shapeInfo = [];
+  const photoInfo = [];
+  try {
+    shapesL.forEach((el, i) => {
+      if (el.closest('defs,clipPath,mask,pattern,symbol,marker')) return;
+      const c = getComputedStyle(el);
+      if (c.fill === 'none' || c.fill === 'transparent' || c.display === 'none') return;
+      const op = parseFloat(c.opacity) * parseFloat(c.fillOpacity || '1');
+      const b = boxOfElement(el, vb);
+      if (b && b.w > 2 && b.h > 2) shapeInfo.push({ i, b, opaque: op >= 0.85 });
+    });
+    imagesL.forEach((el, i) => {
+      const b = boxOfElement(el, vb);
+      photoInfo.push({ i, b });
+    });
+  } finally { host.remove(); }
+
+  const order = new Map();
+  [...r.querySelectorAll('*')].forEach((el, n) => order.set(el, n));
+  const canvasArea = W * H;
+
+  photos.forEach((im, pi) => {
+    const P = photoInfo[pi] && photoInfo[pi].b;
+    if (!P || P.w < 4 || P.h < 4) return;
+    // (3) container: the smallest filled shape that holds the photo
+    let best = null;
+    for (const s of shapeInfo) {
+      const el = shapesD[s.i];
+      if (!el || el.contains(im)) continue;
+      if (!contains(s.b, P, 4)) continue;
+      const a = s.b.w * s.b.h;
+      if (a >= canvasArea * 0.97) continue; // the page background: not a container
+      if (!best || a < best.a) best = { el, a, b: s.b };
+    }
+    if (best && (order.get(best.el) || 0) > (order.get(im) || 0)) {
+      // container is drawn after the photo and would hide it: move photo above it
+      const node = im.parentNode && im.parentNode.tagName === 'g' && im.parentNode.children.length === 1 ? im.parentNode : im;
+      best.el.parentNode.insertBefore(node, best.el.nextSibling);
+    }
+    // (2) trim edge strips that run under a large opaque neighbour
+    let x0 = P.x, y0 = P.y, x1 = P.x + P.w, y1 = P.y + P.h;
+    for (const s of shapeInfo) {
+      if (!s.opaque) continue;
+      const el = shapesD[s.i];
+      if (!el || el === (best && best.el) || el.contains(im)) continue;
+      if (contains(s.b, P, 4) || contains(P, s.b, 0)) continue;
+      if (s.b.w * s.b.h < canvasArea * 0.004) continue;
+      const I = inter(s.b, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      if (!I) continue;
+      const pw = x1 - x0, ph = y1 - y0;
+      if (I.h >= 0.7 * ph && I.w <= 0.35 * pw) {
+        if (I.x <= x0 + 2) x0 = I.x + I.w; else if (I.x + I.w >= x1 - 2) x1 = I.x;
+      } else if (I.w >= 0.7 * pw && I.h <= 0.35 * ph) {
+        if (I.y <= y0 + 2) y0 = I.y + I.h; else if (I.y + I.h >= y1 - 2) y1 = I.y;
+      }
+    }
+    if (x1 - x0 >= 8 && y1 - y0 >= 8 && (x0 !== P.x || y0 !== P.y || x1 !== P.x + P.w || y1 !== P.y + P.h)) {
+      // the photo element may carry a transform; adjust in its own units only when it has none
+      if (!im.getAttribute('transform') && !(im.parentNode && im.parentNode.getAttribute && im.parentNode.getAttribute('transform'))) {
+        const ix = parseFloat(im.getAttribute('x')) || 0, iy = parseFloat(im.getAttribute('y')) || 0;
+        const iw = parseFloat(im.getAttribute('width')) || P.w, ih = parseFloat(im.getAttribute('height')) || P.h;
+        const sx = iw / P.w, sy = ih / P.h;
+        im.setAttribute('x', ix + (x0 - P.x) * sx);
+        im.setAttribute('y', iy + (y0 - P.y) * sy);
+        im.setAttribute('width', (x1 - x0) * sx);
+        im.setAttribute('height', (y1 - y0) * sy);
+        photoInfo[pi].b = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      }
+    }
+  });
+
+  // (1) re-cut each photo from the source and remove its baked-in text
+  const tboxes = textBoxesOf(r, it);
+  const k = it.ow / it.w;
+  let ocrBroken = false; // one failed/timed-out OCR load: skip it for the other photos
+  for (let pi = 0; pi < photos.length; pi++) {
+    const im = photos[pi];
+    const P = photoInfo[pi] && photoInfo[pi].b;
+    if (!P || P.w < 8 || P.h < 8) continue;
+    if (im.getAttribute('transform') || (im.parentNode && im.parentNode.getAttribute && im.parentNode.getAttribute('transform'))) continue;
+    say(`Cleaning photo ${pi + 1} of ${photos.length}…`);
+    const cw = Math.max(1, Math.round(P.w * k)), ch = Math.max(1, Math.round(P.h * k));
+    const c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    c.getContext('2d').drawImage(it.bmp, P.x * k, P.y * k, P.w * k, P.h * k, 0, 0, cw, ch);
+    let url = null;
+    if (typeof ocr === 'function' && !ocrBroken) {
+      try {
+        // first call also loads the OCR engine, so it gets longer
+        const found = (await withTimeout(Promise.resolve(ocr(c)), pi === 0 ? 45000 : 25000, 'OCR')) || [];
+        if (found.length) {
+          const pad = (b) => { const m = Math.max(3, b.h * 0.35); return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m }; };
+          const boxes = found.map(pad);
+          if (typeof inpaint === 'function') {
+            try { url = await withTimeout(Promise.resolve(inpaint(c, boxes)), 30000, 'Inpaint'); } catch (e) { url = null; }
+          }
+          if (!url) url = fillBoxesOnCanvas(c, boxes);
+        }
+      } catch (e) { url = null; ocrBroken = true; }
+    }
+    if (!url) url = cropPhoto(it, P.x, P.y, P.w, P.h, tboxes);
+    im.removeAttribute('href');
+    im.removeAttributeNS(XL, 'href');
+    im.setAttribute('href', url);
+  }
+  return ilFix(new XMLSerializer().serializeToString(d));
+}
+
 // ---------------------------------------------------------------------------
 // Orchestration
 // ---------------------------------------------------------------------------
@@ -451,7 +651,7 @@ function stitch(acc, more) {
  * isStopped() — checked between calls.
  * Returns { svg, ctx, photoMode } where photoMode is 'model' | 'placed' | 'none'.
  */
-export async function rebuildSvg(file, { keepPhotos = true, font, visionCall, onProgress, isStopped } = {}) {
+export async function rebuildSvg(file, { keepPhotos = true, font, visionCall, onProgress, isStopped, ocr, inpaint } = {}) {
   const say = (l, n) => { if (typeof onProgress === 'function') onProgress(l, n); };
   const stop = () => { if (typeof isStopped === 'function' && isStopped()) throw new StoppedError(); };
   say('Preparing image…');
@@ -484,6 +684,11 @@ export async function rebuildSvg(file, { keepPhotos = true, font, visionCall, on
       if (e instanceof StoppedError) throw e;
       // photo fallback is best-effort: keep the vector result
     }
+  }
+  if (keepPhotos && /<image[\s>]/.test(svg)) {
+    stop();
+    say('Removing old text from photos…');
+    try { svg = await refinePhotos(ctx, svg, { ocr, inpaint, onProgress: (l) => say(l) }); } catch (e) { /* keep the unrefined result */ }
   }
   return { svg, ctx, photoMode };
 }
