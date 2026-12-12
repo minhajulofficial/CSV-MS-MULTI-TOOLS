@@ -17,6 +17,7 @@ export default function TextBadge() {
       fileStem="badges"
       transparentOption
       extra={[
+        { key: 'look', label: 'Look', options: ['colour', 'vintage mono', 'red labels'], initial: 'colour' },
         { key: 'layout', label: 'Layout', options: ['single', 'set of 6', 'set of 9'], initial: 'set of 6' },
         { key: 'shadow', label: 'Drop shadow', options: ['on', 'off'], initial: 'on' },
         { key: 'text', type: 'text', label: 'Text (single badge)', placeholder: 'Empty = random sale words', initial: '', maxLength: 28 },

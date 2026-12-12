@@ -133,12 +133,22 @@ function badge(rng, shape, cx, cy, S, word, colors, shadow) {
   return parts.join('');
 }
 
-export function buildBadges({ width: W, height: H, style = 'random', palette = 'random', layout = 'single', text = '', shadow = 'on', background = 'palette', seed }) {
+export function buildBadges({ width: W, height: H, style = 'random', palette = 'random', layout = 'single', text = '', shadow = 'on', background = 'palette', look = 'colour', seed }) {
   const rng = makeRng(seed);
   const pal = resolvePalette(palette, rng);
-  const bg = pal.colors[0];
+  let bg = pal.colors[0];
   const inks = pal.colors.slice(1).filter((c) => Math.abs(luminance(c) - luminance(bg)) > 0.12);
-  const fills = inks.length ? inks : pal.colors.slice(1);
+  let fills = inks.length ? inks : pal.colors.slice(1);
+  if (look === 'vintage mono') {
+    // One-colour retro labels (whiskey / barber / premium-quality look).
+    const darkSheet = rng.chance(0.5);
+    bg = darkSheet ? '#17171A' : '#F2ECDF';
+    fills = [darkSheet ? '#EDE4CF' : '#1D1D1F'];
+    shadow = 'off';
+  } else if (look === 'red labels') {
+    bg = rng.pick(['#FFFFFF', '#F4F4F4']);
+    fills = ['#D7262E', '#B71C24', '#E53935'];
+  }
   const n = layout === 'set of 9' ? 9 : layout === 'set of 6' ? 6 : 1;
   const cols = n === 9 ? 3 : n === 6 ? 3 : 1;
   const rows = Math.ceil(n / cols);

@@ -160,6 +160,7 @@ export const STOCK_BUILDER_SUBTOOLS = [
   { id: 'lightflare', label: 'Light Flare', order: 7 },
   { id: 'stagefx', label: 'Stage FX', order: 8 },
   { id: 'spotlight', label: 'Spotlight', order: 9 },
+  { id: 'star', label: 'Star Pattern', order: 10 },
   { id: 'heart', label: 'Heart Pattern', order: 10 },
   { id: 'frame', label: 'Frame Cutout', order: 11 },
   { id: 'letter', label: 'Cutout Letter', order: 12 },
@@ -173,7 +174,7 @@ export const STOCK_BUILDER_SUBTOOLS = [
 export const STOCK_BUILDER_GROUPS = [
   { id: 'backgrounds', label: 'Backgrounds', ids: ['mesh', 'waves', 'neon', 'poster', 'dark', 'halftone'] },
   { id: 'light', label: 'Light & Stage', ids: ['lightflare', 'stagefx', 'spotlight'] },
-  { id: 'patterns', label: 'Patterns', ids: ['pattern', 'heart'] },
+  { id: 'patterns', label: 'Patterns', ids: ['pattern', 'star', 'heart'] },
   { id: 'paper', label: 'Paper, Stickers & Text', ids: ['frame', 'letter', 'bubble', 'paper', 'sticky', 'badge'] },
 ];
 

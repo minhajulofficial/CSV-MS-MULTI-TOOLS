@@ -8,7 +8,9 @@
 
 import { makeRng, resolvePalette, fx, luminance, mix } from './stockPalettes.js';
 
-export const PATTERN_STYLES = ['wavy lines', 'line geometric', 'memphis', 'terrazzo', 'floral', 'bauhaus', 'polka', 'gingham', 'stripes', 'scallop', 'sparkles', 'hearts', 'confetti', 'leaves'];
+export const STAR_STYLES = ['stars', 'star grid', 'outline stars', 'sparkles', 'confetti'];
+export const HEART_STYLES = ['hearts', 'heart grid', 'retro hearts', 'outline hearts'];
+export const PATTERN_STYLES = ['stars', 'star grid', 'outline stars', 'heart grid', 'retro hearts', 'outline hearts', 'wavy lines', 'line geometric', 'memphis', 'terrazzo', 'floral', 'bauhaus', 'polka', 'gingham', 'stripes', 'scallop', 'sparkles', 'hearts', 'confetti', 'leaves'];
 
 const r2 = (v) => fx(v);
 
@@ -106,7 +108,38 @@ function tileContent(st, rng, T, pal) {
   const parts = [];
   const P = () => rng.pick(ink);
 
-  if (st === 'wavy lines') {
+  if (st === 'star grid' || st === 'heart grid') {
+    // Classic half-drop grid of one motif in two sizes.
+    const k = 2;
+    const s = T / k;
+    const c1 = P();
+    let c2 = P();
+    if (c2 === c1 && ink.length > 1) c2 = ink[(ink.indexOf(c1) + 1) % ink.length];
+    for (let i = 0; i < k; i++) {
+      for (let j = 0; j < k; j++) {
+        const big = [i * s + s / 2, j * s + s / 2];
+        const small = [i * s, j * s];
+        if (st === 'star grid') {
+          parts.push(`<polygon points="${star(big[0], big[1], s * 0.3, 0.42, 5, 0)}" fill="${c1}"/>`);
+          parts.push(wrapped(T, small[0], small[1], s * 0.15, (X, Y) => `<polygon points="${star(X, Y, s * 0.14, 0.42, 5, 0)}" fill="${c2}"/>`));
+        } else {
+          parts.push(`${heart(big[0], big[1], s * 0.55, 0)} fill="${c1}"/>`);
+          parts.push(wrapped(T, small[0], small[1], s * 0.2, (X, Y) => `${heart(X, Y, s * 0.26, 0)} fill="${c2}"/>`));
+        }
+      }
+    }
+  } else if (st === 'retro hearts') {
+    // Concentric hearts on a grid — the 70s groovy look.
+    const k = 2;
+    const s = T / k;
+    const cs = rng.shuffle(ink).slice(0, 3);
+    for (let i = 0; i < k; i++) {
+      for (let j = 0; j < k; j++) {
+        const cx = i * s + s / 2, cy = j * s + s / 2 + s * 0.05;
+        [1.0, 0.74, 0.48, 0.24].forEach((f, n) => parts.push(`${heart(cx, cy, s * 0.95 * f, 0)} fill="${n % 2 ? bg : cs[(i + j + (n >> 1)) % cs.length]}"/>`));
+      }
+    }
+  } else if (st === 'wavy lines') {
     // Op-art wavy stroke lines; whole sine periods per tile keep the wrap.
     const k = rng.pick([6, 8, 10]);
     const gap = T / k;
@@ -210,8 +243,8 @@ function tileContent(st, rng, T, pal) {
     }
   } else {
     // Scattered motif styles.
-    const density = { memphis: 14, terrazzo: 24, floral: 7, sparkles: 10, hearts: 8, confetti: 22, leaves: 11 }[st] || 12;
-    const sizeK = { memphis: 0.1, terrazzo: 0.06, floral: 0.2, sparkles: 0.13, hearts: 0.18, confetti: 0.05, leaves: 0.2 }[st] || 0.1;
+    const density = { stars: 14, 'outline stars': 12, 'outline hearts': 9, memphis: 14, terrazzo: 24, floral: 7, sparkles: 10, hearts: 8, confetti: 22, leaves: 11 }[st] || 12;
+    const sizeK = { stars: 0.1, 'outline stars': 0.11, 'outline hearts': 0.16, memphis: 0.1, terrazzo: 0.06, floral: 0.2, sparkles: 0.13, hearts: 0.18, confetti: 0.05, leaves: 0.2 }[st] || 0.1;
     const pts = scatter(rng, T, density, T * sizeK * 1.9);
     // Floral: leaves fill the gaps between flowers.
     if (st === 'floral') {
@@ -249,6 +282,13 @@ function tileContent(st, rng, T, pal) {
         fn = rng.chance(0.25)
           ? (X, Y) => `<circle cx="${r2(X)}" cy="${r2(Y)}" r="${r2(s * 0.1)}" fill="${c}"/>`
           : (X, Y) => `${sparkle(X, Y, r, 0)} fill="${c}"/>`;
+      } else if (st === 'stars' || st === 'outline stars') {
+        const r = s * (rng.chance(0.35) ? 0.45 : 0.7);
+        const ol = st === 'outline stars';
+        fn = (X, Y) => `<polygon points="${star(X, Y, r, 0.42, 5, (rot * Math.PI) / 180)}" ${ol ? `fill="none" stroke="${c}" stroke-width="${r2(r * 0.12)}" stroke-linejoin="round"` : `fill="${c}"`}/>`;
+      } else if (st === 'outline hearts') {
+        const tilt = rng.range(-25, 25);
+        fn = (X, Y) => `${heart(X, Y, s, tilt)} fill="none" stroke="${c}" stroke-width="${r2(s * 0.06)}"/>`;
       } else if (st === 'hearts') {
         const tilt = rng.range(-25, 25);
         fn = (X, Y) => `${heart(X, Y, s, tilt)} fill="${c}"/>`;

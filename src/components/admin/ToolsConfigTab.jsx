@@ -45,6 +45,7 @@ const SUBTOOL_ICONS = {
   paper: Scissors,
   pattern: Shapes,
   badge: Badge,
+  star: Star,
   heart: Heart,
   sticky: SquareStack,
   stagefx: Tv,

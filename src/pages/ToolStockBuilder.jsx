@@ -20,7 +20,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Layers, Flame, Heart, Zap, Newspaper,
   Image as ImageIcon, Tags, Scissors, Grid3x3, Tv,
-  Badge, Wand2, Lightbulb, SquareStack, Sun, Blend, Waves, LayoutGrid,
+  Badge, Star, Wand2, Lightbulb, SquareStack, Sun, Blend, Waves, LayoutGrid,
   Search, X, ShieldCheck, FileType2, Cpu,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
@@ -40,6 +40,7 @@ import {
 
 import NeonBackground from '../tools/stock/NeonBackground';
 import HeartPattern from '../tools/stock/HeartPattern';
+import StarPattern from '../tools/stock/StarPattern';
 import StickyNote from '../tools/stock/StickyNote';
 import AbstractPoster from '../tools/stock/AbstractPoster';
 import DarkArt from '../tools/stock/DarkArt';
@@ -70,6 +71,7 @@ const SUBTOOL_ICONS = {
   lightflare: Sun,
   stagefx: Tv,
   spotlight: Lightbulb,
+  star: Star,
   heart: Heart,
   frame: Grid3x3,
   letter: Tags,
@@ -86,12 +88,13 @@ const SUBTOOL_BLURBS = {
   neon: 'Glowing neon light backgrounds',
   poster: 'Bold abstract orbit posters',
   dark: 'Tech circuit board backgrounds',
-  halftone: 'Y2K halftone shapes & dots',
+  halftone: 'Y2K halftone shape sheets',
   lightflare: 'Lens flares, bokeh & light rays',
   stagefx: 'Concert stage light beams',
   spotlight: 'Coloured spotlight stage scenes',
-  heart: 'Heart illustrations & patterns',
-  frame: 'Paper frame cut-out compositions',
+  star: 'Seamless star & sparkle patterns',
+  heart: 'Seamless heart patterns',
+  frame: 'Wavy, memphis & blob frames',
   letter: 'Ransom-note cut-out lettering',
   bubble: 'Crumpled-paper & comic bubble sets',
   paper: 'Ripped edges, torn strips & notes',
@@ -115,6 +118,7 @@ function renderTool(id) {
     case 'bubble': return <PaperSpeechBubble />;
     case 'paper': return <TornPaperSticker />;
     case 'badge': return <TextBadge />;
+    case 'star': return <StarPattern />;
     case 'heart': return <HeartPattern />;
     case 'sticky': return <StickyNote />;
     case 'stagefx': return <StageFX />;
