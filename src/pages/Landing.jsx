@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Sparkles, Zap, ArrowRight, Check, Play,
@@ -6,7 +6,7 @@ import {
   Palette, Hash, FileSymlink, Puzzle, Globe, Plus,
   SquareStack, BadgeCheck, Dices, Layers, Users, Clock,
   TrendingUp, ExternalLink, MousePointerClick, Star,
-  Shapes, PenTool, Grid3x3, FileImage, Crown,
+  Shapes, PenTool, Grid3x3, FileImage, Crown, RefreshCw, Search,
 } from 'lucide-react';
 import { normalizeFreePlan, buildPricingTiers } from '../utils/pricing';
 import PricingSection from '../components/PricingSection';
@@ -19,7 +19,54 @@ import SiteMeta from '../components/SiteMeta';
 import TutorialModal from '../components/popups/TutorialModal';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useAuth } from '../contexts/AuthContext';
-import { DEFAULT_TOOLS, isAdmin } from '../services/userService';
+import { DEFAULT_TOOLS, isAdmin, getToolOrder, getToolSection, NAV_GROUPS } from '../services/userService';
+
+// Real Stock Builder engines, lazy-loaded so they never slow the first
+// paint. Each builder returns { svg } and takes ~1–7 ms at 600px.
+const ART = {
+  occasion: { label: 'Occasion Studio', hash: 'seasonal', load: () => import('../tools/stock/occasionEngine').then((m) => m.buildOccasion) },
+  texture: { label: 'Texture Studio', hash: 'texture', load: () => import('../tools/stock/textureEngine').then((m) => m.buildTexture) },
+  pattern: { label: 'Pattern Studio', hash: 'patternpro', load: () => import('../tools/stock/patternStudioEngine').then((m) => m.buildPatternStudio) },
+  scene: { label: 'Scene Illustration', hash: 'scenes', load: () => import('../tools/stock/sceneEngine').then((m) => m.buildScene) },
+  elements: { label: 'Elements Studio', hash: 'elements', load: () => import('../tools/stock/elementsStudioEngine').then((m) => m.buildElements) },
+  mesh: { label: 'Mesh Gradient', hash: 'mesh', load: () => import('../tools/stock/meshGradientEngine').then((m) => m.buildMeshGradient) },
+  neon: { label: 'Neon Background', hash: 'neon', load: () => import('../tools/stock/neonEngine').then((m) => m.buildNeon) },
+  lowpoly: { label: 'Low Poly', hash: 'lowpoly', load: () => import('../tools/stock/moreEngines').then((m) => m.buildLowPoly) },
+};
+
+function useLiveArt(ids, size = 600) {
+  const [tiles, setTiles] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const key = ids.join(',');
+  const make = useCallback(async () => {
+    setBusy(true);
+    const list = key.split(',');
+    try {
+      const builders = await Promise.all(list.map((id) => ART[id].load()));
+      setTiles(builders.map((build, i) => {
+        const art = ART[list[i]];
+        try {
+          const seed = Math.floor(Math.random() * 2147483646) + 1;
+          const out = build({ width: size, height: size, seed });
+          return { id: list[i], ...art, url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(out.svg)}` };
+        } catch {
+          return { id: list[i], ...art, url: null };
+        }
+      }));
+    } catch {
+      setTiles([]);
+    }
+    setBusy(false);
+  }, [key, size]);
+  useEffect(() => { make(); }, [make]);
+  return { tiles, busy, make };
+}
+
+function ArtTile({ tile, label, className = '' }) {
+  return tile?.url
+    ? <img src={tile.url} alt={`${label} — generated live`} loading="lazy" className={`w-full h-full object-cover ${className}`} />
+    : <div className={`w-full h-full animate-pulse bg-gray-200 dark:bg-gray-800 ${className}`} />;
+}
 
 export default function Landing() {
   const { settings } = useSiteSettings();
@@ -139,7 +186,8 @@ export default function Landing() {
           <Hero loggedIn={loggedIn} freeCredits={freePlan.credits} onDemo={() => setShowTutorial(true)} brand={brand} />
           <BannerSlider />
           <AdSlot slotId="landing-hero" />
-          <ToolsGrid tools={settings?.tools} />
+          <ToolsGrid settings={settings} />
+          <LiveGallery />
           <PlatformStrip />
           <ExtensionsPanel />
           <HowItWorks />
@@ -173,7 +221,10 @@ export default function Landing() {
 
 /* ---------------------------------- HERO ---------------------------------- */
 
+const HERO_ART = ['scene', 'pattern', 'occasion', 'mesh'];
+
 function Hero({ loggedIn, freeCredits, onDemo, brand }) {
+  const heroArt = useLiveArt(HERO_ART, 400);
   const perks = ['25+ AI Tools', '33 Stock Studios', 'Batch Processing', '4MP+ Exports', 'Built for Creators'];
   return (
     <section className="relative overflow-hidden rounded-3xl mt-4 mb-10 bg-gradient-to-br from-white via-th-tint to-th-soft dark:from-gray-900 dark:via-green-950/30 dark:to-gray-900 border border-gray-100 dark:border-gray-800">
@@ -235,17 +286,29 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
             </div>
             <div className="grid grid-cols-[110px_1fr] bg-white dark:bg-gray-900">
               <div className="bg-gray-50 dark:bg-gray-950 p-2.5 space-y-1 border-r border-gray-100 dark:border-gray-800">
-                {['Dashboard', 'AI Tools', 'My Projects', 'Exports', 'Credits', 'Support'].map((n, i) => (
+                {['Main Tools', 'Stock Builder', 'AI Tools', 'Design Studio', 'Convert & Clean', 'Research'].map((n, i) => (
                   <div key={n} className={`px-2 py-1.5 rounded-lg text-[9px] font-semibold ${i === 1 ? 'bg-th-primary text-white' : 'text-gray-500 dark:text-gray-400'}`}>{n}</div>
                 ))}
               </div>
               <div className="p-3">
-                <p className="text-[11px] font-extrabold mb-0.5">Generate Metadata</p>
-                <p className="text-[9px] text-gray-400 mb-2">Describe your image</p>
-                <div className="rounded-lg border border-dashed border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950 h-16 flex items-center justify-center text-[9px] text-gray-400 mb-2">Drop image here or browse</div>
-                <div className="h-1.5 rounded bg-gray-100 dark:bg-gray-800 mb-1" />
-                <div className="h-1.5 rounded bg-gray-100 dark:bg-gray-800 w-2/3 mb-2" />
-                <div className="rounded-lg bg-th-primary text-white text-[9px] font-bold text-center py-1.5">Generate</div>
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <p className="text-[11px] font-extrabold leading-tight">Stock Image Builder</p>
+                    <p className="text-[9px] text-gray-400">33 studios · 4MP+ export</p>
+                  </div>
+                  <button onClick={heroArt.make} disabled={heroArt.busy} title="Generate new images"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-th-primary hover:bg-th-primary-dark text-white text-[9px] font-bold disabled:opacity-60">
+                    <RefreshCw size={9} className={heroArt.busy ? 'animate-spin' : ''} /> Generate
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {HERO_ART.map((id, i) => (
+                    <div key={id} className="relative aspect-square rounded-md overflow-hidden bg-gray-100 dark:bg-gray-800">
+                      <ArtTile tile={heroArt.tiles[i]} label={ART[id].label} />
+                      <span className="absolute left-1 bottom-1 px-1 py-0.5 rounded bg-black/55 text-white text-[7px] font-bold">{ART[id].label}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -253,8 +316,8 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
           <div className="absolute -right-2 md:-right-4 top-16 rounded-xl bg-white dark:bg-gray-900 shadow-xl border border-gray-100 dark:border-gray-800 px-3 py-2 flex items-center gap-2">
             <span className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/30 text-amber-500 flex items-center justify-center"><Zap size={14} /></span>
             <div>
-              <p className="text-[10px] font-extrabold leading-tight">Faster Workflow</p>
-              <p className="text-[9px] text-gray-400 leading-tight">Higher Earnings</p>
+              <p className="text-[10px] font-extrabold leading-tight">New Every Click</p>
+              <p className="text-[9px] text-gray-400 leading-tight">Never the same image twice</p>
             </div>
           </div>
           {/* floating: earnings */}
@@ -277,7 +340,10 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
 
 /* ------------------------------- TOOLS GRID ------------------------------- */
 
-function ToolsGrid({ tools }) {
+function ToolsGrid({ settings }) {
+  const tools = settings?.tools;
+  const [tab, setTab] = useState('all');
+  const [q, setQ] = useState('');
   const defs = [
     { key: 'generator', to: '/tools/generator', label: 'AI Metadata Generator', Icon: Sparkles, blurb: 'Generate titles, descriptions and keywords optimized for Adobe Stock, Shutterstock, Freepik and more.' },
     { key: 'stockBuilder', to: '/tools/stock-builder', label: 'Stock Image Builder', Icon: SquareStack, blurb: '33 studios — textures, patterns, occasions, scenes and more. Every image is new, exported at 4MP+.', isNew: true },
@@ -299,11 +365,19 @@ function ToolsGrid({ tools }) {
     { key: 'adobeTracker', to: '/tools/adobe-tracker', label: 'Adobe Stock Tracker', Icon: TrendingUp, blurb: 'Follow what sells on Adobe Stock and spot rising topics.' },
   ];
 
-  const items = defs
-    .map((t) => ({ ...t, cfg: { ...DEFAULT_TOOLS[t.cfgKey || t.key], ...((tools || {})[t.cfgKey || t.key] || {}) } }))
-    .filter((t) => t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled');
-
-  if (!items.length) return null;
+  // Admin order + group (same as the sidebar); ties keep this list's order.
+  const all = defs
+    .map((t, i) => {
+      const k = t.cfgKey || t.key;
+      return { ...t, i, cfg: { ...DEFAULT_TOOLS[k], ...((tools || {})[k] || {}) }, order: getToolOrder(settings, k), group: getToolSection(settings, k) };
+    })
+    .filter((t) => t.cfg.enabled !== false && t.cfg.accessLevel !== 'disabled')
+    .sort((a, b) => (a.order - b.order) || (a.i - b.i));
+  if (!all.length) return null;
+  const groups = NAV_GROUPS.filter((g) => all.some((t) => t.group === g.id));
+  const needle = q.trim().toLowerCase();
+  const items = all.filter((t) => (tab === 'all' || t.group === tab)
+    && (!needle || `${t.label} ${t.blurb}`.toLowerCase().includes(needle)));
 
   return (
     <section className="my-12">
@@ -316,6 +390,24 @@ function ToolsGrid({ tools }) {
           From idea to upload — CSV Tree gives you all the tools to create, optimize and manage your microstock assets faster than ever.
         </p>
       </div>
+      <div className="flex flex-col md:flex-row md:items-center gap-3 mb-5">
+        <div className="flex gap-1.5 overflow-x-auto pb-1 flex-1">
+          {[{ id: 'all', label: `All tools (${all.length})` }, ...groups].map((g) => (
+            <button key={g.id} onClick={() => setTab(g.id)}
+              className={`shrink-0 px-3.5 py-1.5 rounded-full text-[11px] font-bold border transition-all ${tab === g.id
+                ? 'bg-th-primary border-th-primary text-white shadow'
+                : 'bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 text-gray-600 dark:text-gray-300 hover:border-th-primary'}`}>
+              {g.label}
+            </button>
+          ))}
+        </div>
+        <label className="relative md:w-56 shrink-0">
+          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tools…"
+            className="w-full pl-8 pr-3 py-2 rounded-full bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 text-[12px] outline-none focus:border-th-primary" />
+        </label>
+      </div>
+      {!items.length && <p className="text-center text-[12px] text-gray-500 py-8">No tool matches “{q}”.</p>}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {items.map(({ key, to, label, Icon, blurb, external, isNew, cfg }) => {
           const inner = (
@@ -346,12 +438,53 @@ function ToolsGrid({ tools }) {
   );
 }
 
+/* ------------------------------- LIVE GALLERY -------------------------------
+   Eight real Stock Builder images, generated in the visitor's browser. */
+const GALLERY_ART = ['occasion', 'texture', 'pattern', 'scene', 'elements', 'mesh', 'neon', 'lowpoly'];
+
+function LiveGallery() {
+  const { tiles, busy, make } = useLiveArt(GALLERY_ART, 600);
+  return (
+    <section className="my-12 rounded-3xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 p-5 md:p-7">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-5">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-th-primary dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
+            <SquareStack size={11} /> Stock Image Builder · Live
+          </div>
+          <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Made just now, in your browser.</h2>
+          <p className="text-[13px] text-gray-500 dark:text-gray-400 mt-1.5 max-w-xl leading-relaxed">
+            Every image below was generated the moment this page opened — 33 studios, unique on every click, exported at 4MP+ with SVG.
+          </p>
+        </div>
+        <div className="flex gap-2 shrink-0">
+          <button onClick={make} disabled={busy}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-th-primary text-[11px] font-bold uppercase tracking-wider disabled:opacity-60 transition-all">
+            <RefreshCw size={12} className={busy ? 'animate-spin' : ''} /> Generate again
+          </button>
+          <Link to="/tools/stock-builder" className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-th-primary hover:bg-th-primary-dark text-white text-[11px] font-bold uppercase tracking-wider transition-all shadow">
+            Open Builder <ArrowRight size={12} />
+          </Link>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {GALLERY_ART.map((id, i) => (
+          <Link key={id} to={`/tools/stock-builder#${ART[id].hash}`}
+            className="group relative aspect-square rounded-2xl overflow-hidden border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800">
+            <ArtTile tile={tiles[i]} label={ART[id].label} className="transition-transform duration-500 group-hover:scale-105" />
+            <span className="absolute left-2 bottom-2 px-2 py-1 rounded-lg bg-white/90 dark:bg-gray-900/90 text-[10px] font-bold shadow">{ART[id].label}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /* ------------------------------ PLATFORM STRIP ------------------------------
    Demo homepage (csv-tree-design-demos v3): dark shell strip under the
    tools grid — "Works with" the stock platforms. Uses the fixed shell
    text tokens, so it also proves the sidebar-contrast fix. */
 function PlatformStrip() {
-  const platforms = ['Adobe Stock', 'Freepik', 'Shutterstock', 'Vecteezy', 'Dreamstime'];
+  const platforms = ['Adobe Stock', 'Freepik', 'Shutterstock', 'Vecteezy', 'Depositphotos', '123RF', 'Dreamstime'];
   return (
     <section className="my-10 flex flex-wrap items-center gap-3 rounded-2xl bg-th-shell px-5 py-4 text-[13px] font-bold text-th-shell-text-muted">
       <span>Works with</span>
@@ -390,7 +523,7 @@ function ExtensionsPanel() {
           View all extensions <ArrowRight size={12} />
         </Link>
       </div>
-      <div className="grid sm:grid-cols-3 gap-3">
+      <div className="grid sm:grid-cols-2 gap-3">
         {exts.map((e) => (
           <Link key={e.name} to={e.to} className="rounded-xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 p-4 hover:shadow transition-all">
             <div className={`w-8 h-8 rounded-lg ${e.iconBg} text-white flex items-center justify-center mb-2.5`}>
@@ -409,9 +542,10 @@ function ExtensionsPanel() {
 
 function HowItWorks() {
   const steps = [
-    { n: 1, Icon: Upload, title: 'Upload or Create', body: 'Upload your image or create with AI tools.' },
-    { n: 2, Icon: Sparkles, title: 'Process with AI', body: 'Generate metadata, remove backgrounds, upscale and more.' },
-    { n: 3, Icon: Download, title: 'Export & Upload', body: 'Download ready-to-upload files for any microstock platform.' },
+    { n: 1, Icon: Upload, title: 'Upload or Create', body: 'Upload your image or make new art with Stock Builder and Icon Builder.', tools: [['Stock Builder', '/tools/stock-builder'], ['Icon Builder', '/tools/icon-builder']] },
+    { n: 2, Icon: ImageMinus, title: 'Clean & Enhance', body: 'Remove backgrounds in HD and upscale with real AI detail.', tools: [['BG Remover', '/tools/bg-remover'], ['Upscaler', '/tools/upscaler']] },
+    { n: 3, Icon: Shapes, title: 'Vectorize & Describe', body: 'Turn pixels into clean vectors, then let AI write titles and keywords.', tools: [['Vectorizer Pro', '/tools/vectorizer-pro'], ['Metadata', '/tools/generator']] },
+    { n: 4, Icon: Download, title: 'Export & Upload', body: 'Download ready-to-upload files and CSV for any microstock platform.', tools: [['Converter', '/tools/converter']] },
   ];
   return (
     <section className="my-12">
@@ -419,16 +553,21 @@ function HowItWorks() {
         <div className="inline-flex items-center gap-1.5 text-th-primary dark:text-green-400 text-[10px] font-bold uppercase tracking-[0.22em] mb-2">
           <MousePointerClick size={11} /> How It Works
         </div>
-        <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Three simple steps to upload-ready files.</h2>
+        <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Four simple steps to upload-ready files.</h2>
         <p className="text-[13px] text-gray-500 dark:text-gray-400 mt-2">Go from a single image to optimized, keyword-rich files in seconds.</p>
       </div>
-      <div className="grid md:grid-cols-3 gap-3">
+      <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3">
         {steps.map((s) => (
           <div key={s.n} className="relative rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 text-center">
             <span className="mx-auto w-9 h-9 rounded-full bg-th-primary text-white text-sm font-extrabold flex items-center justify-center shadow-lg mb-3">{s.n}</span>
             <s.Icon size={18} className="mx-auto text-th-primary mb-2" />
             <p className="text-sm font-extrabold">{s.title}</p>
             <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">{s.body}</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-1">
+              {s.tools.map(([label, to]) => (
+                <Link key={label} to={to} className="px-2 py-1 rounded-md bg-th-soft text-th-primary-dark dark:bg-green-900/40 dark:text-green-300 text-[10px] font-bold hover:bg-th-primary hover:text-white transition-colors">{label}</Link>
+              ))}
+            </div>
           </div>
         ))}
       </div>
