@@ -126,7 +126,7 @@ function rgbToLuminance(r, g, b) {
 }
 
 // Convert image to a 2D array of {char, color}.
-function imageToAsciiCells(img, width, charset, invert, color, lineHeight = CELL_ASPECT) {
+function imageToAsciiCells(img, width, charset, invert, color, lineHeight = CELL_ASPECT, autoLevels = false) {
   if (!img.naturalWidth || !img.naturalHeight) {
     throw new Error('This image has no size information (for example, an SVG without width or height).');
   }
@@ -146,6 +146,29 @@ function imageToAsciiCells(img, width, charset, invert, color, lineHeight = CELL
   ctx.drawImage(img, 0, 0, cols, rows);
   const data = ctx.getImageData(0, 0, cols, rows).data;
 
+  // Auto levels: stretch the 1st–99th percentile of luminance to the full
+  // range, so low-contrast photos use every glyph instead of 2-3 of them.
+  let lo = 0;
+  let span = 1;
+  if (autoLevels) {
+    const hist = new Uint32Array(256);
+    let total = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 8) continue;
+      hist[Math.round(rgbToLuminance(data[i], data[i + 1], data[i + 2]) * 255)] += 1;
+      total += 1;
+    }
+    if (total) {
+      let acc = 0;
+      let a = 0;
+      let b = 255;
+      for (let v = 0; v < 256; v += 1) { acc += hist[v]; if (acc >= total * 0.01) { a = v; break; } }
+      acc = 0;
+      for (let v = 255; v >= 0; v -= 1) { acc += hist[v]; if (acc >= total * 0.01) { b = v; break; } }
+      if (b - a >= 16) { lo = a / 255; span = (b - a) / 255; }
+    }
+  }
+
   const cells = new Array(rows);
   for (let y = 0; y < rows; y += 1) {
     const row = new Array(cols);
@@ -155,7 +178,7 @@ function imageToAsciiCells(img, width, charset, invert, color, lineHeight = CELL
       const g = data[i + 1];
       const b = data[i + 2];
       const a = data[i + 3];
-      const lum = a < 8 ? 0 : rgbToLuminance(r, g, b);
+      const lum = a < 8 ? 0 : Math.max(0, Math.min(1, (rgbToLuminance(r, g, b) - lo) / span));
       const idx = Math.min(ordered.length - 1, Math.floor(lum * (ordered.length - 1)));
       // Transparent pixels are always blank: without this, inverting
       // turned every transparent pixel into the densest character.
@@ -179,15 +202,19 @@ function cellsToText(cells) {
 // alpha channel (transparent pixels stay transparent).
 function cellsToPng(cells, options) {
   const { foreground, background, color, fontPx, transparent } = options;
+  // `scale` renders the same layout at 2×/4× pixel density (sharp, large
+  // PNGs for print / stock) — capped so the canvas stays under 16k px.
   const { charW, charH } = asciiCellMetrics(fontPx);
   const cols = cells[0]?.length || 0;
   const rows = cells.length;
   const width = Math.ceil(cols * charW);
   const height = Math.ceil(rows * charH);
+  const scale = Math.max(1, Math.min(Number(options.scale) || 1, 16000 / Math.max(width, height, 1)));
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
   if (!transparent) {
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, width, height);
@@ -270,6 +297,7 @@ export default function ToolAscii() {
   const [textColor, setTextColor] = useState(DEFAULT_TEXT_COLOR);
   const [transparentBg, setTransparentBg] = useState(false);
   const [invert, setInvert] = useState(false);
+  const [autoLevels, setAutoLevels] = useState(true);
   const [color, setColor] = useState(true);
   const [dragOver, setDragOver] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -299,7 +327,7 @@ export default function ToolAscii() {
     }
     let cancelled = false;
     try {
-      const result = imageToAsciiCells(img, width, charset, invert, color, lineHeight);
+      const result = imageToAsciiCells(img, width, charset, invert, color, lineHeight, autoLevels);
       if (!cancelled) {
         setCells(result);
         setConvertError(null);
@@ -311,7 +339,7 @@ export default function ToolAscii() {
       }
     }
     return () => { cancelled = true; };
-  }, [img, width, charset, invert, color, lineHeight]);
+  }, [img, width, charset, invert, color, lineHeight, autoLevels]);
 
   // Clear every trace of the loaded image: revoke its object URL and
   // drop the file, element, cells and any conversion error, so the
@@ -436,7 +464,7 @@ export default function ToolAscii() {
     downloadBlob(blob, `${baseName}-ascii.txt`);
   }
 
-  async function downloadPng() {
+  async function downloadPng(scale = 1) {
     if (!cells) return;
     try {
       const blob = await cellsToPng(cells, {
@@ -445,8 +473,9 @@ export default function ToolAscii() {
         color,
         fontPx,
         transparent: transparentBg,
+        scale,
       });
-      downloadBlob(blob, `${baseName}-ascii.png`);
+      downloadBlob(blob, `${baseName}-ascii${scale > 1 ? `-${scale}x` : ''}.png`);
     } catch (err) {
       toast.error(err?.message || 'Could not export PNG.');
     }
@@ -706,6 +735,17 @@ export default function ToolAscii() {
                   {invert ? 'Inverted' : 'Normal Tone'}
                 </button>
                 <button
+                  onClick={() => setAutoLevels((v) => !v)}
+                  title="Stretch the image's tones so every glyph gets used"
+                  className={`w-full px-3 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border ${
+                    autoLevels
+                      ? 'bg-emerald-500 border-emerald-500 text-white'
+                      : 'bg-gray-50 dark:bg-gray-800/60 border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300 hover:border-emerald-400'
+                  }`}
+                >
+                  {autoLevels ? 'Auto Contrast On' : 'Auto Contrast Off'}
+                </button>
+                <button
                   onClick={() => setColor((v) => !v)}
                   className={`w-full px-3 py-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all border flex items-center justify-center gap-2 ${
                     color
@@ -766,9 +806,14 @@ export default function ToolAscii() {
                   <button onClick={downloadTxt} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                     <Download size={12} /> .txt
                   </button>
-                  <button onClick={downloadPng} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
-                    <Download size={12} /> .png
-                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button onClick={() => downloadPng(1)} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                      <Download size={12} /> .png
+                    </button>
+                    <button onClick={() => downloadPng(4)} title="Same art at 4× resolution — sharp for print and stock" className="px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors flex items-center justify-center gap-2">
+                      <Download size={12} /> .png 4×
+                    </button>
+                  </div>
                   <button onClick={downloadSvg} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                     <Download size={12} /> .svg
                   </button>
