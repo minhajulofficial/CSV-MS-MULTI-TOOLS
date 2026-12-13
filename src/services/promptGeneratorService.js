@@ -105,6 +105,8 @@ export const RASTER_TYPES = [
   { id: 'landscape',       label: 'Landscape',       phrase: 'landscape photograph' },
 ];
 
+const PHOTO_RASTER_TYPES = new Set(['product', 'lifestyle', 'scene', 'flatlay', 'editorial', 'food', 'travel', 'corporate', 'portrait', 'landscape', 'showcase', 'mockup']);
+
 // Vector color formats.
 export const VECTOR_COLOR_FORMATS = [
   { id: 'color',     label: 'Color',           phrase: 'solid flat color fills' },
@@ -184,22 +186,27 @@ export const IP_RISK_TERMS = [
   'nike', 'adidas', 'gucci', 'louis vuitton', 'dior', 'chanel', 'versace',
   'lacoste', 'puma', 'reebok', 'apple logo', 'google logo', 'microsoft',
   'samsung logo', 'xiaomi', 'huawei', 'disney', 'mickey mouse', 'minnie mouse',
-  'star wars', 'pokemon', 'pikachu', 'mario', 'super mario', 'sonic',
+  'star wars', 'pokemon', 'pikachu', 'mario', 'super mario', 'sonic the hedgehog',
   'harry potter', 'lord of the rings', 'marvel', 'avengers', 'spider-man',
   'spiderman', 'batman', 'superman', 'wonder woman', 'iron man', 'captain america',
-  'mcdonald', 'kfc', 'burger king', 'coca-cola', 'pepsi', 'starbucks',
+  'mcdonalds', "mcdonald's", 'kfc', 'burger king', 'coca-cola', 'coca cola', 'pepsi', 'starbucks',
   'red bull', 'monster energy', 'tesla logo', 'bmw logo', 'mercedes-benz logo',
   'audi logo', 'ferrari logo', 'lamborghini', 'porsche logo', 'rolls-royce',
   'harley-davidson', 'lego', 'barbie', 'hello kitty', 'sanrio', 'garfield',
-  'peanuts', 'snoopy', 'garfield', 'trump', 'biden', 'obama', 'queen elizabeth',
+  'snoopy', 'trump', 'biden', 'obama', 'queen elizabeth',
   'taylor swift', 'beyonce', 'elon musk', 'cristiano ronaldo', 'lionel messi',
   'virat kohli', 'shah rukh khan', 'tom cruise', 'bruce lee',
 ];
 export const IP_RISK_PATTERNS = [
-  /\b(logo\sof|branded|brand name|trademark)\b/i,
-  /\b(celebrit|famous|well-known|real person)\b/i,
-  /\bcopyright(ed)?\b/i,
+  { re: /\b(logo\sof|branded|brand name|trademark)/i, label: 'brand / trademark wording' },
+  { re: /\b(celebrit|famous person|well-known person|real person)/i, label: 'real or famous person' },
+  { re: /\bcopyright(ed)?\b/i, label: 'copyrighted material' },
 ];
+
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Whole words only: plain substring matching flagged "trumpet" (Trump),
+// "marvelous" (Marvel), "diorama" (Dior), "allegory" (Lego) and so on.
+const IP_TERM_RES = IP_RISK_TERMS.map((t) => ({ t, re: new RegExp(`(^|[^a-z0-9])${escapeRe(t)}(?![a-z0-9])`, 'i') }));
 
 export const AUTO_SAFETY_NEGATIVES =
   'trademarked logos, brand names, copyrighted characters, celebrity likenesses, real people faces, watermarks, signatures, recognizable buildings';
@@ -264,6 +271,26 @@ const PROMPT_EXPANSION_SENTENCES = [
   'The {keyword} motif is woven through the scene in a subtle, consistent way that reinforces the theme.',
 ];
 
+// Expansion sentences for VECTOR prompts: the photo bank above talks about
+// light, depth and "photographed" scenes, which contradicts a flat,
+// no-shading vector brief and confuses the image model.
+const VECTOR_EXPANSION_SENTENCES = [
+  'Every shape of the {subject} is built from clean, closed paths with smooth curves and as few anchor points as possible.',
+  'Fills are solid and flat, with no gradients, shading, textures or soft shadows anywhere in the artwork.',
+  'Line weights stay consistent across the whole design, so the {subject} reads clearly at small and large sizes.',
+  'The silhouette of the {subject} is instantly recognizable, even as a single-colour shape.',
+  'Spacing between elements is even and deliberate, with no overlapping strokes or tiny gaps that break tracing.',
+  'The palette is limited and harmonious, using a few confident flat colours with strong contrast between them.',
+  'Corners are crisp where they should be and rounded only where the design calls for it, never wobbly or uneven.',
+  'The artwork sits on a plain white or transparent background, with nothing behind the {subject} to clean up.',
+  'Details are simplified into bold, readable shapes instead of fine texture, so the design scales without losing clarity.',
+  'The style is modern and timeless, suited to icons, web graphics, print and merchandise alike.',
+  'Negative space is used on purpose, giving the {subject} a clean outline and a balanced visual weight.',
+  'Proportions are balanced and symmetrical where it suits the {subject}, with a clear focal point.',
+  'The {keyword} theme carries through every element in one consistent, cohesive visual language.',
+  'Everything is centered with comfortable padding, ready to drop into layouts without extra editing.',
+];
+
 // Generic guided master prompt for the auto engine's built-in
 // "Custom topic" entry: the auto page previously offered only the
 // Firestore "Science & Space" master prompt, so users could not
@@ -304,11 +331,11 @@ export function tokenize(input) {
 export function findIpRisks(text) {
   const low = String(text || '').toLowerCase();
   const hits = [];
-  IP_RISK_TERMS.forEach((t) => {
-    if (low.includes(t)) hits.push(t);
+  IP_TERM_RES.forEach(({ t, re }) => {
+    if (re.test(low)) hits.push(t);
   });
-  IP_RISK_PATTERNS.forEach((re) => {
-    if (re.exec(low)) hits.push(re.source);
+  IP_RISK_PATTERNS.forEach(({ re, label }) => {
+    if (re.test(low)) hits.push(label);
   });
   return [...new Set(hits)];
 }
@@ -371,14 +398,19 @@ export function compileMicrostockPrompt(s = {}) {
     positive =
       `Vector stock graphic: ${subjectPhrase}. ${colorPhrase}. ${trace}. Flat ${vType.id === 'icon' ? (s.iconMode === 'multi' ? 'icon set' : 'icon') : vType.phrase}. ` +
       `Uniform style across all elements, simple silhouette, minimal detail, consistent spacing, white or transparent background, microstock-compatible. ` +
-      `Clean composition, sharp detail, professional lighting, balanced color, commercially usable, wide tonal range, tasteful negative space, consistent rendering, accurate scale and proportion, high-resolution output.`;
+      `Clean composition, crisp edges, balanced color, commercially usable, tasteful negative space, consistent rendering, accurate scale and proportion, fully scalable.`;
 
     negative = 'gradient, gradient mesh, shading, soft shadows, drop shadows, raster effects, halftone, blur, noise, texture, photorealism, depth of field, perspective distortion, blurry, low quality, low resolution, watermark, text, logo, signature, cropped, out of frame, deformed hands, extra fingers, bad anatomy, ugly, duplicate, jpeg artifacts';
   } else {
     const rType = RASTER_TYPES.find((r) => r.id === s.rasterType) || RASTER_TYPES[0];
+    // Only photo deliverables are described as photographs; textures,
+    // patterns, posters, wallpapers and backgrounds can be any medium.
+    const isPhoto = PHOTO_RASTER_TYPES.has(rType.id);
     positive =
       `A professional stock image of ${rType.phrase}: ${subject}. ` +
-      `High-resolution photograph, crisp focus, true colors, honest materials, no retouching artifacts. ` +
+      (isPhoto
+        ? 'High-resolution photograph, crisp focus, true colors, honest materials, no retouching artifacts. '
+        : 'High-resolution image, crisp detail, true colors, clean rendering, no artifacts. ') +
       `Clean composition, sharp detail, professional lighting, balanced color, commercially usable, ` +
       `wide tonal range, tasteful negative space, consistent rendering, accurate scale and proportion, high-resolution output. ` +
       `Versatile stock-ready image suitable for commercial licensing.`;
@@ -439,7 +471,7 @@ function expansionCtx(s = {}, seed = 0) {
     || keywords.join(', ')
     || String(s.referenceNote || '').trim()
     || 'subject';
-  return { subject, keyword: keywords[0] || subject, seed: Number(seed) || 0 };
+  return { subject, keyword: keywords[0] || subject, seed: Number(seed) || 0, vector: s.imageType === 'vector' };
 }
 
 /**
@@ -481,7 +513,7 @@ function expandToMinLength(text, min, ctx = {}) {
   const seed = Number(ctx.seed) || 0;
   let t = String(text || '').trim();
   // Rotate the bank by seed so variants expand with different sentences.
-  const bank = PROMPT_EXPANSION_SENTENCES.slice();
+  const bank = (ctx.vector ? VECTOR_EXPANSION_SENTENCES : PROMPT_EXPANSION_SENTENCES).slice();
   for (let i = 0; i < seed % bank.length; i++) bank.push(bank.shift());
   const fill = (s) => s.replaceAll('{subject}', subject).replaceAll('{keyword}', keyword);
   const alreadyHas = (sentence) => {
@@ -494,7 +526,7 @@ function expandToMinLength(text, min, ctx = {}) {
     t = `${t} ${fill(sentence)}`.trim();
   }
   // Bank exhausted and still short: fall back to unused tier phrases.
-  if (t.length < min) {
+  if (t.length < min && !ctx.vector) {
     const unused = DETAIL_TIERS.long.filter((p) => !t.toLowerCase().includes(p.toLowerCase()));
     if (unused.length) t = `${t} — ${unused.join(', ')}.`.trim();
   }
