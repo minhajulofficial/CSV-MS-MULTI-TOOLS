@@ -803,7 +803,7 @@ export function vectorize(img, opts = {}, onProgress = () => {}) {
   let lab = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) rgbToLab(data[i * 4], data[i * 4 + 1], data[i * 4 + 2], lab, i * 3);
   onProgress(0.12, 'Cleaning noise');
-  lab = denoiseLab(lab, W, H, mode === 'gradient' ? 6 : 9, detail === 'high' ? 1 : 2);
+  lab = denoiseLab(lab, W, H, 9, detail === 'high' ? 1 : 2);
 
   const layers = [];
   const defs = [];
