@@ -3,13 +3,15 @@
 // Removes provenance / identification metadata losslessly — pixels are never
 // re-encoded, so quality is preserved exactly:
 //
-//   * JPEG  — drops APP1 (EXIF + XMP), APP11 (C2PA manifest store), APP2 (ICC),
-//             APP13 (Photoshop/IPTC) and COM comment segments. Keeps APP0
-//             (JFIF) and APP14 (Adobe) so decoding / color stays intact.
+//   * JPEG  — drops APP1 (EXIF + XMP), APP11 (C2PA manifest store), APP13
+//             (Photoshop/IPTC), non-ICC APP2 and COM segments. Keeps APP0
+//             (JFIF), APP14 (Adobe) and the APP2 ICC profile so colour stays
+//             exact; a rotated photo gets a minimal EXIF with only the
+//             Orientation tag so it does not turn sideways.
 //   * PNG   — drops text / EXIF / time chunks: tEXt, zTXt, iTXt (XMP & C2PA
 //             live in iTXt), eXIf, tIME and caBX (C2PA JUMBF). Pixel data
 //             (IDAT) is untouched.
-//   * WebP  — drops EXIF, XMP, ICCP and C2PA chunks from the RIFF container.
+//   * WebP  — drops EXIF, XMP and C2PA chunks (ICC profile kept).
 //
 // All reading/writing happens with typed arrays — no canvas round-trip, so
 // nothing is uploaded and nothing is recompressed.
@@ -38,11 +40,9 @@
 //      throws if any C2PA/XMP/EXIF survives, so processImage() can never
 //      hand the user a download that still carries the AI label.
 //
-// NOTE (observations, behaviour deliberately unchanged):
-//   - JPEG APP2 (ICC profile) is still dropped, as the original header
-//     documents. Dropping ICC can change colour rendering on some
-//     viewers; keeping APP2 would preserve colour exactly. Decide
-//     separately — not changed here.
+// 2026-12: ICC profiles are kept (dropping them shifted colours of P3 /
+// Adobe RGB images), EXIF Orientation is preserved, and output is built
+// from slices of the input instead of one JS array push per byte.
 //   - ToolAiLabelRemover.jsx never calls gate.charge(), so runs are
 //     currently free. Credit/charging behaviour is NOT changed here.
 
@@ -77,7 +77,61 @@ function detectFormat(bytes) {
   return null;
 }
 
+// Join Uint8Array slices into one array (fast, no per-byte copies).
+function concatParts(parts) {
+  let n = 0;
+  for (const p of parts) n += p.length;
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
 // --- JPEG ---------------------------------------------------------------
+
+function isIccApp2(bytes, dataStart) {
+  return ascii(bytes, dataStart + 2, dataStart + 14) === 'ICC_PROFILE\0';
+}
+
+// Orientation (1-8) from an EXIF APP1 payload, or 0.
+function exifOrientation(bytes, dataStart, dataEnd) {
+  try {
+    if (ascii(bytes, dataStart + 2, dataStart + 6) !== 'Exif') return 0;
+    const t = dataStart + 8;
+    const le = bytes[t] === 0x49;
+    const u16 = (o) => (le ? bytes[o] | (bytes[o + 1] << 8) : (bytes[o] << 8) | bytes[o + 1]);
+    const u32 = (o) => (le ? readUint32LE(bytes, o) : readUint32BE(bytes, o));
+    const ifd = t + u32(t + 4);
+    if (ifd + 2 > dataEnd) return 0;
+    const count = u16(ifd);
+    for (let i = 0; i < count; i += 1) {
+      const e = ifd + 2 + (i * 12);
+      if (e + 12 > dataEnd) break;
+      if (u16(e) === 0x0112) return u16(e + 8);
+    }
+  } catch { /* unreadable EXIF */ }
+  return 0;
+}
+
+// APP1 segment holding a TIFF header with ONE IFD0 entry: Orientation.
+function orientationOnlyApp1(orientation) {
+  const tiff = [0x4d, 0x4d, 0x00, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0, 0, 0];
+  const payload = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+  const len = payload.length + 2;
+  return new Uint8Array([0xff, 0xe1, len >> 8, len & 0xff, ...payload]);
+}
+
+// True when an APP1 EXIF carries nothing but the Orientation tag.
+function isOrientationOnlyExif(bytes, dataStart, dataEnd) {
+  if (ascii(bytes, dataStart + 2, dataStart + 6) !== 'Exif') return false;
+  const t = dataStart + 8;
+  const le = bytes[t] === 0x49;
+  const u16 = (o) => (le ? bytes[o] | (bytes[o + 1] << 8) : (bytes[o] << 8) | bytes[o + 1]);
+  const u32 = (o) => (le ? readUint32LE(bytes, o) : readUint32BE(bytes, o));
+  const ifd = t + u32(t + 4);
+  if (ifd + 6 > dataEnd) return false;
+  return u16(ifd) === 1 && u16(ifd + 2) === 0x0112;
+}
 
 // True for segments we strip (provenance / identification metadata).
 // APP0 (JFIF) and APP14 (Adobe) are kept — they're needed for decoding/color.
@@ -95,10 +149,11 @@ export function stripJpeg(bytes) {
   if (bytes.length < 2 || bytes[0] !== 0xff || bytes[1] !== JPEG_SOI) {
     throw new Error('Invalid JPEG: missing SOI marker.');
   }
-  const out = [];
-  out.push(0xff, JPEG_SOI);
+  const parts = [bytes.subarray(0, 2)];
   let i = 2;
   let sawEoi = false;
+  let orientation = 0;
+  let orientationAt = -1; // parts index to insert the minimal EXIF after
 
   while (i < bytes.length - 1) {
     // Find the next marker start.
@@ -108,12 +163,12 @@ export function stripJpeg(bytes) {
     if (marker === 0x00) { i += 2; continue; } // stuffed byte in entropy data
 
     if (marker === JPEG_EOI) {
-      out.push(0xff, JPEG_EOI);
+      parts.push(bytes.subarray(i, i + 2));
       sawEoi = true;
       break;
     }
     if (isStandaloneMarker(marker)) {
-      out.push(0xff, marker);
+      parts.push(bytes.subarray(i, i + 2));
       i += 2;
       continue;
     }
@@ -132,10 +187,11 @@ export function stripJpeg(bytes) {
       throw new Error('Truncated JPEG: segment length runs past the end of the file.');
     }
 
-    if (!isMetadataSegment(marker)) {
-      out.push(0xff, marker);
-      for (let j = dataStart; j < dataEnd; j++) out.push(bytes[j]);
-    }
+    if (marker === 0xe1 && !orientation) orientation = exifOrientation(bytes, dataStart, dataEnd);
+    const keep = !isMetadataSegment(marker) || (marker === 0xe2 && isIccApp2(bytes, dataStart));
+    if (keep) parts.push(bytes.subarray(i, dataEnd));
+    // The minimal EXIF goes right after APP0 (JFIF) or SOI.
+    if (orientationAt < 0 && marker !== 0xe0) orientationAt = parts.length - (keep ? 1 : 0);
 
     if (marker === JPEG_SOS) {
       // Copy entropy-coded data verbatim until the next real marker.
@@ -143,9 +199,9 @@ export function stripJpeg(bytes) {
       while (k < bytes.length - 1) {
         const b = bytes[k];
         if (b === 0xff && bytes[k + 1] !== 0x00 && !(bytes[k + 1] >= 0xd0 && bytes[k + 1] <= 0xd7)) break;
-        out.push(b);
         k++;
       }
+      parts.push(bytes.subarray(dataEnd, k));
       i = k; // points at the 0xff of the next marker
     } else {
       i = dataEnd;
@@ -155,7 +211,10 @@ export function stripJpeg(bytes) {
   if (!sawEoi) {
     throw new Error('Truncated JPEG: missing EOI marker.');
   }
-  return new Uint8Array(out);
+  if (orientation > 1 && orientation <= 8) {
+    parts.splice(orientationAt < 1 ? 1 : orientationAt, 0, orientationOnlyApp1(orientation));
+  }
+  return concatParts(parts);
 }
 
 export function inspectJpeg(bytes) {
@@ -188,7 +247,7 @@ export function inspectJpeg(bytes) {
       // XMP's header 'http://ns.adobe.com/xap/1.0/\0' is 29 bytes, so an
       // 8-byte head could never match it — read 32 bytes instead.
       const head = ascii(bytes, dataStart + 2, dataStart + 34);
-      if (head.startsWith('Exif')) found.push('exif');
+      if (head.startsWith('Exif')) found.push(isOrientationOnlyExif(bytes, dataStart, dataEnd) ? 'orientation' : 'exif');
       else if (head.startsWith('http://ns.adobe.com')) found.push('xmp');
       // Any other APP1 payload (e.g. an XMP-extension segment) is NOT
       // EXIF — report it as APP1 so the "Removed …" list never mislabels it.
@@ -196,7 +255,7 @@ export function inspectJpeg(bytes) {
     } else if (marker === 0xeb) {
       found.push('c2pa');
     } else if (marker === 0xe2) {
-      found.push('icc');
+      found.push(isIccApp2(bytes, dataStart) ? 'icc' : 'app2');
     } else if (marker === 0xed) {
       found.push('iptc');
     } else if (marker === JPEG_COM) {
@@ -232,8 +291,7 @@ export function stripPng(bytes) {
   if (bytes.length < 8 || detectFormat(bytes) !== 'png') {
     throw new Error('Invalid PNG: bad signature.');
   }
-  const out = [];
-  for (let j = 0; j < 8; j++) out.push(bytes[j]);
+  const parts = [bytes.subarray(0, 8)];
   let i = 8;
   let sawIend = false;
   while (i + 8 <= bytes.length) {
@@ -243,18 +301,14 @@ export function stripPng(bytes) {
     if (i + total > bytes.length) {
       throw new Error(`Truncated PNG: '${type}' chunk length runs past the end of the file.`);
     }
-    if (PNG_DROP.has(type)) {
-      i += total;
-      continue;
-    }
-    for (let j = i; j < i + total; j++) out.push(bytes[j]);
+    if (!PNG_DROP.has(type)) parts.push(bytes.subarray(i, i + total));
     i += total;
     if (type === 'IEND') { sawIend = true; break; }
   }
   if (!sawIend) {
     throw new Error('Truncated PNG: missing IEND chunk.');
   }
-  return new Uint8Array(out);
+  return concatParts(parts);
 }
 
 export function inspectPng(bytes) {
@@ -294,11 +348,11 @@ export function inspectPng(bytes) {
 
 // --- WebP ---------------------------------------------------------------
 
-const WEBP_DROP = new Set(['EXIF', 'XMP ', 'ICCP', 'c2pa']);
+const WEBP_DROP = new Set(['EXIF', 'XMP ', 'c2pa']);
 
 // VP8X flag bits (libwebp): ICC 0x20, Alpha 0x10, Exif 0x08, XMP 0x04,
-// Animation 0x02. Clear only the bits for chunks we dropped.
-const VP8X_DROPPED_FLAGS = 0x20 | 0x08 | 0x04;
+// Animation 0x02. Clear only the bits for chunks we dropped (ICC is kept).
+const VP8X_DROPPED_FLAGS = 0x08 | 0x04;
 
 // Parse RIFF chunks with bounds checks. Returns [{ four, size, start, dataStart, dataEnd, pad }].
 function parseWebpChunks(bytes) {
@@ -328,30 +382,30 @@ function parseWebpChunks(bytes) {
 export function stripWebp(bytes) {
   const chunks = parseWebpChunks(bytes);
   const dropped = new Set(chunks.filter((c) => WEBP_DROP.has(c.four)).map((c) => c.four));
-  const clearVp8x = dropped.has('EXIF') || dropped.has('XMP ') || dropped.has('ICCP');
+  const clearVp8x = dropped.has('EXIF') || dropped.has('XMP ');
 
-  const out = [];
-  // RIFF header + 'WEBP'
-  for (let j = 0; j < 12; j++) out.push(bytes[j]);
+  const parts = [bytes.slice(0, 12)]; // RIFF header + 'WEBP' (copied: size is patched)
   for (const c of chunks) {
     if (WEBP_DROP.has(c.four)) continue;
-    for (let j = c.start; j < c.dataEnd; j++) {
-      let b = bytes[j];
-      // Clear VP8X flags for metadata that is no longer present.
-      if (clearVp8x && c.four === 'VP8X' && j === c.dataStart) b &= ~VP8X_DROPPED_FLAGS;
-      out.push(b);
+    // Keep the padding byte of odd-sized chunks, or the next chunk lands
+    // on an odd offset and the file is corrupt.
+    const end = c.dataEnd + c.pad;
+    if (clearVp8x && c.four === 'VP8X') {
+      const copy = bytes.slice(c.start, end);
+      copy[8] &= ~VP8X_DROPPED_FLAGS;
+      parts.push(copy);
+    } else {
+      parts.push(bytes.subarray(c.start, end));
     }
-    // Preserve the padding byte of kept odd-sized chunks, or the next
-    // chunk lands on an odd offset and the file is corrupt.
-    if (c.pad) out.push(bytes[c.dataEnd]);
   }
+  const out = concatParts(parts);
   // Patch the RIFF size field (bytes 4..7, little-endian).
   const riffSize = out.length - 8;
   out[4] = riffSize & 0xff;
   out[5] = (riffSize >>> 8) & 0xff;
   out[6] = (riffSize >>> 16) & 0xff;
   out[7] = (riffSize >>> 24) & 0xff;
-  return new Uint8Array(out);
+  return out;
 }
 
 export function inspectWebp(bytes) {
@@ -412,7 +466,9 @@ const FOUND_LABELS = {
   xmp: 'XMP (AI tool metadata)',
   app1: 'APP1 segment (unknown metadata)',
   c2pa: 'C2PA (Content Credentials / AI label)',
-  icc: 'ICC colour profile',
+  icc: 'ICC colour profile (kept — needed for correct colour)',
+  app2: 'APP2 segment (extra data)',
+  orientation: 'Orientation (kept — keeps the photo upright)',
   iptc: 'IPTC (Photoshop keywords)',
   comment: 'Comments',
   text: 'Embedded text',

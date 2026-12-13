@@ -147,7 +147,10 @@ export default function ToolAiLabelRemover() {
     setResult(null);
   }
 
-  const labels = foundToLabels(found);
+  // ICC and Orientation are reported but kept (colour + rotation).
+  const KEPT = ['icc', 'orientation'];
+  const labels = foundToLabels(found.filter((k) => !KEPT.includes(k)));
+  const keptLabels = foundToLabels([...new Set(found.filter((k) => KEPT.includes(k)))]);
   const hadMetadata = labels.length > 0;
 
   return (
@@ -263,6 +266,7 @@ export default function ToolAiLabelRemover() {
                         {hadMetadata
                           ? `Removed ${labels.length} metadata entr${labels.length === 1 ? 'y' : 'ies'}: ${labels.join(', ')}.`
                           : 'No known metadata found — the file was already clean (kept as-is).'}
+                        {keptLabels.length > 0 && ` Kept: ${keptLabels.join(', ')}.`}
                       </p>
                     </div>
                   )}
