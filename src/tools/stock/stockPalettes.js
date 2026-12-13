@@ -173,41 +173,74 @@ export function crumpleOver(ctx, paperSvg, w, h, seed, strength = 1) {
     o.fillRect(0, 0, w, h);
     o.globalCompositeOperation = 'source-atop';
     const M = Math.max(w, h);
-    // Low-poly facets: a jittered grid split into triangles, each tinted by
-    // a random facet normal against a top-left light — reads as crumpled.
-    const cell = M / 46;
-    const cols = Math.ceil(w / cell) + 2, rows = Math.ceil(h / cell) + 2;
+    // Crumpled paper as a real surface, not random shards: a height field
+    // made of fold lines (ridges / valleys across the sheet) plus gentle
+    // bumps, triangulated on a coarse jittered grid; every facet is lit
+    // from its actual slope (top-left light), so neighbouring facets
+    // share light and read as folds. Drawn on its own layer, softened a
+    // touch, then clipped to the paper silhouette.
+    const cell = M / 20;
+    const cols = Math.ceil(w / cell) + 3, rows = Math.ceil(h / cell) + 3;
+    // Many short creases (each fades out along its length) — the way a
+    // real crumpled sheet looks — instead of a few sheet-wide folds.
+    const folds = [];
+    const nF = Math.round(36 * (w * h) / (M * M) + 16);
+    for (let i = 0; i < nF; i++) {
+      const a = rng.range(0, Math.PI);
+      folds.push({ x: rng.range(0, w), y: rng.range(0, h), nx: Math.cos(a), ny: Math.sin(a), tx: -Math.sin(a), ty: Math.cos(a), len: M * rng.range(0.08, 0.22), k: rng.range(0.25, 0.55) * (rng.chance(0.5) ? 1 : -1) });
+    }
+    const height = (x, y) => {
+      let z = 0;
+      for (const f of folds) {
+        const dx = x - f.x, dy = y - f.y;
+        const t = (dx * f.tx + dy * f.ty) / f.len;
+        if (t > 2 || t < -2) continue;
+        const d = Math.abs(dx * f.nx + dy * f.ny);
+        z += f.k * Math.max(0, f.len * 0.35 - d) * Math.exp(-t * t);
+      }
+      return z;
+    };
     const P = [];
     for (let j = 0; j < rows; j++) {
       P.push([]);
-      for (let i = 0; i < cols; i++) P[j].push([(i - 0.5) * cell + rng.range(-0.4, 0.4) * cell, (j - 0.5) * cell + rng.range(-0.4, 0.4) * cell]);
+      for (let i = 0; i < cols; i++) {
+        const x = (i - 1) * cell + rng.range(-0.3, 0.3) * cell, y = (j - 1) * cell + rng.range(-0.3, 0.3) * cell;
+        P[j].push([x, y, height(x, y) + rng.range(-0.22, 0.22) * cell]);
+      }
     }
-    const tri = (a1, b1, c1) => {
-      const v = rng.range(-1, 1);
-      const al = Math.abs(v) * 0.16 * strength;
-      o.fillStyle = v > 0 ? `rgba(255,255,255,${al.toFixed(3)})` : `rgba(0,0,0,${al.toFixed(3)})`;
-      o.beginPath(); o.moveTo(a1[0], a1[1]); o.lineTo(b1[0], b1[1]); o.lineTo(c1[0], c1[1]); o.closePath(); o.fill();
+    const L = [-0.55, -0.65, 0.52]; // light from top-left, above
+    const shades = [];
+    const facet = (a1, b1, c1) => {
+      const ux = b1[0] - a1[0], uy = b1[1] - a1[1], uz = b1[2] - a1[2];
+      const vx = c1[0] - a1[0], vy = c1[1] - a1[1], vz = c1[2] - a1[2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      shades.push([a1, b1, c1, (nx * L[0] + ny * L[1] + nz * L[2]) / nl]);
     };
     for (let j = 0; j < rows - 1; j++) {
       for (let i = 0; i < cols - 1; i++) {
         const p00 = P[j][i], p10 = P[j][i + 1], p01 = P[j + 1][i], p11 = P[j + 1][i + 1];
-        if (rng.chance(0.5)) { tri(p00, p10, p11); tri(p00, p11, p01); } else { tri(p00, p10, p01); tri(p10, p11, p01); }
+        if (rng.chance(0.5)) { facet(p00, p10, p11); facet(p00, p11, p01); } else { facet(p00, p10, p01); facet(p10, p11, p01); }
       }
     }
-    // A few long creases on top.
-    for (let i = 0; i < 14; i++) {
-      const x = rng.range(0, w), y = rng.range(0, h);
-      const a = rng.range(0, Math.PI);
-      const nx = Math.cos(a + Math.PI / 2), ny = Math.sin(a + Math.PI / 2);
-      const d = M * rng.range(0.006, 0.02);
-      const L = M * rng.range(0.05, 0.15);
-      const ax = Math.cos(a) * L, ay = Math.sin(a) * L;
-      const g = o.createLinearGradient(x, y, x + nx * d, y + ny * d);
-      g.addColorStop(0, `rgba(0,0,0,${(0.25 * strength).toFixed(3)})`);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      o.fillStyle = g;
-      o.beginPath(); o.moveTo(x - ax, y - ay); o.lineTo(x + ax, y + ay); o.lineTo(x + ax * 0.6 + nx * d, y + ay * 0.6 + ny * d); o.lineTo(x - ax * 0.6 + nx * d, y - ay * 0.6 + ny * d); o.closePath(); o.fill();
+    const mean = shades.reduce((acc, t) => acc + t[3], 0) / (shades.length || 1);
+    const sh = document.createElement('canvas');
+    sh.width = w; sh.height = h;
+    const sc = sh.getContext('2d');
+    for (const [a1, b1, c1, v0] of shades) {
+      const v = Math.max(-1, Math.min(1, (v0 - mean) * 2.2));
+      const al = Math.abs(v) * 0.15 * strength;
+      sc.fillStyle = v > 0 ? `rgba(255,255,255,${al.toFixed(3)})` : `rgba(0,0,0,${al.toFixed(3)})`;
+      // Slight overdraw (stroke in the same colour) hides hairline seams.
+      sc.strokeStyle = sc.fillStyle;
+      sc.lineWidth = 1;
+      sc.beginPath(); sc.moveTo(a1[0], a1[1]); sc.lineTo(b1[0], b1[1]); sc.lineTo(c1[0], c1[1]); sc.closePath(); sc.fill(); sc.stroke();
     }
+    o.save();
+    o.filter = `blur(${Math.max(0.6, M / 2400).toFixed(2)}px)`;
+    o.drawImage(sh, 0, 0);
+    o.restore();
     // Fine paper fibre noise.
     o.globalCompositeOperation = 'source-atop';
     applyGrainAtop(o, w, h);
@@ -227,7 +260,7 @@ function applyGrainAtop(o, w, h) {
   for (let i = 0; i < id.data.length; i += 4) {
     const v = 110 + Math.random() * 40;
     id.data[i] = id.data[i + 1] = id.data[i + 2] = v;
-    id.data[i + 3] = 18;
+    id.data[i + 3] = 8; // faint paper fibre, not visible noise
   }
   g.putImageData(id, 0, 0);
   o.fillStyle = o.createPattern(t, 'repeat');
