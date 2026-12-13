@@ -68,7 +68,19 @@ const MODEL_CONFIGS = {
     ],
     sizeMB: 5,
   },
+  // AI Plus = real Real-ESRGAN x4plus (RRDBNet, best detail) on a GPU.
+  // ensureSession verifies it with a tiny dry run and falls back to x4v3
+  // ('ai') on any download/session/shape problem, and always on CPU-only
+  // devices (RRDBNet on WASM is too slow and memory-hungry for phones).
   'ai-plus': {
+    urls: [
+      'https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/RealESRGAN_x4plus.onnx',
+    ],
+    sizeMB: 67,
+    fallbackKey: 'ai',
+    gpuOnly: true,
+  },
+  'ai-plus-legacy': {
     // x4plus ONNX is gated (401) on many HF repos — use x4v3 fallback for 100% working local.
     // TODO: replace with verified public x4plus ONNX when available.
     // (Update 2026-11-25: one IS now verified public — thisismert/
@@ -84,7 +96,10 @@ const MODEL_CONFIGS = {
 };
 
 // Small tiles keep peak memory sane on phones; output tiles are 4x this.
+// On WebGPU a bigger tile is much faster (fewer dispatches, less padding
+// overhead) — ensureSession reports which one to use.
 const TILE = 256;
+const TILE_GPU = 512;
 const PAD = 16;
 const NATIVE = 4;
 
@@ -271,8 +286,51 @@ export const yieldToUi = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 export function ensureSession(onProgress, onStage, modelKey = 'ai', ortLoader = loadOrtFromCdn, fetchFn = fetch, timeoutMs = MODEL_FETCH_TIMEOUT_MS) {
   const key = modelKey || 'ai';
+  const spec = MODEL_CONFIGS[key];
+  // GPU-only models (x4plus) on a CPU-only device → the x4v3 model.
+  if (spec && spec.gpuOnly && !canUseWebGpu()) {
+    return ensureSession(onProgress, onStage, spec.fallbackKey || 'ai', ortLoader, fetchFn, timeoutMs);
+  }
+  if (spec && spec.fallbackKey && !sessionPromises[key]) {
+    sessionPromises[key] = buildSession(key, onProgress, onStage, ortLoader, fetchFn, timeoutMs)
+      .then(async (s) => {
+        // A GPU-only model that ended up on WASM is too slow: fall back.
+        if (spec.gpuOnly && !s.gpu) throw new Error('GPU session unavailable');
+        await verifySession(s);
+        return s;
+      })
+      .catch((err) => {
+        if (err && err.code === 'cancelled') throw err;
+        // Any failure with the big model → the proven x4v3 one.
+        return ensureSession(onProgress, onStage, spec.fallbackKey, ortLoader, fetchFn, timeoutMs);
+      });
+    sessionPromises[key].catch(() => { sessionPromises[key] = null; });
+    return sessionPromises[key];
+  }
   if (!sessionPromises[key]) {
-    sessionPromises[key] = (async () => {
+    sessionPromises[key] = buildSession(key, onProgress, onStage, ortLoader, fetchFn, timeoutMs);
+    // reset so a failed download can be retried
+    sessionPromises[key].catch(() => { sessionPromises[key] = null; });
+  }
+  return sessionPromises[key];
+}
+
+// Tiny dry run: a 16×16 input must come back 64×64×3, or the model is
+// not a drop-in 4× RGB upscaler for the tiled runner.
+async function verifySession(s) {
+  const { session, inputName, outputName, ort } = s;
+  const n = 16;
+  const t = new ort.Tensor('float32', new Float32Array(3 * n * n).fill(0.5), [1, 3, n, n]);
+  const out = await session.run({ [inputName]: t });
+  const dims = out[outputName] && out[outputName].dims;
+  if (!dims || dims[1] !== 3 || dims[2] !== n * NATIVE || dims[3] !== n * NATIVE) {
+    throw new Error('Upscale model output shape mismatch');
+  }
+}
+
+function buildSession(key, onProgress, onStage, ortLoader, fetchFn, timeoutMs) {
+  {
+    const p = (async () => {
       const ort = await ortLoader();
       configureOrt(ort);
       const cfg = MODEL_CONFIGS[key] || MODEL_CONFIGS.ai;
@@ -306,12 +364,11 @@ export function ensureSession(onProgress, onStage, modelKey = 'ai', ortLoader = 
       }
       const inputName = session.inputNames[0];
       const outputName = session.outputNames[0];
-      return { session, inputName, outputName, ort };
+      const gpu = providers.includes('webgpu');
+      return { session, inputName, outputName, ort, tile: gpu ? TILE_GPU : TILE, gpu, modelKey: key };
     })();
-    // reset so a failed download can be retried
-    sessionPromises[key].catch(() => { sessionPromises[key] = null; });
+    return p;
   }
-  return sessionPromises[key];
 }
 
 // Runs tiled Real-ESRGAN inference on a plain { data, width, height }
@@ -322,25 +379,27 @@ export function ensureSession(onProgress, onStage, modelKey = 'ai', ortLoader = 
 // clone. Callers that need a real ImageData (putImageData) wrap it:
 // new ImageData(out.data, out.width, out.height). Exported for the
 // worker entry (localAiWorker.js).
-export async function inferTiled(session, ort, im, inputName, outputName, onTileDone) {
+export async function inferTiled(session, ort, im, inputName, outputName, onTileDone, tile = TILE) {
   const { data, width: w, height: h } = im;
 
-  // Native 4x output buffer - interleaved RGB.
+  // Native 4x output, written straight into RGBA bytes (no 12-byte/px
+  // float staging buffer — a quarter of the memory, one pass less).
   const outW = w * NATIVE;
   const outH = h * NATIVE;
-  const outF = new Float32Array(outW * outH * 3);
+  const outData = new Uint8ClampedArray(outW * outH * 4);
+  const TILE_SZ = Math.max(64, tile | 0);
 
-  const tilesX = Math.max(1, Math.ceil(w / TILE));
-  const tilesY = Math.max(1, Math.ceil(h / TILE));
+  const tilesX = Math.max(1, Math.ceil(w / TILE_SZ));
+  const tilesY = Math.max(1, Math.ceil(h / TILE_SZ));
   const total = tilesX * tilesY;
   let done = 0;
 
   for (let ty = 0; ty < tilesY; ty++) {
     for (let tx = 0; tx < tilesX; tx++) {
-      const y0 = ty * TILE;
-      const x0 = tx * TILE;
-      const y1 = Math.min(y0 + TILE, h);
-      const x1 = Math.min(x0 + TILE, w);
+      const y0 = ty * TILE_SZ;
+      const x0 = tx * TILE_SZ;
+      const y1 = Math.min(y0 + TILE_SZ, h);
+      const x1 = Math.min(x0 + TILE_SZ, w);
 
       const py0 = Math.max(0, y0 - PAD);
       const px0 = Math.max(0, x0 - PAD);
@@ -380,10 +439,11 @@ export async function inferTiled(session, ort, im, inputName, outputName, onTile
           const sR = 0 * outPlane + (cropTop + y) * ow + (cropLeft + x);
           const sG = 1 * outPlane + (cropTop + y) * ow + (cropLeft + x);
           const sB = 2 * outPlane + (cropTop + y) * ow + (cropLeft + x);
-          const d = ((y0 * NATIVE + y) * outW + (x0 * NATIVE + x)) * 3;
-          outF[d] = result[sR];
-          outF[d + 1] = result[sG];
-          outF[d + 2] = result[sB];
+          const d = ((y0 * NATIVE + y) * outW + (x0 * NATIVE + x)) * 4;
+          outData[d] = result[sR] * 255;
+          outData[d + 1] = result[sG] * 255;
+          outData[d + 2] = result[sB] * 255;
+          outData[d + 3] = 255;
         }
       }
 
@@ -393,17 +453,9 @@ export async function inferTiled(session, ort, im, inputName, outputName, onTile
     }
   }
 
-  // Float output → plain RGBA pixels for the caller (see the header
-  // note on inferTiled: no ImageData here, so the worker can transfer
-  // the buffer back instead of cloning it).
-  const outData = new Uint8ClampedArray(outW * outH * 4);
-  for (let i = 0; i < outW * outH; i++) {
-    const o = i * 3;
-    outData[i * 4] = Math.max(0, Math.min(255, outF[o] * 255));
-    outData[i * 4 + 1] = Math.max(0, Math.min(255, outF[o + 1] * 255));
-    outData[i * 4 + 2] = Math.max(0, Math.min(255, outF[o + 2] * 255));
-    outData[i * 4 + 3] = 255;
-  }
+  // Plain RGBA pixels for the caller (no ImageData here, so the worker
+  // can transfer the buffer back instead of cloning it). Uint8Clamped
+  // already clamped and rounded each value on write.
   return { data: outData, width: outW, height: outH };
 }
 

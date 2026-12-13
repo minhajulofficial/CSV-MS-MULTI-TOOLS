@@ -323,7 +323,7 @@ export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format =
     // code, same caps, same model — on the main thread, so a large
     // image can still freeze the tab the old way. This is the
     // degraded path, not the default.
-    const { session, inputName, outputName, ort } = await ensureSession(
+    const { session, inputName, outputName, ort, tile } = await ensureSession(
       (p, kind) => onProgress(p * 0.9, kind === 'cached' ? 'Model already on this device…' : 'Downloading AI model…'),
       () => {},
       modelKey,
@@ -333,7 +333,7 @@ export async function runLocalAiUpscale({ file, mode = 'ai', scale = 2, format =
     );
     inferred = await inferTiled(session, ort, aiInput, inputName, outputName, (p) =>
       onProgress(Math.min(90, 2 + p * 0.88), 'Running AI inference…'),
-    );
+    tile);
   }
   // inferTiled returns plain pixels (no ImageData — see its header
   // note); wrap them for putImageData below.

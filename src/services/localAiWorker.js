@@ -111,7 +111,7 @@ workerScope.onmessage = async (event) => {
     if (!cancelled) workerScope.postMessage({ type: 'progress', phase, pct });
   };
   try {
-    const { session, inputName, outputName } = await ensureSession(
+    const { session, inputName, outputName, tile } = await ensureSession(
       (p, kind) => postProgress(kind === 'cached' ? 'cached' : 'download', p),
       () => {},
       modelKey,
@@ -129,7 +129,7 @@ workerScope.onmessage = async (event) => {
         throw err;
       }
       postProgress('inference', p);
-    });
+    }, tile);
     if (cancelled) {
       workerScope.postMessage({ type: 'cancelled' });
       return;
