@@ -69,18 +69,29 @@ export function buildNeon({ width: W, height: H, style = 'random', palette = 'ra
     out.push(neon(grid.trim(), c1, lw * 0.45));
     out.push(neon(`M0 ${fx(hz)} L${W} ${fx(hz)}`, c2, lw));
   } else if (st === 'neon shape') {
-    const cx = W / 2, cy = H / 2, R = M * 0.3;
-    const kind = rng.int(0, 3);
+    // Seed varies: shape (8 kinds incl. star, hexagon, heart, arch,
+    // nested), size, position, rotation and an echo / nested outline.
+    const cx = W / 2 + rng.range(-0.15, 0.15) * W, cy = H / 2 + rng.range(-0.1, 0.1) * H, R = M * rng.range(0.22, 0.36);
+    const kind = rng.int(0, 7);
+    const spin = rng.chance(0.4) ? rng.range(-25, 25) : 0;
+    const ngon = (n, r, off = -Math.PI / 2) => polyD(Array.from({ length: n }, (_, i) => { const a = off + (i * Math.PI * 2) / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }));
     let d;
     if (kind === 0) d = polyD([[cx, cy - R], [cx + R * 0.95, cy + R * 0.7], [cx - R * 0.95, cy + R * 0.7]]);
     else if (kind === 1) d = `M${fx(cx - R)} ${fx(cy)} A${fx(R)} ${fx(R)} 0 1 0 ${fx(cx + R)} ${fx(cy)} A${fx(R)} ${fx(R)} 0 1 0 ${fx(cx - R)} ${fx(cy)} Z`;
     else if (kind === 2) d = `M${fx(cx - R * 1.3)} ${fx(cy - R * 0.8)} H${fx(cx + R * 1.3)} V${fx(cy + R * 0.8)} H${fx(cx - R * 1.3)} Z`;
-    else d = polyD([[cx, cy - R], [cx + R, cy], [cx, cy + R], [cx - R, cy]]);
+    else if (kind === 3) d = polyD([[cx, cy - R], [cx + R, cy], [cx, cy + R], [cx - R, cy]]);
+    else if (kind === 4) d = ngon(6, R);
+    else if (kind === 5) { const n = rng.int(5, 8); d = polyD(Array.from({ length: n * 2 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / n; const rr = i % 2 ? R * 0.45 : R; return [cx + rr * Math.cos(a), cy + rr * Math.sin(a)]; })); }
+    else if (kind === 6) d = `M${fx(cx)} ${fx(cy + R * 0.8)} C${fx(cx - R * 1.5)} ${fx(cy - R * 0.1)} ${fx(cx - R * 0.7)} ${fx(cy - R * 1.1)} ${fx(cx)} ${fx(cy - R * 0.35)} C${fx(cx + R * 0.7)} ${fx(cy - R * 1.1)} ${fx(cx + R * 1.5)} ${fx(cy - R * 0.1)} ${fx(cx)} ${fx(cy + R * 0.8)} Z`;
+    else d = `M${fx(cx - R * 0.8)} ${fx(cy + R)} V${fx(cy - R * 0.2)} A${fx(R * 0.8)} ${fx(R * 0.8)} 0 0 1 ${fx(cx + R * 0.8)} ${fx(cy - R * 0.2)} V${fx(cy + R)}`;
+    const ex = spin ? ` transform="rotate(${fx(spin)} ${fx(cx)} ${fx(cy)})"` : '';
     // Floor reflection haze.
     defs.push(`<radialGradient id="haze"><stop offset="0" stop-color="${c1}" stop-opacity=".35"/><stop offset="1" stop-color="${c1}" stop-opacity="0"/></radialGradient>`);
     out.push(`<ellipse cx="${fx(cx)}" cy="${fx(cy)}" rx="${fx(R * 2.2)}" ry="${fx(R * 1.6)}" fill="url(#haze)"/>`);
-    out.push(neon(d, c1, lw * 1.4));
-    out.push(`<g transform="translate(${fx(R * 0.08)} ${fx(R * 0.08)})">${neon(d, c2, lw * 0.6)}</g>`);
+    out.push(neon(d, c1, lw * rng.range(1, 1.8), ex));
+    const echo = rng.int(0, 2);
+    if (echo === 0) out.push(`<g transform="translate(${fx(R * 0.08)} ${fx(R * 0.08)})">${neon(d, c2, lw * 0.6, ex)}</g>`);
+    else if (echo === 1) out.push(`<g transform="translate(${fx(cx * 0.3)} ${fx(cy * 0.3)}) scale(.7)">${neon(d, c2, lw * 0.8, ex)}</g>`);
   } else if (st === 'speed lines') {
     const ang = rng.range(-35, -15);
     const n = 26;

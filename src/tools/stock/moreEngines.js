@@ -16,11 +16,19 @@ export function buildLowPoly({ width: W, height: H, style = 'random', palette = 
   const st = LOWPOLY_STYLES.includes(style) ? style : rng.pick(LOWPOLY_STYLES);
   const cols = pal.colors;
   const M = Math.max(W, H);
-  const cell = M / (scale === 'large' ? 10 : scale === 'small' ? 32 : 18);
+  // Seed varies the cell size, grid offset and how colour is laid out
+  // (diagonal ramp, radial glow from a random point, or two hot spots).
+  const cell = (M / (scale === 'large' ? 10 : scale === 'small' ? 32 : 18)) * rng.range(0.75, 1.35);
+  const ox = rng.range(0, cell), oy = rng.range(0, cell);
   const ang = rng.range(0, Math.PI);
+  const rampMode = rng.int(0, 2);
+  const hot = [[rng.range(0, W), rng.range(0, H)], [rng.range(0, W), rng.range(0, H)]];
   const ramp = (x, y) => {
-    // Position along a diagonal picks a blend between palette colours.
-    const t = Math.max(0, Math.min(0.999, ((x - W / 2) * Math.cos(ang) + (y - H / 2) * Math.sin(ang)) / M + 0.5));
+    let raw;
+    if (rampMode === 1) raw = Math.hypot(x - hot[0][0], y - hot[0][1]) / (M * 0.9);
+    else if (rampMode === 2) { const d0 = Math.hypot(x - hot[0][0], y - hot[0][1]); const d1 = Math.hypot(x - hot[1][0], y - hot[1][1]); raw = d0 / (d0 + d1 + 1e-6); }
+    else raw = ((x - W / 2) * Math.cos(ang) + (y - H / 2) * Math.sin(ang)) / M + 0.5;
+    const t = Math.max(0, Math.min(0.999, raw));
     const k = t * (cols.length - 1);
     const i = Math.floor(k);
     return mix(cols[i], cols[i + 1], k - i);
@@ -40,31 +48,61 @@ export function buildLowPoly({ width: W, height: H, style = 'random', palette = 
       if ((i + j) % 2) { tri(a, b, d); tri(a, d, c); } else { tri(a, b, c); tri(b, d, c); }
     }
   } else if (st === 'hexagons') {
+    // Seed varies: gap between cells, flat-top vs pointy-top, empty
+    // cells, outlined cells and size pulsing.
     const r = cell * 0.6, hw = Math.sqrt(3) * r;
-    for (let j = -1; j * r * 1.5 < H + r; j++) for (let i = -1; i * hw < W + hw; i++) {
-      const x = i * hw + (j % 2 ? hw / 2 : 0), y = j * r * 1.5;
+    const inset = rng.range(0.8, 1);
+    const flat = rng.chance(0.5);
+    const holes = rng.chance(0.5) ? rng.range(0.03, 0.15) : 0;
+    const outlines = rng.chance(0.3) ? rng.range(0.1, 0.35) : 0;
+    const pulse = rng.chance(0.35);
+    for (let j = -1; j * r * 1.5 < H + r * 2; j++) for (let i = -1; i * hw < W + hw * 2; i++) {
+      const x = i * hw + (j % 2 ? hw / 2 : 0) - ox, y = j * r * 1.5 - oy;
+      if (holes && rng.chance(holes)) continue;
+      const rr = r * inset * (pulse ? 0.55 + (0.45 * Math.abs(Math.sin((x + y) / (cell * 3)))) : 1);
       const pts = [];
-      for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + (k * Math.PI) / 3; pts.push(`${fx(x + r * Math.cos(a))},${fx(y + r * Math.sin(a))}`); }
+      for (let k = 0; k < 6; k++) { const a = (flat ? 0 : Math.PI / 6) + (k * Math.PI) / 3; pts.push(`${fx(x + rr * Math.cos(a))},${fx(y + rr * Math.sin(a))}`); }
       const c = shade(ramp(x, y));
-      out.push(`<polygon points="${pts.join(' ')}" fill="${c}" stroke="${mix(c, '#000000', 0.15)}" stroke-width="${fx(r * 0.04)}"/>`);
+      if (outlines && rng.chance(outlines)) out.push(`<polygon points="${pts.join(' ')}" fill="none" stroke="${c}" stroke-width="${fx(r * 0.08)}"/>`);
+      else out.push(`<polygon points="${pts.join(' ')}" fill="${c}" stroke="${mix(c, '#000000', 0.15)}" stroke-width="${fx(r * 0.04)}"/>`);
     }
   } else if (st === 'diamonds') {
+    // Seed varies: diamond proportions, which facet is shaded (light
+    // direction), 2- or 4-facet gems and per-cell gaps.
     const s = cell * 0.7;
-    for (let j = -1; j * s < H + s; j++) for (let i = -1; i * s * 2 < W + s * 2; i++) {
-      const x = i * s * 2 + (j % 2 ? s : 0), y = j * s;
+    const sy = s * rng.range(0.6, 1.4);
+    const facets = rng.chance(0.5) ? 4 : 2;
+    const lightSide = rng.int(0, 3);
+    const gap = rng.range(0.86, 1);
+    for (let j = -1; j * sy < H + sy * 2; j++) for (let i = -1; i * s * 2 < W + s * 4; i++) {
+      const x = i * s * 2 + (j % 2 ? s : 0) - ox, y = j * sy - oy;
       const c = ramp(x, y);
-      out.push(`<polygon points="${fx(x)},${fx(y - s)} ${fx(x + s)},${fx(y)} ${fx(x)},${fx(y + s)} ${fx(x - s)},${fx(y)}" fill="${mix(c, '#FFFFFF', 0.1)}"/>`);
-      out.push(`<polygon points="${fx(x)},${fx(y)} ${fx(x + s)},${fx(y)} ${fx(x)},${fx(y + s)}" fill="${mix(c, '#000000', 0.12)}"/>`);
+      const a = s * gap, b = sy * gap;
+      const N = [x, y - b], E = [x + a, y], S = [x, y + b], Wp = [x - a, y], C = [x, y];
+      const P = (q) => q.map((p) => `${fx(p[0])},${fx(p[1])}`).join(' ');
+      out.push(`<polygon points="${P([N, E, S, Wp])}" fill="${mix(c, '#FFFFFF', 0.1)}"/>`);
+      const tris = [[N, E, C], [E, S, C], [S, Wp, C], [Wp, N, C]];
+      if (facets === 2) out.push(`<polygon points="${P([Wp, E, lightSide % 2 ? N : S])}" fill="${mix(c, '#000000', 0.12)}"/>`);
+      else tris.forEach((t, k) => out.push(`<polygon points="${P(t)}" fill="${mix(c, k === lightSide ? '#FFFFFF' : '#000000', k === lightSide ? 0.18 : 0.06 * ((k + 4 - lightSide) % 4))}"/>`));
     }
   } else {
+    // Seed varies: light from the left or right, missing cubes (holes in
+    // the stack) and per-cube colour jumps.
     const s = cell * 0.55, hw = Math.sqrt(3) * s;
-    for (let j = -1; j * s * 1.5 < H + s * 2; j++) for (let i = -1; i * hw < W + hw; i++) {
-      const x = i * hw + (j % 2 ? hw / 2 : 0), y = j * s * 1.5;
-      const c = ramp(x, y);
+    const fromLeft = rng.chance(0.5);
+    const holes = rng.chance(0.5) ? rng.range(0.04, 0.18) : 0;
+    const jump = rng.chance(0.4) ? rng.range(0.1, 0.3) : 0;
+    for (let j = -1; j * s * 1.5 < H + s * 3; j++) for (let i = -1; i * hw < W + hw * 2; i++) {
+      const x = i * hw + (j % 2 ? hw / 2 : 0) - ox, y = j * s * 1.5 - oy;
+      if (holes && rng.chance(holes)) continue;
+      let c = ramp(x, y);
+      if (jump && rng.chance(jump)) c = rng.pick(cols.slice(1));
       const top = `${fx(x)},${fx(y - s)} ${fx(x + hw / 2)},${fx(y - s / 2)} ${fx(x)},${fx(y)} ${fx(x - hw / 2)},${fx(y - s / 2)}`;
       const left = `${fx(x - hw / 2)},${fx(y - s / 2)} ${fx(x)},${fx(y)} ${fx(x)},${fx(y + s)} ${fx(x - hw / 2)},${fx(y + s / 2)}`;
       const right = `${fx(x + hw / 2)},${fx(y - s / 2)} ${fx(x)},${fx(y)} ${fx(x)},${fx(y + s)} ${fx(x + hw / 2)},${fx(y + s / 2)}`;
-      out.push(`<polygon points="${top}" fill="${mix(c, '#FFFFFF', 0.25)}"/><polygon points="${left}" fill="${c}"/><polygon points="${right}" fill="${mix(c, '#000000', 0.22)}"/>`);
+      const lc = fromLeft ? mix(c, '#FFFFFF', 0.08) : mix(c, '#000000', 0.22);
+      const rc = fromLeft ? mix(c, '#000000', 0.22) : c;
+      out.push(`<polygon points="${top}" fill="${mix(c, '#FFFFFF', 0.25)}"/><polygon points="${left}" fill="${lc}"/><polygon points="${right}" fill="${rc}"/>`);
     }
   }
   return { svg: svgWrap(W, H, '', cols[0], `<g id="Polygons">${out.join('')}</g>`), info: `${st} · ${pal.label} · ${out.length} cells`, style: st };
@@ -202,23 +240,72 @@ export function buildSunburst({ width: W, height: H, style = 'random', palette =
   const st = SUNBURST_STYLES.includes(style) ? style : rng.pick(SUNBURST_STYLES);
   const a = pal.colors[1], b = mix(pal.colors[1], pal.colors[0], 0.35);
   const n = Math.max(8, parseInt(rays, 10) || 24);
-  const cx = W / 2, cy = st === 'rising' ? H * 1.02 : H / 2;
-  const R = Math.hypot(W, H);
+  // Seed varies: centre position, start angle, ray width ratio, two- or
+  // three-colour rays, twist strength / direction, wavy ray edges,
+  // concentric bands and the centre medallion.
+  const cx = W / 2 + (st === 'centre' || st === 'twist' ? rng.range(-0.18, 0.18) * W : st === 'rising' ? rng.range(-0.2, 0.2) * W : 0);
+  const cy = st === 'rising' ? H * rng.range(0.95, 1.12) : H / 2 + (st === 'centre' || st === 'twist' ? rng.range(-0.15, 0.15) * H : 0);
+  const R = Math.hypot(W, H) * 1.2;
+  const rot = rng.range(0, Math.PI * 2);
+  const ratio = rng.range(0.35, 0.65);
+  const tri = rng.chance(0.35);
+  const c3 = mix(pal.colors[2] || a, a, 0.4);
+  const twist = (rng.chance(0.5) ? 1 : -1) * rng.range(0.35, 1.1);
+  const wavy = st !== 'twist' && rng.chance(0.3) ? rng.int(2, 4) : 0;
   const out = [];
-  for (let i = 0; i < n; i++) {
-    if (i % 2) continue;
-    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+  const out3 = [];
+  const step = (Math.PI * 2) / (n / 2);
+  for (let i = 0; i < n / 2; i++) {
+    const a0 = rot + (i * step), a1 = a0 + (step * ratio);
+    const target = tri && i % 2 ? out3 : out;
     if (st === 'twist') {
-      const mid = (a0 + a1) / 2 + 0.5;
-      out.push(`<path d="M${fx(cx)} ${fx(cy)} Q${fx(cx + R * 0.5 * Math.cos(mid))} ${fx(cy + R * 0.5 * Math.sin(mid))} ${fx(cx + R * Math.cos(a0 + 0.7))} ${fx(cy + R * Math.sin(a0 + 0.7))} L${fx(cx + R * Math.cos(a1 + 0.7))} ${fx(cy + R * Math.sin(a1 + 0.7))} Q${fx(cx + R * 0.5 * Math.cos(mid + 0.1))} ${fx(cy + R * 0.5 * Math.sin(mid + 0.1))} ${fx(cx)} ${fx(cy)} Z"/>`);
-    } else out.push(`<polygon points="${fx(cx)},${fx(cy)} ${fx(cx + R * Math.cos(a0))},${fx(cy + R * Math.sin(a0))} ${fx(cx + R * Math.cos(a1))},${fx(cy + R * Math.sin(a1))}"/>`);
+      const mid = (a0 + a1) / 2 + (twist * 0.7);
+      target.push(`<path d="M${fx(cx)} ${fx(cy)} Q${fx(cx + R * 0.5 * Math.cos(mid))} ${fx(cy + R * 0.5 * Math.sin(mid))} ${fx(cx + R * Math.cos(a0 + twist))} ${fx(cy + R * Math.sin(a0 + twist))} L${fx(cx + R * Math.cos(a1 + twist))} ${fx(cy + R * Math.sin(a1 + twist))} Q${fx(cx + R * 0.5 * Math.cos(mid + (a1 - a0)))} ${fx(cy + R * 0.5 * Math.sin(mid + (a1 - a0)))} ${fx(cx)} ${fx(cy)} Z"/>`);
+    } else if (wavy) {
+      // Edges as gentle S-curves.
+      const edge = (ang, dir) => {
+        let d = '';
+        for (let k = 1; k <= 12; k++) {
+          const t = k / 12;
+          const aa = ang + (dir * Math.sin(t * Math.PI * wavy) * step * 0.12);
+          d += ` L${fx(cx + R * t * Math.cos(aa))} ${fx(cy + R * t * Math.sin(aa))}`;
+        }
+        return d;
+      };
+      target.push(`<path d="M${fx(cx)} ${fx(cy)}${edge(a0, 1)} L${fx(cx + R * Math.cos(a1))} ${fx(cy + R * Math.sin(a1))}${edge(a1, 1).split(' L').reverse().join(' L').replace(/ L$/, '')} Z"/>`);
+    } else {
+      target.push(`<polygon points="${fx(cx)},${fx(cy)} ${fx(cx + R * Math.cos(a0))},${fx(cy + R * Math.sin(a0))} ${fx(cx + R * Math.cos(a1))},${fx(cy + R * Math.sin(a1))}"/>`);
+    }
   }
-  const defs = `<radialGradient id="vg" cx="${fx(cx / W)}" cy="${fx(cy / H)}" r=".8"><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient>`;
-  let body = `<g id="Rays" fill="${b}">${out.join('')}</g><rect width="${W}" height="${H}" fill="url(#vg)"/>`;
-  if (st === 'retro badge' || st === 'rising') {
-    const r = Math.min(W, H) * (st === 'rising' ? 0.3 : 0.22);
-    body += `<g id="Centre"><circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(r)}" fill="${pal.colors[pal.colors.length - 1]}"/>` +
-      (st === 'retro badge' ? `<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(r * 0.86)}" fill="none" stroke="${pal.colors[0]}" stroke-width="${fx(r * 0.03)}" stroke-dasharray="${fx(r * 0.06)} ${fx(r * 0.04)}"/>` : '') + '</g>';
+  const defs = `<radialGradient id="vg" cx="${fx(cx / W)}" cy="${fx(cy / H)}" r=".8"><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${fx(rng.range(0.15, 0.4))}"/></radialGradient>`;
+  let body = `<g id="Rays" fill="${b}">${out.join('')}</g>` + (out3.length ? `<g id="Rays2" fill="${c3}">${out3.join('')}</g>` : '');
+  if (rng.chance(0.35)) {
+    // Concentric bands over the rays.
+    const bands = rng.int(2, 4);
+    const M = Math.min(W, H);
+    body += `<g id="Bands" fill="none" stroke="${pal.colors[0]}" stroke-opacity=".35">${Array.from({ length: bands }, (_, k) => `<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(M * (0.45 + (k * 0.22)))}" stroke-width="${fx(M * 0.012)}"/>`).join('')}</g>`;
+  }
+  body += `<rect width="${W}" height="${H}" fill="url(#vg)"/>`;
+  if (st === 'retro badge' || st === 'rising' || (st === 'centre' && rng.chance(0.4))) {
+    const r = Math.min(W, H) * (st === 'rising' ? rng.range(0.22, 0.38) : rng.range(0.14, 0.28));
+    const ring = st === 'retro badge' ? rng.int(1, 3) : 0;
+    let centre = `<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(r)}" fill="${pal.colors[pal.colors.length - 1]}"/>`;
+    for (let k = 0; k < ring; k++) {
+      const rr = r * (0.86 - (k * 0.12));
+      centre += `<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(rr)}" fill="none" stroke="${pal.colors[0]}" stroke-width="${fx(r * 0.03)}" ${k === 0 ? `stroke-dasharray="${fx(r * rng.range(0.03, 0.1))} ${fx(r * 0.04)}"` : ''}/>`;
+    }
+    if (st === 'retro badge' && rng.chance(0.5)) {
+      // Scalloped badge edge.
+      const teeth = rng.int(16, 28);
+      let d = '';
+      for (let k = 0; k <= teeth * 2; k++) {
+        const aa = (k / (teeth * 2)) * Math.PI * 2;
+        const rr = r * (k % 2 ? 1.06 : 1.12);
+        d += `${k ? 'L' : 'M'}${fx(cx + rr * Math.cos(aa))} ${fx(cy + rr * Math.sin(aa))}`;
+      }
+      centre = `<path d="${d}Z" fill="${pal.colors[pal.colors.length - 1]}"/>` + centre;
+    }
+    body += `<g id="Centre">${centre}</g>`;
   }
   return { svg: svgWrap(W, H, defs, a, body), info: `${st} · ${n} rays · ${pal.label}`, style: st };
 }

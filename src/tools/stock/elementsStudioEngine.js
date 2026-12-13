@@ -29,6 +29,15 @@ export function buildElements({ width: W, height: H, style = 'random', palette =
   const leafCol = (i) => mix(c(i), '#2F6B3B', 0.55);
   const out = [];
   const cells = (n, m) => { const r = []; for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) r.push([(i + 0.5) * W / n, (j + 0.5) * H / m, Math.min(W / n, H / m)]); return r; };
+  // Sets: the seed picks the grid, shuffles which variant goes in which
+  // cell (no longer fixed by position) and jitters size, weight and tilt
+  // per element, so every generation is a different sheet.
+  const grid = (...opts) => cells(...rng.pick(opts));
+  const kindSeq = (n) => { const base = rng.shuffle(Array.from({ length: n }, (_, i) => i)); return (k) => (k < n ? base[k] : rng.int(0, n - 1)); };
+  const jit = () => rng.range(0.8, 1.2);
+  const tilt = rng.chance(0.4) ? 12 : 0;
+  const rot = (x, y, svg) => (tilt ? `<g transform="rotate(${fx(rng.range(-tilt, tilt))} ${fx(x)} ${fx(y)})">${svg}</g>` : svg);
+  const coff = rng.int(0, 3);
 
   if (st === 'floral frame' || st === 'wreath') {
     const cx = W / 2, cy = H / 2;
@@ -63,19 +72,41 @@ export function buildElements({ width: W, height: H, style = 'random', palette =
     for (let i = 0; i < 16; i++) out.push(leaf(cx - R * 0.9 + rng.range(-0.05, 0.1) * M, cy + R * 0.75 + rng.range(-0.05, 0.05) * M, M * rng.range(0.06, 0.1), rng.range(-150, -20), leafCol(i)));
     for (let i = 0; i < 4; i++) out.push(flower(cx - R * 0.85 + i * M * 0.05, cy + R * 0.75 - i * M * 0.03, M * 0.05, 6, c(i), gold, i * 20));
   } else if (st === 'corners') {
+    const cornerKind = rng.int(0, 2);
+    const dots = rng.int(0, 5);
+    const curve = rng.range(0.15, 0.4);
     cells(2, 2).forEach(([x, y, s], k) => {
-      const ox = x - s * 0.35, oy = y - s * 0.35, L = s * 0.7, col = c(k);
+      const ox = x - s * 0.35, oy = y - s * 0.35, L = s * 0.7, col = c(k + coff);
+      const flip0 = `transform="rotate(${k * 90} ${fx(x)} ${fx(y)})"`;
+      if (cornerKind === 1) {
+        // Leafy corner spray.
+        let g = `<path d="M${fx(ox)} ${fx(oy + L)} V${fx(oy + L * curve)} Q${fx(ox)} ${fx(oy)} ${fx(ox + L * curve)} ${fx(oy)} H${fx(ox + L)}" fill="none" stroke="${col}" stroke-width="${fx(s * 0.012)}" stroke-linecap="round"/>`;
+        for (let q = 0; q < 7; q++) { const t = 0.15 + (q * 0.12); g += leaf(ox + L * t, oy, s * 0.08 * jit(), -60 + (q % 2 ? 0 : 40), leafCol(q)) + leaf(ox, oy + L * t, s * 0.08 * jit(), 150 + (q % 2 ? 0 : -40), leafCol(q + 1)); }
+        g += flower(ox + s * 0.04, oy + s * 0.04, s * 0.07, rng.int(5, 7), col, c(k + 2));
+        out.push(`<g ${flip0}>${g}</g>`);
+        return;
+      }
+      if (cornerKind === 2) {
+        // Double-line art-deco step corner.
+        const st3 = `fill="none" stroke="${col}" stroke-width="${fx(s * 0.012)}"`;
+        const step = L * 0.18;
+        out.push(`<g ${flip0}><path d="M${fx(ox)} ${fx(oy + L)} V${fx(oy + step)} H${fx(ox + step)} V${fx(oy)} H${fx(ox + L)}" ${st3}/><path d="M${fx(ox + step * 0.6)} ${fx(oy + L * 0.8)} V${fx(oy + step * 1.6)} H${fx(ox + step * 1.6)} V${fx(oy + step * 0.6)} H${fx(ox + L * 0.8)}" ${st3}/><rect x="${fx(ox + step * 0.25)}" y="${fx(oy + step * 0.25)}" width="${fx(step * 0.5)}" height="${fx(step * 0.5)}" fill="${col}"/></g>`);
+        return;
+      }
       const flip = `transform="rotate(${k * 90} ${fx(x)} ${fx(y)})"`;
-      out.push(`<g ${flip}><path d="M${fx(ox)} ${fx(oy + L)} V${fx(oy + L * 0.25)} Q${fx(ox)} ${fx(oy)} ${fx(ox + L * 0.25)} ${fx(oy)} H${fx(ox + L)}" fill="none" stroke="${col}" stroke-width="${fx(s * 0.02)}" stroke-linecap="round"/><path d="M${fx(ox + L * 0.12)} ${fx(oy + L * 0.75)} C${fx(ox + L * 0.12)} ${fx(oy + L * 0.3)} ${fx(ox + L * 0.3)} ${fx(oy + L * 0.12)} ${fx(ox + L * 0.75)} ${fx(oy + L * 0.12)}" fill="none" stroke="${col}" stroke-width="${fx(s * 0.008)}" stroke-linecap="round"/><circle cx="${fx(ox + L * 0.1)}" cy="${fx(oy + L * 0.1)}" r="${fx(s * 0.03)}" fill="${col}"/>${[0.45, 0.65, 0.85].map((t) => `<circle cx="${fx(ox + L * t)}" cy="${fx(oy - s * 0.035)}" r="${fx(s * 0.012)}" fill="${col}"/><circle cx="${fx(ox - s * 0.035)}" cy="${fx(oy + L * t)}" r="${fx(s * 0.012)}" fill="${col}"/>`).join('')}</g>`);
+      out.push(`<g ${flip}><path d="M${fx(ox)} ${fx(oy + L)} V${fx(oy + L * 0.25)} Q${fx(ox)} ${fx(oy)} ${fx(ox + L * 0.25)} ${fx(oy)} H${fx(ox + L)}" fill="none" stroke="${col}" stroke-width="${fx(s * 0.02)}" stroke-linecap="round"/><path d="M${fx(ox + L * 0.12)} ${fx(oy + L * 0.75)} C${fx(ox + L * 0.12)} ${fx(oy + L * 0.3)} ${fx(ox + L * 0.3)} ${fx(oy + L * 0.12)} ${fx(ox + L * 0.75)} ${fx(oy + L * 0.12)}" fill="none" stroke="${col}" stroke-width="${fx(s * 0.008)}" stroke-linecap="round"/><circle cx="${fx(ox + L * 0.1)}" cy="${fx(oy + L * 0.1)}" r="${fx(s * 0.03)}" fill="${col}"/>${Array.from({ length: dots }, (_, q) => 0.4 + (q * 0.5) / Math.max(1, dots)).map((t) => `<circle cx="${fx(ox + L * t)}" cy="${fx(oy - s * 0.035)}" r="${fx(s * 0.012)}" fill="${col}"/><circle cx="${fx(ox - s * 0.035)}" cy="${fx(oy + L * t)}" r="${fx(s * 0.012)}" fill="${col}"/>`).join('')}</g>`);
     });
   } else if (st === 'dividers') {
-    const n = 6;
+    const n = rng.int(4, 7);
+    const kindOf = kindSeq(6);
+    const L0 = W * rng.range(0.24, 0.4);
+    const zz = rng.int(12, 32);
     for (let i = 0; i < n; i++) {
-      const y = ((i + 0.5) * H) / n, cx = W / 2, L = W * 0.32, col = c(i), sw = M * 0.005;
-      const kind = i % 6;
+      const y = ((i + 0.5) * H) / n, cx = W / 2, L = L0 * jit(), col = c(i + coff), sw = M * 0.005 * jit();
+      const kind = kindOf(i);
       let s = '';
       if (kind === 0) s = `<path d="M${fx(cx - L)} ${fx(y)} H${fx(cx - M * 0.03)} M${fx(cx + M * 0.03)} ${fx(y)} H${fx(cx + L)}" stroke="${col}" stroke-width="${fx(sw)}" stroke-linecap="round"/><polygon points="${pp([[cx, y - M * 0.02], [cx + M * 0.02, y], [cx, y + M * 0.02], [cx - M * 0.02, y]])}" fill="${col}"/>`;
-      else if (kind === 1) { const w = []; for (let k = 0; k <= 24; k++) w.push([cx - L + (k * 2 * L) / 24, y + (k % 2 ? -1 : 1) * M * 0.012]); s = `<polyline points="${pp(w)}" fill="none" stroke="${col}" stroke-width="${fx(sw)}" stroke-linejoin="round"/>`; }
+      else if (kind === 1) { const w = []; for (let k = 0; k <= zz; k++) w.push([cx - L + (k * 2 * L) / zz, y + (k % 2 ? -1 : 1) * M * 0.012]); s = `<polyline points="${pp(w)}" fill="none" stroke="${col}" stroke-width="${fx(sw)}" stroke-linejoin="round"/>`; }
       else if (kind === 2) s = `<path d="M${fx(cx - L)} ${fx(y)} C${fx(cx - L * 0.5)} ${fx(y - M * 0.04)} ${fx(cx - L * 0.2)} ${fx(y + M * 0.04)} ${fx(cx)} ${fx(y)} C${fx(cx + L * 0.2)} ${fx(y - M * 0.04)} ${fx(cx + L * 0.5)} ${fx(y + M * 0.04)} ${fx(cx + L)} ${fx(y)}" fill="none" stroke="${col}" stroke-width="${fx(sw)}" stroke-linecap="round"/>${flower(cx, y, M * 0.025, 6, col, c(i + 1))}`;
       else if (kind === 3) s = Array.from({ length: 15 }, (_, k) => `<circle cx="${fx(cx - L + (k * 2 * L) / 14)}" cy="${fx(y)}" r="${fx(M * (k % 7 === 0 ? 0.008 : 0.004))}" fill="${col}"/>`).join('');
       else if (kind === 4) s = `<path d="M${fx(cx - L)} ${fx(y - M * 0.008)} H${fx(cx + L)} M${fx(cx - L)} ${fx(y + M * 0.008)} H${fx(cx + L)}" stroke="${col}" stroke-width="${fx(sw * 0.6)}"/>${[-1, 1].map((d) => leaf(cx + d * M * 0.005, y, M * 0.04, d > 0 ? -20 : 200, leafCol(i))).join('')}`;
@@ -83,17 +114,20 @@ export function buildElements({ width: W, height: H, style = 'random', palette =
       out.push(s);
     }
   } else if (st === 'ribbons') {
-    cells(2, 3).forEach(([x, y, s], k) => {
-      const w = s * 0.8, h = s * 0.22, col = c(k), dark = mix(col, '#000000', 0.3);
-      const kind = k % 3;
+    const kindOf = kindSeq(3);
+    grid([2, 3], [3, 2], [2, 2], [3, 3]).forEach(([x, y, s], k) => {
+      const w = s * 0.8 * jit(), h = s * 0.22 * jit(), col = c(k + coff), dark = mix(col, '#000000', 0.3);
+      const kind = kindOf(k);
       if (kind === 0) out.push(`<polygon points="${pp([[x - w / 2 - h * 0.6, y - h * 0.2], [x - w / 2 + h * 0.2, y - h * 0.2], [x - w / 2 + h * 0.2, y + h * 0.8], [x - w / 2 - h * 0.6, y + h * 0.8], [x - w / 2 - h * 0.3, y + h * 0.3]])}" fill="${dark}"/><polygon points="${pp([[x + w / 2 + h * 0.6, y - h * 0.2], [x + w / 2 - h * 0.2, y - h * 0.2], [x + w / 2 - h * 0.2, y + h * 0.8], [x + w / 2 + h * 0.6, y + h * 0.8], [x + w / 2 + h * 0.3, y + h * 0.3]])}" fill="${dark}"/><rect x="${fx(x - w / 2)}" y="${fx(y - h / 2)}" width="${fx(w)}" height="${fx(h)}" fill="${col}"/>`);
       else if (kind === 1) out.push(`<path d="M${fx(x - w / 2)} ${fx(y - h / 2)} Q${fx(x)} ${fx(y - h * 1.3)} ${fx(x + w / 2)} ${fx(y - h / 2)} L${fx(x + w / 2)} ${fx(y + h / 2)} Q${fx(x)} ${fx(y - h * 0.3)} ${fx(x - w / 2)} ${fx(y + h / 2)} Z" fill="${col}"/>`);
       else out.push(`<polygon points="${pp([[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2 - h * 0.35, y], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2], [x - w / 2 + h * 0.35, y]])}" fill="${col}"/><rect x="${fx(x - w / 2 + h * 0.5)}" y="${fx(y - h * 0.32)}" width="${fx(w - h)}" height="${fx(h * 0.64)}" fill="none" stroke="#FFFFFF" stroke-opacity=".7" stroke-width="${fx(s * 0.006)}" stroke-dasharray="${fx(s * 0.02)} ${fx(s * 0.015)}"/>`);
     });
   } else if (st === 'labels') {
-    cells(3, 2).forEach(([x, y, s], k) => {
-      const r = s * 0.34, col = c(k), kind = k % 6;
-      if (kind === 0) { const p = []; for (let i = 0; i < 32; i++) { const a = (i / 32) * Math.PI * 2; const rr = i % 2 ? r * 0.88 : r; p.push([x + rr * Math.cos(a), y + rr * Math.sin(a)]); } out.push(`<polygon points="${pp(p)}" fill="${col}"/><circle cx="${fx(x)}" cy="${fx(y)}" r="${fx(r * 0.7)}" fill="none" stroke="#FFFFFF" stroke-width="${fx(s * 0.008)}"/>`); }
+    const kindOf = kindSeq(6);
+    const teeth = rng.pick([24, 32, 40]);
+    grid([3, 2], [2, 2], [4, 2], [3, 3]).forEach(([x, y, s], k) => {
+      const r = s * 0.34 * jit(), col = c(k + coff), kind = kindOf(k);
+      if (kind === 0) { const p = []; for (let i = 0; i < teeth; i++) { const a = (i / teeth) * Math.PI * 2; const rr = i % 2 ? r * 0.88 : r; p.push([x + rr * Math.cos(a), y + rr * Math.sin(a)]); } out.push(`<polygon points="${pp(p)}" fill="${col}"/><circle cx="${fx(x)}" cy="${fx(y)}" r="${fx(r * 0.7)}" fill="none" stroke="#FFFFFF" stroke-width="${fx(s * 0.008)}"/>`); }
       else if (kind === 1) out.push(`<rect x="${fx(x - r * 1.2)}" y="${fx(y - r * 0.6)}" width="${fx(r * 2.4)}" height="${fx(r * 1.2)}" rx="${fx(r * 0.6)}" fill="${col}"/>`);
       else if (kind === 2) out.push(`<path d="M${fx(x - r)} ${fx(y - r * 0.7)} H${fx(x + r * 0.6)} L${fx(x + r * 1.1)} ${fx(y)} L${fx(x + r * 0.6)} ${fx(y + r * 0.7)} H${fx(x - r)} Z" fill="${col}"/><circle cx="${fx(x + r * 0.55)}" cy="${fx(y)}" r="${fx(r * 0.12)}" fill="${bg}"/>`);
       else if (kind === 3) out.push(`<path d="M${fx(x - r)} ${fx(y - r)} H${fx(x + r)} V${fx(y + r * 0.4)} L${fx(x)} ${fx(y + r)} L${fx(x - r)} ${fx(y + r * 0.4)} Z" fill="${col}"/>`);
@@ -101,20 +135,26 @@ export function buildElements({ width: W, height: H, style = 'random', palette =
       else { const p = []; for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; p.push([x + r * Math.cos(a), y + r * Math.sin(a)]); } out.push(`<polygon points="${pp(p)}" fill="${col}"/><polygon points="${pp(p.map(([px, py]) => [x + (px - x) * 0.82, y + (py - y) * 0.82]))}" fill="none" stroke="#FFFFFF" stroke-width="${fx(s * 0.006)}"/>`); }
     });
   } else if (st === 'arrows') {
-    cells(4, 3).forEach(([x, y, s], k) => {
-      const L = s * 0.32, col = k % 2 ? ink : c(k), sw = s * 0.02, kind = k % 6;
+    const kindOf = kindSeq(6);
+    const swK = rng.range(0.012, 0.03);
+    grid([4, 3], [3, 3], [4, 2], [5, 3]).forEach(([x, y, s], k) => {
+      const L = s * 0.32 * jit(), col = (k + coff) % 2 ? ink : c(k + coff), sw = s * swK, kind = kindOf(k);
+      const push0 = out.push.bind(out);
+      const out2 = { push: (svg) => push0(rot(x, y, svg)) };
       const head = (hx, hy, a) => `<path d="M${fx(hx + Math.cos(a + 2.6) * s * 0.09)} ${fx(hy + Math.sin(a + 2.6) * s * 0.09)} L${fx(hx)} ${fx(hy)} L${fx(hx + Math.cos(a - 2.6) * s * 0.09)} ${fx(hy + Math.sin(a - 2.6) * s * 0.09)}" fill="none" stroke="${col}" stroke-width="${fx(sw)}" stroke-linecap="round" stroke-linejoin="round"/>`;
       const line = (d) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${fx(sw)}" stroke-linecap="round"/>`;
-      if (kind === 0) out.push(line(`M${fx(x - L)} ${fx(y)} H${fx(x + L)}`) + head(x + L, y, 0));
-      else if (kind === 1) out.push(line(`M${fx(x - L)} ${fx(y + L * 0.5)} Q${fx(x)} ${fx(y - L)} ${fx(x + L)} ${fx(y)}`) + head(x + L, y, 0.5));
-      else if (kind === 2) out.push(line(`M${fx(x - L)} ${fx(y)} C${fx(x - L * 0.2)} ${fx(y - L)} ${fx(x + L * 0.4)} ${fx(y + L)} ${fx(x)} ${fx(y + L * 0.1)} S${fx(x + L * 0.6)} ${fx(y - L * 0.6)} ${fx(x + L)} ${fx(y - L * 0.3)}`) + head(x + L, y - L * 0.3, -0.3));
-      else if (kind === 3) out.push(`<polygon points="${pp([[x - L, y - L * 0.2], [x + L * 0.2, y - L * 0.2], [x + L * 0.2, y - L * 0.5], [x + L, y], [x + L * 0.2, y + L * 0.5], [x + L * 0.2, y + L * 0.2], [x - L, y + L * 0.2]])}" fill="${col}"/>`);
-      else if (kind === 4) out.push(line(`M${fx(x - L * 0.6)} ${fx(y + L * 0.6)} A${fx(L * 0.8)} ${fx(L * 0.8)} 0 1 1 ${fx(x + L * 0.6)} ${fx(y + L * 0.5)}`) + head(x + L * 0.6, y + L * 0.5, 2.2));
-      else out.push(line(`M${fx(x - L)} ${fx(y + L * 0.3)} C${fx(x - L * 0.3)} ${fx(y + L * 0.5)} ${fx(x - L * 0.4)} ${fx(y - L * 0.5)} ${fx(x)} ${fx(y - L * 0.2)} C${fx(x + L * 0.3)} ${fx(y)} ${fx(x + L * 0.2)} ${fx(y - L * 0.5)} ${fx(x + L)} ${fx(y - L * 0.4)}`) + head(x + L, y - L * 0.4, -0.1));
+      if (kind === 0) out2.push(line(`M${fx(x - L)} ${fx(y)} H${fx(x + L)}`) + head(x + L, y, 0));
+      else if (kind === 1) out2.push(line(`M${fx(x - L)} ${fx(y + L * 0.5)} Q${fx(x)} ${fx(y - L)} ${fx(x + L)} ${fx(y)}`) + head(x + L, y, 0.5));
+      else if (kind === 2) out2.push(line(`M${fx(x - L)} ${fx(y)} C${fx(x - L * 0.2)} ${fx(y - L)} ${fx(x + L * 0.4)} ${fx(y + L)} ${fx(x)} ${fx(y + L * 0.1)} S${fx(x + L * 0.6)} ${fx(y - L * 0.6)} ${fx(x + L)} ${fx(y - L * 0.3)}`) + head(x + L, y - L * 0.3, -0.3));
+      else if (kind === 3) out2.push(`<polygon points="${pp([[x - L, y - L * 0.2], [x + L * 0.2, y - L * 0.2], [x + L * 0.2, y - L * 0.5], [x + L, y], [x + L * 0.2, y + L * 0.5], [x + L * 0.2, y + L * 0.2], [x - L, y + L * 0.2]])}" fill="${col}"/>`);
+      else if (kind === 4) out2.push(line(`M${fx(x - L * 0.6)} ${fx(y + L * 0.6)} A${fx(L * 0.8)} ${fx(L * 0.8)} 0 1 1 ${fx(x + L * 0.6)} ${fx(y + L * 0.5)}`) + head(x + L * 0.6, y + L * 0.5, 2.2));
+      else out2.push(line(`M${fx(x - L)} ${fx(y + L * 0.3)} C${fx(x - L * 0.3)} ${fx(y + L * 0.5)} ${fx(x - L * 0.4)} ${fx(y - L * 0.5)} ${fx(x)} ${fx(y - L * 0.2)} C${fx(x + L * 0.3)} ${fx(y)} ${fx(x + L * 0.2)} ${fx(y - L * 0.5)} ${fx(x + L)} ${fx(y - L * 0.4)}`) + head(x + L, y - L * 0.4, -0.1));
     });
   } else if (st === 'doodles') {
-    cells(5, 3).forEach(([x, y, s], k) => {
-      const r = s * 0.25, col = c(k), sw = s * 0.018, kind = k % 7;
+    const kindOf = kindSeq(7);
+    const swK = rng.range(0.01, 0.028);
+    grid([5, 3], [4, 3], [6, 3], [4, 2]).forEach(([x, y, s], k) => {
+      const r = s * 0.25 * jit(), col = c(k + coff), sw = s * swK, kind = kindOf(k);
       const st2 = `fill="none" stroke="${col}" stroke-width="${fx(sw)}" stroke-linecap="round" stroke-linejoin="round"`;
       if (kind === 0) out.push(`<path d="M${fx(x)} ${fx(y - r)} Q${fx(x)} ${fx(y)} ${fx(x + r)} ${fx(y)} Q${fx(x)} ${fx(y)} ${fx(x)} ${fx(y + r)} Q${fx(x)} ${fx(y)} ${fx(x - r)} ${fx(y)} Q${fx(x)} ${fx(y)} ${fx(x)} ${fx(y - r)} Z" fill="${col}"/>`);
       else if (kind === 1) { let d = `M${fx(x - r)} ${fx(y)}`; for (let i = 0; i < 3; i++) d += ` c${fx(r * 0.3)} ${fx(-r * 0.6)} ${fx(r * 0.5)} ${fx(r * 0.6)} ${fx(r * 0.66)} 0`; out.push(`<path d="${d}" ${st2}/>`); }
@@ -126,8 +166,8 @@ export function buildElements({ width: W, height: H, style = 'random', palette =
     });
   } else {
     // bursts: starbursts / price stickers / speech flashes
-    cells(3, 2).forEach(([x, y, s], k) => {
-      const r = s * 0.38, col = c(k), spikes = [12, 16, 24, 9, 20, 14][k % 6], depth = [0.8, 0.86, 0.9, 0.62, 0.84, 0.72][k % 6];
+    grid([3, 2], [4, 2], [2, 2], [3, 3]).forEach(([x, y, s], k) => {
+      const r = s * 0.38 * rng.range(0.85, 1.05), col = c(k + coff), spikes = rng.int(8, 28), depth = rng.range(0.6, 0.92);
       const p = [];
       for (let i = 0; i < spikes * 2; i++) { const a = (i / (spikes * 2)) * Math.PI * 2; const rr = i % 2 ? r * depth : r; p.push([x + rr * Math.cos(a), y + rr * Math.sin(a)]); }
       out.push(`<polygon points="${pp(p)}" fill="${col}" stroke="${mix(col, '#000000', 0.25)}" stroke-width="${fx(s * 0.006)}" stroke-linejoin="round"/><circle cx="${fx(x)}" cy="${fx(y)}" r="${fx(r * depth * 0.78)}" fill="none" stroke="#FFFFFF" stroke-opacity=".8" stroke-width="${fx(s * 0.006)}"/>`);
