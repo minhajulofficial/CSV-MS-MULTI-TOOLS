@@ -163,11 +163,15 @@ export async function uncontributeTrackerKey(idToken) {
   return data; // { ok, removed }
 }
 
+// 1.2k / 3M style counts. Values that round up to the next unit move to
+// it (999,999 used to show as "1000.0k"), and a trailing ".0" is dropped.
 export function formatCount(n) {
-  if (n == null) return '—';
-  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return String(n);
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  const v = Number(n);
+  const fmt = (x) => (x >= 100 ? String(Math.round(x)) : x.toFixed(1).replace(/\.0$/, ''));
+  if (v >= 999500) return `${fmt(v / 1000000)}M`;
+  if (v >= 1000) return `${fmt(v / 1000)}k`;
+  return String(v);
 }
 
 export function timeAgo(ts) {
@@ -287,7 +291,13 @@ const TRACKER_CSV_COLUMNS = ['id', 'title', 'creator', 'creator_id', 'downloads'
 
 export function buildTrackerCsv(assets) {
   const head = TRACKER_CSV_COLUMNS.join(',');
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  // Text cells starting with = + - @ are prefixed with ' so Excel never
+  // runs a title or keyword as a formula (CSV injection).
+  const esc = (v) => {
+    let t = String(v ?? '');
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+    return `"${t.replace(/"/g, '""')}"`;
+  };
   const idCell = (v) => `"=""${String(v ?? '').replace(/"/g, '""')}"""`;
   const rows = (assets || []).map((a) => [
     idCell(a.id), esc(a.title), esc(a.creator), idCell(a.creatorId),
@@ -347,18 +357,31 @@ export async function buildTrackerZip(assets, query, deps = {}) {
   const folder = sanitizeZipName(query || 'results', 'results');
   let count = 0;
   let skipped = 0;
-  for (const asset of assets || []) {
-    try {
-      if (!asset?.thumbnail) { skipped += 1; continue; }
-      const res = await fetchImpl(asset.thumbnail);
-      if (!res.ok) { skipped += 1; continue; }
-      const blob = await res.blob();
-      zip.file(`${folder}/${trackerZipEntryName(asset)}`, blob);
-      count += 1;
-    } catch {
-      skipped += 1;
+  // Six thumbnails in flight at a time (they were fetched one by one).
+  const list = (assets || []).slice();
+  const used = new Set();
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const asset = list[next];
+      next += 1;
+      try {
+        if (!asset?.thumbnail) { skipped += 1; continue; }
+        const res = await fetchImpl(asset.thumbnail);
+        if (!res.ok) { skipped += 1; continue; }
+        const blob = await res.blob();
+        let name = trackerZipEntryName(asset);
+        for (let i = 2; used.has(name); i += 1) name = trackerZipEntryName(asset).replace(/(\.[a-z0-9]+)$/, `_${i}$1`);
+        used.add(name);
+        zip.file(`${folder}/${name}`, blob);
+        count += 1;
+        if (deps.onProgress) deps.onProgress(count + skipped, list.length);
+      } catch {
+        skipped += 1;
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
   const blob = await zip.generateAsync({ type: 'blob' });
   return { blob, count, skipped };
 }
