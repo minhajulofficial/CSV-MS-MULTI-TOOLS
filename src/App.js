@@ -164,9 +164,11 @@ function AppRoutes() {
                 <Route
                   path="/tools/stock-builder"
                   element={
-                    <Suspense fallback={<ToolFallback />}>
-                      <ToolStockBuilder />
-                    </Suspense>
+                    <ToolGateGuard toolKey="stockBuilder">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolStockBuilder />
+                      </Suspense>
+                    </ToolGateGuard>
                   }
                 />
                 <Route

@@ -3,7 +3,7 @@ import {
   Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, FileText, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage, PenTool, Blend, Waves,
   Layers, Flame, Heart, Zap, Newspaper, Tags, Scissors, Shapes, Badge, Tv, Lightbulb, Image as ImageIcon, Sun, ChevronDown,
 } from 'lucide-react';
-import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder, STOCK_BUILDER_SUBTOOLS, getStockBuilderSubTools } from '../../services/userService';
+import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder, NAV_GROUPS, STOCK_BUILDER_SUBTOOLS, getStockBuilderSubTools } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
 import { listNavOthersTools, saveNavOthersTool, deleteNavOthersTool, seedDefaultOthersTools, planNavOthersSync } from '../../services/navOthersToolsService';
 import NavOthersToolsTab from './NavOthersToolsTab';
@@ -154,7 +154,8 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
     const sections = {};
     const orders = {};
     for (const key of TOOL_KEYS) {
-      sections[key] = getToolSection(settingsDraft, key);
+      // Header Others box: every non-Main group counts as 'others'.
+      sections[key] = getToolSection(settingsDraft, key) === 'main' ? 'main' : 'others';
       orders[key] = getToolOrder(settingsDraft, key);
     }
     const docs = await listNavOthersTools();
@@ -200,23 +201,23 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
     }
   }
 
-  // Swap the explicit `order` values of two adjacent tools. Tools that
-  // still use a default get an explicit value written so the swap sticks.
+  // Move a tool one step up/down. The whole list is renumbered 10, 20,
+  // 30… in the new order so every tool has a unique explicit order —
+  // swapping two raw values did nothing when tools shared a number or
+  // when one still used its default, which is why rows wouldn't move.
   function swapOrder(a, b) {
-    dirtyOrderRef.current.add(a);
-    dirtyOrderRef.current.add(b);
-    const cur = { ...DEFAULT_TOOLS, ...(settingsDraft.tools || {}) };
-    const orderOf = (k) => (Number.isFinite(Number(cur[k]?.order)) ? Number(cur[k]?.order) : sortedToolKeys(settingsDraft).indexOf(k));
-    const oa = orderOf(a);
-    const ob = orderOf(b);
-    setSettingsDraft({
-      ...settingsDraft,
-      tools: {
-        ...(settingsDraft.tools || {}),
-        [a]: { ...cur[a], order: ob },
-        [b]: { ...cur[b], order: oa },
-      },
+    const keys = sortedToolKeys(settingsDraft).slice();
+    const ia = keys.indexOf(a), ib = keys.indexOf(b);
+    if (ia < 0 || ib < 0) return;
+    keys[ia] = b; keys[ib] = a;
+    const cur = settingsDraft.tools || {};
+    const next = { ...cur };
+    keys.forEach((k, i) => {
+      const order = (i + 1) * 10;
+      if (Number(cur[k]?.order) !== order) dirtyOrderRef.current.add(k);
+      next[k] = { ...(cur[k] || {}), order };
     });
+    setSettingsDraft({ ...settingsDraft, tools: next });
   }
 
   // Stock Builder sub-tool edits. They ride the same draft / "Save
@@ -261,8 +262,8 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
         <AdminSectionHeader theme={theme} icon={Wrench} title="Tool gating" />
         <p className="text-xs text-[#64748B] dark:text-gray-400 mb-4">
           Decide who gets each tool, how many credits a successful run costs, <em>where</em> it appears in the
-          site navigation and whether it&apos;s highlighted as featured. <em>Section</em> moves the tool between the main list and the
-          Others Tools box in the header dropdown and the sidebar popup — the header box follows on Save. Use <em>Position</em> (or the ▲ / ▼ arrows)
+          site navigation and whether it&apos;s highlighted as featured. <em>Group</em> puts the tool in a sidebar group (Main Tools, AI Tools, Design Studio, Convert &amp; Clean, Research, More Tools);
+          any group other than Main also lists it in the header&apos;s Others box on Save. Use <em>Position</em> (or the ▲ / ▼ arrows)
           to control which tools sit on top and which sink to the bottom — every menu reads this ordering. Changes
           apply live the moment you hit <em>Save settings</em>. Every tool requires login by default — flip the{' '}
           <em>Login</em> chip to <em>Public</em> if you want a tool reachable without signing in. Disabling a tool
@@ -441,15 +442,14 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
                   </button>
                   <span className="mx-1 h-4 w-px bg-[#E6EBE8] dark:bg-[#1E3327]" />
                   <label className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 flex items-center gap-1">
-                    Section
+                    Group
                   </label>
                   <select
-                    value={cfg.section || 'others'}
+                    value={getToolSection(settingsDraft, key)}
                     onChange={(e) => patchTool(key, { section: e.target.value })}
                     className={`px-2 py-1.5 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[10px] font-bold uppercase tracking-wider text-[#0B1F14] dark:text-gray-100 focus:outline-none ${theme.focus} transition-all`}
                   >
-                    <option value="main">Main Menu</option>
-                    <option value="others">Others Tools</option>
+                    {NAV_GROUPS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
                   </select>
                 </div>
 
