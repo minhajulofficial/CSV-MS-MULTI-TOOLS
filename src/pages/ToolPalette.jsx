@@ -38,8 +38,8 @@ import {
 } from '../utils/paletteUtils';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const SAMPLE_DIM = 160;
-const KMEANS_ITERATIONS = 12;
+const SAMPLE_DIM = 220;
+const KMEANS_ITERATIONS = 16;
 
 function loadImageElement(src) {
   return new Promise((resolve, reject) => {
@@ -105,98 +105,137 @@ function samplePixels(img) {
   return new Uint8Array(out);
 }
 
-// Tiny k-means in RGB space. Picks K seeds via greedy spread (k-means++
-// lite) so we don't end up with all whites or all blacks for skewed
-// images.
+// sRGB 0-255 → CIE Lab (D65). Palette distances are measured in Lab so
+// "different" means different to the eye, not just in RGB numbers.
+const SRGB_LIN = (() => {
+  const t = new Float64Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    const c = i / 255;
+    t[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }
+  return t;
+})();
+function labF(t) { return t > 0.008856 ? Math.cbrt(t) : (7.787 * t) + (16 / 116); }
+function rgbToLab(r, g, b) {
+  const R = SRGB_LIN[r];
+  const G = SRGB_LIN[g];
+  const B = SRGB_LIN[b];
+  const x = labF(((0.4124 * R) + (0.3576 * G) + (0.1805 * B)) / 0.95047);
+  const y = labF((0.2126 * R) + (0.7152 * G) + (0.0722 * B));
+  const z = labF(((0.0193 * R) + (0.1192 * G) + (0.9505 * B)) / 1.08883);
+  return [(116 * y) - 16, 500 * (x - y), 200 * (y - z)];
+}
+
+// Deterministic k-means in Lab space.
+// - Seeds: the most populated colour bins first, each at least a minimum
+//   Lab distance from the ones already picked (no random noise pixels).
+// - Empty clusters are re-seeded with the worst-fit pixel, so asking for K
+//   colours returns K colours whenever the image has that many.
+// - Near-identical results (ΔE < 6) are merged at the end.
+// Output colour = mean of the member pixels in RGB, sorted by share.
 function kmeans(pixels, K) {
   const n = pixels.length / 3;
   if (n === 0) return [];
-
-  // Greedy farthest-first seeding.
-  const centroids = new Float64Array(K * 3);
-  const firstIdx = Math.floor(Math.random() * n);
-  centroids[0] = pixels[firstIdx * 3];
-  centroids[1] = pixels[firstIdx * 3 + 1];
-  centroids[2] = pixels[firstIdx * 3 + 2];
-
-  for (let k = 1; k < K; k += 1) {
-    let bestIdx = 0;
-    let bestDist = -1;
-    // Sample ~512 candidates instead of every pixel for speed.
-    const samples = Math.min(n, 512);
-    for (let s = 0; s < samples; s += 1) {
-      const idx = Math.floor(Math.random() * n);
-      const r = pixels[idx * 3];
-      const g = pixels[idx * 3 + 1];
-      const b = pixels[idx * 3 + 2];
-      let nearest = Infinity;
-      for (let kk = 0; kk < k; kk += 1) {
-        const dr = r - centroids[kk * 3];
-        const dg = g - centroids[kk * 3 + 1];
-        const db = b - centroids[kk * 3 + 2];
-        const d = dr * dr + dg * dg + db * db;
-        if (d < nearest) nearest = d;
-      }
-      if (nearest > bestDist) {
-        bestDist = nearest;
-        bestIdx = idx;
-      }
-    }
-    centroids[k * 3] = pixels[bestIdx * 3];
-    centroids[k * 3 + 1] = pixels[bestIdx * 3 + 1];
-    centroids[k * 3 + 2] = pixels[bestIdx * 3 + 2];
+  const lab = new Float64Array(n * 3);
+  for (let i = 0; i < n; i += 1) {
+    const L = rgbToLab(pixels[i * 3], pixels[(i * 3) + 1], pixels[(i * 3) + 2]);
+    lab[i * 3] = L[0]; lab[(i * 3) + 1] = L[1]; lab[(i * 3) + 2] = L[2];
   }
+  const d2 = (i, c, cen) => {
+    const dl = lab[i * 3] - cen[c * 3];
+    const da = lab[(i * 3) + 1] - cen[(c * 3) + 1];
+    const db = lab[(i * 3) + 2] - cen[(c * 3) + 2];
+    return (dl * dl) + (da * da) + (db * db);
+  };
 
-  const assignments = new Uint16Array(n);
+  // Seeds from a 5-bit-per-channel histogram.
+  const bins = new Map();
+  for (let i = 0; i < n; i += 1) {
+    const key = ((pixels[i * 3] >> 3) << 10) | ((pixels[(i * 3) + 1] >> 3) << 5) | (pixels[(i * 3) + 2] >> 3);
+    const e = bins.get(key);
+    if (e) e.c += 1; else bins.set(key, { c: 1, i });
+  }
+  const ranked = [...bins.values()].sort((p, q) => q.c - p.c);
+  const cen = new Float64Array(K * 3);
+  let k = 0;
+  for (const minDist of [20, 12, 6, 0]) {
+    for (const bin of ranked) {
+      if (k >= K) break;
+      let ok = true;
+      for (let c = 0; c < k; c += 1) if (d2(bin.i, c, cen) < minDist * minDist) { ok = false; break; }
+      if (!ok) continue;
+      cen[k * 3] = lab[bin.i * 3]; cen[(k * 3) + 1] = lab[(bin.i * 3) + 1]; cen[(k * 3) + 2] = lab[(bin.i * 3) + 2];
+      k += 1;
+    }
+    if (k >= K) break;
+  }
+  const kk = k; // fewer when the image has fewer distinct colours
+
+  const assign = new Uint16Array(n);
+  const best = new Float64Array(n);
   for (let iter = 0; iter < KMEANS_ITERATIONS; iter += 1) {
-    // Assign.
     for (let i = 0; i < n; i += 1) {
-      const r = pixels[i * 3];
-      const g = pixels[i * 3 + 1];
-      const b = pixels[i * 3 + 2];
-      let bestK = 0;
-      let bestD = Infinity;
-      for (let k = 0; k < K; k += 1) {
-        const dr = r - centroids[k * 3];
-        const dg = g - centroids[k * 3 + 1];
-        const db = b - centroids[k * 3 + 2];
-        const d = dr * dr + dg * dg + db * db;
-        if (d < bestD) { bestD = d; bestK = k; }
+      let bk = 0;
+      let bd = Infinity;
+      for (let c = 0; c < kk; c += 1) { const d = d2(i, c, cen); if (d < bd) { bd = d; bk = c; } }
+      assign[i] = bk; best[i] = bd;
+    }
+    const sums = new Float64Array(kk * 3);
+    const counts = new Uint32Array(kk);
+    for (let i = 0; i < n; i += 1) {
+      const c = assign[i];
+      sums[c * 3] += lab[i * 3]; sums[(c * 3) + 1] += lab[(i * 3) + 1]; sums[(c * 3) + 2] += lab[(i * 3) + 2];
+      counts[c] += 1;
+    }
+    let moved = 0;
+    for (let c = 0; c < kk; c += 1) {
+      if (counts[c] === 0) {
+        // Re-seed an empty cluster with the pixel that fits worst.
+        let wi = 0;
+        for (let i = 1; i < n; i += 1) if (best[i] > best[wi]) wi = i;
+        best[wi] = 0;
+        cen[c * 3] = lab[wi * 3]; cen[(c * 3) + 1] = lab[(wi * 3) + 1]; cen[(c * 3) + 2] = lab[(wi * 3) + 2];
+        moved += 1;
+        continue;
       }
-      assignments[i] = bestK;
+      const nl = sums[c * 3] / counts[c];
+      const na = sums[(c * 3) + 1] / counts[c];
+      const nb = sums[(c * 3) + 2] / counts[c];
+      moved += Math.abs(nl - cen[c * 3]) + Math.abs(na - cen[(c * 3) + 1]) + Math.abs(nb - cen[(c * 3) + 2]);
+      cen[c * 3] = nl; cen[(c * 3) + 1] = na; cen[(c * 3) + 2] = nb;
     }
-    // Update.
-    const sums = new Float64Array(K * 3);
-    const counts = new Uint32Array(K);
-    for (let i = 0; i < n; i += 1) {
-      const k = assignments[i];
-      sums[k * 3] += pixels[i * 3];
-      sums[k * 3 + 1] += pixels[i * 3 + 1];
-      sums[k * 3 + 2] += pixels[i * 3 + 2];
-      counts[k] += 1;
-    }
-    for (let k = 0; k < K; k += 1) {
-      if (counts[k] === 0) continue;
-      centroids[k * 3] = sums[k * 3] / counts[k];
-      centroids[k * 3 + 1] = sums[k * 3 + 1] / counts[k];
-      centroids[k * 3 + 2] = sums[k * 3 + 2] / counts[k];
-    }
+    if (moved < 0.05) break;
   }
 
-  // Final counts, sorted by population descending.
-  const counts = new Uint32Array(K);
-  for (let i = 0; i < n; i += 1) counts[assignments[i]] += 1;
-  const colors = [];
-  for (let k = 0; k < K; k += 1) {
-    if (counts[k] === 0) continue;
+  // Final assignment → RGB means + share.
+  const rgb = new Float64Array(kk * 3);
+  const counts = new Uint32Array(kk);
+  for (let i = 0; i < n; i += 1) {
+    let bk = 0;
+    let bd = Infinity;
+    for (let c = 0; c < kk; c += 1) { const d = d2(i, c, cen); if (d < bd) { bd = d; bk = c; } }
+    rgb[bk * 3] += pixels[i * 3]; rgb[(bk * 3) + 1] += pixels[(i * 3) + 1]; rgb[(bk * 3) + 2] += pixels[(i * 3) + 2];
+    counts[bk] += 1;
+  }
+  let colors = [];
+  for (let c = 0; c < kk; c += 1) {
+    if (!counts[c]) continue;
     colors.push({
-      r: Math.round(centroids[k * 3]),
-      g: Math.round(centroids[k * 3 + 1]),
-      b: Math.round(centroids[k * 3 + 2]),
-      pop: counts[k] / n,
+      r: Math.round(rgb[c * 3] / counts[c]),
+      g: Math.round(rgb[(c * 3) + 1] / counts[c]),
+      b: Math.round(rgb[(c * 3) + 2] / counts[c]),
+      pop: counts[c] / n,
+      lab: [cen[c * 3], cen[(c * 3) + 1], cen[(c * 3) + 2]],
     });
   }
-  colors.sort((a, b) => b.pop - a.pop);
+  colors.sort((p, q) => q.pop - p.pop);
+  // Merge near-duplicates into the bigger swatch.
+  const merged = [];
+  for (const c of colors) {
+    const twin = merged.find((m) => Math.hypot(m.lab[0] - c.lab[0], m.lab[1] - c.lab[1], m.lab[2] - c.lab[2]) < 6);
+    if (twin) twin.pop += c.pop; else merged.push(c);
+  }
+  colors = merged.map(({ lab: _lab, ...rest }) => rest);
   return colors;
 }
 
