@@ -329,8 +329,7 @@ async function verifySession(s) {
 }
 
 function buildSession(key, onProgress, onStage, ortLoader, fetchFn, timeoutMs) {
-  {
-    const p = (async () => {
+  return (async () => {
       const ort = await ortLoader();
       configureOrt(ort);
       const cfg = MODEL_CONFIGS[key] || MODEL_CONFIGS.ai;
@@ -366,9 +365,7 @@ function buildSession(key, onProgress, onStage, ortLoader, fetchFn, timeoutMs) {
       const outputName = session.outputNames[0];
       const gpu = providers.includes('webgpu');
       return { session, inputName, outputName, ort, tile: gpu ? TILE_GPU : TILE, gpu, modelKey: key };
-    })();
-    return p;
-  }
+  })();
 }
 
 // Runs tiled Real-ESRGAN inference on a plain { data, width, height }
