@@ -24,7 +24,8 @@ import { runVisionAi, withLongGeneration, extractBalancedJsonObject } from '../s
 import { svgToEps } from '../services/magicLayerSvg';
 import { expandStrokes } from '../tools/icons/strokeExpand';
 import { downloadBlob } from '../tools/stock/utils';
-import { paintSvg, newSeed } from '../tools/stock/stockPalettes';
+import { paintSvg } from '../tools/stock/stockPalettes';
+import { generateUnique, hashStr, usageOf, addUsage, freshSeed } from '../tools/uniqueGen';
 import { metaFor, metaCsv } from '../tools/stock/stockMeta';
 import {
   ALL_ICONS, CATEGORIES, LAYOUTS, LOOKS, COLOR_PRESETS, renderSheet, renderSingleSvg, placeIcon,
@@ -89,7 +90,7 @@ export default function ToolIconBuilder() {
   const [busy, setBusy] = useState('');
   const [aiCount, setAiCount] = useState(16);
   const [copied, setCopied] = useState('');
-  const seedRef = useRef(newSeed());
+  const seedRef = useRef(freshSeed());
 
   const catMeta = CATEGORIES.find((c) => c[0] === cat) || CATEGORIES[0];
   const aiIcons = useMemo(() => (aiLib[cat] || []).map((ic) => ({ ...ic, theme: cat, id: `${cat}:ai:${ic.name}`, ai: true })), [aiLib, cat]);
@@ -101,13 +102,23 @@ export default function ToolIconBuilder() {
     return m;
   }, [aiLib]);
 
+  // Every New set is a combination this browser has never generated for
+  // this layout + look + colours; rarely used icons are picked first.
   const newSet = useCallback((p = pool) => {
-    seedRef.current = newSeed();
     const n = layout === 'single' ? 1 : layout === 'variants' ? Math.min(count, 8) : count;
-    const picked = randomPick(p.length ? p : ALL_ICONS, n, seedRef.current, p.length >= n ? 0.25 : 0.45);
+    const src = p.length ? p : ALL_ICONS;
+    const u = generateUnique(
+      `icons:${layout}`,
+      (seed) => randomPick(src, n, seed, src.length >= n ? 0.25 : 0.45, (ic) => 1 / (1 + usageOf(ic.id))),
+      (picked) => hashStr([look, colors.primary, colors.secondary, ...picked.map((i) => i.id).sort()].join('|')),
+    );
+    seedRef.current = u.seed;
+    const picked = u.result;
+    addUsage(picked.map((i) => i.id));
+    if (!u.fresh) toast.info('Every combination of these icons is used up for this style — switch the look, colours, category or draw new icons with AI for fresh sets.');
     setSelection(picked);
     setHeroId(picked[0] ? picked[0].id : '');
-  }, [pool, count, layout]);
+  }, [pool, count, layout, look, colors, toast]);
 
   // New category → new set and default title.
   useEffect(() => {

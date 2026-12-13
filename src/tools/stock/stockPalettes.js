@@ -51,7 +51,11 @@ export function makeRng(seed) {
   };
 }
 
-export const newSeed = () => Math.floor(Math.random() * 0x7fffffff) + 1;
+// Crypto-random seed (fresh every call; see src/tools/uniqueGen.js for
+// the never-repeat registry built on top of it).
+export const newSeed = () => {
+  try { const a = new Uint32Array(1); crypto.getRandomValues(a); return (a[0] % 0x7ffffffe) + 1; } catch { return Math.floor(Math.random() * 0x7fffffff) + 1; }
+};
 
 export function resolvePalette(id, rng) {
   const key = id && PALETTES[id] ? id : rng.pick(PALETTE_IDS);
