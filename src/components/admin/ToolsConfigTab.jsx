@@ -29,6 +29,7 @@ const ICONS = {
   epsToJpg: FileImage,
   svgVectorizer: PenTool,
   iconBuilder: Star,
+  vectorizerPro: Shapes,
 };
 
 // Icons for the Stock Builder sub-tools (same glyphs as the hub's tab
@@ -133,7 +134,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
     stockBuilder: 'SquareStack', promptGenerator: 'Wand2',
     aiLabelRemover: 'BadgeCheck', ditherStudio: 'Grid3x3',
     halftoneStudio: 'Dices', flowAiPro: 'Crown', adobeTracker: 'TrendingUp',
-    epsToJpg: 'FileImage',
+    epsToJpg: 'FileImage', vectorizerPro: 'Shapes', iconBuilder: 'Star', svgVectorizer: 'PenTool',
   };
 
   // Order values the admin changed in this draft. Only these keys get
