@@ -152,29 +152,46 @@ function nearestColor(r, g, b, palette) {
   return palette[best];
 }
 
-// Ordered dither (Bayer).
+// Index into a dark→light palette for a 0-1 tone (multi-level: every
+// palette colour is used, not just the first and last).
+function levelIndex(tone, n) {
+  return Math.max(0, Math.min(n - 1, Math.round(tone * (n - 1))));
+}
+
+// Ordered dither (Bayer). Two colours: classic 1-bit. More colours: the
+// Bayer offset is spread over one palette step and every channel is
+// matched to the nearest palette colour, so all colours appear.
 function applyOrderedDither(data, w, h, matrix, palette, threshold = 127) {
   const mlen = matrix.length;
   const bias = (127 - threshold) / 255;
+  const n = palette.length;
+  const step = 255 / Math.max(1, n - 1);
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
       const d = (y * w + x) * 4;
-      const lum = (data[d] + data[d + 1] + data[d + 2]) / 3 / 255;
       const thresh = matrix[y % mlen][x % mlen];
-      const v = (lum + bias >= thresh) ? 1 : 0;
-      const idx = Math.min(palette.length - 1, Math.floor(v * (palette.length - 1)));
-      const [r, g, b] = palette[idx];
-      data[d] = r; data[d + 1] = g; data[d + 2] = b;
+      let col;
+      if (n <= 2) {
+        const lum = (data[d] + data[d + 1] + data[d + 2]) / 3 / 255;
+        col = palette[(lum + bias >= thresh) ? n - 1 : 0];
+      } else {
+        const o = ((thresh - 0.5) * step) + (bias * 255);
+        col = nearestColor(data[d] + o, data[d + 1] + o, data[d + 2] + o, palette);
+      }
+      data[d] = col[0]; data[d + 1] = col[1]; data[d + 2] = col[2];
     }
   }
 }
 
 // Error diffusion.
+// The Threshold slider shifts tones before matching (it used to do
+// nothing for the diffusion algorithms).
 function applyDiffusion(data, w, h, kernel, palette, threshold = 127) {
+  const bias = 127 - threshold;
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
       const d = (y * w + x) * 4;
-      const r = data[d]; const g = data[d + 1]; const b = data[d + 2];
+      const r = data[d] + bias; const g = data[d + 1] + bias; const b = data[d + 2] + bias;
       const [pr, pg, pb] = nearestColor(r, g, b, palette);
       const er = r - pr; const eg = g - pg; const eb = b - pb;
       data[d] = pr; data[d + 1] = pg; data[d + 2] = pb;
@@ -193,9 +210,10 @@ function applyDiffusion(data, w, h, kernel, palette, threshold = 127) {
 }
 
 function applyThreshold(data, palette, threshold) {
+  const n = palette.length;
   for (let i = 0; i < data.length; i += 4) {
-    const on = (data[i] + data[i + 1] + data[i + 2]) / 3 >= threshold ? 1 : 0;
-    const idx = Math.min(palette.length - 1, Math.floor(on * (palette.length - 1)));
+    const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
+    const idx = n <= 2 ? (lum >= threshold ? n - 1 : 0) : levelIndex((lum + 127 - threshold) / 255, n);
     const [r, g, b] = palette[idx];
     data[i] = r; data[i + 1] = g; data[i + 2] = b;
   }
@@ -204,8 +222,9 @@ function applyThreshold(data, palette, threshold) {
 function applyRandomNoise(data, palette, threshold) {
   for (let i = 0; i < data.length; i += 4) {
     const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
-    const on = (lum + (Math.random() - 0.5) * 50) >= threshold ? 1 : 0;
-    const idx = Math.min(palette.length - 1, Math.floor(on * (palette.length - 1)));
+    const n = palette.length;
+    const noisy = lum + ((Math.random() - 0.5) * (n <= 2 ? 50 : 255 / (n - 1)));
+    const idx = n <= 2 ? (noisy >= threshold ? n - 1 : 0) : levelIndex((noisy + 127 - threshold) / 255, n);
     const [r, g, b] = palette[idx];
     data[i] = r; data[i + 1] = g; data[i + 2] = b;
   }
@@ -612,7 +631,10 @@ function runPipeline(data, w, h, settings) {
   }
   if (settings.invert) applyInvert(data);
 
-  const palette = settings.palette.map(hexToRgb);
+  // Dark → light, so tone-based algorithms map shadows to the darkest
+  // colour whatever order the palette was entered in.
+  const palette = settings.palette.map(hexToRgb)
+    .sort((p, q) => ((p[0] * 0.299) + (p[1] * 0.587) + (p[2] * 0.114)) - ((q[0] * 0.299) + (q[1] * 0.587) + (q[2] * 0.114)));
 
   // Downsample when pixel size > 1 so blocks are chunky (matches the source app).
   let workW = w;

@@ -61,6 +61,8 @@ const DEFAULT_SETTINGS = {
   backgroundColor: '#ffffff',
   transparent: false,
   useSourceColors: false,
+  // Classic linear dot size; off = dot AREA follows the tone (true AM).
+  linearDots: false,
 };
 
 // Named presets. Each one is a full settings set layered over
@@ -568,35 +570,53 @@ function drawShape(ctx, type, size, settings, brightness) {
   }
 }
 
-// Threshold-matrix (4x4 Bayer) render.
+// Threshold-matrix (4x4 Bayer) render. Writes pixels straight into an
+// ImageData (one fillRect per pixel took seconds on a 2000 px image).
+const BAYER4_HT = [
+  [0, 8, 2, 10],
+  [12, 4, 14, 6],
+  [3, 11, 1, 9],
+  [15, 7, 13, 5],
+];
+function hexRgb(hex) {
+  const h = String(hex || '#000000').replace('#', '');
+  const f = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.padEnd(6, '0');
+  return [parseInt(f.slice(0, 2), 16) || 0, parseInt(f.slice(2, 4), 16) || 0, parseInt(f.slice(4, 6), 16) || 0];
+}
+function ditherOn(s, i, x, y) {
+  const lum = ((0.299 * s[i]) + (0.587 * s[i + 1]) + (0.114 * s[i + 2])) / 255;
+  return lum <= BAYER4_HT[y % 4][x % 4] / 16;
+}
 function renderThresholdMatrix(ctx, imageData, settings) {
-  const matrix = [
-    [0, 8, 2, 10],
-    [12, 4, 14, 6],
-    [3, 11, 1, 9],
-    [15, 7, 13, 5],
-  ];
   const n = imageData.width;
   const a = imageData.height;
   const s = imageData.data;
+  const out = ctx.getImageData(0, 0, n, a);
+  const o = out.data;
+  const [fr, fg, fb] = hexRgb(settings.foregroundColor);
   for (let y = 0; y < a; y += 1) {
     for (let x = 0; x < n; x += 1) {
-      const i = (y * n + x) * 4;
-      const lum = (0.299 * s[i] + 0.587 * s[i + 1] + 0.114 * s[i + 2]) / 255;
-      const t = matrix[y % 4][x % 4] / 16;
-      if (lum <= t) {
-        ctx.fillStyle = settings.foregroundColor;
-        ctx.fillRect(x, y, 1, 1);
-      }
+      const i = ((y * n) + x) * 4;
+      if (ditherOn(s, i, x, y)) { o[i] = fr; o[i + 1] = fg; o[i + 2] = fb; o[i + 3] = 255; }
     }
   }
+  ctx.putImageData(out, 0, 0);
+}
+
+// Dot size factor for a 0-1 brightness. A dot's ink is its AREA, so the
+// diameter follows sqrt(darkness): a 50% grey now prints ~50% ink instead
+// of ~20% (the linear mapping made every halftone too light and hollow).
+// Characters keep the linear mapping (their glyph is picked separately).
+function dotTone(brightness, settings) {
+  const dark = Math.max(0, 1 - brightness);
+  return settings.linearDots || settings.rendererType === 'character' ? dark : Math.sqrt(dark);
 }
 
 // Render the AM dot grid onto a canvas.
 function renderAM(ctx, points, imageData, settings) {
   for (const p of points) {
     const brightness = samplePixel(imageData, p.x, p.y, settings);
-    const size = (settings.minSize + (settings.maxSize - settings.minSize) * (1 - brightness))
+    const size = (settings.minSize + (settings.maxSize - settings.minSize) * dotTone(brightness, settings))
       * settings.globalSize * settings.spacing;
     if (size < 0.1) continue;
     let color = settings.foregroundColor;
@@ -652,22 +672,19 @@ function renderSVG(processed, settings, reusePoints) {
   if (settings.algorithm === 'dithering') {
     let out = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${a}" viewBox="0 0 ${n} ${a}">`;
     if (!settings.transparent) out += `\n  <rect width="${n}" height="${a}" fill="${settings.backgroundColor}"/>`;
-    const matrix = [
-      [0, 8, 2, 10],
-      [12, 4, 14, 6],
-      [3, 11, 1, 9],
-      [15, 7, 13, 5],
-    ];
+    // Horizontal runs merged into one path (a <rect> per pixel made SVGs
+    // of millions of elements that browsers and editors choke on).
     const s = processed.data;
+    const d = [];
     for (let y = 0; y < a; y += 1) {
-      for (let x = 0; x < n; x += 1) {
-        const i = (y * n + x) * 4;
-        const lum = (0.299 * s[i] + 0.587 * s[i + 1] + 0.114 * s[i + 2]) / 255;
-        if (lum <= matrix[y % 4][x % 4] / 16) {
-          out += `\n    <rect x="${x}" y="${y}" width="1" height="1" fill="${settings.foregroundColor}"/>`;
-        }
+      let start = -1;
+      for (let x = 0; x <= n; x += 1) {
+        const on = x < n && ditherOn(s, ((y * n) + x) * 4, x, y);
+        if (on && start < 0) start = x;
+        if (!on && start >= 0) { d.push(`M${start} ${y}h${x - start}v1h-${x - start}z`); start = -1; }
       }
     }
+    out += `\n  <path fill="${settings.foregroundColor}" d="${d.join('')}"/>`;
     return `${out}\n</svg>`;
   }
 
@@ -678,7 +695,7 @@ function renderSVG(processed, settings, reusePoints) {
   for (const p of points) {
     if (p.x < 0 || p.x > n || p.y < 0 || p.y > a) continue;
     const d = samplePixel(processed, p.x, p.y, settings);
-    const size = (settings.minSize + (settings.maxSize - settings.minSize) * (1 - d))
+    const size = (settings.minSize + (settings.maxSize - settings.minSize) * dotTone(d, settings))
       * settings.globalSize * settings.spacing;
     if (size < 0.1) continue;
     let color = settings.foregroundColor;
@@ -1489,6 +1506,7 @@ export default function ToolHalftoneStudio() {
                     ]}
                   />
                   <Checkbox label="Outline Mode" checked={settings.outlineMode} onChange={(v) => patch('outlineMode', v)} />
+                  <Checkbox label="Classic linear dots (lighter)" checked={!!settings.linearDots} onChange={(v) => patch('linearDots', v)} />
                   <Control label="Min Size" value={settings.minSize}>
                     <input type="range" min={0} max={2} step={0.01} value={settings.minSize} onChange={(e) => patch('minSize', Number(e.target.value))} className="w-full" />
                   </Control>
