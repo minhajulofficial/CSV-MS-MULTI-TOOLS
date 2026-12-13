@@ -14,7 +14,7 @@
 //   ...control JSX, rendered in the right-hand settings column...
 // </ToolPanel>
 
-import { RATIO_OPTIONS } from './utils';
+import { RATIO_OPTIONS, resolveRatioSize } from './utils';
 import React from 'react';
 import { Wand2, Play, Square, Download, Loader2 } from 'lucide-react';
 
@@ -126,6 +126,17 @@ export function RatioSizeFields({ ratio, onRatio, width, height, onWidth, onHeig
       <SelectField label="Ratio" value={ratio} onChange={onRatio} options={RATIO_OPTIONS} />
       <NumberField label="Width (px)" value={width} onChange={onWidth} min={200} max={6000} disabled={ratio !== 'custom'} />
       <NumberField label="Height (px)" value={height} onChange={onHeight} min={200} max={6000} disabled={ratio !== 'custom'} />
+      {ratio === 'custom' && (() => {
+        const w = parseInt(width, 10), h = parseInt(height, 10);
+        if (!(w > 0 && h > 0)) return null;
+        const [W, H] = resolveRatioSize('custom', width, height);
+        const mp = ((W * H) / 1e6).toFixed(1);
+        return (
+          <p className={`text-[10px] self-end pb-2 ${W !== w || H !== h ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>
+            {W !== w || H !== h ? `Min 4MP — exports at ${W}×${H} (${mp}MP)` : `${mp}MP`}
+          </p>
+        );
+      })()}
     </>
   );
 }
