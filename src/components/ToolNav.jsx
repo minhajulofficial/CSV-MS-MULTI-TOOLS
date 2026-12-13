@@ -64,16 +64,14 @@ export default function ToolNav() {
 
   const admin = isAdmin(currentUser);
   const paid = !!(userDoc?.plan && userDoc.plan !== 'free');
-  const tools = settings?.tools || {};
-
   // All visible tools in admin order (ties keep registry order).
   const allTools = useMemo(() => Object.entries(ALL_TOOLS_MAP).map(([key, base]) => {
-    const cfg = { ...DEFAULT_TOOLS[key], ...(tools[key] || {}) };
+    const cfg = { ...DEFAULT_TOOLS[key], ...(settings?.tools?.[key] || {}) };
     const idx = TOOL_KEYS.indexOf(key);
     return { key, ...base, cfg, order: getToolOrder(settings, key), idx: idx < 0 ? 999 : idx, group: getToolSection(settings, key) };
   })
     .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'))
-    .sort((a, b) => (a.order - b.order) || (a.idx - b.idx)), [tools, settings, admin]);
+    .sort((a, b) => (a.order - b.order) || (a.idx - b.idx)), [settings, admin]);
 
   const groups = useMemo(() => NAV_GROUPS
     .map((g) => ({ ...g, items: allTools.filter((t) => t.group === g.id) }))
