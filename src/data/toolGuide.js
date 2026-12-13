@@ -278,6 +278,27 @@ const TOOL_GUIDE = [
     ],
   },
   {
+    key: 'vectorizerPro',
+    name: 'Vectorizer Pro',
+    route: '/tools/vectorizer-pro',
+    category: 'Vector & Art',
+    tagline: 'Turn any image into a clean, smooth, layered vector — full color, gradient, one color or silhouette.',
+    what: 'Converts logos, illustrations, icons, clipart and graphics into real vector shapes, all in your browser. Colours are found in Lab colour space, noise and anti-alias halos are cleaned, edges become smooth Bézier curves with sharp corners where the art has corners, straight edges stay straight and snap to horizontal/vertical, and layers are stacked so no gaps show between colours. Gradient mode fits real linear and radial gradients. Works on one image or a batch of up to 50.',
+    how: [
+      'Drop, paste or upload one or more images (JPG, PNG, WebP, BMP, GIF).',
+      'Pick a mode — Full color, Gradient, One color or Silhouette. The selected image converts right away.',
+      'Fine-tune colors, detail, smoothness and corners; check Compare and Outline views; press Apply settings to all for the batch.',
+      'Download SVG, EPS, PNG or JPG, or Download all as a ZIP.',
+    ],
+    options: [
+      { label: 'Mode', desc: 'Full color (flat shapes), Gradient (fitted gradients), One color (single ink) or Silhouette (solid subject).' },
+      { label: 'Colors', desc: 'Auto finds the real colours; or set 2–32. Remove background makes it transparent.' },
+      { label: 'Detail / Smoothness / Corners', desc: 'How small a shape is kept, how smooth curves are, and how sharp corners stay.' },
+      { label: 'Align', desc: 'Snaps nearly horizontal or vertical straight edges exactly.' },
+      { label: 'HQ', desc: 'Works at a higher internal resolution for the cleanest curves (slower).' },
+    ],
+  },
+  {
     key: 'svgVectorizer',
     name: 'Magic Layer Pro',
     route: '/tools/svg-vectorizer',
@@ -322,4 +343,5 @@ export const SEED_GUIDE_ICONS = {
   usefulLinks: 'Link2',
   svgVectorizer: 'PenTool',
   iconBuilder: 'BadgeCheck',
+  vectorizerPro: 'PenTool',
 };

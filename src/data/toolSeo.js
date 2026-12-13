@@ -386,6 +386,12 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/eps-to-jpg', 'AI / EPS to JPG Converter'),
     ],
   },
+  vectorizerPro: {
+    title: 'Vectorizer Pro — Image to Smooth Vector SVG & EPS (Color, Gradient, Silhouette)',
+    description:
+      'Convert JPG, PNG and WebP images into clean, smooth, layered vectors in your browser: full colour, fitted linear and radial gradients, one colour or silhouette. Sharp corners, straight aligned lines, no specks or gaps. Single or batch, download SVG, EPS or 4MP PNG.',
+    keywords: ['image to vector', 'png to svg', 'jpg to svg converter', 'vectorize image online', 'raster to vector', 'silhouette vector maker', 'one color vector', 'gradient vectorizer', 'batch vectorizer', 'svg eps converter'],
+  },
   iconBuilder: {
     title: 'Icon Builder Pro — Stock Icon Set Generator (SVG, EPS, PNG)',
     description:

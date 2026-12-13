@@ -13,7 +13,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
   Palette, Hash, Home, Lock, Crown, X, Calendar,
-  Puzzle, SquareStack, Search, ChevronDown,
+  Puzzle, SquareStack, Search, ChevronDown, Shapes,
   Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage, PenTool,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -42,6 +42,7 @@ export const ALL_TOOLS_MAP = {
   epsToJpg:        { to: '/tools/eps-to-jpg',         label: 'AI/EPS to JPG',     Icon: FileImage },
   svgVectorizer:   { to: '/tools/svg-vectorizer',     label: 'Magic Layer Pro',   Icon: PenTool },
   iconBuilder:     { to: '/tools/icon-builder',       label: 'Icon Builder Pro',  Icon: Star },
+  vectorizerPro:   { to: '/tools/vectorizer-pro',     label: 'Vectorizer Pro',    Icon: Shapes },
 };
 
 const RESOURCES = [
