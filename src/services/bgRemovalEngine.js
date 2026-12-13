@@ -1,9 +1,11 @@
-// BiRefNet (RMBG-1.4) background removal via transformers.js — runs fully
-// in-browser (WebGPU preferred, WASM fallback). Fine edge
-// quality for hair/fur/glass, vs the older IS-Net path.
-//
-// Model weights (~170 MB) download once from HuggingFace and are cached
-// by the browser (IndexedDB + HTTP cache).
+// Transformers.js background removal — runs fully in-browser (WebGPU
+// preferred, WASM fallback). Two models:
+//   rmbg14   — BRIA RMBG-1.4 (IS-Net architecture), q8, ~45 MB. Note:
+//              BRIA licenses RMBG-1.4 for non-commercial use.
+//   birefnet — BiRefNet-lite (MIT licence), fp16 on GPU (~115 MB) —
+//              the sharpest hair/fur/glass edges of the set.
+// (Older comments called RMBG-1.4 "BiRefNet"; it is not.)
+// Weights download once from HuggingFace and are cached by the browser.
 //
 // Inside the CSV Tree desktop app the same model ships embedded in the
 // app bundle (BRIA RMBG-1.4 ONNX + the onnxruntime-web WASM binary,
@@ -13,8 +15,7 @@
 // Plain browsers (no electronAPI) take the transformers.js path exactly
 // as before.
 
-let segmenterPromise = null;
-let segmenterDevice = null;
+const segmenters = {}; // modelKey -> { promise, device }
 
 // Embedded-model files served by the desktop app's preload bridge
 // (see csvtree-pc-app/src/main/preload.js: getEmbeddedModel). The model
@@ -117,7 +118,7 @@ async function loadEmbeddedSegmenter(onProgress, signal) {
     // Fall back to the default wasm loading.
   }
   throwIfAborted(signal);
-  onProgress?.(20, 'Loading embedded BiRefNet…');
+  onProgress?.(20, 'Loading embedded RMBG-1.4…');
   const modelBuf = await getEmbeddedModelBytes(EMBEDDED_MODEL_FILE);
   throwIfAborted(signal);
   const providers = (await webGpuAvailable()) ? ['webgpu', 'wasm'] : ['wasm'];
@@ -162,57 +163,65 @@ async function loadEmbeddedSegmenter(onProgress, signal) {
     };
     const results = await raceWithAbort(session.run(feeds), signal);
     const output = results?.[outputName];
-    if (!output || !output.data) throw new Error('BiRefNet returned no mask.');
+    if (!output || !output.data) throw new Error('RMBG-1.4 returned no mask.');
     return [{ mask: rmbgOutputToMask(output.data, EMBEDDED_INPUT_SIZE) }];
   };
 }
 
-export async function getSegmenter(onProgress, signal) {
-  if (segmenterPromise && segmenterDevice) return segmenterPromise;
-  if (hasEmbeddedModel()) {
+const HF_MODELS = {
+  rmbg14: { id: 'briaai/RMBG-1.4', name: 'RMBG-1.4', dtype: () => 'q8' },
+  birefnet: { id: 'onnx-community/BiRefNet_lite-ONNX', name: 'BiRefNet', dtype: (device) => (device === 'webgpu' ? 'fp16' : 'fp32') },
+};
+
+export async function getSegmenter(onProgress, signal, modelKey = 'rmbg14') {
+  const cached = segmenters[modelKey];
+  if (cached && cached.device) return cached.promise;
+  if (modelKey === 'rmbg14' && hasEmbeddedModel()) {
     try {
       // Pre-check: raceWithAbort short-circuits on an already-aborted
       // signal without consuming the load promise, so an abort here
       // would leave its rejection unhandled.
       throwIfAborted(signal);
-      onProgress?.(8, 'Loading embedded BiRefNet…');
-      segmenterPromise = loadEmbeddedSegmenter(onProgress, signal);
-      const seg = await raceWithAbort(segmenterPromise, signal);
-      segmenterDevice = 'embedded';
+      onProgress?.(8, 'Loading embedded RMBG-1.4…');
+      const promise = loadEmbeddedSegmenter(onProgress, signal);
+      segmenters[modelKey] = { promise, device: null };
+      const seg = await raceWithAbort(promise, signal);
+      segmenters[modelKey].device = 'embedded';
       return seg;
     } catch (err) {
-      segmenterPromise = null;
-      segmenterDevice = null;
+      delete segmenters[modelKey];
       if (signal?.aborted || err?.name === 'AbortError') throw err;
       // Embedded load failed (missing file, bad bytes): fall through to
       // the browser path below so removal still works online.
     }
   }
+  const spec = HF_MODELS[modelKey] || HF_MODELS.rmbg14;
   const { pipeline } = await import('@huggingface/transformers');
-  const tryDevices = ['webgpu', 'wasm'];
+  const tryDevices = (await webGpuAvailable()) ? ['webgpu', 'wasm'] : ['wasm'];
   let lastErr = null;
   for (const device of tryDevices) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     try {
-      onProgress?.(8, device === 'webgpu' ? 'Loading BiRefNet (GPU)…' : 'Loading BiRefNet (CPU)…');
-      segmenterPromise = pipeline('image-segmentation', 'briaai/RMBG-1.4', {
+      onProgress?.(8, `Loading ${spec.name} (${device === 'webgpu' ? 'GPU' : 'CPU'})…`);
+      const promise = pipeline('image-segmentation', spec.id, {
         device,
-        dtype: 'q8',
+        dtype: spec.dtype(device),
         progress_callback: (info) => {
           if (info?.status === 'progress' && info?.progress != null) {
-            onProgress?.(8 + Math.round((info.progress / 100) * 40), 'Downloading BiRefNet weights…');
+            onProgress?.(8 + Math.round((info.progress / 100) * 40), `Downloading ${spec.name} weights…`);
           }
         },
       });
-      const seg = await raceWithAbort(segmenterPromise, signal);
-      segmenterDevice = device;
+      segmenters[modelKey] = { promise, device: null };
+      const seg = await raceWithAbort(promise, signal);
+      segmenters[modelKey].device = device;
       return seg;
     } catch (err) {
       lastErr = err;
-      segmenterPromise = null;
+      delete segmenters[modelKey];
     }
   }
-  throw lastErr || new Error('Could not load the BiRefNet model.');
+  throw lastErr || new Error(`Could not load the ${spec.name} model.`);
 }
 
 function throwIfAborted(signal) {
@@ -250,22 +259,22 @@ function maskToAlpha(mask) {
   return { alpha, width, height };
 }
 
-export async function runRmbgRemoval({ file, onProgress, signal }) {
+export async function runRmbgRemoval({ file, onProgress, signal, modelKey = 'rmbg14' }) {
   const url = URL.createObjectURL(file);
   try {
-    const segmenter = await getSegmenter(onProgress, signal);
+    const segmenter = await getSegmenter(onProgress, signal, modelKey);
     throwIfAborted(signal);
-    onProgress?.(55, 'Analyzing subject (BiRefNet)…');
+    onProgress?.(55, `Analyzing subject (${(HF_MODELS[modelKey] || HF_MODELS.rmbg14).name})…`);
 
     const outputs = await raceWithAbort(segmenter(url), signal);
     throwIfAborted(signal);
     if (!outputs || !outputs.length || !outputs[0].mask) {
-      throw new Error('BiRefNet returned no mask.');
+      throw new Error('The model returned no mask.');
     }
     onProgress?.(80, 'Cutting out subject…');
     const { alpha, width: mw, height: mh } = maskToAlpha(outputs[0].mask);
 
-    // BR-5: render at SOURCE resolution, not mask resolution. The BiRefNet
+    // BR-5: render at SOURCE resolution, not mask resolution. The model
     // mask is smaller than the original, so upscale it (bilinear) and
     // stamp it onto the full-size original via destination-in — large
     // originals no longer come out downscaled to mask size.
