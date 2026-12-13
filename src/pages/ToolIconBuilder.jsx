@@ -33,6 +33,8 @@ import {
 
 const TOOL_KEY = 'iconBuilder';
 const AI_KEY = 'csvtree-icon-ai-v1';
+// Every raster export is at least 4MP (microstock minimum).
+const SINGLE_PX = 2000; // 2000×2000 = 4MP single icons
 const SIZES = [['wide', 'Wide 3:1', 6000, 2000], ['landscape', '3:2', 4800, 3200], ['hd', '16:9', 5200, 2925], ['square', '1:1', 4000, 4000]];
 const COUNTS = [6, 9, 12, 16, 20, 24, 30, 36, 48];
 const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -168,11 +170,11 @@ export default function ToolIconBuilder() {
       for (let i = 0; i < selection.length; i++) {
         const ic = selection[i];
         const name = `${String(i + 1).padStart(2, '0')}_${ic.name.replace(/\s+/g, '-')}`;
-        const svg = renderSingleSvg(ic, look, C, 1000, transparent, colors.bg);
+        const svg = renderSingleSvg(ic, look, C, SINGLE_PX, transparent, colors.bg);
         zip.file(`svg/${name}.svg`, vec(svg));
         const cv = document.createElement('canvas');
-        cv.width = cv.height = 1000;
-        await paintSvg(cv, svg, 1000, 1000);
+        cv.width = cv.height = SINGLE_PX;
+        await paintSvg(cv, svg, SINGLE_PX, SINGLE_PX);
         const png = await new Promise((r) => cv.toBlob(r, 'image/png'));
         if (png) zip.file(`png/${name}.png`, png);
         const m = metaFor('icon_set', { style: 'single', look: (LOOKS.find((l) => l[0] === look) || [])[1], theme: catMeta[1], names: [ic.name] });
@@ -366,7 +368,7 @@ export default function ToolIconBuilder() {
                 <div className="grid grid-cols-4 gap-1">
                   {['svg', 'eps', 'png', 'jpg'].map((f) => <button key={f} type="button" disabled={!!busy || !selection.length} onClick={() => exportSheet(f)} className="rounded-lg bg-gray-900 dark:bg-white dark:text-gray-900 py-2 text-[11px] font-bold uppercase text-white disabled:opacity-40">{f}</button>)}
                 </div>
-                <button type="button" disabled={!!busy || !selection.length} onClick={exportZip} className="mt-1.5 w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 py-2 text-[11px] font-bold text-white disabled:opacity-40"><FileArchive size={13} /> Single icons ZIP (SVG + PNG 1000px + CSV)</button>
+                <button type="button" disabled={!!busy || !selection.length} onClick={exportZip} className="mt-1.5 w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 py-2 text-[11px] font-bold text-white disabled:opacity-40"><FileArchive size={13} /> Single icons ZIP (SVG + PNG 2000px · 4MP + CSV)</button>
               </Panel>
               <Panel icon={Tags} title="Title & keywords">
                 <p className="text-[11px] font-semibold leading-snug">{meta.title}</p>

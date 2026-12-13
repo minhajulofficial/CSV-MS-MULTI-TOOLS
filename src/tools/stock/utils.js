@@ -30,13 +30,26 @@ export const STOCK_MIN_VECTOR_MP = 15;
 export const DEFAULT_W = String(RATIO_SIZES.landscape[0]);
 export const DEFAULT_H = String(RATIO_SIZES.landscape[1]);
 
+export const MIN_PIXELS = STOCK_MIN_RASTER_MP * 1000000; // 4MP floor for every export
+
+// Scale a size up (keeping its ratio) until it has at least `minPx`
+// pixels; sides stay ≤ max, the other side grows if one hits the cap.
+export function ensureMinPixels(w, h, minPx = MIN_PIXELS, max = 6000) {
+  if (w * h >= minPx) return [w, h];
+  const s = Math.sqrt(minPx / (w * h));
+  let W = Math.ceil(w * s), H = Math.ceil(h * s);
+  if (W > max) { W = max; H = Math.ceil(minPx / max); }
+  if (H > max) { H = max; W = Math.ceil(minPx / max); }
+  return [W, H];
+}
+
 export function resolveRatioSize(ratio, width, height, min = 200, max = 6000) {
-  if (ratio && RATIO_SIZES[ratio]) return RATIO_SIZES[ratio].slice();
+  if (ratio && RATIO_SIZES[ratio]) return ensureMinPixels(...RATIO_SIZES[ratio]);
   const w = parseInt(width, 10);
   const h = parseInt(height, 10);
   const cw = Number.isFinite(w) ? Math.max(min, Math.min(max, w)) : RATIO_SIZES.landscape[0];
   const ch = Number.isFinite(h) ? Math.max(min, Math.min(max, h)) : RATIO_SIZES.landscape[1];
-  return [cw, ch];
+  return ensureMinPixels(cw, ch, MIN_PIXELS, max);
 }
 
 const toVectorPayload = (built, canvas) => {
