@@ -1,7 +1,8 @@
 import React from 'react';
 import { Sliders, Type, Image as ImageIcon, Sparkles, Camera, Sun, Key, Brain } from 'lucide-react';
 import { getProvider, getSelectedProvider } from '../services/aiApi';
-import { AI_DISCLOSURE } from '../services/dreamstimeRules';
+import { AI_DISCLOSURE, DREAMSTIME_LIMITS } from '../services/dreamstimeRules';
+import { PLATFORM_RULES, platformKeywordsMax } from '../services/platformRules';
 import ExtensionPromoCard from './ExtensionPromoCard';
 
 const PLATFORM_TILES = [
@@ -26,6 +27,7 @@ export default function GeneratorControls({
 }) {
   const provider = getProvider(getSelectedProvider());
   const isDream = platform === 'dreamstime';
+  const kwCap = platformKeywordsMax(platform);
   return (
     <aside className="w-full lg:w-[300px] xl:w-[320px] flex-shrink-0 space-y-5 order-2 lg:order-1">
       {/* Header card */}
@@ -132,7 +134,7 @@ export default function GeneratorControls({
             <RangeSlider
               label="Description length"
               min={isDream ? 50 : 5}
-              max={isDream ? 756 : 80}
+              max={isDream ? DREAMSTIME_LIMITS.descHardMax : 80}
               step={isDream ? 10 : 1}
               valueMin={settings.descriptionLengthMin}
               valueMax={settings.descriptionLengthMax}
@@ -143,13 +145,13 @@ export default function GeneratorControls({
                 updateSetting('descriptionLengthMax', Math.max(v, settings.descriptionLengthMin + 1));
               }}
               suffix={isDream ? 'chars' : 'words'}
-              hint={isDream ? 'Dreamstime measures the description in characters (≤ 756).' : 'Description length is enforced in words; longer responses are trimmed.'}
+              hint={isDream ? `Dreamstime measures the description in characters (up to ${DREAMSTIME_LIMITS.descHardMax}; ${DREAMSTIME_LIMITS.descMax} or less is recommended).` : 'Description length is enforced in words; longer responses are trimmed.'}
             />
 
             <RangeSlider
               label="Keywords count"
               min={5}
-              max={80}
+              max={kwCap || 80}
               step={1}
               valueMin={settings.keywordsCountMin}
               valueMax={settings.keywordsCountMax}
@@ -160,7 +162,9 @@ export default function GeneratorControls({
                 updateSetting('keywordsCountMax', Math.max(v, settings.keywordsCountMin + 1));
               }}
               suffix="keywords"
-              hint="Extras are dropped; if the LLM returns too few we re-prompt once for more."
+              hint={kwCap
+                ? `${PLATFORM_RULES[platform]?.label || 'This platform'} accepts up to ${kwCap} keywords. Extras are dropped; if the AI returns too few we ask once more.`
+                : 'Extras are dropped; if the AI returns too few we ask once more.'}
             />
 
             <div>

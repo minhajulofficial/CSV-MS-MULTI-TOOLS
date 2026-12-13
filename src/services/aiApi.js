@@ -28,7 +28,7 @@ import {
   toCategoryIds,
   toCategoryNames,
 } from './dreamstimeRules';
-import { platformTitleMax, platformDescriptionMode, platformStripWords } from './platformRules';
+import { platformTitleMax, platformDescriptionMode, platformStripWords, platformKeywordBounds } from './platformRules';
 
 const STORAGE_KEY = 'csvtree_api_keys_v2';
 // Per-user key store (PLAN3). Every signed-in user's keys live under
@@ -2178,7 +2178,8 @@ function resolveKeywordBounds(options) {
   if (max == null) max = Math.max(min + 1, 30);
   if (min > max) [min, max] = [max, min];
   if (max - min < 1) max = min + 1;
-  return { min, max };
+  // Never ask for (or keep) more keywords than the platform accepts.
+  return platformKeywordBounds(options.platform, min, max);
 }
 
 function resolvePromptBounds(options) {

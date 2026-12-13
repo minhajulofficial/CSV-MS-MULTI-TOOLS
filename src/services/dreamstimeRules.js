@@ -52,7 +52,8 @@ export const DREAMSTIME_LIMITS = {
   titleMin: 5,
   titleMax: 130,
   descMin: 50,
-  descMax: 250,
+  descMax: 250, // recommended — over this we warn
+  descHardMax: 756, // what the upload form accepts
   kwMin: 7,
   // Owner-requested floor. Between kwMin and kwRecommendedMin we warn
   // instead of erroring — 7-9 keywords still uploads fine, it's just weak
