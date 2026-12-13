@@ -153,6 +153,33 @@ async function convertImage(file, format, qualityPct) {
 
 // ---- Images -> PDF ------------------------------------------------------
 
+// EXIF orientation of a JPEG (1 = upright; 0 when unknown).
+function jpegOrientation(buf) {
+  try {
+    const v = new DataView(buf);
+    if (v.getUint16(0) !== 0xFFD8) return 0;
+    let o = 2;
+    while (o + 4 < v.byteLength) {
+      const marker = v.getUint16(o);
+      const len = v.getUint16(o + 2);
+      if (marker === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) {
+        const t = o + 10;
+        const le = v.getUint16(t) === 0x4949;
+        const ifd = t + v.getUint32(t + 4, le);
+        const count = v.getUint16(ifd, le);
+        for (let i = 0; i < count; i += 1) {
+          const e = ifd + 2 + (i * 12);
+          if (v.getUint16(e, le) === 0x0112) return v.getUint16(e + 8, le);
+        }
+        return 1;
+      }
+      if ((marker & 0xFF00) !== 0xFF00) break;
+      o += 2 + len;
+    }
+  } catch { /* not a readable JPEG */ }
+  return 1;
+}
+
 async function imagesToPdf(files, opts) {
   const { pageSize, orientation, fit, marginPct } = opts;
   const { PDFDocument } = await import('pdf-lib');
@@ -163,20 +190,25 @@ async function imagesToPdf(files, opts) {
     let embedded;
     if (/^image\/png$/i.test(file.type)) {
       embedded = await pdf.embedPng(buf);
-    } else if (/^image\/jpe?g$/i.test(file.type)) {
+    } else if (/^image\/jpe?g$/i.test(file.type) && jpegOrientation(buf) <= 1) {
       embedded = await pdf.embedJpg(buf);
     } else {
-      // Re-encode anything else (webp, bmp, gif) to PNG via canvas.
+      // Rotated phone photos (EXIF orientation > 1) and other formats are
+      // redrawn through a canvas, which applies the EXIF rotation — pdf-lib
+      // would embed the raw sensor orientation (sideways pages).
       const { img, url } = await fileToImage(file);
       const canvas = document.createElement('canvas');
       canvas.width = img.naturalWidth;
       canvas.height = img.naturalHeight;
       const ctx = canvas.getContext('2d');
+      // A rotated JPEG stays a JPEG (smaller PDF); the rest go via PNG.
+      const asJpg = /^image\/jpe?g$/i.test(file.type);
+      if (asJpg) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
       ctx.drawImage(img, 0, 0);
-      const blob = await canvasToBlob(canvas, 'image/png', 1);
+      const blob = await canvasToBlob(canvas, asJpg ? 'image/jpeg' : 'image/png', asJpg ? 0.92 : 1);
       URL.revokeObjectURL(url);
       const reBuf = await blob.arrayBuffer();
-      embedded = await pdf.embedPng(reBuf);
+      embedded = asJpg ? await pdf.embedJpg(reBuf) : await pdf.embedPng(reBuf);
     }
 
     const sizeDef = PAGE_SIZES.find((p) => p.id === pageSize) || PAGE_SIZES[0];
@@ -316,47 +348,132 @@ function formatPct(saved) {
   return `-${Math.round(saved)}%`;
 }
 
-function compressImage(file, qualityPct) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0);
-        const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        const q = Math.max(0.01, Math.min(1, qualityPct / 100));
-        canvas.toBlob((blob) => {
-          URL.revokeObjectURL(url);
-          if (blob) resolve(blob);
-          else reject(new Error('Compression failed'));
-        }, mime, q);
-      } catch (err) {
-        URL.revokeObjectURL(url);
-        reject(err);
+// Median-cut palette (up to `k` colours, alpha included) from a pixel
+// sample, then a nearest-colour map with a 15-bit+alpha cache. A PNG with
+// few distinct colours deflates far better, so this is what makes PNG
+// "compression" actually shrink files while keeping transparency.
+function quantizeRgba(data, k) {
+  const n = data.length / 4;
+  const step = Math.max(1, Math.floor(n / 60000));
+  const sample = [];
+  for (let i = 0; i < n; i += step) {
+    const o = i * 4;
+    sample.push([data[o], data[o + 1], data[o + 2], data[o + 3]]);
+  }
+  let boxes = [sample];
+  while (boxes.length < k) {
+    let bi = -1;
+    let bestRange = -1;
+    let bestCh = 0;
+    for (let i = 0; i < boxes.length; i += 1) {
+      const box = boxes[i];
+      if (box.length < 2) continue;
+      for (let c = 0; c < 4; c += 1) {
+        let lo = 255;
+        let hi = 0;
+        for (const px of box) { if (px[c] < lo) lo = px[c]; if (px[c] > hi) hi = px[c]; }
+        if (hi - lo > bestRange) { bestRange = hi - lo; bi = i; bestCh = c; }
       }
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Failed to load image')); };
-    img.src = url;
+    }
+    if (bi < 0 || bestRange <= 0) break;
+    const box = boxes[bi].sort((p, q) => p[bestCh] - q[bestCh]);
+    const mid = box.length >> 1;
+    boxes = [...boxes.slice(0, bi), box.slice(0, mid), box.slice(mid), ...boxes.slice(bi + 1)];
+  }
+  const pal = boxes.filter((b) => b.length).map((box) => {
+    const sum = [0, 0, 0, 0];
+    for (const px of box) { sum[0] += px[0]; sum[1] += px[1]; sum[2] += px[2]; sum[3] += px[3]; }
+    return sum.map((v) => Math.round(v / box.length));
   });
+  const cache = new Map();
+  for (let o = 0; o < data.length; o += 4) {
+    const key = ((data[o] >> 3) << 15) | ((data[o + 1] >> 3) << 10) | ((data[o + 2] >> 3) << 5) | (data[o + 3] >> 3);
+    let best = cache.get(key);
+    if (best === undefined) {
+      let bd = Infinity;
+      for (let j = 0; j < pal.length; j += 1) {
+        const c = pal[j];
+        const dr = c[0] - data[o];
+        const dg = c[1] - data[o + 1];
+        const db = c[2] - data[o + 2];
+        const da = c[3] - data[o + 3];
+        const d = (dr * dr) + (dg * dg) + (db * db) + (da * da * 2);
+        if (d < bd) { bd = d; best = j; }
+      }
+      cache.set(key, best);
+    }
+    const c = pal[best];
+    data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = c[3];
+  }
+}
+
+const COMPRESS_OUT = {
+  'image/jpeg': { mime: 'image/jpeg', ext: 'jpg' },
+  'image/webp': { mime: 'image/webp', ext: 'webp' },
+  'image/png': { mime: 'image/png', ext: 'png' },
+  // GIF / SVG flatten to PNG so transparency survives (was JPEG → black).
+  'image/gif': { mime: 'image/png', ext: 'png' },
+  'image/svg+xml': { mime: 'image/png', ext: 'png' },
+};
+
+function compressOutFor(file) {
+  const t = file.type || '';
+  if (COMPRESS_OUT[t]) return COMPRESS_OUT[t];
+  if (/\.jpe?g$/i.test(file.name)) return COMPRESS_OUT['image/jpeg'];
+  if (/\.webp$/i.test(file.name)) return COMPRESS_OUT['image/webp'];
+  return COMPRESS_OUT['image/png'];
+}
+
+// Returns { blob, ext, kept } — `kept` when re-encoding would not have made
+// the file smaller, in which case the original bytes are returned as-is.
+async function compressImage(file, qualityPct) {
+  const out = compressOutFor(file);
+  const { img, url } = await fileToImage(file);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || 1024;
+    canvas.height = img.naturalHeight || 1024;
+    const ctx = canvas.getContext('2d', { willReadFrequently: out.mime === 'image/png' });
+    if (out.mime === 'image/jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const q = Math.max(0.05, Math.min(1, qualityPct / 100));
+    if (out.mime === 'image/png' && qualityPct < 100) {
+      // Quality → palette size: 100 = lossless, 80 ≈ 256 colours, 5 ≈ 16.
+      const k = Math.max(16, Math.min(256, Math.round(16 * (2 ** (qualityPct / 20)))));
+      const im = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      quantizeRgba(im.data, k);
+      ctx.putImageData(im, 0, 0);
+    }
+    const blob = await canvasToBlob(canvas, out.mime, q);
+    const sameType = (file.type || '') === out.mime;
+    if (sameType && blob.size >= file.size) {
+      return { blob: file, ext: out.ext, kept: true };
+    }
+    return { blob, ext: out.ext, kept: false };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function compressedName(item) {
+  const name = item.file?.name || 'image';
+  const stem = name.replace(/\.[^.]+$/, '');
+  return `${stem}-compressed.${item.resultExt || 'jpg'}`;
 }
 
 function CompressorCard({ item, onQualityChange, onRemove }) {
   const saved = item.originalSize > 0 ? ((1 - (item.compressedSize || 0) / item.originalSize) * 100) : 0;
   const isSmaller = item.compressedSize && item.compressedSize < item.originalSize;
-  // The compressor re-encodes everything to JPEG (PNG stays PNG): GIF
-  // animation and SVG vectors do not survive, and PNG is lossless so it
-  // typically saves ~0%. Say so on the card instead of silently losing it.
+  // GIF and SVG are flattened to PNG (transparency kept); say so.
   const lossyNote = item.file?.type === 'image/gif'
-    ? 'GIF → JPEG: animation is lost (first frame only).'
+    ? 'GIF → PNG: only the first frame is kept.'
     : item.file?.type === 'image/svg+xml'
-      ? 'SVG → JPEG: the vector image is flattened to a raster image.'
-      : item.file?.type === 'image/png'
-        ? 'PNG is lossless — re-encoding usually saves ~0%.'
+      ? 'SVG → PNG: the vector is flattened to pixels.'
+      : item.kept
+        ? 'Already optimal at this quality — original kept.'
         : null;
   return (
     <div className="flex items-center gap-4 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
@@ -399,7 +516,7 @@ function CompressorCard({ item, onQualityChange, onRemove }) {
           <button onClick={() => {
             const url = URL.createObjectURL(item.resultBlob);
             const a = document.createElement('a'); a.href = url;
-            a.download = `compressed-${item.file?.name || 'image'}`; document.body.appendChild(a); a.click(); a.remove();
+            a.download = compressedName(item); document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
           }} className="p-1.5 rounded-lg bg-green-500 text-white hover:bg-green-600 transition-colors" title="Download">
             <Download size={12} />
@@ -444,7 +561,7 @@ function CompressorTool({ gate }) {
     // CV-9: warn once per add — GIF/SVG content does not survive the JPEG
     // re-encode below, so the user should know before compressing.
     if (arr.some((f) => f.type === 'image/gif' || f.type === 'image/svg+xml')) {
-      toast.warn('GIF and SVG images are flattened to JPEG — GIF animation is lost.');
+      toast.warn('GIF and SVG images are flattened to PNG — GIF animation is lost.');
     }
     setItems((prev) => [...prev, ...newItems]);
   }
@@ -473,9 +590,9 @@ function CompressorTool({ gate }) {
     for (const it of todo) {
       setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, status: 'processing' } : x));
       try {
-        const blob = await compressImage(it.file, it.quality);
+        const res = await compressImage(it.file, it.quality);
         done++;
-        setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, status: 'done', compressedSize: blob.size, resultBlob: blob } : x));
+        setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, status: 'done', compressedSize: res.blob.size, resultBlob: res.blob, resultExt: res.ext, kept: res.kept } : x));
       } catch {
         setItems((prev) => prev.map((x) => x.id === it.id ? { ...x, status: 'failed' } : x));
       }
@@ -512,8 +629,8 @@ function CompressorTool({ gate }) {
     recompressingRef.current.add(id);
     setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'processing', quality: q } : x));
     try {
-      const blob = await compressImage(it.file, q);
-      setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'done', quality: q, compressedSize: blob.size, resultBlob: blob } : x));
+      const res = await compressImage(it.file, q);
+      setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'done', quality: q, compressedSize: res.blob.size, resultBlob: res.blob, resultExt: res.ext, kept: res.kept } : x));
     } catch {
       setItems((prev) => prev.map((x) => x.id === id ? { ...x, status: 'failed', quality: q } : x));
     } finally {
@@ -524,14 +641,30 @@ function CompressorTool({ gate }) {
     }
   }
 
-  function downloadAll() {
+  // One file downloads directly; several go into one ZIP (browsers block
+  // a burst of separate downloads after the first few).
+  async function downloadAll() {
     const ready = items.filter((it) => it.status === 'done' && it.resultBlob);
-    for (const it of ready) {
-      const url = URL.createObjectURL(it.resultBlob);
-      const a = document.createElement('a'); a.href = url;
-      a.download = `compressed-${it.file?.name || 'image'}`; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
+    if (!ready.length) return;
+    let blob = ready[0].resultBlob;
+    let name = compressedName(ready[0]);
+    if (ready.length > 1) {
+      const JSZip = (await import('jszip')).default;
+      const zip = new JSZip();
+      const used = new Set();
+      ready.forEach((it) => {
+        let n = compressedName(it);
+        for (let i = 2; used.has(n); i += 1) n = compressedName(it).replace(/(\.[^.]+)$/, `-${i}$1`);
+        used.add(n);
+        zip.file(n, it.resultBlob);
+      });
+      blob = await zip.generateAsync({ type: 'blob' });
+      name = 'compressed-images.zip';
     }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
   }
 
   // CV-3: totals count DONE items only — a queued item's compressedSize is
