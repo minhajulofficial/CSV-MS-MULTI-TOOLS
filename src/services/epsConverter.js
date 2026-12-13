@@ -48,6 +48,14 @@ async function renderViaGhostscriptWasm(file, dpi = 200, quality = 95) {
     mod.callMain([
       '-dSAFER', '-dBATCH', '-dNOPAUSE',
       '-dEPSCrop',
+      // Anti-aliased text and vector edges (without these every curve and
+      // letter came out jagged).
+      '-dTextAlphaBits=4',
+      '-dGraphicsAlphaBits=4',
+      // Multi-page PDF / AI: render the first page only (all pages used to
+      // be written over each other into the same output file).
+      '-dFirstPage=1',
+      '-dLastPage=1',
       '-r' + dpi,
       '-sDEVICE=jpeg',
       '-dJPEGQ=' + quality,

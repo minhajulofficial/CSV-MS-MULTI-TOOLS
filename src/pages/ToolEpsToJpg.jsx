@@ -20,11 +20,18 @@ export default function ToolEpsToJpg() {
   const gate = useToolGate('epsToJpg');
   const fileInputRef = useRef(null);
   const [files, setFiles] = useState([]);
-  // 150 DPI / quality 95 are the conversion settings (EJ-8): they are
-  // passed to epsToJpgPreview on every run, so the "150 PPI JPG Output"
-  // copy on the drop zone describes the real output.
-  const [dpi] = useState(150);
+  // Output resolution is the user's pick (150 web preview · 300 stock ·
+  // 600 large); quality 95. Changing it re-runs nothing until Convert.
+  const [dpi, setDpi] = useState(() => {
+    try { return Number(localStorage.getItem('csvtree_eps_dpi')) || 300; } catch { return 300; }
+  });
   const [quality] = useState(95);
+  const pickDpi = (v) => {
+    setDpi(v);
+    try { localStorage.setItem('csvtree_eps_dpi', String(v)); } catch { /* ignore */ }
+    // Already-converted files are queued again at the new resolution.
+    setFiles((prev) => prev.map((f) => (f.status === 'done' ? { ...f, status: 'pending' } : f)));
+  };
   const [processing, setProcessing] = useState(false);
   const [preview, setPreview] = useState(null);
 
@@ -182,7 +189,18 @@ export default function ToolEpsToJpg() {
               <p className="text-sm text-gray-600 dark:text-gray-300">
                 Drag & drop files, or <span className="text-emerald-600 dark:text-emerald-400 underline">browse</span>
               </p>
-              <p className="text-[11px] text-gray-400 mt-1.5">Up to 100 files per session · 25 MB max each · 150 PPI JPG Output</p>
+              <p className="text-[11px] text-gray-400 mt-1.5">Up to 100 files per session · 25 MB max each · {dpi} PPI JPG output</p>
+            </div>
+            <div className="mt-4 flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mr-1">Output size</span>
+              {[{ v: 150, l: '150 PPI', d: 'Web preview' }, { v: 300, l: '300 PPI', d: 'Stock / print' }, { v: 600, l: '600 PPI', d: 'Extra large' }].map((o) => (
+                <button key={o.v} type="button" disabled={processing} onClick={() => pickDpi(o.v)}
+                  className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold transition-colors disabled:opacity-50 ${dpi === o.v
+                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                    : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-emerald-400'}`}>
+                  {o.l} <span className={`font-medium ${dpi === o.v ? 'text-emerald-100' : 'text-gray-400'}`}>· {o.d}</span>
+                </button>
+              ))}
             </div>
             <input ref={fileInputRef} type="file" multiple accept=".eps,.ai,.ps,.pdf" className="hidden" onChange={onPickFiles} />
           </div>
