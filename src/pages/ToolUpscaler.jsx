@@ -75,6 +75,7 @@ import {
   removePendingAiJob,
   cancelLocalAiUpscale,
 } from '../services/upscalerService';
+import { canUseWebGpu } from '../services/localAiCore';
 import { runLocalAiUpscale, isModelCached } from '../services/localAiUpscale';
 
 function uid() {
@@ -149,10 +150,15 @@ export default function ToolUpscaler() {
   // under the same localStorage key ('pixelboost_engine'), Server default.
   // 'ai-plus' exists in both engines, so the run path branches on engine
   // + mode, never on mode alone (see isLocalAiMode / isServerAiMode).
+  // Default: devices with WebGPU start on "Your PC" (no upload limits,
+  // no server queue, fastest); others on the free server. A choice the
+  // visitor makes is remembered (v2 key — the old key was written on
+  // every visit, so it never meant a real choice).
   const [engine, setEngine] = useState(() => {
     try {
-      const v = typeof localStorage !== 'undefined' ? localStorage.getItem(UPSCALE_ENGINE_STORAGE_KEY) : null;
-      return v === 'local' ? 'local' : UPSCALE_DEFAULT_ENGINE;
+      const v = typeof localStorage !== 'undefined' ? localStorage.getItem(`${UPSCALE_ENGINE_STORAGE_KEY}_v2`) : null;
+      if (v === 'local' || v === 'server') return v;
+      return canUseWebGpu() ? 'local' : UPSCALE_DEFAULT_ENGINE;
     } catch {
       return UPSCALE_DEFAULT_ENGINE;
     }
@@ -161,7 +167,7 @@ export default function ToolUpscaler() {
   const [modelCached, setModelCached] = useState(null);
 
   useEffect(() => {
-    try { localStorage.setItem(UPSCALE_ENGINE_STORAGE_KEY, engine); } catch { /* private mode */ }
+    try { localStorage.setItem(UPSCALE_ENGINE_STORAGE_KEY, engine); localStorage.setItem(`${UPSCALE_ENGINE_STORAGE_KEY}_v2`, engine); } catch { /* private mode */ }
   }, [engine]);
 
   useEffect(() => {
