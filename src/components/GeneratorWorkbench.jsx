@@ -17,7 +17,8 @@ import { useToast } from '../contexts/ToastContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { consumeCredits, recordHistory, isAdmin, DEFAULT_GENERATION_COST, getToolUploadLimit, isFileExtDropdownEnabled } from '../services/userService';
 import { logUsage } from '../services/usageService';
-import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform } from '../services/csvFormats';
+import { buildCSV, buildPromptTxt, downloadFile, getCardFields, CARD_FIELD_LABELS, getPlatform, PLATFORMS } from '../services/csvFormats';
+import { platformKeywordsMax } from '../services/platformRules';
 import { embedMetadataWithReport, isEmbedAllowed, isEmbedFileAllowed } from '../services/embedService';
 import {
   GENERATOR_FORMATS, GENERATOR_FORMATS_LABEL, GENERATOR_ACCEPT,
@@ -111,7 +112,14 @@ export default function GeneratorWorkbench() {
     const m = new URLSearchParams(window.location.search).get('mode');
     return m === 'img2prompt' ? 'img2prompt' : 'metadata';
   });
-  const [platform, setPlatform] = useState('adobestock');
+  // The export platform is remembered between visits (it used to reset
+  // to Adobe Stock on every load).
+  const [platform, setPlatform] = useState(() => {
+    try {
+      const saved = localStorage.getItem('csvtree_workbench_platform');
+      return saved && PLATFORMS.some((p) => p.id === saved) ? saved : 'adobestock';
+    } catch { return 'adobestock'; }
+  });
   const [settings, setSettings] = useState(() => loadSettings());
   const [files, setFiles] = useState([]); // [{ id, file, originalSize, compressedSize, result, error, processing, thumbnailUrl }]
   const [processing, setProcessing] = useState(false);
@@ -375,7 +383,21 @@ export default function GeneratorWorkbench() {
   // (title 5–250 chars, description ≤ 756 chars, keywords 7–80). Switching
   // away restores the standard defaults. This is the "different rules flow"
   // for Dreamstime.
+  // First run (mount): keep the user's saved ranges — this effect used to
+  // overwrite them with the defaults on every page load — and only pull
+  // the keyword max down to the platform's cap if it is above it.
+  const platformMountedRef = useRef(false);
   useEffect(() => {
+    try { localStorage.setItem('csvtree_workbench_platform', platform); } catch {}
+    if (!platformMountedRef.current) {
+      platformMountedRef.current = true;
+      const cap = platformKeywordsMax(platform);
+      if (cap && settings.keywordsCountMax > cap) {
+        updateSetting('keywordsCountMax', cap);
+        if (settings.keywordsCountMin >= cap) updateSetting('keywordsCountMin', cap - 1);
+      }
+      return;
+    }
     if (platform === 'dreamstime') {
       updateSetting('titleLengthMin', DREAMSTIME_LIMITS.titleMin);
       updateSetting('titleLengthMax', DREAMSTIME_LIMITS.titleMax);
@@ -430,10 +452,11 @@ export default function GeneratorWorkbench() {
       descriptionUnit: platform === 'dreamstime' ? 'chars' : 'words',
       // In char mode the description slider *is* the budget, so it has to be
       // forwarded — previously these were pinned at 50/756 and the slider had
-      // no effect. Still clamped to Dreamstime's own ceiling so a stale stored
-      // setting can never exceed the platform limit.
+      // no effect. Clamped to the hard upload limit (756) — not the 250
+      // recommendation, which only raises a warning — so the slider works
+      // across its whole range.
       descriptionCharMin: Math.max(1, settings.descriptionLengthMin),
-      descriptionCharMax: Math.min(DREAMSTIME_LIMITS.descMax, settings.descriptionLengthMax),
+      descriptionCharMax: Math.min(DREAMSTIME_LIMITS.descHardMax, settings.descriptionLengthMax),
       descPrefix: settings.useDescPrefix ? settings.descPrefix : '',
       descSuffix: settings.useDescSuffix ? settings.descSuffix : '',
       isAIGenerated: settings.isAIGenerated || false,

@@ -16,6 +16,8 @@ export const PLATFORM_RULES = {
   adobestock: {
     label: 'Adobe Stock',
     titleMaxChars: 200,
+    // Adobe Stock takes at most 49 keywords (contributor help, since 2021).
+    keywordsMax: 49,
     // Adobe Stock uses the title only — the description field is left empty.
     descriptionMode: 'empty',
     stripWords: [],
@@ -23,6 +25,7 @@ export const PLATFORM_RULES = {
   shutterstock: {
     label: 'Shutterstock',
     titleMaxChars: 200,
+    keywordsMax: 50,
     descriptionMode: 'normal',
     stripWords: [],
   },
@@ -61,6 +64,7 @@ export const PLATFORM_RULES = {
   dreamstime: {
     label: 'Dreamstime',
     titleMaxChars: DREAMSTIME_LIMITS.titleMax,
+    keywordsMax: DREAMSTIME_LIMITS.kwHardCap,
     descriptionMode: 'normal',
     stripWords: [],
   },
@@ -80,6 +84,21 @@ export function getPlatformRule(platform) {
 export function platformTitleMax(platform, userMax) {
   const cap = getPlatformRule(platform).titleMaxChars;
   return cap ? Math.min(userMax, cap) : userMax;
+}
+
+// Most keywords the platform accepts (null = no known cap). The generator
+// clamps the user's keyword range to it so an upload never loses keywords.
+export function platformKeywordsMax(platform) {
+  return getPlatformRule(platform).keywordsMax || null;
+}
+
+// Platform cap wins over the user's own keyword max; the min follows it
+// down so the range stays valid (min < max).
+export function platformKeywordBounds(platform, min, max) {
+  const cap = platformKeywordsMax(platform);
+  if (!cap) return { min, max };
+  const hi = Math.min(max, cap);
+  return { min: Math.min(min, hi - 1), max: hi };
 }
 
 export function platformDescriptionMode(platform) {
