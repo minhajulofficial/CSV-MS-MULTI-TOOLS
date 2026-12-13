@@ -1,40 +1,28 @@
 // Left rail navigation for the dashboard + all tool pages.
 //
-// Renders a fixed left sidebar with the active tool list, identical
-// to the Topbar dropdown but always visible. Keeps gating in mind:
-// disabled tools are hidden from non-admins, premium and login-locked
-// tools render a small lock badge.
+// 2026-12 redesign: no more "Others Tools" pop-out box. Every tool sits
+// in a collapsible group (Main Tools, AI Tools, Design Studio, Convert &
+// Clean, Research, More Tools) that the admin assigns per tool, in the
+// admin's order. A search box filters all tools. Collapsed (icons-only)
+// mode shows every tool icon with thin group dividers. Gating badges:
+// crown = premium, lock = sign-in, "Ncr" = credit cost.
+// ALL_TOOLS_MAP stays exported: TopbarSearch imports it.
 
-// DESIGN RESTORE (2026-11-30): the full-site redesign (289052ff) turned
-// this rail into a dark shell (bg-th-shell) in BOTH light and dark mode.
-// The user asked for the old design back, so this file is the pre-redesign
-// rail again — light bg (white / gray-900), gray text, gray hovers and
-// gray icon chips — with TWO deliberate deviations, both flagged:
-//   1. Active items use bg-th-primary (the approved emerald theme accent,
-//      #10B981 by default) instead of the old bg-green-500 (#22c55e), so
-//      the site keeps ONE accent colour and theme presets still recolour
-//      the active item. Everything else about the active state is old.
-//   2. The Home link (added by the redesign — the old rail had no way back
-//      to the homepage) is KEPT, styled in the old design.
-// ALL_TOOLS_MAP stays exported: TopbarSearch imports it (redesign search).
-
-import React, { Fragment, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Sparkles, ImageMinus, ZoomIn, FileSymlink, LayoutGrid,
   Palette, Hash, Home, Lock, Crown, X, Calendar,
-  Puzzle, SquareStack,
-  Wand2, Star, ChevronRight, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage, PenTool,
+  Puzzle, SquareStack, Search, ChevronDown,
+  Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage, PenTool,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
-import PopoverBackdrop from './popups/PopoverBackdrop';
-import { isAdmin, DEFAULT_TOOLS, getToolOrder, getToolSection } from '../services/userService';
+import { isAdmin, DEFAULT_TOOLS, TOOL_KEYS, getToolOrder, getToolSection, NAV_GROUPS } from '../services/userService';
 
-// Master list of all tools with route + icon. Section is determined by
-// admin settings (getToolSection) at render time, not hardcoded here.
+// Master list of all tools with route + icon. The group comes from the
+// admin settings (getToolSection) at render time, not from here.
 export const ALL_TOOLS_MAP = {
   flowAiPro:       { to: '/tools/flow-ai-pro',      label: 'Flow AI Pro',       Icon: Crown },
   generator:       { to: '/tools/generator',          label: 'Generator',         Icon: Sparkles },
@@ -50,376 +38,190 @@ export const ALL_TOOLS_MAP = {
   aiLabelRemover:  { to: '/tools/ai-label-remover',   label: 'AI Label Remover',  Icon: BadgeCheck },
   ditherStudio:    { to: '/tools/dither-studio',      label: 'Dither Studio',     Icon: Grid3x3 },
   halftoneStudio:  { to: '/tools/halftone-studio',    label: 'Halftone Studio',   Icon: Dices },
-  adobeTracker:       { to: '/tools/adobe-tracker',   label: 'Adobe Tracker',     Icon: TrendingUp },
+  adobeTracker:    { to: '/tools/adobe-tracker',      label: 'Adobe Tracker',     Icon: TrendingUp },
   epsToJpg:        { to: '/tools/eps-to-jpg',         label: 'AI/EPS to JPG',     Icon: FileImage },
-  svgVectorizer:   { to: '/tools/svg-vectorizer',      label: 'Magic Layer Pro',   Icon: PenTool },
-  iconBuilder:     { to: '/tools/icon-builder',        label: 'Icon Builder Pro',  Icon: Star },
+  svgVectorizer:   { to: '/tools/svg-vectorizer',     label: 'Magic Layer Pro',   Icon: PenTool },
+  iconBuilder:     { to: '/tools/icon-builder',       label: 'Icon Builder Pro',  Icon: Star },
 };
 
-// Secondary section entries that bypass the tool-gating config — they
-// always show up under "More" regardless of the admin tool toggles.
-// Used for non-tool sections like the public Extensions catalog.
-const MORE_STATIC = [
+const RESOURCES = [
+  { key: 'guide', to: '/guide', label: 'Tools Guide', Icon: BookOpen },
   { key: 'extensions', to: '/extensions', label: 'Extensions', Icon: Puzzle },
+  { key: 'events', to: '/events', label: 'Events', Icon: Calendar },
 ];
 
-export default function ToolNav() {
-  const [othersOpen, setOthersOpen] = useState(false);
-  const [othersPos, setOthersPos] = useState(null);
-  const othersBtnRef = useRef(null);
-  const location = useLocation();
+const OPEN_KEY = 'csvtree_nav_groups_v1';
+const readOpen = () => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || '{}') || {}; } catch { return {}; } };
+const isActivePath = (pathname, to) => pathname === to || (to !== '/' && pathname.startsWith(to));
 
-  const { currentUser } = useAuth();
+export default function ToolNav() {
+  const location = useLocation();
+  const { currentUser, userDoc } = useAuth();
   const { settings } = useSiteSettings();
-  // Mobile drawer state lives in context so the header hamburger can
-  // toggle it. The header itself stays identical on every page.
   const { collapsed, navOpen, setNavOpen } = useToolNav();
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(readOpen);
 
   const admin = isAdmin(currentUser);
+  const paid = !!(userDoc?.plan && userDoc.plan !== 'free');
   const tools = settings?.tools || {};
 
-  // Build master list from ALL_TOOLS_MAP with admin config
-  const allTools = Object.entries(ALL_TOOLS_MAP).map(([key, base]) => {
+  // All visible tools in admin order (ties keep registry order).
+  const allTools = useMemo(() => Object.entries(ALL_TOOLS_MAP).map(([key, base]) => {
     const cfg = { ...DEFAULT_TOOLS[key], ...(tools[key] || {}) };
-    return { key, ...base, cfg, order: getToolOrder(settings, key), section: getToolSection(settings, key) };
+    const idx = TOOL_KEYS.indexOf(key);
+    return { key, ...base, cfg, order: getToolOrder(settings, key), idx: idx < 0 ? 999 : idx, group: getToolSection(settings, key) };
   })
-    .sort((a, b) => (a.order !== b.order ? a.order - b.order : 0))
-    .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'));
+    .filter((it) => admin || (it.cfg.enabled !== false && it.cfg.accessLevel !== 'disabled'))
+    .sort((a, b) => (a.order - b.order) || (a.idx - b.idx)), [tools, settings, admin]);
 
-  // Split by admin's section setting
-  const items = allTools.filter((it) => it.section === 'main');
-  const othersItems = allTools.filter((it) => it.section === 'others' && it.key !== 'adobeTracker');
+  const groups = useMemo(() => NAV_GROUPS
+    .map((g) => ({ ...g, items: allTools.filter((t) => t.group === g.id) }))
+    .filter((g) => g.items.length), [allTools]);
 
-  function close() { setNavOpen(false); closeOthers(); }
+  const activeGroup = (groups.find((g) => g.items.some((t) => isActivePath(location.pathname, t.to))) || {}).id;
+  // Default: Main open, the group holding the current tool open, the
+  // rest closed until the visitor opens them (remembered per browser).
+  const isOpen = (id) => (open[id] !== undefined ? open[id] : id === 'main' || id === activeGroup);
+  useEffect(() => {
+    if (activeGroup && open[activeGroup] === false) setOpen((o) => ({ ...o, [activeGroup]: true }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeGroup]);
+  const toggle = (id) => setOpen((o) => {
+    const next = { ...o, [id]: !isOpen(id) };
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(next)); } catch { /* storage off */ }
+    return next;
+  });
 
-  function toggleOthers() {
-    const el = othersBtnRef.current;
-    if (el) {
-      const r = el.getBoundingClientRect();
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 1000;
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-      // Popup is ~272px wide; keep it inside the viewport horizontally.
-      const left = Math.min(r.left + r.width + 10, vw - 280);
-      // Clamp vertically so the bottom row of tools never falls below the
-      // viewport edge when the trigger sits low in the sidebar.
-      const POPUP_MAX_H = 360;
-      const top = Math.min(r.top, Math.max(8, vh - POPUP_MAX_H - 8));
-      setOthersPos({ top, left });
-    }
-    setOthersOpen((v) => !v);
-  }
-
-  function closeOthers() {
-    setOthersOpen(false);
-    setOthersPos(null);
-  }
+  const q = query.trim().toLowerCase();
+  const matches = q ? allTools.filter((t) => t.label.toLowerCase().includes(q) || t.key.toLowerCase().includes(q)) : [];
+  const close = () => setNavOpen(false);
+  const rowProps = { location, admin, paid, currentUser, onNavigate: close, collapsed };
 
   return (
     <>
-      {/* Mobile overlay — covers everything below the fixed header */}
-      {navOpen && (
-        <div className="lg:hidden fixed left-0 right-0 top-[56px] bottom-0 bg-black/40 z-40" onClick={close} />
-      )}
+      {navOpen && <div className="lg:hidden fixed left-0 right-0 top-[56px] bottom-0 bg-black/40 backdrop-blur-[1px] z-40" onClick={close} />}
 
       <aside
-        className={`fixed top-[56px] left-0 h-[calc(100vh-56px)] w-[220px] lg:w-[var(--toolnav-w,220px)] bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 z-40 flex flex-col transition-[width,transform] duration-300 ${
-          navOpen ? 'translate-x-0' : '-translate-x-full'
-        } lg:translate-x-0`}
+        className={`fixed top-[56px] left-0 h-[calc(100vh-56px)] w-[240px] lg:w-[var(--toolnav-w,220px)] bg-white/95 dark:bg-gray-950/95 backdrop-blur border-r border-gray-100 dark:border-gray-800/80 z-40 flex flex-col transition-[width,transform] duration-300 ${navOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
+        aria-label="Tools navigation"
       >
-        {/* Mobile-only drawer head (desktop collapse lives in the header).
-            The brand mark lives in the header on every page, so the rail
-            never renders a second, mismatched logo. */}
         <div className="lg:hidden h-12 flex items-center justify-between px-4 border-b border-gray-100 dark:border-gray-800 shrink-0">
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">Menu</span>
-          <button onClick={close} className="p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" aria-label="Close navigation">
-            <X size={16} />
-          </button>
+          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">Menu</span>
+          <button onClick={close} className="p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Close navigation"><X size={16} /></button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto py-3">
-          <p className={`px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>Menu</p>
-          {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
-          <ul className={`space-y-1 stagger-children ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
-            {/* Home — kept from the redesign: the old rail had no way
-                back to the homepage from tool pages. Styled in the old
-                design (light rail, gray text, gray chip). */}
-            <li>
-              <Link
-                to="/"
-                onClick={close}
-                title={collapsed ? 'Home' : undefined}
-                aria-label="Home"
-                className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-                  collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                } ${
-                  location.pathname === '/' || location.pathname === '/welcome'
-                    ? 'bg-th-primary text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-                }`}
-              >
-                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                  location.pathname === '/' || location.pathname === '/welcome'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
-                }`}>
-                  <Home size={13} />
-                </span>
-                <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>Home</span>
-              </Link>
-            </li>
+        {/* Search */}
+        <div className={`px-3 pt-3 pb-1 shrink-0 ${collapsed ? 'lg:hidden' : ''}`}>
+          <label className="relative block">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
+              placeholder="Search tools…"
+              aria-label="Search tools"
+              className="w-full h-8 pl-8 pr-7 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200/80 dark:border-gray-800 text-xs text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:border-th-primary focus:ring-2 focus:ring-th-soft"
+            />
+            {query && <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600" aria-label="Clear search"><X size={12} /></button>}
+          </label>
+        </div>
 
-            {items.map((it) => (
-              <Fragment key={it.key}>
-                <ToolLink
-                  item={it}
-                  location={location}
-                  admin={admin}
-                  currentUser={currentUser}
-                  onNavigate={close}
-                  collapsed={collapsed}
-                />
-                {it.key === 'stockBuilder' && (
-                  <li>
-                    <button
-                      type="button"
-                      ref={othersBtnRef}
-                      onClick={toggleOthers}
-                      aria-expanded={othersOpen}
-                      title={collapsed ? 'Others Tools' : undefined}
-                      aria-label="Others Tools"
-                      className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-                        collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                      } ${
-                        othersOpen
-                          ? 'bg-th-primary text-white shadow-sm'
-                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                        othersOpen
-                          ? 'bg-white/20 text-white'
-                          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
-                      }`}>
-                        <LayoutGrid size={13} />
-                      </span>
-                      <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>Others Tools</span>
-                      <ChevronRight size={12} className={`transition-transform duration-200 ${collapsed ? 'lg:hidden' : ''} ${othersOpen ? 'rotate-90' : ''}`} />
-                    </button>
-                  </li>
-                )}
-              </Fragment>
-            ))}
+        <nav className="flex-1 overflow-y-auto py-2 overscroll-contain">
+          <ul className={`space-y-0.5 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
+            <NavRow item={{ key: 'home', to: '/', label: 'Home', Icon: Home }} active={location.pathname === '/' || location.pathname === '/welcome'} plain {...rowProps} />
           </ul>
 
-          <p className={`mt-5 px-4 mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500 ${collapsed ? 'lg:hidden' : ''}`}>More tools</p>
-          {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2 my-1" />}
-          <ul className={`space-y-1 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
-            {/* Adobe Tracker lives pinned here (above Tools Guide) instead
-                of the Others flyout — unless the admin moved it to the
-                main rail via section setting. */}
-            {(() => {
-              if (getToolSection(settings, 'adobeTracker') === 'main') return null;
-              const cfg = { ...DEFAULT_TOOLS.adobeTracker, ...(tools?.adobeTracker || {}) };
-              if (!admin && (cfg.enabled === false || cfg.accessLevel === 'disabled')) return null;
-              return (
-                <li>
-                  <ToolLink
-                    item={{ key: 'adobeTracker', to: '/tools/adobe-tracker', label: 'Adobe Tracker', Icon: TrendingUp, cfg }}
-                    location={location}
-                    admin={admin}
-                    currentUser={currentUser}
-                    onNavigate={close}
-                    collapsed={collapsed}
-                  />
-                </li>
-              );
-            })()}
-            <li>
-              <Link
-                to="/guide"
-                onClick={close}
-                title={collapsed ? 'Tools Guide' : undefined}
-                aria-label="Tools Guide"
-                className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-                  collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                } ${location.pathname.startsWith('/guide') ? 'bg-th-primary text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'}`}
-              >
-                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${location.pathname.startsWith('/guide') ? 'bg-white/20 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'}`}>
-                  <BookOpen size={13} />
-                </span>
-                <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>Tools Guide</span>
-              </Link>
-            </li>
-            {MORE_STATIC.map(({ key, to, label, Icon }) => {
-              const isActive = location.pathname === to
-                || (to !== '/' && location.pathname.startsWith(to));
-              return (
-                <li key={key}>
-                  <Link
-                    to={to}
-                    onClick={close}
-                    title={collapsed ? label : undefined}
-                    aria-label={label}
-                    className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-                      collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                    } ${
-                      isActive
-                        ? 'bg-th-primary text-white shadow-sm'
-                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
-                    }`}>
-                      <Icon size={13} />
-                    </span>
-                    <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
-                  </Link>
-                </li>
-              );
-            })}
-            <li>
-              <Link
-                to="/events"
-                onClick={close}
-                title={collapsed ? 'Events' : undefined}
-                aria-label="Events"
-                className={`flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-colors ${
-                  collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-                }`}
-              >
-                <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                  <Calendar size={13} />
-                </span>
-                <span className={collapsed ? 'lg:hidden' : ''}>Events</span>
-              </Link>
-            </li>
-          </ul>
+          {q ? (
+            <div className="mt-2 px-2">
+              <p className="px-2 mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400">{matches.length ? `${matches.length} found` : 'No tools found'}</p>
+              <ul className="space-y-0.5">{matches.map((it) => <NavRow key={it.key} item={it} {...rowProps} />)}</ul>
+            </div>
+          ) : groups.map((g) => {
+            const on = isOpen(g.id);
+            return (
+              <div key={g.id} className="mt-2">
+                {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2.5 my-2" />}
+                <button
+                  type="button"
+                  onClick={() => toggle(g.id)}
+                  aria-expanded={on}
+                  className={`group w-full flex items-center gap-2 px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors ${collapsed ? 'lg:hidden' : ''}`}
+                >
+                  <span className="flex-1 text-left">{g.label}</span>
+                  <span className="text-[9px] font-semibold tabular-nums text-gray-300 dark:text-gray-600 group-hover:text-gray-400">{g.items.length}</span>
+                  <ChevronDown size={12} className={`transition-transform duration-200 ${on ? '' : '-rotate-90'}`} />
+                </button>
+                <div className={`grid transition-[grid-template-rows] duration-200 ${on ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'} ${collapsed ? 'lg:grid-rows-[1fr]' : ''}`}>
+                  <ul className={`overflow-hidden space-y-0.5 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
+                    {g.items.map((it) => <NavRow key={it.key} item={it} {...rowProps} />)}
+                  </ul>
+                </div>
+              </div>
+            );
+          })}
+
+          <div className="mt-3">
+            {collapsed && <div className="hidden lg:block h-px bg-gray-100 dark:bg-gray-800 mx-2.5 my-2" />}
+            <p className={`px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400 ${collapsed ? 'lg:hidden' : ''}`}>Resources</p>
+            <ul className={`space-y-0.5 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
+              {RESOURCES.map((r) => <NavRow key={r.key} item={r} plain {...rowProps} />)}
+            </ul>
+          </div>
         </nav>
 
-        <div className={`px-3 py-3 border-t border-gray-100 dark:border-gray-800 text-[10px] text-gray-400 dark:text-gray-500 text-center ${
-          collapsed ? 'lg:hidden' : ''
-        }`}>
-          csvtree.pro.bd
-        </div>
-      </aside>
-
-      {/* Others Tools flyout — grid popup listing the secondary tools.
-          Anchored to the sidebar trigger and rendered through a portal so
-          it floats above the page content. */}
-      {othersOpen && othersPos && createPortal(
-        <>
-          <PopoverBackdrop onClose={closeOthers} />
-          <div
-            className="fixed z-50 w-[320px] rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-2xl max-h-[calc(100vh-16px)] overflow-y-auto"
-            style={{ top: othersPos.top, left: othersPos.left }}
-            role="menu"
-            aria-label="All Tools Collection"
-          >
-            <div className="px-4 pt-4 pb-2 border-b border-gray-100 dark:border-gray-800">
-              <p className="text-sm font-bold text-gray-900 dark:text-white">All Tools Collection</p>
-              <p className="text-[11px] text-gray-400 mt-0.5">Select a tool to start creating</p>
-            </div>
-            <div className="p-2 grid grid-cols-2 gap-1">
-              {othersItems.map(({ key, to, label, Icon, cfg }) => {
-                  const isActive = location.pathname === to || (to !== '/' && location.pathname.startsWith(to));
-                  const access = cfg?.accessLevel || 'free';
-                  return (
-                    <Link
-                      key={key}
-                      to={to}
-                      onClick={closeOthers}
-                      role="menuitem"
-                      className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-[11px] font-semibold transition-colors ${
-                        isActive
-                          ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
-                          : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                        isActive
-                          ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
-                          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
-                      }`}>
-                        <Icon size={13} />
-                      </span>
-                      <span className="flex-1 text-left leading-tight truncate">{label}</span>
-                      {access === 'premium' && <Crown size={10} className="text-amber-500 shrink-0" />}
-                    </Link>
-                  );
-                })}
-            </div>
+        {!paid && !admin && (
+          <div className={`mx-3 mb-3 p-3 rounded-xl bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/10 border border-amber-200/70 dark:border-amber-800/40 ${collapsed ? 'lg:hidden' : ''}`}>
+            <p className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200"><Crown size={12} /> Unlock every tool</p>
+            <p className="mt-0.5 text-[10px] leading-snug text-amber-700/80 dark:text-amber-200/70">Premium tools, more credits and priority AI.</p>
+            <Link to="/pricing" onClick={close} className="mt-2 inline-flex items-center justify-center w-full h-7 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold uppercase tracking-wider transition-colors">See plans</Link>
           </div>
-        </>,
-        document.body
-      )}
-
+        )}
+        <div className={`px-3 py-2.5 border-t border-gray-100 dark:border-gray-800 text-[10px] text-gray-400 text-center ${collapsed ? 'lg:hidden' : ''}`}>csvtree.pro.bd</div>
+      </aside>
     </>
   );
 }
 
-// Single tool link row used by both the main "Menu" rail and the
-// secondary "More" section. Keeps badge / lock / cost rendering
-// identical no matter where the tool lives.
-function ToolLink({ item, location, admin, currentUser, onNavigate, collapsed }) {
+// One rail row. `plain` rows (Home, resources) carry no gating badges.
+function NavRow({ item, location, admin, paid, currentUser, onNavigate, collapsed, plain, active }) {
   const { key, to, label, Icon, cfg, external } = item;
+  const isActive = active !== undefined ? active : !external && isActivePath(location.pathname, to);
   const access = cfg?.accessLevel || 'free';
   const cost = Number(cfg?.cost) || 0;
-  const requireLogin = cfg?.requireLogin !== false;
-  const locked = !external && !admin && requireLogin && !currentUser;
-  const isActive = !external && (location.pathname === to
-    || (to !== '/' && location.pathname.startsWith(to)));
-  const linkCls = `group flex items-center gap-2.5 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-    collapsed ? 'lg:justify-center lg:px-1.5 px-3' : 'px-3'
-  } ${
-    isActive
-      ? 'bg-th-primary text-white shadow-sm'
-      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/70 hover:text-gray-900 dark:hover:text-white'
+  const locked = !plain && !external && !admin && cfg?.requireLogin !== false && !currentUser;
+  const premiumLock = !plain && access === 'premium' && !admin && !paid;
+  const cls = `group relative flex items-center gap-2.5 py-1.5 rounded-lg text-[12px] font-semibold transition-all duration-150 ${collapsed ? 'lg:justify-center lg:px-1.5 px-2.5' : 'px-2.5'} ${
+    isActive ? 'bg-th-soft text-th-primary-dark dark:bg-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-white'
   }`;
   const inner = (
     <>
-      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-        isActive
-          ? 'bg-white/20 text-white'
-          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white'
+      {isActive && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-th-primary" aria-hidden="true" />}
+      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+        isActive ? 'bg-th-primary text-white shadow-sm' : 'bg-gray-100 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white'
       }`}>
         <Icon size={13} />
       </span>
       <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
-      {external && <ExternalLink size={11} className={collapsed ? 'lg:hidden' : ''} aria-label="Opens in new tab" />}
-      {cfg?.featured && (
-        <Star size={11} className={`${isActive ? 'text-white/90' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Featured" />
-      )}
-      {access === 'premium' && (
-        <Crown size={11} className={`${isActive ? 'text-white' : 'text-amber-500'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Premium" />
-      )}
-      {locked && (
-        <Lock size={11} className={`${isActive ? 'text-white/80' : 'text-gray-400'} ${collapsed ? 'lg:hidden' : ''}`} aria-label="Sign-in required" />
-      )}
-      {!locked && !external && cost > 0 && access !== 'premium' && (
-        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${collapsed ? 'lg:hidden' : ''} ${
-          isActive
-            ? 'bg-white/20 text-white'
-            : 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
-        }`}>
-          {cost}cr
+      {external && <ExternalLink size={11} className={collapsed ? 'lg:hidden' : ''} />}
+      {!plain && cfg?.featured && !premiumLock && <Star size={10} className={`text-amber-500 fill-amber-400/40 ${collapsed ? 'lg:hidden' : ''}`} aria-label="Featured" />}
+      {!plain && access === 'premium' && (
+        <span className={`inline-flex items-center gap-0.5 text-[8px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 ${collapsed ? 'lg:hidden' : ''}`} aria-label="Premium">
+          <Crown size={9} />{premiumLock ? 'Pro' : ''}
         </span>
       )}
+      {locked && access !== 'premium' && <Lock size={11} className={`text-gray-400 ${collapsed ? 'lg:hidden' : ''}`} aria-label="Sign-in required" />}
+      {!plain && !locked && cost > 0 && access !== 'premium' && (
+        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 ${collapsed ? 'lg:hidden' : ''}`}>{cost}cr</span>
+      )}
+      {collapsed && access === 'premium' && !plain && <Crown size={8} className="hidden lg:block absolute top-0.5 right-0.5 text-amber-500" />}
     </>
   );
   return (
     <li key={key}>
-      {external ? (
-        <a href={to} target="_blank" rel="noopener noreferrer" className={linkCls} title={collapsed ? label : undefined} aria-label={label}>
-          {inner}
-        </a>
-      ) : (
-        <Link to={to} onClick={onNavigate} className={linkCls} title={collapsed ? label : undefined} aria-label={label}>
-          {inner}
-        </Link>
-      )}
+      {external
+        ? <a href={to} target="_blank" rel="noopener noreferrer" className={cls} title={collapsed ? label : undefined} aria-label={label}>{inner}</a>
+        : <Link to={to} onClick={onNavigate} className={cls} title={collapsed ? label : undefined} aria-label={label} aria-current={isActive ? 'page' : undefined}>{inner}</Link>}
     </li>
   );
 }

@@ -286,3 +286,12 @@ input[type='range']::-moz-range-thumb {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Locked tool preview (ToolGateGuard): the tool's full interface stays
+   visible behind the upgrade card, blurred and not interactive. */
+.tool-locked-preview {
+  filter: blur(4px) saturate(0.85);
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.9;
+}

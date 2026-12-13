@@ -76,30 +76,30 @@ export const DEFAULT_TOOLS = {
   generator:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 100, fileExtDropdownEnabled: true, order: 10, featured: true, section: 'main' },
   bgRemover:   { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, uploadLimit: 20,  order: 30, featured: false, section: 'main' },
   upscaler:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 35, featured: false, section: 'main' },
-  converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false, section: 'others' },
-  bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false, section: 'others' },
-  palette:     { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 70, featured: false, section: 'others' },
-  ascii:       { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 80, featured: false, section: 'others' },
+  converter:   { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, uploadLimit: 30,  order: 50, featured: false, section: 'convert' },
+  bento:       { enabled: false, accessLevel: 'free', cost: 0, requireLogin: true, order: 60, featured: false, section: 'design' },
+  palette:     { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 70, featured: false, section: 'design' },
+  ascii:       { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 80, featured: false, section: 'design' },
   stockBuilder:{ enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 90, featured: false, section: 'main' },
   promptGenerator: { enabled: true, accessLevel: 'free', cost: 1, requireLogin: true, order: 100, featured: true, section: 'main' },
-  aiLabelRemover: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 75, featured: false, section: 'others' },
-  ditherStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 120, featured: false, section: 'others' },
-  halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false, section: 'others' },
+  aiLabelRemover: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 75, featured: false, section: 'convert' },
+  ditherStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 120, featured: false, section: 'design' },
+  halftoneStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 121, featured: false, section: 'design' },
   flowAiPro:    { enabled: true, accessLevel: 'free', cost: 0, requireLogin: false, order: 15, featured: true, section: 'main' },
-  adobeTracker: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 130, featured: false, section: 'others' },
-  epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false, section: 'others' },
+  adobeTracker: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 130, featured: false, section: 'research' },
+  epsToJpg:         { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 55,  featured: false, section: 'convert' },
   // Magic Layer Pro — FREE offline OCR mode + AI REBUILD mode, 1 credit
   // per successful file in both modes (bgRemover precedent: browser-local
   // work still costs 1). Order 135 sits it after adobeTracker (130);
   // section 'others' matches the nav Others list.
-  svgVectorizer:    { enabled: true,  accessLevel: 'free',     cost: 1, requireLogin: true,  uploadLimit: 20, order: 135, featured: false, section: 'others' },
+  svgVectorizer:    { enabled: true,  accessLevel: 'free',     cost: 1, requireLogin: true,  uploadLimit: 20, order: 135, featured: false, section: 'design' },
   iconBuilder:      { enabled: true,  accessLevel: 'free',     cost: 1, requireLogin: false, order: 136, featured: true,  section: 'main' },
   // Public directory — free, no sign-in, no cost. requireLogin: false
   // matters: ToolNav / useToolGate default requireLogin to true when a
   // tool has no registry entry, which showed this tool as locked to
   // signed-out users. Order 56 sits it with the other public 'others'
   // tools (epsToJpg 55); section 'others' matches the nav Others list.
-  usefulLinks:      { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 56,  featured: false, section: 'others' },
+  usefulLinks:      { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 56,  featured: false, section: 'research' },
 };
 
 // Effective sort order for a tool. Admin's `order` (from settings.tools)
@@ -114,9 +114,22 @@ export function getToolOrder(settings, key) {
 }
 
 // Effective section for a tool ('main' | 'others'). Admin's value wins.
+// Sidebar groups. Admin picks one per tool (Tools tab → Group); the rail
+// shows them in this order as collapsible dropdowns. 'main' and 'others'
+// are the original two sections, so saved settings keep working.
+export const NAV_GROUPS = [
+  { id: 'main', label: 'Main Tools' },
+  { id: 'ai', label: 'AI Tools' },
+  { id: 'design', label: 'Design Studio' },
+  { id: 'convert', label: 'Convert & Clean' },
+  { id: 'research', label: 'Research' },
+  { id: 'others', label: 'More Tools' },
+];
+const NAV_GROUP_IDS = NAV_GROUPS.map((g) => g.id);
+
 export function getToolSection(settings, key) {
   const raw = settings?.tools?.[key]?.section;
-  if (raw === 'main' || raw === 'others') return raw;
+  if (NAV_GROUP_IDS.includes(raw)) return raw;
   const def = DEFAULT_TOOLS[key];
   return def?.section || 'others';
 }
