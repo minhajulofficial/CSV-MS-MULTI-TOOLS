@@ -52,7 +52,12 @@ const MODEL_OPTIONS = [
   {
     id: 'rmbg14',
     label: 'Pro',
-    blurb: 'BiRefNet (RMBG-1.4) — fine hair/fur edges, ~170 MB first load',
+    blurb: 'RMBG-1.4 — fine hair/fur edges, ~45 MB first load',
+  },
+  {
+    id: 'birefnet',
+    label: 'Pro HD',
+    blurb: 'BiRefNet — sharpest hair, fur & glass edges. Best on a GPU (~115 MB once); slow on CPU-only devices',
   },
   {
     id: 'isnet',
@@ -189,10 +194,26 @@ function raceWithAbort(promise, signal) {
   });
 }
 
-async function runRemoveBackground({ file, model, onProgress, signal }) {
-  if (model === 'rmbg14') {
+// Model cutout → optional HD edge refinement + colour-fringe removal
+// against the original photo (src/services/bgRefine.js).
+async function runRemoveBackground({ file, model, onProgress, signal, refine = {} }) {
+  const blob = await runModel({ file, model, onProgress, signal });
+  if (!refine.hdEdges && !refine.defringe) return blob;
+  try {
+    const { refineCutoutBlob } = await import('../services/bgRefine');
+    const out = await raceWithAbort(refineCutoutBlob(blob, file, { ...refine, onProgress }), signal);
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    return out || blob;
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    return blob; // refinement is best-effort: keep the model cutout
+  }
+}
+
+async function runModel({ file, model, onProgress, signal }) {
+  if (model === 'rmbg14' || model === 'birefnet') {
     const { runRmbgRemoval } = await import('../services/bgRemovalEngine');
-    return runRmbgRemoval({ file, onProgress, signal });
+    return runRmbgRemoval({ file, onProgress, signal, modelKey: model });
   }
   const { removeBackground } = await import('@imgly/background-removal');
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -434,6 +455,11 @@ export default function ToolBgRemover() {
   const [downloadFormat, setDownloadFormat] = useState(savedSettings.downloadFormat || 'png');
   const [downloadQuality, setDownloadQuality] = useState(savedSettings.downloadQuality ?? 95);
   const [feather, setFeather] = useState(0);
+  // Edge refinement after the model (HD edges + colour-fringe removal).
+  const [refineOpts, setRefineOpts] = useState(() => {
+    try { return { hdEdges: true, defringe: true, ...JSON.parse(localStorage.getItem('csvtree_bg_refine_v1') || '{}') }; } catch { return { hdEdges: true, defringe: true }; }
+  });
+  const setRefine = (patch) => setRefineOpts((o) => { const n = { ...o, ...patch }; try { localStorage.setItem('csvtree_bg_refine_v1', JSON.stringify(n)); } catch { /* */ } return n; });
   const [refineId, setRefineId] = useState(null);
   const [processing, setProcessing] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
@@ -594,6 +620,7 @@ export default function ToolBgRemover() {
             model,
             onProgress,
             signal: abortRef.current.signal,
+            refine: refineOpts,
           });
           const url = URL.createObjectURL(blob);
           updateItem(item.id, {
@@ -935,9 +962,19 @@ export default function ToolBgRemover() {
                   </button>
                 ))}
               </div>
-              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-4">
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug mb-3">
                 {MODEL_OPTIONS.find((m) => m.id === model)?.blurb}
               </p>
+              <div className="mb-4 space-y-1.5 rounded-lg border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 p-2.5">
+                <label className="flex items-start gap-2 cursor-pointer" title="Snaps the cutout edge to the real photo edges at full resolution">
+                  <input type="checkbox" className="mt-0.5 accent-pink-500" checked={!!refineOpts.hdEdges} disabled={processing} onChange={(e) => setRefine({ hdEdges: e.target.checked })} />
+                  <span><span className="block text-[11px] font-bold text-gray-900 dark:text-white">HD edges</span><span className="block text-[10px] text-gray-500 dark:text-gray-400 leading-snug">Sharper hair, fur and outlines at full resolution</span></span>
+                </label>
+                <label className="flex items-start gap-2 cursor-pointer" title="Removes the old background colour from semi-transparent edge pixels and clears gaps between hair strands">
+                  <input type="checkbox" className="mt-0.5 accent-pink-500" checked={!!refineOpts.defringe} disabled={processing} onChange={(e) => setRefine({ defringe: e.target.checked })} />
+                  <span><span className="block text-[11px] font-bold text-gray-900 dark:text-white">Remove color fringe</span><span className="block text-[10px] text-gray-500 dark:text-gray-400 leading-snug">No green/white halo; clean gaps between strands</span></span>
+                </label>
+              </div>
 
               <div className="mb-4">
                 <div className="flex items-center justify-between mb-1">

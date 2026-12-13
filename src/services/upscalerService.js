@@ -52,7 +52,7 @@ export const UPSCALE_SERVER_MODES = UPSCALE_MODES;
 export const UPSCALE_LOCAL_MODES = [
   { id: 'fast', label: 'Fast', hint: 'Instant, in your browser — best for large images' },
   { id: 'ai', label: 'AI', hint: 'Real-ESRGAN x4v3 on your PC — model downloads once (~5 MB)' },
-  { id: 'ai-plus', label: 'AI Plus', hint: 'On your PC — same x4v3 model as AI (a public x4plus ONNX exists but is not swapped in yet)' },
+  { id: 'ai-plus', label: 'AI Plus', hint: 'Real-ESRGAN x4plus on your GPU — finest detail (~67 MB once). CPU-only devices use the x4v3 model' },
 ];
 
 // Re-exported from the local-AI module so the page can cancel an
