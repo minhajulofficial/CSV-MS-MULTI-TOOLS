@@ -10,7 +10,8 @@ import ToolPanel, { Section, Toggle, SelectField, RangeField, RatioSizeFields } 
 import { useStockGenerator, RATIO_SIZES, resolveRatioSize, DEFAULT_W, DEFAULT_H, downloadBlob, downloadText } from './utils';
 import { metaFor, metaCsv } from './stockMeta.js';
 import { svgToEps as richSvgToEps } from '../../services/magicLayerSvg.js';
-import { PALETTE_OPTIONS, PALETTES, newSeed, paintSvg, applyGrain, crumpleOver } from './stockPalettes.js';
+import { generateUnique, svgFingerprint, freshSeed } from '../uniqueGen';
+import { PALETTE_OPTIONS, PALETTES, paintSvg, applyGrain, crumpleOver } from './stockPalettes.js';
 
 const label = (id) => (PALETTES[id] ? PALETTES[id].label : id);
 const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -53,7 +54,7 @@ export default function EngineTool({
   const [opts, setOpts] = useState(() => Object.fromEntries(extra.map((e) => [e.key, e.initial])));
   const [info, setInfo] = useState('');
   const lastRef = useRef(null);
-  const seedRef = useRef(newSeed());
+  const seedRef = useRef(freshSeed());
   const paintedRef = useRef(false);
   const keepSeedRef = useRef(false); // live option changes keep the layout
   const restoreRef = useRef(null); // seed to restore from history
@@ -79,11 +80,20 @@ export default function EngineTool({
   const draw = useCallback((canvas) => {
     if (!canvas) return;
     const [w, h] = (forceSize && forceSize(style, opts)) || resolveRatioSize(ratio, width, height);
+    // A brand-new image (not a restore / locked seed / live option tweak)
+    // must never repeat anything this browser generated before.
+    const ns = `stock:${fileStem}`;
+    let out = null, repeatWarn = false;
     if (restoreRef.current) { seedRef.current = restoreRef.current; restoreRef.current = null; }
-    else if (!lockSeed && !keepSeedRef.current) seedRef.current = newSeed();
+    else if (!lockSeed && !keepSeedRef.current) {
+      const u = generateUnique(ns, (s) => build(args(w, h, s)), (o) => svgFingerprint(o.svg));
+      seedRef.current = u.seed;
+      out = u.result;
+      repeatWarn = !u.fresh;
+    }
     keepSeedRef.current = false;
     const seed = seedRef.current;
-    const out = build(args(w, h, seed));
+    if (!out) out = build(args(w, h, seed));
     lastRef.current = out;
     nameRef.current = `${fileStem}_${seed}`;
     setMeta(metaFor(fileStem, out, { ...opts, background: bg }));
@@ -92,13 +102,15 @@ export default function EngineTool({
     setHistory((hs) => [snap, ...hs.filter((x) => !(x.seed === seed && x.style === style && x.palette === palette))].slice(0, 12));
     paintedRef.current = false;
     renderOut(canvas, out, w, h, seed, grain, bg === 'transparent').then((ok) => { if (ok) paintedRef.current = true; });
-    setInfo(`${out.info} · ${w}×${h} · ${((w * h) / 1e6).toFixed(1)}MP · seed ${seed}`);
+    setInfo(repeatWarn
+      ? `No new variations left for these exact options — change style, palette or another option for fresh images · seed ${seed}`
+      : `${out.info} · ${w}×${h} · ${((w * h) / 1e6).toFixed(1)}MP · seed ${seed} · new`);
     if (mode === 'bundle') {
       // The preview is variation 1; the rest get fresh seeds.
       const items = [{ out, seed }];
       for (let i = 1; i < bundleCount; i++) {
-        const s = newSeed();
-        items.push({ out: build(args(w, h, s)), seed: s });
+        const u = generateUnique(ns, (s) => build(args(w, h, s)), (o) => svgFingerprint(o.svg));
+        items.push({ out: u.result, seed: u.seed });
       }
       setBundle(items.map((it) => ({ ...it, thumb: svgUrl(build(args(360, Math.round((360 * h) / w), it.seed)).svg) })));
     }

@@ -216,9 +216,14 @@ export function renderSingleSvg(icon, look, C, size = 1000, transparent = true, 
 }
 
 // n icons from a pool; ~30% become compound icons with a modifier badge.
-export function randomPick(pool, n, seed, compound = 0.3) {
+// weight(icon) > 0: higher = more likely to come early (icon rotation —
+// the page passes 1 / (1 + times used) so rarely used icons lead).
+export function randomPick(pool, n, seed, compound = 0.3, weight = null) {
   const rng = makeRng(seed);
-  const plain = rng.shuffle(pool);
+  const plain = weight
+    // Weighted random order (Efraimidis–Spirakis): key = u^(1/w).
+    ? pool.map((ic) => ({ ic, k: Math.pow(rng.next(), 1 / Math.max(1e-3, weight(ic))) })).sort((a, b) => b.k - a.k).map((x) => x.ic)
+    : rng.shuffle(pool);
   const out = [];
   const used = new Set();
   for (const ic of plain) {
