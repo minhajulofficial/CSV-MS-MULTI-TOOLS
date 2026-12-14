@@ -110,23 +110,48 @@ function tileContent(st, rng, T, pal) {
 
   if (st === 'art deco') {
     // Fan / shell motif with gold lines, rows offset (classic deco repeat).
-    const k = 3, sz = T / k;
+    // Seed varies: fans per tile, ring count, fan direction, line weight,
+    // optional filled core and sun rays.
+    const k = rng.pick([2, 3, 4]), sz = T / k;
     const gold = ink.find((c) => luminance(c) > 0.5) || '#D4AF37';
+    const rings = rng.int(2, 5);
+    const flip = rng.chance(0.5);
+    const sweep = flip ? 0 : 1;
+    const sw = sz * rng.range(0.018, 0.04);
+    const core = rng.chance(0.45);
+    const rays = rng.chance(0.4) ? rng.int(5, 9) : 0;
+    const fills = rng.chance(0.35);
     for (let row = 0; row <= k * 2; row++) {
       for (let col = -1; col <= k; col++) {
-        const x = col * sz + (row % 2 ? sz / 2 : 0) + sz / 2, y = row * sz / 2;
-        parts.push(`<path d="M${r2(x - sz / 2)} ${r2(y)} A${r2(sz / 2)} ${r2(sz / 2)} 0 0 1 ${r2(x + sz / 2)} ${r2(y)} Z" fill="${bg}"/>`);
-        [0.5, 0.36, 0.22].forEach((f) => parts.push(`<path d="M${r2(x - sz * f)} ${r2(y)} A${r2(sz * f)} ${r2(sz * f)} 0 0 1 ${r2(x + sz * f)} ${r2(y)}" fill="none" stroke="${gold}" stroke-width="${r2(sz * 0.025)}"/>`));
+        const x = col * sz + (row % 2 ? sz / 2 : 0) + sz / 2, y = (flip ? row + 1 : row) * sz / 2;
+        parts.push(`<path d="M${r2(x - sz / 2)} ${r2(y)} A${r2(sz / 2)} ${r2(sz / 2)} 0 0 ${sweep} ${r2(x + sz / 2)} ${r2(y)} Z" fill="${fills ? mix(bg, gold, 0.12) : bg}"/>`);
+        for (let q = 0; q < rings; q++) {
+          const f = 0.5 - (q * (0.4 / rings));
+          parts.push(`<path d="M${r2(x - sz * f)} ${r2(y)} A${r2(sz * f)} ${r2(sz * f)} 0 0 ${sweep} ${r2(x + sz * f)} ${r2(y)}" fill="none" stroke="${gold}" stroke-width="${r2(sw)}"/>`);
+        }
+        const dir = flip ? 1 : -1;
+        for (let q = 1; q < rays; q++) {
+          const a = (q / rays) * Math.PI;
+          parts.push(`<line x1="${r2(x)}" y1="${r2(y)}" x2="${r2(x + Math.cos(a) * sz * 0.5)}" y2="${r2(y + (dir * Math.sin(a) * sz * 0.5))}" stroke="${gold}" stroke-width="${r2(sw * 0.7)}"/>`);
+        }
+        if (core) parts.push(`<path d="M${r2(x - sz * 0.1)} ${r2(y)} A${r2(sz * 0.1)} ${r2(sz * 0.1)} 0 0 ${sweep} ${r2(x + sz * 0.1)} ${r2(y)} Z" fill="${gold}"/>`);
       }
     }
   } else if (st === 'ikat') {
-    const k = 2, sz = T / k;
+    // Seed varies: motifs per tile, layer count, diamond proportions,
+    // jagged-edge strength and a half-drop offset.
+    const k = rng.pick([1, 2, 3]), sz = T / k;
     const cs = rng.shuffle(ink).slice(0, 2);
+    const layers = rng.int(2, 5);
+    const fs = Array.from({ length: layers }, (_, n) => 1 - (n / layers));
+    const wk = rng.range(0.3, 0.48);
+    const hk = rng.range(0.38, 0.5);
+    const jagK = rng.range(0, 0.07);
     for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) {
       const x = i * sz + sz / 2, y = j * sz + sz / 2;
-      [1, 0.66, 0.34].forEach((f, n) => {
-        const w = sz * 0.42 * f, h = sz * 0.48 * f;
-        const jag = sz * 0.03;
+      fs.forEach((f, n) => {
+        const w = sz * wk * f, h = sz * hk * f;
+        const jag = sz * jagK;
         parts.push(`<polygon points="${r2(x)},${r2(y - h)} ${r2(x + w * 0.5 + jag)},${r2(y - h * 0.5)} ${r2(x + w)},${r2(y)} ${r2(x + w * 0.5 - jag)},${r2(y + h * 0.5)} ${r2(x)},${r2(y + h)} ${r2(x - w * 0.5 + jag)},${r2(y + h * 0.5)} ${r2(x - w)},${r2(y)} ${r2(x - w * 0.5 - jag)},${r2(y - h * 0.5)}" fill="${n % 2 ? bg : cs[(i + j + n) % 2]}"/>`);
       });
     }
@@ -144,33 +169,54 @@ function tileContent(st, rng, T, pal) {
     parts.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${r2(sz * 0.14)}" stroke-linecap="round"/>`);
   } else if (st === 'star grid' || st === 'heart grid') {
     // Classic half-drop grid of one motif in two sizes.
-    const k = 2;
+    // Seed varies: grid size, star points / sharpness, motif sizes,
+    // tilt, outline vs fill and the small in-between motif.
+    const k = rng.pick([1, 2, 3]);
     const s = T / k;
     const c1 = P();
     let c2 = P();
     if (c2 === c1 && ink.length > 1) c2 = ink[(ink.indexOf(c1) + 1) % ink.length];
+    const spikes = rng.pick([4, 5, 5, 6, 8]);
+    const inner = rng.range(0.32, 0.55);
+    const bigK = rng.range(0.24, 0.36);
+    const smallK = bigK * rng.range(0.35, 0.6);
+    const tilt = rng.chance(0.5) ? 0 : rng.range(-25, 25);
+    const outline = rng.chance(0.3);
+    const smallKind = rng.int(0, 2); // 0 same motif, 1 dot, 2 none
+    const paint = (c, w) => (outline ? `fill="none" stroke="${c}" stroke-width="${r2(w)}" stroke-linejoin="round"` : `fill="${c}"`);
     for (let i = 0; i < k; i++) {
       for (let j = 0; j < k; j++) {
         const big = [i * s + s / 2, j * s + s / 2];
         const small = [i * s, j * s];
         if (st === 'star grid') {
-          parts.push(`<polygon points="${star(big[0], big[1], s * 0.3, 0.42, 5, 0)}" fill="${c1}"/>`);
-          parts.push(wrapped(T, small[0], small[1], s * 0.15, (X, Y) => `<polygon points="${star(X, Y, s * 0.14, 0.42, 5, 0)}" fill="${c2}"/>`));
+          parts.push(`<polygon points="${star(big[0], big[1], s * bigK, inner, spikes, (tilt * Math.PI) / 180)}" ${paint(c1, s * 0.03)}/>`);
+          if (smallKind === 0) parts.push(wrapped(T, small[0], small[1], s * 0.2, (X, Y) => `<polygon points="${star(X, Y, s * smallK, inner, spikes, (tilt * Math.PI) / 180)}" ${paint(c2, s * 0.02)}/>`));
         } else {
-          parts.push(`${heart(big[0], big[1], s * 0.55, 0)} fill="${c1}"/>`);
-          parts.push(wrapped(T, small[0], small[1], s * 0.2, (X, Y) => `${heart(X, Y, s * 0.26, 0)} fill="${c2}"/>`));
+          parts.push(`${heart(big[0], big[1], s * bigK * 1.9, tilt)} ${paint(c1, s * 0.03)}/>`);
+          if (smallKind === 0) parts.push(wrapped(T, small[0], small[1], s * 0.25, (X, Y) => `${heart(X, Y, s * smallK * 1.9, -tilt)} ${paint(c2, s * 0.02)}/>`));
         }
+        if (smallKind === 1) parts.push(wrapped(T, small[0], small[1], s * 0.1, (X, Y) => `<circle cx="${r2(X)}" cy="${r2(Y)}" r="${r2(s * smallK * 0.35)}" fill="${c2}"/>`));
       }
     }
   } else if (st === 'retro hearts') {
     // Concentric hearts on a grid — the 70s groovy look.
-    const k = 2;
+    // Seed varies: hearts per tile, ring count, size, tilt and a
+    // checkerboard flip of alternate hearts.
+    const k = rng.pick([1, 2, 3]);
     const s = T / k;
     const cs = rng.shuffle(ink).slice(0, 3);
+    const rings = rng.int(3, 6);
+    const size = rng.range(0.78, 0.98);
+    const tilt = rng.chance(0.5) ? 0 : rng.range(-18, 18);
+    const flipAlt = rng.chance(0.4);
     for (let i = 0; i < k; i++) {
       for (let j = 0; j < k; j++) {
         const cx = i * s + s / 2, cy = j * s + s / 2 + s * 0.05;
-        [1.0, 0.74, 0.48, 0.24].forEach((f, n) => parts.push(`${heart(cx, cy, s * 0.95 * f, 0)} fill="${n % 2 ? bg : cs[(i + j + (n >> 1)) % cs.length]}"/>`));
+        const rot = flipAlt && (i + j) % 2 ? 180 + tilt : tilt;
+        for (let n = 0; n < rings; n++) {
+          const f = 1 - (n / rings);
+          parts.push(`${heart(cx, cy, s * size * f, rot)} fill="${n % 2 ? bg : cs[(i + j + (n >> 1)) % cs.length]}"/>`);
+        }
       }
     }
   } else if (st === 'wavy lines') {
@@ -192,14 +238,32 @@ function tileContent(st, rng, T, pal) {
     }
   } else if (st === 'line geometric') {
     // Isometric cube / chevron line art on a k×k grid.
-    const k = 3;
+    // Seed varies: grid size, line weight and one of five line motifs.
+    const k = rng.pick([2, 3, 4]);
     const s = T / k;
     const c = ink[ink.length - 1 - rng.int(0, 1)];
-    const sw = r2(s * 0.06);
-    const cube = rng.chance(0.5);
+    const sw = r2(s * rng.range(0.035, 0.08));
+    const motif = rng.int(0, 4);
+    const cube = motif === 0;
     for (let i = 0; i < k; i++) {
       for (let j = 0; j < k; j++) {
         const x = i * s, y = j * s;
+        if (motif === 2) {
+          // Diamond lattice with an inner diamond.
+          parts.push(`<path d="M${r2(x + s / 2)} ${r2(y)} L${r2(x + s)} ${r2(y + s / 2)} L${r2(x + s / 2)} ${r2(y + s)} L${r2(x)} ${r2(y + s / 2)} Z M${r2(x + s / 2)} ${r2(y + s * 0.25)} L${r2(x + s * 0.75)} ${r2(y + s / 2)} L${r2(x + s / 2)} ${r2(y + s * 0.75)} L${r2(x + s * 0.25)} ${r2(y + s / 2)} Z" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"/>`);
+          continue;
+        }
+        if (motif === 3) {
+          // Concentric squares.
+          parts.push([0.42, 0.28, 0.14].map((f) => `<rect x="${r2(x + s / 2 - s * f)}" y="${r2(y + s / 2 - s * f)}" width="${r2(s * f * 2)}" height="${r2(s * f * 2)}" fill="none" stroke="${c}" stroke-width="${sw}"/>`).join(''));
+          continue;
+        }
+        if (motif === 4) {
+          // Quarter-circle arcs (alternating corners).
+          const flip = (i + j) % 2;
+          parts.push(`<path d="${flip ? `M${r2(x)} ${r2(y + s * 0.5)} A${r2(s * 0.5)} ${r2(s * 0.5)} 0 0 0 ${r2(x + s * 0.5)} ${r2(y)} M${r2(x + s * 0.5)} ${r2(y + s)} A${r2(s * 0.5)} ${r2(s * 0.5)} 0 0 1 ${r2(x + s)} ${r2(y + s * 0.5)}` : `M${r2(x + s * 0.5)} ${r2(y)} A${r2(s * 0.5)} ${r2(s * 0.5)} 0 0 0 ${r2(x + s)} ${r2(y + s * 0.5)} M${r2(x)} ${r2(y + s * 0.5)} A${r2(s * 0.5)} ${r2(s * 0.5)} 0 0 1 ${r2(x + s * 0.5)} ${r2(y + s)}`}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round"/>`);
+          continue;
+        }
         parts.push(cube
           ? `<path d="M${r2(x + s / 2)} ${r2(y)} L${r2(x + s)} ${r2(y + s / 4)} L${r2(x + s)} ${r2(y + s * 0.75)} L${r2(x + s / 2)} ${r2(y + s)} L${r2(x)} ${r2(y + s * 0.75)} L${r2(x)} ${r2(y + s / 4)} Z M${r2(x)} ${r2(y + s / 4)} L${r2(x + s / 2)} ${r2(y + s / 2)} L${r2(x + s)} ${r2(y + s / 4)} M${r2(x + s / 2)} ${r2(y + s / 2)} L${r2(x + s / 2)} ${r2(y + s)}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"/>`
           : `<path d="M${r2(x)} ${r2(y + s * 0.2)} L${r2(x + s / 2)} ${r2(y + s * 0.55)} L${r2(x + s)} ${r2(y + s * 0.2)} M${r2(x)} ${r2(y + s * 0.55)} L${r2(x + s / 2)} ${r2(y + s * 0.9)} L${r2(x + s)} ${r2(y + s * 0.55)}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="square"/>`);
@@ -211,14 +275,27 @@ function tileContent(st, rng, T, pal) {
     const c2 = rng.chance(0.5) ? P() : c;
     [[T * 0.25, T * 0.25, c], [T * 0.75, T * 0.75, c2]].forEach(([x, y, col]) => parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(r)}" fill="${col}"/>`));
   } else if (st === 'gingham') {
+    // Seed varies: checks per tile, band width, plain / tartan overlay.
     const c = P();
-    const band = T / 4;
-    const light = mix(bg, c, 0.45);
-    for (let i = 0; i < 2; i++) {
-      parts.push(`<rect x="${r2(i * 2 * band)}" y="0" width="${r2(band)}" height="${r2(T)}" fill="${light}"/>`);
-      parts.push(`<rect x="0" y="${r2(i * 2 * band)}" width="${r2(T)}" height="${r2(band)}" fill="${light}"/>`);
+    const m = rng.pick([1, 2, 3]);
+    const cell = T / m;
+    const band = cell * rng.range(0.35, 0.6);
+    const light = mix(bg, c, rng.range(0.35, 0.55));
+    for (let i = 0; i < m; i++) {
+      parts.push(`<rect x="${r2(i * cell)}" y="0" width="${r2(band)}" height="${r2(T)}" fill="${light}"/>`);
+      parts.push(`<rect x="0" y="${r2(i * cell)}" width="${r2(T)}" height="${r2(band)}" fill="${light}"/>`);
     }
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) parts.push(`<rect x="${r2(i * 2 * band)}" y="${r2(j * 2 * band)}" width="${r2(band)}" height="${r2(band)}" fill="${c}"/>`);
+    for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) parts.push(`<rect x="${r2(i * cell)}" y="${r2(j * cell)}" width="${r2(band)}" height="${r2(band)}" fill="${c}"/>`);
+    if (rng.chance(0.4)) {
+      // Tartan-style thin lines through the open squares.
+      const lc = P();
+      const lw = cell * 0.04;
+      for (let i = 0; i < m; i++) {
+        const o = i * cell + band + ((cell - band) / 2);
+        parts.push(`<rect x="${r2(o - lw / 2)}" y="0" width="${r2(lw)}" height="${r2(T)}" fill="${lc}"/>`);
+        parts.push(`<rect x="0" y="${r2(o - lw / 2)}" width="${r2(T)}" height="${r2(lw)}" fill="${lc}"/>`);
+      }
+    }
   } else if (st === 'stripes') {
     // Diagonal 45° stripes; every band is also drawn one tile left/right
     // so the wrap is exact.
@@ -234,16 +311,32 @@ function tileContent(st, rng, T, pal) {
     }
   } else if (st === 'scallop') {
     // Fish-scale: overlapping circles, each lower row drawn on top.
-    const s = T / 2;
-    const cs = rng.shuffle(ink).slice(0, 2);
-    for (let row = 0; row < 4; row++) {
+    // Seed varies: scale size, ring count, colour rhythm and an optional
+    // outline-only look.
+    const m = rng.pick([1, 2, 3]);
+    const s = T / m;
+    const cs = rng.shuffle(ink).slice(0, rng.int(2, 3));
+    const rings = rng.int(1, 4);
+    const outline = rng.chance(0.3);
+    // Colour accents keyed by (row, column within the tile) so the wrapped
+    // copy at the tile edge gets the same colour (no seam).
+    const accent = Array.from({ length: m * 2 }, () => Array.from({ length: m }, () => (rng.chance(0.15) ? 1 : 0)));
+    for (let row = 0; row < m * 2; row++) {
       const y = row * s / 2 + s / 2;
-      for (let col = -1; col <= 2; col++) {
+      for (let col = -1; col <= m; col++) {
         const x = col * s + (row % 2 ? s / 2 : 0) + s / 2;
-        const c = cs[row % 2];
-        parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s / 2)}" fill="${c}"/>`);
-        parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s * 0.32)}" fill="${mix(c, bg, 0.3)}"/>`);
-        parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s * 0.16)}" fill="${mix(c, bg, 0.6)}"/>`);
+        const c = cs[(row + accent[row][((col % m) + m) % m]) % cs.length];
+        if (outline) {
+          parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s / 2)}" fill="${bg}" stroke="${c}" stroke-width="${r2(s * 0.04)}"/>`);
+        } else {
+          parts.push(`<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s / 2)}" fill="${c}"/>`);
+        }
+        for (let q = 1; q <= rings; q++) {
+          const f = 0.5 - (q * (0.42 / (rings + 1)));
+          parts.push(outline
+            ? `<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s * f)}" fill="none" stroke="${c}" stroke-width="${r2(s * 0.025)}"/>`
+            : `<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s * f)}" fill="${mix(c, bg, q / (rings + 1))}"/>`);
+        }
       }
     }
   } else if (st === 'bauhaus') {

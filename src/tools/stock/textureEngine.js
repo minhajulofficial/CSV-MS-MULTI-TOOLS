@@ -203,20 +203,50 @@ export function buildTexture({ width: W, height: H, style = 'random', palette = 
     noise(4, 2, luminance(a) > 0.5 ? '#000000' : '#FFFFFF', 0.12 * k);
     label = radial ? 'radial gradient' : 'linear gradient';
   } else {
-    // geometric: triangle grid with tonal variation
-    const t = M / (14 * Math.sqrt(k));
+    // geometric: seed picks the tiling (triangles / squares split on a
+    // diagonal / rhombus / hexagon), cell size, gradient direction and
+    // how strong the tonal jitter is.
+    const kind = rng.int(0, 3);
+    const t = (M / (14 * Math.sqrt(k))) * rng.range(0.6, 1.5);
     const h = t * 0.866;
     const a = cols[0], b = cols[2] || cols[1];
-    for (let r = -1; r * h < H + h; r++) {
-      for (let c = -1; c * t / 2 < W + t; c++) {
-        const x = (c * t) / 2, y = r * h, up = (r + c) % 2 === 0;
-        const p = up ? [[x, y + h], [x + t / 2, y], [x + t, y + h]] : [[x, y], [x + t, y], [x + t / 2, y + h]];
-        const u = Math.min(1, Math.max(0, x / W * 0.6 + y / H * 0.4 + rng.range(-0.12, 0.12)));
-        const col = mix(mix(a, b, u), pal.dark ? '#000000' : '#FFFFFF', rng.range(0, 0.25));
-        body.push(`<polygon points="${p.map(([px, py]) => `${fx(px)},${fx(py)}`).join(' ')}" fill="${col}" stroke="${col}" stroke-width="1"/>`);
+    const ga = rng.range(0, Math.PI * 2);
+    const jitter = rng.range(0.05, 0.2);
+    const tone = rng.range(0.1, 0.35);
+    const shade = (x, y) => {
+      const u = Math.min(1, Math.max(0, 0.5 + (((x - W / 2) * Math.cos(ga) + (y - H / 2) * Math.sin(ga)) / M) + rng.range(-jitter, jitter)));
+      return mix(mix(a, b, u), pal.dark ? '#000000' : '#FFFFFF', rng.range(0, tone));
+    };
+    const poly = (p, col) => body.push(`<polygon points="${p.map(([px, py]) => `${fx(px)},${fx(py)}`).join(' ')}" fill="${col}" stroke="${col}" stroke-width="1"/>`);
+    if (kind === 0) {
+      for (let r = -1; r * h < H + h; r++) {
+        for (let c = -1; c * t / 2 < W + t; c++) {
+          const x = (c * t) / 2, y = r * h, up = (r + c) % 2 === 0;
+          poly(up ? [[x, y + h], [x + t / 2, y], [x + t, y + h]] : [[x, y], [x + t, y], [x + t / 2, y + h]], shade(x, y));
+        }
+      }
+    } else if (kind === 1) {
+      for (let y = 0; y < H + t; y += t) for (let x = 0; x < W + t; x += t) {
+        const flip = rng.chance(0.5);
+        poly(flip ? [[x, y], [x + t, y], [x, y + t]] : [[x, y], [x + t, y], [x + t, y + t]], shade(x, y));
+        poly(flip ? [[x + t, y], [x + t, y + t], [x, y + t]] : [[x, y], [x + t, y + t], [x, y + t]], shade(x + t, y + t));
+      }
+    } else if (kind === 2) {
+      const sy = t * rng.range(0.5, 0.9);
+      for (let r = -1; r * sy < H + sy; r++) for (let c = -1; c * t < W + t; c++) {
+        const x = c * t + (r % 2 ? t / 2 : 0), y = r * sy;
+        poly([[x, y - sy], [x + t / 2, y], [x, y + sy], [x - t / 2, y]], shade(x, y));
+      }
+    } else {
+      const r0 = t * 0.6, hw = Math.sqrt(3) * r0;
+      for (let j = -1; j * r0 * 1.5 < H + r0; j++) for (let i = -1; i * hw < W + hw; i++) {
+        const x = i * hw + (j % 2 ? hw / 2 : 0), y = j * r0 * 1.5;
+        const p = [];
+        for (let q = 0; q < 6; q++) { const an = Math.PI / 6 + (q * Math.PI) / 3; p.push([x + r0 * Math.cos(an), y + r0 * Math.sin(an)]); }
+        poly(p, shade(x, y));
       }
     }
-    label = 'geometric triangles';
+    label = `geometric ${['triangles', 'split squares', 'rhombus', 'hexagons'][kind]}`;
   }
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${defs.join('')}</defs><g id="Background">${body.join('')}</g></svg>`;

@@ -117,7 +117,20 @@ export function buildLight({ width: W, height: H, mode = 'flare', style = 'rando
     bgFill = mix('#05060A', cols[0], 0.06);
     const floorY = H * 0.86;
     if (st === 'single beam') {
-      out.push(beam(defs, W / 2, -H * 0.05, W / 2, floorY, 0.2, cols[0], 0.9));
+      // Seed varies: lamp position, aim, cone width, brightness and an
+      // optional soft second cone or dust specks in the beam.
+      const x0 = W * rng.range(0.2, 0.8);
+      const x1 = W / 2 + rng.range(-0.25, 0.25) * W;
+      const spread = rng.range(0.1, 0.3);
+      out.push(beam(defs, x0, -H * rng.range(0.02, 0.12), x1, floorY, spread, cols[0], rng.range(0.7, 0.95)));
+      if (rng.chance(0.4)) out.push(beam(defs, x0, -H * 0.05, x1, floorY, spread * 1.6, cols[1 % cols.length], 0.25, false));
+      if (rng.chance(0.5)) {
+        for (let k = 0; k < rng.int(20, 50); k++) {
+          const t = rng.range(0.15, 1);
+          const px = x0 + ((x1 - x0) * t) + (rng.range(-1, 1) * Math.tan(spread) * floorY * t * 0.8);
+          out.push(`<circle cx="${fx(px)}" cy="${fx(floorY * t)}" r="${fx(M * rng.range(0.001, 0.004))}" fill="#FFFFFF" fill-opacity="${fx(rng.range(0.2, 0.7))}"/>`);
+        }
+      }
     } else if (st === 'beam row') {
       const n = rng.int(3, 6);
       for (let i = 0; i < n; i++) {
@@ -131,10 +144,14 @@ export function buildLight({ width: W, height: H, mode = 'flare', style = 'rando
         out.push(beam(defs, x0, -H * 0.02, W - x0 + rng.range(-0.1, 0.1) * W, floorY, 0.07, cols[i % cols.length], 0.6));
       }
     } else {
-      // beam set: 4 separate beams for designers to cut out.
-      for (let i = 0; i < 4; i++) {
-        const x = ((i + 0.5) / 4) * W;
-        out.push(beam(defs, x, H * 0.08, x, H * 0.8, [0.08, 0.14, 0.2, 0.26][i], cols[i % cols.length], 0.85));
+      // beam set: separate beams for designers to cut out. Seed varies the
+      // count, widths, lengths and tilt.
+      const n = rng.int(3, 5);
+      const widths = rng.shuffle(Array.from({ length: n }, (_, i) => 0.07 + ((i * 0.22) / n)));
+      for (let i = 0; i < n; i++) {
+        const x = ((i + 0.5) / n) * W;
+        const tilt = rng.chance(0.4) ? rng.range(-0.08, 0.08) * W : 0;
+        out.push(beam(defs, x, H * rng.range(0.05, 0.15), x + tilt, H * rng.range(0.7, 0.85), widths[i], cols[i % cols.length], rng.range(0.7, 0.9)));
       }
     }
   } else {
@@ -153,13 +170,22 @@ export function buildLight({ width: W, height: H, mode = 'flare', style = 'rando
       });
     } else {
       const rows = st === 'beam wall' ? 2 : 1;
+      // Top wash varies per seed: lamp count, fan-out, cone width, a
+      // symmetric or sweeping aim and every-other-lamp dimming.
+      const washFan = rng.range(-0.1, 0.45);
+      const washSweep = rng.chance(0.35) ? rng.range(-0.3, 0.3) : 0;
+      const washSpread = rng.range(0.09, 0.2);
+      const washDim = rng.chance(0.4);
       for (let r = 0; r < rows; r++) {
-        const n = st === 'top wash' ? 7 : rng.int(6, 9);
+        const n = st === 'top wash' ? rng.int(4, 10) : rng.int(6, 9);
         const y0 = H * (0.04 + r * 0.14);
         for (let i = 0; i < n; i++) {
           const x = ((i + 0.5) / n) * W;
-          const tx = st === 'concert rig' ? x + rng.range(-0.25, 0.25) * W : x + (x - W / 2) * 0.25;
-          out.push(beam(defs, x, y0, tx, floorY, st === 'top wash' ? 0.14 : 0.06, cols[(i + r) % cols.length], st === 'top wash' ? 0.55 : 0.7));
+          const tx = st === 'concert rig' ? x + rng.range(-0.25, 0.25) * W
+            : st === 'top wash' ? x + (x - W / 2) * washFan + washSweep * W
+              : x + (x - W / 2) * 0.25;
+          const alpha = st === 'top wash' ? (washDim && i % 2 ? 0.3 : 0.55) : 0.7;
+          out.push(beam(defs, x, y0, tx, floorY, st === 'top wash' ? washSpread : 0.06, cols[(i + r) % cols.length], alpha));
         }
         // Truss bar.
         out.push(`<rect x="0" y="${fx(y0 - M * 0.012)}" width="${W}" height="${fx(M * 0.012)}" fill="#1A1C24"/>`);

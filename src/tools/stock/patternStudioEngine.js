@@ -12,7 +12,8 @@ export function buildPatternStudio({ width: W, height: H, style = 'random', pale
   const rng = makeRng(seed);
   const pal = resolvePalette(palette, rng);
   const st = PATTERN_STUDIO_STYLES.includes(style) ? style : rng.pick(PATTERN_STUDIO_STYLES);
-  const per = density === 'low' ? 4 : density === 'high' ? 9 : 6;
+  // Tile count wobbles ±1 per seed so the motif scale changes too.
+  const per = Math.max(3, (density === 'low' ? 4 : density === 'high' ? 9 : 6) + rng.int(-1, 1));
   const nx = per, Tw = W / nx;
   const ny = Math.max(1, Math.round(H / Tw)), Th = H / ny;
   const T = Math.min(Tw, Th);
@@ -56,10 +57,12 @@ export function buildPatternStudio({ width: W, height: H, style = 'random', pale
     const second = rng.chance(0.5) ? 0 : 1;
     add((x, y) => `<circle cx="${fx(x + Tw * 0.25)}" cy="${fx(y + Th * 0.25)}" r="${fx(T * r)}" fill="${c(0)}"/><circle cx="${fx(x + Tw * 0.75)}" cy="${fx(y + Th * 0.75)}" r="${fx(T * r)}" fill="${c(second)}"/>`);
   } else if (st === 'stripes') {
-    const bands = rng.pick([[0.5, 0.15, 0.1], [0.3, 0.3], [0.2, 0.08, 0.2, 0.08]]);
+    // Seed builds the band set: 2-5 bands of random widths and gaps.
+    const bands = Array.from({ length: rng.int(2, 5) }, () => rng.range(0.05, 0.5));
+    const gap = rng.range(0.04, 0.16);
     const diag = rng.chance(0.5);
     let acc = 0;
-    const segs = bands.map((b, i) => { const s = [acc, b, i]; acc += b + 0.08; return s; });
+    const segs = bands.map((b, i) => { const s = [acc, b, i + rng.int(0, 1)]; acc += b + gap; return s; });
     const scale = 1 / acc;
     add((x, y) => segs.map(([o, b, i]) => {
       if (!diag) return `<rect x="${fx(x)}" y="${fx(y + o * scale * Th)}" width="${fx(Tw + 1)}" height="${fx(b * scale * Th)}" fill="${c(i)}"/>`;
@@ -68,43 +71,129 @@ export function buildPatternStudio({ width: W, height: H, style = 'random', pale
       return `<polygon points="${pp([[x + a * Tw, y], [x + bb * Tw, y], [x + bb * Tw - Tw, y + Th], [x + a * Tw - Tw, y + Th]])}" fill="${c(i)}"/><polygon points="${pp([[x + a * Tw + Tw, y], [x + bb * Tw + Tw, y], [x + bb * Tw, y + Th], [x + a * Tw, y + Th]])}" fill="${c(i)}"/>`;
     }).join(''));
   } else if (st === 'chevron') {
-    const sw = Th * 0.22;
-    add((x, y) => [0, 0.5].map((o, i) => `<polyline points="${pp([[x, y + Th * (o + 0.35)], [x + Tw / 2, y + Th * (o + 0.05)], [x + Tw, y + Th * (o + 0.35)]])}" fill="none" stroke="${c(i)}" stroke-width="${fx(sw)}" stroke-linejoin="miter"/>`).join(''));
+    // Seed varies: chevrons per tile, peak height, line weight, peaks per
+    // tile width, point-up / point-down and rounded joints.
+    const rowsN = rng.pick([1, 2, 3, 4]);
+    const peaks = rng.pick([1, 1, 2]);
+    const amp = rng.range(0.12, 0.38) / rowsN;
+    const sw = (Th / rowsN) * rng.range(0.12, 0.42);
+    const up = rng.chance(0.5) ? 1 : -1;
+    const join = rng.chance(0.3) ? 'round' : 'miter';
+    add((x, y) => Array.from({ length: rowsN }, (_, i) => {
+      const o = (i + 0.5) / rowsN;
+      const pts = [];
+      for (let k = 0; k <= peaks * 2; k++) pts.push([x + (k * Tw) / (peaks * 2), y + Th * (o + (k % 2 ? -up * amp : up * amp))]);
+      return `<polyline points="${pp(pts)}" fill="none" stroke="${c(i)}" stroke-width="${fx(sw)}" stroke-linejoin="${join}" stroke-linecap="square"/>`;
+    }).join(''));
   } else if (st === 'gingham') {
-    const a = c(0);
-    add((x, y) => `<rect x="${fx(x)}" y="${fx(y)}" width="${fx(Tw / 2)}" height="${fx(Th)}" fill="${a}" fill-opacity=".45"/><rect x="${fx(x)}" y="${fx(y)}" width="${fx(Tw)}" height="${fx(Th / 2)}" fill="${a}" fill-opacity=".45"/><rect x="${fx(x + Tw * 0.62)}" y="${fx(y)}" width="${fx(Tw * 0.04)}" height="${fx(Th)}" fill="${c(1)}" fill-opacity=".6"/><rect x="${fx(x)}" y="${fx(y + Th * 0.62)}" width="${fx(Tw)}" height="${fx(Th * 0.04)}" fill="${c(1)}" fill-opacity=".6"/>`);
+    // Seed varies: band width, opacity, accent line count / position /
+    // weight, and an optional second colour for the cross bands.
+    const a = c(rng.int(0, 2));
+    const b2 = rng.chance(0.35) ? c(rng.int(1, 3)) : a;
+    const bw = rng.range(0.3, 0.6);
+    const op = rng.range(0.3, 0.6).toFixed(2);
+    const lines = rng.int(0, 3);
+    const lw = rng.range(0.015, 0.05);
+    const lpos = Array.from({ length: lines }, () => rng.range(bw + 0.05, 0.95));
+    add((x, y) => `<rect x="${fx(x)}" y="${fx(y)}" width="${fx(Tw * bw)}" height="${fx(Th)}" fill="${a}" fill-opacity="${op}"/><rect x="${fx(x)}" y="${fx(y)}" width="${fx(Tw)}" height="${fx(Th * bw)}" fill="${b2}" fill-opacity="${op}"/>` +
+      lpos.map((t) => `<rect x="${fx(x + Tw * t)}" y="${fx(y)}" width="${fx(Tw * lw)}" height="${fx(Th)}" fill="${c(1)}" fill-opacity=".6"/><rect x="${fx(x)}" y="${fx(y + Th * t)}" width="${fx(Tw)}" height="${fx(Th * lw)}" fill="${c(1)}" fill-opacity=".6"/>`).join(''));
   } else if (st === 'aztec') {
+    // Seed varies: layer count, stepped (pixel) vs smooth diamonds, core
+    // shape, zigzag teeth / height / on-off, corner motifs and a colour
+    // offset.
+    const layers = rng.int(2, 5);
+    const outer = rng.range(0.38, 0.48);
+    const stepped = rng.chance(0.4);
+    const coreKind = rng.int(0, 2);
+    const teeth = rng.pick([0, 6, 8, 12]);
+    const zh = rng.range(0.04, 0.1);
+    const corners = rng.chance(0.65);
+    const co = rng.int(0, 3);
+    const diamond = (cx, cy, k) => {
+      if (!stepped) return [[cx, cy - Th * k], [cx + Tw * k, cy], [cx, cy + Th * k], [cx - Tw * k, cy]];
+      const n = 4;
+      const pts = [];
+      for (let q = 0; q < n; q++) pts.push([cx + (Tw * k * q) / n, cy - Th * k + (Th * k * q) / n], [cx + (Tw * k * (q + 1)) / n, cy - Th * k + (Th * k * q) / n]);
+      const right = pts.slice();
+      const mirror = (arr, fxn) => arr.map(fxn);
+      return [...right, ...mirror(right.slice().reverse(), ([px, py]) => [px, (2 * cy) - py]), ...mirror(right, ([px, py]) => [(2 * cx) - px, (2 * cy) - py]), ...mirror(right.slice().reverse(), ([px, py]) => [(2 * cx) - px, py])];
+    };
     add((x, y) => {
       const cx = x + Tw / 2, cy = y + Th / 2;
       let s = '';
-      [0.46, 0.33, 0.2].forEach((k, i) => { s += `<polygon points="${pp([[cx, cy - Th * k], [cx + Tw * k, cy], [cx, cy + Th * k], [cx - Tw * k, cy]])}" fill="${i % 2 ? base : c(i)}"/>`; });
-      s += `<rect x="${fx(cx - Tw * 0.05)}" y="${fx(cy - Th * 0.05)}" width="${fx(Tw * 0.1)}" height="${fx(Th * 0.1)}" fill="${c(3)}"/>`;
-      // zigzag rows at the tile edge
-      const z = [];
-      for (let k = 0; k <= 8; k++) z.push([x + (k * Tw) / 8, y + (k % 2 ? Th * 0.06 : 0)]);
-      s += `<polyline points="${pp(z)}" fill="none" stroke="${c(2)}" stroke-width="${fx(Th * 0.025)}"/>`;
-      [[0, 0], [Tw, 0], [0, Th], [Tw, Th]].forEach(([ox, oy]) => { s += `<polygon points="${pp([[x + ox, y + oy - Th * 0.1], [x + ox + Tw * 0.1, y + oy], [x + ox, y + oy + Th * 0.1], [x + ox - Tw * 0.1, y + oy]])}" fill="${c(1)}"/>`; });
+      for (let i = 0; i < layers; i++) {
+        const k = outer * (1 - (i / layers));
+        s += `<polygon points="${pp(diamond(cx, cy, k))}" fill="${i % 2 ? base : c(i + co)}"/>`;
+      }
+      const ck = Tw * 0.05;
+      if (coreKind === 0) s += `<rect x="${fx(cx - ck)}" y="${fx(cy - ck)}" width="${fx(ck * 2)}" height="${fx(ck * 2)}" fill="${c(3 + co)}"/>`;
+      else if (coreKind === 1) s += `<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(ck)}" fill="${c(3 + co)}"/>`;
+      if (teeth) {
+        const z = [];
+        for (let k = 0; k <= teeth; k++) z.push([x + (k * Tw) / teeth, y + (k % 2 ? Th * zh : 0)]);
+        s += `<polyline points="${pp(z)}" fill="none" stroke="${c(2 + co)}" stroke-width="${fx(Th * 0.025)}"/>`;
+      }
+      if (corners) [[0, 0], [Tw, 0], [0, Th], [Tw, Th]].forEach(([ox, oy]) => { s += `<polygon points="${pp([[x + ox, y + oy - Th * 0.1], [x + ox + Tw * 0.1, y + oy], [x + ox, y + oy + Th * 0.1], [x + ox - Tw * 0.1, y + oy]])}" fill="${c(1 + co)}"/>`; });
       return s;
     });
   } else if (st === 'moroccan') {
-    // Quatrefoil lattice.
-    const lw = T * 0.05;
+    // Quatrefoil / lantern / eight-point star lattice; seed varies the
+    // shape, bulge, line weight, fill and centre.
+    const lw = T * rng.range(0.025, 0.08);
+    const shape = rng.int(0, 2);
+    const bulge = rng.range(0.85, 1.15);
+    const fillOp = rng.pick(['0', '.15', '.25', '.45']);
+    const centre = rng.int(0, 2);
+    const ci0 = rng.int(0, 2);
     add((x, y) => {
-      const cx = x + Tw / 2, cy = y + Th / 2, rx = Tw / 4, ry = Th / 4;
+      const cx = x + Tw / 2, cy = y + Th / 2, rx = (Tw / 4) * bulge, ry = (Th / 4) * bulge;
+      const dot = centre === 0 ? `<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(T * 0.06)}" fill="${c(ci0 + 1)}"/>`
+        : centre === 1 ? `<polygon points="${pp([[cx, cy - T * 0.08], [cx + T * 0.08, cy], [cx, cy + T * 0.08], [cx - T * 0.08, cy]])}" fill="${c(ci0 + 1)}"/>` : '';
+      if (shape === 1) {
+        // Eight-point star.
+        const pts = [];
+        for (let k = 0; k < 16; k++) { const a = (k * Math.PI) / 8; const rr = k % 2 ? 0.62 : 1; pts.push([cx + Math.cos(a) * rx * 1.9 * rr, cy + Math.sin(a) * ry * 1.9 * rr]); }
+        return `<polygon points="${pp(pts)}" fill="${c(ci0)}" fill-opacity="${fillOp}" stroke="${c(ci0)}" stroke-width="${fx(lw)}" stroke-linejoin="round"/>${dot}`;
+      }
+      if (shape === 2) {
+        // Lantern / ogee.
+        const d = `M${fx(cx)} ${fx(cy - 2 * ry)} C${fx(cx + rx * 0.4)} ${fx(cy - ry * 1.2)} ${fx(cx + rx * 2)} ${fx(cy - ry * 0.8)} ${fx(cx + rx * 2)} ${fx(cy)} C${fx(cx + rx * 2)} ${fx(cy + ry * 0.8)} ${fx(cx + rx * 0.4)} ${fx(cy + ry * 1.2)} ${fx(cx)} ${fx(cy + 2 * ry)} C${fx(cx - rx * 0.4)} ${fx(cy + ry * 1.2)} ${fx(cx - rx * 2)} ${fx(cy + ry * 0.8)} ${fx(cx - rx * 2)} ${fx(cy)} C${fx(cx - rx * 2)} ${fx(cy - ry * 0.8)} ${fx(cx - rx * 0.4)} ${fx(cy - ry * 1.2)} ${fx(cx)} ${fx(cy - 2 * ry)} Z`;
+        return `<path d="${d}" fill="${c(ci0)}" fill-opacity="${fillOp}" stroke="${c(ci0)}" stroke-width="${fx(lw)}"/>${dot}`;
+      }
       const d = `M${fx(cx)} ${fx(cy - 2 * ry)} Q${fx(cx + rx)} ${fx(cy - 2 * ry)} ${fx(cx + rx)} ${fx(cy - ry)} Q${fx(cx + 2 * rx)} ${fx(cy - ry)} ${fx(cx + 2 * rx)} ${fx(cy)} Q${fx(cx + 2 * rx)} ${fx(cy + ry)} ${fx(cx + rx)} ${fx(cy + ry)} Q${fx(cx + rx)} ${fx(cy + 2 * ry)} ${fx(cx)} ${fx(cy + 2 * ry)} Q${fx(cx - rx)} ${fx(cy + 2 * ry)} ${fx(cx - rx)} ${fx(cy + ry)} Q${fx(cx - 2 * rx)} ${fx(cy + ry)} ${fx(cx - 2 * rx)} ${fx(cy)} Q${fx(cx - 2 * rx)} ${fx(cy - ry)} ${fx(cx - rx)} ${fx(cy - ry)} Q${fx(cx - rx)} ${fx(cy - 2 * ry)} ${fx(cx)} ${fx(cy - 2 * ry)} Z`;
-      return `<path d="${d}" fill="${c(0)}" fill-opacity=".25" stroke="${c(0)}" stroke-width="${fx(lw)}"/><circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(T * 0.06)}" fill="${c(1)}"/>`;
+      return `<path d="${d}" fill="${c(ci0)}" fill-opacity="${fillOp}" stroke="${c(ci0)}" stroke-width="${fx(lw)}"/>${dot}`;
     });
   } else if (st === 'scales' || st === 'seigaiha') {
-    const rows = 2;
+    // Seed varies: scales per tile, ring count, outline vs filled,
+    // pointed (fish-scale) tips and colour rhythm.
+    const across = rng.pick([1, 2]);
+    const rows = across * rng.pick([2, 2, 3]);
+    const rings = rng.int(3, 6);
+    const outline = rng.chance(0.3);
+    const pointed = st === 'scales' && rng.chance(0.4);
+    const sw = T * rng.range(0.01, 0.03);
+    const co = rng.int(0, 3);
     add((x, y) => {
       let s = '';
+      const R = Tw / across / 2;
       for (let r = 0; r < rows; r++) {
-        const off = r % 2 ? Tw / 2 : 0;
-        for (let k = -1; k <= 1; k++) {
-          const cx = x + off + k * Tw, cy = y + (r * Th) / rows + Th / rows;
-          const R = Tw / 2;
-          if (st === 'scales') s += `<path d="M${fx(cx - R)} ${fx(cy)} A${fx(R)} ${fx(R)} 0 0 1 ${fx(cx + R)} ${fx(cy)} Z" fill="${c((r + k + 3) % 3)}" stroke="${base}" stroke-width="${fx(T * 0.015)}"/>`;
-          else for (let q = 0; q < 4; q++) { const rr = R * (1 - q * 0.22); s += `<path d="M${fx(cx - rr)} ${fx(cy)} A${fx(rr)} ${fx(rr)} 0 0 1 ${fx(cx + rr)} ${fx(cy)} Z" fill="${q % 2 ? base : c(r)}"/>`; }
+        const off = r % 2 ? R : 0;
+        for (let k = -1; k <= across; k++) {
+          const cx = x + off + (k * 2 * R) + R, cy = y + (r * Th) / rows + Th / rows;
+          const col = c((r + k + 3 + co) % 3);
+          if (st === 'scales') {
+            const d = pointed
+              ? `M${fx(cx - R)} ${fx(cy)} Q${fx(cx - R)} ${fx(cy - R * 0.9)} ${fx(cx)} ${fx(cy - R * 1.25)} Q${fx(cx + R)} ${fx(cy - R * 0.9)} ${fx(cx + R)} ${fx(cy)} Z`
+              : `M${fx(cx - R)} ${fx(cy)} A${fx(R)} ${fx(R)} 0 0 1 ${fx(cx + R)} ${fx(cy)} Z`;
+            s += outline ? `<path d="${d}" fill="${base}" stroke="${col}" stroke-width="${fx(sw * 1.5)}"/>` : `<path d="${d}" fill="${col}" stroke="${base}" stroke-width="${fx(sw)}"/>`;
+          } else {
+            for (let q = 0; q < rings; q++) {
+              const rr = R * (1 - (q / rings));
+              s += outline
+                ? `<path d="M${fx(cx - rr)} ${fx(cy)} A${fx(rr)} ${fx(rr)} 0 0 1 ${fx(cx + rr)} ${fx(cy)} Z" fill="${base}" stroke="${c(r + co)}" stroke-width="${fx(sw)}"/>`
+                : `<path d="M${fx(cx - rr)} ${fx(cy)} A${fx(rr)} ${fx(rr)} 0 0 1 ${fx(cx + rr)} ${fx(cy)} Z" fill="${q % 2 ? base : c(r + co)}"/>`;
+            }
+          }
         }
       }
       return s;

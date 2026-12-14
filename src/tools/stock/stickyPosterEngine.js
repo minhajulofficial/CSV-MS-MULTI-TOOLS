@@ -89,23 +89,46 @@ export function buildPoster({ width: W, height: H, style = 'random', palette = '
       out.push(`<path d="${smoothPath(left)} L${smoothPath(right).slice(1)} Z" fill="${k === n - 1 ? mix(bg, cols[0], 0.3) : cols[k % cols.length]}"/>`);
     }
   } else if (st === 'corporate wave') {
-    for (let k = 0; k < 4; k++) {
+    // Seed varies: wave count, which edge they rise from (bottom / top /
+    // both), height, curve shape and layer spacing.
+    const n = rng.int(2, 5);
+    const edge = rng.pick(['bottom', 'bottom', 'top', 'both']);
+    const base = rng.range(0.5, 0.75);
+    const gapK = rng.range(0.05, 0.11);
+    const c1 = rng.range(0.15, 0.45), c2 = rng.range(0.5, 0.85);
+    const a1 = rng.range(0.12, 0.32), a2 = rng.range(0.08, 0.28);
+    const co = rng.int(0, 3);
+    const wave = (k, top) => {
+      const y0 = H * (base + k * gapK);
+      const yy = (v) => (top ? H - v : v);
+      const d = `M0 ${fx(yy(y0))} C${fx(W * c1)} ${fx(yy(y0 - H * a1))} ${fx(W * c2)} ${fx(yy(y0 + H * a2))} ${fx(W)} ${fx(yy(y0 - H * (a1 - k * 0.04)))} V${top ? 0 : H} H0 Z`;
+      return d;
+    };
+    for (let k = 0; k < n; k++) {
       const g = `cw${k}`;
-      const c = cols[k % cols.length];
-      defs.push(`<linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${mix(c, cols[(k + 1) % cols.length], 0.6)}"/></linearGradient>`);
-      const y0 = H * (0.62 + k * 0.08);
-      const d = `M0 ${fx(y0)} C${fx(W * 0.3)} ${fx(y0 - H * 0.25)} ${fx(W * 0.6)} ${fx(y0 + H * 0.2)} ${fx(W)} ${fx(y0 - H * (0.25 - k * 0.04))} V${H} H0 Z`;
-      out.push(`<path d="${d}" fill="url(#${g})" fill-opacity="${fx(1 - k * 0.12)}"/>`);
+      const c = cols[(k + co) % cols.length];
+      defs.push(`<linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${mix(c, cols[(k + co + 1) % cols.length], 0.6)}"/></linearGradient>`);
+      if (edge !== 'top') out.push(`<path d="${wave(k, false)}" fill="url(#${g})" fill-opacity="${fx(1 - k * 0.12)}"/>`);
+      if (edge !== 'bottom') out.push(`<path d="${wave(k + (edge === 'both' ? 1 : 0), true)}" fill="url(#${g})" fill-opacity="${fx(1 - k * 0.12)}"/>`);
     }
   } else if (st === 'gradient flow') {
-    for (let k = 0; k < 6; k++) {
+    // Seed varies: layer count, wave frequency / phase / height, slope
+    // and gradient direction.
+    const n = rng.int(4, 8);
+    const freq = rng.range(0.4, 1.3);
+    const phase = rng.range(0, Math.PI * 2);
+    const amp = rng.range(0.04, 0.13);
+    const slope = rng.range(-0.25, 0.4);
+    const vert = rng.chance(0.3);
+    const co = rng.int(0, 3);
+    for (let k = 0; k < n; k++) {
       const g = `gf${k}`;
-      const c = cols[k % cols.length];
-      defs.push(`<linearGradient id="${g}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${cols[(k + 2) % cols.length]}"/></linearGradient>`);
+      const c = cols[(k + co) % cols.length];
+      defs.push(`<linearGradient id="${g}" x1="0" y1="0" x2="${vert ? 0 : 1}" y2="${vert ? 1 : 0}"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${cols[(k + co + 2) % cols.length]}"/></linearGradient>`);
       const pts = [];
-      const y0 = H * (k / 6) - H * 0.1;
-      for (let i = 0; i <= 8; i++) pts.push([(i / 8) * W * 1.1 - W * 0.05, y0 + Math.sin(i * 0.8 + k) * H * 0.08 + (i / 8) * H * 0.3]);
-      out.push(`<path d="${smoothPath(pts)} L${fx(W * 1.05)} ${fx(H * 1.2)} L${fx(-W * 0.05)} ${fx(H * 1.2)} Z" fill="url(#${g})"/>`);
+      const y0 = H * (k / n) - H * 0.1;
+      for (let i = 0; i <= 8; i++) pts.push([(i / 8) * W * 1.1 - W * 0.05, y0 + Math.sin(i * freq + k * 0.9 + phase) * H * amp + (i / 8) * H * slope]);
+      out.push(`<path d="${smoothPath(pts)} L${fx(W * 1.05)} ${fx(H * 1.4)} L${fx(-W * 0.05)} ${fx(H * 1.4)} Z" fill="url(#${g})"/>`);
     }
   } else if (st === 'bauhaus blocks') {
     const cc = 4, rr = Math.max(2, Math.round((H / W) * 4));
@@ -127,13 +150,24 @@ export function buildPoster({ width: W, height: H, style = 'random', palette = '
     }
   } else {
     // swoosh: big curved ribbons from one edge with a soft gradient.
-    for (let k = 0; k < 3; k++) {
+    // Seed varies: ribbon count, thickness, vertical start, bend point,
+    // mirrored direction and spacing.
+    const n = rng.int(2, 5);
+    const mirror = rng.chance(0.5);
+    const y0 = rng.range(0.08, 0.5);
+    const bendX = rng.range(0.25, 0.7);
+    const bendY = rng.range(-0.3, 0.05);
+    const drop = rng.range(0.3, 0.6);
+    const spread = rng.range(0.04, 0.12);
+    const co = rng.int(0, 3);
+    const X = (v) => (mirror ? W - v : v);
+    for (let k = 0; k < n; k++) {
       const g = `sw${k}`;
-      const c = cols[k % cols.length];
-      defs.push(`<linearGradient id="${g}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${c}" stop-opacity=".95"/><stop offset="1" stop-color="${mix(c, '#FFFFFF', 0.4)}" stop-opacity=".6"/></linearGradient>`);
-      const t = M * (0.05 + k * 0.03);
-      const y = H * (0.15 + k * 0.08);
-      out.push(`<path d="M${fx(-W * 0.05)} ${fx(y + H * 0.5)} Q${fx(W * 0.45)} ${fx(y - H * 0.15)} ${fx(W * 1.05)} ${fx(y)} L${fx(W * 1.05)} ${fx(y + t)} Q${fx(W * 0.45)} ${fx(y - H * 0.15 + t * 3)} ${fx(-W * 0.05)} ${fx(y + H * 0.5 + t)} Z" fill="url(#${g})"/>`);
+      const c = cols[(k + co) % cols.length];
+      defs.push(`<linearGradient id="${g}" x1="${mirror ? 1 : 0}" y1="0" x2="${mirror ? 0 : 1}" y2="0"><stop offset="0" stop-color="${c}" stop-opacity=".95"/><stop offset="1" stop-color="${mix(c, '#FFFFFF', 0.4)}" stop-opacity=".6"/></linearGradient>`);
+      const t = M * (rng.range(0.03, 0.07) + k * 0.025);
+      const y = H * (y0 + k * spread);
+      out.push(`<path d="M${fx(X(-W * 0.05))} ${fx(y + H * drop)} Q${fx(X(W * bendX))} ${fx(y + H * bendY)} ${fx(X(W * 1.05))} ${fx(y)} L${fx(X(W * 1.05))} ${fx(y + t)} Q${fx(X(W * bendX))} ${fx(y + H * bendY + t * 3)} ${fx(X(-W * 0.05))} ${fx(y + H * drop + t)} Z" fill="url(#${g})"/>`);
     }
   }
   const svg =

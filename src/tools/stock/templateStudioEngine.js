@@ -79,18 +79,37 @@ export function buildTemplate({ width: W, height: H, style = 'random', palette =
   } else if (st === 'certificate') {
     const gold = mix(c(1), '#C9A227', 0.65);
     out[0] = `<rect width="${W}" height="${H}" fill="#FFFDF7"/>`;
-    out.push(`<rect x="${fx(M * 0.04)}" y="${fx(M * 0.04)}" width="${fx(W - M * 0.08)}" height="${fx(H - M * 0.08)}" fill="none" stroke="${accent}" stroke-width="${fx(M * 0.018)}"/><rect x="${fx(M * 0.07)}" y="${fx(M * 0.07)}" width="${fx(W - M * 0.14)}" height="${fx(H - M * 0.14)}" fill="none" stroke="${gold}" stroke-width="${fx(M * 0.004)}"/>`);
-    [[0, 0], [W, 0], [0, H], [W, H]].forEach(([x, y]) => out.push(`<polygon points="${fx(x)},${fx(y)} ${fx(x + (x ? -1 : 1) * M * 0.22)},${fx(y)} ${fx(x)},${fx(y + (y ? -1 : 1) * M * 0.22)}" fill="${accent}"/>`));
-    out.push(T(W / 2, H * 0.24, 0, head || 'CERTIFICATE', { size: M * 0.1, weight: 700, fill: accent, font: SERIF, ls: M * 0.01 }));
-    out.push(T(W / 2, H * 0.32, 0, 'OF ACHIEVEMENT', { size: M * 0.035, weight: 700, fill: gold, ls: M * 0.012 }));
+    // Seed varies: border (double / thick+thin / dotted / rounded),
+    // corner ornaments (triangles / quarter circles / L brackets / bars /
+    // none), award wording, seal position and seal teeth.
+    const bk = rng.int(0, 3);
+    const m1 = M * rng.range(0.03, 0.06), m2 = m1 + M * rng.range(0.02, 0.04);
+    const rr = bk === 3 ? M * 0.03 : 0;
+    if (bk === 2) out.push(`<rect x="${fx(m1)}" y="${fx(m1)}" width="${fx(W - m1 * 2)}" height="${fx(H - m1 * 2)}" fill="none" stroke="${accent}" stroke-width="${fx(M * 0.008)}" stroke-dasharray="0 ${fx(M * 0.018)}" stroke-linecap="round"/>`);
+    else out.push(`<rect x="${fx(m1)}" y="${fx(m1)}" width="${fx(W - m1 * 2)}" height="${fx(H - m1 * 2)}" rx="${fx(rr)}" fill="none" stroke="${accent}" stroke-width="${fx(M * (bk === 1 ? 0.025 : 0.012))}"/>`);
+    out.push(`<rect x="${fx(m2)}" y="${fx(m2)}" width="${fx(W - m2 * 2)}" height="${fx(H - m2 * 2)}" rx="${fx(rr * 0.7)}" fill="none" stroke="${gold}" stroke-width="${fx(M * 0.004)}"/>`);
+    const corner = rng.int(0, 4);
+    const cs0 = M * rng.range(0.14, 0.26);
+    [[0, 0], [W, 0], [0, H], [W, H]].forEach(([x, y]) => {
+      const sx = x ? -1 : 1, sy = y ? -1 : 1;
+      if (corner === 0) out.push(`<polygon points="${fx(x)},${fx(y)} ${fx(x + sx * cs0)},${fx(y)} ${fx(x)},${fx(y + sy * cs0)}" fill="${accent}"/>`);
+      else if (corner === 1) out.push(`<path d="M${fx(x)} ${fx(y)} L${fx(x + sx * cs0)} ${fx(y)} A${fx(cs0)} ${fx(cs0)} 0 0 ${sx * sy > 0 ? 1 : 0} ${fx(x)} ${fx(y + sy * cs0)} Z" fill="${accent}"/>`);
+      else if (corner === 2) { const o = m2 + M * 0.02, L = cs0 * 0.6; out.push(`<path d="M${fx(x + sx * o)} ${fx(y + sy * (o + L))} V${fx(y + sy * o)} H${fx(x + sx * (o + L))}" fill="none" stroke="${gold}" stroke-width="${fx(M * 0.008)}"/>`); }
+      else if (corner === 3) out.push(`<rect x="${fx(sx > 0 ? x : x - cs0 * 1.4)}" y="${fx(sy > 0 ? y + m1 * 2 : y - m1 * 2 - M * 0.02)}" width="${fx(cs0 * 1.4)}" height="${fx(M * 0.02)}" fill="${accent}"/>`);
+    });
+    const award = rng.pick(['OF ACHIEVEMENT', 'OF APPRECIATION', 'OF COMPLETION', 'OF EXCELLENCE', 'OF RECOGNITION', 'OF PARTICIPATION']);
+    out.push(T(W / 2, H * 0.24, 0, head || rng.pick(['CERTIFICATE', 'CERTIFICATE', 'AWARD']), { size: M * 0.1, weight: 700, fill: accent, font: SERIF, ls: M * 0.01 }));
+    out.push(T(W / 2, H * 0.32, 0, award, { size: M * 0.035, weight: 700, fill: gold, ls: M * 0.012 }));
     out.push(T(W / 2, H * 0.42, 0, 'This certificate is proudly presented to', { size: M * 0.028, fill: ink, op: 0.75 }));
     out.push(T(W / 2, H * 0.54, 0, 'Recipient Name', { size: M * 0.085, fill: ink, font: SERIF, weight: 400 }));
     out.push(`<line x1="${fx(W * 0.3)}" y1="${fx(H * 0.57)}" x2="${fx(W * 0.7)}" y2="${fx(H * 0.57)}" stroke="${gold}" stroke-width="${fx(M * 0.003)}"/>`);
     out.push(T(W / 2, H * 0.64, 0, 'For outstanding performance and dedication', { size: M * 0.026, fill: ink, op: 0.7 }));
     [[0.27, 'DATE'], [0.73, 'SIGNATURE']].forEach(([fxr, lab]) => out.push(`<line x1="${fx(W * (fxr - 0.12))}" y1="${fx(H * 0.8)}" x2="${fx(W * (fxr + 0.12))}" y2="${fx(H * 0.8)}" stroke="${ink}" stroke-width="${fx(M * 0.002)}"/>`, T(W * fxr, H * 0.845, 0, lab, { size: M * 0.022, weight: 700, fill: ink, ls: M * 0.006, op: 0.7 })));
     // seal
-    const sx = W / 2, sy = H * 0.8, sr = M * 0.085, p = [];
-    for (let i = 0; i < 48; i++) { const a = (i / 48) * Math.PI * 2; p.push(`${fx(sx + (i % 2 ? sr * 0.9 : sr) * Math.cos(a))},${fx(sy + (i % 2 ? sr * 0.9 : sr) * Math.sin(a))}`); }
+    const sealAt = rng.pick([0.5, 0.5, 0.86]);
+    const teeth = rng.pick([32, 48, 64]);
+    const sx = W * sealAt, sy = sealAt === 0.5 ? H * 0.8 : H * 0.24, sr = M * rng.range(0.07, 0.1), p = [];
+    for (let i = 0; i < teeth; i++) { const a = (i / teeth) * Math.PI * 2; p.push(`${fx(sx + (i % 2 ? sr * 0.9 : sr) * Math.cos(a))},${fx(sy + (i % 2 ? sr * 0.9 : sr) * Math.sin(a))}`); }
     out.push(`<polygon points="${fx(sx - sr * 0.5)},${fx(sy)} ${fx(sx - sr * 0.8)},${fx(sy + sr * 1.6)} ${fx(sx - sr * 0.35)},${fx(sy + sr * 1.3)} ${fx(sx)},${fx(sy)}" fill="${accent}"/><polygon points="${fx(sx + sr * 0.5)},${fx(sy)} ${fx(sx + sr * 0.8)},${fx(sy + sr * 1.6)} ${fx(sx + sr * 0.35)},${fx(sy + sr * 1.3)} ${fx(sx)},${fx(sy)}" fill="${accent}"/><polygon points="${p.join(' ')}" fill="${gold}"/><circle cx="${fx(sx)}" cy="${fx(sy)}" r="${fx(sr * 0.7)}" fill="none" stroke="#FFFFFF" stroke-width="${fx(M * 0.004)}"/>`);
   } else if (st === 'quote') {
     const dark = rng.chance(0.5);
@@ -110,24 +129,44 @@ export function buildTemplate({ width: W, height: H, style = 'random', palette =
     out.push(T(W / 2, H * 0.13, 0, head || (st === 'infographic' ? 'Infographic Steps' : 'Project Timeline'), { size: M * 0.08, weight: 700, fill: ink }));
     out.push(T(W / 2, H * 0.19, 0, 'Lorem ipsum dolor sit amet, consectetur adipiscing elit', { size: M * 0.028, fill: ink, op: 0.6 }));
     const x0 = W * 0.08, span = W * 0.84, step = span / n;
-    if (st === 'timeline') out.push(`<line x1="${fx(x0)}" y1="${fx(H * 0.55)}" x2="${fx(x0 + span)}" y2="${fx(H * 0.55)}" stroke="${mix(ink, paper, 0.5)}" stroke-width="${fx(M * 0.008)}" stroke-linecap="round"/>`);
+    // Seed varies: marker shape, zig-zag vs straight rows, connector style,
+    // timeline line style and box layout.
+    const marker = rng.int(0, 3);
+    const zig = st === 'infographic' && rng.chance(0.45);
+    const conn = rng.int(0, 2);
+    const allUp = st === 'timeline' && rng.chance(0.3);
+    const lineKind = rng.int(0, 2);
+    const boxR = rng.pick([0, 0.01, 0.02, 0.04]);
+    const shapeAt = (x, y, r, fill) => {
+      if (marker === 1) return `<rect x="${fx(x - r)}" y="${fx(y - r)}" width="${fx(r * 2)}" height="${fx(r * 2)}" rx="${fx(r * 0.3)}" fill="${fill}"/>`;
+      if (marker === 2) return `<polygon points="${[0, 1, 2, 3, 4, 5].map((q) => { const a = Math.PI / 6 + (q * Math.PI) / 3; return `${fx(x + r * 1.1 * Math.cos(a))},${fx(y + r * 1.1 * Math.sin(a))}`; }).join(' ')}" fill="${fill}"/>`;
+      if (marker === 3) return `<polygon points="${fx(x)},${fx(y - r * 1.2)} ${fx(x + r * 1.2)},${fx(y)} ${fx(x)},${fx(y + r * 1.2)} ${fx(x - r * 1.2)},${fx(y)}" fill="${fill}"/>`;
+      return `<circle cx="${fx(x)}" cy="${fx(y)}" r="${fx(r)}" fill="${fill}"/>`;
+    };
+    if (st === 'timeline') {
+      const ly = H * 0.55, lc = mix(ink, paper, 0.5);
+      if (lineKind === 1) out.push(`<line x1="${fx(x0)}" y1="${fx(ly)}" x2="${fx(x0 + span)}" y2="${fx(ly)}" stroke="${lc}" stroke-width="${fx(M * 0.006)}" stroke-dasharray="${fx(M * 0.02)} ${fx(M * 0.012)}"/>`);
+      else if (lineKind === 2) { let d = `M${fx(x0)} ${fx(ly)}`; for (let q = 0; q < n; q++) d += ` q${fx(step / 2)} ${fx((q % 2 ? 1 : -1) * M * 0.04)} ${fx(step)} 0`; out.push(`<path d="${d}" fill="none" stroke="${lc}" stroke-width="${fx(M * 0.008)}" stroke-linecap="round"/>`); }
+      else out.push(`<line x1="${fx(x0)}" y1="${fx(ly)}" x2="${fx(x0 + span)}" y2="${fx(ly)}" stroke="${lc}" stroke-width="${fx(M * 0.008)}" stroke-linecap="round"/>`);
+    }
     for (let i = 0; i < n; i++) {
       const cx = x0 + step * (i + 0.5), col = c(i);
       const dcol = luminance(col) > 0.5 ? mix(col, '#000000', 0.35) : col;
       if (st === 'infographic') {
-        const cy = H * 0.5, r = Math.min(step * 0.36, M * 0.13);
-        out.push(`<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(r)}" fill="${dcol}"/><circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(r * 0.78)}" fill="none" stroke="#FFFFFF" stroke-width="${fx(M * 0.004)}" stroke-opacity=".8"/>`);
+        const cy = H * 0.5 + (zig ? (i % 2 ? 1 : -1) * M * 0.06 : 0), r = Math.min(step * 0.36, M * 0.13);
+        out.push(shapeAt(cx, cy, r, dcol) + (marker === 0 ? `<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(r * 0.78)}" fill="none" stroke="#FFFFFF" stroke-width="${fx(M * 0.004)}" stroke-opacity=".8"/>` : ''));
         out.push(T(cx, cy + r * 0.25, 0, String(i + 1).padStart(2, '0'), { size: r * 0.7, weight: 700, fill: '#FFFFFF' }));
-        if (i < n - 1) out.push(`<polygon points="${fx(cx + step / 2 - M * 0.012)},${fx(cy - M * 0.02)} ${fx(cx + step / 2 + M * 0.012)},${fx(cy)} ${fx(cx + step / 2 - M * 0.012)},${fx(cy + M * 0.02)}" fill="${mix(ink, paper, 0.5)}"/>`);
+        if (i < n - 1 && conn === 0) out.push(`<polygon points="${fx(cx + step / 2 - M * 0.012)},${fx(cy - M * 0.02)} ${fx(cx + step / 2 + M * 0.012)},${fx(cy)} ${fx(cx + step / 2 - M * 0.012)},${fx(cy + M * 0.02)}" fill="${mix(ink, paper, 0.5)}"/>`);
+        else if (i < n - 1 && conn === 1) out.push(`<line x1="${fx(cx + r)}" y1="${fx(cy)}" x2="${fx(cx + step - r)}" y2="${fx(H * 0.5 + (zig ? (i % 2 ? -1 : 1) * M * 0.06 : 0))}" stroke="${mix(ink, paper, 0.5)}" stroke-width="${fx(M * 0.004)}" stroke-dasharray="${fx(M * 0.01)} ${fx(M * 0.008)}"/>`);
         out.push(T(cx, cy + r + M * 0.07, 0, `STEP ${i + 1}`, { size: M * 0.032, weight: 700, fill: dcol, ls: M * 0.004 }));
         out.push(T(cx, cy + r + M * 0.12, 0, 'Short description', { size: M * 0.024, fill: ink, op: 0.65 }));
         out.push(T(cx, cy + r + M * 0.155, 0, 'goes here', { size: M * 0.024, fill: ink, op: 0.65 }));
       } else {
-        const up = i % 2 === 0, cy = H * 0.55;
-        out.push(`<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(M * 0.035)}" fill="${dcol}"/><circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(M * 0.015)}" fill="#FFFFFF"/>`);
+        const up = allUp || i % 2 === 0, cy = H * 0.55;
+        out.push(shapeAt(cx, cy, M * 0.035, dcol) + `<circle cx="${fx(cx)}" cy="${fx(cy)}" r="${fx(M * 0.015)}" fill="#FFFFFF"/>`);
         const by = up ? cy - M * 0.28 : cy + M * 0.09, bw = step * 0.86;
         out.push(`<line x1="${fx(cx)}" y1="${fx(up ? cy - M * 0.035 : cy + M * 0.035)}" x2="${fx(cx)}" y2="${fx(up ? by + M * 0.19 : by)}" stroke="${dcol}" stroke-width="${fx(M * 0.004)}" stroke-dasharray="${fx(M * 0.01)} ${fx(M * 0.008)}"/>`);
-        out.push(`<rect x="${fx(cx - bw / 2)}" y="${fx(by)}" width="${fx(bw)}" height="${fx(M * 0.19)}" rx="${fx(M * 0.02)}" fill="${dcol}" fill-opacity=".12" stroke="${dcol}" stroke-width="${fx(M * 0.003)}"/>`);
+        out.push(`<rect x="${fx(cx - bw / 2)}" y="${fx(by)}" width="${fx(bw)}" height="${fx(M * 0.19)}" rx="${fx(M * boxR)}" fill="${dcol}" fill-opacity=".12" stroke="${dcol}" stroke-width="${fx(M * 0.003)}"/>`);
         out.push(T(cx, by + M * 0.07, 0, String(year + i - Math.floor(n / 2)), { size: M * 0.05, weight: 700, fill: dcol }));
         out.push(T(cx, by + M * 0.13, 0, 'Milestone title', { size: M * 0.024, fill: ink, op: 0.7 }));
       }
