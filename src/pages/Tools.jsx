@@ -8,7 +8,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, Crown, TrendingUp, PenTool, Shapes,
-  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags, Video as VideoIcon,
+  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags, Video as VideoIcon, Drama,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -46,6 +46,7 @@ const ICONS = {
   imageToPsd: FileStack,
   pdfTools: FileText,
   videoMaker: VideoIcon,
+  cartoonStory: Drama,
 };
 
 export default function Tools() {

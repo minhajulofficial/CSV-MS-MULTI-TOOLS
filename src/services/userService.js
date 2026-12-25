@@ -141,7 +141,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'svgVectorizer', 'usefulLinks', 'iconBuilder', 'vectorizerPro', 'keywordTool', 'backgroundMaker', 'knitStudio', 'creativeStudio', 'studio3d', 'animationStudio', 'mapCreator', 'videoUpscaler', 'imageToPsd', 'pdfTools', 'videoMaker'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'svgVectorizer', 'usefulLinks', 'iconBuilder', 'vectorizerPro', 'keywordTool', 'backgroundMaker', 'knitStudio', 'creativeStudio', 'studio3d', 'animationStudio', 'mapCreator', 'videoUpscaler', 'imageToPsd', 'pdfTools', 'videoMaker', 'cartoonStory'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -171,6 +171,7 @@ export const TOOL_META = {
   mapCreator: { label: 'Map Creator', route: '/tools/map-creator', tagline: 'Vector world maps — highlights, markers, routes; SVG, PNG and animated video.' },
   videoUpscaler: { label: 'Video Upscaler', route: '/tools/video-upscaler', tagline: 'Upscale videos to 1080p, 2K or 4K in the browser, audio included.' },
   imageToPsd: { label: 'Image to PSD', route: '/tools/image-to-psd', tagline: 'Split images into editable Photoshop layers and download a layered PSD.' },
+  cartoonStory: { label: 'Cartoon Story Maker', route: '/tools/cartoon-story', tagline: 'Bangla 2D cartoon story videos from your voice-over + SRT — characters, lip-sync, bubbles, MP4.' },
   videoMaker: { label: 'Video Maker', route: '/tools/video-maker', tagline: 'Reels, Shorts, stories & ads from 22 animated templates — MP4 in your browser.' },
   pdfTools: { label: 'PDF Tools', route: '/tools/pdf-tools', tagline: 'Merge, split, convert, watermark, number and compress PDFs — offline.' },
   usefulLinks: { label: 'Useful Links', route: '/tools/useful-links', tagline: 'Curated links to sites, tools and downloads the CSV Tree community finds useful.' },
@@ -232,6 +233,7 @@ export const DEFAULT_TOOLS = {
   mapCreator: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 127, featured: false, section: 'design' },
   videoUpscaler: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 36, featured: false, section: 'main' },
   imageToPsd: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 57, featured: false, section: 'convert' },
+  cartoonStory: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 21, featured: true, section: 'main' },
   videoMaker: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 20, featured: true, section: 'main' },
   pdfTools: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 58, featured: false, section: 'convert' },
   usefulLinks:      { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 56,  featured: false, section: 'research' },

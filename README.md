@@ -88,3 +88,11 @@ or move them like any other tool. A desktop companion for long videos is in
 - **Map Creator**: new Street & 3D mode (MapLibre + OpenFreeMap tiles, Nominatim search, 3D buildings, terrain, pins/routes/circles/callouts/arrows, per-annotation animation, camera keyframes, PNG/JPG/MP4).
 - Background Maker 109 generators, Creative Studio 39 presets + 20 FX modules, 3D Studio editor, Animation keyframe timeline, Knit editor, 37 PDF operations, layered PSD modes, batch video upscaler, keyword set builder.
 - New dependencies: `mediabunny`, `maplibre-gl@5`, `tesseract.js`, `@cantoo/pdf-lib`, `read-excel-file` — run `npm install` after pulling.
+
+### Cartoon Story Maker (`/tools/cartoon-story`)
+
+Flat 2D Bangla cartoon story videos from a voice-over + SRT (or plain script):
+character builder (age, skin, 10 hair styles incl. hijab, sari/lungi/panjabi/burka/kameez/school dress, beard, gamcha, glasses, ghost), 12 expressions, 9 poses, walk-in/out,
+16 backgrounds (home rooms, village yard, thatched hut, road + rickshaw, field, pond, shop, market, school, hospital, office, city, graveyard), lighting (night, lantern, horror, flashback),
+auto-direct from the text (`আব্বা: ...`, রাত, রান্নাঘর, কান্না …), lip-sync from the voice-over loudness, speech bubbles / Bangla subtitles, camera moves, synthetic SFX,
+info screens (icons, bullets, counter, comparison bars, cost table), MP4/WebM 16:9 · 9:16 · 1:1, scene-range export for long stories, thumbnail maker, project JSON and a character library.
