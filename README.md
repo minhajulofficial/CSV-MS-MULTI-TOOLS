@@ -81,3 +81,10 @@ free, cost 0, sign-in required), `App.js`, `ToolNav`, `Tools`, `Guide`, the admi
 `data/toolSeo.js` and `data/toolGuide.js`, so the admin panel can enable, price, reorder
 or move them like any other tool. A desktop companion for long videos is in
 `scripts/video_upscale.py` (FFmpeg + optional Real-ESRGAN).
+
+### Video Maker & studio upgrades (v3)
+
+- **Video Maker** (`/tools/video-maker`): 22 code-driven templates for Reels, Shorts, Stories and 16:9 — quote, text story, facts, countdown, myth vs truth, quiz, this-or-that, lyrics (LRC), auto-captions (SRT/VTT), podcast audiogram, product promo, slideshow, before/after, testimonial, announcement, stats, logo reveal, YouTube intro/subscribe/end screen, greetings, news, steps and code typing. 9:16 / 1:1 / 4:5 / 16:9, 720p–4K, 24/30/60 fps, music + voice-over, CSV batch → ZIP. Renders on the device with WebCodecs (Mediabunny) to MP4 / WebM / MOV.
+- **Map Creator**: new Street & 3D mode (MapLibre + OpenFreeMap tiles, Nominatim search, 3D buildings, terrain, pins/routes/circles/callouts/arrows, per-annotation animation, camera keyframes, PNG/JPG/MP4).
+- Background Maker 109 generators, Creative Studio 39 presets + 20 FX modules, 3D Studio editor, Animation keyframe timeline, Knit editor, 37 PDF operations, layered PSD modes, batch video upscaler, keyword set builder.
+- New dependencies: `mediabunny`, `maplibre-gl@5`, `tesseract.js`, `@cantoo/pdf-lib`, `read-excel-file` — run `npm install` after pulling.
