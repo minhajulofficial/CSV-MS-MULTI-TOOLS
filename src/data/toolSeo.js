@@ -540,6 +540,16 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/3d-studio', "3D Studio"),
     ],
   },
+  cartoonStory: {
+    title: "Cartoon Story Maker — Bangla 2D cartoon story video from voice-over & SRT",
+    description:
+      "Make Bangla 2D cartoon story videos online: custom characters, lip-sync to your voice-over, speech bubbles, village and horror backgrounds, info screens and MP4 export for YouTube and Shorts.",
+    keywords: ["bangla cartoon video maker", "cartoon story video", "2d animation maker", "bhuter cartoon maker", "srt to animation", "lip sync cartoon"],
+    jsonLd: [
+      softwareLd({ name: "Cartoon Story Maker", slug: '/tools/cartoon-story', description: "Bangla 2D cartoon story videos from your voice-over + SRT." }),
+      breadcrumbLd('/tools/cartoon-story', "Cartoon Story Maker"),
+    ],
+  },
   videoMaker: {
     title: "Video Maker — Reels, Shorts & story videos from animated templates",
     description:
