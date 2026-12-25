@@ -56,3 +56,28 @@ npm run build
 
 ## License
 
+
+## Studio tools (added Dec 2026)
+
+Ten tools that run 100% in the browser. Each lives in `src/tools/studio/<name>.js`
+(plain-DOM module with `mount(root)`), is wrapped by `src/components/StudioToolPage.jsx`,
+and is lazy-loaded so its libraries only download when the tool is opened.
+
+| Tool | Route | Module | Libraries |
+|---|---|---|---|
+| Keyword Tool | `/tools/keyword-tool` | `keyword.js` | built-in `data/adobeTopKeywords.js` |
+| Background Maker | `/tools/background-maker` | `background.js` | — (39 SVG generators) |
+| Knit Pattern Studio | `/tools/knit-studio` | `knit.js` | — |
+| Creative Studio | `/tools/creative-studio` | `creative.js` | WebGL2 |
+| 3D Studio | `/tools/3d-studio` | `studio3d.js` | `three` |
+| Animation Studio | `/tools/animation-studio` | `animation.js` | MediaRecorder |
+| Map Creator | `/tools/map-creator` | `map.js` | `d3-geo`, `topojson-client`, `world-atlas` |
+| Video Upscaler | `/tools/video-upscaler` | `videoupscale.js` | WebGL2 + MediaRecorder |
+| Image to PSD | `/tools/image-to-psd` | `psd.js` | `ag-psd`, `@imgly/background-removal` |
+| PDF Tools | `/tools/pdf-tools` | `pdf.js` | `pdf-lib`, `pdfjs-dist` |
+
+All are registered in `services/userService.js` (TOOL_KEYS / TOOL_META / DEFAULT_TOOLS:
+free, cost 0, sign-in required), `App.js`, `ToolNav`, `Tools`, `Guide`, the admin Tools tab,
+`data/toolSeo.js` and `data/toolGuide.js`, so the admin panel can enable, price, reorder
+or move them like any other tool. A desktop companion for long videos is in
+`scripts/video_upscale.py` (FFmpeg + optional Real-ESRGAN).

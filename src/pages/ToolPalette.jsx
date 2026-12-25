@@ -605,6 +605,14 @@ export default function ToolPalette() {
     downloadBlob(blob, `${baseName}-palette.svg`);
   }
 
+  // GIMP / Inkscape / Krita palette (.gpl) — plain text, one colour per line.
+  function downloadGpl() {
+    if (!colors.length) return;
+    const lines = colors.map((c) => `${String(c.r).padStart(3)} ${String(c.g).padStart(3)} ${String(c.b).padStart(3)}\t${rgbToHex(c.r, c.g, c.b)}`);
+    const text = `GIMP Palette\nName: ${baseName}\nColumns: ${colors.length}\n#\n${lines.join('\n')}\n`;
+    downloadBlob(new Blob([text], { type: 'text/plain' }), `${baseName}-palette.gpl`);
+  }
+
   function downloadAse() {
     if (!colors.length) return;
     const bytes = paletteToAse(colors);
@@ -1034,6 +1042,9 @@ export default function ToolPalette() {
                     </button>
                     <button onClick={downloadAse} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                       <Download size={12} /> ASE swatches
+                    </button>
+                    <button onClick={downloadGpl} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
+                      <Download size={12} /> GPL (GIMP / Inkscape / Krita)
                     </button>
                     <button onClick={downloadJson} className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-[11px] font-bold uppercase tracking-wider hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center justify-center gap-2">
                       <Download size={12} /> JSON

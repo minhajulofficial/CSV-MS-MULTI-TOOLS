@@ -9,6 +9,7 @@ import {
   Sparkles, ImageMinus, FileSymlink, LayoutGrid,
   Palette, Hash, Wand2, BadgeCheck, Grid3x3, Dices,
   SquareStack, Link2,
+  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags,
 } from 'lucide-react';
 import TOOL_GUIDE from '../../data/toolGuide';
 
@@ -25,6 +26,16 @@ const ICONS = {
   ditherStudio: Grid3x3,
   halftoneStudio: Dices,
   usefulLinks: Link2,
+  keywordTool: Tags,
+  backgroundMaker: Layers,
+  knitStudio: Grid2x2,
+  creativeStudio: Aperture,
+  studio3d: Box,
+  animationStudio: Clapperboard,
+  mapCreator: MapIcon,
+  videoUpscaler: Film,
+  imageToPsd: FileStack,
+  pdfTools: FileText,
 };
 
 const CATEGORY_COLORS = {

@@ -15,6 +15,7 @@ import {
   Palette, Hash, Home, Lock, Crown, X, Calendar,
   Puzzle, SquareStack, Search, ChevronDown, Shapes,
   Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage, PenTool,
+  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -43,6 +44,16 @@ export const ALL_TOOLS_MAP = {
   svgVectorizer:   { to: '/tools/svg-vectorizer',     label: 'Magic Layer Pro',   Icon: PenTool },
   iconBuilder:     { to: '/tools/icon-builder',       label: 'Icon Builder Pro',  Icon: Star },
   vectorizerPro:   { to: '/tools/vectorizer-pro',     label: 'Vectorizer Pro',    Icon: Shapes },
+  keywordTool: { to: '/tools/keyword-tool', label: 'Keyword Tool', Icon: Tags },
+  backgroundMaker: { to: '/tools/background-maker', label: 'Background Maker', Icon: Layers },
+  knitStudio: { to: '/tools/knit-studio', label: 'Knit Pattern Studio', Icon: Grid2x2 },
+  creativeStudio: { to: '/tools/creative-studio', label: 'Creative Studio', Icon: Aperture },
+  studio3d: { to: '/tools/3d-studio', label: '3D Studio', Icon: Box },
+  animationStudio: { to: '/tools/animation-studio', label: 'Animation Studio', Icon: Clapperboard },
+  mapCreator: { to: '/tools/map-creator', label: 'Map Creator', Icon: MapIcon },
+  videoUpscaler: { to: '/tools/video-upscaler', label: 'Video Upscaler', Icon: Film },
+  imageToPsd: { to: '/tools/image-to-psd', label: 'Image to PSD', Icon: FileStack },
+  pdfTools: { to: '/tools/pdf-tools', label: 'PDF Tools', Icon: FileText },
 };
 
 const RESOURCES = [

@@ -31,7 +31,7 @@ export const DEFAULT_GENERATION_COST = 1;
 
 // Canonical list of tool keys used everywhere (admin panel, gating hook,
 // Topbar dropdown). Keep in sync with src/pages/Tool*.jsx routes.
-export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'svgVectorizer', 'usefulLinks', 'iconBuilder', 'vectorizerPro'];
+export const TOOL_KEYS = ['generator', 'bgRemover', 'upscaler', 'converter', 'bento', 'palette', 'ascii', 'stockBuilder', 'promptGenerator', 'aiLabelRemover', 'ditherStudio', 'halftoneStudio',   'flowAiPro', 'adobeTracker', 'epsToJpg', 'svgVectorizer', 'usefulLinks', 'iconBuilder', 'vectorizerPro', 'keywordTool', 'backgroundMaker', 'knitStudio', 'creativeStudio', 'studio3d', 'animationStudio', 'mapCreator', 'videoUpscaler', 'imageToPsd', 'pdfTools'];
 
 export const TOOL_META = {
   generator:  { label: 'Metadata Generator', route: '/tools/generator', tagline: 'Batch-generate accurate titles, keywords and descriptions for your stock uploads.' },
@@ -52,6 +52,16 @@ export const TOOL_META = {
   svgVectorizer: { label: 'Magic Layer Pro', route: '/tools/svg-vectorizer', tagline: 'Turn images into fully layered, editable SVG and EPS — AI redraws shapes, gradients and live text; photos stay real.' },
   iconBuilder: { label: 'Icon Builder Pro', route: '/tools/icon-builder', tagline: 'Make stock-ready icon sets — line, solid, duotone, flat and circle styles; every generate is a new set; AI draws icons for any theme.' },
   vectorizerPro: { label: 'Vectorizer Pro', route: '/tools/vectorizer-pro', tagline: 'Turn any image into a clean, smooth, layered vector — full color, gradient, one color or silhouette; single or batch, SVG and EPS.' },
+  keywordTool: { label: 'Keyword Tool', route: '/tools/keyword-tool', tagline: 'Competitor keyword analyser, keyword cleaner and Adobe Stock keyword explorer.' },
+  backgroundMaker: { label: 'Background Maker', route: '/tools/background-maker', tagline: 'Procedural vector backgrounds with endless variations — SVG, PNG and JPG up to 8K, batch ZIP.' },
+  knitStudio: { label: 'Knit Pattern Studio', route: '/tools/knit-studio', tagline: 'Image to knit / cross-stitch / pixel chart with legend — SVG, PNG and CSV.' },
+  creativeStudio: { label: 'Creative Studio', route: '/tools/creative-studio', tagline: 'WebGL shader art — 15 presets, 6K stills and seamless 4K loop videos.' },
+  studio3d: { label: '3D Studio', route: '/tools/3d-studio', tagline: 'SVG to 3D — PBR materials, transparent PNG up to 6K, GLB and turntable video.' },
+  animationStudio: { label: 'Animation Studio', route: '/tools/animation-studio', tagline: 'Animate SVGs — MP4/WebM video, animated SVG and HTML5 export.' },
+  mapCreator: { label: 'Map Creator', route: '/tools/map-creator', tagline: 'Vector world maps — highlights, markers, routes; SVG, PNG and animated video.' },
+  videoUpscaler: { label: 'Video Upscaler', route: '/tools/video-upscaler', tagline: 'Upscale videos to 1080p, 2K or 4K in the browser, audio included.' },
+  imageToPsd: { label: 'Image to PSD', route: '/tools/image-to-psd', tagline: 'Split images into editable Photoshop layers and download a layered PSD.' },
+  pdfTools: { label: 'PDF Tools', route: '/tools/pdf-tools', tagline: 'Merge, split, convert, watermark, number and compress PDFs — offline.' },
   usefulLinks: { label: 'Useful Links', route: '/tools/useful-links', tagline: 'Curated links to sites, tools and downloads the CSV Tree community finds useful.' },
 };
 
@@ -101,6 +111,17 @@ export const DEFAULT_TOOLS = {
   // tool has no registry entry, which showed this tool as locked to
   // signed-out users. Order 56 sits it with the other public 'others'
   // tools (epsToJpg 55); section 'others' matches the nav Others list.
+  // Studio tools (Dec 2026) — all run fully in the browser, free by default.
+  keywordTool: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 131, featured: false, section: 'research' },
+  backgroundMaker: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 122, featured: false, section: 'design' },
+  knitStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 123, featured: false, section: 'design' },
+  creativeStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 124, featured: false, section: 'design' },
+  studio3d: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 125, featured: false, section: 'design' },
+  animationStudio: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 126, featured: false, section: 'design' },
+  mapCreator: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 127, featured: false, section: 'design' },
+  videoUpscaler: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 36, featured: false, section: 'main' },
+  imageToPsd: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 57, featured: false, section: 'convert' },
+  pdfTools: { enabled: true, accessLevel: 'free', cost: 0, requireLogin: true, order: 58, featured: false, section: 'convert' },
   usefulLinks:      { enabled: true,  accessLevel: 'free',     cost: 0, requireLogin: false, order: 56,  featured: false, section: 'research' },
 };
 

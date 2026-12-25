@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Wrench, Sparkles, Coins, Crown, Save, Loader2, RefreshCw, ImageMinus, LayoutGrid, Palette, Hash, FileSymlink, FileText, Lock, Upload, Infinity as InfinityIcon, Wand2, SquareStack, Star, ArrowUp, ArrowDown, BadgeCheck, Grid3x3, Dices, TrendingUp, FileImage, PenTool, Blend, Waves,
   Layers, Flame, Heart, Zap, Newspaper, Tags, Scissors, Shapes, Badge, Tv, Lightbulb, Image as ImageIcon, Sun, ChevronDown,
+  Aperture, Box, Clapperboard, FileStack, Film, Grid2x2, Map as MapIcon,
 } from 'lucide-react';
 import { TOOL_META, DEFAULT_TOOLS, TOOL_KEYS, TOOLS_WITH_UPLOAD_LIMIT, sortedToolKeys, getToolSection, getToolOrder, NAV_GROUPS, STOCK_BUILDER_SUBTOOLS, getStockBuilderSubTools } from '../../services/userService';
 import { useToast } from '../../contexts/ToastContext';
@@ -30,6 +31,16 @@ const ICONS = {
   svgVectorizer: PenTool,
   iconBuilder: Star,
   vectorizerPro: Shapes,
+  keywordTool: Tags,
+  backgroundMaker: Layers,
+  knitStudio: Grid2x2,
+  creativeStudio: Aperture,
+  studio3d: Box,
+  animationStudio: Clapperboard,
+  mapCreator: MapIcon,
+  videoUpscaler: Film,
+  imageToPsd: FileStack,
+  pdfTools: FileText,
 };
 
 // Icons for the Stock Builder sub-tools (same glyphs as the hub's tab
@@ -135,6 +146,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
     aiLabelRemover: 'BadgeCheck', ditherStudio: 'Grid3x3',
     halftoneStudio: 'Dices', flowAiPro: 'Crown', adobeTracker: 'TrendingUp',
     epsToJpg: 'FileImage', vectorizerPro: 'Shapes', iconBuilder: 'Star', svgVectorizer: 'PenTool',
+    keywordTool: 'Tags', backgroundMaker: 'Layers', knitStudio: 'Grid2x2', creativeStudio: 'Aperture', studio3d: 'Box', animationStudio: 'Clapperboard', mapCreator: 'Map', videoUpscaler: 'Film', imageToPsd: 'FileStack', pdfTools: 'FileText',
   };
 
   // Order values the admin changed in this draft. Only these keys get
