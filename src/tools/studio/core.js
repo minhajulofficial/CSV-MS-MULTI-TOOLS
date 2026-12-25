@@ -143,6 +143,43 @@ export const U = {
     rec.stop(); await stopped;
     return {blob:new Blob(chunks,{type:type.split(';')[0]}),ext:type.includes('mp4')?'mp4':'webm'};
   },
+  /* Frame-accurate video export with WebCodecs (Mediabunny). Renders faster
+     than real time, exact fps, optional audio (AudioBuffer). Falls back to
+     real-time MediaRecorder when WebCodecs is missing.
+     draw(t) may be async; it must paint `canvas` for time t (seconds). */
+  async encodeVideo(canvas,{fps=30,duration=5,draw,audio=null,format='mp4',quality='high',onProgress,signal}){
+    const W=canvas.width&~1, H=canvas.height&~1;
+    if(W!==canvas.width||H!==canvas.height){ canvas.width=W; canvas.height=H; }
+    if(typeof window.VideoEncoder==='undefined'){
+      const r=await U.record(canvas,{fps,dur:duration,draw:(t)=>{ draw(t); },onProgress});
+      return r;
+    }
+    const mb=await import('mediabunny');
+    const fmt=format==='webm'?new mb.WebMOutputFormat():format==='mov'?new mb.MovOutputFormat():new mb.Mp4OutputFormat();
+    const q={low:mb.QUALITY_LOW,medium:mb.QUALITY_MEDIUM,high:mb.QUALITY_HIGH,very:mb.QUALITY_VERY_HIGH}[quality]||mb.QUALITY_HIGH;
+    const vCodecs=format==='webm'?['vp9','av1','vp8']:['avc','vp9','av1','hevc'];
+    const codec=await mb.getFirstEncodableVideoCodec(fmt.getSupportedVideoCodecs().filter(c=>vCodecs.includes(c)),{width:W,height:H});
+    if(!codec) throw new Error('This browser cannot encode video at this size — try a smaller size.');
+    const target=new mb.BufferTarget(); const out=new mb.Output({format:fmt,target});
+    const src=new mb.CanvasSource(canvas,{codec,quality:q}); out.addVideoTrack(src,{frameRate:fps});
+    let aSrc=null;
+    if(audio){ const ac=await mb.getFirstEncodableAudioCodec(fmt.getSupportedAudioCodecs(),{numberOfChannels:audio.numberOfChannels,sampleRate:audio.sampleRate});
+      if(ac){ aSrc=new mb.AudioBufferSource({codec:ac,quality:mb.QUALITY_HIGH}); out.addAudioTrack(aSrc); } }
+    await out.start();
+    const N=Math.max(1,Math.round(duration*fps));
+    for(let f=0;f<N;f+=1){
+      if(signal&&signal.aborted){ await out.cancel(); throw new Error('Cancelled'); }
+      const t=f/fps; await draw(t); await src.add(t,1/fps);
+      if(onProgress&&f%3===0) onProgress(f/N);
+    }
+    if(aSrc){ const sr=audio.sampleRate, len=Math.min(audio.length,Math.round(duration*sr));
+      const ctx=new OfflineAudioContext(audio.numberOfChannels,Math.max(1,len),sr); const b=ctx.createBufferSource(); b.buffer=audio; b.connect(ctx.destination); b.start(); await aSrc.add(await ctx.startRendering()); }
+    await out.finalize(); onProgress&&onProgress(1);
+    const ext=format==='webm'?'webm':format==='mov'?'mov':'mp4';
+    return {blob:new Blob([target.buffer],{type:format==='webm'?'video/webm':format==='mov'?'video/quicktime':'video/mp4'}),ext};
+  },
+  async decodeAudio(file){ const ac=new (window.AudioContext||window.webkitAudioContext)(); try{ return await ac.decodeAudioData(await file.arrayBuffer()); } finally{ ac.close(); } },
+
   sanitizeSVG(text){
     const doc=new DOMParser().parseFromString(text,'image/svg+xml'), svg=doc.documentElement;
     if(svg.nodeName!=='svg') throw new Error('Not a valid SVG file');

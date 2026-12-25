@@ -540,6 +540,16 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/3d-studio', "3D Studio"),
     ],
   },
+  videoMaker: {
+    title: "Video Maker — Reels, Shorts & story videos from animated templates",
+    description:
+      "Free online video maker: 22 animated templates for Reels, Shorts, Stories and ads — quotes, captions, quizzes, countdowns, product promos, slideshows and more. Export MP4 in your browser.",
+    keywords: ["reels maker", "shorts video maker", "story video maker", "quote video maker", "text animation video", "auto caption video", "audiogram maker"],
+    jsonLd: [
+      softwareLd({ name: "Video Maker", slug: '/tools/video-maker', description: "Reels, Shorts, stories & ads from 22 animated templates — MP4 in your browser." }),
+      breadcrumbLd('/tools/video-maker', "Video Maker"),
+    ],
+  },
   animationStudio: {
     title: "Animation Studio — Animate SVGs — MP4/WebM video, animated SVG and HTML5 export",
     description:

@@ -17,7 +17,7 @@ const STYLES = {
 };
 const PROJ = { equalEarth: 'Equal Earth', naturalEarth1: 'Natural Earth', mercator: 'Mercator', equirectangular: 'Equirectangular', orthographic: 'Globe (orthographic)', azimuthalEqualArea: 'Azimuthal' };
 
-export function mount(root) {
+function mountWorld(root) {
   const countries = feature(world, world.objects.countries).features;
   const land = feature(world, world.objects.land);
   const borders = mesh(world, world.objects.countries, (a, b) => a !== b);
@@ -125,4 +125,126 @@ export function mount(root) {
     } catch (err) { U.toast(err.message); }
     e.target.disabled = false; bar.style.width = '0';
   };
+}
+
+// ═══════════════════ Street & 3D map (MapLibre + OpenFreeMap) ═══════════════════
+const OFM = { Liberty: 'https://tiles.openfreemap.org/styles/liberty', Bright: 'https://tiles.openfreemap.org/styles/bright', Positron: 'https://tiles.openfreemap.org/styles/positron' };
+const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
+const ANIMS = ['None', 'Fade', 'Pop', 'Zoom', 'Slide', 'Draw / wipe'];
+async function mountStreet(root) {
+  root.innerHTML = '<div class="small muted" style="padding:30px;text-align:center">Loading street map engine…</div>';
+  const [{ default: maplibregl }] = await Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl.css')]);
+  let ann = []; let hist = []; let fut = []; let tool = 'pan'; let draft = null; let keys = []; let dur = 8; let tNow = 0; let playing = false; let raf = 0; let selA = -1;
+  root.innerHTML = `<div class="split" style="grid-template-columns:340px minmax(0,1fr)"><div>
+    <div class="card col"><h3>🔎 Search</h3><div class="row"><input class="q" placeholder="City, landmark or lat, lon" style="flex:1"><button data-a="search">Go</button></div><div class="hits small col" style="gap:2px"></div></div>
+    <div class="card col cam"><h3>🗺 Style & camera</h3>
+      <div class="row"><label style="flex:1">Style<select data-m="style">${Object.keys(OFM).map((k) => `<option>${k}</option>`).join('')}</select></label><label>Format<select data-m="aspect"><option value="16/9">16:9</option><option value="9/16">9:16</option><option value="1/1">1:1</option><option value="4/5">4:5</option></select></label></div>
+      <div class="row"><label style="flex:1">Zoom <b class="zv"></b><input type="range" data-m="zoom" min="1" max="20" step="0.1"></label><label style="flex:1">Pitch <b class="pv"></b><input type="range" data-m="pitch" min="0" max="85" step="1"></label><label style="flex:1">Bearing <b class="bv"></b><input type="range" data-m="bearing" min="-180" max="180" step="1"></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" data-m="roads" checked> Roads</label><label class="chk"><input type="checkbox" data-m="water" checked> Water</label><label class="chk"><input type="checkbox" data-m="labels" checked> Labels</label><label class="chk"><input type="checkbox" data-m="buildings" checked> 3D buildings</label><label class="chk"><input type="checkbox" data-m="terrain"> Terrain</label></div>
+      <div class="row"><label>Land<input type="color" data-c="land" value="#f2efe9"></label><label>Water<input type="color" data-c="water" value="#a8d5f2"></label><label>Roads<input type="color" data-c="road" value="#ffffff"></label><label>Buildings<input type="color" data-c="building" value="#d9d0c3"></label><label class="chk"><input type="checkbox" data-m="recolor"> Apply palette</label></div>
+      <div class="row"><button class="sec small" data-pal="#0b1220,#1d4ed8,#334155,#1e293b">Dark</button><button class="sec small" data-pal="#f8fafc,#bfdbfe,#ffffff,#e2e8f0">Minimal</button><button class="sec small" data-pal="#fef3c7,#7dd3fc,#fde68a,#fcd34d">Warm</button><button class="sec small" data-pal="#ecfdf5,#6ee7b7,#ffffff,#a7f3d0">Mint</button><button class="sec small" data-pal="#111111,#333333,#ff2e88,#222222">Neon</button></div></div>
+    <div class="card col"><h3>📍 Annotations</h3>
+      <div class="row tools">${[['pan', '✋ Pan'], ['pin', '📍 Pin'], ['route', '〰 Route'], ['circle', '◯ Circle'], ['text', '🅣 Callout'], ['arrow', '➜ Arrow']].map(([k, n]) => `<button class="${k === 'pan' ? '' : 'sec'} small" data-t="${k}">${n}</button>`).join('')}</div>
+      <div class="row"><label>Colour<input type="color" class="acol" value="#e11d48"></label><label style="flex:1">Label<input class="alab" placeholder="optional text"></label><label>Size<input type="number" class="asz" value="14" min="6" max="60" style="width:60px"></label></div>
+      <div class="small muted">Route: click points, double-click to finish. Circle: click centre (radius in km below). Arrow: click start then end.</div>
+      <div class="row"><label>Circle radius km<input type="number" class="arad" value="2" step="0.1" style="width:70px"></label><label class="chk"><input type="checkbox" class="adash"> Dashed lines</label><button class="sec small" data-a="undo">↶</button><button class="sec small" data-a="redo">↷</button><button class="sec small" data-a="clearA">Clear</button></div>
+      <div class="alist small col" style="gap:4px;max-height:200px;overflow:auto"></div></div>
+    <div class="card col"><h3>🎬 Timeline</h3>
+      <div class="row"><label>Length (s)<input type="number" class="dur" value="8" min="1" max="120" style="width:64px"></label><button class="sec small" data-a="addKey">+ Camera keyframe @ <span class="tk">0.0</span>s</button><button class="sec small" data-a="clrKeys">Clear keys</button></div>
+      <input type="range" class="scrub" min="0" max="1000" value="0"><div class="keys small muted"></div>
+      <div class="row"><button data-a="play">▶ Play</button><label>Video<select class="vsize"><option value="1920">1080p</option><option value="1280">720p</option><option value="3840">4K</option></select></label><label>FPS<select class="vfps"><option>30</option><option>60</option></select></label><button data-a="vid">● MP4</button></div>
+      <div class="row"><label>Image px (long side)<select class="isize"><option>2000</option><option selected>4000</option><option>6000</option></select></label><button class="sec" data-a="png">PNG</button><button class="sec" data-a="jpg">JPG</button></div>
+      <div class="progress"><div></div></div><div class="small muted st">Map data © OpenStreetMap contributors · tiles by OpenFreeMap</div></div>
+  </div><div style="position:sticky;top:70px"><div class="mapbox" style="width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;border:1px solid var(--sf-line)"></div></div></div>`;
+  const $ = (s) => U.$(s, root); const st = $('.st'); const bar = $('.progress div'); const box = $('.mapbox');
+  const map = new maplibregl.Map({ container: box, style: OFM.Liberty, center: [90.4125, 23.8103], zoom: 13, pitch: 50, bearing: -15, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true }, attributionControl: { compact: true } });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+  const M = () => Object.fromEntries(U.$$('[data-m]', root).map((el) => [el.dataset.m, el.type === 'checkbox' ? el.checked : el.value]));
+  const syncCamUI = () => { $('[data-m="zoom"]').value = map.getZoom().toFixed(1); $('[data-m="pitch"]').value = Math.round(map.getPitch()); $('[data-m="bearing"]').value = Math.round(map.getBearing()); $('.zv').textContent = map.getZoom().toFixed(1); $('.pv').textContent = Math.round(map.getPitch()); $('.bv').textContent = Math.round(map.getBearing()); };
+  map.on('move', syncCamUI);
+  const layersMatching = (re, types) => (map.getStyle()?.layers || []).filter((l) => re.test(l.id) && (!types || types.includes(l.type)));
+  function applyStyle() { const v = M(); const vis = (ls, on) => ls.forEach((l) => map.setLayoutProperty(l.id, 'visibility', on ? 'visible' : 'none'));
+    vis(layersMatching(/road|highway|transportation|bridge|tunnel|railway|aeroway/i), v.roads); vis(layersMatching(/water|ocean|river|lake/i), v.water); vis(layersMatching(/label|place|poi|name|housenum/i, ['symbol']), v.labels); vis(layersMatching(/building.?3d|building-3d|extrusion/i), v.buildings);
+    if (v.recolor) { const c = Object.fromEntries(U.$$('[data-c]', root).map((el) => [el.dataset.c, el.value])); layersMatching(/background/i, ['background']).forEach((l) => map.setPaintProperty(l.id, 'background-color', c.land)); layersMatching(/landcover|landuse|park/i, ['fill']).forEach((l) => map.setPaintProperty(l.id, 'fill-color', c.land));
+      layersMatching(/water/i, ['fill']).forEach((l) => map.setPaintProperty(l.id, 'fill-color', c.water)); layersMatching(/road|highway|transportation/i, ['line']).forEach((l) => map.setPaintProperty(l.id, 'line-color', c.road)); layersMatching(/building/i, ['fill']).forEach((l) => map.setPaintProperty(l.id, 'fill-color', c.building)); layersMatching(/building/i, ['fill-extrusion']).forEach((l) => map.setPaintProperty(l.id, 'fill-extrusion-color', c.building)); }
+    if (v.terrain) { if (!map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', url: 'https://demotiles.maplibre.org/terrain-tiles/tiles.json', tileSize: 256 }); map.setTerrain({ source: 'dem', exaggeration: 1.4 }); } else if (map.getTerrain && map.getTerrain()) map.setTerrain(null);
+    ensureAnnLayers(); }
+  // annotations as GeoJSON
+  const circlePoly = (c, km) => { const pts = []; for (let i = 0; i <= 64; i += 1) { const a = (i / 64) * Math.PI * 2; const dx = (km / (111.32 * Math.cos((c[1] * Math.PI) / 180))) * Math.cos(a); const dy = (km / 110.57) * Math.sin(a); pts.push([c[0] + dx, c[1] + dy]); } return [pts]; };
+  const arrowHead = (a, b) => { const p1 = map.project(a); const p2 = map.project(b); const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x); const L = 18; const q = (d) => map.unproject([p2.x - L * Math.cos(ang + d), p2.y - L * Math.sin(ang + d)]).toArray(); return [[b, q(0.45), q(-0.45), b]]; };
+  const animState = (A2, t) => { if (!A2.anim || A2.anim === 'None') return { op: 1, sc: 1, prog: 1, dx: 0 }; const p = ease(Math.max(0, Math.min(1, (t - A2.start) / Math.max(0.05, A2.len)))); return { op: A2.anim === 'Draw / wipe' ? (p > 0 ? 1 : 0) : p, sc: A2.anim === 'Pop' ? (p < 1 ? Math.max(0, 1 + Math.sin(p * Math.PI) * 0.3) * p : 1) : A2.anim === 'Zoom' ? 2 - p : 1, prog: A2.anim === 'Draw / wipe' ? p : 1, dx: A2.anim === 'Slide' ? (1 - p) * -0.004 : 0 }; };
+  function features(t = null) { const pts = []; const lines = []; const polys = [];
+    ann.forEach((A2, i) => { const s = t == null ? { op: 1, sc: 1, prog: 1, dx: 0 } : animState(A2, t); const props = { i, color: A2.color, label: A2.label || '', size: A2.size, op: s.op, sc: s.sc, dash: A2.dash ? 1 : 0, sel: i === selA ? 1 : 0 }; const sh = (c) => [c[0] + s.dx, c[1]];
+      if (A2.type === 'pin' || A2.type === 'text') pts.push({ type: 'Feature', properties: { ...props, kind: A2.type }, geometry: { type: 'Point', coordinates: sh(A2.coords[0]) } });
+      if (A2.type === 'route' || A2.type === 'arrow') { let cs = A2.coords.map(sh); if (s.prog < 1 && cs.length > 1) { const seg = []; let tot = 0; for (let k = 1; k < cs.length; k += 1) { const d = Math.hypot(cs[k][0] - cs[k - 1][0], cs[k][1] - cs[k - 1][1]); seg.push(d); tot += d; } let left = tot * s.prog; const out = [cs[0]]; for (let k = 1; k < cs.length && left > 0; k += 1) { if (seg[k - 1] <= left) { out.push(cs[k]); left -= seg[k - 1]; } else { const f2 = left / seg[k - 1]; out.push([cs[k - 1][0] + (cs[k][0] - cs[k - 1][0]) * f2, cs[k - 1][1] + (cs[k][1] - cs[k - 1][1]) * f2]); left = 0; } } cs = out; }
+        if (cs.length > 1) lines.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: cs } }); if (A2.type === 'arrow' && s.prog >= 1 && cs.length > 1) polys.push({ type: 'Feature', properties: { ...props, fillop: 1 }, geometry: { type: 'Polygon', coordinates: arrowHead(cs[cs.length - 2], cs[cs.length - 1]) } });
+        if (A2.label && cs.length) pts.push({ type: 'Feature', properties: { ...props, kind: 'label' }, geometry: { type: 'Point', coordinates: cs[cs.length - 1] } }); }
+      if (A2.type === 'circle') { polys.push({ type: 'Feature', properties: { ...props, fillop: 0.22 }, geometry: { type: 'Polygon', coordinates: circlePoly(sh(A2.coords[0]), A2.km * s.sc) } }); if (A2.label) pts.push({ type: 'Feature', properties: { ...props, kind: 'label' }, geometry: { type: 'Point', coordinates: sh(A2.coords[0]) } }); } });
+    if (draft && draft.coords.length) lines.push({ type: 'Feature', properties: { color: '#2563eb', op: 0.8, size: 14, dash: 1 }, geometry: { type: 'LineString', coordinates: draft.coords.length > 1 ? draft.coords : [draft.coords[0], draft.coords[0]] } });
+    const fc = (f) => ({ type: 'FeatureCollection', features: f }); return { pts: fc(pts), lines: fc(lines), polys: fc(polys) }; }
+  function ensureAnnLayers() { if (!map.isStyleLoaded()) return; const f = features(); ['pts', 'lines', 'polys'].forEach((k) => { if (!map.getSource(`ann-${k}`)) map.addSource(`ann-${k}`, { type: 'geojson', data: f[k] }); });
+    if (!map.getLayer('ann-poly-fill')) map.addLayer({ id: 'ann-poly-fill', type: 'fill', source: 'ann-polys', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['*', ['get', 'op'], ['get', 'fillop']] } });
+    if (!map.getLayer('ann-poly-line')) map.addLayer({ id: 'ann-poly-line', type: 'line', source: 'ann-polys', paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-opacity': ['get', 'op'] } });
+    if (!map.getLayer('ann-line')) map.addLayer({ id: 'ann-line', type: 'line', source: 'ann-lines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['/', ['get', 'size'], 3], 'line-opacity': ['get', 'op'] } });
+    if (!map.getLayer('ann-line-dash')) map.addLayer({ id: 'ann-line-dash', type: 'line', source: 'ann-lines', filter: ['==', ['get', 'dash'], 1], paint: { 'line-color': '#ffffff', 'line-width': ['/', ['get', 'size'], 6], 'line-dasharray': [1, 2], 'line-opacity': ['get', 'op'] } });
+    if (!map.getLayer('ann-pin')) map.addLayer({ id: 'ann-pin', type: 'circle', source: 'ann-pts', filter: ['==', ['get', 'kind'], 'pin'], paint: { 'circle-color': ['get', 'color'], 'circle-radius': ['*', ['/', ['get', 'size'], 1.6], ['get', 'sc']], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['+', 2, ['*', 2, ['get', 'sel']]], 'circle-opacity': ['get', 'op'], 'circle-stroke-opacity': ['get', 'op'] } });
+    if (!map.getLayer('ann-text')) map.addLayer({ id: 'ann-text', type: 'symbol', source: 'ann-pts', layout: { 'text-field': ['get', 'label'], 'text-size': ['*', ['get', 'size'], ['get', 'sc']], 'text-offset': ['case', ['==', ['get', 'kind'], 'text'], ['literal', [0, 0]], ['literal', [0, -1.4]]], 'text-anchor': 'center', 'text-allow-overlap': true, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-color': ['case', ['==', ['get', 'kind'], 'text'], '#ffffff', '#111111'], 'text-halo-color': ['case', ['==', ['get', 'kind'], 'text'], ['get', 'color'], '#ffffff'], 'text-halo-width': ['case', ['==', ['get', 'kind'], 'text'], 6, 2], 'text-opacity': ['get', 'op'] } });
+    refresh(); }
+  function refresh(t = null) { const f = features(t); ['pts', 'lines', 'polys'].forEach((k) => { const src = map.getSource(`ann-${k}`); if (src) src.setData(f[k]); }); }
+  map.on('style.load', applyStyle); map.on('load', () => { syncCamUI(); applyStyle(); });
+  $('.cam').addEventListener('input', (e) => { const k = e.target.dataset.m; if (k === 'zoom') map.setZoom(+e.target.value); else if (k === 'pitch') map.setPitch(+e.target.value); else if (k === 'bearing') map.setBearing(+e.target.value); else if (k === 'style') { map.setStyle(OFM[e.target.value]); } else if (k === 'aspect') { box.style.aspectRatio = e.target.value; setTimeout(() => map.resize(), 50); } else applyStyle(); });
+  U.$$('[data-pal]', root).forEach((b) => { b.onclick = () => { const [l, w, r, bd] = b.dataset.pal.split(','); const c = { land: l, water: w, road: r, building: bd }; U.$$('[data-c]', root).forEach((el) => { el.value = c[el.dataset.c]; }); $('[data-m="recolor"]').checked = true; applyStyle(); }; });
+  // search (Nominatim)
+  U.$('[data-a="search"]', root).onclick = async () => { const q = $('.q').value.trim(); if (!q) return; const ll = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/); if (ll) { map.flyTo({ center: [+ll[2], +ll[1]], zoom: 14 }); return; }
+    try { const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(q)}`, { headers: { Accept: 'application/json' } }); const j = await r.json(); $('.hits').innerHTML = j.map((h, i) => `<button class="sec small" style="text-align:left" data-hit="${i}">${U.esc(h.display_name.slice(0, 90))}</button>`).join('') || '<span class="muted">No results</span>'; $('.hits').onclick = (e) => { const h = j[+e.target.dataset.hit]; if (h) map.flyTo({ center: [+h.lon, +h.lat], zoom: h.type === 'city' ? 12 : 15 }); }; } catch { st.textContent = 'Search failed — check your connection.'; } };
+  $('.q').addEventListener('keydown', (e) => { if (e.key === 'Enter') U.$('[data-a="search"]', root).click(); });
+  // drawing
+  const snap = () => { hist.push(JSON.stringify(ann)); if (hist.length > 60) hist.shift(); fut = []; };
+  const style0 = () => ({ color: $('.acol').value, label: $('.alab').value, size: +$('.asz').value || 14, dash: $('.adash').checked, anim: 'Pop', start: 0, len: 0.8 });
+  const setTool = (t) => { tool = t; draft = null; U.$$('[data-t]', root).forEach((b) => b.classList.toggle('sec', b.dataset.t !== t)); map.getCanvas().style.cursor = t === 'pan' ? '' : 'crosshair'; if (t === 'route' || t === 'arrow') map.doubleClickZoom.disable(); else map.doubleClickZoom.enable(); };
+  U.$$('[data-t]', root).forEach((b) => { b.onclick = () => setTool(b.dataset.t); });
+  map.on('click', (e) => { const c = e.lngLat.toArray(); if (tool === 'pan') { const hit = map.queryRenderedFeatures(e.point, { layers: ['ann-pin', 'ann-line', 'ann-poly-fill'].filter((l) => map.getLayer(l)) })[0]; selA = hit ? hit.properties.i : -1; drawList(); refresh(); return; }
+    if (tool === 'pin') { snap(); ann.push({ type: 'pin', coords: [c], ...style0() }); }
+    if (tool === 'text') { const label = $('.alab').value || prompt('Callout text', 'Here!') || ''; if (!label) return; snap(); ann.push({ type: 'text', coords: [c], ...style0(), label }); }
+    if (tool === 'circle') { snap(); ann.push({ type: 'circle', coords: [c], km: +$('.arad').value || 2, ...style0(), anim: 'Zoom' }); }
+    if (tool === 'route') { draft = draft || { coords: [] }; draft.coords.push(c); }
+    if (tool === 'arrow') { draft = draft || { coords: [] }; draft.coords.push(c); if (draft.coords.length === 2) { snap(); ann.push({ type: 'arrow', coords: draft.coords, ...style0(), anim: 'Draw / wipe' }); draft = null; } }
+    drawList(); refresh(); });
+  map.on('dblclick', (e) => { if (tool === 'route' && draft && draft.coords.length > 1) { e.preventDefault(); snap(); ann.push({ type: 'route', coords: draft.coords, ...style0(), anim: 'Draw / wipe', len: 2 }); draft = null; drawList(); refresh(); } });
+  function drawList() { $('.alist').innerHTML = ann.map((A2, i) => `<div class="card" style="margin:0;padding:6px;${i === selA ? 'outline:2px solid var(--sf-acc)' : ''}"><div class="row" style="align-items:center;gap:6px"><b style="flex:1">${{ pin: '📍', route: '〰', circle: '◯', text: '🅣', arrow: '➜' }[A2.type]} ${U.esc(A2.label || A2.type)}</b><input type="color" data-ac="${i}" value="${A2.color}"><button class="sec small" data-ad="${i}">✕</button></div>
+      <div class="row"><label>Anim<select data-aa="${i}">${ANIMS.map((a) => `<option ${a === A2.anim ? 'selected' : ''}>${a}</option>`).join('')}</select></label><label>Start s<input type="number" data-as="${i}" value="${A2.start}" step="0.1" style="width:56px"></label><label>Len s<input type="number" data-al="${i}" value="${A2.len}" step="0.1" style="width:56px"></label></div></div>`).join('') || '<span class="muted">No annotations yet.</span>'; }
+  $('.alist').addEventListener('input', (e) => { const d = e.target.dataset; const i = +(d.ac ?? d.aa ?? d.as ?? d.al); if (Number.isNaN(i)) return; if (d.ac != null) ann[i].color = e.target.value; if (d.aa != null) ann[i].anim = e.target.value; if (d.as != null) ann[i].start = +e.target.value; if (d.al != null) ann[i].len = +e.target.value; refresh(); });
+  $('.alist').addEventListener('click', (e) => { if (e.target.dataset.ad == null) return; snap(); ann.splice(+e.target.dataset.ad, 1); drawList(); refresh(); });
+  const B = (a) => U.$(`[data-a="${a}"]`, root);
+  B('undo').onclick = () => { if (!hist.length) return; fut.push(JSON.stringify(ann)); ann = JSON.parse(hist.pop()); drawList(); refresh(); };
+  B('redo').onclick = () => { if (!fut.length) return; hist.push(JSON.stringify(ann)); ann = JSON.parse(fut.pop()); drawList(); refresh(); };
+  B('clearA').onclick = () => { snap(); ann = []; drawList(); refresh(); };
+  // timeline
+  const camNow = () => ({ c: map.getCenter().toArray(), z: map.getZoom(), p: map.getPitch(), b: map.getBearing() });
+  const drawKeys = () => { $('.keys').textContent = keys.length ? keys.map((k) => `◆ ${k.t.toFixed(1)}s (z${k.z.toFixed(1)})`).join('  ') : 'No camera keyframes — the camera stays where it is. Add 2+ keyframes for a fly-through.'; $('.tk').textContent = tNow.toFixed(1); };
+  B('addKey').onclick = () => { keys = keys.filter((k) => Math.abs(k.t - tNow) > 0.05); keys.push({ t: tNow, ...camNow() }); keys.sort((a, b) => a.t - b.t); drawKeys(); };
+  B('clrKeys').onclick = () => { keys = []; drawKeys(); };
+  $('.dur').addEventListener('input', (e) => { dur = Math.max(1, +e.target.value || 8); });
+  const camAt = (t) => { if (!keys.length) return null; if (t <= keys[0].t) return keys[0]; const last = keys[keys.length - 1]; if (t >= last.t) return last; for (let i = 1; i < keys.length; i += 1) if (t <= keys[i].t) { const a = keys[i - 1]; const b = keys[i]; const f = ease((t - a.t) / (b.t - a.t || 1)); let db = b.b - a.b; if (db > 180) db -= 360; if (db < -180) db += 360; return { c: [a.c[0] + (b.c[0] - a.c[0]) * f, a.c[1] + (b.c[1] - a.c[1]) * f], z: a.z + (b.z - a.z) * f, p: a.p + (b.p - a.p) * f, b: a.b + db * f }; } return last; };
+  const setT = (t) => { tNow = t; const k = camAt(t); if (k) map.jumpTo({ center: k.c, zoom: k.z, pitch: k.p, bearing: k.b }); refresh(t); $('.scrub').value = String(Math.round((t / dur) * 1000)); drawKeys(); };
+  $('.scrub').addEventListener('input', (e) => setT((+e.target.value / 1000) * dur));
+  B('play').onclick = () => { playing = !playing; B('play').textContent = playing ? '❚❚ Pause' : '▶ Play'; const t0 = performance.now() - tNow * 1000; const step = () => { if (!playing) return; let t = (performance.now() - t0) / 1000; if (t > dur) { playing = false; B('play').textContent = '▶ Play'; t = dur; } setT(t); raf = requestAnimationFrame(step); }; if (playing) step(); else refresh(); };
+  const idle = () => new Promise((r) => { let done = false; const fin = () => { if (!done) { done = true; r(); } }; map.once('idle', fin); map.triggerRepaint(); setTimeout(fin, 4000); });
+  const capture = async (longSide) => { const w = box.clientWidth; const h = box.clientHeight; const pr = longSide / Math.max(w, h); const old = map.getPixelRatio ? map.getPixelRatio() : window.devicePixelRatio; map.setPixelRatio(pr); await idle(); const c = map.getCanvas(); const out = U.canvas(c.width, c.height); out.getContext('2d').drawImage(c, 0, 0); map.setPixelRatio(old); return out; };
+  B('png').onclick = async () => { st.textContent = 'Rendering…'; const c = await capture(+$('.isize').value); U.download(await U.canvasBlob(c), `map_${c.width}x${c.height}.png`); st.textContent = 'Saved ✓'; };
+  B('jpg').onclick = async () => { const c = await capture(+$('.isize').value); U.download(await U.canvasBlob(c, 'image/jpeg', 0.95), `map_${c.width}x${c.height}.jpg`); };
+  B('vid').onclick = async (e) => { e.target.disabled = true; playing = false; const long = +$('.vsize').value; const w = box.clientWidth; const h = box.clientHeight; const pr = long / Math.max(w, h); const old = map.getPixelRatio ? map.getPixelRatio() : window.devicePixelRatio; map.setPixelRatio(pr); await idle(); const mc = map.getCanvas(); const out = U.canvas(mc.width & ~1, mc.height & ~1); const ox = out.getContext('2d');
+    try { const r = await U.encodeVideo(out, { fps: +$('.vfps').value, duration: dur, draw: async (t) => { setT(t); await idle(); ox.drawImage(map.getCanvas(), 0, 0, out.width, out.height); }, onProgress: (p) => { bar.style.width = `${p * 100}%`; st.textContent = `Rendering ${Math.round(p * 100)}% (waits for map tiles each frame)`; } }); U.download(r.blob, `map_animation_${out.width}x${out.height}.${r.ext}`); st.textContent = 'Video saved ✓'; } catch (err) { st.textContent = err.message; }
+    map.setPixelRatio(old); e.target.disabled = false; bar.style.width = '0'; };
+  drawList(); drawKeys();
+  return () => { cancelAnimationFrame(raf); map.remove(); };
+}
+
+export function mount(root) {
+  root.innerHTML = '<div class="card row" style="padding:10px"><button data-mode="world">🌍 World vector map (SVG)</button><button class="sec" data-mode="street">🏙 Street & 3D map</button><span class="small muted" style="margin-left:auto">Vector maps export SVG · street maps export PNG/JPG/MP4</span></div><div class="mbody"></div>';
+  const body = U.$('.mbody', root); let cleanup = null;
+  const go = async (m) => { U.$$('[data-mode]', root).forEach((b) => b.classList.toggle('sec', b.dataset.mode !== m)); if (cleanup) { try { cleanup(); } catch { /* */ } cleanup = null; } body.innerHTML = ''; try { cleanup = m === 'world' ? mountWorld(body) : await mountStreet(body); } catch (e) { body.innerHTML = `<div class="bad small">${U.esc(e.message)}</div>`; } };
+  U.$$('[data-mode]', root).forEach((b) => { b.onclick = () => go(b.dataset.mode); });
+  go('world');
+  return () => { if (cleanup) cleanup(); };
 }

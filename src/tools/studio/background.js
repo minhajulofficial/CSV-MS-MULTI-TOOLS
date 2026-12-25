@@ -1,4 +1,5 @@
 import { U } from './core';
+import { MORE } from './background_more';
 /* eslint-disable no-mixed-operators, no-loop-func, no-sequences, no-unused-expressions */
 /* Background Maker — vector-first procedural generators (SVG + PNG/JPG export, batch variations) */
 const f=n=>Math.round(n*10)/10;
@@ -125,77 +126,137 @@ const G={
    for(let yy=0;yy<h;yy+=4*o.k)s+=`<rect y="${f(yy)}" width="${w}" height="${f(o.k)}" fill="#000" opacity=".12"/>`;return s;}}
 };
 
+Object.assign(G, MORE);
+const CAT_ORDER=['Seamless','Abstract','Geometric','Halftone','Tech','Terrazzo','Gradient','3D Mesh','Modern','Pattern','Dynamic','Minimal','Luxury','Organic','Digital'];
+
 const PRESETS={
-  'Auto (by seed)':null,'Luxury Gold':['#0e0e10','#c9a227','#e8d48b','#8a6d1c','#f5eccd'],'Emerald':['#1d3b2a','#2f5a40','#c9b37e','#24452f','#e6d6a8'],
+  'Auto (by seed)':null,'Custom colours':'custom','Luxury Gold':['#0e0e10','#c9a227','#e8d48b','#8a6d1c','#f5eccd'],'Emerald':['#1d3b2a','#2f5a40','#c9b37e','#24452f','#e6d6a8'],
   'Pastel':['#fdf6f0','#f7c6c7','#c6e2f7','#d5f0c1','#f9e3b4'],'Neon Night':['#0b0b1a','#ff2e88','#7b2fff','#00e5ff','#f9f871'],
   'Earth':['#f2e8d9','#b5653b','#7a8450','#d9a441','#3e3a32'],'Ocean':['#06283d','#1363df','#47b5ff','#dff6ff','#2ec4b6'],
   'Sunset':['#2b1b3d','#ff6b6b','#ffa36c','#ffd93d','#c74b8c'],'Mono Light':['#f5f5f5','#222222','#555555','#999999','#cccccc'],
-  'Mono Dark':['#111111','#eeeeee','#aaaaaa','#666666','#333333'],'Terracotta':['#a9462d','#f1e3d3','#e9c46a','#2a9d8f','#264653'],'Custom colours':'custom'
+  'Mono Dark':['#111111','#eeeeee','#aaaaaa','#666666','#333333'],'Terracotta':['#a9462d','#f1e3d3','#e9c46a','#2a9d8f','#264653'],
+  'Nordic':['#eceff4','#5e81ac','#88c0d0','#bf616a','#a3be8c'],'Cyberpunk':['#0d0221','#ff00a0','#00f0ff','#fcee0c','#7700ff'],'Forest':['#0b1d13','#2d6a4f','#52b788','#95d5b2','#d8f3dc'],
+  'Candy':['#fff0f6','#ff6fb5','#a78bfa','#67e8f9','#fde047'],'Vintage':['#f4ecd8','#c1666b','#48a9a6','#d4b483','#4281a4'],'Royal':['#14082e','#6d28d9','#c084fc','#f5d0fe','#facc15'],
+  'Desert':['#fdf0d5','#c06014','#e09f3e','#9e2a2b','#540b0e'],'Ice':['#f0f9ff','#0ea5e9','#7dd3fc','#bae6fd','#0369a1'],'Coffee':['#2b1d14','#a47148','#e6ccb2','#7f5539','#ddb892'],
+  'Bangladesh':['#006a4e','#f42a41','#ffffff','#00a86b','#ffd166']
 };
 function autoPal(seed){ const R=U.rng(seed*7+3), hue=R()*360, dark=R()<.5, sc=pick(R,[[0,30,60,90],[0,180,30,210],[0,120,240,60],[0,20,40,200]]);
   return [dark?U.hsl2hex(hue,30,10):U.hsl2hex(hue,25,95),...sc.map((d,i)=>U.hsl2hex((hue+d)%360,55+R()*30,dark?55+i*5:45+i*6))]; }
+function harmony(base,scheme,n,dark){ const [h,s,l]=U.rgb2hsl(...U.rgb(base)); const off={Analogous:[0,25,50,-25,75,-50,100],Complementary:[0,180,20,200,-20,160,40],Triadic:[0,120,240,30,150,270,60],'Split complementary':[0,150,210,30,180,330,90],Monochrome:[0,0,0,0,0,0,0],Tetradic:[0,90,180,270,45,135,225]}[scheme];
+  const c=[]; for(let i=0;i<n;i+=1){ const L=scheme==='Monochrome'?Math.max(15,Math.min(88,l-30+i*(60/Math.max(1,n-1)))):Math.max(30,Math.min(75,l+(i%2?8:-4))); c.push(U.hsl2hex((h+off[i%off.length]+360)%360,Math.max(35,s),L)); }
+  return [dark?U.hsl2hex(h,25,9):U.hsl2hex(h,20,96),...c]; }
 
+const TEX={
+  none:'',
+  grain:(w,h,k,a)=>`<defs><filter id="tx" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${f(0.85/Math.max(k,.3)*100)/100}" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="${w}" height="${h}" filter="url(#tx)" opacity="${a}" style="mix-blend-mode:overlay"/>`,
+  noise:(w,h,k,a)=>`<defs><filter id="tx" x="0" y="0" width="100%" height="100%"><feTurbulence type="turbulence" baseFrequency="${f(1.6/Math.max(k,.3)*100)/100}" numOctaves="1" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="${w}" height="${h}" filter="url(#tx)" opacity="${a}" style="mix-blend-mode:soft-light"/>`,
+  paper:(w,h,k,a)=>`<defs><filter id="tx" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${f(0.04/Math.max(k,.3)*1000)/1000} ${f(0.5/Math.max(k,.3)*100)/100}" numOctaves="4" seed="3"/><feDiffuseLighting lighting-color="#ffffff" surfaceScale="2"><feDistantLight azimuth="45" elevation="60"/></feDiffuseLighting></filter></defs><rect width="${w}" height="${h}" filter="url(#tx)" opacity="${a}" style="mix-blend-mode:multiply"/>`,
+  concrete:(w,h,k,a)=>`<defs><filter id="tx" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${f(0.6/Math.max(k,.3)*100)/100}" numOctaves="5" seed="7"/><feDiffuseLighting lighting-color="#ffffff" surfaceScale="1.4"><feDistantLight azimuth="235" elevation="50"/></feDiffuseLighting></filter></defs><rect width="${w}" height="${h}" filter="url(#tx)" opacity="${a}" style="mix-blend-mode:multiply"/>`,
+  canvas:(w,h,k,a)=>{ const g=Math.max(2,4*k); return `<defs><pattern id="txp" width="${f(g)}" height="${f(g)}" patternUnits="userSpaceOnUse"><path d="M0,${f(g/2)}H${f(g)}M${f(g/2)},0V${f(g)}" stroke="#000" stroke-opacity=".5" stroke-width="${f(g*0.25)}"/></pattern></defs><rect width="${w}" height="${h}" fill="url(#txp)" opacity="${a}" style="mix-blend-mode:soft-light"/>`; },
+  linen:(w,h,k,a)=>`<defs><filter id="tx" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${f(0.01/Math.max(k,.3)*1000)/1000} ${f(0.9/Math.max(k,.3)*100)/100}" numOctaves="2" seed="11"/><feColorMatrix type="saturate" values="0"/></filter><filter id="tx2" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${f(0.9/Math.max(k,.3)*100)/100} ${f(0.01/Math.max(k,.3)*1000)/1000}" numOctaves="2" seed="5"/><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="${w}" height="${h}" filter="url(#tx)" opacity="${a}" style="mix-blend-mode:overlay"/><rect width="${w}" height="${h}" filter="url(#tx2)" opacity="${a*0.7}" style="mix-blend-mode:overlay"/>`,
+  halftone:(w,h,k,a)=>{ const g=Math.max(3,10*k); return `<defs><pattern id="txp" width="${f(g)}" height="${f(g)}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="${f(g/2)}" cy="${f(g/2)}" r="${f(g*0.28)}" fill="#000"/></pattern></defs><rect width="${w}" height="${h}" fill="url(#txp)" opacity="${a}" style="mix-blend-mode:soft-light"/>`; }
+};
+const suffixIds=(s,sfx)=>s.replace(/id="([\w-]+)"/g,`id="$1${sfx}"`).replace(/url\(#([\w-]+)\)/g,`url(#$1${sfx})`);
+function body(id,w,h,o,seed,P){ const R=U.rng(seed*9973+id.length*31), k=Math.max(w,h)/1600*(o.scale||1), g=G[id]; const rot=o.rot||0;
+  if(!rot) return g.fn(w,h,P,R,{d:o.density,s:o.stroke,k});
+  const D=Math.ceil(Math.hypot(w,h)); return `<g transform="translate(${f(w/2)} ${f(h/2)}) rotate(${rot}) translate(${-D/2} ${-D/2})">${g.fn(D,D,P,R,{d:o.density,s:o.stroke,k})}</g>`; }
 function makeSVG(id,w,h,o){
-  const P=o.pal, R=U.rng(o.seed*9973+id.length*31), k=Math.max(w,h)/1600, g=G[id];
-  const body=g.fn(w,h,P,R,{d:o.density,s:o.stroke,k});
-  const grain=o.grain>0?`<defs><filter id="gr"><feTurbulence type="fractalNoise" baseFrequency="${f(0.85/Math.max(k,.3)*100)/100}" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter></defs><rect width="${w}" height="${h}" filter="url(#gr)" opacity="${o.grain}" style="mix-blend-mode:overlay"/>`:'';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${P[0]}"/>${body}${grain}</svg>`;
+  const P=o.pal, k=Math.max(w,h)/1600; let s=`<rect width="${w}" height="${h}" fill="${P[0]}"/>${body(id,w,h,o,o.seed,P)}`;
+  if(o.layer2&&o.layer2!=='none'&&G[o.layer2]) s+=`<g opacity="${o.l2op??0.5}" style="mix-blend-mode:${o.l2blend||'normal'}">${suffixIds(body(o.layer2,w,h,{...o,rot:o.l2rot||0},o.seed+101,o.l2pal||P),'_L2')}</g>`;
+  if(o.vignette>0) s+=`<defs><radialGradient id="vg"><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${o.vignette}"/></radialGradient></defs><rect width="${w}" height="${h}" fill="url(#vg)"/>`;
+  const tx=TEX[o.texture||'none']; if(tx&&o.texAmt>0) s+=tx(w,h,k,o.texAmt);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`;
 }
 const svgURL=s=>URL.createObjectURL(new Blob([s],{type:'image/svg+xml'}));
-async function raster(svg,w,h,type,q){ const img=await U.loadImage(svgURL(svg)); const c=U.canvas(w,h); c.getContext('2d').drawImage(img,0,0,w,h); return U.canvasBlob(c,type,q); }
+async function raster(svg,w,h,type,q){ const url=svgURL(svg); try{ const img=await U.loadImage(url); const c=U.canvas(w,h); c.getContext('2d').drawImage(img,0,0,w,h); return await U.canvasBlob(c,type,q); } finally{ URL.revokeObjectURL(url); } }
+const THUMBS=new Map();
+async function thumb(id,i){ const key=`${id}:${i}`; if(THUMBS.has(key)) return THUMBS.get(key); const svg=makeSVG(id,1600,1000,{pal:autoPal(i+3),seed:i+1,density:1,stroke:1.5}); const b=await raster(svg,400,250,'image/jpeg',.85); const u=URL.createObjectURL(b); THUMBS.set(key,u); return u; }
 
 export function mount(root){
-  const cats=['All',...new Set(Object.values(G).map(g=>g.cat))];
-  let cat='All', q='';
+  const cats=['All',...CAT_ORDER.filter(c=>Object.values(G).some(g=>g.cat===c))];
+  let cat='All', q=''; let favs=U.store.get('bgFavs',[]); let io=null;
   const gallery=()=>{
-    root.innerHTML=`<div class="sub">${Object.keys(G).length} procedural generators · every one is true vector (SVG) · endless variations · PNG/JPG up to 8K · 10/25/50 variations in one ZIP</div>
+    if(io) io.disconnect();
+    root.innerHTML=`<div class="sub">${Object.keys(G).length} procedural generators in ${cats.length-1} categories · true vector SVG · endless variations by seed · 2–8 colour stops · texture overlays · two-layer blending · PNG/JPG/WebP up to 16K · batch ZIP</div>
       <div class="card row"><input class="q" placeholder="Search generators…" style="flex:1" value="${U.esc(q)}"><button class="sec" data-sur>🎲 Surprise Me</button></div>
-      <div class="row chips" style="margin-bottom:14px">${cats.map(c=>`<button class="${c===cat?'':'sec'} small" data-cat="${c}">${c}</button>`).join('')}</div>
-      <div class="gal" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px"></div>`;
+      <div class="row chips" style="margin-bottom:14px">${['★ Favourites',...cats].map(c=>`<button class="${c===cat?'':'sec'} small" data-cat="${c}">${c}${c==='All'?` (${Object.keys(G).length})`:c==='★ Favourites'?` (${favs.length})`:` (${Object.values(G).filter(g=>g.cat===c).length})`}</button>`).join('')}</div>
+      <div class="gal"></div>`;
     const gal=U.$('.gal',root);
-    Object.entries(G).filter(([id,g])=>(cat==='All'||g.cat===cat)&&(g.name+g.desc+g.cat).toLowerCase().includes(q.toLowerCase())).forEach(([id,g],i)=>{
-      const card=U.el(`<div class="card" style="padding:0;cursor:pointer;overflow:hidden"><img style="width:100%;aspect-ratio:16/10;display:block;object-fit:cover"><div style="padding:10px 12px"><b>${g.name}</b> <span class="pill">${g.cat}</span><div class="small muted">${g.desc}</div></div></div>`);
-      U.$('img',card).src=svgURL(makeSVG(id,480,300,{pal:autoPal(i+3),seed:i+1,density:1,stroke:1.5,grain:0}));
-      card.onclick=()=>editor(id); gal.append(card);
+    io=new IntersectionObserver((ents)=>ents.forEach(async(en)=>{ if(!en.isIntersecting) return; io.unobserve(en.target); const im=en.target; try{ im.src=await thumb(im.dataset.id,+im.dataset.i); }catch{ /* thumbnail failed */ } }),{rootMargin:'300px'});
+    Object.entries(G).map(([id,g],i)=>[id,g,i]).filter(([id,g])=>(cat==='All'||g.cat===cat||(cat==='★ Favourites'&&favs.includes(id)))&&(g.name+g.desc+g.cat).toLowerCase().includes(q.toLowerCase())).forEach(([id,g,i])=>{
+      const card=U.el(`<div class="card" style="padding:0;margin:0;cursor:pointer;overflow:hidden;position:relative"><img data-id="${id}" data-i="${i}" style="width:100%;aspect-ratio:16/10;display:block;object-fit:cover;background:var(--sf-panel2)"><button class="sec small" data-fav="${id}" style="position:absolute;top:8px;right:8px">${favs.includes(id)?'★':'☆'}</button><div style="padding:10px 12px"><b>${g.name}</b> <span class="pill">${g.cat}</span><div class="small muted">${g.desc}</div></div></div>`);
+      card.onclick=(e)=>{ if(e.target.dataset.fav){ const f2=e.target.dataset.fav; favs=favs.includes(f2)?favs.filter(x=>x!==f2):[...favs,f2]; U.store.set('bgFavs',favs); e.target.textContent=favs.includes(f2)?'★':'☆'; return; } editor(id); };
+      gal.append(card); io.observe(U.$('img',card));
     });
+    if(!gal.children.length) gal.innerHTML='<div class="muted small">No generators match.</div>';
     U.$('.q',root).oninput=U.debounce(e=>{ q=e.target.value; gallery(); setTimeout(()=>{const el=U.$('.q',root);el.focus();el.setSelectionRange(q.length,q.length);}); },300);
     U.$$('[data-cat]',root).forEach(b=>b.onclick=()=>{ cat=b.dataset.cat; gallery(); });
-    U.$('[data-sur]',root).onclick=()=>{ const ids=Object.keys(G); editor(ids[Math.floor(Math.random()*ids.length)],Math.floor(Math.random()*99999)); };
+    U.$('[data-sur]',root).onclick=()=>{ const ids=Object.keys(G); const ps=Object.keys(PRESETS).filter(p=>p!=='Custom colours'); editor(ids[Math.floor(Math.random()*ids.length)],Math.floor(Math.random()*99999),ps[Math.floor(Math.random()*ps.length)]); };
   };
-  const editor=(id,seed=1)=>{
-    const g=G[id];
-    root.innerHTML=`<div class="row" style="margin-bottom:8px"><button class="sec" data-back>← All generators</button><h3 style="margin:0">${g.name}</h3><span class="pill">${g.cat}</span></div><div class="sub">${g.desc}</div>
-    <div class="split"><div class="card col ctrls">
-      <label>Colour palette<select data-k="pal">${Object.keys(PRESETS).map(p=>`<option>${p}</option>`).join('')}</select></label>
-      <div class="row cust" style="display:none">${[0,1,2,3,4].map(i=>`<input type="color" data-k="c${i}" value="${['#101418','#4f8cff','#ff6b6b','#ffd93d','#2ec4b6'][i]}" title="${i?'Colour '+i:'Background'}">`).join('')}</div>
-      <div class="row"><label style="flex:1">Seed (variation)<input type="number" data-k="seed" value="${seed}"></label><button class="sec" data-rnd>🎲</button></div>
-      ${U.range('density','Density',0.3,2.5,0.05,1)}${U.range('stroke','Line / dot size',0.3,4,0.1,1.5)}${U.range('grain','Grain texture',0,0.5,0.01,0)}
-      <label>Size<select data-k="size"><option value="1920x1080">1920×1080 (FHD)</option><option value="3840x2160">3840×2160 (4K)</option><option value="6000x4000" selected>6000×4000 (stock, 24MP)</option><option value="7680x4320">7680×4320 (8K)</option><option value="5000x5000">5000×5000 (square)</option><option value="4000x6000">4000×6000 (portrait)</option><option value="1080x1920">1080×1920 (story)</option><option value="custom">Custom…</option></select></label>
+  const editor=(id,seed=1,palName)=>{
+    if(io) io.disconnect();
+    const g=G[id]; let custom=U.store.get('bgCustom',['#101418','#4f8cff','#ff6b6b','#ffd93d','#2ec4b6']);
+    const genOpts=(sel)=>`<option value="none">None</option>${CAT_ORDER.map(c=>`<optgroup label="${c}">${Object.entries(G).filter(([,x])=>x.cat===c).map(([k,x])=>`<option value="${k}" ${k===sel?'selected':''}>${x.name}</option>`).join('')}</optgroup>`).join('')}`;
+    root.innerHTML=`<div class="row" style="margin-bottom:8px"><button class="sec" data-back>← All generators</button><label style="flex:1;max-width:340px">Generator<select class="gen">${genOpts(id).replace('<option value="none">None</option>','')}</select></label><span class="pill">${g.cat}</span><span class="small muted gdesc">${g.desc}</span></div>
+    <div class="split"><div><div class="card col ctrls">
+      <h3>🎨 Colours</h3>
+      <label>Palette<select data-k="pal">${Object.keys(PRESETS).map(p=>`<option ${p===palName?'selected':''}>${p}</option>`).join('')}</select></label>
+      <div class="cust col" style="display:none"><div class="row stops"></div><div class="row"><button class="sec small" data-a="addc">+ Colour</button><button class="sec small" data-a="delc">− Colour</button><button class="sec small" data-a="shuf">⇄ Shuffle</button></div>
+        <div class="row"><label>Harmony from<input type="color" data-k="hbase" value="#4f8cff"></label><label style="flex:1">Scheme<select data-k="hscheme"><option>Analogous</option><option>Complementary</option><option>Triadic</option><option>Split complementary</option><option>Tetradic</option><option>Monochrome</option></select></label><label class="chk"><input type="checkbox" data-k="hdark"> Dark bg</label><button class="sec small" data-a="harm">Apply</button></div></div>
+      <h3 style="margin-top:6px">⚙ Shape</h3>
+      <div class="row"><label style="flex:1">Seed (variation)<input type="number" data-k="seed" value="${seed}"></label><button class="sec" data-rnd>🎲</button><button class="sec" data-a="prev">◀</button><button class="sec" data-a="next">▶</button></div>
+      ${U.range('density','Density',0.3,2.5,0.05,1)}${U.range('stroke','Line / dot size',0.3,4,0.1,1.5)}${U.range('scale','Pattern scale',0.3,3,0.05,1)}${U.range('rot','Rotation °',-180,180,1,0)}
+      <h3 style="margin-top:6px">🧱 Texture & finish</h3>
+      <div class="row"><label style="flex:1">Texture overlay<select data-k="texture"><option value="none">None</option><option value="grain">Film grain</option><option value="noise">Noise</option><option value="paper">Paper</option><option value="concrete">Concrete</option><option value="canvas">Canvas weave</option><option value="linen">Linen</option><option value="halftone">Halftone screen</option></select></label></div>
+      ${U.range('texAmt','Texture strength',0,1,0.01,0.25)}${U.range('vignette','Vignette',0,0.9,0.01,0)}
+      <h3 style="margin-top:6px">🗂 Second layer</h3>
+      <label>Layer 2 generator<select data-k="layer2">${genOpts('none')}</select></label>
+      <div class="row"><label style="flex:1">Blend<select data-k="l2blend"><option>normal</option><option>multiply</option><option>screen</option><option>overlay</option><option>soft-light</option><option>difference</option><option>color-dodge</option></select></label><label style="flex:1">Layer 2 palette<select data-k="l2palName"><option value="">Same as layer 1</option>${Object.keys(PRESETS).filter(p=>PRESETS[p]&&PRESETS[p]!=='custom').map(p=>`<option>${p}</option>`).join('')}</select></label></div>
+      ${U.range('l2op','Layer 2 opacity',0,1,0.01,0.5)}${U.range('l2rot','Layer 2 rotation °',-180,180,1,0)}
+      </div>
+      <div class="card col">
+      <label>Size<select data-k="size"><option value="1920x1080">1920×1080 (FHD)</option><option value="2560x1440">2560×1440 (2K)</option><option value="3840x2160">3840×2160 (4K)</option><option value="6000x4000" selected>6000×4000 (stock, 24MP)</option><option value="7680x4320">7680×4320 (8K)</option><option value="5000x5000">5000×5000 (square)</option><option value="4000x6000">4000×6000 (portrait)</option><option value="1080x1920">1080×1920 (story)</option><option value="1584x396">1584×396 (LinkedIn banner)</option><option value="2560x1440yt">2560×1440 (YouTube banner)</option><option value="1290x2796">1290×2796 (phone wallpaper)</option><option value="custom">Custom…</option></select></label>
       <div class="row csz" style="display:none"><label>W<input type="number" data-k="cw" value="5000" style="width:90px"></label><label>H<input type="number" data-k="ch" value="3000" style="width:90px"></label></div>
-      <div class="row"><button data-x="svg">SVG</button><button data-x="png">PNG</button><button data-x="jpg">JPG</button></div>
-      <div class="row"><label>Batch<select data-k="batch"><option>10</option><option>25</option><option>50</option></select></label><label class="chk"><input type="checkbox" data-k="bjpg" checked> + JPG</label><button class="sec" data-x="batch">Variations ZIP</button></div>
-      <div class="small muted bst"></div></div>
-      <div class="preview"><img style="max-width:100%;max-height:75vh"></div></div>`;
-    const ctr=U.$('.ctrls',root); U.bindShow(ctr);
-    const opts=(sd)=>{ const v=U.vals(ctr); let [w,h]=v.size==='custom'?[v.cw,v.ch]:v.size.split('x').map(Number);
-      const pv=PRESETS[v.pal]; const pal=pv==='custom'?[v.c0,v.c1,v.c2,v.c3,v.c4]:pv||autoPal(sd??v.seed);
-      return {w:Math.min(16000,Math.max(100,w|0)),h:Math.min(16000,Math.max(100,h|0)),pal,seed:sd??v.seed,density:v.density,stroke:v.stroke,grain:v.grain,v}; };
+      <div class="row"><button data-x="svg">SVG</button><button data-x="png">PNG</button><button data-x="jpg">JPG</button><button class="sec" data-x="webp">WebP</button><button class="sec" data-x="copy">Copy SVG</button></div>
+      <div class="row"><label>Batch<select data-k="batch"><option>10</option><option>25</option><option>50</option><option>100</option></select></label><label class="chk"><input type="checkbox" data-k="bjpg" checked> + JPG</label><label class="chk"><input type="checkbox" data-k="bpal"> vary palette</label><button class="sec" data-x="batch">Variations ZIP</button></div>
+      <div class="progress"><div></div></div><div class="small muted bst"></div></div></div>
+      <div class="preview" style="position:sticky;top:70px"><img style="max-width:100%;max-height:75vh"></div></div>`;
+    const ctr=U.$('.ctrls',root); U.bindShow(ctr); let gid=id;
+    const drawStops=()=>{ U.$('.stops',root).innerHTML=custom.map((c,i)=>`<label style="align-items:center">${i?i:'bg'}<input type="color" data-stop="${i}" value="${c}"></label>`).join(''); };
+    drawStops();
+    const opts=(sd,palIdx)=>{ const v=U.vals(root); let [w,h]=v.size==='custom'?[v.cw,v.ch]:v.size.replace('yt','').split('x').map(Number);
+      let pn=v.pal; if(palIdx!=null){ const ps=Object.keys(PRESETS).filter(p=>PRESETS[p]&&PRESETS[p]!=='custom'); pn=ps[palIdx%ps.length]; }
+      const pv=PRESETS[pn]; const pal=pv==='custom'?custom.slice():pv||autoPal(sd??v.seed);
+      return {w:Math.min(16000,Math.max(100,w|0)),h:Math.min(16000,Math.max(100,h|0)),pal,seed:sd??v.seed,density:v.density,stroke:v.stroke,scale:v.scale,rot:v.rot,texture:v.texture,texAmt:v.texAmt,vignette:v.vignette,layer2:v.layer2,l2blend:v.l2blend,l2op:v.l2op,l2rot:v.l2rot,l2pal:v.l2palName?PRESETS[v.l2palName]:null,v}; };
+    const img=U.$('.preview img',root); let lastUrl=null;
     const draw=U.debounce(()=>{ const o=opts(); U.$('.cust',root).style.display=o.v.pal.startsWith('Custom')?'flex':'none'; U.$('.csz',root).style.display=o.v.size==='custom'?'flex':'none';
-      const s=Math.min(1,1400/Math.max(o.w,o.h)); U.$('.preview img',root).src=svgURL(makeSVG(id,Math.round(o.w*s),Math.round(o.h*s),o)); },120);
-    ctr.addEventListener('input',draw); draw();
+      const s=Math.min(1,1400/Math.max(o.w,o.h)); const u=svgURL(makeSVG(gid,Math.round(o.w*s),Math.round(o.h*s),o)); img.src=u; if(lastUrl) URL.revokeObjectURL(lastUrl); lastUrl=u; },120);
+    root.addEventListener('input',(e)=>{ if(e.target.dataset.stop!=null){ custom[+e.target.dataset.stop]=e.target.value; U.store.set('bgCustom',custom); } draw(); });
+    U.$('.gen',root).onchange=(e)=>{ gid=e.target.value; U.$('.gdesc',root).textContent=G[gid].desc; draw(); };
+    const A=(a)=>U.$(`[data-a="${a}"]`,root);
+    A('addc').onclick=()=>{ if(custom.length<9){ custom.push(U.hsl2hex(Math.random()*360,65,55)); drawStops(); U.store.set('bgCustom',custom); draw(); } };
+    A('delc').onclick=()=>{ if(custom.length>2){ custom.pop(); drawStops(); U.store.set('bgCustom',custom); draw(); } };
+    A('shuf').onclick=()=>{ const rest=custom.slice(1); rest.push(rest.shift()); custom=[custom[0],...rest]; drawStops(); draw(); };
+    A('harm').onclick=()=>{ const v=U.vals(root); custom=harmony(v.hbase,v.hscheme,Math.max(2,custom.length-1),v.hdark); drawStops(); U.store.set('bgCustom',custom); draw(); };
+    A('prev').onclick=()=>{ const el=U.$('[data-k="seed"]',root); el.value=Math.max(1,+el.value-1); draw(); };
+    A('next').onclick=()=>{ const el=U.$('[data-k="seed"]',root); el.value=+el.value+1; draw(); };
+    draw();
     U.$('[data-back]',root).onclick=gallery;
     U.$('[data-rnd]',root).onclick=()=>{ U.$('[data-k="seed"]',root).value=Math.floor(Math.random()*99999); draw(); };
-    const name=o=>`${id}_${o.seed}_${o.w}x${o.h}`;
+    const name=o=>`${gid}_${o.seed}_${o.w}x${o.h}`; const bar=U.$('.progress div',root);
     U.$$('[data-x]',root).forEach(b=>b.onclick=async()=>{ b.disabled=true; const st=U.$('.bst',root);
       try{ const o=opts(), x=b.dataset.x;
-        if(x==='svg') U.download(new Blob([makeSVG(id,o.w,o.h,o)],{type:'image/svg+xml'}),name(o)+'.svg');
-        if(x==='png') U.download(await raster(makeSVG(id,o.w,o.h,o),o.w,o.h,'image/png'),name(o)+'.png');
-        if(x==='jpg') U.download(await raster(makeSVG(id,o.w,o.h,o),o.w,o.h,'image/jpeg',.95),name(o)+'.jpg');
+        if(x==='svg') U.download(new Blob([makeSVG(gid,o.w,o.h,o)],{type:'image/svg+xml'}),name(o)+'.svg');
+        if(x==='copy') U.copy(makeSVG(gid,o.w,o.h,o));
+        if(x==='png') U.download(await raster(makeSVG(gid,o.w,o.h,o),o.w,o.h,'image/png'),name(o)+'.png');
+        if(x==='jpg') U.download(await raster(makeSVG(gid,o.w,o.h,o),o.w,o.h,'image/jpeg',.95),name(o)+'.jpg');
+        if(x==='webp') U.download(await raster(makeSVG(gid,o.w,o.h,o),o.w,o.h,'image/webp',.95),name(o)+'.webp');
         if(x==='batch'){ const files=[], n=+o.v.batch;
-          for(let i=0;i<n;i++){ const oo=opts(o.seed+i); const svg=makeSVG(id,oo.w,oo.h,oo); files.push({name:name(oo)+'.svg',blob:new Blob([svg],{type:'image/svg+xml'})});
-            if(o.v.bjpg) files.push({name:name(oo)+'.jpg',blob:await raster(svg,oo.w,oo.h,'image/jpeg',.95)}); st.textContent=`${i+1}/${n} made…`; }
-          await U.zip(files,`${id}_variations.zip`); st.textContent='Downloaded ✓'; }
+          for(let i=0;i<n;i++){ const oo=opts(o.seed+i,o.v.bpal?i:null); const svg=makeSVG(gid,oo.w,oo.h,oo); files.push({name:name(oo)+'.svg',blob:new Blob([svg],{type:'image/svg+xml'})});
+            if(o.v.bjpg) files.push({name:name(oo)+'.jpg',blob:await raster(svg,oo.w,oo.h,'image/jpeg',.95)}); st.textContent=`${i+1}/${n} made…`; bar.style.width=`${(i+1)/n*100}%`; }
+          await U.zip(files,`${gid}_variations.zip`); st.textContent='Downloaded ✓'; bar.style.width='0'; }
       }catch(e){ U.toast(e.message); } finally{ b.disabled=false; } });
   };
   gallery();
+  return ()=>{ if(io) io.disconnect(); };
 }

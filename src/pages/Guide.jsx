@@ -6,7 +6,7 @@ import {
   Palette, Hash, Wand2, BadgeCheck, Grid3x3, Dices,
   SquareStack, Link2, Puzzle, Crown, TrendingUp,
   Globe, Languages,
-  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags,
+  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags, Video as VideoIcon,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -22,7 +22,7 @@ const ICONS = {
   palette: Palette, ascii: Hash, bento: LayoutGrid, promptGenerator: Wand2,
   ditherStudio: Grid3x3, halftoneStudio: Dices, usefulLinks: Link2,
   flowAiPro: Crown, adobeTracker: TrendingUp,
-  keywordTool: Tags, backgroundMaker: Layers, knitStudio: Grid2x2, creativeStudio: Aperture, studio3d: Box, animationStudio: Clapperboard, mapCreator: MapIcon, videoUpscaler: Film, imageToPsd: FileStack, pdfTools: FileText,
+  keywordTool: Tags, backgroundMaker: Layers, knitStudio: Grid2x2, creativeStudio: Aperture, studio3d: Box, animationStudio: Clapperboard, mapCreator: MapIcon, videoUpscaler: Film, imageToPsd: FileStack, pdfTools: FileText, videoMaker: VideoIcon,
   extensions: Puzzle,
 };
 

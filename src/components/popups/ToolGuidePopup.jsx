@@ -9,7 +9,7 @@ import {
   Sparkles, ImageMinus, FileSymlink, LayoutGrid,
   Palette, Hash, Wand2, BadgeCheck, Grid3x3, Dices,
   SquareStack, Link2,
-  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags,
+  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags, Video as VideoIcon,
 } from 'lucide-react';
 import TOOL_GUIDE from '../../data/toolGuide';
 
@@ -36,6 +36,7 @@ const ICONS = {
   videoUpscaler: Film,
   imageToPsd: FileStack,
   pdfTools: FileText,
+  videoMaker: VideoIcon,
 };
 
 const CATEGORY_COLORS = {
