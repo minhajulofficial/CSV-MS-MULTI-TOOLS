@@ -322,6 +322,7 @@ export const GROUP_OF_TAB = {
   announcements: 'overview',
   notifications: 'overview',
   users: 'money',
+  admins: 'system',
   payments: 'money',
   'pricing-tiers': 'money',
   'ai-providers': 'ai',

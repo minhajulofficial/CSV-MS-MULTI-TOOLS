@@ -4,7 +4,6 @@ import { useSiteSettings } from '../contexts/SettingsContext';
 import {
   consumeCredits,
   recordHistory,
-  isAdmin,
   DEFAULT_TOOLS,
 } from '../services/userService';
 import { getApiMode } from '../services/aiApi';
@@ -28,7 +27,7 @@ import { getCurrentSubscription, getSubscriptionStatus } from '../services/subsc
 let lastGateRefreshAt = 0;
 
 export function useToolGate(toolKey) {
-  const { currentUser, userDoc, loading: authLoading, refreshUserDoc } = useAuth();
+  const { currentUser, userDoc, loading: authLoading, refreshUserDoc, isAdminUser, adminRoleLoading } = useAuth();
   const { settings } = useSiteSettings();
   const [subscription, setSubscription] = useState(null);
   useEffect(() => {
@@ -42,7 +41,7 @@ export function useToolGate(toolKey) {
     const cost = Number(toolConfig.cost) || 0;
     const accessLevel = toolConfig.accessLevel || 'free';
     const enabled = toolConfig.enabled !== false;
-    const admin = isAdmin(currentUser);
+    const admin = !!isAdminUser;
     const credits = userDoc?.credits ?? 0;
     const plan = userDoc?.plan || 'free';
     const isPremium = plan && plan !== 'free';
@@ -55,7 +54,7 @@ export function useToolGate(toolKey) {
     // ('free'/0) — treating them as real used to flash a "Premium
     // tool" lock at paid users right after sign-in. Callers must
     // render a loading state while `loading` is true, never a lock.
-    const entitlementLoading = !!authLoading || (!!currentUser && !userDoc);
+    const entitlementLoading = !!authLoading || (!!currentUser && !userDoc) || (!!currentUser && !!adminRoleLoading);
 
     // Reasons the user cannot run, in priority order. The first non-null
     // reason wins. `null` means "go ahead".
@@ -135,6 +134,6 @@ export function useToolGate(toolKey) {
       subStatus,
       hasActiveSub,
     };
-  }, [toolKey, settings, currentUser, userDoc, subscription, authLoading, refreshUserDoc]);
+  }, [toolKey, settings, currentUser, userDoc, subscription, authLoading, refreshUserDoc, isAdminUser, adminRoleLoading]);
 }
 

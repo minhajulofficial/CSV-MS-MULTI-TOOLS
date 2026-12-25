@@ -19,6 +19,9 @@ import {
   subscribeToUserDoc,
   subscribeToTierApiKeys,
   consumeCredits,
+  subscribeToOwnAdminRole,
+  clearKnownAdminEmails,
+  isSuperAdmin,
 } from '../services/userService';
 import { setAdminKeys, setCurrentUserPlan, setTierAdminKeys, hydrateApiKeysFromCloud, setIdTokenProvider, setCurrentUserUid } from '../services/aiApi';
 import { resetKeySyncCache } from '../services/keySync';
@@ -41,6 +44,14 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
   const [extConfig, setExtConfig] = useState(DEFAULT_EXTENSION_CONFIG);
+  // Admin role: 'superadmin' | 'admin' | null. Super Admin resolves
+  // instantly from the hardcoded email; regular Admins resolve from
+  // their admins/{email} doc (live, so removal takes effect without
+  // reload). adminRoleLoading is true only while that first check is
+  // in flight for a signed-in non-superadmin — UI must not flash
+  // admin controls or bounce an Admin off /admin during it.
+  const [adminRole, setAdminRole] = useState(null);
+  const [adminRoleLoading, setAdminRoleLoading] = useState(false);
 
   // Wire the Firebase ID-token provider for server-side pool calls
   // (POST /api/ai-pool). The token is fetched fresh on every pool call;
@@ -132,6 +143,7 @@ export function AuthProvider({ children }) {
 
     let unsubscribeDoc = null;
     let unsubscribeTier = null;
+    let unsubscribeAdminRole = null;
     let currentTier = null;
     // Firestore removes an errored onSnapshot listener, so a transient
     // error (live: "INTERNAL ASSERTION FAILED" right after sign-in)
@@ -198,7 +210,20 @@ export function AuthProvider({ children }) {
         unsubscribeDoc();
         unsubscribeDoc = null;
       }
+      if (unsubscribeAdminRole) { unsubscribeAdminRole(); unsubscribeAdminRole = null; }
+      clearKnownAdminEmails();
       if (user) {
+        if (isSuperAdmin(user)) {
+          setAdminRole('superadmin');
+          setAdminRoleLoading(false);
+        } else {
+          setAdminRole(null);
+          setAdminRoleLoading(true);
+        }
+        unsubscribeAdminRole = subscribeToOwnAdminRole(user, (role) => {
+          setAdminRole(role);
+          setAdminRoleLoading(false);
+        });
         // Wire the per-user key store (PLAN3) BEFORE hydration reads
         // it: from here on the local store is this user's namespaced
         // bucket, never the retired device-wide one.
@@ -242,6 +267,8 @@ export function AuthProvider({ children }) {
         // No signed-in user: the per-user key store is empty from here
         // on (PLAN3) — the retired device-wide bucket is never read.
         setCurrentUserUid(null);
+        setAdminRole(null);
+        setAdminRoleLoading(false);
         // Drop the debounce snapshot so the next sign-in's first
         // mirror to Firestore isn't suppressed as a duplicate.
         resetKeySyncCache();
@@ -265,6 +292,7 @@ export function AuthProvider({ children }) {
       if (unsubscribeTier) {
         try { unsubscribeTier(); } catch {}
       }
+      if (unsubscribeAdminRole) unsubscribeAdminRole();
       try { unsubscribeExtConfig(); } catch {}
       unsubscribe();
     };
@@ -274,6 +302,10 @@ export function AuthProvider({ children }) {
     currentUser,
     userDoc,
     loading,
+    adminRole,
+    adminRoleLoading,
+    isAdminUser: adminRole !== null,
+    isSuperAdminUser: adminRole === 'superadmin',
     authError,
     signup,
     login,

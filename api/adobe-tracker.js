@@ -52,6 +52,7 @@
 
 const crypto = require('crypto');
 const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
+const { resolveAdminRole } = require('./_lib/adminRoles');
 const { decryptPoolKey, encryptPoolKey, hashPoolKey, PoolDisabledError } = require('./_lib/poolCrypto');
 const {
   MAX_AUTH_FAILURES,
@@ -104,7 +105,8 @@ const PROVIDER = String(process.env.ADOBE_TRACKER_PROVIDER || 'mock').toLowerCas
 const APIFY_TOKEN = process.env.APIFY_TOKEN || '';
 const APIFY_ACTOR = process.env.APIFY_ACTOR || 'igolaizola~adobe-stock-scraper';
 const ADOBE_API_KEY = process.env.ADOBE_API_KEY || '';
-const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'minhajulofficial.bd@gmail.com').toLowerCase();
+// Super Admin email is hardcoded in ./_lib/adminRoles.js; regular
+// Admins are admins/{email} docs (old ADMIN_EMAIL env override retired).
 const USAGE_COLLECTION = 'tracker_usage';
 const SITE_KEYS_DOC = { collection: 'app_config', id: 'adobe_tracker' };
 
@@ -1423,7 +1425,7 @@ module.exports = async function handler(req, res) {
   // Plan limits + own key — all server-side, never trusted from client.
   // Loaded before validation so ?action=status works without search params.
   const cfg = await getTrackerCfg();
-  const isAdmin = !!email && email === ADMIN_EMAIL;
+  const isAdmin = (await resolveAdminRole(getDb(), email)) !== null;
   let plan = 'free';
   let userKey = '';
   let userData = {};

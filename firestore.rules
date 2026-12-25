@@ -7,10 +7,21 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // The single admin email that has elevated privileges (case-insensitive).
-    function isAdmin() {
+    // Super Admin: the single hardcoded email with full privileges.
+    // Can never be removed/demoted via UI or data (case-insensitive).
+    function isSuperAdmin() {
       return request.auth != null
         && request.auth.token.email.matches('(?i)^minhajulofficial\\.bd@gmail\\.com$');
+    }
+
+    // Admin = Super Admin OR a listed Admin (admins/{lowercaseEmail}
+    // doc exists). The exists() read is what lets a regular Admin use
+    // every admin-gated collection exactly like the Super Admin.
+    function isAdmin() {
+      return isSuperAdmin()
+        || (request.auth != null
+            && request.auth.token.email != null
+            && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
     }
 
     function isSignedIn() {
@@ -154,6 +165,20 @@ service cloud.firestore {
     match /settings/flowai {
       allow read: if true;
       allow write: if isAdmin();
+    }
+
+    // Admin roles — one doc per regular Admin, id = lowercase email.
+    // ONLY the Super Admin can create/update/delete (add/remove Admins);
+    // a regular Admin cannot promote anyone, including themselves.
+    // Read: the Super Admin (management list) or the Admin themselves
+    // (own role check) — admin emails are not public and cannot be
+    // listed by anyone else. The Super Admin has no doc here and
+    // needs none: isSuperAdmin() above is hardcoded.
+    match /admins/{email} {
+      allow get: if isSuperAdmin()
+        || (request.auth != null && request.auth.token.email != null && request.auth.token.email.lower() == email);
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isSuperAdmin();
     }
 
     // Useful Links catalog (admin "Useful Links" tab ↔ /tools/useful-links).

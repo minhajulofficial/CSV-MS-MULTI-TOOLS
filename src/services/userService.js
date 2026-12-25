@@ -25,7 +25,117 @@ import {
   notifyPlanActivated,
 } from './notificationService';
 
-export const ADMIN_EMAIL = 'minhajulofficial.bd@gmail.com';
+import {
+  SUPER_ADMIN_EMAIL,
+  ADMIN_EMAIL,
+  normalizeEmail,
+  emailOf,
+  isSuperAdmin,
+  validateNewAdminEmail,
+  resolveAdminRole,
+  canManageAdmins,
+} from './adminRoles';
+
+export { SUPER_ADMIN_EMAIL, ADMIN_EMAIL, isSuperAdmin, canManageAdmins };
+
+// ── Admin roles (Super Admin + Admins) ──────────────────────────────
+// Super Admin: hardcoded email, full access, can add/remove Admins,
+// can never be removed. Admins: Firestore `admins/{lowercaseEmail}`
+// docs, writable only by the Super Admin (firestore.rules). The
+// client cache below holds admin emails this session has verified
+// (own role check + the Super Admin's management list) so the many
+// synchronous isAdmin(currentUser) call sites keep working. The
+// cache is a UI convenience only — Firestore rules and the api/*
+// endpoints re-verify from the auth token, never from the client.
+const knownAdminEmails = new Set();
+
+export function rememberAdminEmail(email, isAdminFlag) {
+  const normalized = normalizeEmail(email);
+  if (!normalized || normalized === SUPER_ADMIN_EMAIL) return;
+  if (isAdminFlag) knownAdminEmails.add(normalized);
+  else knownAdminEmails.delete(normalized);
+}
+
+export function clearKnownAdminEmails() {
+  knownAdminEmails.clear();
+}
+
+/**
+ * Live-subscribe to the signed-in user's own admin doc.
+ * Calls onRole('superadmin' | 'admin' | null). Super Admin resolves
+ * synchronously with no Firestore read (never locked out by an
+ * outage). Lookup errors fail closed to null. Returns unsubscribe.
+ */
+export function subscribeToOwnAdminRole(user, onRole, onError) {
+  const email = emailOf(user);
+  if (!email) { onRole(null); return () => {}; }
+  if (email === SUPER_ADMIN_EMAIL) { onRole('superadmin'); return () => {}; }
+  return onSnapshot(
+    doc(db, 'admins', email),
+    (snap) => {
+      const role = snap.exists() ? 'admin' : null;
+      rememberAdminEmail(email, role === 'admin');
+      onRole(role);
+    },
+    (err) => {
+      rememberAdminEmail(email, false);
+      onRole(null);
+      if (onError) onError(err);
+    },
+  );
+}
+
+/** Super Admin only (rules enforce): list all Admin docs. */
+export async function listAdmins() {
+  const snap = await getDocs(collection(db, 'admins'));
+  const admins = [];
+  snap.forEach((d) => {
+    const data = d.data() || {};
+    admins.push({
+      email: normalizeEmail(data.email || d.id),
+      addedBy: data.addedBy || '',
+      addedAt: data.addedAt || null,
+    });
+  });
+  admins.sort((a, b) => a.email.localeCompare(b.email));
+  admins.forEach((a) => rememberAdminEmail(a.email, true));
+  return admins;
+}
+
+/**
+ * Super Admin only (rules enforce; this guard is defence-in-depth).
+ * Validates format/dedupe/superadmin before writing admins/{email}.
+ */
+export async function addAdmin(actorUser, value, existingEmails = []) {
+  if (!canManageAdmins(actorUser)) {
+    throw new Error('Only the Super Admin can add Admins.');
+  }
+  const check = validateNewAdminEmail(value, existingEmails);
+  if (!check.ok) throw new Error(check.error);
+  await setDoc(doc(db, 'admins', check.email), {
+    email: check.email,
+    role: 'admin',
+    addedBy: emailOf(actorUser),
+    addedAt: serverTimestamp(),
+  });
+  rememberAdminEmail(check.email, true);
+  return check.email;
+}
+
+/** Super Admin only. The Super Admin email can never be removed. */
+export async function removeAdmin(actorUser, value) {
+  if (!canManageAdmins(actorUser)) {
+    throw new Error('Only the Super Admin can remove Admins.');
+  }
+  const email = normalizeEmail(value);
+  if (email === SUPER_ADMIN_EMAIL) {
+    throw new Error('The Super Admin cannot be removed.');
+  }
+  await deleteDoc(doc(db, 'admins', email));
+  rememberAdminEmail(email, false);
+  return email;
+}
+
 export const DEFAULT_NEW_USER_CREDITS = 50;
 export const DEFAULT_GENERATION_COST = 1;
 
@@ -338,14 +448,18 @@ export const DEFAULT_CREDIT_RESET = {
 };
 
 export function isAdmin(user) {
-  return !!user && user.email === ADMIN_EMAIL;
+  return resolveAdminRole(user, knownAdminEmails) !== null;
+}
+
+export function adminRoleOf(user) {
+  return resolveAdminRole(user, knownAdminEmails);
 }
 
 // True when the user is on a paid plan (or is the admin). Admin counts as
 // premium so they can preview locked/premium-gated options.
 export function isPremium(userOrDoc) {
   if (!userOrDoc) return false;
-  if (userOrDoc.email === ADMIN_EMAIL) return true;
+  if (resolveAdminRole(userOrDoc, knownAdminEmails) !== null) return true;
   const plan = userOrDoc.plan;
   if (typeof plan === 'string' && plan.toLowerCase() !== 'free') return true;
   return false;

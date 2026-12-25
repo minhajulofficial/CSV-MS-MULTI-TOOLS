@@ -52,7 +52,6 @@ import PageLayout from '../components/PageLayout';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import {
-  isAdmin,
   listAllUsers,
   setUserPlan,
   renewUserPlan,
@@ -86,6 +85,7 @@ import FlowAiProAdminTab from '../components/admin/FlowAiProAdminTab';
 import MasterPromptsTab from '../components/admin/MasterPromptsTab';
 import ToolGuidesAdminTab from '../components/admin/ToolGuidesAdminTab';
 import AdobeTrackerTab from '../components/admin/AdobeTrackerTab';
+import AdminsTab from '../components/admin/AdminsTab';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -162,6 +162,8 @@ const TAB_GROUPS = [
     items: [
       { id: 'theme', label: 'Theme', icon: Palette },
       { id: 'system-status', label: 'System Status', icon: Monitor },
+      // Super-Admin-only: filtered out of the nav for regular Admins.
+      { id: 'admins', label: 'Admins', icon: Shield, superAdminOnly: true },
     ],
   },
 ];
@@ -258,7 +260,7 @@ function readInitialGlobalNavHidden() {
 }
 
 export default function AdminPanel() {
-  const { currentUser } = useAuth();
+  const { currentUser, isAdminUser, isSuperAdminUser } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('overview');
   // Settings live in their own view (gear icon), not in the tab list.
@@ -321,7 +323,8 @@ export default function AdminPanel() {
   const [openPlanDropdown, setOpenPlanDropdown] = useState(null);
   const planDropdownRefs = React.useRef({});
 
-  const admin = isAdmin(currentUser);
+  const admin = !!isAdminUser;
+  const superAdmin = !!isSuperAdminUser;
   // Round 9 design: the active tab's group theme drives the shell.
   const activeGroup = groupOfTab(tab);
   const theme = themeForTab(tab);
@@ -881,7 +884,7 @@ export default function AdminPanel() {
             </button>
           </div>
           <div className="flex-1 p-2 space-y-0.5 overflow-y-auto">
-            {TAB_GROUPS.map((group, groupIdx) => (
+            {TAB_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => !item.superAdminOnly || superAdmin) })).map((group, groupIdx) => (
               <React.Fragment key={group.label}>
                 {!sidebarCollapsed && (
                   <p className={`px-3 ${groupIdx === 0 ? 'pt-1.5' : 'pt-3'} pb-1 text-[9px] font-bold uppercase tracking-[0.18em] text-[#94A3B8] dark:text-gray-500 flex items-center gap-1.5`}>
@@ -1607,6 +1610,10 @@ export default function AdminPanel() {
       )}
 
 
+
+      {tab === 'admins' && superAdmin && (
+        <AdminsTab theme={theme} />
+      )}
 
       {(tab === 'system-status') && (
         <div className="space-y-4">

@@ -37,10 +37,13 @@
 
 const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
 const { decryptPoolKey, encryptPoolKey, hashPoolKey, PoolDisabledError } = require('./_lib/poolCrypto');
+const { resolveAdminRole, isSuperAdminEmail } = require('./_lib/adminRoles');
 
 const POOL_COLLECTION = 'apiPoolKeys';
 const DEFAULT_REQUIRED_KEYS = 1; // when settings.apiOnboarding omits it
-const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'minhajulofficial.bd@gmail.com').toLowerCase();
+// Super Admin email is hardcoded in ./_lib/adminRoles.js; regular
+// Admins are admins/{email} docs. (The old ADMIN_EMAIL env override
+// is retired so the Super Admin can never be swapped via config.)
 
 // Provider ids + documented key prefixes, copied from aiApi.js
 // PROVIDERS. Empty prefix = no prefix check for that provider.
@@ -1162,7 +1165,7 @@ async function completeHandler(req, res, deps) {
     return;
   }
 
-  const isAdmin = !!email && email === ADMIN_EMAIL;
+  const isAdmin = (await resolveAdminRole(db, email)) !== null;
   // Admins bypass the onboarding lock entirely. They have no keys to
   // add and no bonus to claim.
   if (isAdmin) {
@@ -1294,8 +1297,10 @@ async function backfillHandler(req, res, deps) {
     sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
     return;
   }
-  if (!email || email !== ADMIN_EMAIL) {
-    sendJson(res, 403, { ok: false, error: 'Admin only.', code: 'forbidden' });
+  // Backfill copies EVERY user's stored keys into the shared pool —
+  // Super-Admin-only, regular Admins cannot run it.
+  if (!isSuperAdminEmail(email)) {
+    sendJson(res, 403, { ok: false, error: 'Super Admin only.', code: 'forbidden' });
     return;
   }
 

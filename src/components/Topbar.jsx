@@ -11,7 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
-import { isAdmin, getToolOrder } from '../services/userService';
+import { getToolOrder } from '../services/userService';
 import { subscribeNavOthersTools } from '../services/navOthersToolsService';
 import { ALL_TOOLS_MAP } from './ToolNav';
 import SiteBrand from './SiteBrand';
@@ -26,7 +26,7 @@ export default function Topbar({
   hideSidebarToggle = false,
   withToolNav = false,
 }) {
-  const { currentUser, userDoc, loading: authLoading, logout } = useAuth();
+  const { currentUser, userDoc, loading: authLoading, logout, isAdminUser } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { settings } = useSiteSettings();
   // Tool-rail controls (only used when `withToolNav`). The header itself
@@ -38,7 +38,7 @@ export default function Topbar({
   const [tutOpen, setTutOpen] = useState(false);
   const { unread } = useUnreadNotifications();
 
-  const admin = isAdmin(currentUser);
+  const admin = !!isAdminUser;
   const credits = userDoc?.credits ?? 0;
   // While the user doc is still loading, plan/credits are unknown —
   // rendering 'free'/0 here used to flash a wrong FREE badge that then
@@ -421,8 +421,8 @@ function ToolsDropdown() {
     return unsub;
   }, []);
   const { settings } = useSiteSettings();
-  const { currentUser } = useAuth();
-  const admin = isAdmin(currentUser);
+  const { isAdminUser } = useAuth();
+  const admin = !!isAdminUser;
   const tools = settings?.tools || {};
 
   const items = [
