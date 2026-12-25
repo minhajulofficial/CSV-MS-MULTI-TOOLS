@@ -9,6 +9,7 @@ import {
  Ban,
  Upload,
  Sparkles,
+ Download,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
@@ -200,6 +201,29 @@ export default function Events() {
   return map;
  }, [monthEvents]);
 
+ // Download the shown month's events as calendar reminders (.ics) set
+ // `leadDays` before each event, so the upload deadline pops up in
+ // Google Calendar / Outlook / Apple Calendar.
+ const [leadDays, setLeadDays] = useState(60);
+ function downloadIcs() {
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmt = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  const esc = (t) => String(t).replace(/[\\;,]/g, (c) => `\\${c}`);
+  const items = monthEvents.map((e, i) => {
+   const date = new Date(year, e.month, e.day);
+   const due = new Date(date.getTime() - leadDays * 86400000);
+   return ['BEGIN:VEVENT', `UID:csvtree-${year}-${e.month}-${e.day}-${i}@csvtree`, `DTSTAMP:${fmt(new Date())}T000000Z`,
+    `DTSTART;VALUE=DATE:${fmt(due)}`, `SUMMARY:${esc(`Upload deadline: ${e.name}`)}`,
+    `DESCRIPTION:${esc(`${e.name} is on ${date.toDateString()}. Upload related content now so it ranks before the peak.`)}`, 'END:VEVENT'].join('\r\n');
+  });
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//CSV Tree//Events//EN', ...items, 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  a.download = `upload-deadlines-${MONTH_NAMES[month].toLowerCase()}-${year}.ics`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+ }
+
  function nextMonth() { setMonth((m) => (m + 1) % 12); }
  function prevMonth() { setMonth((m) => (m + 11) % 12); }
 
@@ -334,6 +358,19 @@ export default function Events() {
         ))}
        </div>
       </div>
+     </div>
+
+     <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs">
+      <label className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
+       Remind me
+       <select value={leadDays} onChange={(e) => setLeadDays(Number(e.target.value))} className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1">
+        {[30, 45, 60, 75, 90, 120].map((d) => <option key={d} value={d}>{d} days</option>)}
+       </select>
+       before each event
+      </label>
+      <button onClick={downloadIcs} disabled={!monthEvents.length} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-semibold disabled:opacity-40">
+       <Download size={12} /> Add {MONTH_NAMES_FULL[month]} deadlines to my calendar (.ics)
+      </button>
      </div>
 
      <div className="mt-8 flex flex-wrap items-center justify-center gap-1.5 p-1.5 rounded-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 max-w-fit mx-auto">

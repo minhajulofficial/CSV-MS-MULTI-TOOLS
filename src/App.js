@@ -58,6 +58,16 @@ const ToolSvgVectorizer = React.lazy(() => import('./pages/ToolSvgVectorizer'));
 const ToolIconBuilder = React.lazy(() => import('./pages/ToolIconBuilder'));
 const ToolVectorizerPro = React.lazy(() => import('./pages/ToolVectorizerPro'));
 const ToolAdobeTracker = React.lazy(() => import('./pages/ToolAdobeTracker'));
+const ToolKeywordTool = React.lazy(() => import('./pages/ToolKeywordTool'));
+const ToolBackgroundMaker = React.lazy(() => import('./pages/ToolBackgroundMaker'));
+const ToolKnitStudio = React.lazy(() => import('./pages/ToolKnitStudio'));
+const ToolCreativeStudio = React.lazy(() => import('./pages/ToolCreativeStudio'));
+const Tool3dStudio = React.lazy(() => import('./pages/Tool3dStudio'));
+const ToolAnimationStudio = React.lazy(() => import('./pages/ToolAnimationStudio'));
+const ToolMapCreator = React.lazy(() => import('./pages/ToolMapCreator'));
+const ToolVideoUpscaler = React.lazy(() => import('./pages/ToolVideoUpscaler'));
+const ToolImageToPsd = React.lazy(() => import('./pages/ToolImageToPsd'));
+const ToolPdfTools = React.lazy(() => import('./pages/ToolPdfTools'));
 const FlowAiProDetail = React.lazy(() => import('./pages/FlowAiProDetail'));
 const FlowAiProCheckout = React.lazy(() => import('./pages/FlowAiProCheckout'));
 
@@ -295,6 +305,106 @@ function AppRoutes() {
                     <ToolGateGuard toolKey="adobeTracker">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolAdobeTracker />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/keyword-tool"
+                  element={
+                    <ToolGateGuard toolKey="keywordTool">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolKeywordTool />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/background-maker"
+                  element={
+                    <ToolGateGuard toolKey="backgroundMaker">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolBackgroundMaker />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/knit-studio"
+                  element={
+                    <ToolGateGuard toolKey="knitStudio">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolKnitStudio />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/creative-studio"
+                  element={
+                    <ToolGateGuard toolKey="creativeStudio">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolCreativeStudio />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/3d-studio"
+                  element={
+                    <ToolGateGuard toolKey="studio3d">
+                      <Suspense fallback={<ToolFallback />}>
+                        <Tool3dStudio />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/animation-studio"
+                  element={
+                    <ToolGateGuard toolKey="animationStudio">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolAnimationStudio />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/map-creator"
+                  element={
+                    <ToolGateGuard toolKey="mapCreator">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolMapCreator />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/video-upscaler"
+                  element={
+                    <ToolGateGuard toolKey="videoUpscaler">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolVideoUpscaler />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/image-to-psd"
+                  element={
+                    <ToolGateGuard toolKey="imageToPsd">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolImageToPsd />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/pdf-tools"
+                  element={
+                    <ToolGateGuard toolKey="pdfTools">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolPdfTools />
                       </Suspense>
                     </ToolGateGuard>
                   }

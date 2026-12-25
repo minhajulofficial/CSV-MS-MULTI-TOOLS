@@ -8,6 +8,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import {
   Sparkles, ArrowRight, Lock, Coins, Star, ShieldCheck, Zap, Wrench, ImageMinus, ZoomIn, FileSymlink, LayoutGrid, Palette, Hash, SquareStack, Wand2, BadgeCheck, Grid3x3, Dices, Crown, TrendingUp, PenTool, Shapes,
+  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags,
 } from 'lucide-react';
 import Topbar from '../components/Topbar';
 import AdSlot from '../components/AdSlot';
@@ -34,6 +35,16 @@ const ICONS = {
   svgVectorizer: PenTool,
   iconBuilder: Star,
   vectorizerPro: Shapes,
+  keywordTool: Tags,
+  backgroundMaker: Layers,
+  knitStudio: Grid2x2,
+  creativeStudio: Aperture,
+  studio3d: Box,
+  animationStudio: Clapperboard,
+  mapCreator: MapIcon,
+  videoUpscaler: Film,
+  imageToPsd: FileStack,
+  pdfTools: FileText,
 };
 
 export default function Tools() {

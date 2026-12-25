@@ -1,0 +1,42 @@
+/* Scoped styles for the Studio tools (mounted inside .sf). Follows the site theme:
+   light by default, .dark on <html> for dark mode, accent = --th-primary. */
+.sf{--sf-panel:#fff;--sf-panel2:#f3f4f6;--sf-line:#e5e7eb;--sf-text:#111827;--sf-muted:#6b7280;--sf-acc:var(--th-primary,#10B981);--sf-ok:#059669;--sf-warn:#d97706;--sf-bad:#dc2626;color:var(--sf-text);font-size:14px;line-height:1.5}
+.dark .sf{--sf-panel:#111827;--sf-panel2:#1f2937;--sf-line:#1f2937;--sf-text:#f3f4f6;--sf-muted:#9ca3af;--sf-ok:#34d399;--sf-warn:#fbbf24;--sf-bad:#f87171}
+.sf *{box-sizing:border-box}
+.sf h3{margin:0 0 10px;font-size:15px;font-weight:700}
+.sf .sub{color:var(--sf-muted);margin-bottom:14px;font-size:13px}
+.sf .card{background:var(--sf-panel);border:1px solid var(--sf-line);border-radius:16px;padding:16px;margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.sf .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.sf .col{display:flex;flex-direction:column;gap:10px}
+.sf label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--sf-muted);font-weight:500}
+.sf label b{color:var(--sf-text)}
+.sf label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--sf-text)}
+.sf input,.sf select,.sf textarea{font:inherit;font-size:13px;color:var(--sf-text);background:var(--sf-panel2);border:1px solid var(--sf-line);border-radius:10px;padding:7px 10px;outline:none}
+.sf input:focus,.sf select:focus,.sf textarea:focus{border-color:var(--sf-acc)}
+.sf textarea{width:100%;min-height:70px;resize:vertical}
+.sf input[type=range]{padding:0;accent-color:var(--sf-acc);background:none;border:none}
+.sf input[type=color]{padding:2px;height:34px;width:48px}
+.sf input[type=checkbox]{width:16px;height:16px;accent-color:var(--sf-acc);padding:0}
+.sf button{font:inherit;font-size:13px;cursor:pointer;background:var(--sf-acc);border:none;color:#fff;font-weight:600;border-radius:10px;padding:8px 14px;transition:filter .15s}
+.sf button:hover{filter:brightness(1.07)}
+.sf button.sec{background:var(--sf-panel2);border:1px solid var(--sf-line);color:var(--sf-text)}
+.sf button.small{padding:4px 10px;font-size:12px}
+.sf button:disabled{opacity:.5;cursor:not-allowed}
+.sf .drop{border:2px dashed var(--sf-line);border-radius:14px;padding:26px;text-align:center;color:var(--sf-muted);cursor:pointer;transition:.15s}
+.sf .drop:hover,.sf .drop.over{border-color:var(--sf-acc);color:var(--sf-text)}
+.sf .split{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}
+.sf .preview{background:repeating-conic-gradient(#e9eaee 0 25%,#f6f7f9 0 50%) 0/20px 20px;border-radius:16px;min-height:360px;display:flex;align-items:center;justify-content:center;overflow:auto;padding:10px;border:1px solid var(--sf-line)}
+.dark .sf .preview{background:repeating-conic-gradient(#161b22 0 25%,#1d232c 0 50%) 0/20px 20px}
+.sf .preview canvas,.sf .preview img,.sf .preview svg{max-width:100%;max-height:75vh}
+.sf table{width:100%;border-collapse:collapse}.sf td,.sf th{border-bottom:1px solid var(--sf-line);padding:8px;vertical-align:top;text-align:left}
+.sf th{color:var(--sf-muted);font-weight:500;font-size:12px}
+.sf .thumb{width:96px;height:96px;object-fit:cover;border-radius:10px;background:#000}
+.sf .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;background:var(--sf-panel2);border:1px solid var(--sf-line)}
+.sf .ok{color:var(--sf-ok)}.sf .warn{color:var(--sf-warn)}.sf .bad{color:var(--sf-bad)}.sf .muted{color:var(--sf-muted)}
+.sf .progress{height:6px;background:var(--sf-panel2);border-radius:99px;overflow:hidden}.sf .progress>div{height:100%;background:var(--sf-acc);width:0;transition:width .2s}
+.sf .swatches{display:flex;flex-wrap:wrap;gap:10px}
+.sf .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.sf .small{font-size:12px}
+.sf .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.sf-toast{position:fixed;bottom:20px;right:20px;background:#111827;color:#fff;padding:10px 16px;border-radius:10px;z-index:9999;box-shadow:0 8px 24px rgba(0,0,0,.3);font-size:13px}
+@media(max-width:900px){.sf .split,.sf .grid2{grid-template-columns:1fr}}

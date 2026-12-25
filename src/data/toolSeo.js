@@ -457,6 +457,170 @@ export const TOOL_SEO = {
       breadcrumbLd('/tools/useful-links', 'Useful Links'),
     ],
   },
+  keywordTool: {
+    title: "Keyword Tool — Competitor keyword analyser, keyword cleaner and Adobe Stock keyword explorer",
+    description:
+      "Analyse the keywords of best-selling assets, clean and de-duplicate your keyword lists, strip trademarks and explore the built-in Adobe Stock keyword list.",
+    keywords: [
+      "keyword tool",
+      "adobe stock keywords",
+      "keyword research",
+      "microstock keywords",
+      "keyword cleaner",
+      "competitor keywords",
+    ],
+    jsonLd: [
+      softwareLd({ name: "Keyword Tool", slug: '/tools/keyword-tool', description: "Competitor keyword analyser, keyword cleaner and Adobe Stock keyword explorer." }),
+      breadcrumbLd('/tools/keyword-tool', "Keyword Tool"),
+    ],
+  },
+  backgroundMaker: {
+    title: "Background Maker — Procedural vector backgrounds with endless variations — SVG, PNG and JPG up to 8K, batch ZIP",
+    description:
+      "Procedural vector backgrounds — seamless patterns, abstract, geometric, halftone, tech, terrazzo, gradient, 3D mesh, luxury and more. Endless variations by seed, SVG / PNG / JPG up to 8K, and batch ZIPs of 10, 25 or 50 variations.",
+    keywords: [
+      "background maker",
+      "pattern generator",
+      "svg background",
+      "abstract background generator",
+      "seamless pattern maker",
+      "vector background",
+    ],
+    jsonLd: [
+      softwareLd({ name: "Background Maker", slug: '/tools/background-maker', description: "Procedural vector backgrounds with endless variations — SVG, PNG and JPG up to 8K, batch ZIP." }),
+      breadcrumbLd('/tools/background-maker', "Background Maker"),
+    ],
+  },
+  knitStudio: {
+    title: "Knit Pattern Studio — Image to knit / cross-stitch / pixel chart with legend — SVG, PNG and CSV",
+    description:
+      "Turn any image into a knitting, cross-stitch or pixel chart — reduced colours, grid, symbols, row numbers and a colour legend with stitch counts. Export SVG (vector), PNG or a CSV grid.",
+    keywords: [
+      "knitting chart maker",
+      "cross stitch pattern generator",
+      "pixel art chart",
+      "image to knit pattern",
+      "stitch chart",
+    ],
+    jsonLd: [
+      softwareLd({ name: "Knit Pattern Studio", slug: '/tools/knit-studio', description: "Image to knit / cross-stitch / pixel chart with legend — SVG, PNG and CSV." }),
+      breadcrumbLd('/tools/knit-studio', "Knit Pattern Studio"),
+    ],
+  },
+  creativeStudio: {
+    title: "Creative Studio — WebGL shader art — 15 presets, 6K stills and seamless 4K loop videos",
+    description:
+      "GPU shader backgrounds — liquid gradients, aurora, plasma, marble, voronoi, kaleidoscope, metaballs and more. Export 6K stills or record seamless looping videos in Full HD or 4K.",
+    keywords: [
+      "shader background",
+      "animated gradient",
+      "looping background video",
+      "4k background loop",
+      "webgl art",
+    ],
+    jsonLd: [
+      softwareLd({ name: "Creative Studio", slug: '/tools/creative-studio', description: "WebGL shader art — 15 presets, 6K stills and seamless 4K loop videos." }),
+      breadcrumbLd('/tools/creative-studio', "Creative Studio"),
+    ],
+  },
+  studio3d: {
+    title: "3D Studio — SVG to 3D — PBR materials, transparent PNG up to 6K, GLB and turntable video",
+    description:
+      "Extrude any SVG logo, icon or lettering into a lit 3D object with glossy, metal, chrome, glass, clay or balloon materials. Export transparent PNG up to 6K, a GLB 3D file or a 360° turntable video.",
+    keywords: [
+      "svg to 3d",
+      "3d logo maker",
+      "3d text",
+      "extrude svg",
+      "3d render online",
+      "glb export",
+    ],
+    jsonLd: [
+      softwareLd({ name: "3D Studio", slug: '/tools/3d-studio', description: "SVG to 3D — PBR materials, transparent PNG up to 6K, GLB and turntable video." }),
+      breadcrumbLd('/tools/3d-studio', "3D Studio"),
+    ],
+  },
+  animationStudio: {
+    title: "Animation Studio — Animate SVGs — MP4/WebM video, animated SVG and HTML5 export",
+    description:
+      "Animate any SVG element by element — line draw, fade, pop, slide, spin or drop with stagger, easing and an idle loop. Export MP4 / WebM video, animated SVG or an HTML5 page.",
+    keywords: [
+      "svg animation",
+      "animate svg online",
+      "line drawing animation",
+      "svg to mp4",
+      "animated svg maker",
+    ],
+    jsonLd: [
+      softwareLd({ name: "Animation Studio", slug: '/tools/animation-studio', description: "Animate SVGs — MP4/WebM video, animated SVG and HTML5 export." }),
+      breadcrumbLd('/tools/animation-studio', "Animation Studio"),
+    ],
+  },
+  mapCreator: {
+    title: "Map Creator — Vector world maps — highlights, markers, routes; SVG, PNG and animated video",
+    description:
+      "Vector world maps in six projections with flat, dotted, outline or neon styles. Highlight countries, add city markers and curved flight routes, then export SVG, PNG up to 8K or an animated video.",
+    keywords: [
+      "world map maker",
+      "vector map generator",
+      "dotted world map",
+      "flight route map",
+      "animated map video",
+    ],
+    jsonLd: [
+      softwareLd({ name: "Map Creator", slug: '/tools/map-creator', description: "Vector world maps — highlights, markers, routes; SVG, PNG and animated video." }),
+      breadcrumbLd('/tools/map-creator', "Map Creator"),
+    ],
+  },
+  videoUpscaler: {
+    title: "Video Upscaler — Upscale videos to 1080p, 2K or 4K in the browser, audio included",
+    description:
+      "Upscale videos to 1080p, 2K or 4K on your GPU with bicubic scaling and adaptive sharpening, keeping the original audio. Everything runs in your browser.",
+    keywords: [
+      "video upscaler",
+      "upscale video to 4k",
+      "video enhancer online",
+      "1080p to 4k",
+      "browser video upscaler",
+    ],
+    jsonLd: [
+      softwareLd({ name: "Video Upscaler", slug: '/tools/video-upscaler', description: "Upscale videos to 1080p, 2K or 4K in the browser, audio included." }),
+      breadcrumbLd('/tools/video-upscaler', "Video Upscaler"),
+    ],
+  },
+  imageToPsd: {
+    title: "Image to PSD — Split images into editable Photoshop layers and download a layered PSD",
+    description:
+      "Split an image into editable Photoshop layers — colour separation, AI subject and background, tonal bands or line art plus colour — and download a real layered PSD.",
+    keywords: [
+      "image to psd",
+      "layer separation",
+      "jpg to psd layers",
+      "color separation psd",
+      "photo to layers",
+    ],
+    jsonLd: [
+      softwareLd({ name: "Image to PSD", slug: '/tools/image-to-psd', description: "Split images into editable Photoshop layers and download a layered PSD." }),
+      breadcrumbLd('/tools/image-to-psd', "Image to PSD"),
+    ],
+  },
+  pdfTools: {
+    title: "PDF Tools — Merge, split, convert, watermark, number and compress PDFs — offline",
+    description:
+      "Merge, split, extract, delete, reorder, rotate and duplicate pages, convert images to PDF and PDF to JPG/PNG, add watermarks and page numbers, compress and edit metadata — offline in your browser.",
+    keywords: [
+      "pdf tools",
+      "merge pdf",
+      "split pdf",
+      "pdf to jpg",
+      "compress pdf",
+      "add page numbers pdf",
+    ],
+    jsonLd: [
+      softwareLd({ name: "PDF Tools", slug: '/tools/pdf-tools', description: "Merge, split, convert, watermark, number and compress PDFs — offline." }),
+      breadcrumbLd('/tools/pdf-tools', "PDF Tools"),
+    ],
+  },
 };
 
 export function getToolSeo(toolKey) {

@@ -4,6 +4,7 @@ import {
   Bell, Code2, Settings, Moon, Sun, LogOut, Shield, History,
   PanelLeftClose, PanelLeft, RefreshCw, CircleDot, Coins, CreditCard, DollarSign,
   Code, BookOpen, Sparkles, ImageMinus, ZoomIn, LayoutGrid, Palette, Hash, Calendar,   ChevronDown, FileSymlink, Scissors, SquareStack, Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, ExternalLink, Puzzle, Eraser, Crown, BarChart3, Menu, X, Search, PenTool, Shapes,
+  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags,
 } from 'lucide-react';
 import { Discord as DiscordIcon } from './icons/SocialIcons';
 import { useAuth } from '../contexts/AuthContext';
@@ -408,7 +409,7 @@ function ToolsDropdown() {
   React.useEffect(() => {
     const unsub = subscribeNavOthersTools((list) => {
       if (list && list.length) {
-        const ICON_MAP = { Shapes, PenTool, Star, FileSymlink, Palette, Hash, LayoutGrid, Link2, BadgeCheck, Grid3x3, Dices, Sparkles, Scissors, ImageMinus, SquareStack, Wand2, Puzzle, Eraser, Crown, BarChart3 };
+        const ICON_MAP = { Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map: MapIcon, Tags, Shapes, PenTool, Star, FileSymlink, Palette, Hash, LayoutGrid, Link2, BadgeCheck, Grid3x3, Dices, Sparkles, Scissors, ImageMinus, SquareStack, Wand2, Puzzle, Eraser, Crown, BarChart3 };
         const mapped = list.filter((t) => t.enabled !== false).sort((a,b) => (a.order||0)-(b.order||0)).map((t) => ({
           key: t.key || t.id, to: t.to, label: t.label, Icon: ICON_MAP[t.icon] || FileSymlink,
         }));
