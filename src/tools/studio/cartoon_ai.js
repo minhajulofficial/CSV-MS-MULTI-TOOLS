@@ -3,8 +3,8 @@
 // Gemini / Groq / Mistral / OpenRouter / Cloudflare with key rotation and fallback).
 // Voices use Gemini TTS (the only enabled free provider with Bangla TTS),
 // rotating across ALL available Gemini keys — see cartoon_tts.js.
-import { runVisionAi, getApiKeys, getAdminKeys, buildAttemptPlan, isProviderEnabled } from '../../services/aiApi';
-import { createTtsEngine } from './cartoon_tts';
+import { runVisionAi, getApiKeys, getAdminKeys, buildAttemptPlan, isProviderEnabled, callPoolTts, getPoolKeyCount, getCurrentUserPlan, isIncludedApiUser } from '../../services/aiApi';
+import { createTtsEngine, vaultVoiceAllowedForPlan, voiceEntriesForPlan } from './cartoon_tts';
 
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -101,17 +101,34 @@ Return ONLY JSON: {"text":"..."}`;
 }
 
 // ── Gemini TTS (key rotation + pacing, see cartoon_tts.js) ──
-// Key order reuses the site router's attempt plan: the user's own Gemini
-// keys first (active, then least-recently-used, cooldown-aware), then the
-// admin key. The pool slot is skipped — the shared pool serves text/vision
-// only, it cannot return audio. Groq/Cloudflare/OpenRouter cannot serve
+// Key order reuses the site router's attempt plan exactly: the user's
+// own Gemini keys first (active, then least-recently-used,
+// cooldown-aware), then the vault (shared pool — one entry here; the
+// server picks/switches pooled keys and returns only audio, the keys
+// never reach the browser), then the admin key as final safety net.
+// API mode / plan / provider toggles therefore apply to voice exactly
+// as they do to text (mode 3 admin-only excludes the vault, etc.).
+// One voice-only rule on top (user decision 2026-12-26): vault voice
+// is Pro/included-plan only — free users rotate own → admin and never
+// spend pooled TTS quota (server enforces this too, code
+// 'pool-plan-required'). Groq/Cloudflare/OpenRouter cannot serve
 // Bangla TTS, so switching happens across Gemini keys, not providers.
+export function vaultVoiceAllowed() {
+  return vaultVoiceAllowedForPlan(getCurrentUserPlan(), isIncludedApiUser());
+}
 export function geminiKeys() {
   const out = [];
   const seen = new Set();
   try {
     for (const slot of buildAttemptPlan()) {
-      if (slot.providerId !== 'gemini' || slot.source === 'pool') continue;
+      if (slot.providerId !== 'gemini') continue;
+      if (slot.source === 'pool') {
+        if (!seen.has('pool:gemini')) {
+          seen.add('pool:gemini');
+          out.push({ key: null, id: 'pool:gemini', source: 'pool' });
+        }
+        continue;
+      }
       for (const k of slot.keys || []) {
         if (k.keyValue && !seen.has(k.keyValue)) {
           seen.add(k.keyValue);
@@ -124,12 +141,38 @@ export function geminiKeys() {
     const legacy = getApiKeys().gemini || getAdminKeys().gemini || '';
     if (legacy) out.push({ key: legacy, source: 'legacy' });
   }
-  return out;
+  return voiceEntriesForPlan(out, getCurrentUserPlan(), isIncludedApiUser());
 }
-export function geminiKey() { const ks = geminiKeys(); return ks.length ? ks[0].key : ''; }
-export function geminiKeyCount() { return geminiKeys().length; }
+export function geminiKey() { const ks = geminiKeys().filter((e) => e.key); return ks.length ? ks[0].key : ''; }
+// Direct (browser-visible) Gemini keys only — own + admin. The vault
+// count is server-side; see geminiVoiceKeyInfo().
+export function geminiKeyCount() { return geminiKeys().filter((e) => e.key).length; }
+export function hasGeminiVoiceSource() { return geminiKeys().length > 0; }
 
-const ttsEngine = createTtsEngine({ getKeys: geminiKeys });
+// Honest key picture for the voice banner: own + admin counts from
+// the browser, vault healthy/total counts from the server (counts
+// only, never key values). vaultHealthy/vaultTotal are null when the
+// vault is not in the plan or its count could not be read — the UI
+// must say so instead of inventing a number. vaultAllowed=false on
+// the free plan (vault voice is Pro/included only): the banner then
+// shows own+admin only, with a short Pro note, and no vault count is
+// even requested.
+export async function geminiVoiceKeyInfo() {
+  const entries = geminiKeys();
+  const own = entries.filter((e) => e.source === 'user').length;
+  const admin = entries.filter((e) => e.source === 'admin' || e.source === 'legacy').length;
+  const vaultAllowed = vaultVoiceAllowed();
+  const vaultInPlan = entries.some((e) => e.source === 'pool');
+  let vaultHealthy = null;
+  let vaultTotal = null;
+  if (vaultInPlan) {
+    const counts = await getPoolKeyCount('gemini').catch(() => null);
+    if (counts) { vaultHealthy = counts.healthy; vaultTotal = counts.total; }
+  }
+  return { own, admin, direct: own + admin, vaultAllowed, vaultInPlan, vaultHealthy, vaultTotal };
+}
+
+const ttsEngine = createTtsEngine({ getKeys: geminiKeys, callPool: callPoolTts });
 export function tts(text, voice, style, signal, onNote) {
   return ttsEngine.tts(text, voice, style, signal, onNote);
 }

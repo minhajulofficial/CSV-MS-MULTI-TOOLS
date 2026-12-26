@@ -1,4 +1,4 @@
-// POST /api/ai-pool — server-side shared API pool (five ops, one function).
+// POST /api/ai-pool — server-side shared API pool (seven ops, one function).
 //
 // The Hobby plan allows at most 12 Serverless Functions per deployment,
 // so the pool endpoints live here behind one function and are
@@ -11,16 +11,23 @@
 //                  completion credit bonus exactly once.
 //   op=backfill    admin-only: copy every key in the users/{uid}.apiKeys
 //                  mirrors into the pool (vault backfill).
+//   op=tts         Gemini TTS for Cartoon Story Maker voice: pick a
+//                  healthy pooled Gemini key, call Gemini TTS
+//                  server-side (switching pooled keys on quota/auth
+//                  failure), return only audio (base64).
+//   op=pool-count  healthy/total pooled-key counts for a provider
+//                  (counts only — never key values), for honest UI.
 //   op=verify      live-verify ONE key against its provider (used by
 //                  the client for proxied providers whose browser
 //                  calls are CORS-blocked). Verify-and-discard: the key
 //                  is never stored, never logged, never echoed back.
 //
 // The browser NEVER holds a pool key. It sends { providerId, prompt,
-// imageBase64?, mimeType?, maxTokens?, textMode? } with a Firebase ID
-// token; this function picks a healthy pool key for the provider from
-// Firestore `apiPoolKeys`, calls the provider server-side, and returns
-// only the generated text.
+// imageBase64?, mimeType?, maxTokens?, textMode? } (or, for op=tts,
+// { text, voice, style }) with a Firebase ID token; this function
+// picks a healthy pool key for the provider from Firestore
+// `apiPoolKeys`, calls the provider server-side, and returns only the
+// generated text / audio.
 //
 // Pool keys are AES-256-GCM encrypted at rest (see ./_lib/poolCrypto.js).
 // If POOL_KEY_SECRET is absent the pool is disabled and the caller gets
@@ -157,6 +164,18 @@ function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alread
 }
 const UPSTREAM_TIMEOUT_MS = 55_000; // just under the Vercel Hobby 60s cap
 const MAX_POOL_KEYS_PER_REQUEST = 2;
+// Gemini TTS (op=tts): free tier is ~3 requests/min and ~10/day per
+// key, so a voice batch must switch across MANY pooled keys. One TTS
+// request may try up to 6 pooled keys (429/auth answers are fast),
+// bounded by a 50s deadline so the function never hits the 60s cap.
+// Each pooled key also gets a server-side TTS pacing cooldown
+// (ttsCooldownUntil, 21s ≈ 3/min) after a TTS attempt — separate from
+// the text cooldownUntil so voice pacing never blocks text serving.
+const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
+const TTS_MAX_KEYS_PER_REQUEST = 6;
+const TTS_UPSTREAM_TIMEOUT_MS = 20_000;
+const TTS_DEADLINE_MS = 50_000;
+const TTS_KEY_COOLDOWN_MS = 21_000;
 const TRANSIENT_COOLDOWN_MS = 5 * 60 * 1000; // same as client KEY_REHAB_MS
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000; // same as client QUOTA_REHAB_MS
 const MAX_COOLDOWN_MS = 6 * 60 * 60 * 1000;
@@ -354,10 +373,10 @@ function normaliseContent(content) {
 // Fetch with a hard upstream timeout. Throws Error with `.status` when
 // the provider answered with an HTTP error (message = provider's own
 // human-readable reason, never key material).
-async function timedFetchJson(url, options, fetchImpl) {
+async function timedFetchJson(url, options, fetchImpl, timeoutMs) {
   const doFetch = fetchImpl || fetch;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || UPSTREAM_TIMEOUT_MS);
   let res;
   try {
     res = await doFetch(url, { ...options, signal: ctrl.signal });
@@ -462,6 +481,64 @@ async function callGemini(apiKey, prompt, imageBase64, mimeType, opts, fetchImpl
     return text;
   }
   throw lastErr || new Error('Gemini: all known models returned errors.');
+}
+
+// Gemini TTS with ONE pooled key. Request shapes mirror the client
+// engine (src/tools/studio/cartoon_tts.js): new format first, old
+// format on 400; 404 falls through to the next TTS model; 429/401/403
+// throw immediately so the caller switches to the next pooled key
+// (the same key would fail on every model). Returns audio only —
+// the key value is never included in the result or any error.
+async function callGeminiTts(apiKey, { text, voice, style }, fetchImpl, deadlineMs) {
+  let lastErr = null;
+  for (const model of TTS_MODELS) {
+    for (const fmt of ['new', 'old']) {
+      if (deadlineMs && Date.now() > deadlineMs) {
+        const err = new Error('Pool voice deadline reached.');
+        err.status = 504;
+        throw err;
+      }
+      const part = fmt === 'new'
+        ? { text, ...(style ? { speech_metadata: { style } } : {}) }
+        : { text: style ? `Say ${style}: ${text}` : text };
+      const voiceConfig = fmt === 'new' ? { voice } : { prebuiltVoiceConfig: { voiceName: voice } };
+      let data;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        data = await timedFetchJson(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [part] }],
+              generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig } },
+            }),
+          },
+          fetchImpl,
+          TTS_UPSTREAM_TIMEOUT_MS
+        );
+      } catch (e) {
+        lastErr = e;
+        if (e.status === 429 || e.status === 401 || e.status === 403 || e.status === 504) throw e;
+        if (e.status === 404) break; // model unavailable → next model
+        if (e.status === 400) continue; // try the other request format
+        throw e;
+      }
+      if (data.promptFeedback?.blockReason) {
+        throw new Error(`Gemini blocked the request: ${data.promptFeedback.blockReason}`);
+      }
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const inline = parts.find((x) => x.inlineData || x.inline_data);
+      const d = inline && (inline.inlineData || inline.inline_data);
+      if (d && d.data) {
+        return { audioBase64: d.data, mimeType: d.mimeType || d.mime_type || '', model };
+      }
+      lastErr = new Error('Gemini TTS returned no audio.');
+      // No audio in this format: try the other format, then next model.
+    }
+  }
+  throw lastErr || new Error('Gemini TTS: all known models returned errors.');
 }
 
 async function callCloudflare(apiKey, prompt, imageBase64, mimeType, opts, fetchImpl) {
@@ -633,6 +710,44 @@ function selectHealthyPoolKey(docs, now) {
   return healthy[0] || null;
 }
 
+// TTS readiness = pool-healthy AND the per-key TTS pacing cooldown
+// (ttsCooldownUntil, set after every TTS attempt) has expired. Text
+// serving ignores ttsCooldownUntil, so voice pacing never blocks it.
+function isTtsReady(doc, now) {
+  if (!isPoolKeyHealthy(doc, now)) return false;
+  return !(Number(doc.ttsCooldownUntil) > now);
+}
+
+function selectTtsPoolKey(docs, now) {
+  const at = now || Date.now();
+  const ready = (Array.isArray(docs) ? docs : []).filter((d) => isTtsReady(d, at));
+  ready.sort((a, b) => (Number(a.lastUsedAt) || 0) - (Number(b.lastUsedAt) || 0));
+  return ready[0] || null;
+}
+
+function poolCounts(docs, now) {
+  const at = now || Date.now();
+  const list = Array.isArray(docs) ? docs : [];
+  return {
+    total: list.length,
+    healthy: list.filter((d) => isPoolKeyHealthy(d, at)).length,
+    ttsReady: list.filter((d) => isTtsReady(d, at)).length,
+  };
+}
+
+// Earliest time any non-disabled pooled key could serve TTS again
+// (for honest retryAfterMs when the vault is exhausted right now).
+function nextTtsReadyInMs(docs, now) {
+  const at = now || Date.now();
+  let best = null;
+  for (const d of Array.isArray(docs) ? docs : []) {
+    if (!d || d.status === 'disabled') continue;
+    const readyAt = Math.max(Number(d.cooldownUntil) || 0, Number(d.ttsCooldownUntil) || 0);
+    if (readyAt > at && (best === null || readyAt < best)) best = readyAt;
+  }
+  return best === null ? 0 : best - at;
+}
+
 function cooldownPatchForError(err, now) {
   const { cooldownMs, kind } = classifyPoolError(err);
   const until = Math.min(now + cooldownMs, now + MAX_COOLDOWN_MS);
@@ -769,6 +884,8 @@ async function executeHandler(req, res, deps) {
           lastError: 'Stored key could not be decrypted.',
         });
       } catch { /* best-effort */ }
+      keyDoc.status = 'unhealthy';
+      keyDoc.cooldownUntil = Date.now() + QUOTA_COOLDOWN_MS;
       candidates = candidates.filter((d) => d.id !== keyDoc.id);
       lastErr = new Error('A pool key could not be decrypted.');
       continue;
@@ -848,6 +965,348 @@ async function executeHandler(req, res, deps) {
     error: (lastErr && lastErr.message) || 'Pool provider failed.',
     code: 'pool-failed',
   });
+}
+
+// ── Vault TTS (op=tts) + pool counts (op=pool-count) ─────────────────
+// Same auth, settings guards, key selection, cooldown and stats rules
+// as the text execute path above, with ONE extra gate (user decision
+// 2026-12-26): vault voice is Pro/included-plan only. Gemini TTS free
+// quota is scarce (~10 lines/day/key), so free-plan users may not burn
+// pooled keys on voice — they use their own keys (client rotation
+// skips the vault for them; this server check is authoritative).
+// Admins bypass (never charged, must be able to test). The pooled key
+// is picked, paced (ttsCooldownUntil), cooled down and switched
+// entirely server-side; the browser receives only audio / counts.
+
+async function authenticatePoolRequest(req, res) {
+  const header = String(req.headers.authorization || '');
+  const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const idToken = bearer || String(body.idToken || '') || String((req.query || {}).idToken || '');
+  if (!idToken) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return null;
+  }
+  let uid = '';
+  let email = '';
+  try {
+    const decoded = await verifyIdToken(idToken);
+    uid = decoded.uid || '';
+    email = String(decoded.email || '').toLowerCase();
+  } catch {
+    sendJson(res, 401, { ok: false, error: 'Invalid or expired session. Sign in again.', code: 'unauthenticated' });
+    return null;
+  }
+  if (!uid) {
+    sendJson(res, 401, { ok: false, error: 'Sign in required.', code: 'unauthenticated' });
+    return null;
+  }
+  return { uid, email };
+}
+
+// Vault-voice entitlement (Pro/included only). "Pro" follows the
+// site's own convention (client providerAccess 'pro' tier): any paid
+// plan (plan !== 'free'). Included-API plans qualify even on 'free'
+// (settings/app freePlan/prices[].includedApi — same read as the
+// onboarding handler). Admins always qualify. Throws on a Firestore
+// read failure so the caller can answer a retryable 503 instead of
+// guessing entitlement either way.
+async function vaultVoiceEntitlement(db, uid, email) {
+  const [settingsSnap, userSnap] = await Promise.all([
+    db.collection('settings').doc('app').get(),
+    db.collection('users').doc(uid).get(),
+  ]);
+  const settings = settingsSnap.exists ? settingsSnap.data() || {} : {};
+  const user = userSnap.exists ? userSnap.data() || {} : {};
+  const isAdmin = (await resolveAdminRole(db, email)) !== null;
+  const rawPlan = user.plan || 'free';
+  const plan = String(rawPlan).toLowerCase();
+  const includedApi = plan === 'free'
+    ? settings?.freePlan?.includedApi === true
+    : settings?.prices?.[plan]?.includedApi === true
+      || settings?.prices?.[rawPlan]?.includedApi === true;
+  return {
+    allowed: isAdmin || plan !== 'free' || includedApi,
+    plan,
+    isAdmin,
+    includedApi,
+  };
+}
+
+// Returns true when vault voice may proceed; sends the typed refusal
+// itself otherwise (403 pool-plan-required for free plan, retryable
+// 503 when entitlement cannot be read).
+async function vaultVoiceGate(db, res, uid, email) {
+  let entitlement;
+  try {
+    entitlement = await vaultVoiceEntitlement(db, uid, email);
+  } catch {
+    sendJson(res, 503, { ok: false, error: 'Plan check unavailable. Try again shortly.', code: 'unavailable' });
+    return false;
+  }
+  if (!entitlement.allowed) {
+    sendJson(res, 403, {
+      ok: false,
+      error: 'Vault voice is available on Pro / included plans. Free plan: use your own Gemini key.',
+      code: 'pool-plan-required',
+    });
+    return false;
+  }
+  return true;
+}
+
+// Returns true when serving may proceed; sends the refusal itself
+// otherwise. A settings read failure fails open (the client already
+// checked), exactly like executeHandler.
+async function poolSettingsAllow(db, res, providerId) {
+  try {
+    const settingsSnap = await db.collection('settings').doc('app').get();
+    if (settingsSnap.exists) {
+      const settings = settingsSnap.data() || {};
+      const aiProviders = settings.aiProviders;
+      if (aiProviders && aiProviders[providerId] === false) {
+        sendJson(res, 403, { ok: false, error: 'This provider is disabled by the admin.', code: 'provider-disabled' });
+        return false;
+      }
+      if (settings.api && settings.api.poolEnabled === false) {
+        sendJson(res, 503, { ok: false, error: 'Shared pool is disabled by the admin.', code: 'pool-disabled' });
+        return false;
+      }
+    }
+  } catch {
+    /* fail open */
+  }
+  return true;
+}
+
+function poolDeps(req, deps) {
+  const db = (deps && deps.db) || getDb();
+  const fetchImpl = (deps && deps.fetchImpl) || undefined;
+  const FieldValue =
+    (deps && deps.FieldValue) ||
+    // eslint-disable-next-line global-require
+    require('firebase-admin').firestore.FieldValue;
+  return { db, fetchImpl, FieldValue };
+}
+
+async function loadPoolDocs(db, providerId) {
+  const snap = await db.collection(POOL_COLLECTION).where('providerId', '==', providerId).get();
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}), ref: d.ref }));
+}
+
+async function ttsHandler(req, res, deps) {
+  const ip =
+    (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  if (!checkRateLimit(ip)) {
+    sendJson(res, 429, { ok: false, error: 'Rate limit exceeded. Try again in a minute.', code: 'rate-limited', retryAfterMs: 60000 });
+    return;
+  }
+  const auth = await authenticatePoolRequest(req, res);
+  if (!auth) return;
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const text = typeof body.text === 'string' ? body.text : '';
+  const voice = typeof body.voice === 'string' ? body.voice.trim() : '';
+  const style = typeof body.style === 'string' ? body.style.slice(0, 200) : '';
+  if (!text.trim() || text.length > 2000) {
+    sendJson(res, 400, { ok: false, error: 'text is required (max 2000 chars).', code: 'bad-request' });
+    return;
+  }
+  if (!/^[A-Za-z]{2,30}$/.test(voice)) {
+    sendJson(res, 400, { ok: false, error: 'voice is required.', code: 'bad-request' });
+    return;
+  }
+
+  const { db, fetchImpl, FieldValue } = poolDeps(req, deps);
+
+  try {
+    if (!process.env.POOL_KEY_SECRET) throw new PoolDisabledError();
+  } catch (e) {
+    if (e && e.code === 'POOL_DISABLED') {
+      sendJson(res, 503, { ok: false, error: 'Shared pool is not configured.', code: 'pool-disabled' });
+      return;
+    }
+    throw e;
+  }
+
+  // Pro/included-plan gate (authoritative; the client also skips the
+  // vault entry for free users, but a stale/tampered client must not
+  // be able to spend pooled TTS quota).
+  if (!(await vaultVoiceGate(db, res, auth.uid, auth.email))) return;
+
+  if (!(await poolSettingsAllow(db, res, 'gemini'))) return;
+
+  let poolDocs;
+  try {
+    poolDocs = await loadPoolDocs(db, 'gemini');
+  } catch (e) {
+    sendJson(res, 503, { ok: false, error: 'Pool store unavailable. Try again shortly.', code: 'pool-unavailable' });
+    return;
+  }
+
+  const now = Date.now();
+  const deadline = now + TTS_DEADLINE_MS;
+  const stat = { requests: 0, success: 0, fail: 0, noKey: 0 };
+  let lastErr = null;
+  let tried = 0;
+  let candidates = poolDocs.slice();
+  while (tried < TTS_MAX_KEYS_PER_REQUEST && Date.now() < deadline) {
+    const keyDoc = selectTtsPoolKey(candidates, Date.now());
+    if (!keyDoc) break;
+    tried += 1;
+    let keyValue;
+    try {
+      keyValue = decryptPoolKey(String(keyDoc.keyEnc || ''));
+    } catch {
+      stat.requests += 1;
+      stat.fail += 1;
+      try {
+        await keyDoc.ref.update({
+          status: 'unhealthy',
+          cooldownUntil: Date.now() + QUOTA_COOLDOWN_MS,
+          lastError: 'Stored key could not be decrypted.',
+        });
+      } catch { /* best-effort */ }
+      candidates = candidates.filter((d) => d.id !== keyDoc.id);
+      lastErr = new Error('A pool key could not be decrypted.');
+      continue;
+    }
+    try {
+      const audio = await callGeminiTts(keyValue, { text, voice, style }, fetchImpl, deadline);
+      try {
+        await keyDoc.ref.update({
+          status: 'active',
+          cooldownUntil: null,
+          ttsCooldownUntil: Date.now() + TTS_KEY_COOLDOWN_MS,
+          lastUsedAt: Date.now(),
+          uses: FieldValue.increment(1),
+          successes: FieldValue.increment(1),
+          lastError: null,
+        });
+      } catch { /* usage accounting is best-effort */ }
+      keyDoc.status = 'active';
+      keyDoc.cooldownUntil = null;
+      keyDoc.ttsCooldownUntil = Date.now() + TTS_KEY_COOLDOWN_MS;
+      stat.requests += 1;
+      stat.success += 1;
+      await recordDailyStats(db, FieldValue, 'gemini', stat);
+      const remaining = candidates.filter((d) => d.id !== keyDoc.id && isTtsReady(d, Date.now())).length;
+      sendJson(res, 200, {
+        ok: true,
+        audioBase64: audio.audioBase64,
+        mimeType: audio.mimeType,
+        provider: 'gemini',
+        source: 'pool',
+        model: audio.model,
+        poolHealthy: remaining,
+        poolTried: tried,
+      });
+      return;
+    } catch (err) {
+      stat.requests += 1;
+      stat.fail += 1;
+      lastErr = err;
+      try {
+        const patch = cooldownPatchForError(err, Date.now());
+        const isAuthFailure = patch.cooldownKind === 'auth';
+        const authFailures = (Number(keyDoc.authFailures) || 0) + (isAuthFailure ? 1 : 0);
+        const update = {
+          ...patch,
+          ttsCooldownUntil: Date.now() + TTS_KEY_COOLDOWN_MS,
+          failures: FieldValue.increment(1),
+          lastUsedAt: Date.now(),
+        };
+        if (isAuthFailure) {
+          update.authFailures = FieldValue.increment(1);
+          if (authFailures >= 3) {
+            update.status = 'disabled';
+            update.cooldownUntil = null;
+          }
+        }
+        await keyDoc.ref.update(update);
+        // Keep the local snapshot honest for retryAfter computation
+        // (the Firestore snapshot above does not reflect our writes).
+        keyDoc.status = update.status;
+        keyDoc.cooldownUntil = update.cooldownUntil;
+        keyDoc.ttsCooldownUntil = update.ttsCooldownUntil;
+      } catch { /* best-effort */ }
+      candidates = candidates.filter((d) => d.id !== keyDoc.id);
+    }
+  }
+
+  const remainingReady = candidates.filter((d) => isTtsReady(d, Date.now())).length;
+  const retryAfterMs = remainingReady > 0 ? 0 : nextTtsReadyInMs(poolDocs, Date.now());
+  if (tried === 0) {
+    stat.noKey += 1;
+    await recordDailyStats(db, FieldValue, 'gemini', stat);
+    sendJson(res, 503, {
+      ok: false,
+      error: 'No healthy pool key is available for voice right now.',
+      code: 'no-pool-key',
+      poolHealthy: 0,
+      retryAfterMs,
+    });
+    return;
+  }
+  await recordDailyStats(db, FieldValue, 'gemini', stat);
+  const status = lastErr && lastErr.status;
+  sendJson(res, status === 429 ? 429 : 502, {
+    ok: false,
+    error: (lastErr && lastErr.message) || 'Pool voice failed.',
+    code: status === 429 ? 'pool-quota' : (status === 401 || status === 403) ? 'pool-auth' : 'pool-failed',
+    poolHealthy: remainingReady,
+    poolTried: tried,
+    retryAfterMs,
+  });
+}
+
+async function poolCountHandler(req, res, deps) {
+  const ip =
+    (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  if (!checkRateLimit(ip)) {
+    sendJson(res, 429, { ok: false, error: 'Rate limit exceeded. Try again in a minute.', code: 'rate-limited' });
+    return;
+  }
+  const auth = await authenticatePoolRequest(req, res);
+  if (!auth) return;
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const providerId = String(body.providerId || 'gemini').trim();
+  if (!PROVIDERS[providerId]) {
+    sendJson(res, 400, { ok: false, error: `Unknown provider: ${providerId || '(missing)'}`, code: 'unknown-provider' });
+    return;
+  }
+
+  const { db } = poolDeps(req, deps);
+  try {
+    if (!process.env.POOL_KEY_SECRET) throw new PoolDisabledError();
+  } catch (e) {
+    if (e && e.code === 'POOL_DISABLED') {
+      sendJson(res, 503, { ok: false, error: 'Shared pool is not configured.', code: 'pool-disabled' });
+      return;
+    }
+    throw e;
+  }
+  // Same Pro/included gate as op=tts: the voice banner no longer
+  // shows vault counts to free users, so the counts endpoint must
+  // not reveal vault size to them either.
+  if (!(await vaultVoiceGate(db, res, auth.uid, auth.email))) return;
+
+  if (!(await poolSettingsAllow(db, res, providerId))) return;
+
+  let poolDocs;
+  try {
+    poolDocs = await loadPoolDocs(db, providerId);
+  } catch (e) {
+    sendJson(res, 503, { ok: false, error: 'Pool store unavailable. Try again shortly.', code: 'pool-unavailable' });
+    return;
+  }
+  const counts = poolCounts(poolDocs, Date.now());
+  sendJson(res, 200, { ok: true, provider: providerId, ...counts });
 }
 
 // ── Contribute (op=contribute) ────────────────────────────────────────────
@@ -1411,6 +1870,8 @@ async function handler(req, res, deps) {
   if (op === 'complete') return completeHandler(req, res, deps);
   if (op === 'backfill') return backfillHandler(req, res, deps);
   if (op === 'verify') return verifyHandler(req, res, deps);
+  if (op === 'tts') return ttsHandler(req, res, deps);
+  if (op === 'pool-count') return poolCountHandler(req, res, deps);
   return executeHandler(req, res, deps);
 }
 
@@ -1420,6 +1881,15 @@ module.exports.contributeHandler = contributeHandler;
 module.exports.completeHandler = completeHandler;
 module.exports.backfillHandler = backfillHandler;
 module.exports.verifyHandler = verifyHandler;
+module.exports.ttsHandler = ttsHandler;
+module.exports.poolCountHandler = poolCountHandler;
+module.exports.vaultVoiceEntitlement = vaultVoiceEntitlement;
+module.exports.callGeminiTts = callGeminiTts;
+module.exports.isTtsReady = isTtsReady;
+module.exports.selectTtsPoolKey = selectTtsPoolKey;
+module.exports.poolCounts = poolCounts;
+module.exports.nextTtsReadyInMs = nextTtsReadyInMs;
+module.exports.TTS_MODELS = TTS_MODELS;
 module.exports.callProvider = callProvider;
 module.exports.classifyPoolError = classifyPoolError;
 module.exports.selectHealthyPoolKey = selectHealthyPoolKey;

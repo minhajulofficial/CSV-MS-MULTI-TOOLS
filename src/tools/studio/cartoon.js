@@ -5,7 +5,7 @@ import {
   WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES,
   newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor,
 } from './cartoon_art';
-import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, geminiKey, geminiKeyCount } from './cartoon_ai';
+import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, hasGeminiVoiceSource, geminiVoiceKeyInfo } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
 
 const FONT = 'Hind Siliguri';
@@ -84,6 +84,7 @@ function playSfx(ac, dest, name, when, dur) {
 export function mount(root) {
   let P = demoProject(); let selChar = P.chars[0].id; let selScene = 1; let voice = null; let music = null; let env = null; let voiceMode = 'none';
   const clips = new Map(); // scene id → { buf, env, key }
+  let vaultKeyInfo = null; let vaultKeyInfoAt = 0; let vaultKeyInfoLoading = false;
   let playing = false; let t = 1.6; let raf = 0; let liveAc = null; let t0 = 0; let abort = null; let aiAbort = null;
   const bgCache = new Map();
   const vis = () => P.scenes;
@@ -388,11 +389,25 @@ export function mount(root) {
   const voiceFor = (sc) => { const ch = charById(sc.speaker); if (ch) return { voice: ch.voice || 'Puck', style: [ch.voiceStyle, sc.emotion].filter(Boolean).join(', ') }; return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; };
   const clipKey = (sc) => { const v = voiceFor(sc); return `${stripName(sc.text)}|${v.voice}|${v.style}`; };
   async function makeClip(sc, signal, onNote) { const v = voiceFor(sc); const ab = await tts(stripName(sc.text), v.voice, v.style, signal, onNote); const ac = new (window.AudioContext || window.webkitAudioContext)(); try { const buf = await ac.decodeAudioData(ab); clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc) }); } finally { ac.close(); } }
-  async function previewVoice(vname, style, text) { try { st.textContent = 'ভয়েস বানানো হচ্ছে…'; const ab = await tts(text, vname, style); const ac = new AudioContext(); const buf = await ac.decodeAudioData(ab); const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(); s.onended = () => ac.close(); st.textContent = `▶ ${vname}`; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'AI ভয়েসের জন্য Gemini API key লাগবে — API Settings (/api) পেজে key যোগ করুন।' : `সমস্যা: ${err.message}`; } }
+  async function previewVoice(vname, style, text) { try { st.textContent = 'ভয়েস বানানো হচ্ছে…'; const ab = await tts(text, vname, style); const ac = new AudioContext(); const buf = await ac.decodeAudioData(ab); const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(); s.onended = () => ac.close(); st.textContent = `▶ ${vname}`; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'AI ভয়েসের জন্য Gemini API key লাগবে — API Settings (/api) পেজে key যোগ করুন (Pro/included plan-এ vault voice-ও চলবে)।' : `সমস্যা: ${err.message}`; } }
   function renderVoice() {
-    const hasKey = !!geminiKey(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info') && stripName(s.text).trim()); const done = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
+    const hasKey = hasGeminiVoiceSource(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info') && stripName(s.text).trim()); const done = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
+    // Honest key picture: own + admin from the browser, vault healthy
+    // count from the server (counts only). Refreshed at most every 30s;
+    // until it lands the banner says "যাচাই হচ্ছে", never a made-up number.
+    if (hasKey && !vaultKeyInfoLoading && Date.now() - vaultKeyInfoAt > 30000) {
+      vaultKeyInfoLoading = true;
+      geminiVoiceKeyInfo().then((info) => { vaultKeyInfo = info; vaultKeyInfoAt = Date.now(); vaultKeyInfoLoading = false; if (!vp.hidden) renderVoice(); }).catch(() => { vaultKeyInfoLoading = false; });
+    }
+    const info = vaultKeyInfo;
+    const directText = info ? `নিজের ${info.own}টা + admin ${info.admin}টা` : 'নিজের/admin key যাচাই হচ্ছে…';
+    // Vault voice is Pro/included-plan only: free users see own+admin
+    // only (vault never counted in their total) with a short Pro note.
+    const vaultText = !info ? 'vault যাচাই হচ্ছে…' : info.vaultAllowed === false ? 'vault voice শুধু Pro/included plan-এ' : !info.vaultInPlan ? 'vault এই mode-এ নেই' : info.vaultHealthy === null ? 'vault আছে (সংখ্যা যাচাই করা যায়নি)' : `vault-এ ${info.vaultHealthy}টা healthy Gemini key`;
+    const totalText = info && info.vaultHealthy !== null ? ` — মোট ${info.direct + info.vaultHealthy}টা` : '';
+    const orderText = info && info.vaultInPlan ? '(নিজের → vault → admin)' : '(নিজের → admin)';
     vp.innerHTML = `<div class="card col"><h3>🎙 AI ভয়েস (Gemini TTS, বাংলা)</h3>
-      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? `✓ Gemini key পাওয়া গেছে (${geminiKeyCount()}টা) — প্রতিটা চরিত্র নিজের কণ্ঠে কথা বলবে। একটা key-র quota শেষ হলে নিজে থেকে পরের key-তে switch হবে; key বেশি হলে ভয়েস তাড়াতাড়ি হবে।` : '✗ Gemini key পাওয়া যায়নি। <a href="/api">API Settings</a> পেজে একটা Gemini key যোগ করুন (Google AI Studio থেকে ফ্রি key পাওয়া যায়)। অথবা নিচে নিজের রেকর্ড করা ভয়েস দিন।'}</div>
+      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? `✓ Gemini voice source: ${directText}, ${vaultText}${totalText}। প্রতিটা চরিত্র নিজের কণ্ঠে কথা বলবে। একটা key-র quota শেষ হলে নিজে থেকে পরের key/source-এ switch হবে ${orderText}; key বেশি হলে ভয়েস তাড়াতাড়ি হবে।` : '✗ Gemini key পাওয়া যায়নি। <a href="/api">API Settings</a> পেজে একটা Gemini key যোগ করুন (Google AI Studio থেকে ফ্রি key পাওয়া যায়)। Pro/included plan-এ vault voice-ও চলবে। অথবা নিচে নিজের রেকর্ড করা ভয়েস দিন।'}</div>
       <div class="row"><label style="flex:1">ন্যারেটরের কণ্ঠ<select class="nv"><optgroup label="পুরুষ">${opt(VOICES.male, P.settings.narratorVoice)}</optgroup><optgroup label="নারী">${opt(VOICES.female, P.settings.narratorVoice)}</optgroup></select></label><button class="sec small" data-a="hearN" style="align-self:flex-end">▶ শুনুন</button></div>
       <label>ন্যারেশনের ধরন<input class="ns" value="${U.esc(P.settings.narratorStyle)}" placeholder="যেমন: শান্ত গল্পকথক, আবেগী"></label>
       <div class="small muted">চরিত্রদের কণ্ঠ ধাপ ৩-এ প্রতিটা চরিত্রে বাছাই করা যায়। প্রতিটা লাইনের "আবেগ" (emotion) অনুযায়ী বলার ধরন বদলায়।</div>
@@ -422,7 +437,7 @@ export function mount(root) {
       });
       voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); refreshAll(); renderVoice();
       const doneTotal = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
-      if (result.noKey) st.textContent = '✗ Gemini key নেই — API Settings (/api) পেজে key যোগ করুন।';
+      if (result.noKey) st.textContent = '✗ Gemini key নেই — API Settings (/api) পেজে key যোগ করুন (Pro/included plan-এ vault voice-ও চলবে)।';
       else if (doneTotal >= need.length) st.textContent = `✓ সব ভয়েস তৈরি (${doneTotal}/${need.length}) — টাইমলাইন ভয়েসের সাথে মেলানো হয়েছে (${fmt(total())})।`;
       else if (me.stop) st.textContent = `⏸ থামানো হয়েছে — ভয়েস ${doneTotal}/${need.length} তৈরি। আবার বাটন চাপলে শুধু বাকিগুলো হবে।`;
       else st.textContent = `⚠ ভয়েস ${doneTotal}/${need.length} তৈরি, ${result.failed}টা ব্যর্থ — বাকিগুলো থামেনি, সব চেষ্টা হয়েছে। আবার বাটন চাপলে শুধু ব্যর্থ/বাকিগুলো আবার হবে (quota ফিরলে বা নতুন key যোগ করলে সফল হবে)।`;
@@ -466,7 +481,7 @@ export function mount(root) {
     U.$('[data-a="upS"]', sp).onclick = () => move(-1); U.$('[data-a="downS"]', sp).onclick = () => move(1);
     U.$('[data-a="auto1"]', sp).onclick = () => { if (!sc || sc.type !== 'story') return; autoDirect(selScene); renderScenes(); draw(); };
     if (!sc) return;
-    const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { rg.disabled = true; st.textContent = 'ভয়েস বানানো হচ্ছে…'; try { await makeClip(sc); voiceMode = 'ai'; retimeAll(); refreshAll(); st.textContent = '✓ এই লাইনের ভয়েস তৈরি'; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'Gemini key লাগবে (API Settings)।' : `সমস্যা: ${err.message}`; } rg.disabled = false; };
+    const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { rg.disabled = true; st.textContent = 'ভয়েস বানানো হচ্ছে…'; try { await makeClip(sc); voiceMode = 'ai'; retimeAll(); refreshAll(); st.textContent = '✓ এই লাইনের ভয়েস তৈরি'; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'Gemini key লাগবে (API Settings; Pro/included plan-এ vault voice-ও চলবে)।' : `সমস্যা: ${err.message}`; } rg.disabled = false; };
     U.$$('[data-imp]', sp).forEach((b) => { b.onclick = async () => { b.disabled = true; st.textContent = 'AI লাইন উন্নত করছে…'; try { sc.text = await aiImproveLine(stripName(sc.text), b.dataset.imp, P.story.lang); clips.delete(sc.id); renderScenes(); draw(); st.textContent = '✓ লাইন বদলানো হয়েছে (ভয়েস আবার বানাতে হবে)'; } catch (err) { st.textContent = `সমস্যা: ${err.message}`; } b.disabled = false; }; });
     const sed = U.$('.sed', sp);
     sed.addEventListener('input', (e) => { const k = e.target.dataset.s; const ik = e.target.dataset.i; if (k === 'dur') { const d = Math.max(0.5, +e.target.value || 1); sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = e.target.value; draw(); } if (ik) { sc.info[ik] = e.target.value; draw(); } });

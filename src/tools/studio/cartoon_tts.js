@@ -7,8 +7,14 @@
 // TTS free tier is ~3 requests/min and ~10 requests/day per key/project,
 // so one key doing one request per dialogue line dies after a handful of
 // lines. This engine therefore:
-//   * rotates across every available Gemini key (user keys first, then
-//     the admin key — order decided by the caller via buildAttemptPlan),
+//   * rotates across every available Gemini key in buildAttemptPlan
+//     order (user keys → vault/pool → admin key). The vault is ONE
+//     entry here ({ source: 'pool', key: null }): the pooled keys
+//     themselves never reach the browser — the server picks, paces
+//     (per-key ttsCooldownUntil), cools down and switches them, and
+//     returns only audio. This engine paces vault *requests* lightly
+//     (the server spreads them across keys) and parks the vault entry
+//     only briefly when more healthy vault keys remain,
 //   * parks a key on 429/auth failure and switches to the next key
 //     immediately instead of aborting,
 //   * paces requests per key (~3/min free-tier ceiling) so a single key
@@ -23,11 +29,37 @@ export const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 
 
 // Free-tier Gemini TTS is ~3 RPM; pace starts per key just under that.
 export const TTS_MIN_INTERVAL_MS = 21000;
+// Vault requests are spread across pooled keys server-side (each key
+// still gets its own 21s server-side TTS cooldown), so the client
+// only needs to stay under the pool endpoint's per-IP rate limit.
+export const POOL_TTS_MIN_INTERVAL_MS = 2100;
 const PARK_RATE_MS = 65000; // 429 without a hint: park just over a minute
 const PARK_DAILY_MS = 6 * 60 * 60 * 1000; // daily quota: park for hours
 const PARK_AUTH_MS = 12 * 60 * 60 * 1000; // rejected key: park for session-ish
 const MAX_WAIT_MS = 90000; // never sleep longer than this for one line
 const REQUEST_TIMEOUT_MS = 90000;
+
+// Vault-voice policy (user decision 2026-12-26): pooled Gemini TTS
+// quota is scarce (~10 lines/day/key), so vault voice is for
+// Pro/included plans only — free users rotate across their own keys
+// (+ admin safety net) and never spend pooled quota. "Pro" follows
+// the site convention (providerAccess 'pro' tier in aiApi.js): any
+// paid plan (plan !== 'free'). Included-API plans qualify even on
+// 'free'. Admins bypass server-side. The server (api/ai-pool.js
+// op=tts, code 'pool-plan-required') is authoritative; this client
+// check only keeps the rotation/banner honest.
+export function vaultVoiceAllowedForPlan(plan, includedApi) {
+  if (includedApi === true) return true;
+  return String(plan || 'free').toLowerCase() !== 'free';
+}
+
+// Drop the vault entry for plans that may not use it, so a free
+// user's rotation is own keys → admin and the banner never promises
+// vault keys they cannot spend.
+export function voiceEntriesForPlan(entries, plan, includedApi) {
+  if (vaultVoiceAllowedForPlan(plan, includedApi)) return entries;
+  return (entries || []).filter((e) => e && e.source !== 'pool');
+}
 
 export function parseRetryHintMs(text) {
   const msg = String(text || '');
@@ -58,15 +90,27 @@ function pcmToWav(pcm, rate = 24000) {
   return out;
 }
 
+function audioBufferFromBase64(b64, mimeType) {
+  let bytes = b64ToBytes(b64);
+  const isWav = bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+  if (!isWav) {
+    const m = String(mimeType || '').match(/rate=(\d+)/);
+    bytes = pcmToWav(bytes, m ? +m[1] : 24000);
+  }
+  return bytes.buffer;
+}
+
 const abortError = () => { const e = new Error('Aborted'); e.name = 'AbortError'; e.code = 'ABORTED'; return e; };
 
 export function createTtsEngine({
   getKeys,
+  callPool = null,
   fetchImpl = (...a) => fetch(...a),
   sleepImpl = (ms) => new Promise((r) => { setTimeout(r, ms); }),
   nowImpl = () => Date.now(),
   models = TTS_MODELS,
   minIntervalMs = TTS_MIN_INTERVAL_MS,
+  poolMinIntervalMs = POOL_TTS_MIN_INTERVAL_MS,
   maxWaitMs = MAX_WAIT_MS,
   timeoutMs = REQUEST_TIMEOUT_MS,
 } = {}) {
@@ -75,6 +119,8 @@ export function createTtsEngine({
   let workingModel = null;
   let workingFormat = 'new';
   let rrCursor = 0;
+  const entryId = (entry) => entry.id || entry.key || 'pool:gemini';
+  const isPool = (entry) => entry.source === 'pool';
 
   async function sleepAbortable(ms, signal) {
     if (ms <= 0) return;
@@ -104,8 +150,8 @@ export function createTtsEngine({
       for (let i = 0; i < entries.length; i += 1) {
         const idx = (rrCursor + i) % entries.length;
         const entry = entries[idx];
-        if (tried.has(entry.key)) continue;
-        const readyAt = Math.max(parkedUntil.get(entry.key) || 0, nextStartAt.get(entry.key) || 0);
+        if (tried.has(entryId(entry))) continue;
+        const readyAt = Math.max(parkedUntil.get(entryId(entry)) || 0, nextStartAt.get(entryId(entry)) || 0);
         if (!best || readyAt < best.readyAt) best = { entry, idx, readyAt };
       }
       if (!best) return null;
@@ -131,7 +177,7 @@ export function createTtsEngine({
       signal.addEventListener('abort', onAbort, { once: true });
     }
     try {
-      nextStartAt.set(entry.key, nowImpl() + minIntervalMs);
+      nextStartAt.set(entryId(entry), nowImpl() + minIntervalMs);
       const res = await fetchImpl(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
@@ -156,9 +202,43 @@ export function createTtsEngine({
     }
   }
 
+  // One vault attempt: the server picks a healthy pooled Gemini key,
+  // switches across pooled keys on quota/auth failure, and returns
+  // only audio. Throws typed errors (status/code/retryAfterMs/
+  // poolHealthy) from the injected caller.
+  async function callPoolOnce(text, voice, style, signal) {
+    if (!callPool) {
+      const e = new Error('Vault voice is unavailable.');
+      e.code = 'pool-unavailable';
+      throw e;
+    }
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    const onAbort = () => ctl.abort();
+    if (signal) {
+      if (signal.aborted) { clearTimeout(timer); throw abortError(); }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    try {
+      nextStartAt.set('pool:gemini', nowImpl() + poolMinIntervalMs);
+      return await callPool(text, voice, style, ctl.signal);
+    } catch (err) {
+      if (signal && signal.aborted) throw abortError();
+      if (err && err.name === 'AbortError' && !err.code) {
+        const e = new Error('Voice request timed out');
+        e.code = 'TIMEOUT';
+        throw e;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   // tts(text, voice, style, signal, onNote) -> ArrayBuffer (WAV)
   async function tts(text, voice, style, signal, onNote) {
-    const entries = (getKeys() || []).filter((e) => e && e.key);
+    const entries = (getKeys() || []).filter((e) => e && (e.key || isPool(e)));
     if (!entries.length) { const e = new Error('NO_KEY'); e.code = 'NO_KEY'; throw e; }
     const tried = new Set();
     let lastErr = null;
@@ -175,7 +255,7 @@ export function createTtsEngine({
         // instead of failing it (single-key users keep moving, slowly).
         const now = nowImpl();
         const waits = entries
-          .map((e) => (parkedUntil.get(e.key) || 0) - now)
+          .map((e) => (parkedUntil.get(entryId(e)) || 0) - now)
           .filter((w) => w > 0 && w <= maxWaitMs);
         if (sawQuota && waits.length && quotaRetries < 2) {
           quotaRetries += 1;
@@ -189,7 +269,56 @@ export function createTtsEngine({
         break;
       }
       const { entry, idx } = picked;
-      tried.add(entry.key);
+      tried.add(entryId(entry));
+      if (isPool(entry)) {
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const r = await callPoolOnce(text, voice, style, signal);
+          if (onNote && r && r.poolTried > 1) {
+            onNote(`vault-এর একটা Gemini key-তে quota শেষ — vault-এর পরের key দিয়ে ভয়েস হয়েছে…`);
+          }
+          return audioBufferFromBase64(r.audioBase64, r.mimeType);
+        } catch (err) {
+          if (err.code === 'ABORTED') throw err;
+          lastErr = err;
+          const code = err.code || '';
+          const moreVault = Number(err.poolHealthy) > 0;
+          if (code === 'pool-quota' || code === 'no-pool-key' || err.status === 429) {
+            sawQuota = true;
+            // More healthy vault keys remain (server tried only its
+            // per-request cap): park briefly so the next line reaches
+            // the next vault keys. None remain: park until the
+            // server's next-key time (capped) instead of hammering.
+            const park = moreVault
+              ? 2000
+              : Math.min(Math.max(Number(err.retryAfterMs) || PARK_RATE_MS, 2000), PARK_DAILY_MS);
+            parkedUntil.set(entryId(entry), nowImpl() + park);
+            if (onNote && entries.length > 1) {
+              onNote('vault-এর Gemini key-গুলোতে quota শেষ — পরের source-এ switch করা হচ্ছে…');
+            }
+          } else if (code === 'pool-disabled' || code === 'provider-disabled' || code === 'pool-unavailable' || code === 'unauthenticated' || code === 'pool-plan-required') {
+            // NOTE: this branch must stay ABOVE the 401/403 auth branch
+            // below — pool-plan-required and provider-disabled are
+            // HTTP 403 but are not key-auth failures.
+            // Vault cannot serve this session at all (disabled, signed
+            // out, or free plan — vault voice is Pro/included only):
+            // park it for the session and let direct keys carry the
+            // batch. Never hang, never silently stop.
+            parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
+            if (code === 'pool-plan-required' && onNote && entries.length > 1) {
+              onNote('vault voice Pro/included plan-এর জন্য — নিজের/admin key দিয়ে চলছে…');
+            }
+          } else if (code === 'pool-auth' || err.status === 401 || err.status === 403) {
+            sawAuth = true;
+            parkedUntil.set(entryId(entry), nowImpl() + (moreVault ? 2000 : PARK_AUTH_MS));
+            if (onNote && entries.length > 1) onNote('vault-এর Gemini key rejected — পরের source-এ switch করা হচ্ছে…');
+          } else {
+            parkedUntil.set(entryId(entry), nowImpl() + 15000);
+          }
+          if (signal && signal.aborted) throw abortError();
+          continue;
+        }
+      }
       const wm = workingModel;
       const modelList = wm ? [wm, ...models.filter((m) => m !== wm)] : models;
       let keyDone = false;
@@ -228,7 +357,7 @@ export function createTtsEngine({
             const hint = parseRetryHintMs(body)
               || parseRetryHintMs(res.headers && res.headers.get && res.headers.get('retry-after'));
             const park = isDailyQuotaText(body) ? PARK_DAILY_MS : Math.max(PARK_RATE_MS, (hint || 0) + 2000);
-            parkedUntil.set(entry.key, nowImpl() + park);
+            parkedUntil.set(entryId(entry), nowImpl() + park);
             if (onNote && entries.length > 1) {
               onNote(`একটা Gemini key-তে quota শেষ (${res.status}) — পরের key-তে switch করা হচ্ছে (${idx + 1}/${entries.length})…`);
             }
@@ -237,7 +366,7 @@ export function createTtsEngine({
           }
           if (res.status === 401 || res.status === 403) {
             sawAuth = true;
-            parkedUntil.set(entry.key, nowImpl() + PARK_AUTH_MS);
+            parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
             if (onNote && entries.length > 1) onNote('একটা Gemini key rejected — পরের key-তে switch করা হচ্ছে…');
             keyDone = true;
             break;

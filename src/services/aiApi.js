@@ -1240,6 +1240,10 @@ export function setCurrentUserPlan(plan) {
   currentUserPlan = String(plan || 'free').toLowerCase();
 }
 
+export function getCurrentUserPlan() {
+  return currentUserPlan;
+}
+
 function getEffectiveAdminKey(providerId) {
   if (adminKeys[providerId]) return adminKeys[providerId];
   const tierKeys = tierAdminKeysMap[currentUserPlan];
@@ -1384,6 +1388,75 @@ export async function callPoolProvider(providerId, prompt, imageBase64, mimeType
   const text = data.text ?? data.response ?? '';
   if (!text) throw new Error('Pool returned an empty response.');
   return text;
+}
+
+// Vault (shared pool) Gemini TTS — Cartoon Story Maker voice.
+// Same auth + server-side key selection as callPoolProvider above, but
+// op=tts returns audio (base64) instead of text. The pooled key is
+// picked, cooled down and rotated entirely server-side; it never
+// reaches the browser. Errors carry `.status` + `.code` so the voice
+// engine can park/switch exactly like a direct key failure.
+export async function callPoolTts(text, voice, style, signal) {
+  const idToken = await getPoolIdToken();
+  if (!idToken) {
+    const e = new Error('Shared pool unavailable: sign in to use pooled keys.');
+    e.code = 'pool-unavailable';
+    throw e;
+  }
+  const response = await timedFetch('/api/ai-pool?op=tts', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ text, voice, style: style || '' }),
+  }, signal);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false || !data.audioBase64) {
+    const e = new Error(data.error || data.message || `Pool voice request failed (${response.status}).`);
+    e.status = response.status;
+    e.code = data.code || 'pool-failed';
+    if (Number(data.retryAfterMs) > 0) e.retryAfterMs = Number(data.retryAfterMs);
+    if (Number.isFinite(Number(data.poolHealthy))) e.poolHealthy = Number(data.poolHealthy);
+    throw e;
+  }
+  return {
+    audioBase64: data.audioBase64,
+    mimeType: data.mimeType || '',
+    poolHealthy: Number(data.poolHealthy) || 0,
+    poolTried: Number(data.poolTried) || 0,
+  };
+}
+
+// How many pooled (vault) keys for a provider are healthy right now.
+// Counts only — key values never leave the server. Used by the voice
+// banner so it can show own/admin + vault honestly instead of only
+// the keys visible in the browser. Returns null when the pool is
+// unavailable (signed out / disabled / unreachable): callers must
+// show "unknown", never a made-up number.
+export async function getPoolKeyCount(providerId = 'gemini') {
+  if (!isPoolAvailable()) return null;
+  const idToken = await getPoolIdToken();
+  if (!idToken) return null;
+  try {
+    const response = await timedFetch('/api/ai-pool?op=pool-count', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ providerId }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) return null;
+    return {
+      healthy: Number(data.healthy) || 0,
+      ttsReady: Number(data.ttsReady) || 0,
+      total: Number(data.total) || 0,
+    };
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
