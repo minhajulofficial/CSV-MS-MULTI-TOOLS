@@ -1,4 +1,7 @@
-// Business Ad pack for Video Maker — 16 Bangla business-ad templates.
+// Business Ad pack for Video Maker — 19 Bangla business-ad templates
+// (16 product-offer ads + 3 chapter/step-slide ads: SaaS tool-access
+// chapter, order-flow, presenter-card — landscape-first motion-graphic
+// slides with checklist ticks and a held Order Now end frame).
 //
 // Every template is original copy/design (canvas vector + the user's own
 // product/logo images). The kinetic headline reuses Video Maker's existing
@@ -11,6 +14,8 @@
 // AI ad copy: aiAdCopy() takes an injected runner (videomaker.js lazy-loads
 // the site AI router, runVisionAi, on click). No credit charging is added
 // here — pricing for this pack is still a pending product decision.
+
+import { chapterTiming } from './video_fx.js';
 
 export const AD_CATEGORY = 'Business Ad';
 export const AD_ANIMATIONS = ['zoom-pop', 'slide', 'bounce', 'spotlight'];
@@ -35,6 +40,26 @@ export function priceBadge(oldPrice, newPrice) {
 // always one token, so per-word animation cannot split a grapheme cluster.
 export function splitWords(s) {
   return String(s || '').split(/\s+/).map((w) => w.trim()).filter(Boolean);
+}
+
+// Headline highlight words (the orange words in chapter slides): the user
+// lists them in the `highlight` field; matching ignores case/punctuation
+// so "প্রিমিয়াম," in the headline still matches "প্রিমিয়াম".
+const stripWord = (w) => String(w || '').toLowerCase().replace(/^[\s"'“”‘’(){}.,!?।:;]+|[\s"'“”‘’(){}.,!?।:;]+$/g, '');
+export function isHighlightWord(word, highlight) {
+  const set = new Set(splitWords(highlight).map(stripWord).filter(Boolean));
+  return set.has(stripWord(word));
+}
+// Step icon by meaning (order → pay → access/deliver), else by position.
+export function stepIcon(title, i = 0) {
+  const t = String(title || '').toLowerCase();
+  if (/order|অর্ডার|কিনুন|বুক/.test(t)) return '🛒';
+  if (/pay|পেমেন্ট|বিকাশ|নগদ|টাকা|payment/.test(t)) return '💳';
+  if (/login|log in|লগইন|সাইন/.test(t)) return '🔐';
+  if (/deliver|ডেলিভারি|পৌঁছ|হাতে পান/.test(t)) return '🚚';
+  if (/access|অ্যাক্সেস|চালু|শুরু/.test(t)) return '🔑';
+  if (/inbox|ইনবক্স|মেসেজ|যোগাযোগ/.test(t)) return '💬';
+  return ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣'][i] || '✅';
 }
 
 export function fallbackAdCopy(product, price) {
@@ -169,6 +194,16 @@ export const AD_DEFS = [
   { id: 'adWeddingPhoto', name: 'ওয়েডিং ফটোগ্রাফি', icon: '📸', anim: 'spotlight', theme: 'Gold', font: 'Baloo Da 2', particles: 'bokeh', motif: 'heart',
     desc: 'বিয়ে-হলুদের ছবি-ভিডিও প্যাকেজ — তারিখ বুকিংয়ের ডাক।',
     d: { headline: 'আপনার বিশেষ দিনের স্মৃতি!', hook: 'ছবি ও সিনেমাটিক ভিডিও প্যাকেজ', badge: 'বুকিং অফার', old: '৳৩৫,০০০', price: '৳২৪,৯৯৯', cta: 'ইনবক্স করুন', shop: 'আপনার স্টুডিও', stars: 5 } },
+  // ── chapter / step-slide ads (landscape-first; see chapterTiming) ──
+  { id: 'adToolAccess', name: 'টুল অ্যাক্সেস চ্যাপ্টার', icon: '🔑', anim: 'slide', kind: 'chapter', transition: 'slide-left', theme: 'Sunset', font: 'Hind Siliguri', particles: 'none', motif: 'grid',
+    desc: 'SaaS/টুল অ্যাক্সেসের chapter slide — ০১/০৪ নম্বর, কমলা highlight হেডলাইন, tick checklist, শেষে Order Now দামের ফ্রেম। 16:9-তে সবচেয়ে ভালো।',
+    d: { headline: 'প্রিমিয়াম টুল অ্যাক্সেস এখন সহজে!', highlight: 'প্রিমিয়াম অ্যাক্সেস', hook: 'কীভাবে পাবেন — ধাপে ধাপে দেখুন', checklist: 'পছন্দের টুল বেছে নিন\nঅর্ডার করে পেমেন্ট করুন\nলগইন তথ্য পেয়ে যান\nসাথে সাথে কাজ শুরু করুন', bundle: 'সব প্রিমিয়াম টুল একসাথে', old: '৳১,৯৯৯', price: '৳৪৯৯', cta: 'Order Now', shop: 'আপনার টুল শপ' } },
+  { id: 'adOrderFlow', name: 'অর্ডার প্রসেস ফ্লো', icon: '🛒', anim: 'zoom-pop', kind: 'flow', transition: 'slide-up', theme: 'Ocean', font: 'Hind Siliguri', particles: 'none', motif: 'dots',
+    desc: 'Order → Pay → Deliver ধাপগুলো তীরসহ একে একে আসে — কীভাবে অর্ডার করবেন বোঝাতে। শেষে Order Now দামের ফ্রেম।',
+    d: { headline: 'মাত্র ৩ ধাপে অর্ডার সম্পন্ন!', highlight: '৩ ধাপে', hook: 'ঝামেলা ছাড়াই ঘরে বসে অর্ডার করুন', steps: 'অর্ডার করুন | ইনবক্সে নাম-ঠিকানা পাঠান\nপেমেন্ট করুন | বিকাশ / নগদে সহজে\nডেলিভারি পান | সারাদেশে ক্যাশ অন ডেলিভারি', bundle: 'কম্বো অফার — আজই নিন', old: '৳১,৪৯৯', price: '৳৯৯৯', cta: 'Order Now', shop: 'আপনার দোকান' } },
+  { id: 'adPresenterCard', name: 'প্রোডাক্ট কার্ড + স্টেপ লিস্ট', icon: '🖥️', anim: 'slide', kind: 'card', transition: 'zoom', theme: 'Midnight', font: 'Hind Siliguri', particles: 'dust', motif: 'grid',
+    desc: 'পাশে প্রোডাক্ট/UI কার্ড, পাশে animated step list — presenter ছাড়াই presenter-style বোঝানো। শেষে Order Now দামের ফ্রেম।',
+    d: { headline: 'এই টুল দিয়ে কাজ হবে দ্রুত!', highlight: 'দ্রুত', hook: 'দেখুন কীভাবে শুরু করবেন', steps: 'অ্যাকাউন্টে লগইন করুন\nপছন্দের ফিচার বেছে নিন\nএক ক্লিকে কাজ শেষ করুন\nফলাফল ডাউনলোড করুন', bundle: 'প্রো প্যাকেজ — সব ফিচারসহ', old: '৳২,৪৯৯', price: '৳৭৯৯', cta: 'Order Now', shop: 'আপনার ব্র্যান্ড' } },
 ];
 
 const adFields = (d) => [
@@ -184,7 +219,27 @@ const adFields = (d) => [
   { k: 'shop', l: 'দোকান / ব্র্যান্ডের নাম', type: 'text', v: d.shop },
 ];
 
-// ── drawing (shared by all 16; variant = headline animation + motif) ─────
+const chapterFields = (def) => {
+  const d = def.d;
+  const listField = def.kind === 'chapter'
+    ? { k: 'checklist', l: 'Checklist (প্রতি লাইনে একটা, সর্বোচ্চ ৬টা)', type: 'area', v: d.checklist }
+    : { k: 'steps', l: def.kind === 'flow' ? 'ধাপসমূহ ("নাম | বিবরণ" প্রতি লাইনে, সর্বোচ্চ ৪টা)' : 'Step list (প্রতি লাইনে একটা, সর্বোচ্চ ৬টা)', type: 'area', v: d.steps };
+  return [
+    { k: 'headline', l: 'হেডলাইন (বড় লেখা)', type: 'text', v: d.headline },
+    { k: 'highlight', l: 'Highlight শব্দ (কমলা রঙে দেখাবে)', type: 'text', v: d.highlight },
+    { k: 'hook', l: 'হুক (ছোট লেখা)', type: 'text', v: d.hook },
+    listField,
+    { k: 'image', l: def.kind === 'flow' ? 'পণ্যের ছবি (ঐচ্ছিক)' : 'প্রোডাক্ট / UI-এর ছবি', type: 'image' },
+    { k: 'bundle', l: 'বান্ডল / অফারের লেখা (শেষ ফ্রেমে)', type: 'text', v: d.bundle },
+    { k: 'old', l: 'আগের দাম', type: 'text', v: d.old },
+    { k: 'price', l: 'এখনকার দাম', type: 'text', v: d.price },
+    { k: 'cta', l: 'বাটনের লেখা (শেষ ফ্রেমে)', type: 'text', v: d.cta },
+    { k: 'shop', l: 'দোকান / ব্র্যান্ডের নাম', type: 'text', v: d.shop },
+  ];
+};
+
+// ── drawing (16 product ads share one layout; variant = headline
+// animation + motif. The 3 chapter/step-slide ads draw separately below) ─
 function lum(hex) {
   const m = String(hex || '').match(/^#([0-9a-f]{6})$/i);
   if (!m) return 0;
@@ -244,9 +299,9 @@ export function makeAdTemplates(H) {
 
   function headlineFx(anim, t, count) {
     return (i) => {
-      const start = 0.3 + i * 0.16;
+      const start = 0.3 + i * 0.16; // word stagger (shared kinetic engine adds punch/sweep)
       const p = pr(t, start, start + 0.45);
-      if (anim === 'slide') return { a: eo(p), dy: (1 - eo(p)) * 46 };
+      if (anim === 'slide') return { a: eo(p), dy: (1 - eo(p)) * 46, s: lerp(0.82, 1, eb(p)) };
       if (anim === 'bounce') {
         const bp = pr(t, start, start + 0.7);
         const bounce = bp < 1 ? Math.abs(Math.sin(bp * Math.PI * 2.2)) * (1 - bp) * 54 : 0;
@@ -257,7 +312,7 @@ export function makeAdTemplates(H) {
         const active = Math.floor(sweep);
         if (p <= 0) return { a: 0 };
         return i === active
-          ? { a: 1, s: 1.07, hl: null, col: undefined }
+          ? { a: 1, s: 1.12, hl: null, col: undefined }
           : { a: 0.92, s: 1 };
       }
       return { a: p > 0 ? 1 : 0, s: p > 0 ? lerp(0.35, 1, eb(p)) : 0 }; // zoom-pop
@@ -404,7 +459,7 @@ export function makeAdTemplates(H) {
           x += oldW + gap;
         }
         if (d.price) {
-          c.save(); c.translate(x + newW / 2, priceY); c.scale(lerp(0.6, 1, pp), lerp(0.6, 1, pp));
+          c.save(); c.translate(x + newW / 2, priceY); const psc = lerp(0.6, 1, pp) * (1 + 0.04 * Math.max(0, Math.sin(t * 5.2)) ** 2); c.scale(psc, psc);
           c.font = font(S, 82, 900); c.fillStyle = th.accent;
           c.textAlign = 'center'; c.textBaseline = 'middle';
           c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 16 * u;
@@ -428,6 +483,358 @@ export function makeAdTemplates(H) {
     };
   }
 
+  // ── chapter / step-slide drawing ──────────────────────────────────────
+  // Landscape-first slide layouts (16:9 emphasised), stacked in 9:16/1:1.
+  // All entrances read chapterTiming() — the same seconds the SFX beats
+  // use — and the Order Now end frame holds price/bundle to the last frame.
+  const HL_ORANGE = '#ff7a1a';
+
+  function chapterHeadline(c, S, d, x, y, maxW, size, align = 'left') {
+    const HL = layout(c, S, d.headline, size, 900, maxW);
+    words(c, S, HL, x, y, align, (i, w) => {
+      const p = pr(S.t, 0.3 + i * 0.14, 0.75 + i * 0.14);
+      return {
+        a: eo(p), dy: (1 - eo(p)) * 34, s: lerp(0.85, 1, eb(p)),
+        col: isHighlightWord(w.text, d.highlight) ? HL_ORANGE : S.th.text,
+      };
+    }, { style: 'shadow' });
+    return HL;
+  }
+
+  function tickRow(c, S, item, x, y, w, t0, numbered, index, active) {
+    if (S.t < t0) return; // eb(0) is ~2e-16, not 0 — guard on time itself
+    const u = S.u; const p = eb(pr(S.t, t0, t0 + 0.45));
+    c.save(); c.globalAlpha = cl(p * 2);
+    c.translate((1 - eo(pr(S.t, t0, t0 + 0.45))) * -46 * u, 0);
+    const r = 30 * u;
+    c.save(); c.translate(x + r, y); c.scale(Math.max(0.001, p), Math.max(0.001, p));
+    c.fillStyle = active ? HL_ORANGE : S.th.accent;
+    c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
+    if (numbered && active) {
+      c.fillStyle = '#ffffff'; c.font = font(S, 34, 900);
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(String(index + 1), 0, 2 * u);
+    } else {
+      // Tick strokes itself in just after the circle pops (tick SFX beat).
+      const tp = eo(pr(S.t, t0 + 0.12, t0 + 0.42));
+      c.strokeStyle = '#ffffff'; c.lineWidth = 8 * u; c.lineCap = 'round'; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(-14 * u, 1 * u);
+      c.lineTo(-14 * u + 10 * u * Math.min(1, tp * 2), 1 * u + 11 * u * Math.min(1, tp * 2));
+      if (tp > 0.5) c.lineTo(-4 * u + 19 * u * (tp - 0.5) * 2, 12 * u - 24 * u * (tp - 0.5) * 2);
+      c.stroke();
+    }
+    c.restore();
+    const tx = x + r * 2 + 26 * u;
+    text(c, S, item.title, tx, y - (item.detail ? 20 * u : 0), 42,
+      { align: 'left', a: cl(p * 2), weight: 800, maxW: w - (tx - x), color: S.th.text });
+    if (item.detail) {
+      text(c, S, item.detail, tx, y + 30 * u, 32,
+        { align: 'left', a: cl(p * 2), weight: 600, maxW: w - (tx - x), color: rgba(S.th.text, 0.78) });
+    }
+    c.restore();
+  }
+
+  // Product/UI card: user's image, or an original vector UI mock (window
+  // bar + skeleton rows + accent button) — no fake presenter, no copied UI.
+  function uiCard(c, S, def, cx, cy, w, h, t0) {
+    const u = S.u; const p = eo(pr(S.t, t0, t0 + 0.7));
+    if (p <= 0) return;
+    c.save(); c.globalAlpha = p;
+    c.translate(cx, cy + (1 - p) * 60 * u);
+    const sc = lerp(0.94, 1, p) * (1 + 0.008 * Math.sin(S.t * 1.6));
+    c.scale(sc, sc);
+    card(c, S, S.assets.image, -w / 2, -h / 2, w, h, 36 * u, 1.03, 1);
+    if (!S.assets.image) {
+      c.save(); rrect(c, -w / 2, -h / 2, w, h, 36 * u); c.clip();
+      c.fillStyle = rgba(S.th.text, 0.1); c.fillRect(-w / 2, -h / 2, w, 64 * u);
+      ['#f87171', '#facc15', '#4ade80'].forEach((col, i) => {
+        c.fillStyle = col; c.beginPath();
+        c.arc(-w / 2 + (44 + i * 40) * u, -h / 2 + 32 * u, 11 * u, 0, 7); c.fill();
+      });
+      c.fillStyle = rgba(S.th.text, 0.22);
+      rrect(c, -w / 2 + 150 * u, -h / 2 + 16 * u, w * 0.45, 32 * u, 16 * u); c.fill();
+      const shortCard = h < 300 * u;
+      c.font = `${Math.round(Math.min(w, h) * (shortCard ? 0.42 : 0.34))}px system-ui, "Noto Color Emoji", sans-serif`;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(def.icon, 0, shortCard ? -h * 0.12 : -h * 0.08);
+      for (let i = 0; i < (shortCard ? 1 : 3); i += 1) {
+        const rp = eo(pr(S.t, t0 + 0.35 + i * 0.22, t0 + 0.8 + i * 0.22));
+        c.globalAlpha = p * rp;
+        c.fillStyle = i === 0 ? HL_ORANGE : rgba(S.th.text, 0.35);
+        rrect(c, -w * 0.36, h * 0.1 + i * 44 * u, w * (0.72 - i * 0.14) * rp, 24 * u, 12 * u); c.fill();
+      }
+      c.globalAlpha = p;
+      if (!shortCard) {
+        c.fillStyle = S.th.accent;
+        rrect(c, -w * 0.24, h / 2 - 80 * u, w * 0.48, 52 * u, 26 * u); c.fill();
+        c.fillStyle = onColor(S.th.accent); c.font = font(S, 28, 900);
+        c.fillText('▶', 0, h / 2 - 52 * u);
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+
+  function endFrame(c, S, d, tm) {
+    const { W, H: Hh, th } = S; const u = S.u;
+    const p = eo(pr(S.t, tm.end, tm.end + 0.45));
+    if (p <= 0) return;
+    c.save();
+    c.fillStyle = `rgba(0,0,0,${0.58 * p})`; c.fillRect(0, 0, W, Hh);
+    const wide = W > Hh * 1.15;
+    const pw = wide ? W * 0.56 : W * 0.88;
+    const ph = Math.min(Hh * 0.86, (wide ? 640 : 680) * u);
+    const pop = eb(pr(S.t, tm.end, tm.end + 0.55));
+    c.translate(W / 2, Hh / 2 + (1 - p) * 70 * u);
+    c.scale(Math.max(0.001, lerp(0.82, 1, pop)), Math.max(0.001, lerp(0.82, 1, pop)));
+    c.globalAlpha = cl(p * 2);
+    c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 60 * u; c.shadowOffsetY = 24 * u;
+    c.fillStyle = th.bg1; rrect(c, -pw / 2, -ph / 2, pw, ph, 44 * u); c.fill();
+    c.shadowColor = 'transparent';
+    c.strokeStyle = HL_ORANGE; c.lineWidth = 5 * u;
+    rrect(c, -pw / 2, -ph / 2, pw, ph, 44 * u); c.stroke();
+    let y = -ph / 2 + 84 * u;
+    if (d.bundle) {
+      const bp = eb(pr(S.t, tm.bundle, tm.bundle + 0.4));
+      if (bp > 0) pill(c, S, d.bundle, 0, y, 38, HL_ORANGE, '#ffffff', cl(bp * 2), lerp(0.6, 1, bp));
+      y += 92 * u;
+    }
+    if (d.old) {
+      c.font = font(S, 52, 700); c.fillStyle = rgba(th.text, 0.72);
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      const ow = c.measureText(d.old).width;
+      c.fillText(d.old, 0, y);
+      const sp = eo(pr(S.t, tm.end + 0.25, tm.end + 0.7));
+      c.strokeStyle = '#ef4444'; c.lineWidth = 8 * u; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(-ow / 2 - 8 * u, y + 8 * u);
+      c.lineTo(-ow / 2 - 8 * u + (ow + 16 * u) * sp, y - 6 * u); c.stroke();
+      y += 96 * u;
+    }
+    if (d.price) {
+      const pp = eb(pr(S.t, tm.price, tm.price + 0.5));
+      c.save(); c.translate(0, y);
+      const psc = lerp(0.55, 1, pp) * (1 + 0.035 * Math.max(0, Math.sin(S.t * 5.2)) ** 2);
+      c.scale(psc, psc);
+      c.font = font(S, wide ? 118 : 104, 900); c.fillStyle = th.accent;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 18 * u;
+      c.fillText(d.price, 0, 0); c.restore();
+      y += 132 * u;
+    }
+    const disc = priceBadge(d.old, d.price);
+    if (disc) {
+      const dp = eb(pr(S.t, tm.end + 0.3, tm.end + 0.7));
+      if (dp > 0) pill(c, S, disc.label, 0, y - 18 * u, 36, '#dc2626', '#ffffff', cl(dp * 2), lerp(0.6, 1, dp));
+      y += 56 * u;
+    }
+    const ctaY = Math.min(y + 28 * u, ph / 2 - 118 * u);
+    if (d.cta) {
+      const cp = eb(pr(S.t, tm.cta, tm.cta + 0.5));
+      if (cp > 0) {
+        pill(c, S, `${d.cta} →`, 0, ctaY, 58,
+          HL_ORANGE, '#ffffff', cl(cp * 2),
+          lerp(0.6, 1, cp) * (1 + 0.035 * Math.sin(S.t * 7)));
+      }
+    }
+    if (d.shop) {
+      text(c, S, d.shop, 0, Math.min(ctaY + 92 * u, ph / 2 - 44 * u), 34,
+        { a: eo(pr(S.t, tm.cta + 0.2, tm.cta + 0.7)), weight: 700, color: rgba(th.text, 0.85), maxW: pw * 0.9 });
+    }
+    c.restore();
+  }
+
+  function chapterChrome(c, S, d, tm, current) {
+    const { W, th } = S; const u = S.u;
+    const p = eo(pr(S.t, 0.1, 0.6));
+    if (p <= 0) return;
+    c.save(); c.globalAlpha = p;
+    const total = Math.max(1, tm.n);
+    const cur = Math.min(total, Math.max(1, current));
+    const pad2 = (x) => String(x).padStart(2, '0');
+    c.font = font(S, 54, 900); c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.fillStyle = HL_ORANGE; c.fillText(pad2(cur), 64 * u, 92 * u);
+    const curW = c.measureText(pad2(cur)).width;
+    c.fillStyle = rgba(th.text, 0.65);
+    c.fillText(` / ${pad2(total)}`, 64 * u + curW, 92 * u);
+    // Progress segments: one per step, filled as steps land.
+    const segW = 54 * u; const segGap = 12 * u;
+    for (let i = 0; i < total; i += 1) {
+      c.fillStyle = i < cur ? HL_ORANGE : rgba(th.text, 0.25);
+      rrect(c, 66 * u + i * (segW + segGap), 140 * u, segW, 10 * u, 5 * u); c.fill();
+    }
+    if (d.shop) {
+      c.font = font(S, 32, 700); c.fillStyle = rgba(th.text, 0.85);
+      c.textAlign = 'right'; c.fillText(d.shop, W - 64 * u, 92 * u);
+    }
+    c.restore();
+  }
+
+  function drawChapter(def) {
+    return function draw(c, S, t, d) {
+      const { W, H: Hh, th } = S; const u = S.u;
+      const tm = chapterTiming(def, S.dur || 0, d);
+      motif(c, S, def.motif, t);
+      const wide = W > Hh * 1.15;
+      const landed = tm.itemTimes.filter((x) => t >= x).length;
+      chapterChrome(c, S, d, tm, Math.max(1, landed));
+      let listX; let listY; let listW; let rowH;
+      if (wide) {
+        const HL = chapterHeadline(c, S, d, 90 * u, Hh * 0.27, W * 0.54, 82);
+        if (d.hook) {
+          text(c, S, d.hook, 92 * u, Hh * 0.27 + HL.h / 2 + 52 * u, 38,
+            { align: 'left', a: eo(pr(t, tm.hook, tm.hook + 0.5)), weight: 700, maxW: W * 0.54, color: rgba(th.text, 0.88) });
+        }
+        uiCard(c, S, def, W * 0.775, Hh * 0.54, W * 0.37, Hh * 0.66, tm.card);
+        listX = 92 * u; listY = Hh * 0.52; listW = W * 0.54; rowH = 82 * u;
+      } else {
+        const isSquare = Math.abs(Hh - W) < W * 0.15;
+        const compact = Hh < W * 1.4;
+        const headY = isSquare ? 238 * u : Hh * 0.175;
+        const HL = chapterHeadline(c, S, d, W * 0.07, headY, W * 0.86, isSquare ? 72 : 84);
+        if (d.hook) {
+          text(c, S, d.hook, W * 0.07, headY + HL.h / 2 + 44 * u, 38,
+            { align: 'left', a: eo(pr(t, tm.hook, tm.hook + 0.5)), weight: 700, maxW: W * 0.86, color: rgba(th.text, 0.88) });
+        }
+        if (isSquare) {
+          uiCard(c, S, def, W / 2, 512 * u, W * 0.8, 196 * u, tm.card);
+          listX = W * 0.09; listY = 668 * u; listW = W * 0.84; rowH = 74 * u;
+        } else {
+          uiCard(c, S, def, W / 2, Hh * 0.42, W * 0.8, Hh * (compact ? 0.24 : 0.22), tm.card);
+          listX = W * 0.09; listY = Hh * (compact ? 0.60 : 0.575); listW = W * 0.84;
+          rowH = (compact ? 76 : 98) * u;
+        }
+      }
+      tm.items.forEach((item, i) => {
+        tickRow(c, S, item, listX, listY + i * rowH, listW, tm.itemTimes[i], false, i, i === landed - 1);
+      });
+      endFrame(c, S, d, tm);
+    };
+  }
+
+  function drawCard(def) {
+    return function draw(c, S, t, d) {
+      const { W, H: Hh, th } = S; const u = S.u;
+      const tm = chapterTiming(def, S.dur || 0, d);
+      motif(c, S, def.motif, t);
+      const wide = W > Hh * 1.15;
+      const landed = tm.itemTimes.filter((x) => t >= x).length;
+      chapterChrome(c, S, d, tm, Math.max(1, landed));
+      let listX; let listY; let listW; let rowH;
+      if (wide) {
+        uiCard(c, S, def, W * 0.27, Hh * 0.55, W * 0.42, Hh * 0.68, tm.card);
+        const hx = W * 0.53;
+        const HL = chapterHeadline(c, S, d, hx, Hh * 0.25, W * 0.42, 76);
+        if (d.hook) {
+          text(c, S, d.hook, hx + 2 * u, Hh * 0.25 + HL.h / 2 + 48 * u, 36,
+            { align: 'left', a: eo(pr(t, tm.hook, tm.hook + 0.5)), weight: 700, maxW: W * 0.42, color: rgba(th.text, 0.88) });
+        }
+        listX = hx; listY = Hh * 0.52; listW = W * 0.42; rowH = 82 * u;
+      } else {
+        const isSquare = Math.abs(Hh - W) < W * 0.15;
+        const compact = Hh < W * 1.4;
+        const headY = isSquare ? 238 * u : Hh * 0.175;
+        const HL = chapterHeadline(c, S, d, W * 0.07, headY, W * 0.86, isSquare ? 72 : 84);
+        if (d.hook) {
+          text(c, S, d.hook, W * 0.07, headY + HL.h / 2 + 44 * u, 38,
+            { align: 'left', a: eo(pr(t, tm.hook, tm.hook + 0.5)), weight: 700, maxW: W * 0.86, color: rgba(th.text, 0.88) });
+        }
+        if (isSquare) {
+          uiCard(c, S, def, W / 2, 512 * u, W * 0.8, 196 * u, tm.card);
+          listX = W * 0.09; listY = 668 * u; listW = W * 0.84; rowH = 74 * u;
+        } else {
+          uiCard(c, S, def, W / 2, Hh * 0.42, W * 0.8, Hh * (compact ? 0.24 : 0.22), tm.card);
+          listX = W * 0.09; listY = Hh * (compact ? 0.60 : 0.575); listW = W * 0.84;
+          rowH = (compact ? 76 : 98) * u;
+        }
+      }
+      // Numbered while it is the current step, tick once the next lands.
+      tm.items.forEach((item, i) => {
+        tickRow(c, S, item, listX, listY + i * rowH, listW, tm.itemTimes[i],
+          i === landed - 1, i, i === landed - 1);
+      });
+      endFrame(c, S, d, tm);
+    };
+  }
+
+  function flowArrow(c, S, x, y, len, vertical, t0) {
+    const u = S.u; const p = eo(pr(S.t, t0, t0 + 0.4));
+    if (p <= 0) return;
+    c.save(); c.strokeStyle = HL_ORANGE; c.fillStyle = HL_ORANGE;
+    c.lineWidth = 9 * u; c.lineCap = 'round';
+    const dx = vertical ? 0 : len * p; const dy = vertical ? len * p : 0;
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x + dx, y + dy); c.stroke();
+    if (p > 0.7) {
+      const hx = x + dx; const hy = y + dy; const s = 20 * u;
+      c.beginPath();
+      if (vertical) { c.moveTo(hx, hy + s); c.lineTo(hx - s * 0.75, hy - s * 0.4); c.lineTo(hx + s * 0.75, hy - s * 0.4); }
+      else { c.moveTo(hx + s, hy); c.lineTo(hx - s * 0.4, hy - s * 0.75); c.lineTo(hx - s * 0.4, hy + s * 0.75); }
+      c.closePath(); c.fill();
+    }
+    c.restore();
+  }
+
+  function drawFlow(def) {
+    return function draw(c, S, t, d) {
+      const { W, H: Hh, th } = S; const u = S.u;
+      const tm = chapterTiming(def, S.dur || 0, d);
+      motif(c, S, def.motif, t);
+      const wide = W > Hh * 1.15;
+      const landed = tm.itemTimes.filter((x) => t >= x).length;
+      chapterChrome(c, S, d, tm, Math.max(1, landed));
+      const isSquare = Math.abs(Hh - W) < W * 0.15;
+      const headY = wide ? Hh * 0.24 : isSquare ? 232 * u : Hh * 0.17;
+      const HL = chapterHeadline(c, S, d, W / 2, headY,
+        W * (wide ? 0.8 : 0.88), wide ? 88 : isSquare ? 76 : 84, 'center');
+      if (d.hook) {
+        text(c, S, d.hook, W / 2, headY + HL.h / 2 + 48 * u, 38,
+          { a: eo(pr(t, tm.hook, tm.hook + 0.5)), weight: 700, maxW: W * 0.86, color: rgba(th.text, 0.88) });
+      }
+      const n = Math.max(1, tm.n);
+      tm.items.forEach((item, i) => {
+        const t0 = tm.itemTimes[i];
+        if (t < t0) return;
+        const p = eb(pr(t, t0, t0 + 0.5));
+        let cx; let cy; let cw; let chh;
+        if (wide) {
+          cw = Math.min(W * 0.26, (W * 0.88) / n - 70 * u); chh = Hh * 0.4;
+          const totalW = n * cw + (n - 1) * 76 * u;
+          cx = W / 2 - totalW / 2 + cw / 2 + i * (cw + 76 * u); cy = Hh * 0.62;
+        } else {
+          cw = W * 0.82; chh = Math.min(210 * u, (Hh * 0.52) / n - 44 * u);
+          cx = W / 2; cy = (isSquare ? 392 * u : Hh * 0.34) + chh / 2 + i * (chh + 58 * u);
+        }
+        c.save(); c.globalAlpha = cl(p * 2);
+        c.translate(cx, cy + (1 - eo(pr(t, t0, t0 + 0.5))) * 56 * u);
+        c.scale(Math.max(0.001, lerp(0.8, 1, p)), Math.max(0.001, lerp(0.8, 1, p)));
+        c.shadowColor = 'rgba(0,0,0,.4)'; c.shadowBlur = 36 * u; c.shadowOffsetY = 16 * u;
+        c.fillStyle = rgba(th.text, 0.1); rrect(c, -cw / 2, -chh / 2, cw, chh, 36 * u); c.fill();
+        c.shadowColor = 'transparent';
+        c.strokeStyle = i === landed - 1 ? HL_ORANGE : rgba(th.text, 0.28);
+        c.lineWidth = (i === landed - 1 ? 6 : 3) * u;
+        rrect(c, -cw / 2, -chh / 2, cw, chh, 36 * u); c.stroke();
+        c.fillStyle = HL_ORANGE; c.beginPath();
+        c.arc(-cw / 2 + 52 * u, -chh / 2 + 52 * u, 34 * u, 0, 7); c.fill();
+        c.fillStyle = '#ffffff'; c.font = font(S, 38, 900);
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(String(i + 1), -cw / 2 + 52 * u, -chh / 2 + 54 * u);
+        c.font = `${Math.round(Math.min(84 * u, chh * 0.24))}px system-ui, "Noto Color Emoji", sans-serif`;
+        c.fillText(stepIcon(item.title, i), 0, -chh / 2 + chh * (wide ? 0.26 : 0.24));
+        text(c, S, item.title, 0, chh / 2 - (item.detail ? 74 : 52) * u, 44,
+          { a: cl(p * 2), weight: 900, maxW: cw * 0.88, color: th.text });
+        if (item.detail) {
+          text(c, S, item.detail, 0, chh / 2 - 30 * u, 31,
+            { a: cl(p * 2), weight: 600, maxW: cw * 0.88, color: rgba(th.text, 0.8) });
+        }
+        c.restore();
+        if (i < tm.n - 1) {
+          if (wide) flowArrow(c, S, cx + cw / 2 + 14 * u, cy, 48 * u, false, t0 + 0.45);
+          else flowArrow(c, S, cx, cy + chh / 2 + 8 * u, 34 * u, true, t0 + 0.45);
+        }
+      });
+      endFrame(c, S, d, tm);
+    };
+  }
+
   return AD_DEFS.map((def) => ({
     id: def.id,
     name: def.name,
@@ -435,9 +842,13 @@ export function makeAdTemplates(H) {
     desc: def.desc,
     icon: def.icon,
     anim: def.anim,
+    kind: def.kind || null,
+    transition: def.transition || null,
     preset: { theme: def.theme, font: def.font, particles: def.particles },
-    fields: adFields(def.d),
-    dur: () => 8,
-    draw: drawAd(def),
+    fields: def.kind ? chapterFields(def) : adFields(def.d),
+    dur: def.kind ? (d) => chapterTiming(def, 0, d).autoDur : () => 8,
+    draw: def.kind === 'chapter' ? drawChapter(def)
+      : def.kind === 'flow' ? drawFlow(def)
+        : def.kind === 'card' ? drawCard(def) : drawAd(def),
   }));
 }

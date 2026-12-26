@@ -553,11 +553,21 @@ export const TOOL_SEO = {
   videoMaker: {
     title: "Video Maker — Reels, Shorts & story videos from animated templates",
     description:
-      "Free online video maker: 22 animated templates for Reels, Shorts, Stories and ads — quotes, captions, quizzes, countdowns, product promos, slideshows and more. Export MP4 in your browser.",
+      "Free online video maker: 41 animated templates for Reels, Shorts, Stories and ads — Bangla business ads, chapter/step-slide tool-access ads, quotes, captions, quizzes, countdowns, product promos, slideshows and more. Export MP4 in your browser.",
     keywords: ["reels maker", "shorts video maker", "story video maker", "quote video maker", "text animation video", "auto caption video", "audiogram maker"],
     jsonLd: [
-      softwareLd({ name: "Video Maker", slug: '/tools/video-maker', description: "Reels, Shorts, stories & ads from 22 animated templates — MP4 in your browser." }),
+      softwareLd({ name: "Video Maker", slug: '/tools/video-maker', description: "Reels, Shorts, stories & ads from 41 animated templates — MP4 in your browser." }),
       breadcrumbLd('/tools/video-maker', "Video Maker"),
+    ],
+  },
+  businessAdImage: {
+    title: "Business Ads Image Maker — Bangla business poster maker for Facebook",
+    description:
+      "Make Bangla business ad posters online: 16 templates for food, honey/organic, combo deals, Eid offers, delivery, clothing and gadgets — product photo with AI background removal, price and discount badge, logo, phone/WhatsApp CTA bar, AI headline options, PNG/JPG export at 1080×1080, 1080×1350, 1080×1920 and 1920×1080.",
+    keywords: ["business poster maker", "bangla ad image maker", "facebook poster maker bangladesh", "food poster design", "eid offer poster", "product ad image maker"],
+    jsonLd: [
+      softwareLd({ name: "Business Ads Image Maker", slug: '/tools/business-ad-image', description: "Bangla business posters from 16 templates — PNG/JPG export in your browser." }),
+      breadcrumbLd('/tools/business-ad-image', "Business Ads Image Maker"),
     ],
   },
   animationStudio: {

@@ -253,6 +253,7 @@ export function chunkScriptLines(lines, maxChars = 240) {
 // or are visual-only). Everything else text/area is spoken in field order.
 const SKIP_SCRIPT_KEYS = new Set([
   'author', 'badge', 'old', 'price', 'stars', 'handle', 'file', 'code',
+  'highlight', // chapter-slide orange words: visual only, already in headline
   'ticker', 'label', 'channel', 'target', 'prefix', 'suffix', 'source',
   'la', 'lb', 'from', 'role',
 ]);

@@ -6,12 +6,17 @@ import {
   buildSrtCues, formatSrt, parseSrtText,
   assembleVoiceBuffer, voiceErrorMessage, VOICE_OFFSET_S,
 } from './video_audio';
+import {
+  TRANSITIONS, resolveTransition, transitionState, wordBoost, ctaPulse,
+  beatSchedule, scheduleSfx, mixGains, karaokeAt, shiftCues,
+} from './video_fx';
 /* eslint-disable no-mixed-operators, no-loop-func, no-sequences, no-unused-expressions, no-param-reassign */
 
 // ───────────────────────────────────────────────────────────────────────────
 // Video Maker — code-based short videos for Reels / Shorts / TikTok / Stories,
-// square posts and YouTube. 38 templates (incl. 16 Bangla Business Ad
-// templates from ad_templates.js), all drawn on a canvas as a pure
+// square posts and YouTube. 41 templates (incl. 19 Bangla Business Ad
+// templates from ad_templates.js — 16 product offers + 3 chapter/step-
+// slide ads), all drawn on a canvas as a pure
 // function of time, so preview and export are frame-identical.
 //  • Export: MP4 (H.264) / WebM via WebCodecs (faster than real time) with
 //    music + voice-over mixed in. Falls back to real-time recording.
@@ -21,6 +26,13 @@ import {
 //    separately. Uploaded music/voice still work as before.
 //  • CSV batch: one video per CSV row (e.g. 30 quotes → 30 reels in a ZIP).
 //  • Captions from SRT/VTT, LRC lyrics, audiograms from real audio levels.
+//  • Ad FX (video_fx.js, ALL templates): scene transitions, kinetic-text
+//    emphasis (key-word punch + highlight sweep + CTA pulse) and
+//    synthesized whoosh/pop/ding/cash SFX timed to entrances, mixed with
+//    voice + music (ducking) in preview and export identically.
+//  • Karaoke subtitles (opt-in, Audio card): burned-in bottom-centre
+//    white bold line, spoken word highlighted cyan; word timing is
+//    interpolated inside the exact AI-voice clip / imported SRT timings.
 // ───────────────────────────────────────────────────────────────────────────
 
 const ASPECTS = { '9:16': [1080, 1920, 'Reels · Shorts · TikTok · Stories'], '1:1': [1080, 1080, 'Square post'], '4:5': [1080, 1350, 'Portrait post'], '16:9': [1920, 1080, 'YouTube · landscape'] };
@@ -89,9 +101,24 @@ function words(c, S, L, cx, cy, align = 'center', fx = null, opt = {}) {
     }
     ln.words.forEach((w) => {
       const f = fx ? fx(w.i, w) : {}; const a = f.a ?? 1; if (a <= 0.01) return;
+      // Shared kinetic emphasis: key words (price/offer) punch, a highlight
+      // sweep travels across the line. Pure function of S.t → export-safe.
+      const boost = wordBoost(w.text, w.i, S.t || 0, S.textAnim || 'kinetic');
       c.save(); c.globalAlpha = a; const wx = x0 + w.x + w.w / 2; const wy = y + (f.dy || 0) * S.u;
-      c.translate(wx, wy); const s = f.s ?? 1; c.scale(s, s); c.textAlign = 'center';
-      if (f.hl) { c.fillStyle = f.hl; const p = L.lh * 0.12; rrect(c, -w.w / 2 - p, -L.lh * 0.46, w.w + p * 2, L.lh * 0.92, L.lh * 0.16); c.fill(); }
+      c.translate(wx, wy); const s = (f.s ?? 1) * boost.s; c.scale(s, s); c.textAlign = 'center';
+      if (f.hl || boost.sweep > 0.03) {
+        const p = L.lh * 0.12;
+        if (f.hl) { c.fillStyle = f.hl; rrect(c, -w.w / 2 - p, -L.lh * 0.46, w.w + p * 2, L.lh * 0.92, L.lh * 0.16); c.fill(); }
+        if (boost.sweep > 0.03) {
+          c.save(); rrect(c, -w.w / 2 - p, -L.lh * 0.46, w.w + p * 2, L.lh * 0.92, L.lh * 0.16); c.clip();
+          const sx = -w.w / 2 + boost.sweep * (w.w + L.lh * 0.5);
+          const gr = c.createLinearGradient(sx - L.lh * 0.35, 0, sx + L.lh * 0.35, 0);
+          gr.addColorStop(0, rgba(S.th.accent2, 0));
+          gr.addColorStop(0.5, rgba(S.th.accent2, (boost.key ? 0.5 : 0.26) * boost.sweep));
+          gr.addColorStop(1, rgba(S.th.accent2, 0));
+          c.fillStyle = gr; c.fillRect(-w.w / 2 - p, -L.lh * 0.46, w.w + p * 2, L.lh * 0.92); c.restore();
+        }
+      }
       if (style === 'shadow') { c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 18 * S.u; c.shadowOffsetY = 4 * S.u; }
       if (style === 'outline') { c.lineJoin = 'round'; c.lineWidth = Math.max(3, L.size * S.u * S.size * 0.14); c.strokeStyle = '#000'; c.strokeText(w.text, 0, 0); }
       c.fillStyle = f.col || col0; c.fillText(w.text, 0, 0); c.restore();
@@ -106,7 +133,7 @@ function text(c, S, str, x, y, size, opt = {}) {
 function rrect(c, x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 function pill(c, S, label, x, y, size, bg, fg, a = 1, s = 1) {
   c.save(); c.globalAlpha = a; c.font = font(S, size, 800); const w = c.measureText(S.upper ? label.toUpperCase() : label).width; const h = size * S.u * S.size * 1.7;
-  c.translate(x, y); c.scale(s, s); c.fillStyle = bg; rrect(c, -w / 2 - h * 0.45, -h / 2, w + h * 0.9, h, h / 2); c.fill();
+  c.translate(x, y); const ps = s * ctaPulse(label, S.t || 0, S.textAnim || 'kinetic'); c.scale(ps, ps); c.fillStyle = bg; rrect(c, -w / 2 - h * 0.45, -h / 2, w + h * 0.9, h, h / 2); c.fill();
   c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(S.upper ? label.toUpperCase() : label, 0, h * 0.04); c.restore(); return w + h * 0.9;
 }
 function cover(c, img, x, y, w, h, zoom = 1, px = 0.5, py = 0.5) {
@@ -562,7 +589,7 @@ const CATS = ['All', AD_CATEGORY, ...[...new Set(Object.values(T).map((x) => x.c
 // ═════════════════════════════ UI ═════════════════════════════════════════
 export function mount(root) {
   let cur = 'quote'; const data = {}; const assets = {}; let playing = false; let t0 = 0; let tPause = 0; let raf = 0; let audioMix = null; let audioNode = null; let actx = null; let mixDirty = true;
-  const style = { aspect: '9:16', res: '1080', fps: '30', theme: 'Midnight', font: 'Poppins', textStyle: 'shadow', size: 1, upper: false, bg: 'gradient', dim: 0.45, particles: 'none', grain: 0.06, vignette: 0.35, progress: true, handle: '@yourpage', handlePos: 'bottom', music: null, voice: null, musicVol: 0.6, voiceVol: 1, fade: true, durMode: 'auto', durCustom: 10, format: 'mp4', quality: 'high' };
+  const style = { aspect: '9:16', res: '1080', fps: '30', theme: 'Midnight', font: 'Poppins', textStyle: 'shadow', size: 1, upper: false, bg: 'gradient', dim: 0.45, particles: 'none', grain: 0.06, vignette: 0.35, progress: true, handle: '@yourpage', handlePos: 'bottom', music: null, voice: null, musicVol: 0.6, voiceVol: 1, fade: true, transition: 'auto', textAnim: 'kinetic', sfx: true, sfxVol: 0.8, karaoke: false, durMode: 'auto', durCustom: 10, format: 'mp4', quality: 'high' };
   Object.values(T).forEach((tp) => { data[tp.id] = {}; tp.fields.forEach((f) => { if (f.v !== undefined) data[tp.id][f.k] = f.v; }); assets[tp.id] = {}; });
   const fontsLoaded = new Set();
   const FONT_W = { Anton: '400', 'Bebas Neue': '400', Oswald: '400;500;600;700', Lobster: '400', Pacifico: '400', 'Roboto Mono': '400;500;700', 'Hind Siliguri': '400;500;600;700', 'Noto Sans Bengali': '400;500;600;700;800;900', 'Baloo Da 2': '400;500;600;700;800', Galada: '400' };
@@ -585,6 +612,8 @@ export function mount(root) {
         <div class="row bgfile" style="display:none"><label style="flex:1">Background file<input type="file" class="bgIn" accept="image/*,video/*"></label><label>Dim<input type="range" data-s="dim" min="0" max="0.9" step="0.05"></label></div>
         <div class="row"><label>Grain<input type="range" data-s="grain" min="0" max="0.3" step="0.01"></label><label>Vignette<input type="range" data-s="vignette" min="0" max="0.8" step="0.05"></label><label class="chk"><input type="checkbox" data-s="progress"> Progress bar</label></div>
         <div class="row"><label style="flex:1">Handle / watermark<input data-s="handle"></label><label>Where<select data-s="handlePos"><option value="bottom">Bottom</option><option value="top">Top</option></select></label><label>Logo<input type="file" class="logoIn" accept="image/*" style="width:110px"></label></div>
+        <div class="row"><label style="flex:1">🎬 Transition (সব টেমপ্লেটে)<select data-s="transition">${TRANSITIONS.map((x) => `<option value="${x.id}">${x.label}</option>`).join('')}</select></label><label style="flex:1">✨ Text animation<select data-s="textAnim"><option value="kinetic">Kinetic (punch + sweep + CTA pulse)</option><option value="subtle">Subtle</option><option value="off">Off</option></select></label></div>
+        <div class="small muted fxNote"></div>
       </div>
       <div class="card col audCard"><h3>🎵 Audio — AI ভয়েস · AI মিউজিক · SRT</h3>
         <h3 style="margin:4px 0 0">🎙 AI ভয়েস</h3>
@@ -605,6 +634,14 @@ export function mount(root) {
         <div class="small muted">SRT নামিয়ে অন্য টুলে এই timing অনুযায়ী ভয়েস বানিয়ে sync করতে পারবেন। AI ভয়েস বানানো থাকলে আসল timing, না থাকলে ভিডিওর দৈর্ঘ্যে মিলিয়ে আনুমানিক timing যাবে।</div>
         <div class="row"><button class="sec" data-a="srtExport">⬇ SRT ডাউনলোড</button><label class="small" style="flex:1">SRT import<input type="file" class="srtIn" accept=".srt,.vtt,text/plain"></label></div>
         <div class="small muted srtNote"></div>
+        <h3 style="margin:8px 0 0">🎤 Karaoke সাবটাইটেল (ভয়েসের সঙ্গে)</h3>
+        <div class="small muted">চালু করলে ভয়েসের লাইন ভিডিওর নিচে সাদা bold লেখায় বসবে, যে শব্দটা বলা হচ্ছে সেটা cyan রঙে জ্বলবে — preview আর export-এ একই। AI ভয়েসের আসল clip timing / import করা SRT timing থেকে শব্দের সময় মেলানো হয়। Default বন্ধ, যাতে আগের export হুবহু আগের মতোই থাকে।</div>
+        <div class="row"><label class="chk"><input type="checkbox" data-s="karaoke"> Karaoke সাবটাইটেল চালু</label></div>
+        <div class="small muted karaokeNote"></div>
+        <h3 style="margin:8px 0 0">🔊 সাউন্ড এফেক্ট (SFX)</h3>
+        <div class="small muted">Whoosh / pop / ding / cash-register — ব্রাউজারেই synth দিয়ে তৈরি, কোনো বাইরের ফাইল নয়। হেডলাইন, ব্যাজ, দাম আর CTA আসার মুহূর্তেই বাজবে — সব টেমপ্লেটে। ভয়েসের নিচে মিউজিক কমলেও SFX স্পষ্ট শোনা যাবে।</div>
+        <div class="row"><label class="chk"><input type="checkbox" data-s="sfx"> SFX চালু</label><label style="flex:1">SFX volume<input type="range" data-s="sfxVol" min="0" max="1.5" step="0.05"></label><button class="sec small" data-a="playSfx">▶ SFX শুনুন</button></div>
+        <div class="small muted sfxNote"></div>
         <h3 style="margin:8px 0 0">📁 নিজের ফাইল (upload)</h3>
         <div class="row"><label style="flex:1">Music<input type="file" class="musIn" accept="audio/*"></label><label>Volume<input type="range" data-s="musicVol" min="0" max="1" step="0.05"></label></div>
         <div class="row"><label style="flex:1">Voice-over<input type="file" class="voIn" accept="audio/*"></label><label>Volume<input type="range" data-s="voiceVol" min="0" max="1.5" step="0.05"></label></div>
@@ -625,16 +662,42 @@ export function mount(root) {
 
   const $ = (s) => U.$(s, root); const pv = $('.pv'); const pc = pv.getContext('2d'); const st = $('.st'); const bar = $('.progress div');
   const th = () => ({ ...THEMES[style.theme], ...(style.custom || {}) });
-  const S0 = (W, H) => ({ W, H, u: Math.min(W, H) / 1080, th: th(), font: style.font, textStyle: style.textStyle, size: +style.size, upper: style.upper, bg: style.bg, dim: +style.dim, particles: style.particles, grain: +style.grain, vignette: +style.vignette, progress: style.progress, handle: style.handle, handlePos: style.handlePos, logo: style.logo, bgImg: style.bgImg, bgVideo: style.bgVideo, assets: assets[cur], now: style.now });
+  const S0 = (W, H) => ({ W, H, u: Math.min(W, H) / 1080, th: th(), font: style.font, textStyle: style.textStyle, size: +style.size, upper: style.upper, bg: style.bg, dim: +style.dim, particles: style.particles, grain: +style.grain, vignette: +style.vignette, progress: style.progress, handle: style.handle, handlePos: style.handlePos, logo: style.logo, bgImg: style.bgImg, bgVideo: style.bgVideo, assets: assets[cur], now: style.now, t: 0, textAnim: style.textAnim, transition: resolveTransition(style.transition, T[cur]) });
   const dims = () => { const [w, h] = ASPECTS[style.aspect]; const k = RES[style.res]; return [Math.round(w * k) & ~1, Math.round(h * k) & ~1]; };
   const durOf = (tp = T[cur], d = data[cur]) => { if (style.durMode === 'custom') return +style.durCustom || 10; const S = S0(1080, 1920); try { return Math.max(1, +tp.dur.call(tp, d, S) || 8); } catch { return 8; } };
 
   // live frame source: HTMLVideoElement when previewing, Mediabunny frames when exporting
   const liveFrame = async (v, t) => { if (!v) return null; if (!playing) { const tt = Math.min(Math.max(0, t % (v.duration || 1)), (v.duration || 1) - 0.05); if (Math.abs(v.currentTime - tt) > 0.04) { await new Promise((r) => { const h = () => { v.removeEventListener('seeked', h); r(); }; v.addEventListener('seeked', h); v.currentTime = tt; setTimeout(r, 400); }); } } return v; };
   async function render(c, W, H, t, d = data[cur], frameFor = liveFrame) {
-    const tp = T[cur]; const S = S0(W, H); S.dur = durOf(tp, d);
+    const tp = T[cur]; const S = S0(W, H); S.dur = durOf(tp, d); S.t = t;
     c.save(); c.clearRect(0, 0, W, H); await background(c, S, t, frameFor); particles(c, S, t);
+    // Shared scene transition: the whole template layer slides / zooms /
+    // wipes / pops / fades in over the background — same maths in preview
+    // and export (pure function of t).
+    const tr = transitionState(S.transition, t, S.dur);
+    c.save();
+    if (tr.wipe < 1) { c.beginPath(); c.rect(0, 0, W * tr.wipe, H); c.clip(); }
+    c.globalAlpha = tr.a;
+    c.translate(W / 2 + tr.dx * W, H / 2 + tr.dy * H);
+    c.rotate(tr.rot); c.scale(tr.scale, tr.scale);
+    c.translate(-W / 2, -H / 2);
     try { await tp.draw.call(tp, c, S, t, d, frameFor); } catch (e) { c.fillStyle = '#f87171'; c.font = '28px sans-serif'; c.fillText(String(e.message || e), 30, 60); }
+    c.restore();
+    // Beat accents: a light sweep crosses the frame on headline/price/CTA
+    // beats (same schedule as the SFX), so picture and sound hit together.
+    if (S.textAnim !== 'off') {
+      beatSchedule(tp, S.dur, d).forEach((b) => {
+        const bp = pr(t, b.t, b.t + 0.45);
+        if (bp <= 0 || bp >= 1 || b.label === 'transition') return;
+        const bx = -W * 0.25 + bp * W * 1.5;
+        const gr = c.createLinearGradient(bx - W * 0.16, 0, bx + W * 0.16, 0);
+        gr.addColorStop(0, rgba(S.th.accent2, 0));
+        gr.addColorStop(0.5, rgba(S.th.accent2, 0.24 * Math.sin(bp * Math.PI)));
+        gr.addColorStop(1, rgba(S.th.accent2, 0));
+        c.fillStyle = gr; c.fillRect(0, 0, W, H);
+      });
+    }
+    if (style.karaoke) drawKaraoke(c, S, t);
     chrome(c, S, t); c.restore();
   }
   const sizePreview = () => { const [W, H] = dims(); const s = Math.min(1, 720 / Math.max(W, H)); pv.width = Math.round(W * s); pv.height = Math.round(H * s); };
@@ -677,6 +740,59 @@ export function mount(root) {
       : (derived ? `খালি আছে — টেমপ্লেটের ${derived} লাইন ব্যবহার হবে` : 'টেমপ্লেটে বলার মতো লেখা নেই — স্ক্রিপ্ট লিখুন');
   };
 
+  // Karaoke subtitle cues, best timing source first:
+  //  1. AI voice: exact per-clip durations. buildSrtCues starts at
+  //     VOICE_OFFSET_S (the silence assembled inside the voice buffer);
+  //     buildMix then places that buffer at aud.voiceOffset, so cues are
+  //     shifted by the same amount to sit on the actual spoken audio.
+  //  2. Imported SRT: the user's own timings, used as-is.
+  //  3. Uploaded voice + script: estimated fit over the voice length.
+  // No voice and no SRT → no cues (nothing is invented on screen).
+  function karaokeCuesFor() {
+    if (cur === 'captions' || cur === 'lyrics') return []; // own captions
+    const lines = chunkScriptLines(currentScriptLines());
+    if (aud.voiceDurations && aud.voiceLines.length
+      && aud.voiceLines.join('\n') === lines.join('\n')) {
+      return shiftCues(
+        buildSrtCues(lines, { durations: aud.voiceDurations }),
+        aud.voiceOffset || 0,
+      );
+    }
+    if (aud.importedCues && aud.importedCues.length) return aud.importedCues;
+    if (style.voice && lines.length) {
+      return buildSrtCues(lines, {
+        fitDuration: Math.min(style.voice.duration + 0.3, durOf()), offset: 0.05,
+      });
+    }
+    return [];
+  }
+  function drawKaraoke(c, S, t) {
+    const k = karaokeAt(karaokeCuesFor(), t, S.W > S.H ? 9 : 7);
+    if (!k) return;
+    const savedAnim = S.textAnim; const savedUpper = S.upper;
+    S.textAnim = 'off'; S.upper = false;
+    const size = S.W > S.H ? 48 : 54;
+    const L = layout(c, S, k.words.join(' '), size, 900, S.W * 0.92);
+    const y = S.H - ((S.handle && S.handlePos !== 'top') ? 152 : 104) * S.u;
+    words(c, S, L, S.W / 2, y, 'center',
+      (i) => ({ a: 1, s: i === k.active ? 1.1 : 1, col: i === k.active ? '#22d3ee' : '#ffffff' }),
+      { style: 'box', boxColor: 'rgba(0,0,0,.62)' });
+    S.textAnim = savedAnim; S.upper = savedUpper;
+  }
+  function updateKaraokeNote() {
+    const el = $('.karaokeNote'); if (!el) return;
+    if (!style.karaoke) {
+      el.textContent = 'Karaoke বন্ধ আছে — চালু করলে ভয়েসের সঙ্গে শব্দে শব্দে সাবটাইটেল জ্বলবে।';
+    } else if (cur === 'captions' || cur === 'lyrics') {
+      el.textContent = 'এই টেমপ্লেটে নিজের caption/lyrics আছে, তাই karaoke আলাদা করে বসবে না।';
+    } else {
+      const cues = karaokeCuesFor();
+      el.textContent = cues.length
+        ? `Karaoke চালু · ${cues.length} লাইনের timing পাওয়া গেছে — Play/export-এ নিচে সাবটাইটেল দেখা যাবে।`
+        : 'Karaoke চালু, কিন্তু timing নেই — AI ভয়েস বানান, SRT import করুন, অথবা স্ক্রিপ্টসহ ভয়েস upload করুন।';
+    }
+  }
+
   async function buildMix(D) {
     // Generated music is re-rendered at the exact export/preview length so
     // the progression loops and fades land on the video duration, even if
@@ -693,8 +809,20 @@ export function mount(root) {
     if (style.voice) parts.push({ buf: style.voice, vol: +style.voiceVol, fade: false, loop: false, kind: 'voice', at: aud.voiceOffset || 0 });
     if (assets[cur].audio) parts.push({ buf: assets[cur].audio, vol: 1, fade: false, loop: false, kind: 'asset' });
     if (cur === 'captions' && assets[cur].videoAudio) parts.push({ buf: assets[cur].videoAudio, vol: 1, fade: false, loop: false, kind: 'asset' });
-    if (!parts.length) return null;
+    // SFX layer: synthesized hits on the shared beat schedule (headline /
+    // badge / price / CTA entrances). Present even with no voice/music, so
+    // a silent-template export still gets its whoosh/pop/ding track.
+    const sfxEvents = style.sfx ? beatSchedule(T[cur], D, data[cur]) : [];
+    if (!parts.length && !sfxEvents.length) return null;
+    const gains = mixGains({
+      musicVol: +style.musicVol, voiceVol: +style.voiceVol, sfxVol: +style.sfxVol,
+      hasVoice: !!style.voice, hasMusic: !!style.music, hasSfx: !!sfxEvents.length,
+    });
     const sr = 48000; const oc = new OfflineAudioContext(2, Math.max(1, Math.ceil(D * sr)), sr);
+    const master = oc.createGain(); master.gain.value = gains.master;
+    const comp = oc.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.18;
+    master.connect(comp).connect(oc.destination);
     const voiceEnd = style.voice ? Math.min(D, (aud.voiceOffset || 0) + style.voice.duration) : 0;
     parts.forEach((p) => {
       const s = oc.createBufferSource(); s.buffer = p.buf; s.loop = !!p.loop;
@@ -722,8 +850,20 @@ export function mount(root) {
         }
       }
       if (p.fade) { g.gain.setValueAtTime(endGain, fadeOutFrom); g.gain.linearRampToValueAtTime(0, D); }
-      s.connect(g).connect(oc.destination); s.start(p.at || 0);
+      // Music also dips briefly under loud SFX hits (in addition to voice
+      // ducking) so pops/dings/cash read clearly instead of being buried.
+      if (p.kind === 'music' && sfxEvents.length && !p.fade) {
+        sfxEvents.forEach((ev) => {
+          const a = Math.max(0, ev.t - 0.03); const b = Math.min(D, ev.t + 0.35);
+          if (b <= a) return;
+          g.gain.setValueAtTime(vol, a);
+          g.gain.linearRampToValueAtTime(vol * 0.7, Math.min(b, a + 0.05));
+          g.gain.linearRampToValueAtTime(vol, b);
+        });
+      }
+      s.connect(g).connect(master); s.start(p.at || 0);
     });
+    if (sfxEvents.length) scheduleSfx(oc, sfxEvents, { volume: gains.sfx, destination: master });
     return oc.startRendering();
   }
   async function ensureMix() { if (!mixDirty && audioMix) return audioMix; mixDirty = false; audioMix = await buildMix(durOf()); $('.aud').textContent = audioMix ? `Audio mix ready · ${audioMix.duration.toFixed(1)} s` : ''; return audioMix; }
@@ -739,7 +879,7 @@ export function mount(root) {
       g.append(el); const cv = U.$('canvas', el); const prev = cur; cur = tp.id; const D = durOf();
       const savedStyle = { theme: style.theme, font: style.font, particles: style.particles, custom: style.custom };
       if (tp.preset) { style.theme = tp.preset.theme; style.font = tp.preset.font; style.particles = tp.preset.particles; style.custom = null; }
-      const S = S0(160, 200); S.dur = D; const c2 = cv.getContext('2d');
+      const S = S0(160, 200); S.dur = D; S.t = Math.min(D * 0.55, D - 0.5); const c2 = cv.getContext('2d');
       try { await background(c2, S, D * 0.55, liveFrame); particles(c2, S, D * 0.55); await tp.draw.call(tp, c2, S, Math.min(D * 0.55, D - 0.5), data[tp.id], async () => null); } catch { /* thumbnails are best effort */ }
       Object.assign(style, savedStyle); cur = prev;
     }
@@ -816,14 +956,16 @@ export function mount(root) {
   fillStyle();
   root.addEventListener('input', (e) => {
     const k = e.target.dataset.s; const c = e.target.dataset.c;
-    if (k) { style[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (k === 'theme') { style.custom = null; fillStyle(); } if (k === 'font') loadFont(style.font).then(() => draw(curT())); if (k === 'aspect' || k === 'res') sizePreview(); if (k === 'bg') fillStyle(); if (['durMode', 'durCustom', 'musicVol', 'voiceVol', 'fade'].includes(k)) { mixDirty = true; if (playing && ['musicVol', 'voiceVol', 'fade'].includes(k)) { clearTimeout(style._mixRestart); style._mixRestart = setTimeout(() => { if (playing) startAudio(curT()); }, 300); } } refresh(); }
+    if (k) { style[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (k === 'theme') { style.custom = null; fillStyle(); } if (k === 'font') loadFont(style.font).then(() => draw(curT())); if (k === 'aspect' || k === 'res') sizePreview(); if (k === 'bg') fillStyle(); if (['durMode', 'durCustom', 'musicVol', 'voiceVol', 'fade', 'sfx', 'sfxVol'].includes(k)) { mixDirty = true; if (playing && ['musicVol', 'voiceVol', 'fade', 'sfx', 'sfxVol'].includes(k)) { clearTimeout(style._mixRestart); style._mixRestart = setTimeout(() => { if (playing) startAudio(curT()); }, 300); } } refresh(); }
     if (c) { style.custom = { ...(style.custom || {}), [c]: e.target.value }; refresh(); }
+    if (k === 'transition' || k === 'textAnim') updateFxNote();
+    if (k === 'karaoke') updateKaraokeNote();
   });
   $('.bgIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; if (f.type.startsWith('video')) { const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.src = URL.createObjectURL(f); await new Promise((r) => { v.onloadeddata = r; }); v._file = f; style.bgVideo = v; style.bg = 'video'; } else { style.bgImg = await U.fileToImage(f); style.bg = 'image'; } fillStyle(); refresh(); };
   $('.logoIn').onchange = async (e) => { const f = e.target.files[0]; if (f) { style.logo = await U.fileToImage(f); refresh(); } };
   $('.musIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { style.music = await U.decodeAudio(f); aud.musicGenerated = false; aud.musicCacheKey = ''; mixDirty = true; $('.musNote').textContent = 'নিজের আপলোড করা মিউজিক বসেছে (ভিডিওর দৈর্ঘ্য অনুযায়ী loop হবে)।'; await ensureMix(); } catch (err) { st.textContent = err.message; } };
   $('.voIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { style.voice = await U.decodeAudio(f); aud.voiceLines = []; aud.voiceDurations = null; aud.voiceTotal = style.voice.duration; aud.voiceOffset = 0; mixDirty = true; $('.voNote').textContent = `নিজের আপলোড করা ভয়েস বসেছে · ${style.voice.duration.toFixed(1)}s`; await ensureMix(); } catch (err) { st.textContent = err.message; } };
-  root.querySelector('[data-a="clearAudio"]').onclick = () => { style.music = null; style.voice = null; aud.musicGenerated = false; aud.musicCacheKey = ''; aud.voiceLines = []; aud.voiceDurations = null; aud.voiceTotal = 0; aud.voiceOffset = 0; mixDirty = true; stopPreview(); $('.aud').textContent = 'Audio removed'; $('.voNote').textContent = ''; $('.musNote').textContent = ''; ['.musIn', '.voIn'].forEach((s) => { $(s).value = ''; }); };
+  root.querySelector('[data-a="clearAudio"]').onclick = () => { style.music = null; style.voice = null; aud.musicGenerated = false; aud.musicCacheKey = ''; aud.voiceLines = []; aud.voiceDurations = null; aud.voiceTotal = 0; aud.voiceOffset = 0; mixDirty = true; stopPreview(); $('.aud').textContent = 'Uploaded/AI audio removed (SFX synth আগের মতোই আছে)'; mixDirty = true; $('.voNote').textContent = ''; $('.musNote').textContent = ''; ['.musIn', '.voIn'].forEach((s) => { $(s).value = ''; }); };
 
   // ── AI voice / generated music / SRT ──
   // Voice reuses the Cartoon Story chain (cartoon_ai.js): own Gemini/Azure
@@ -969,6 +1111,25 @@ export function mount(root) {
     e.target.value = '';
   };
 
+  // ── FX note + SFX preview ──
+  const updateFxNote = () => {
+    const tp = T[cur]; const tr = resolveTransition(style.transition, tp);
+    const beats = beatSchedule(tp, durOf(), data[cur]);
+    $('.fxNote').textContent = `এই টেমপ্লেটে transition: ${tr}${style.transition === 'auto' ? ' (Auto default)' : ''} · text animation: ${style.textAnim} — Play দিলে শুরুতেই দেখা যাবে।`;
+    $('.sfxNote').textContent = style.sfx
+      ? `SFX চালু · ${beats.length}টা hit (${beats.map((b) => `${b.label} ${b.t.toFixed(1)}s`).join(' · ')})`
+      : 'SFX বন্ধ আছে — চালু করলে হেডলাইন/দাম/CTA-র মুহূর্তে শব্দ বাজবে।';
+    updateKaraokeNote();
+  };
+  root.querySelector('[data-a="playSfx"]').onclick = async () => {
+    actx = actx || new AudioContext(); if (actx.state === 'suspended') await actx.resume();
+    stopPreview(); stopAudio();
+    const t0s = actx.currentTime + 0.05;
+    const evs = beatSchedule(T[cur], durOf(), data[cur]).map((b) => ({ ...b, t: t0s + b.t }));
+    scheduleSfx(actx, evs, { volume: +style.sfxVol });
+    $('.sfxNote').textContent = `▶ SFX বাজছে (${evs.length}টা hit, ভিডিওর timing অনুযায়ী)…`;
+  };
+
   // ── transport ──
   const playBtn = root.querySelector('[data-a="play"]');
   const setPlay = async (on) => { playing = on; playBtn.textContent = on ? '❚❚ Pause' : '▶ Play'; const vids = [assets[cur].video, style.bgVideo].filter(Boolean);
@@ -979,7 +1140,7 @@ export function mount(root) {
   const select = (id) => { if (playing) setPlay(false); cur = id; const tp = T[id];
     if (tp.preset) { style.theme = tp.preset.theme; style.font = tp.preset.font; style.particles = tp.preset.particles; style.custom = null; fillStyle(); loadFont(style.font).then(() => draw(tPause)); }
     if (tp.cat === AD_CATEGORY && !aiCopy.product) { aiCopy.product = data[id].shop || ''; aiCopy.price = data[id].price || ''; }
-    tPause = Math.min(durOf() * 0.5, 3); drawFields(); mixDirty = true; updateScriptInfo(); U.$$('.tpls .card', root).forEach((el) => { el.style.outline = el.dataset.t === id ? '3px solid var(--sf-acc)' : ''; }); draw(tPause); updTime(tPause); };
+    tPause = Math.min(durOf() * 0.5, 3); drawFields(); mixDirty = true; updateScriptInfo(); updateFxNote(); U.$$('.tpls .card', root).forEach((el) => { el.style.outline = el.dataset.t === id ? '3px solid var(--sf-acc)' : ''; }); draw(tPause); updTime(tPause); };
   $('.tpls').addEventListener('click', (e) => { const el = e.target.closest('[data-t]'); if (el) select(el.dataset.t); });
   $('.cats').addEventListener('click', (e) => { const c = e.target.dataset.cat; if (!c) return; drawCats(c); drawGallery(c); });
 
@@ -1017,7 +1178,7 @@ export function mount(root) {
   };
 
   // ── start ──
-  drawCats(); sizePreview(); drawFields(); updateScriptInfo();
+  drawCats(); sizePreview(); drawFields(); updateScriptInfo(); updateFxNote();
   // Voice-key banner + full voice list load lazily on first touch of the
   // Audio card, so opening Video Maker does not pull the AI router bundle.
   let bannerLoaded = false;

@@ -65,6 +65,7 @@ const ToolCreativeStudio = React.lazy(() => import('./pages/ToolCreativeStudio')
 const Tool3dStudio = React.lazy(() => import('./pages/Tool3dStudio'));
 const ToolCartoonStory = React.lazy(() => import('./pages/ToolCartoonStory'));
 const ToolVideoMaker = React.lazy(() => import('./pages/ToolVideoMaker'));
+const ToolBusinessAdImage = React.lazy(() => import('./pages/ToolBusinessAdImage'));
 const ToolAnimationStudio = React.lazy(() => import('./pages/ToolAnimationStudio'));
 const ToolMapCreator = React.lazy(() => import('./pages/ToolMapCreator'));
 const ToolVideoUpscaler = React.lazy(() => import('./pages/ToolVideoUpscaler'));
@@ -377,6 +378,16 @@ function AppRoutes() {
                     <ToolGateGuard toolKey="videoMaker">
                       <Suspense fallback={<ToolFallback />}>
                         <ToolVideoMaker />
+                      </Suspense>
+                    </ToolGateGuard>
+                  }
+                />
+                <Route
+                  path="/tools/business-ad-image"
+                  element={
+                    <ToolGateGuard toolKey="businessAdImage">
+                      <Suspense fallback={<ToolFallback />}>
+                        <ToolBusinessAdImage />
                       </Suspense>
                     </ToolGateGuard>
                   }

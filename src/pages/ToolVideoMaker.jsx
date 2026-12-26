@@ -11,7 +11,7 @@ export default function ToolVideoMaker() {
       title="Video Maker"
       Icon={Video}
       load={load}
-      description="Reels, Shorts, Stories and 16:9 videos from 38 animated templates — 16 Bangla Business Ad templates (ঈদ/পূজা অফার, ফ্ল্যাশ সেল, রেস্টুরেন্ট, কোচিং…) with AI ad copy, plus quotes, captions, quizzes, product promos, slideshows, greetings and more. AI voice (Gemini/Azure Bangla), generated background music and SRT export for voicing separately. Rendered on your device to MP4, WebM or MOV."
+      description="Reels, Shorts, Stories and 16:9 videos from 41 animated templates — 19 Bangla Business Ad templates (ঈদ/পূজা অফার, ফ্ল্যাশ সেল, রেস্টুরেন্ট, কোচিং, plus chapter/step-slide tool-access, order-flow and product-card ads with checklist ticks and an Order Now end frame) with AI ad copy, plus quotes, captions, quizzes, product promos, slideshows, greetings and more. AI voice (Gemini/Azure Bangla) with optional karaoke word-highlight subtitles, generated background music, SRT export, plus ad-style transitions, kinetic text animation and synthesized whoosh/pop/ding SFX on every template. Rendered on your device to MP4, WebM or MOV."
     />
   );
 }

@@ -15,7 +15,7 @@ import {
   Palette, Hash, Home, Lock, Crown, X, Calendar,
   Puzzle, SquareStack, Search, ChevronDown, Shapes,
   Wand2, Star, Link2, BadgeCheck, Grid3x3, Dices, BookOpen, ExternalLink, TrendingUp, FileImage, PenTool,
-  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags, Video as VideoIcon, Drama,
+  Aperture, Box, Clapperboard, FileStack, FileText, Film, Grid2x2, Layers, Map as MapIcon, Tags, Video as VideoIcon, Drama, ImagePlus,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
@@ -55,6 +55,7 @@ export const ALL_TOOLS_MAP = {
   imageToPsd: { to: '/tools/image-to-psd', label: 'Image to PSD', Icon: FileStack },
   cartoonStory: { to: '/tools/cartoon-story', label: 'Cartoon Story Maker', Icon: Drama },
   videoMaker: { to: '/tools/video-maker', label: 'Video Maker', Icon: VideoIcon },
+  businessAdImage: { to: '/tools/business-ad-image', label: 'Business Ads Image', Icon: ImagePlus },
   pdfTools: { to: '/tools/pdf-tools', label: 'PDF Tools', Icon: FileText },
 };
 
