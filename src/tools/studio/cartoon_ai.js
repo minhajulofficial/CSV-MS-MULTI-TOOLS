@@ -227,3 +227,24 @@ const ttsEngine = createTtsEngine({
 export function tts(text, voice, style, signal, onNote) {
   return ttsEngine.tts(text, voice, style, signal, onNote);
 }
+
+// Provider-pinned voice for callers that offer an explicit voice choice
+// (Video Maker's Azure Bangla picker): same rotation/pacing/parking and
+// the same own → vault (Pro/included only) → admin order, restricted to
+// one provider's entries. An explicit Azure voice name must never reach a
+// Gemini key (and vice versa), which is why this filters instead of
+// relying on resolveVoiceForProvider's gender mapping. Engines are cached
+// per provider so pacing/parking state survives across lines.
+const providerEngines = {};
+export function ttsWithProvider(providerId, text, voice, style, signal, onNote) {
+  if (!providerId) return tts(text, voice, style, signal, onNote);
+  if (!providerEngines[providerId]) {
+    providerEngines[providerId] = createTtsEngine({
+      getKeys: () => voiceKeys().filter((e) => e.providerId === providerId),
+      callPool: callPoolTts,
+      callDirectAzure: callDirectAzureTts,
+      resolveVoice: resolveVoiceForProvider,
+    });
+  }
+  return providerEngines[providerId].tts(text, voice, style, signal, onNote);
+}

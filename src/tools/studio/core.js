@@ -131,14 +131,14 @@ export const U = {
   },
 
   /* record a canvas into MP4 (if the browser supports it) or WebM. draw(t) is called with seconds. */
-  async record(canvas,{fps=30,dur=5,draw,bitrate,audio,onProgress}){
+  async record(canvas,{fps=30,dur=5,draw,bitrate,audio,onProgress,onStart}){
     const types=['video/mp4;codecs=avc1.640033','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'];
     const type=types.find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t)); if(!type) throw new Error('This browser cannot record video — please use Chrome or Edge');
     const stream=canvas.captureStream(fps); if(audio) audio.getAudioTracks().forEach(t=>stream.addTrack(t));
     const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:bitrate||Math.min(40e6,canvas.width*canvas.height*fps*0.12)});
     const chunks=[]; rec.ondataavailable=e=>{ if(e.data.size) chunks.push(e.data); };
     const stopped=new Promise(r=>rec.onstop=r);
-    draw(0); rec.start(250); const t0=performance.now();
+    draw(0); rec.start(250); if(onStart) onStart(); const t0=performance.now();
     await new Promise(res=>{ const step=()=>{ const t=(performance.now()-t0)/1000; if(t>=dur){ draw(dur); res(); return; } draw(t); onProgress&&onProgress(t/dur); requestAnimationFrame(step); }; step(); });
     rec.stop(); await stopped;
     return {blob:new Blob(chunks,{type:type.split(';')[0]}),ext:type.includes('mp4')?'mp4':'webm'};
@@ -151,8 +151,25 @@ export const U = {
     const W=canvas.width&~1, H=canvas.height&~1;
     if(W!==canvas.width||H!==canvas.height){ canvas.width=W; canvas.height=H; }
     if(typeof window.VideoEncoder==='undefined'){
-      const r=await U.record(canvas,{fps,dur:duration,draw:(t)=>{ draw(t); },onProgress});
-      return r;
+      // Real-time fallback must still carry the audio mix (voice/music):
+      // play the buffer into a MediaStreamDestination and hand its tracks
+      // to the recorder, starting in sync with the first recorded frame.
+      let actx=null, srcNode=null, audioStream=null;
+      if(audio){
+        try{
+          actx=new (window.AudioContext||window.webkitAudioContext)();
+          const dest=actx.createMediaStreamDestination();
+          srcNode=actx.createBufferSource(); srcNode.buffer=audio; srcNode.connect(dest);
+          audioStream=dest.stream;
+        }catch{ audioStream=null; }
+      }
+      try{
+        return await U.record(canvas,{fps,dur:duration,draw:(t)=>{ draw(t); },audio:audioStream,onProgress,
+          onStart:()=>{ if(srcNode){ if(actx.state==='suspended') actx.resume(); srcNode.start(0); } }});
+      }finally{
+        try{ srcNode&&srcNode.stop(); }catch{ /* already ended */ }
+        if(actx) actx.close();
+      }
     }
     const mb=await import('mediabunny');
     const fmt=format==='webm'?new mb.WebMOutputFormat():format==='mov'?new mb.MovOutputFormat():new mb.Mp4OutputFormat();
