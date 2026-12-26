@@ -163,10 +163,16 @@ test('Landing renders the sidebar shell (ToolNav + Topbar withToolNav)', () => {
 
 test('Landing keeps every section in order, plus the demo platform strip', () => {
   const landing = read('src/pages/Landing.jsx');
+  // Homepage upgrade (2026-12-26, user-approved demo): floating hero,
+  // featured carousel, filterable tool showcase and stock rail replace the
+  // old Hero/ToolsGrid/CreatorStats/DualFeatures, while the announcement,
+  // banner slider, AI video showcase, live gallery, platform strip,
+  // extensions panel, shared pricing, FAQ, CTA and footer are preserved.
   const sections = [
-    'AnnouncementBanner', 'Hero', 'BannerSlider', 'ToolsGrid', 'PlatformStrip',
-    'ExtensionsPanel', 'HowItWorks', 'CreatorStats', 'DualFeatures',
-    'PricingSection', 'FaqSection', 'FinalCTA', 'Footer',
+    'AnnouncementBanner', 'HeroSection', 'BannerSlider', 'FeaturedCarousel',
+    'AiVideoShowcase', 'ToolShowcaseGrid', 'StockStrip', 'LiveGallery',
+    'PlatformStrip', 'ExtensionsPanel', 'HowItWorks', 'PricingSection',
+    'FaqSection', 'FinalCTA', 'Footer',
   ];
   let last = -1;
   for (const s of sections) {
@@ -174,7 +180,8 @@ test('Landing keeps every section in order, plus the demo platform strip', () =>
     assert.ok(i > last, `${s} must appear after the previous section (index ${i}, last ${last})`);
     last = i;
   }
-  assert.match(landing, /Create\. Optimize\./, 'hero copy kept');
+  const hero = read('src/components/landing/HeroSection.jsx');
+  assert.match(hero, /Every microstock/, 'approved homepage hero copy kept');
   for (const p of ['Adobe Stock', 'Freepik', 'Shutterstock', 'Vecteezy', 'Dreamstime']) {
     assert.ok(landing.includes(p), `platform strip must name ${p}`);
   }

@@ -25,6 +25,10 @@ export default function Topbar({
   onToggleSidebar,
   hideSidebarToggle = false,
   withToolNav = false,
+  // Homepage upgrade: translucent glass header (demo). Opt-in per page so
+  // every other surface keeps the solid header; nav/auth/theme behaviour
+  // is identical either way.
+  glass = false,
 }) {
   const { currentUser, userDoc, loading: authLoading, logout, isAdminUser } = useAuth();
   const { isDark, toggleTheme } = useTheme();
@@ -57,7 +61,9 @@ export default function Topbar({
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-[56px] z-30 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800">
+      <header className={`fixed top-0 left-0 right-0 h-[56px] z-30 flex items-center justify-between px-4 border-b ${glass
+        ? 'bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-gray-100/70 dark:border-gray-800/70'
+        : 'bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800'}`}>
         <div className="flex items-center gap-2">
           {withToolNav && (
             <button
