@@ -606,6 +606,88 @@ export const PROVIDER_TUTORIALS = {
     },
   },
 
+  azure: {
+    name: 'Microsoft Azure Speech',
+    dashUrl: 'https://portal.azure.com/',
+    docsUrl: 'https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support',
+    en: {
+      tagline: 'Bangla neural voice (bn-BD + bn-IN) — key + region',
+      keyHint: 'REGION:KEY (choose region, paste key)',
+      summary:
+        'Azure Speech powers the Bangla voices in Cartoon Story Maker (Nabanita/Pradeep for Bangladesh, Tanishaa/Bashkar for India). The free F0 tier includes 0.5 million neural characters per month. Unlike other providers, Azure needs TWO values: the resource key AND its region — pick the region in the dropdown above, then paste the key.',
+      steps: [
+        {
+          title: 'Create a free Azure account',
+          body: 'Open portal.azure.com and sign in with a Microsoft account. If you do not have an Azure subscription yet, create a free Azure account first — Azure asks for a payment method for identity verification, but the Speech F0 tier itself is free and stops serving when the monthly allowance is used up.',
+          external: { label: 'portal.azure.com', url: 'https://portal.azure.com/' },
+        },
+        {
+          title: 'Create a Speech resource',
+          body: 'In the Azure portal choose "Create a resource", search for "Speech", select the Microsoft Speech service and press Create. Do not pick a general Microsoft Foundry resource — the standalone Speech resource is the one with the free F0 tier.',
+        },
+        {
+          title: 'Choose region + Free F0 tier',
+          body: 'On the Basics tab: pick or create a resource group, give the resource a name, choose a Region close to you (for Bangladesh, Southeast Asia is a good default), and set Pricing tier to "Free F0". Note the region — you must select the same region in CSV Tree. Azure allows one F0 Speech resource per subscription; if F0 is greyed out, reuse your existing Speech resource instead of creating a paid S0 one.',
+        },
+        {
+          title: 'Create and open the resource',
+          body: 'Press "Review + create", then "Create". When deployment finishes, press "Go to resource".',
+        },
+        {
+          title: 'Copy KEY 1 and the region',
+          body: 'In the left menu open "Keys and Endpoint" (under Resource Management). Copy KEY 1 (KEY 2 also works) and note the Location/Region value, for example southeastasia or eastus.',
+        },
+        {
+          title: 'Add it in the Azure step above',
+          body: 'Select that same region in the dropdown on this page, paste the key into the input and press "Add key". CSV Tree verifies the key + region live before saving; a wrong region is rejected, so if verification fails, first check the region matches the resource.',
+        },
+      ],
+      notes: [
+        'Free F0: 0.5 million neural characters/month and 20 requests/minute. When the allowance ends, requests are refused until the next month — F0 does not silently switch to paid billing.',
+        'Voice only: this key powers Cartoon Story Maker Bangla voice and joins the shared vault for Pro/included-plan voice. It is never used for metadata generation.',
+        'Keep the key private. You can regenerate KEY 1/KEY 2 any time from the same Keys and Endpoint page; then update the key here.',
+      ],
+    },
+    bn: {
+      tagline: 'বাংলা নিউরাল ভয়েস (bn-BD + bn-IN) — key + region',
+      keyHint: 'REGION:KEY (region সিলেক্ট করে key পেস্ট করুন)',
+      summary:
+        'Azure Speech দিয়ে Cartoon Story Maker-এর বাংলা ভয়েস চলবে (বাংলাদেশের জন্য নাবনিতা/প্রদীপ, ভারতের জন্য তানিশা/বাস্কার)। ফ্রি F0 টিয়ারে প্রতি মাসে ৫ লাখ নিউরাল ক্যারেক্টার ফ্রি। অন্য প্রোভাইডারের চেয়ে আলাদা: Azure-এ দুটো জিনিস লাগে — resource key আর তার region। উপরের ড্রপডাউনে region সিলেক্ট করে key পেস্ট করুন।',
+      steps: [
+        {
+          title: 'ফ্রি Azure অ্যাকাউন্ট তৈরি করুন',
+          body: 'portal.azure.com-এ গিয়ে Microsoft অ্যাকাউন্ট দিয়ে সাইন ইন করুন। Azure subscription না থাকলে আগে ফ্রি Azure অ্যাকাউন্ট তৈরি করুন — Azure পরিচয় যাচাইয়ের জন্য পেমেন্ট মেথড চায়, কিন্তু Speech F0 টিয়ার নিজে ফ্রি; মাসের ফ্রি কোটা শেষ হলে সার্ভিস বন্ধ হয়ে যায়, টাকা কাটে না।',
+          external: { label: 'portal.azure.com', url: 'https://portal.azure.com/' },
+        },
+        {
+          title: 'Speech resource তৈরি করুন',
+          body: 'Azure portal-এ "Create a resource" চাপুন, "Speech" সার্চ করুন, Microsoft-এর Speech সার্ভিস সিলেক্ট করে Create চাপুন। সাধারণ Microsoft Foundry resource নেবেন না — আলাদা Speech resource-এই ফ্রি F0 টিয়ার থাকে।',
+        },
+        {
+          title: 'Region + Free F0 টিয়ার সিলেক্ট করুন',
+          body: 'Basics ট্যাবে: resource group সিলেক্ট/তৈরি করুন, resource-এর নাম দিন, কাছের Region সিলেক্ট করুন (বাংলাদেশের জন্য Southeast Asia ভালো ডিফল্ট), আর Pricing tier-এ "Free F0" দিন। Region-টা মনে রাখুন — CSV Tree-তেও একই region সিলেক্ট করতে হবে। এক subscription-এ একটাই F0 Speech resource হয়; F0 ধূসর (greyed out) থাকলে নতুন পেইড S0 না বানিয়ে আগের Speech resource-এর key-ই ব্যবহার করুন।',
+        },
+        {
+          title: 'Create করে resource খুলুন',
+          body: '"Review + create" তারপর "Create" চাপুন। Deployment শেষ হলে "Go to resource" চাপুন।',
+        },
+        {
+          title: 'KEY 1 আর region কপি করুন',
+          body: 'বাম মেনুতে "Keys and Endpoint" খুলুন (Resource Management-এর নিচে)। KEY 1 কপি করুন (KEY 2-ও চলবে) আর Location/Region-এর মানটা দেখে নিন, যেমন southeastasia বা eastus।',
+        },
+        {
+          title: 'উপরের Azure ধাপে যোগ করুন',
+          body: 'এই পেজের ড্রপডাউনে ঠিক সেই region সিলেক্ট করুন, key পেস্ট করে "Add key" চাপুন। CSV Tree সেভ করার আগে key + region লাইভ যাচাই করে; region ভুল হলে key বাতিল হবে — যাচাই ব্যর্থ হলে আগে region মিলিয়ে দেখুন।',
+        },
+      ],
+      notes: [
+        'ফ্রি F0: মাসে ৫ লাখ নিউরাল ক্যারেক্টার আর মিনিটে ২০ রিকোয়েস্ট। কোটা শেষ হলে পরের মাস পর্যন্ত রিকোয়েস্ট বন্ধ থাকবে — F0 নিজে থেকে পেইড বিলিংয়ে যায় না।',
+        'শুধু ভয়েসের জন্য: এই key Cartoon Story Maker-এর বাংলা ভয়েস চালাবে আর Pro/included plan-এর vault voice-এর জন্য শেয়ার্ড vault-এ যোগ হবে। Metadata generation-এ এই key কখনো ব্যবহার হবে না।',
+        'Key গোপন রাখুন। একই Keys and Endpoint পেজ থেকে যেকোনো সময় KEY 1/KEY 2 regenerate করা যায়; তখন এখানে নতুন key আপডেট করুন।',
+      ],
+    },
+  },
+
   nvidia: {
     name: 'NVIDIA NIM',
     dashUrl: 'https://build.nvidia.com/',

@@ -1,9 +1,9 @@
 // Cartoon Story Maker — AI layer.
 // Story + character writing goes through the site's own multi-provider AI router (runVisionAi:
 // Gemini / Groq / Mistral / OpenRouter / Cloudflare with key rotation and fallback).
-// Voices use Gemini TTS (the only enabled free provider with Bangla TTS),
-// rotating across ALL available Gemini keys — see cartoon_tts.js.
-import { runVisionAi, getApiKeys, getAdminKeys, buildAttemptPlan, isProviderEnabled, callPoolTts, getPoolKeyCount, getCurrentUserPlan, isIncludedApiUser } from '../../services/aiApi';
+// Voices use Gemini TTS + Azure Speech Bangla neural voices, rotating
+// across ALL available voice keys/sources — see cartoon_tts.js.
+import { runVisionAi, getApiKeys, getAdminKeys, buildVoiceEntries, isProviderEnabled, callPoolTts, callDirectAzureTts, getPoolKeyCount, getCurrentUserPlan, isIncludedApiUser } from '../../services/aiApi';
 import { createTtsEngine, vaultVoiceAllowedForPlan, voiceEntriesForPlan } from './cartoon_tts';
 
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -34,6 +34,29 @@ export const VOICES = {
   male: ['Charon', 'Puck', 'Orus', 'Fenrir', 'Enceladus', 'Iapetus', 'Algieba', 'Algenib', 'Rasalgethi', 'Alnilam', 'Schedar', 'Achird', 'Zubenelgenubi', 'Sadaltager', 'Umbriel'],
   female: ['Kore', 'Leda', 'Aoede', 'Callirrhoe', 'Autonoe', 'Despina', 'Erinome', 'Laomedeia', 'Achernar', 'Gacrux', 'Pulcherrima', 'Vindemiatrix', 'Sulafat', 'Zephyr'],
 };
+
+// Azure Speech Bangla voices. Character voice choice stays in Gemini
+// names (existing projects/UI); when an Azure entry serves a line, the
+// name is mapped by gender, alternating bn-BD/bn-IN by voice-list
+// index so different characters keep some variety on Azure too.
+export const AZURE_VOICES = {
+  female: ['bn-BD-NabanitaNeural', 'bn-IN-TanishaaNeural'],
+  male: ['bn-BD-PradeepNeural', 'bn-IN-BashkarNeural'],
+};
+
+export function azureVoiceForGeminiVoice(voice) {
+  const name = String(voice || '');
+  if (AZURE_VOICES.female.includes(name) || AZURE_VOICES.male.includes(name)) return name;
+  const fi = VOICES.female.indexOf(name);
+  if (fi >= 0) return AZURE_VOICES.female[fi % AZURE_VOICES.female.length];
+  const mi = VOICES.male.indexOf(name);
+  if (mi >= 0) return AZURE_VOICES.male[mi % AZURE_VOICES.male.length];
+  return AZURE_VOICES.male[0];
+}
+
+export function resolveVoiceForProvider(providerId, voice) {
+  return providerId === 'azure' ? azureVoiceForGeminiVoice(voice) : voice;
+}
 
 const BG_IDS = 'living, bedroom, kitchen, dining, yard, hut, road, field, pond, shop, market, school, hospital, office, city, graveyard';
 const LOOK_SCHEMA = '{"age":"child|teen|adult|old","female":true|false,"skin":"#hex (South Asian tones)","hair":"short|side|curly|spiky|bald|long|bun|braid|hijab|ghost","hairColor":"#hex","outfit":"shirt|tshirt|panjabi|vest|suit|sari|kameez|burka|frock|school","top":"#hex","bottom":"lungi|pants|shorts|pajama","bottomColor":"#hex","beard":"none|mustache|beard|white","gamcha":"none|head|shoulder","glasses":true|false,"bindi":true|false,"ghost":true|false}';
@@ -100,79 +123,107 @@ Return ONLY JSON: {"text":"..."}`;
   const j = await ask(prompt, 400, onNote); return j.text || text;
 }
 
-// ── Gemini TTS (key rotation + pacing, see cartoon_tts.js) ──
-// Key order reuses the site router's attempt plan exactly: the user's
-// own Gemini keys first (active, then least-recently-used,
-// cooldown-aware), then the vault (shared pool — one entry here; the
-// server picks/switches pooled keys and returns only audio, the keys
-// never reach the browser), then the admin key as final safety net.
-// API mode / plan / provider toggles therefore apply to voice exactly
-// as they do to text (mode 3 admin-only excludes the vault, etc.).
-// One voice-only rule on top (user decision 2026-12-26): vault voice
-// is Pro/included-plan only — free users rotate own → admin and never
-// spend pooled TTS quota (server enforces this too, code
-// 'pool-plan-required'). Groq/Cloudflare/OpenRouter cannot serve
-// Bangla TTS, so switching happens across Gemini keys, not providers.
+// ── Voice TTS: Gemini + Azure Speech (rotation + pacing, cartoon_tts.js) ──
+// Entry order mirrors the site attempt plan by phase: own keys first
+// (Gemini, then Azure), then the vault (one entry per provider; the
+// server picks/switches pooled keys and returns only audio), then
+// admin keys as the final safety net. API mode / plan / provider
+// toggles apply exactly as they do to text. One voice-only rule on
+// top (user decision 2026-12-26): vault voice is Pro/included-plan
+// only — free users rotate own → admin and never spend pooled TTS
+// quota (server enforces this too, code 'pool-plan-required').
 export function vaultVoiceAllowed() {
   return vaultVoiceAllowedForPlan(getCurrentUserPlan(), isIncludedApiUser());
 }
-export function geminiKeys() {
-  const out = [];
-  const seen = new Set();
+export function voiceKeys() {
+  let out = [];
   try {
-    for (const slot of buildAttemptPlan()) {
-      if (slot.providerId !== 'gemini') continue;
-      if (slot.source === 'pool') {
-        if (!seen.has('pool:gemini')) {
-          seen.add('pool:gemini');
-          out.push({ key: null, id: 'pool:gemini', source: 'pool' });
-        }
-        continue;
-      }
-      for (const k of slot.keys || []) {
-        if (k.keyValue && !seen.has(k.keyValue)) {
-          seen.add(k.keyValue);
-          out.push({ key: k.keyValue, source: slot.source });
-        }
-      }
-    }
+    out = buildVoiceEntries(['gemini', 'azure']);
   } catch { /* fall through to legacy single-key lookup */ }
-  if (!out.length && isProviderEnabled('gemini')) {
-    const legacy = getApiKeys().gemini || getAdminKeys().gemini || '';
-    if (legacy) out.push({ key: legacy, source: 'legacy' });
+  if (!out.length) {
+    if (isProviderEnabled('gemini')) {
+      const legacy = getApiKeys().gemini || getAdminKeys().gemini || '';
+      if (legacy) out.push({ providerId: 'gemini', key: legacy, source: 'legacy' });
+    }
+    if (isProviderEnabled('azure')) {
+      const legacyAzure = getApiKeys().azure || getAdminKeys().azure || '';
+      if (legacyAzure) out.push({ providerId: 'azure', key: legacyAzure, source: 'legacy' });
+    }
   }
   return voiceEntriesForPlan(out, getCurrentUserPlan(), isIncludedApiUser());
 }
-export function geminiKey() { const ks = geminiKeys().filter((e) => e.key); return ks.length ? ks[0].key : ''; }
-// Direct (browser-visible) Gemini keys only — own + admin. The vault
-// count is server-side; see geminiVoiceKeyInfo().
-export function geminiKeyCount() { return geminiKeys().filter((e) => e.key).length; }
-export function hasGeminiVoiceSource() { return geminiKeys().length > 0; }
+// Backwards-compatible names (banner/tests): now Gemini + Azure.
+export function geminiKeys() { return voiceKeys(); }
+export function geminiKey() { const ks = voiceKeys().filter((e) => e.key); return ks.length ? ks[0].key : ''; }
+// Direct (browser-visible) voice keys only — own + admin, both
+// providers. Vault counts are server-side; see voiceKeyInfo().
+export function geminiKeyCount() { return voiceKeys().filter((e) => e.key).length; }
+export function hasVoiceSource() { return voiceKeys().length > 0; }
+export function hasGeminiVoiceSource() { return hasVoiceSource(); }
 
-// Honest key picture for the voice banner: own + admin counts from
-// the browser, vault healthy/total counts from the server (counts
-// only, never key values). vaultHealthy/vaultTotal are null when the
-// vault is not in the plan or its count could not be read — the UI
-// must say so instead of inventing a number. vaultAllowed=false on
-// the free plan (vault voice is Pro/included only): the banner then
-// shows own+admin only, with a short Pro note, and no vault count is
-// even requested.
-export async function geminiVoiceKeyInfo() {
-  const entries = geminiKeys();
-  const own = entries.filter((e) => e.source === 'user').length;
-  const admin = entries.filter((e) => e.source === 'admin' || e.source === 'legacy').length;
-  const vaultAllowed = vaultVoiceAllowed();
-  const vaultInPlan = entries.some((e) => e.source === 'pool');
-  let vaultHealthy = null;
-  let vaultTotal = null;
-  if (vaultInPlan) {
-    const counts = await getPoolKeyCount('gemini').catch(() => null);
-    if (counts) { vaultHealthy = counts.healthy; vaultTotal = counts.total; }
+// Honest key picture for the voice banner: own + admin counts split
+// by provider from the browser, vault healthy/total counts per
+// provider from the server (counts only, never key values). A vault
+// count is null when that vault is not in the plan or its count could
+// not be read — the UI must say so instead of inventing a number.
+// vaultAllowed=false on the free plan (vault voice is Pro/included
+// only): the banner then shows own+admin only, with a short Pro note,
+// and no vault count is even requested.
+export async function voiceKeyInfo() {
+  const entries = voiceKeys();
+  const byProvider = {};
+  for (const providerId of ['gemini', 'azure']) {
+    const own = entries.filter((e) => e.providerId === providerId && e.source === 'user').length;
+    const admin = entries.filter((e) => e.providerId === providerId && (e.source === 'admin' || e.source === 'legacy')).length;
+    byProvider[providerId] = {
+      own,
+      admin,
+      direct: own + admin,
+      vaultInPlan: entries.some((e) => e.providerId === providerId && e.source === 'pool'),
+      vaultHealthy: null,
+      vaultTotal: null,
+    };
   }
-  return { own, admin, direct: own + admin, vaultAllowed, vaultInPlan, vaultHealthy, vaultTotal };
+  const vaultAllowed = vaultVoiceAllowed();
+  await Promise.all(['gemini', 'azure'].map(async (providerId) => {
+    if (!byProvider[providerId].vaultInPlan) return;
+    const counts = await getPoolKeyCount(providerId).catch(() => null);
+    if (counts) {
+      byProvider[providerId].vaultHealthy = counts.healthy;
+      byProvider[providerId].vaultTotal = counts.total;
+    }
+  }));
+  const own = byProvider.gemini.own + byProvider.azure.own;
+  const admin = byProvider.gemini.admin + byProvider.azure.admin;
+  const vaultInPlan = byProvider.gemini.vaultInPlan || byProvider.azure.vaultInPlan;
+  const vaultCountsKnown = ['gemini', 'azure']
+    .filter((id) => byProvider[id].vaultInPlan)
+    .every((id) => byProvider[id].vaultHealthy !== null);
+  const vaultHealthy = vaultInPlan && vaultCountsKnown
+    ? (byProvider.gemini.vaultHealthy || 0) + (byProvider.azure.vaultHealthy || 0)
+    : null;
+  const vaultTotal = vaultInPlan && vaultCountsKnown
+    ? (byProvider.gemini.vaultTotal || 0) + (byProvider.azure.vaultTotal || 0)
+    : null;
+  return {
+    own,
+    admin,
+    direct: own + admin,
+    vaultAllowed,
+    vaultInPlan,
+    vaultHealthy,
+    vaultTotal,
+    byProvider,
+  };
 }
+export async function geminiVoiceKeyInfo() { return voiceKeyInfo(); }
 
-const ttsEngine = createTtsEngine({ getKeys: geminiKeys, callPool: callPoolTts });
+const ttsEngine = createTtsEngine({
+  getKeys: voiceKeys,
+  callPool: callPoolTts,
+  callDirectAzure: callDirectAzureTts,
+  resolveVoice: resolveVoiceForProvider,
+});
 export function tts(text, voice, style, signal, onNote) {
   return ttsEngine.tts(text, voice, style, signal, onNote);
 }

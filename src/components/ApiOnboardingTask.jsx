@@ -6,6 +6,7 @@ import {
 import {
   listKeys, maskKey, addKey, removeKey, setActiveKey,
   reverifyKey, verifyAllKeys, recheckStaleKeys,
+  AZURE_REGIONS, AZURE_DEFAULT_REGION, composeAzureKeyValue,
 } from '../services/aiApi';
 import { getProviderTutorial } from '../data/providerTutorials';
 import ApiTutorialPanel from './ApiTutorialPanel';
@@ -91,6 +92,9 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   // Inline key/token drafts, keyed by step id. The value lives here
   // only until the user submits (cleared on add, same as the old modal).
   const [draftByStep, setDraftByStep] = useState({});
+  // Azure Speech needs key + region: the region dropdown selection is
+  // composed with the pasted key into the stored "REGION:KEY" value.
+  const [azureRegion, setAzureRegion] = useState(AZURE_DEFAULT_REGION);
   const [addingStep, setAddingStep] = useState(null);
   // Inline add errors, keyed by step id: { message, docsUrl, kind }.
   // A wrong key shows a red box (draft preserved); an unreachable
@@ -236,7 +240,8 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   // the draft stays so the user can fix a typo, and the error shows
   // inline under the input — not just a toast, which disappears.
   async function handleAddProviderKey(step) {
-    const value = String(draftByStep[step.id] || '').trim();
+    const draftValue = String(draftByStep[step.id] || '').trim();
+    const value = step.id === 'azure' ? composeAzureKeyValue(azureRegion, draftValue) : draftValue;
     if (!value) return;
     setClaimError('');
     setAddErrorByStep((prev) => {
@@ -289,7 +294,8 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   // 'unverified' — it is never pooled and never counts toward the quest
   // until it verifies (per-key Verify button, or the /api-load re-check).
   async function handleAddAnyway(step) {
-    const value = String(draftByStep[step.id] || '').trim();
+    const draftValue = String(draftByStep[step.id] || '').trim();
+    const value = step.id === 'azure' ? composeAzureKeyValue(azureRegion, draftValue) : draftValue;
     if (!value) return;
     setAddingStep(step.id);
     try {
@@ -771,8 +777,24 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                     />
                   )}
 
-                  {/* Inline add (providers: key; Apify: token) */}
+                  {/* Inline add (providers: key; Apify: token).
+                      Azure Speech also needs its resource region: the
+                      dropdown + key compose the stored "REGION:KEY". */}
                   <div className="flex gap-1.5 mt-2.5">
+                    {step.id === 'azure' && (
+                      <select
+                        value={azureRegion}
+                        onChange={(e) => setAzureRegion(e.target.value)}
+                        disabled={busy}
+                        aria-label="Azure Speech region"
+                        title="Region of your Azure Speech resource (Keys and Endpoint page)"
+                        className="max-w-[42%] px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs focus:outline-none focus:border-green-500 disabled:opacity-60"
+                      >
+                        {AZURE_REGIONS.map((r) => (
+                          <option key={r.id} value={r.id}>{r.label}</option>
+                        ))}
+                      </select>
+                    )}
                     <input
                       type="password"
                       value={draft}
@@ -784,7 +806,9 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                       }}
                       placeholder={isService
                         ? 'Paste your Apify Personal API token'
-                        : (step.keyHint ? `Format: ${step.keyHint}` : `Enter ${step.name} API key`)}
+                        : step.id === 'azure'
+                          ? 'Paste Azure Speech key (region selected at left)'
+                          : (step.keyHint ? `Format: ${step.keyHint}` : `Enter ${step.name} API key`)}
                       autoComplete="off"
                       disabled={busy}
                       className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-mono focus:outline-none focus:border-green-500 disabled:opacity-60"

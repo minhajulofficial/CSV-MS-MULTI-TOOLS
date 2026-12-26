@@ -1,20 +1,23 @@
-// Cartoon Story Maker — Gemini TTS engine with key rotation.
+// Cartoon Story Maker — Bangla TTS engine with key/provider rotation.
 //
-// Why this exists (2026-12-26): Bangla TTS among the site's enabled free
-// providers is Gemini-only (Groq Orpheus = English/Arabic, Cloudflare
-// Aura/MeloTTS = no Bangla, OpenRouter has no TTS endpoint), so provider
-// switching cannot save a Bangla voice batch — KEY switching can. Gemini
-// TTS free tier is ~3 requests/min and ~10 requests/day per key/project,
-// so one key doing one request per dialogue line dies after a handful of
-// lines. This engine therefore:
-//   * rotates across every available Gemini key in buildAttemptPlan
-//     order (user keys → vault/pool → admin key). The vault is ONE
-//     entry here ({ source: 'pool', key: null }): the pooled keys
+// Why this exists (2026-12-26): Gemini TTS free tier is ~3 requests/min
+// and ~10 requests/day per key/project, so one key doing one request
+// per dialogue line dies after a handful of lines. Azure Speech (added
+// the same day) brings bn-BD/bn-IN neural voices with a much larger
+// free allowance (F0: 0.5M chars/month, 20 req/min). This engine
+// therefore:
+//   * rotates across every available voice entry in phase order (own
+//     keys → vault/pool → admin keys; Gemini then Azure within a
+//     phase). The vault is ONE entry per provider here
+//     ({ source: 'pool', key: null, providerId }): the pooled keys
 //     themselves never reach the browser — the server picks, paces
 //     (per-key ttsCooldownUntil), cools down and switches them, and
 //     returns only audio. This engine paces vault *requests* lightly
 //     (the server spreads them across keys) and parks the vault entry
 //     only briefly when more healthy vault keys remain,
+//   * sends own/admin Azure keys through the authenticated server relay
+//     (callDirectAzure) instead of browser-direct Azure REST, whose
+//     CORS behaviour is not relied on,
 //   * parks a key on 429/auth failure and switches to the next key
 //     immediately instead of aborting,
 //   * paces requests per key (~3/min free-tier ceiling) so a single key
@@ -29,6 +32,9 @@ export const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 
 
 // Free-tier Gemini TTS is ~3 RPM; pace starts per key just under that.
 export const TTS_MIN_INTERVAL_MS = 21000;
+// Azure F0 allows 20 transactions/60s per resource; pace own/admin
+// Azure starts per key just under that.
+export const AZURE_TTS_MIN_INTERVAL_MS = 3100;
 // Vault requests are spread across pooled keys server-side (each key
 // still gets its own 21s server-side TTS cooldown), so the client
 // only needs to stay under the pool endpoint's per-IP rate limit.
@@ -39,8 +45,8 @@ const PARK_AUTH_MS = 12 * 60 * 60 * 1000; // rejected key: park for session-ish
 const MAX_WAIT_MS = 90000; // never sleep longer than this for one line
 const REQUEST_TIMEOUT_MS = 90000;
 
-// Vault-voice policy (user decision 2026-12-26): pooled Gemini TTS
-// quota is scarce (~10 lines/day/key), so vault voice is for
+// Vault-voice policy (user decision 2026-12-26): pooled TTS quota is
+// scarce (Gemini ~10 lines/day/key; Azure F0 monthly allowance), so vault voice is for
 // Pro/included plans only — free users rotate across their own keys
 // (+ admin safety net) and never spend pooled quota. "Pro" follows
 // the site convention (providerAccess 'pro' tier in aiApi.js): any
@@ -105,11 +111,14 @@ const abortError = () => { const e = new Error('Aborted'); e.name = 'AbortError'
 export function createTtsEngine({
   getKeys,
   callPool = null,
+  callDirectAzure = null,
+  resolveVoice = null,
   fetchImpl = (...a) => fetch(...a),
   sleepImpl = (ms) => new Promise((r) => { setTimeout(r, ms); }),
   nowImpl = () => Date.now(),
   models = TTS_MODELS,
   minIntervalMs = TTS_MIN_INTERVAL_MS,
+  azureMinIntervalMs = AZURE_TTS_MIN_INTERVAL_MS,
   poolMinIntervalMs = POOL_TTS_MIN_INTERVAL_MS,
   maxWaitMs = MAX_WAIT_MS,
   timeoutMs = REQUEST_TIMEOUT_MS,
@@ -119,8 +128,11 @@ export function createTtsEngine({
   let workingModel = null;
   let workingFormat = 'new';
   let rrCursor = 0;
-  const entryId = (entry) => entry.id || entry.key || 'pool:gemini';
+  const providerOf = (entry) => entry.providerId || 'gemini';
+  const entryId = (entry) => entry.id || `${providerOf(entry)}:${entry.key || 'pool'}`;
   const isPool = (entry) => entry.source === 'pool';
+  const providerLabel = (entry) => (providerOf(entry) === 'azure' ? 'Azure' : 'Gemini');
+  const voiceForEntry = (entry, voice) => (resolveVoice ? resolveVoice(providerOf(entry), voice) : voice);
 
   async function sleepAbortable(ms, signal) {
     if (ms <= 0) return;
@@ -202,11 +214,11 @@ export function createTtsEngine({
     }
   }
 
-  // One vault attempt: the server picks a healthy pooled Gemini key,
-  // switches across pooled keys on quota/auth failure, and returns
-  // only audio. Throws typed errors (status/code/retryAfterMs/
-  // poolHealthy) from the injected caller.
-  async function callPoolOnce(text, voice, style, signal) {
+  // One vault attempt: the server picks a healthy pooled key for the
+  // entry's provider, switches across pooled keys on quota/auth
+  // failure, and returns only audio. Throws typed errors
+  // (status/code/retryAfterMs/poolHealthy) from the injected caller.
+  async function callPoolOnce(entry, text, voice, style, signal) {
     if (!callPool) {
       const e = new Error('Vault voice is unavailable.');
       e.code = 'pool-unavailable';
@@ -220,8 +232,41 @@ export function createTtsEngine({
       signal.addEventListener('abort', onAbort, { once: true });
     }
     try {
-      nextStartAt.set('pool:gemini', nowImpl() + poolMinIntervalMs);
-      return await callPool(text, voice, style, ctl.signal);
+      nextStartAt.set(entryId(entry), nowImpl() + poolMinIntervalMs);
+      return await callPool(text, voiceForEntry(entry, voice), style, ctl.signal, providerOf(entry));
+    } catch (err) {
+      if (signal && signal.aborted) throw abortError();
+      if (err && err.name === 'AbortError' && !err.code) {
+        const e = new Error('Voice request timed out');
+        e.code = 'TIMEOUT';
+        throw e;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  // One own/admin Azure attempt via the authenticated server relay.
+  // The composite key travels once per line; the server stores/logs
+  // nothing and returns only audio.
+  async function callDirectAzureOnce(entry, text, voice, style, signal) {
+    if (!callDirectAzure) {
+      const e = new Error('Azure voice relay is unavailable.');
+      e.code = 'pool-unavailable';
+      throw e;
+    }
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    const onAbort = () => ctl.abort();
+    if (signal) {
+      if (signal.aborted) { clearTimeout(timer); throw abortError(); }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    try {
+      nextStartAt.set(entryId(entry), nowImpl() + azureMinIntervalMs);
+      return await callDirectAzure(entry.key, text, voiceForEntry(entry, voice), style, ctl.signal);
     } catch (err) {
       if (signal && signal.aborted) throw abortError();
       if (err && err.name === 'AbortError' && !err.code) {
@@ -273,9 +318,9 @@ export function createTtsEngine({
       if (isPool(entry)) {
         try {
           // eslint-disable-next-line no-await-in-loop
-          const r = await callPoolOnce(text, voice, style, signal);
+          const r = await callPoolOnce(entry, text, voice, style, signal);
           if (onNote && r && r.poolTried > 1) {
-            onNote(`vault-এর একটা Gemini key-তে quota শেষ — vault-এর পরের key দিয়ে ভয়েস হয়েছে…`);
+            onNote(`vault-এর একটা ${providerLabel(entry)} key-তে quota শেষ — vault-এর পরের key দিয়ে ভয়েস হয়েছে…`);
           }
           return audioBufferFromBase64(r.audioBase64, r.mimeType);
         } catch (err) {
@@ -294,7 +339,7 @@ export function createTtsEngine({
               : Math.min(Math.max(Number(err.retryAfterMs) || PARK_RATE_MS, 2000), PARK_DAILY_MS);
             parkedUntil.set(entryId(entry), nowImpl() + park);
             if (onNote && entries.length > 1) {
-              onNote('vault-এর Gemini key-গুলোতে quota শেষ — পরের source-এ switch করা হচ্ছে…');
+              onNote(`vault-এর ${providerLabel(entry)} key-গুলোতে quota শেষ — পরের source-এ switch করা হচ্ছে…`);
             }
           } else if (code === 'pool-disabled' || code === 'provider-disabled' || code === 'pool-unavailable' || code === 'unauthenticated' || code === 'pool-plan-required') {
             // NOTE: this branch must stay ABOVE the 401/403 auth branch
@@ -311,7 +356,39 @@ export function createTtsEngine({
           } else if (code === 'pool-auth' || err.status === 401 || err.status === 403) {
             sawAuth = true;
             parkedUntil.set(entryId(entry), nowImpl() + (moreVault ? 2000 : PARK_AUTH_MS));
-            if (onNote && entries.length > 1) onNote('vault-এর Gemini key rejected — পরের source-এ switch করা হচ্ছে…');
+            if (onNote && entries.length > 1) onNote(`vault-এর ${providerLabel(entry)} key rejected — পরের source-এ switch করা হচ্ছে…`);
+          } else {
+            parkedUntil.set(entryId(entry), nowImpl() + 15000);
+          }
+          if (signal && signal.aborted) throw abortError();
+          continue;
+        }
+      }
+      if (providerOf(entry) === 'azure') {
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const r = await callDirectAzureOnce(entry, text, voice, style, signal);
+          return audioBufferFromBase64(r.audioBase64, r.mimeType);
+        } catch (err) {
+          if (err.code === 'ABORTED') throw err;
+          lastErr = err;
+          const code = err.code || '';
+          if (code === 'direct-quota' || err.status === 429) {
+            sawQuota = true;
+            const monthly = /quota|monthly|allowance|exceeded/i.test(String(err.message || ''));
+            const park = monthly
+              ? PARK_DAILY_MS
+              : Math.min(Math.max(Number(err.retryAfterMs) || PARK_RATE_MS, 2000), PARK_DAILY_MS);
+            parkedUntil.set(entryId(entry), nowImpl() + park);
+            if (onNote && entries.length > 1) {
+              onNote(`একটা Azure key-তে quota/rate limit শেষ — পরের key/source-এ switch করা হচ্ছে (${idx + 1}/${entries.length})…`);
+            }
+          } else if (code === 'provider-disabled' || code === 'pool-unavailable' || code === 'unauthenticated') {
+            parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
+          } else if (code === 'direct-auth' || err.status === 401 || err.status === 403) {
+            sawAuth = true;
+            parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
+            if (onNote && entries.length > 1) onNote('একটা Azure key rejected (key/region মিলছে না?) — পরের key/source-এ switch করা হচ্ছে…');
           } else {
             parkedUntil.set(entryId(entry), nowImpl() + 15000);
           }
@@ -382,9 +459,9 @@ export function createTtsEngine({
 
     const err = new Error(
       sawQuota
-        ? 'সব Gemini key-র voice quota শেষ (429)। কিছুক্ষণ পরে আবার চেষ্টা করুন, অথবা API Settings-এ আরও Gemini key যোগ করুন — key বেশি হলে switch করে চলতে থাকবে।'
+        ? 'সব voice key-র quota শেষ (429)। কিছুক্ষণ পরে আবার চেষ্টা করুন, অথবা API Settings-এ আরও Gemini/Azure key যোগ করুন — key বেশি হলে switch করে চলতে থাকবে।'
         : sawAuth
-          ? 'Gemini key rejected (401/403). Check the key in API settings.'
+          ? 'Voice key rejected (401/403). Check the Gemini/Azure key (and Azure region) in API settings.'
           : (lastErr ? lastErr.message : 'Voice generation failed'),
     );
     err.code = sawQuota ? 'QUOTA_ALL' : sawAuth ? 'AUTH_ALL' : 'TTS_FAILED';

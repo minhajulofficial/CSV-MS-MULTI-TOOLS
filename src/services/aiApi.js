@@ -163,6 +163,33 @@ export const PROVIDERS = [
     keyHint: 'sk-or-…',
   },
   {
+    id: 'azure',
+    name: 'Microsoft Azure Speech',
+    model: 'Bangla neural TTS (bn-BD + bn-IN)',
+    modelId: 'bn-BD-NabanitaNeural',
+    // Voice-only provider (user decision 2026-12-26): Azure Speech joins
+    // the API Hub quest / Manage Keys / vault so its keys can power
+    // Cartoon Story Maker Bangla voice, but it must NEVER enter
+    // metadata/vision/text generation routing (orderedProviders and
+    // getSelectedProvider exclude voiceOnly providers). The stored
+    // value is the composite "REGION:KEY" (mirroring Cloudflare's
+    // ACCOUNT_ID:API_TOKEN) so the local store, Firestore mirror, quest
+    // counting, pool encryption and admin tier keys stay generic. The
+    // quest form composes it from a region dropdown + key input.
+    // Verification and TTS are server-relayed (proxied): browser CORS
+    // for Azure Speech REST is not relied on.
+    description: 'Bangla neural voice for Cartoon Story Maker (Nabanita/Pradeep bn-BD, Tanishaa/Bashkar bn-IN). Voice only — choose your resource region and paste the key.',
+    freeLimit: 'Free F0: 0.5M neural chars/month · 20 req/min · key + region',
+    docsUrl: 'https://portal.azure.com/',
+    free: true,
+    featured: true,
+    rpm: 20,
+    keyPrefix: '',
+    keyHint: 'REGION:KEY (choose region, paste key)',
+    proxied: true,
+    voiceOnly: true,
+  },
+  {
     id: 'sambanova',
     name: 'SambaNova Cloud',
     model: 'Llama 3.3 70B (text only)',
@@ -339,6 +366,65 @@ export function getProvider(id) {
 // Backwards-compatible alias kept for components that import the constant.
 export const PROVIDER_LIST = PROVIDERS;
 
+// Azure Speech regions offered in the quest/Manage Keys dropdown.
+// The default is Southeast Asia (Singapore) — the closest common Speech
+// region for Bangladesh users; the user must still match the region
+// shown on their own Azure resource, and live verification rejects a
+// key/region mismatch. Pasting a full "region:key" value also works,
+// including regions not listed here.
+export const AZURE_DEFAULT_REGION = 'southeastasia';
+export const AZURE_REGIONS = [
+  { id: 'southeastasia', label: 'Southeast Asia (Singapore)' },
+  { id: 'centralindia', label: 'Central India (Pune)' },
+  { id: 'eastasia', label: 'East Asia (Hong Kong)' },
+  { id: 'japaneast', label: 'Japan East (Tokyo)' },
+  { id: 'koreacentral', label: 'Korea Central (Seoul)' },
+  { id: 'australiaeast', label: 'Australia East (Sydney)' },
+  { id: 'uaenorth', label: 'UAE North (Dubai)' },
+  { id: 'qatarcentral', label: 'Qatar Central (Doha)' },
+  { id: 'westeurope', label: 'West Europe (Netherlands)' },
+  { id: 'northeurope', label: 'North Europe (Ireland)' },
+  { id: 'uksouth', label: 'UK South (London)' },
+  { id: 'eastus', label: 'East US (Virginia)' },
+  { id: 'eastus2', label: 'East US 2 (Virginia)' },
+  { id: 'centralus', label: 'Central US (Iowa)' },
+  { id: 'westus', label: 'West US (California)' },
+  { id: 'westus2', label: 'West US 2 (Washington)' },
+  { id: 'westus3', label: 'West US 3 (Arizona)' },
+  { id: 'canadacentral', label: 'Canada Central (Toronto)' },
+  { id: 'brazilsouth', label: 'Brazil South (São Paulo)' },
+  { id: 'southafricanorth', label: 'South Africa North (Johannesburg)' },
+];
+
+// Parse a stored Azure composite value "REGION:KEY". Returns
+// { region, key } or null when the shape is not plausible. The live
+// server probe remains the validity authority; this only rejects
+// obvious paste mistakes before anything is saved or pooled. Azure
+// resource keys are long alphanumeric strings (historically 32 hex
+// chars); the length/charset window stays generous so a future key
+// shape is not blocked.
+export function parseAzureKeyValue(value) {
+  const v = String(value || '').trim();
+  const i = v.indexOf(':');
+  if (i <= 0) return null;
+  const region = v.slice(0, i).trim().toLowerCase();
+  const key = v.slice(i + 1).trim();
+  if (!/^[a-z][a-z0-9]{2,30}$/.test(region)) return null;
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(key)) return null;
+  return { region, key };
+}
+
+// Compose the stored Azure value from the quest form's region dropdown
+// + key input. If the user pasted a full "region:key" value, it wins
+// (normalised); otherwise the selected region is prefixed.
+export function composeAzureKeyValue(region, keyInput) {
+  const raw = String(keyInput || '').trim();
+  const parsed = parseAzureKeyValue(raw);
+  if (parsed) return `${parsed.region}:${parsed.key}`;
+  const r = String(region || AZURE_DEFAULT_REGION).trim().toLowerCase() || AZURE_DEFAULT_REGION;
+  return raw ? `${r}:${raw}` : '';
+}
+
 // ---------------------------------------------------------------------------
 // Key storage (multi-key per provider)
 //
@@ -480,6 +566,10 @@ export function listKeysMasked(provider) {
 
 export function maskKey(key) {
   if (!key) return '';
+  // Azure composite "REGION:KEY": the region is not secret and helps the
+  // user tell keys apart; only the key part is masked.
+  const azure = parseAzureKeyValue(key);
+  if (azure) return `${azure.region}:...${azure.key.slice(-4)}`;
   if (key.length < 12) return `${key.slice(0, 2)}...`;
   return `${key.slice(0, 4)}...${key.slice(-4)}`;
 }
@@ -492,7 +582,7 @@ export function maskKey(key) {
 // saved locally or contributed to the shared pool — a bad key in the
 // pool would burn other members' attempts too.
 // (Some tools reject unknown providers outright; CSV Tree deliberately
-// does not — most of its 16 providers have no public key format.)
+// does not — most of its 17 providers have no public key format.)
 const KEY_FORMAT_RULES = {
   // Gemini keys start with AIza (or AQ. for the alternate issuance).
   gemini: (v) => v.startsWith('AIza') || v.startsWith('AQ.'),
@@ -514,6 +604,10 @@ const KEY_FORMAT_RULES = {
     const i = v.indexOf(':');
     return i > 0 && i < v.length - 1;
   },
+  // Azure Speech keys are "REGION:KEY" — the region selects the
+  // endpoint (https://{region}.tts.speech.microsoft.com), so both
+  // parts must be present and plausibly shaped up front.
+  azure: (v) => !!parseAzureKeyValue(v),
 };
 
 // Short format hint for the provider ("AIza…", "gsk_…"), shown in the
@@ -1144,10 +1238,14 @@ export function getSelectedProvider() {
   // A stored id from before a provider was removed (e.g. 'github') must
   // not leak through — fall back to Cloudflare instead of crashing in
   // getProvider(...).name / .modelId lookups.
-  return PROVIDERS.some((p) => p.id === stored) ? stored : 'cloudflare';
+  // Voice-only providers (Azure Speech) can never lead a text/vision
+  // generation, so a stored voice-only id falls back like a removed id.
+  return PROVIDERS.some((p) => p.id === stored && !p.voiceOnly) ? stored : 'cloudflare';
 }
 
 export function setSelectedProvider(provider) {
+  const p = PROVIDERS.find((x) => x.id === provider);
+  if (!p || p.voiceOnly) return;
   localStorage.setItem(PROVIDER_KEY, provider);
 }
 
@@ -1390,13 +1488,13 @@ export async function callPoolProvider(providerId, prompt, imageBase64, mimeType
   return text;
 }
 
-// Vault (shared pool) Gemini TTS — Cartoon Story Maker voice.
+// Vault (shared pool) TTS — Cartoon Story Maker voice (Gemini + Azure).
 // Same auth + server-side key selection as callPoolProvider above, but
 // op=tts returns audio (base64) instead of text. The pooled key is
 // picked, cooled down and rotated entirely server-side; it never
 // reaches the browser. Errors carry `.status` + `.code` so the voice
 // engine can park/switch exactly like a direct key failure.
-export async function callPoolTts(text, voice, style, signal) {
+export async function callPoolTts(text, voice, style, signal, providerId = 'gemini') {
   const idToken = await getPoolIdToken();
   if (!idToken) {
     const e = new Error('Shared pool unavailable: sign in to use pooled keys.');
@@ -1409,7 +1507,7 @@ export async function callPoolTts(text, voice, style, signal) {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
     },
-    body: JSON.stringify({ text, voice, style: style || '' }),
+    body: JSON.stringify({ providerId, text, voice, style: style || '' }),
   }, signal);
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.ok === false || !data.audioBase64) {
@@ -1425,6 +1523,44 @@ export async function callPoolTts(text, voice, style, signal) {
     mimeType: data.mimeType || '',
     poolHealthy: Number(data.poolHealthy) || 0,
     poolTried: Number(data.poolTried) || 0,
+  };
+}
+
+// Own/admin Azure Speech TTS — Cartoon Story Maker voice. The user's
+// own composite "REGION:KEY" value travels once per line over the
+// authenticated op=tts relay; the server calls Azure and returns only
+// audio, storing/logging nothing. This mirrors the contribute/verify
+// trust pattern and avoids relying on unverified browser CORS for
+// Azure Speech REST. Pooled Azure keys never take this path — they
+// stay server-side via callPoolTts above.
+export async function callDirectAzureTts(keyValue, text, voice, style, signal) {
+  const idToken = await getPoolIdToken();
+  if (!idToken) {
+    const e = new Error('Azure voice relay unavailable: sign in to use your Azure key.');
+    e.code = 'pool-unavailable';
+    throw e;
+  }
+  const response = await timedFetch('/api/ai-pool?op=tts', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ providerId: 'azure', keyValue, text, voice, style: style || '' }),
+  }, signal);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false || !data.audioBase64) {
+    const e = new Error(data.error || data.message || `Azure voice request failed (${response.status}).`);
+    e.status = response.status;
+    e.code = data.code || 'direct-failed';
+    if (Number(data.retryAfterMs) > 0) e.retryAfterMs = Number(data.retryAfterMs);
+    throw e;
+  }
+  return {
+    audioBase64: data.audioBase64,
+    mimeType: data.mimeType || '',
+    poolHealthy: 0,
+    poolTried: 1,
   };
 }
 
@@ -1682,18 +1818,20 @@ export const PROVIDER_PRIORITY_ORDER = ['gemini', 'groq', 'mistral', 'openrouter
 // Priority order first, then any other enabled + plan-allowed
 // provider in PROVIDERS declaration order — so a provider the admin
 // re-enables later (e.g. OpenAI) slots in after the five instead of
-// never being tried.
+// never being tried. Voice-only providers (Azure Speech) are excluded:
+// they have no text/vision generation call and must never enter a
+// metadata attempt plan.
 export function orderedProviders() {
   const seen = new Set();
   const out = [];
   for (const id of PROVIDER_PRIORITY_ORDER) {
-    if (!seen.has(id) && PROVIDERS.some((p) => p.id === id) && isProviderEnabled(id) && canUseProviderOnPlan(id)) {
+    if (!seen.has(id) && PROVIDERS.some((p) => p.id === id && !p.voiceOnly) && isProviderEnabled(id) && canUseProviderOnPlan(id)) {
       out.push(id);
       seen.add(id);
     }
   }
   for (const p of PROVIDERS) {
-    if (!seen.has(p.id) && isProviderEnabled(p.id) && canUseProviderOnPlan(p.id)) {
+    if (!seen.has(p.id) && !p.voiceOnly && isProviderEnabled(p.id) && canUseProviderOnPlan(p.id)) {
       out.push(p.id);
       seen.add(p.id);
     }
@@ -1779,6 +1917,56 @@ export function buildAttemptPlan() {
   // Sequence (B): every user slot first, then every vault slot, then
   // admin slots as the final safety net. Capped at MAX_ATTEMPTS.
   return [...userSlots, ...poolSlots, ...adminSlots].slice(0, MAX_ATTEMPTS);
+}
+
+// Voice entries for Cartoon Story Maker (Gemini + Azure Speech).
+// Azure is voiceOnly, so it never appears in buildAttemptPlan above;
+// this mirrors the same phase/mode/toggle/plan/cooldown rules for the
+// voice providers only: own keys first (providers in the given order),
+// then one vault entry per provider, then admin keys. The vault entry
+// carries no key — the server picks pooled keys. Plan gating for the
+// vault itself (Pro/included only) is applied by the caller/server.
+export function buildVoiceEntries(providerIds = ['gemini', 'azure']) {
+  const mode = apiMode;
+  const providers = (Array.isArray(providerIds) ? providerIds : [])
+    .filter((id) => PROVIDERS.some((p) => p.id === id));
+  // Admin auto-fallback OFF means first-provider-only, exactly as in
+  // buildAttemptPlan.
+  const ordered = getAutoFallback() ? providers : providers.slice(0, 1);
+  const userEntries = [];
+  const poolEntries = [];
+  const adminEntries = [];
+  const seen = new Set();
+  for (const providerId of ordered) {
+    if (!isProviderEnabled(providerId)) continue;
+    if (!canUseProviderOnPlan(providerId)) continue;
+    if (mode !== API_MODES.ADMIN_ONLY) {
+      const all = listKeys(providerId);
+      const active = all.find((k) => k.status === 'active');
+      const others = all.filter((k) => k !== active).sort((a, b) => (a.lastUsed || 0) - (b.lastUsed || 0));
+      for (const k of active ? [active, ...others] : others) {
+        if (!k.value || !isKeyEligible(k)) continue;
+        const id = `${providerId}:${k.value}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        userEntries.push({ providerId, key: k.value, source: 'user' });
+      }
+      if (isPoolAvailable()) {
+        poolEntries.push({ providerId, key: null, id: `pool:${providerId}`, source: 'pool' });
+      }
+    }
+    if (mode !== API_MODES.USER_ONLY) {
+      const adminKey = getEffectiveAdminKey(providerId);
+      if (adminKey && !isAdminKeyCoolingDown(providerId, adminKey)) {
+        const id = `${providerId}:${adminKey}`;
+        if (!seen.has(id)) {
+          seen.add(id);
+          adminEntries.push({ providerId, key: adminKey, source: 'admin' });
+        }
+      }
+    }
+  }
+  return [...userEntries, ...poolEntries, ...adminEntries];
 }
 
 // ---------------------------------------------------------------------------

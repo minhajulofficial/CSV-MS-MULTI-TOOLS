@@ -11,10 +11,13 @@
 //                  completion credit bonus exactly once.
 //   op=backfill    admin-only: copy every key in the users/{uid}.apiKeys
 //                  mirrors into the pool (vault backfill).
-//   op=tts         Gemini TTS for Cartoon Story Maker voice: pick a
-//                  healthy pooled Gemini key, call Gemini TTS
-//                  server-side (switching pooled keys on quota/auth
-//                  failure), return only audio (base64).
+//   op=tts         TTS for Cartoon Story Maker voice (Gemini + Azure
+//                  Speech): pick a healthy pooled key for the provider,
+//                  call TTS server-side (switching pooled keys on
+//                  quota/auth failure), return only audio (base64).
+//                  With providerId 'azure' + keyValue it instead relays
+//                  the caller's OWN Azure key (verify-and-discard: never
+//                  stored/logged) so own-key voice needs no browser CORS.
 //   op=pool-count  healthy/total pooled-key counts for a provider
 //                  (counts only — never key values), for honest UI.
 //   op=verify      live-verify ONE key against its provider (used by
@@ -24,7 +27,7 @@
 //
 // The browser NEVER holds a pool key. It sends { providerId, prompt,
 // imageBase64?, mimeType?, maxTokens?, textMode? } (or, for op=tts,
-// { text, voice, style }) with a Firebase ID token; this function
+// { providerId, text, voice, style }) with a Firebase ID token; this function
 // picks a healthy pool key for the provider from Firestore
 // `apiPoolKeys`, calls the provider server-side, and returns only the
 // generated text / audio.
@@ -60,6 +63,7 @@ const KNOWN_PROVIDERS = {
   gemini: 'AIza',
   mistral: '',
   openrouter: 'sk-or-',
+  azure: '',
   sambanova: '',
   cerebras: 'csk-',
   openai: 'sk-',
@@ -73,14 +77,31 @@ const KNOWN_PROVIDERS = {
   deepseek: 'sk-',
 };
 
+// Parse a stored Azure Speech composite value "REGION:KEY" (mirrors
+// aiApi.js parseAzureKeyValue — keep the two in sync). The region
+// selects the endpoint https://{region}.tts.speech.microsoft.com.
+function parseAzureKeyValue(keyValue) {
+  const v = String(keyValue || '').trim();
+  const i = v.indexOf(':');
+  if (i <= 0) return null;
+  const region = v.slice(0, i).trim().toLowerCase();
+  const key = v.slice(i + 1).trim();
+  if (!/^[a-z][a-z0-9]{2,30}$/.test(region)) return null;
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(key)) return null;
+  return { region, key };
+}
+
 // Pure + unit-tested: is this key value plausibly shaped for the provider?
 // Only the documented prefix is checked (providers with no documented
 // prefix accept any non-empty string). Cloudflare keys are
-// "ACCOUNT_ID:API_TOKEN" and carry no fixed prefix.
+// "ACCOUNT_ID:API_TOKEN" and carry no fixed prefix. Azure Speech keys
+// are "REGION:KEY" and must parse as such — a bare Azure key without
+// its region can never be called, so it must never enter the pool.
 function keyShapeOk(providerId, keyValue) {
   if (typeof keyValue !== 'string' || !keyValue.trim()) return false;
   const prefix = KNOWN_PROVIDERS[providerId];
   if (prefix === undefined) return false; // unknown provider
+  if (providerId === 'azure') return !!parseAzureKeyValue(keyValue);
   if (!prefix) return true;
   return keyValue.trim().startsWith(prefix);
 }
@@ -172,10 +193,25 @@ const MAX_POOL_KEYS_PER_REQUEST = 2;
 // (ttsCooldownUntil, 21s ≈ 3/min) after a TTS attempt — separate from
 // the text cooldownUntil so voice pacing never blocks text serving.
 const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
+// Azure Speech Bangla voices served by op=tts (allowlist — the voice
+// name goes into SSML, so free-form input is never accepted).
+const AZURE_TTS_VOICES = [
+  'bn-BD-NabanitaNeural',
+  'bn-BD-PradeepNeural',
+  'bn-IN-TanishaaNeural',
+  'bn-IN-BashkarNeural',
+];
+const TTS_PROVIDER_IDS = ['gemini', 'azure'];
 const TTS_MAX_KEYS_PER_REQUEST = 6;
 const TTS_UPSTREAM_TIMEOUT_MS = 20_000;
 const TTS_DEADLINE_MS = 50_000;
 const TTS_KEY_COOLDOWN_MS = 21_000;
+// Azure F0 allows 20 transactions/60s per resource, so a pooled Azure
+// key only needs ~3.1s pacing (vs Gemini's 21s at ~3/min).
+const AZURE_TTS_KEY_COOLDOWN_MS = 3_100;
+function ttsKeyCooldownMs(providerId) {
+  return providerId === 'azure' ? AZURE_TTS_KEY_COOLDOWN_MS : TTS_KEY_COOLDOWN_MS;
+}
 const TRANSIENT_COOLDOWN_MS = 5 * 60 * 1000; // same as client KEY_REHAB_MS
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000; // same as client QUOTA_REHAB_MS
 const MAX_COOLDOWN_MS = 6 * 60 * 60 * 1000;
@@ -400,6 +436,45 @@ async function timedFetchJson(url, options, fetchImpl, timeoutMs) {
   return data;
 }
 
+// Binary variant for Azure Speech TTS (audio bytes, not JSON). Same
+// timeout/error contract as timedFetchJson: Error with `.status`, and
+// `.retryAfterMs` when Azure sends Retry-After. Error bodies are read
+// as text only to explain the failure — never key material.
+async function timedFetchBinary(url, options, fetchImpl, timeoutMs) {
+  const doFetch = fetchImpl || fetch;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || UPSTREAM_TIMEOUT_MS);
+  let res;
+  try {
+    res = await doFetch(url, { ...options, signal: ctrl.signal });
+  } catch (e) {
+    clearTimeout(timer);
+    const err = new Error(e.name === 'AbortError' ? 'Provider timed out.' : `Provider request failed: ${e.message}`);
+    err.status = 504;
+    throw err;
+  }
+  clearTimeout(timer);
+  if (!res.ok) {
+    let bodyText = '';
+    try { bodyText = typeof res.text === 'function' ? await res.text() : ''; } catch { bodyText = ''; }
+    let msg = String(bodyText || '').trim();
+    try {
+      const data = JSON.parse(msg);
+      msg = data?.error?.message || data?.message || data?.error || msg;
+    } catch { /* plain-text error body */ }
+    const err = new Error(String(msg || `HTTP ${res.status}`).slice(0, 300));
+    err.status = res.status;
+    const retryAfter = res.headers && typeof res.headers.get === 'function'
+      ? res.headers.get('retry-after')
+      : null;
+    const retrySec = Number(retryAfter);
+    if (Number.isFinite(retrySec) && retrySec > 0) err.retryAfterMs = Math.round(retrySec * 1000);
+    throw err;
+  }
+  const buf = await res.arrayBuffer();
+  return Buffer.from(buf);
+}
+
 // ── Per-provider callers (shapes copied from aiApi.js) ───────────────
 
 async function callOpenAICompatible(def, apiKey, prompt, imageBase64, mimeType, opts, fetchImpl) {
@@ -539,6 +614,80 @@ async function callGeminiTts(apiKey, { text, voice, style }, fetchImpl, deadline
     }
   }
   throw lastErr || new Error('Gemini TTS: all known models returned errors.');
+}
+
+function escapeSsmlText(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+// Map the cartoon engine's free-text style/emotion hint to safe SSML
+// prosody only. mstts:express-as styles are voice-specific and not
+// verified for the bn-BD voices, so they are deliberately not used —
+// an unsupported style can fail the whole synthesis.
+function azureProsodyAttrs(style) {
+  const st = String(style || '').toLowerCase();
+  const attrs = [];
+  if (/slow|ধীর|আস্তে/.test(st)) attrs.push('rate="-12%"');
+  else if (/fast|quick|দ্রুত|তাড়াতাড়ি/.test(st)) attrs.push('rate="+12%"');
+  if (/deep|heavy|old|elderly|ভারী|বয়স্ক|বুড়ো/.test(st)) attrs.push('pitch="-6%"');
+  else if (/child|young|শিশু|বাচ্চা|ছোট/.test(st)) attrs.push('pitch="+10%"');
+  return attrs.length ? ` ${attrs.join(' ')}` : '';
+}
+
+function buildAzureSsml(text, voice, style) {
+  const lang = voice.startsWith('bn-IN-') ? 'bn-IN' : 'bn-BD';
+  const gender = /Nabanita|Tanishaa/.test(voice) ? 'Female' : 'Male';
+  const prosody = azureProsodyAttrs(style);
+  const inner = prosody
+    ? `<prosody${prosody}>${escapeSsmlText(text)}</prosody>`
+    : escapeSsmlText(text);
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${lang}"><voice xml:lang="${lang}" xml:gender="${gender}" name="${voice}">${inner}</voice></speak>`;
+}
+
+// Azure Speech TTS with ONE composite "REGION:KEY" value (pooled or
+// the caller's own — the caller decides; this function never logs or
+// returns the key). WAV output matches the cartoon engine's
+// ArrayBuffer expectation. 429/401/403 throw with `.status` so the
+// caller switches keys exactly like the Gemini path.
+async function callAzureTts(keyValue, { text, voice, style }, fetchImpl, deadlineMs) {
+  const parsed = parseAzureKeyValue(keyValue);
+  if (!parsed) {
+    const err = new Error('Azure key must be formatted as "REGION:KEY".');
+    err.status = 401;
+    throw err;
+  }
+  if (!AZURE_TTS_VOICES.includes(voice)) {
+    const err = new Error(`Unsupported Azure voice: ${voice}`);
+    err.status = 400;
+    throw err;
+  }
+  if (deadlineMs && Date.now() > deadlineMs) {
+    const err = new Error('Pool voice deadline reached.');
+    err.status = 504;
+    throw err;
+  }
+  const audio = await timedFetchBinary(
+    `https://${parsed.region}.tts.speech.microsoft.com/cognitiveservices/v1`,
+    {
+      method: 'POST',
+      headers: {
+        'Ocp-Apim-Subscription-Key': parsed.key,
+        'Content-Type': 'application/ssml+xml',
+        'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
+        'User-Agent': 'CSVTree',
+      },
+      body: buildAzureSsml(text, voice, style),
+    },
+    fetchImpl,
+    TTS_UPSTREAM_TIMEOUT_MS
+  );
+  if (!audio || !audio.length) throw new Error('Azure TTS returned no audio.');
+  return { audioBase64: audio.toString('base64'), mimeType: 'audio/wav', model: voice };
 }
 
 async function callCloudflare(apiKey, prompt, imageBase64, mimeType, opts, fetchImpl) {
@@ -839,7 +988,7 @@ async function executeHandler(req, res, deps) {
         sendJson(res, 403, { ok: false, error: 'This provider is disabled by the admin.', code: 'provider-disabled' });
         return;
       }
-      if (settings.api && settings.api.poolEnabled === false) {
+      if (!opts.direct && settings.api && settings.api.poolEnabled === false) {
         sendJson(res, 503, { ok: false, error: 'Shared pool is disabled by the admin.', code: 'pool-disabled' });
         return;
       }
@@ -1047,7 +1196,7 @@ async function vaultVoiceGate(db, res, uid, email) {
   if (!entitlement.allowed) {
     sendJson(res, 403, {
       ok: false,
-      error: 'Vault voice is available on Pro / included plans. Free plan: use your own Gemini key.',
+      error: 'Vault voice is available on Pro / included plans. Free plan: use your own Gemini or Azure key.',
       code: 'pool-plan-required',
     });
     return false;
@@ -1058,7 +1207,7 @@ async function vaultVoiceGate(db, res, uid, email) {
 // Returns true when serving may proceed; sends the refusal itself
 // otherwise. A settings read failure fails open (the client already
 // checked), exactly like executeHandler.
-async function poolSettingsAllow(db, res, providerId) {
+async function poolSettingsAllow(db, res, providerId, opts = {}) {
   try {
     const settingsSnap = await db.collection('settings').doc('app').get();
     if (settingsSnap.exists) {
@@ -1107,19 +1256,71 @@ async function ttsHandler(req, res, deps) {
   if (!auth) return;
 
   const body = req.body && typeof req.body === 'object' ? req.body : {};
+  // Default 'gemini' keeps pre-Azure clients working unchanged.
+  const providerId = String(body.providerId || 'gemini').trim().toLowerCase();
   const text = typeof body.text === 'string' ? body.text : '';
   const voice = typeof body.voice === 'string' ? body.voice.trim() : '';
   const style = typeof body.style === 'string' ? body.style.slice(0, 200) : '';
+  // Own/admin Azure relay: the caller sends its OWN composite key for
+  // this one line. It is used and discarded — never stored, never
+  // logged, never echoed. Pooled keys never take this path.
+  const directKey = typeof body.keyValue === 'string' ? body.keyValue.trim() : '';
+  if (!TTS_PROVIDER_IDS.includes(providerId)) {
+    sendJson(res, 400, { ok: false, error: `Unknown voice provider: ${providerId || '(missing)'}`, code: 'unknown-provider' });
+    return;
+  }
   if (!text.trim() || text.length > 2000) {
     sendJson(res, 400, { ok: false, error: 'text is required (max 2000 chars).', code: 'bad-request' });
     return;
   }
-  if (!/^[A-Za-z]{2,30}$/.test(voice)) {
+  const voiceOk = providerId === 'azure'
+    ? AZURE_TTS_VOICES.includes(voice)
+    : /^[A-Za-z]{2,30}$/.test(voice);
+  if (!voiceOk) {
     sendJson(res, 400, { ok: false, error: 'voice is required.', code: 'bad-request' });
+    return;
+  }
+  if (directKey && providerId !== 'azure') {
+    sendJson(res, 400, { ok: false, error: 'Direct key relay is only available for Azure Speech.', code: 'bad-request' });
+    return;
+  }
+  if (directKey && !keyShapeOk('azure', directKey)) {
+    sendJson(res, 400, { ok: false, error: 'Azure key must be formatted as "REGION:KEY".', code: 'bad-key-format' });
     return;
   }
 
   const { db, fetchImpl, FieldValue } = poolDeps(req, deps);
+
+  if (directKey) {
+    // Free-plan users may spend their OWN Azure quota; the Pro/included
+    // gate below is only for pooled (vault) quota. A disabled provider
+    // still blocks, but the pool master switch does not.
+    if (!(await poolSettingsAllow(db, res, 'azure', { direct: true }))) return;
+    try {
+      const audio = await callAzureTts(directKey, { text, voice, style }, fetchImpl, Date.now() + TTS_DEADLINE_MS);
+      sendJson(res, 200, {
+        ok: true,
+        audioBase64: audio.audioBase64,
+        mimeType: audio.mimeType,
+        provider: 'azure',
+        source: 'direct',
+        model: audio.model,
+        poolHealthy: 0,
+        poolTried: 1,
+      });
+    } catch (err) {
+      const status = err && err.status;
+      sendJson(res, status === 429 || status === 401 || status === 403 ? status : 502, {
+        ok: false,
+        error: (err && err.message) || 'Azure voice failed.',
+        code: status === 429 ? 'direct-quota' : (status === 401 || status === 403) ? 'direct-auth' : 'direct-failed',
+        poolHealthy: 0,
+        poolTried: 1,
+        retryAfterMs: Number(err && err.retryAfterMs) || 0,
+      });
+    }
+    return;
+  }
 
   try {
     if (!process.env.POOL_KEY_SECRET) throw new PoolDisabledError();
@@ -1136,11 +1337,11 @@ async function ttsHandler(req, res, deps) {
   // be able to spend pooled TTS quota).
   if (!(await vaultVoiceGate(db, res, auth.uid, auth.email))) return;
 
-  if (!(await poolSettingsAllow(db, res, 'gemini'))) return;
+  if (!(await poolSettingsAllow(db, res, providerId))) return;
 
   let poolDocs;
   try {
-    poolDocs = await loadPoolDocs(db, 'gemini');
+    poolDocs = await loadPoolDocs(db, providerId);
   } catch (e) {
     sendJson(res, 503, { ok: false, error: 'Pool store unavailable. Try again shortly.', code: 'pool-unavailable' });
     return;
@@ -1148,6 +1349,7 @@ async function ttsHandler(req, res, deps) {
 
   const now = Date.now();
   const deadline = now + TTS_DEADLINE_MS;
+  const keyCooldownMs = ttsKeyCooldownMs(providerId);
   const stat = { requests: 0, success: 0, fail: 0, noKey: 0 };
   let lastErr = null;
   let tried = 0;
@@ -1174,12 +1376,14 @@ async function ttsHandler(req, res, deps) {
       continue;
     }
     try {
-      const audio = await callGeminiTts(keyValue, { text, voice, style }, fetchImpl, deadline);
+      const audio = providerId === 'azure'
+        ? await callAzureTts(keyValue, { text, voice, style }, fetchImpl, deadline)
+        : await callGeminiTts(keyValue, { text, voice, style }, fetchImpl, deadline);
       try {
         await keyDoc.ref.update({
           status: 'active',
           cooldownUntil: null,
-          ttsCooldownUntil: Date.now() + TTS_KEY_COOLDOWN_MS,
+          ttsCooldownUntil: Date.now() + keyCooldownMs,
           lastUsedAt: Date.now(),
           uses: FieldValue.increment(1),
           successes: FieldValue.increment(1),
@@ -1188,16 +1392,16 @@ async function ttsHandler(req, res, deps) {
       } catch { /* usage accounting is best-effort */ }
       keyDoc.status = 'active';
       keyDoc.cooldownUntil = null;
-      keyDoc.ttsCooldownUntil = Date.now() + TTS_KEY_COOLDOWN_MS;
+      keyDoc.ttsCooldownUntil = Date.now() + keyCooldownMs;
       stat.requests += 1;
       stat.success += 1;
-      await recordDailyStats(db, FieldValue, 'gemini', stat);
+      await recordDailyStats(db, FieldValue, providerId, stat);
       const remaining = candidates.filter((d) => d.id !== keyDoc.id && isTtsReady(d, Date.now())).length;
       sendJson(res, 200, {
         ok: true,
         audioBase64: audio.audioBase64,
         mimeType: audio.mimeType,
-        provider: 'gemini',
+        provider: providerId,
         source: 'pool',
         model: audio.model,
         poolHealthy: remaining,
@@ -1210,11 +1414,20 @@ async function ttsHandler(req, res, deps) {
       lastErr = err;
       try {
         const patch = cooldownPatchForError(err, Date.now());
+        // Azure F0 rate limits reset within a minute (20/min): park a
+        // rate-limited Azure key briefly instead of the generic 5 min,
+        // honouring Retry-After when Azure sends one. Quota/auth keep
+        // the generic long parks.
+        if (providerId === 'azure' && patch.cooldownKind === 'rate') {
+          const hint = Number(err && err.retryAfterMs) || 0;
+          patch.cooldownUntil = Date.now() + Math.min(Math.max(hint + 2000, 65000), TRANSIENT_COOLDOWN_MS);
+          patch.status = 'cooling';
+        }
         const isAuthFailure = patch.cooldownKind === 'auth';
         const authFailures = (Number(keyDoc.authFailures) || 0) + (isAuthFailure ? 1 : 0);
         const update = {
           ...patch,
-          ttsCooldownUntil: Date.now() + TTS_KEY_COOLDOWN_MS,
+          ttsCooldownUntil: Date.now() + keyCooldownMs,
           failures: FieldValue.increment(1),
           lastUsedAt: Date.now(),
         };
@@ -1237,10 +1450,13 @@ async function ttsHandler(req, res, deps) {
   }
 
   const remainingReady = candidates.filter((d) => isTtsReady(d, Date.now())).length;
-  const retryAfterMs = remainingReady > 0 ? 0 : nextTtsReadyInMs(poolDocs, Date.now());
+  let retryAfterMs = remainingReady > 0 ? 0 : nextTtsReadyInMs(poolDocs, Date.now());
+  if (!remainingReady && lastErr && Number(lastErr.retryAfterMs) > retryAfterMs) {
+    retryAfterMs = Number(lastErr.retryAfterMs);
+  }
   if (tried === 0) {
     stat.noKey += 1;
-    await recordDailyStats(db, FieldValue, 'gemini', stat);
+    await recordDailyStats(db, FieldValue, providerId, stat);
     sendJson(res, 503, {
       ok: false,
       error: 'No healthy pool key is available for voice right now.',
@@ -1250,7 +1466,7 @@ async function ttsHandler(req, res, deps) {
     });
     return;
   }
-  await recordDailyStats(db, FieldValue, 'gemini', stat);
+  await recordDailyStats(db, FieldValue, providerId, stat);
   const status = lastErr && lastErr.status;
   sendJson(res, status === 429 ? 429 : 502, {
     ok: false,
@@ -1276,7 +1492,9 @@ async function poolCountHandler(req, res, deps) {
 
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const providerId = String(body.providerId || 'gemini').trim();
-  if (!PROVIDERS[providerId]) {
+  // Azure is voice-only (not in the text PROVIDERS registry) but its
+  // vault count is exactly what the voice banner needs.
+  if (!PROVIDERS[providerId] && providerId !== 'azure') {
     sendJson(res, 400, { ok: false, error: `Unknown provider: ${providerId || '(missing)'}`, code: 'unknown-provider' });
     return;
   }
@@ -1353,7 +1571,9 @@ async function contributeHandler(req, res, deps) {
   if (!keyShapeOk(providerId, keyValue)) {
     sendJson(res, 400, {
       ok: false,
-      error: `Key does not look like a ${providerId} key (expected prefix "${KNOWN_PROVIDERS[providerId]}").`,
+      error: providerId === 'azure'
+        ? 'Azure key must be formatted as "REGION:KEY".'
+        : `Key does not look like a ${providerId} key (expected prefix "${KNOWN_PROVIDERS[providerId]}").`,
       code: 'bad-key-format',
     });
     return;
@@ -1395,9 +1615,9 @@ async function contributeHandler(req, res, deps) {
 // ── Key verify (op=verify) ──────────────────────────────────────────────
 // POST /api/ai-pool?op=verify — live-verify ONE key against its provider.
 // The client calls this for proxied providers (Cloudflare, NVIDIA, xAI,
-// Anthropic, SambaNova) whose browser calls are CORS-blocked; it is also
+// Anthropic, SambaNova, Azure Speech) whose browser calls are CORS-blocked; it is also
 // the fallback if a direct probe ever proves CORS-blocked live, so the
-// table covers all 16 providers. The key is verified and discarded: it
+// table covers all 17 providers. The key is verified and discarded: it
 // is never stored, never logged, never echoed back — the response
 // carries only the verdict, a short note, and a masked prefix.
 // Auth + rate limit reuse the execute path's guards.
@@ -1424,6 +1644,7 @@ const VERIFY_PROBE_URLS = {
   xai: 'https://api.x.ai/v1/models',
   anthropic: null, // special: x-api-key + anthropic-version
   sambanova: 'https://api.sambanova.ai/v1/models',
+  azure: null, // special: REGION:KEY -> regional voices/list (see serverProbeRequest)
 };
 
 function serverProbeRequest(providerId, keyValue) {
@@ -1442,6 +1663,18 @@ function serverProbeRequest(providerId, keyValue) {
     return {
       url: 'https://api.anthropic.com/v1/models',
       headers: { 'x-api-key': keyValue, 'anthropic-version': '2023-06-01' },
+    };
+  }
+  if (providerId === 'azure') {
+    // Key format "REGION:KEY" — probe the regional TTS voices list.
+    // It proves key + region against the exact endpoint voice calls
+    // use, without spending synthesis characters. A wrong region or
+    // wrong key answers 401/403 (invalid); 429 proves the key is real.
+    const parsed = parseAzureKeyValue(keyValue);
+    if (!parsed) return null;
+    return {
+      url: `https://${parsed.region}.tts.speech.microsoft.com/cognitiveservices/voices/list`,
+      headers: { 'Ocp-Apim-Subscription-Key': parsed.key },
     };
   }
   if (providerId === 'gemini') {
@@ -1503,6 +1736,8 @@ async function probeProviderServerSide(providerId, keyValue, fetchImpl) {
 // Masked prefix only — never the full key, never in logs.
 function maskKeyForVerify(keyValue) {
   const v = String(keyValue || '');
+  const azure = parseAzureKeyValue(v);
+  if (azure) return `${azure.region}:...${azure.key.slice(-4)}`;
   if (v.length < 12) return `${v.slice(0, 2)}...`;
   return `${v.slice(0, 4)}...${v.slice(-4)}`;
 }
@@ -1885,6 +2120,11 @@ module.exports.ttsHandler = ttsHandler;
 module.exports.poolCountHandler = poolCountHandler;
 module.exports.vaultVoiceEntitlement = vaultVoiceEntitlement;
 module.exports.callGeminiTts = callGeminiTts;
+module.exports.callAzureTts = callAzureTts;
+module.exports.buildAzureSsml = buildAzureSsml;
+module.exports.parseAzureKeyValue = parseAzureKeyValue;
+module.exports.AZURE_TTS_VOICES = AZURE_TTS_VOICES;
+module.exports.TTS_PROVIDER_IDS = TTS_PROVIDER_IDS;
 module.exports.isTtsReady = isTtsReady;
 module.exports.selectTtsPoolKey = selectTtsPoolKey;
 module.exports.poolCounts = poolCounts;
