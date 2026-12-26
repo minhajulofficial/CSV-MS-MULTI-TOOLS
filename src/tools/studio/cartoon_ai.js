@@ -5,6 +5,7 @@
 // across ALL available voice keys/sources — see cartoon_tts.js.
 import { runVisionAi, getApiKeys, getAdminKeys, buildVoiceEntries, isProviderEnabled, callPoolTts, callDirectAzureTts, getPoolKeyCount, getCurrentUserPlan, isIncludedApiUser } from '../../services/aiApi';
 import { createTtsEngine, vaultVoiceAllowedForPlan, voiceEntriesForPlan } from './cartoon_tts';
+import { BGS, POSES } from './cartoon_art';
 
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -58,7 +59,16 @@ export function resolveVoiceForProvider(providerId, voice) {
   return providerId === 'azure' ? azureVoiceForGeminiVoice(voice) : voice;
 }
 
-const BG_IDS = 'living, bedroom, kitchen, dining, yard, hut, road, field, pond, shop, market, school, hospital, office, city, graveyard';
+// Scene/pose choices offered to the AI are derived from the editor's own
+// registries (cartoon_art.js BGS/POSES) so the prompt can never drift
+// behind the editor again — Phase 2 added 10 scenes + 5 poses that the
+// old hand-written list never offered the AI. ingestPart (cartoon.js)
+// already validates against the same registries and falls back safely
+// (bg: previous scene or 'yard', pose: 'idle') on unknown values.
+export const BG_IDS = Object.keys(BGS).join(', ');
+export const POSE_IDS = POSES.join('|');
+const BG_GUIDE = 'Pick the bg that matches the place: home = living/bedroom/kitchen/dining/yard/hut/rooftop; village = road/field/pond/ghat (river boat landing)/haat (weekly village market)/graveyard; town = shop/market/teastall (tea stall adda)/city/station (railway)/playground; public = school/madrasa/mosque/hospital/office/palace (royal house)/wedding (wedding house); blank = plain colour, only for a title-like or explainer moment. Vary the bg when the place changes — do not keep one bg for the whole story.';
+const POSE_GUIDE = 'Pose matches the action: idle/talk (speaking), point/wave/handsUp/shrug/hips/arms (folded arms), think/pray/phone/cry (wiping tears), run (running/chasing), sit/lie (sitting/lying down), bag (shoulder bag, going out), umbrella (rain/sun).';
 const LOOK_SCHEMA = '{"age":"child|teen|adult|old","female":true|false,"skin":"#hex (South Asian tones)","hair":"short|side|curly|spiky|bald|long|bun|braid|hijab|ghost","hairColor":"#hex","outfit":"shirt|tshirt|panjabi|vest|suit|sari|kameez|burka|frock|school","top":"#hex","bottom":"lungi|pants|shorts|pajama","bottomColor":"#hex","beard":"none|mustache|beard|white","gamcha":"none|head|shoulder","glasses":true|false,"bindi":true|false,"ghost":true|false}';
 
 export function parseJson(text) {
@@ -104,9 +114,9 @@ ${prevTail ? `The previous part ended with: "${prevTail}"` : 'This is the openin
 About ${linesPerPart} lines. Each line is ONE short spoken sentence or two (max ~22 words) — mix narration with character dialogue so it feels like a cartoon, not an audiobook.
 ${langRule(lang)} ${infoRule}
 Return ONLY JSON:
-{"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral|happy|laugh|sad|cry|angry|surprised|scared|worried|thinking|sleepy|creepy","pose":"idle|point|wave|think|hips|handsUp|pray|phone|arms"}],"sfx":"none|knock|thunder|heartbeat|whoosh|pop|ding|rain|wind","lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it, e.g. sad and slow"}]},
+{"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral|happy|laugh|sad|cry|angry|surprised|scared|worried|thinking|sleepy|creepy","pose":"${POSE_IDS}"}],"sfx":"none|knock|thunder|heartbeat|whoosh|pop|ding|rain|wind","lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it, e.g. sad and slow"}]},
 {"type":"info","info":{"title":"short title","layout":"icons|bullets|counter|compare|table","lines":["for icons: icon|label  (icons: warning, money, coin, up, down, house, phone, clock, check, cross, bulb, shop, person, tree, factory, heart, star)","for table/compare: label|value","for counter: number|label|৳"]},"lines":[{"speaker":"narrator","text":"narration while the screen shows","emotion":"clear"}]}]}
-A story scene keeps the same background/cast for 1-6 lines; change scene when place, time or mood changes. Max 3 characters on screen.`;
+A story scene keeps the same background/cast for 1-6 lines; change scene when place, time or mood changes. Max 3 characters on screen. ${BG_GUIDE} ${POSE_GUIDE}`;
   return ask(prompt, 7000, onNote);
 }
 
