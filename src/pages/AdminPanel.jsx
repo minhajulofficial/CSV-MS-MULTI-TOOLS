@@ -45,6 +45,7 @@ import {
   Monitor,
   FileImage,
   TrendingUp,
+  Gift,
 } from 'lucide-react';
 import { collection, getDocs, orderBy, query, limit, deleteDoc, updateDoc, doc as fdoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -86,6 +87,8 @@ import MasterPromptsTab from '../components/admin/MasterPromptsTab';
 import ToolGuidesAdminTab from '../components/admin/ToolGuidesAdminTab';
 import AdobeTrackerTab from '../components/admin/AdobeTrackerTab';
 import AdminsTab from '../components/admin/AdminsTab';
+import RedeemTrialTab from '../components/admin/RedeemTrialTab';
+import { adminCodes } from '../services/redeemTrial';
 import SiteMeta from '../components/SiteMeta';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { findSecretInTree } from '../utils/secretGuard';
@@ -119,6 +122,7 @@ const TAB_GROUPS = [
       { id: 'users', label: 'Users', icon: UsersIcon },
       { id: 'payments', label: 'Payments', icon: Wallet },
       { id: 'pricing-tiers', label: 'Pricing Tiers', icon: Coins },
+      { id: 'redeem-trial', label: 'Redeem & Trial', icon: Gift },
     ],
   },
   {
@@ -209,6 +213,7 @@ function mergeSettings(s) {
     // fields the admin hasn't touched yet.
     apiOnboarding: { ...DEFAULT_SETTINGS.apiOnboarding, ...(s?.apiOnboarding || {}) },
     api: { ...DEFAULT_SETTINGS.api, ...(s?.api || {}) },
+    trial: { ...DEFAULT_SETTINGS.trial, ...(s?.trial || {}) },
     chatbot: { ...DEFAULT_SETTINGS.chatbot, ...(s?.chatbot || {}) },
     adTracker: { ...DEFAULT_SETTINGS.adTracker, ...(s?.adTracker || {}) },
     theme: { ...DEFAULT_SETTINGS.theme, ...(s?.theme || {}) },
@@ -320,6 +325,11 @@ export default function AdminPanel() {
   const [paymentReqs, setPaymentReqs] = useState([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [expandedUid, setExpandedUid] = useState(null);
+  // Trial-eligibility reset (Redeem & Trial round): user pending the
+  // confirm dialog, or null. The reset itself is a server op — the
+  // trialClaims record is server-only.
+  const [resetTrialUser, setResetTrialUser] = useState(null);
+  const [resettingTrial, setResettingTrial] = useState(false);
   const [openPlanDropdown, setOpenPlanDropdown] = useState(null);
   const planDropdownRefs = React.useRef({});
 
@@ -676,6 +686,23 @@ export default function AdminPanel() {
       toast.error(err?.message || 'Backfill failed.');
     }
     setBackfillRunning(false);
+  }
+
+  // Reset a user's trial eligibility (support valve): deletes the
+  // server-side trialClaims record + clears the user-doc flags via
+  // op=admin-codes action=reset-trial, so the user can claim again.
+  async function handleResetTrial() {
+    if (!resetTrialUser || resettingTrial) return;
+    setResettingTrial(true);
+    try {
+      await adminCodes('reset-trial', { uid: resetTrialUser.id });
+      toast.success(`Trial eligibility reset for ${resetTrialUser.email || resetTrialUser.id}.`);
+      setResetTrialUser(null);
+      await refreshUsers();
+    } catch (err) {
+      toast.error(err?.message || 'Could not reset trial eligibility.');
+    }
+    setResettingTrial(false);
   }
 
   async function handleDisableMaintenance() {
@@ -1216,6 +1243,16 @@ export default function AdminPanel() {
                               <TagIcon size={9} />{user.category}
                             </span>
                           )}
+                          {user.planSource === 'trial' && user.plan !== 'free' && !isExpired && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 font-bold uppercase inline-flex items-center gap-0.5">
+                              <Sparkles size={9} />Trial{planExpiresAt ? ` · ends ${new Date(planExpiresAt).toLocaleDateString()}` : ''}
+                            </span>
+                          )}
+                          {user.planSource === 'redeem' && user.plan !== 'free' && !isExpired && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-bold uppercase inline-flex items-center gap-0.5">
+                              <Gift size={9} />Redeem
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-[#64748B] dark:text-gray-400 truncate mt-0.5">{user.email}</p>
                         <div className="flex items-center gap-3 mt-1 flex-wrap">
@@ -1291,6 +1328,12 @@ export default function AdminPanel() {
                           title={isExpanded ? 'Collapse' : 'Note · Category'}>
                           {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                         </button>
+                        {user.trialClaimedAt && (
+                          <button onClick={() => setResetTrialUser(user)}
+                            className="p-1.5 rounded-lg text-[#64748B] dark:text-gray-400 hover:bg-[#F8FAF8] dark:hover:bg-white/5" title="Reset trial eligibility">
+                            <Sparkles size={14} />
+                          </button>
+                        )}
                         <button onClick={() => handleDeleteUser(user)}
                           className="p-1.5 rounded-lg text-[#64748B] dark:text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20" title="Delete record">
                           <Trash2 size={14} />
@@ -1611,6 +1654,16 @@ export default function AdminPanel() {
 
 
 
+      {tab === 'redeem-trial' && settingsDraft && (
+        <RedeemTrialTab
+          theme={theme}
+          settingsDraft={settingsDraft}
+          onSettingsPatch={(patch) => setSettingsDraft((draft) => ({ ...draft, ...patch }))}
+          superAdmin={superAdmin}
+          users={users}
+        />
+      )}
+
       {tab === 'admins' && superAdmin && (
         <AdminsTab theme={theme} />
       )}
@@ -1908,6 +1961,18 @@ export default function AdminPanel() {
           />
         )}
       </ConfirmDialog>
+
+      <ConfirmDialog
+        open={resetTrialUser !== null}
+        title="Reset trial eligibility?"
+        message={resetTrialUser
+          ? `${resetTrialUser.email || resetTrialUser.id} will be able to claim the free trial again. Their current plan and credits do not change.`
+          : ''}
+        confirmLabel={resettingTrial ? 'Resetting…' : 'Reset trial'}
+        confirmClassName={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${theme.primaryBtn}`}
+        onConfirm={handleResetTrial}
+        onCancel={() => setResetTrialUser(null)}
+      />
     </PageLayout>
   );
 }

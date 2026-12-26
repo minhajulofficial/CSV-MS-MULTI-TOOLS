@@ -5,6 +5,7 @@ import { visiblePriceEntries, currencySymbolFor, planDurationLabel } from '../ut
 import PageLayout from '../components/PageLayout';
 import SiteMeta from '../components/SiteMeta';
 import PaymentModal from '../components/PaymentModal';
+import RedeemTrialCard from '../components/RedeemTrialCard';
 import { useAuth } from '../contexts/AuthContext';
 import { getAppSettings, listMyPaymentRequests } from '../services/userService';
 
@@ -122,6 +123,8 @@ export default function Credits() {
         </div>
         <ResetHint planDef={planDef} plan={plan} />
       </div>
+
+      <RedeemTrialCard className="mb-8" />
 
       <h2 className="text-base font-bold mb-3 flex items-center gap-2"><Sparkles size={14} className="text-green-500" /> Top up</h2>
       <div className="flex flex-wrap justify-center gap-3 mb-8">

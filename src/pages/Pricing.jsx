@@ -82,6 +82,7 @@ export default function Pricing() {
         onSelect={handleSelect}
         headingTag="h1"
         showCta
+        showRedeemTrial
         loggedIn={!!currentUser}
         freeCredits={freePlan.credits}
       />

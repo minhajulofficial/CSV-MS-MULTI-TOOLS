@@ -63,6 +63,9 @@ module.exports = async (req, res) => {
       if (!endAt || Number.isNaN(endAt.getTime()) || now < endAt) continue;
       userBatch.update(docSnap.ref, {
         plan: 'free',
+        // Clear the grant source (trial/redeem/purchase) so a stale
+        // 'trial' source can never suppress the free monthly top-up.
+        planSource: null,
         credits: 0,
         planExpiresAt: null,
         planRenewalReminderSent: false,

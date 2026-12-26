@@ -24,6 +24,12 @@
 //                  the client for proxied providers whose browser
 //                  calls are CORS-blocked). Verify-and-discard: the key
 //                  is never stored, never logged, never echoed back.
+//   op=trial-claim claim the admin-configured free trial once
+//                  (server-side grant; see ./_lib/redeemTrial.js).
+//   op=redeem      redeem a code for a plan grant (server-side,
+//                  rate-limited, generic errors).
+//   op=admin-codes redeem-code management + trial reset (role-checked:
+//                  create/reveal/enable/delete = Super Admin only).
 //
 // The browser NEVER holds a pool key. It sends { providerId, prompt,
 // imageBase64?, mimeType?, maxTokens?, textMode? } (or, for op=tts,
@@ -48,6 +54,7 @@
 const { getDb, verifyIdToken } = require('./_lib/firebaseAdmin');
 const { decryptPoolKey, encryptPoolKey, hashPoolKey, PoolDisabledError } = require('./_lib/poolCrypto');
 const { resolveAdminRole, isSuperAdminEmail } = require('./_lib/adminRoles');
+const { trialClaimHandler, redeemHandler, adminCodesHandler } = require('./_lib/redeemTrial');
 
 const POOL_COLLECTION = 'apiPoolKeys';
 const DEFAULT_REQUIRED_KEYS = 1; // when settings.apiOnboarding omits it
@@ -2081,7 +2088,7 @@ async function backfillHandler(req, res, deps) {
 }
 
 // ── Router ────────────────────────────────────────────────────────────────
-// One function, four ops (Hobby plan: max 12 Serverless Functions).
+// One function, op-routed (Hobby plan: max 12 Serverless Functions).
 // vercel.json rewrites keep the public URLs working:
 //   /api/pool-contribute     -> /api/ai-pool?op=contribute
 //   /api/onboarding-complete -> /api/ai-pool?op=complete
@@ -2107,6 +2114,9 @@ async function handler(req, res, deps) {
   if (op === 'verify') return verifyHandler(req, res, deps);
   if (op === 'tts') return ttsHandler(req, res, deps);
   if (op === 'pool-count') return poolCountHandler(req, res, deps);
+  if (op === 'trial-claim') return trialClaimHandler(req, res, deps);
+  if (op === 'redeem') return redeemHandler(req, res, deps);
+  if (op === 'admin-codes') return adminCodesHandler(req, res, deps);
   return executeHandler(req, res, deps);
 }
 
@@ -2118,6 +2128,9 @@ module.exports.backfillHandler = backfillHandler;
 module.exports.verifyHandler = verifyHandler;
 module.exports.ttsHandler = ttsHandler;
 module.exports.poolCountHandler = poolCountHandler;
+module.exports.trialClaimHandler = trialClaimHandler;
+module.exports.redeemHandler = redeemHandler;
+module.exports.adminCodesHandler = adminCodesHandler;
 module.exports.vaultVoiceEntitlement = vaultVoiceEntitlement;
 module.exports.callGeminiTts = callGeminiTts;
 module.exports.callAzureTts = callAzureTts;

@@ -325,6 +325,7 @@ export const GROUP_OF_TAB = {
   admins: 'system',
   payments: 'money',
   'pricing-tiers': 'money',
+  'redeem-trial': 'money',
   'ai-providers': 'ai',
   tools: 'ai',
   'credits-alignment': 'ai',

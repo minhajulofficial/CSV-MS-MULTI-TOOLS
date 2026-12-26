@@ -54,6 +54,13 @@ service cloud.firestore {
         !('planExpiresAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
         !('planStartedAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
         !('planRenewalReminderSent' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        // Trial/redeem grant fields are server-written only
+        // (api/_lib/redeemTrial.js). Clearing trialClaimedAt from a
+        // client must never re-arm a trial; the server-side
+        // trialClaims record enforces this even before publish.
+        !('trialClaimedAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('trialEndsAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('planSource' in request.resource.data.diff(resource.data).affectedKeys()) &&
         (
           !('credits' in request.resource.data.diff(resource.data).affectedKeys()) ||
           request.resource.data.credits <= resource.data.get('credits', request.resource.data.credits)
@@ -277,6 +284,36 @@ service cloud.firestore {
     // access path. (Unmatched collections default to deny, so this block
     // is defence-in-depth + documentation, not the only protection.)
     match /desktopAuthCodes/{codeHash} {
+      allow read, write: if false;
+    }
+
+    // Redeem codes (trial/redeem round): one doc per code, doc id =
+    // sha256(code), plaintext only AES-encrypted in codeEnc. Written
+    // and read ONLY by the /api/ai-pool admin-codes/redeem ops via the
+    // Admin SDK. No client — not even an Admin — may read or write
+    // these directly; the server ops are the only access path (list
+    // returns metadata only, reveal is Super-Admin-only server-side).
+    match /redeemCodes/{codeHash} {
+      allow read, write: if false;
+    }
+
+    // Redeem audit trail: one doc per redemption
+    // ({codeHash}_{uid} — also enforces one use per user per code).
+    // Server-written only; admins read it through op=admin-codes.
+    match /redeemCodeUses/{useId} {
+      allow read, write: if false;
+    }
+
+    // Redeem brute-force rate limiting: per-uid failure counters,
+    // server-written only.
+    match /redeemAttempts/{uid} {
+      allow read, write: if false;
+    }
+
+    // Trial claim records: one doc per user who claimed the free
+    // trial. Server-written only — this is what makes one-trial-per-
+    // user hold even if a client clears users/{uid}.trialClaimedAt.
+    match /trialClaims/{uid} {
       allow read, write: if false;
     }
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Sparkles, ArrowRight } from 'lucide-react';
 import { planIconFor, currencySymbolFor, planDurationLabel, creditsLineFor, eyebrowFor, filterTiersByGroup, visibleFilterGroups } from '../utils/pricing';
+import RedeemTrialCard from './RedeemTrialCard';
 
 // The ONLY pricing-cards implementation (PLAN13 §3): /pricing and the
 // landing page render this same section — same tiers, same grid, same FAQ.
@@ -18,7 +19,7 @@ import { planIconFor, currencySymbolFor, planDurationLabel, creditsLineFor, eyeb
 // (green-50 / green-900/20) — NOT black — so it belongs to the theme on a
 // white page in light mode and stays green-tinted in dark mode. The active
 // segment is solid theme green (`bg-brand`), never a gradient.
-export default function PricingSection({ tiers = [], currentPlanId = null, onSelect, headingTag = 'h2', showCta = true, loggedIn = false, freeCredits = 50 }) {
+export default function PricingSection({ tiers = [], currentPlanId = null, onSelect, headingTag = 'h2', showCta = true, loggedIn = false, freeCredits = 50, showRedeemTrial = false }) {
   const Heading = headingTag === 'h1' ? 'h1' : 'h2';
   const [filterGroup, setFilterGroup] = useState('monthly');
   const groups = visibleFilterGroups(tiers);
@@ -153,6 +154,10 @@ export default function PricingSection({ tiers = [], currentPlanId = null, onSel
       </div>
 
       <p className="text-center text-xs text-gray-500 dark:text-gray-400 mb-12">Prices in taka — pay with bKash or Nagad.</p>
+
+      {/* Trial claim + redeem code (self-gating: signed-in non-admins
+          only). Only on /pricing, not the landing-page instance. */}
+      {showRedeemTrial && <RedeemTrialCard className="mb-12 max-w-2xl mx-auto" />}
 
       <div className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/50 p-6 md:p-8 mb-12">
         <h2 className="text-lg font-bold mb-4 text-gray-900 dark:text-white">Frequently asked</h2>

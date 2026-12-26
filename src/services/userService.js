@@ -482,6 +482,16 @@ export function isPremium(userOrDoc) {
 // the credit side goes through the server endpoint, not grantCredits()
 // called from the browser. A missing flag means incomplete (no
 // grandfathering); admins bypass the lock.
+//
+// Trial + redeem grants (trial/redeem round) follow the same rule —
+// written ONLY by the server ops in api/_lib/redeemTrial.js:
+//   planSource: 'trial' | 'redeem' | null — how the current plan was
+//     granted (cleared on expiry conversion; absent on older docs).
+//   trialClaimedAt / trialEndsAt: ISO strings — one-trial-per-user
+//     record (the server also keeps trialClaims/{uid}; clearing these
+//     from a client cannot re-arm a trial).
+// Client calls live in src/services/redeemTrial.js; this file only
+// carries the settings defaults + expiry/reset guards in ensureUserDoc.
 export async function ensureUserDoc(user) {
   if (!user) return null;
   const ref = doc(db, 'users', user.uid);
@@ -541,11 +551,17 @@ export async function ensureUserDoc(user) {
   if (userPlan !== 'free') {
     const planDef = settings?.prices?.[userPlan] || {};
     const expiryDays = Number(planDef.expiryDays) || 0;
-    if (expiryDays > 0 && data.planExpiresAt) {
+    // Trial/redeem grants carry a custom duration in planExpiresAt
+    // that may differ from the plan def's expiryDays (e.g. a 3-day Pro
+    // trial, or a code for a plan whose def was later set to
+    // never-expire) — their expiry must not depend on the def.
+    const sourceGrant = data.planSource === 'trial' || data.planSource === 'redeem';
+    if ((expiryDays > 0 || sourceGrant) && data.planExpiresAt) {
       const expiresAt = toDateOrNull(data.planExpiresAt);
       if (expiresAt && new Date() >= expiresAt) {
         expiredNow = true;
         patch.plan = 'free';
+        patch.planSource = null;
         patch.credits = 0;
         patch.planExpiresAt = null;
         patch.planRenewalReminderSent = false;
@@ -557,8 +573,13 @@ export async function ensureUserDoc(user) {
   }
 
   // Per-plan credit reset (skipped when the plan just expired — see above).
+  // Also suppressed while a trial is running: if the admin picked a
+  // monthly-reset plan (Scale/Student) as the trial plan, a calendar
+  // boundary mid-trial would hard-reset the trial balance. The trial
+  // grant already set the balance; expiry converts to Free + 0.
+  const onTrial = data.planSource === 'trial' && userPlan !== 'free' && !expiredNow;
   const planDef = userPlan !== 'free' ? (settings?.prices?.[userPlan] || {}) : (settings?.freePlan || {});
-  const resetPatch = expiredNow ? {} : computeCreditResetPatch(data, {
+  const resetPatch = (expiredNow || onTrial) ? {} : computeCreditResetPatch(data, {
     creditResetEnabled: planDef.creditResetEnabled,
     creditResetAmount: planDef.creditResetAmount,
     creditResetStrategy: planDef.creditResetStrategy,
@@ -585,7 +606,17 @@ export async function ensureUserDoc(user) {
 
   if (Object.keys(patch).length) {
     patch.updatedAt = serverTimestamp();
-    await updateDoc(ref, patch);
+    try {
+      await updateDoc(ref, patch);
+    } catch {
+      // Fail-soft (R2): once the published rules forbid owner edits of
+      // plan/credits, the expiry-conversion / credit-reset patch above
+      // is rules-denied. Sign-in must never break on it — the daily
+      // expire-subscriptions cron performs the same conversion
+      // server-side within a day. Return the unpatched doc rather
+      // than echoing a patch that did not land.
+      return data;
+    }
     const echo = { ...data, ...patch };
     if (resetPatch.lastCreditResetAt) echo.lastCreditResetAt = new Date();
     return echo;
@@ -1055,6 +1086,20 @@ export const DEFAULT_SETTINGS = {
   api: {
     fallbackEnabled: true,
     poolEnabled: true,
+  },
+  // Free trial (trial + redeem round): a signed-in free user claims
+  // the trial plan once via the server op=trial-claim — the grant is
+  // written server-side, never from the client. Ships OFF; the admin
+  // enables and tunes it from Admin → Redeem & Trial. `claimWindowDays`
+  // 0 = any free user may claim once; >0 = account-age limit in days.
+  // Public-read safe (no secrets). Changing these affects future
+  // claims only; running trials keep their end date.
+  trial: {
+    enabled: false,
+    days: 3,
+    credits: 500,
+    planId: 'pro',
+    claimWindowDays: 0,
   },
   // Embed Metadata configuration. Controls which file types support
   // metadata embedding and which user tiers can use the feature.

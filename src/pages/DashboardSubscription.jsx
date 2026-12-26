@@ -5,6 +5,7 @@ import { listUserSubscriptions, getSubscriptionStatus } from '../services/subscr
 import { listUserInvoices, downloadInvoice } from '../services/invoiceService';
 import { listMyPaymentRequests } from '../services/userService';
 import PageLayout from '../components/PageLayout';
+import RedeemTrialCard from '../components/RedeemTrialCard';
 
 export default function DashboardSubscription() {
   const { currentUser } = useAuth();
@@ -45,6 +46,8 @@ export default function DashboardSubscription() {
               </>
             ) : <div className="text-sm">No active subscription — <Link to="/pricing" className="text-green-500 font-semibold">Browse plans</Link></div>}
           </div>
+
+          <RedeemTrialCard className="mb-6" />
 
           <h2 className="text-sm font-bold mb-2">Subscription History</h2>
           <div className="rounded-xl border overflow-hidden bg-white dark:bg-gray-900 mb-6">
