@@ -180,7 +180,7 @@ export function mount(root) {
     const cr = camRect(sc, idx, local, dur, W, H, focus); const sx = W / cr.w; const sy = H / cr.h;
     // background with light parallax (moves ~12% less than the characters)
     const par = (cr.x + cr.w / 2 - WW / 2) * 0.12;
-    c.save(); c.transform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy); if (ANIMATED_BGS.includes(sc.bg)) drawBg(c, sc.bg, night && isOutdoor(sc.bg), { style: P.model, t: tt }); else c.drawImage(bgImg(sc.bg, night && isOutdoor(sc.bg)), par - 24, -12, WW + 48, WH + 24);
+    c.save(); c.transform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy); if (ANIMATED_BGS.includes(sc.bg)) drawBg(c, sc.bg, night && isOutdoor(sc.bg), { style: P.model, t: tt, par }); else c.drawImage(bgImg(sc.bg, night && isOutdoor(sc.bg)), par - 24, -12, WW + 48, WH + 24);
     const heads = {}; const talking = talkAt(sc, tt);
     pos.forEach((q) => {
       const ch = charById(q.k.cid); if (!ch) return; const seed = (ch.id.charCodeAt(1) || 3) * 0.37; const blink = ((tt + seed) % 3.6) < 0.13; const isSp = sc.speaker === ch.id;
