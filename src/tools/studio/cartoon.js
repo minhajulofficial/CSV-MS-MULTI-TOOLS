@@ -3,7 +3,7 @@
 import { U } from './core';
 import {
   WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES,
-  newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor,
+  newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
 } from './cartoon_art';
 import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, hasVoiceSource, voiceKeyInfo } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
@@ -17,7 +17,7 @@ const LAYOUTS = { icons: 'আইকন সারি', bullets: 'পয়েন�
 const TYPES = { story: 'গল্পের দৃশ্য', info: 'ইনফো / হিসাব', title: 'টাইটেল কার্ড', outro: 'শেষ (সাবস্ক্রাইব)' };
 const SUBS = { auto: 'মডেল অনুযায়ী (অটো)', bubble: 'স্পিচ বাবল', bottom: 'নিচে সাবটাইটেল', karaoke: 'বড় ক্যাপশন (শব্দ হাইলাইট)', none: 'কিছু না' };
 const EXPR_BN = { neutral: 'স্বাভাবিক', happy: 'হাসি', laugh: 'অট্টহাসি', sad: 'দুঃখ', cry: 'কান্না', angry: 'রাগ', surprised: 'অবাক', scared: 'ভয়', worried: 'চিন্তিত', thinking: 'ভাবনা', sleepy: 'ঘুম ঘুম', creepy: 'ভৌতিক হাসি' };
-const POSE_BN = { idle: 'দাঁড়িয়ে', talk: 'কথা বলার ভঙ্গি', point: 'আঙুল দেখানো', wave: 'হাত নাড়া', think: 'চিন্তা', hips: 'কোমরে হাত', handsUp: 'দুই হাত উপরে', shrug: 'কাঁধ ঝাঁকানো', pray: 'দোয়া/মিনতি', phone: 'ফোনে', cry: 'চোখ মোছা', arms: 'হাত ভাঁজ' };
+const POSE_BN = { idle: 'দাঁড়িয়ে', talk: 'কথা বলার ভঙ্গি', point: 'আঙুল দেখানো', wave: 'হাত নাড়া', think: 'চিন্তা', hips: 'কোমরে হাত', handsUp: 'দুই হাত উপরে', shrug: 'কাঁধ ঝাঁকানো', pray: 'দোয়া/মিনতি', phone: 'ফোনে', cry: 'চোখ মোছা', arms: 'হাত ভাঁজ', run: 'দৌড়', sit: 'বসা', lie: 'শোয়া', bag: 'কাঁধে ব্যাগ', umbrella: 'ছাতা ধরা' };
 const PRESETS = {
   'বাবা': { age: 'adult', hair: 'short', outfit: 'panjabi', top: '#f1ece0', bottom: 'lungi', bottomColor: '#3f6a8f', beard: 'mustache' },
   'মা': { age: 'adult', female: true, hair: 'bun', outfit: 'sari', top: '#3f8a7a' },
@@ -32,8 +32,16 @@ const PRESETS = {
   'বোরকা': { age: 'adult', female: true, hair: 'hijab', outfit: 'burka', top: '#2c2c34' },
   'ভূত': { age: 'adult', female: true, hair: 'ghost', outfit: 'sari', top: '#e9ecef', ghost: true },
   'মাসকট': { rig: 'stick', age: 'adult', hair: 'bald', outfit: 'shirt', top: '#ffffff', bottom: 'pants', bottomColor: '#2b2b2b', glasses: true, gamcha: 'head' },
+  'রিকশাওয়ালা': { age: 'adult', skin: '#c98e5f', hair: 'short', outfit: 'vest', top: '#e8e0cc', bottom: 'lungi', bottomColor: '#7a4a8f', gamcha: 'head' },
+  'দোকানদার': { age: 'adult', hair: 'side', outfit: 'panjabi', top: '#d9e6d0', bottom: 'lungi', bottomColor: '#4f7a4a', beard: 'mustache', glasses: true },
+  'ডাক্তার': { age: 'adult', hair: 'side', outfit: 'shirt', top: '#ffffff', bottom: 'pants', bottomColor: '#2f3e57', glasses: true },
+  'পুলিশ': { age: 'adult', hair: 'short', outfit: 'shirt', top: '#2f4a7a', bottom: 'pants', bottomColor: '#24344f' },
+  'কৃষক': { age: 'adult', skin: '#a8713f', hair: 'short', outfit: 'vest', top: '#eee4cc', bottom: 'lungi', bottomColor: '#3e7a3a', beard: 'mustache', gamcha: 'shoulder' },
+  'জেলে': { age: 'adult', skin: '#c98e5f', hair: 'curly', outfit: 'tshirt', top: '#d9603b', bottom: 'lungi', bottomColor: '#38548a', gamcha: 'head' },
+  'বউ': { age: 'adult', female: true, hair: 'bun', outfit: 'sari', top: '#c0172a', bindi: true },
+  'বর': { age: 'adult', hair: 'side', outfit: 'panjabi', top: '#f3e5c0', bottom: 'pajama', bottomColor: '#ffffff' },
 };
-const KEY_BG = [[/রান্না|চুলা/, 'kitchen'], [/খাবার টেবিল|খাইতে বস|খেতে বস/, 'dining'], [/শোবার|বিছানা/, 'bedroom'], [/উঠান|উঠোন/, 'yard'], [/দোকান/, 'shop'], [/বাজার|হাট/, 'market'], [/স্কুল|ক্লাস/, 'school'], [/হাসপাতাল|ডাক্তার/, 'hospital'], [/অফিস/, 'office'], [/শহর|ঢাকা/, 'city'], [/রাস্তা|রিকশা/, 'road'], [/কবর|গোরস্থান|শ্মশান/, 'graveyard'], [/পুকুর|ঘাট/, 'pond'], [/ক্ষেত|মাঠ|নদী/, 'field'], [/ঘরে|টিভি/, 'living']];
+const KEY_BG = [[/মসজিদ/, 'mosque'], [/মাদ্রাসা/, 'madrasa'], [/চায়ের দোকান|চা স্টল|চায়ের স্টল/, 'teastall'], [/নদীর ঘাট|নৌকা|ঘাট/, 'ghat'], [/প্রাসাদ|রাজবাড়ি/, 'palace'], [/রেলস্টেশন|স্টেশন|ট্রেন/, 'station'], [/বিয়েবাড়ি|বিয়ে বাড়ি/, 'wedding'], [/ছাদ/, 'rooftop'], [/খেলার মাঠ/, 'playground'], [/হাট/, 'haat'], [/রান্না|চুলা/, 'kitchen'], [/খাবার টেবিল|খাইতে বস|খেতে বস/, 'dining'], [/শোবার|বিছানা/, 'bedroom'], [/উঠান|উঠোন/, 'yard'], [/দোকান/, 'shop'], [/বাজার/, 'market'], [/স্কুল|ক্লাস/, 'school'], [/হাসপাতাল|ডাক্তার/, 'hospital'], [/অফিস/, 'office'], [/শহর|ঢাকা/, 'city'], [/রাস্তা|রিকশা/, 'road'], [/কবর|গোরস্থান|শ্মশান/, 'graveyard'], [/পুকুর/, 'pond'], [/ক্ষেত|মাঠ|নদী/, 'field'], [/ঘরে|টিভি/, 'living']];
 const KEY_LIGHT = [[/ভূত|জ্বিন|অশরীরী|নিশি|পেত্নী/, 'horror'], [/হারিকেন|কুপি|লন্ঠন/, 'lantern'], [/রাত|রাইত|মাঝরাত/, 'night'], [/সন্ধ্যা|বিকাল|বিকেল/, 'evening'], [/ছোটবেলা|মনে পড়|নব্বই/, 'flashback']];
 const KEY_EXPR = [[/কান্দ|কাঁদ|চোখে পানি/, 'cry'], [/হাহা|হাসতে হাসতে/, 'laugh'], [/হাস|খুশি|আনন্দ/, 'happy'], [/রাগ|চিল্লা|ধমক/, 'angry'], [/ভয়|আতঙ্ক/, 'scared'], [/অবাক/, 'surprised'], [/চিন্তা/, 'worried'], [/দুঃখ|কষ্ট|মন খারাপ/, 'sad']];
 const KEY_SFX = [[/দরজায়|টোকা|ঠক ঠক/, 'knock'], [/বজ্র|ঠাডা/, 'thunder'], [/বৃষ্টি/, 'rain'], [/বাতাস|ঝড়/, 'wind'], [/বুক ধড়ফড়/, 'heartbeat']];
@@ -172,12 +180,13 @@ export function mount(root) {
     const cr = camRect(sc, idx, local, dur, W, H, focus); const sx = W / cr.w; const sy = H / cr.h;
     // background with light parallax (moves ~12% less than the characters)
     const par = (cr.x + cr.w / 2 - WW / 2) * 0.12;
-    c.save(); c.transform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy); c.drawImage(bgImg(sc.bg, night && isOutdoor(sc.bg)), par - 24, -12, WW + 48, WH + 24);
+    c.save(); c.transform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy); if (ANIMATED_BGS.includes(sc.bg)) drawBg(c, sc.bg, night && isOutdoor(sc.bg), { style: P.model, t: tt }); else c.drawImage(bgImg(sc.bg, night && isOutdoor(sc.bg)), par - 24, -12, WW + 48, WH + 24);
     const heads = {}; const talking = talkAt(sc, tt);
     pos.forEach((q) => {
       const ch = charById(q.k.cid); if (!ch) return; const seed = (ch.id.charCodeAt(1) || 3) * 0.37; const blink = ((tt + seed) % 3.6) < 0.13; const isSp = sc.speaker === ch.id;
       let pose = q.walk != null ? 'idle' : q.k.pose; if (S.gestures && isSp && pose === 'idle' && talking > 0.05) pose = Math.floor((local + seed) / 1.7) % 3 === 1 ? 'talk' : 'idle';
-      const r = drawChar(c, ch, q.x, GROUND, 1.45, { expr: q.k.expr, pose, talk: isSp ? talking : 0, blink, dir: q.dir, t: tt, walk: q.walk, nod: isSp }); heads[ch.id] = r;
+      const mouth = isSp && talking > 0.08 ? mouthShapeFor(talking, tt, seed) : undefined;
+      const r = drawChar(c, ch, q.x, GROUND, 1.45, { expr: q.k.expr, pose, talk: isSp ? talking : 0, mouth, blink, dir: q.dir, t: tt, walk: q.walk, nod: isSp }); heads[ch.id] = r;
     });
     c.restore();
     const toScreen = (x, y) => [(x - cr.x) * sx, (y - cr.y) * sy];
@@ -513,7 +522,8 @@ export function mount(root) {
 
   // ═══════════ ⑥ EXPORT ═══════════
   const ep = U.$('[data-p="export"]', root);
-  ep.innerHTML = `<div class="card col"><h3>📐 ফরম্যাট</h3><div class="row"><label>অনুপাত<select data-x="aspect"><option value="16:9">16:9 (YouTube)</option><option value="9:16">9:16 (Shorts/Reels)</option><option value="1:1">1:1</option></select></label><label>রেজোলিউশন<select data-x="res"><option value="720">720p</option><option value="1080">1080p</option></select></label><label>FPS<select data-x="fps"><option>24</option><option>30</option></select></label></div>
+  ep.innerHTML = `<div class="card col"><h3>📐 ফরম্যাট</h3><div class="row"><label>অনুপাত<select data-x="aspect"><option value="16:9">16:9 (YouTube)</option><option value="9:16">9:16 (Shorts/Reels)</option><option value="1:1">1:1</option></select></label><label>রেজোলিউশন<select data-x="res"><option value="720">720p</option><option value="1080">1080p</option></select></label><label>FPS<select data-x="fps"><option>24</option><option>30</option><option>60</option></select></label></div>
+      <div class="small muted">⚠ 60fps বাছলে render অনেক ধীর হবে (30fps-এর প্রায় দ্বিগুণ frame আঁকতে হয়) — ছোট ভিডিওর জন্য ভালো, লম্বা গল্পে 24/30fps রাখুন।</div>
       <div class="row"><label>ফাইল<select data-x="format"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><label>কোয়ালিটি<select data-x="quality"><option value="medium">মাঝারি (ছোট ফাইল)</option><option value="high">ভালো</option></select></label></div></div>
     <div class="card col"><h3>💬 ক্যাপশন ও ব্র্যান্ড</h3><label>ডায়লগ দেখানো<select data-x="subs">${opt(Object.keys(SUBS), P.settings.subs, SUBS)}</select></label><label>সাইজ<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label>
       <div class="row"><label style="flex:1">ওয়াটারমার্ক<input data-x="watermark" value="${U.esc(P.settings.watermark)}"></label><label style="flex:1">চ্যানেলের নাম (শেষ স্ক্রিন)<input data-x="channel" value="${U.esc(P.settings.channel)}"></label></div>
