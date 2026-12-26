@@ -1,18 +1,22 @@
-// Cartoon Story Maker — flat 2D talking-character story videos from a voice-over + SRT/script.
+// Cartoon Story Maker — AI-assisted flat 2D Bangla story videos.
+// Steps: ① style model ② AI story (or own script/SRT) ③ characters ④ AI voice (or own voice) ⑤ scene editor ⑥ export.
 import { U } from './core';
 import {
-  WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS,
-  newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, isOutdoor,
+  WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES,
+  newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor,
 } from './cartoon_art';
+import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, geminiKey } from './cartoon_ai';
 
 const FONT = 'Hind Siliguri';
-const LIGHTS = { day: 'দিন', evening: 'বিকেল / সন্ধ্যা', night: 'রাত', lantern: 'রাত + হারিকেনের আলো', horror: 'হরর (অন্ধকার + কুয়াশা)', flashback: 'ফ্ল্যাশব্যাক (সেপিয়া)' };
-const CAMS = { auto: 'অটো', static: 'স্থির', zoomIn: 'ধীরে জুম ইন', zoomOut: 'জুম আউট', speaker: 'বক্তার ক্লোজআপ', panLR: 'প্যান →', panRL: 'প্যান ←', shake: 'ঝাঁকুনি (হরর)' };
-const TRANS = { cut: 'কাট', fade: 'কালো ফেড', flash: 'সাদা ফ্ল্যাশ' };
+const LIGHTS = { day: 'দিন', evening: 'বিকেল / সন্ধ্যা', night: 'রাত', lantern: 'রাত + হারিকেন', horror: 'হরর (অন্ধকার)', flashback: 'ফ্ল্যাশব্যাক (সেপিয়া)' };
+const CAMS = { auto: 'অটো', static: 'স্থির (হালকা ড্রিফট)', zoomIn: 'ধীরে জুম ইন', zoomOut: 'জুম আউট', speaker: 'বক্তার ক্লোজআপ', panLR: 'প্যান →', panRL: 'প্যান ←', shake: 'ঝাঁকুনি (হরর)' };
+const TRANS = { cut: 'কাট', fade: 'কালো ফেড', flash: 'সাদা ফ্ল্যাশ', slide: 'স্লাইড', zoom: 'জুম' };
 const SFX = { none: '—', knock: 'দরজায় টোকা', thunder: 'বজ্রপাত', heartbeat: 'হার্টবিট', whoosh: 'হুশ', pop: 'পপ', ding: 'টুং', rain: 'বৃষ্টি (পুরো দৃশ্য)', wind: 'বাতাস (পুরো দৃশ্য)' };
 const LAYOUTS = { icons: 'আইকন সারি', bullets: 'পয়েন্ট লিস্ট', counter: 'সংখ্যা গোনা', compare: 'তুলনা বার', table: 'হিসাব টেবিল' };
+const TYPES = { story: 'গল্পের দৃশ্য', info: 'ইনফো / হিসাব', title: 'টাইটেল কার্ড', outro: 'শেষ (সাবস্ক্রাইব)' };
+const SUBS = { auto: 'মডেল অনুযায়ী (অটো)', bubble: 'স্পিচ বাবল', bottom: 'নিচে সাবটাইটেল', karaoke: 'বড় ক্যাপশন (শব্দ হাইলাইট)', none: 'কিছু না' };
 const EXPR_BN = { neutral: 'স্বাভাবিক', happy: 'হাসি', laugh: 'অট্টহাসি', sad: 'দুঃখ', cry: 'কান্না', angry: 'রাগ', surprised: 'অবাক', scared: 'ভয়', worried: 'চিন্তিত', thinking: 'ভাবনা', sleepy: 'ঘুম ঘুম', creepy: 'ভৌতিক হাসি' };
-const POSE_BN = { idle: 'দাঁড়িয়ে', point: 'আঙুল দেখানো', wave: 'হাত নাড়া', think: 'চিন্তার ভঙ্গি', hips: 'কোমরে হাত', handsUp: 'দুই হাত উপরে', pray: 'দোয়া/মিনতি', phone: 'ফোনে কথা', arms: 'হাত ভাঁজ' };
+const POSE_BN = { idle: 'দাঁড়িয়ে', talk: 'কথা বলার ভঙ্গি', point: 'আঙুল দেখানো', wave: 'হাত নাড়া', think: 'চিন্তা', hips: 'কোমরে হাত', handsUp: 'দুই হাত উপরে', shrug: 'কাঁধ ঝাঁকানো', pray: 'দোয়া/মিনতি', phone: 'ফোনে', cry: 'চোখ মোছা', arms: 'হাত ভাঁজ' };
 const PRESETS = {
   'বাবা': { age: 'adult', hair: 'short', outfit: 'panjabi', top: '#f1ece0', bottom: 'lungi', bottomColor: '#3f6a8f', beard: 'mustache' },
   'মা': { age: 'adult', female: true, hair: 'bun', outfit: 'sari', top: '#3f8a7a' },
@@ -26,34 +30,37 @@ const PRESETS = {
   'অফিসার': { age: 'adult', hair: 'side', outfit: 'suit', top: '#2f3e57', bottom: 'pants', bottomColor: '#2f3e57', glasses: true },
   'বোরকা': { age: 'adult', female: true, hair: 'hijab', outfit: 'burka', top: '#2c2c34' },
   'ভূত': { age: 'adult', female: true, hair: 'ghost', outfit: 'sari', top: '#e9ecef', ghost: true },
+  'মাসকট': { rig: 'stick', age: 'adult', hair: 'bald', outfit: 'shirt', top: '#ffffff', bottom: 'pants', bottomColor: '#2b2b2b', glasses: true, gamcha: 'head' },
 };
-const KEY_BG = [[/রান্না|চুলা|ভাত রান্ধ/, 'kitchen'], [/খাবার টেবিল|খাইতে বস|খেতে বস/, 'dining'], [/শোবার|বিছানা|ঘুম/, 'bedroom'], [/উঠান|উঠোন/, 'yard'], [/দোকান/, 'shop'], [/বাজার|হাট/, 'market'], [/স্কুল|ক্লাস|মাস্টার/, 'school'], [/হাসপাতাল|ডাক্তার|আইসিইউ/, 'hospital'], [/অফিস|বস /, 'office'], [/শহর|ঢাকা/, 'city'], [/রাস্তা|রিকশা/, 'road'], [/কবর|গোরস্থান|শ্মশান/, 'graveyard'], [/পুকুর|ঘাট/, 'pond'], [/ক্ষেত|মাঠ|নদী/, 'field'], [/ঘরে|ঘর|টিভি/, 'living']];
-const KEY_LIGHT = [[/ভূত|জ্বিন|অশরীরী|নিশি|পেত্নী|ভয়ংকর/, 'horror'], [/হারিকেন|কুপি|লন্ঠন/, 'lantern'], [/রাত|রাইত|মাঝরাত/, 'night'], [/সন্ধ্যা|বিকাল|বিকেল/, 'evening'], [/ছোটবেলা|সেই দিন|মনে পড়|নব্বই/, 'flashback']];
-const KEY_EXPR = [[/কান্দ|কাঁদ|চোখে পানি/, 'cry'], [/হাহা|হাসতে হাসতে/, 'laugh'], [/হাস|খুশি|আনন্দ/, 'happy'], [/রাগ|চিল্লা|ধমক/, 'angry'], [/ভয়|আতঙ্ক/, 'scared'], [/অবাক|কী!|কি!/, 'surprised'], [/চিন্তা|দুশ্চিন্তা/, 'worried'], [/দুঃখ|কষ্ট|মন খারাপ/, 'sad']];
-const KEY_SFX = [[/দরজায়|টোকা|ঠক ঠক/, 'knock'], [/বজ্র|ঠাডা/, 'thunder'], [/বৃষ্টি/, 'rain'], [/বাতাস|ঝড়/, 'wind'], [/বুক ধড়ফড়|হৃদ/, 'heartbeat']];
+const KEY_BG = [[/রান্না|চুলা/, 'kitchen'], [/খাবার টেবিল|খাইতে বস|খেতে বস/, 'dining'], [/শোবার|বিছানা/, 'bedroom'], [/উঠান|উঠোন/, 'yard'], [/দোকান/, 'shop'], [/বাজার|হাট/, 'market'], [/স্কুল|ক্লাস/, 'school'], [/হাসপাতাল|ডাক্তার/, 'hospital'], [/অফিস/, 'office'], [/শহর|ঢাকা/, 'city'], [/রাস্তা|রিকশা/, 'road'], [/কবর|গোরস্থান|শ্মশান/, 'graveyard'], [/পুকুর|ঘাট/, 'pond'], [/ক্ষেত|মাঠ|নদী/, 'field'], [/ঘরে|টিভি/, 'living']];
+const KEY_LIGHT = [[/ভূত|জ্বিন|অশরীরী|নিশি|পেত্নী/, 'horror'], [/হারিকেন|কুপি|লন্ঠন/, 'lantern'], [/রাত|রাইত|মাঝরাত/, 'night'], [/সন্ধ্যা|বিকাল|বিকেল/, 'evening'], [/ছোটবেলা|মনে পড়|নব্বই/, 'flashback']];
+const KEY_EXPR = [[/কান্দ|কাঁদ|চোখে পানি/, 'cry'], [/হাহা|হাসতে হাসতে/, 'laugh'], [/হাস|খুশি|আনন্দ/, 'happy'], [/রাগ|চিল্লা|ধমক/, 'angry'], [/ভয়|আতঙ্ক/, 'scared'], [/অবাক/, 'surprised'], [/চিন্তা/, 'worried'], [/দুঃখ|কষ্ট|মন খারাপ/, 'sad']];
+const KEY_SFX = [[/দরজায়|টোকা|ঠক ঠক/, 'knock'], [/বজ্র|ঠাডা/, 'thunder'], [/বৃষ্টি/, 'rain'], [/বাতাস|ঝড়/, 'wind'], [/বুক ধড়ফড়/, 'heartbeat']];
 
 const sid = () => `s${Math.random().toString(36).slice(2, 8)}`;
 const fmt = (t) => { const m = Math.floor(t / 60); const s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, '0')}`; };
 const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
+const back = (x) => { const c1 = 1.7; return 1 + (c1 + 1) * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const layoutX = (n) => ([[0.5], [0.36, 0.64], [0.26, 0.5, 0.74], [0.2, 0.4, 0.6, 0.8]][Math.min(n, 4) - 1] || [0.5]);
+const estDur = (txt) => Math.max(1.8, String(txt || '').length * 0.075 + 0.6);
+const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', particles: 'auto', type: 'story', info: { title: '', layout: 'icons', lines: '' }, ...o });
 
-function demoProject() {
-  const chars = DEMO_CHARS();
-  const S = (o) => ({ id: sid(), text: '', speaker: '', cast: [], bg: 'yard', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', type: 'story', info: { title: '', layout: 'icons', lines: '' }, ...o });
+function demoProject(model = 'family') {
+  const chars = DEMO_CHARS().map((c, i) => ({ ...c, voice: c.female ? VOICES.female[i % 5] : VOICES.male[i % 5], voiceStyle: '' }));
   const cast = (ids, ex = {}) => ids.map((cid, i) => ({ cid, x: layoutX(ids.length)[i], expr: ex[cid] || 'neutral', pose: 'idle', dir: layoutX(ids.length)[i] < 0.5 ? 1 : -1, enter: 'none' }));
-  return {
-    chars,
-    scenes: [
-      S({ start: 0, end: 4, text: 'নব্বইয়ের দশকের কথা। আমাগো গ্রামে তখন একটাই টিভি আছিলো।', bg: 'yard', cast: cast(['rafi']), trans: 'fade' }),
-      S({ start: 4, end: 8, text: 'আব্বা: পড়ালেখা শেষ কর, তারপর টিভি!', speaker: 'abba', bg: 'living', cast: cast(['abba', 'rafi'], { abba: 'angry', rafi: 'sad' }) }),
-      S({ start: 8, end: 12, text: 'আম্মা: থাক, পোলাপান মানুষ, একটু দেখুক।', speaker: 'amma', bg: 'living', cast: cast(['abba', 'amma', 'rafi'], { amma: 'happy', rafi: 'happy' }) }),
-      S({ start: 12, end: 16, text: 'সেই রাইতে হারিকেনের আলোয় পড়তে বসলাম, কিন্তু মন পইড়া আছিলো টিভির দিকে।', bg: 'hut', light: 'lantern', cast: cast(['rafi'], { rafi: 'worried' }), cam: 'zoomIn' }),
-      S({ start: 16, end: 21, type: 'info', text: 'তখনকার একটা সাদাকালো টিভির দাম আছিলো অনেক।', info: { title: 'তখনকার হিসাব', layout: 'icons', lines: 'house|গ্রামে ১টা টিভি\nmoney|দাম ৬,০০০ টাকা\nperson|৪০ জন দর্শক\nclock|সপ্তাহে ১টা সিনেমা' } }),
-      S({ start: 21, end: 25, text: 'মিতু: ভাইয়া, আইজ রাইতে সিনেমা আছে!', speaker: 'mitu', bg: 'yard', light: 'evening', cast: cast(['mitu', 'rafi'], { mitu: 'happy', rafi: 'surprised' }), trans: 'fade' }),
-    ],
-    settings: { subs: 'bubble', subSize: 1, watermark: '@yourpage', musicVol: 0.15 },
-  };
+  const list = [
+    baseScene({ type: 'title', text: 'জানালার ওপাশের টিভি', emotion: 'নব্বইয়ের দশকের এক টিভির গল্প', bg: 'yard', end: 3 }),
+    baseScene({ text: 'নব্বইয়ের দশকের কথা। আমাগো গ্রামে তখন একটাই টিভি আছিলো।', bg: 'yard', cast: cast(['rafi']), trans: 'fade' }),
+    baseScene({ text: 'পড়ালেখা শেষ কর, তারপর টিভি!', speaker: 'abba', bg: 'living', cast: cast(['abba', 'rafi'], { abba: 'angry', rafi: 'sad' }) }),
+    baseScene({ text: 'থাক, পোলাপান মানুষ, একটু দেখুক।', speaker: 'amma', bg: 'living', cast: cast(['abba', 'amma', 'rafi'], { amma: 'happy', rafi: 'happy' }) }),
+    baseScene({ text: 'সেই রাইতে হারিকেনের আলোয় পড়তে বসলাম, কিন্তু মন পইড়া আছিলো টিভির দিকে।', bg: 'hut', light: 'lantern', cast: cast(['rafi'], { rafi: 'worried' }), cam: 'zoomIn' }),
+    baseScene({ type: 'info', text: 'তখনকার একটা সাদাকালো টিভির দাম আছিলো অনেক।', info: { title: 'তখনকার হিসাব', layout: 'icons', lines: 'house|গ্রামে ১টা টিভি\nmoney|দাম ৬,০০০ টাকা\nperson|৪০ জন দর্শক\nclock|সপ্তাহে ১টা সিনেমা' } }),
+    baseScene({ text: 'ভাইয়া, আইজ রাইতে সিনেমা আছে!', speaker: 'mitu', bg: 'yard', light: 'evening', cast: cast(['mitu', 'rafi'], { mitu: 'happy', rafi: 'surprised' }), trans: 'fade' }),
+    baseScene({ type: 'outro', text: '', end: 4 }),
+  ];
+  let acc = 0; list.forEach((s) => { const d = s.type === 'title' ? 3 : s.type === 'outro' ? 4 : s.type === 'info' ? 5 : estDur(s.text); s.start = acc; s.end = acc + d; acc += d; });
+  return { model, genre: 'family', chars, scenes: list, story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'জানালার ওপাশের টিভি', seo: null, thumb: { title: 'জানালার ওপাশের টিভি', sub: 'পুরা গল্প' } }, settings: { subs: 'auto', subSize: 1, watermark: '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'warm storyteller, calm', autoLook: true, gestures: true } };
 }
 
 // ── audio helpers ──
@@ -70,155 +77,304 @@ function playSfx(ac, dest, name, when, dur) {
   if (name === 'whoosh') { const f = noise(when, 0.8, 'bandpass', 400, 0.7, 0.75, true); f.frequency.setValueAtTime(300, when); f.frequency.exponentialRampToValueAtTime(3000, when + 0.6); }
   if (name === 'pop') tone(700, 180, when, 0.14, 0.7);
   if (name === 'ding') { tone(1320, 1300, when, 1.2, 0.35); tone(1980, 1960, when, 0.8, 0.15); }
-  if (name === 'rain' || name === 'wind') { const len = Math.max(0.5, dur); const s = ac.createBufferSource(); s.buffer = name === 'rain' ? whiteBuf(ac, len) : noiseBuf(ac, len); const f = ac.createBiquadFilter(); f.type = name === 'rain' ? 'highpass' : 'lowpass'; f.frequency.value = name === 'rain' ? 1800 : 500; const g = ac.createGain(); g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(name === 'rain' ? 0.12 : 0.35, when + 0.6); g.gain.setValueAtTime(name === 'rain' ? 0.12 : 0.35, when + Math.max(0.6, len - 0.6)); g.gain.linearRampToValueAtTime(0, when + len); s.connect(f); f.connect(g); g.connect(dest); s.start(when); s.stop(when + len); }
+  if (name === 'rain' || name === 'wind') { const len = Math.max(0.5, dur); const s = ac.createBufferSource(); s.buffer = name === 'rain' ? whiteBuf(ac, len) : noiseBuf(ac, len); const f = ac.createBiquadFilter(); f.type = name === 'rain' ? 'highpass' : 'lowpass'; f.frequency.value = name === 'rain' ? 1800 : 500; const g = ac.createGain(); const lv = name === 'rain' ? 0.12 : 0.35; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(lv, when + 0.6); g.gain.setValueAtTime(lv, when + Math.max(0.6, len - 0.6)); g.gain.linearRampToValueAtTime(0, when + len); s.connect(f); f.connect(g); g.connect(dest); s.start(when); s.stop(when + len); }
 }
 
 export function mount(root) {
-  let P = demoProject(); let selChar = P.chars[0].id; let selScene = 0; let voice = null; let music = null; let env = null; let playing = false; let t = 0; let raf = 0; let liveAc = null; let t0 = 0; let abort = null;
+  let P = demoProject(); let selChar = P.chars[0].id; let selScene = 1; let voice = null; let music = null; let env = null; let voiceMode = 'none';
+  const clips = new Map(); // scene id → { buf, env, key }
+  let playing = false; let t = 1.6; let raf = 0; let liveAc = null; let t0 = 0; let abort = null; let aiAbort = null;
   const bgCache = new Map();
   const vis = () => P.scenes;
-  root.innerHTML = `<div class="split" style="grid-template-columns:380px minmax(0,1fr)"><div>
-    <div class="card row" style="gap:6px;padding:8px">${[['chars', '🎭 চরিত্র'], ['scenes', '🎬 দৃশ্য'], ['import', '📥 ভয়েস / SRT'], ['export', '⬇ এক্সপোর্ট']].map(([k, n], i) => `<button class="${i ? 'sec' : ''} small" data-tab="${k}">${n}</button>`).join('')}</div>
-    <div class="tabp" data-p="chars"></div><div class="tabp" data-p="scenes" hidden></div><div class="tabp" data-p="import" hidden></div><div class="tabp" data-p="export" hidden></div>
+  const STEPS = [['model', '১ মডেল'], ['story', '২ গল্প (AI)'], ['chars', '৩ চরিত্র'], ['voice', '৪ ভয়েস'], ['scenes', '৫ দৃশ্য এডিট'], ['export', '৬ এক্সপোর্ট']];
+  root.innerHTML = `<div class="split" style="grid-template-columns:400px minmax(0,1fr)"><div>
+    <div class="card" style="padding:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${STEPS.map(([k, n], i) => `<button class="${i ? 'sec' : ''} small" data-tab="${k}">${n}</button>`).join('')}</div>
+    ${STEPS.map(([k], i) => `<div class="tabp" data-p="${k}" ${i ? 'hidden' : ''}></div>`).join('')}
   </div><div style="position:sticky;top:70px">
     <div class="card" style="padding:10px"><canvas class="pv" style="width:100%;border-radius:12px;display:block;background:#111"></canvas>
       <div class="row" style="align-items:center;margin-top:8px"><button data-a="play">▶ চালান</button><input type="range" class="scrub" min="0" max="1000" value="0" style="flex:1"><span class="small tm" style="min-width:110px;text-align:right">0:00</span></div>
       <div class="tl" style="position:relative;height:46px;margin-top:8px;background:var(--sf-soft,#f1f5f9);border-radius:10px;overflow:hidden;cursor:pointer"></div>
-      <div class="small muted st" style="margin-top:6px">ভয়েস-ওভার আর SRT দিন, অথবা নিচের উদাহরণ গল্পটা বদলে নিন।</div></div>
+      <div class="small muted st" style="margin-top:6px">ধাপ ১: মডেল বাছুন → ধাপ ২: গল্পের আইডিয়া লিখে AI দিয়ে পুরো গল্প বানান।</div></div>
   </div></div>`;
   const $ = (s) => U.$(s, root); const st = $('.st'); const pv = $('.pv'); const pc = pv.getContext('2d');
-  U.$$('[data-tab]', root).forEach((b) => { b.onclick = () => { U.$$('[data-tab]', root).forEach((x) => x.classList.toggle('sec', x !== b)); U.$$('.tabp', root).forEach((p) => { p.hidden = p.dataset.p !== b.dataset.tab; }); }; });
-  // fonts
-  (async () => { if (!document.getElementById('sfcs-font')) { const l = document.createElement('link'); l.id = 'sfcs-font'; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(FONT)}:wght@500;700&family=Baloo+Da+2:wght@700;800&display=swap`; document.head.append(l); } try { await Promise.race([document.fonts.load(`700 40px "${FONT}"`, 'অআ'), U.sleep(3000)]); } catch { /* offline */ } bgCache.clear(); draw(); })();
+  const showTab = (k) => { U.$$('[data-tab]', root).forEach((x) => x.classList.toggle('sec', x.dataset.tab !== k)); U.$$('.tabp', root).forEach((p) => { p.hidden = p.dataset.p !== k; }); if (k === 'voice') renderVoice(); };
+  U.$$('[data-tab]', root).forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
+  (async () => { if (!document.getElementById('sfcs-font')) { const l = document.createElement('link'); l.id = 'sfcs-font'; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(FONT)}:wght@500;700&family=Baloo+Da+2:wght@700;800&display=swap`; document.head.append(l); } try { await Promise.race([document.fonts.load(`700 40px "${FONT}"`, 'অআ'), U.sleep(3000)]); } catch { /* offline */ } bgCache.clear(); draw(); renderModel(); })();
 
   const charById = (id) => P.chars.find((c) => c.id === id);
   const total = () => (vis().length ? Math.max(...vis().map((s) => s.end)) : 1);
   const sceneAt = (tt) => { const sc = vis(); for (let i = 0; i < sc.length; i += 1) if (tt < sc[i].end) return i; return sc.length - 1; };
-  const aspect = () => ($('[data-x="aspect"]') ? $('[data-x="aspect"]').value : '16:9');
+  const aspect = () => { const el = $('[data-x="aspect"]'); return el ? el.value : '16:9'; };
   const dims = (h) => { const a = aspect(); if (a === '9:16') return [h, Math.round((h * 16) / 9) & ~1]; if (a === '1:1') return [h, h]; return [Math.round((h * 16) / 9) & ~1, h]; };
-  const bgImg = (id, night) => { const k = `${id}|${night}`; if (!bgCache.has(k)) { const c = U.canvas(WW, WH); drawBg(c.getContext('2d'), id, night); bgCache.set(k, c); } return bgCache.get(k); };
+  const bgImg = (id, night) => { const k = `${id}|${night}|${P.model}`; if (!bgCache.has(k)) { const c = U.canvas(WW, WH); drawBg(c.getContext('2d'), id, night, { style: P.model }); bgCache.set(k, c); } return bgCache.get(k); };
+  const subsMode = () => (P.settings.subs === 'auto' ? { family: 'bubble', horror: 'bubble', explainer: 'karaoke' }[P.model] : P.settings.subs);
+  const autoParticles = (sc) => { if (sc.particles && sc.particles !== 'auto') return sc.particles; if (sc.sfx === 'rain') return 'rain'; if (sc.light === 'horror') return 'fog'; if ((sc.light === 'night' || sc.light === 'lantern') && isOutdoor(sc.bg)) return 'fireflies'; if (P.model === 'explainer') return 'none'; if (sc.light === 'flashback' || (!isOutdoor(sc.bg) && sc.light === 'day')) return 'dust'; return 'none'; };
 
   // ── text helpers ──
   const stripName = (txt) => { const m = String(txt || '').match(/^\s*([^:：\n]{1,24})[:：]\s*(.*)$/s); if (m && P.chars.some((c) => c.name === m[1].trim())) return m[2]; return txt || ''; };
   const wrap = (c, txt, maxW) => { const words = String(txt).split(/\s+/).filter(Boolean); const lines = []; let line = ''; words.forEach((w) => { const tst = line ? `${line} ${w}` : w; if (c.measureText(tst).width > maxW && line) { lines.push(line); line = w; } else line = tst; }); if (line) lines.push(line); return lines; };
-  const chunkAt = (txt, local, dur, c, maxW, maxLines) => { const lines = wrap(c, txt, maxW); if (lines.length <= maxLines) return lines; const pages = []; for (let i = 0; i < lines.length; i += maxLines) pages.push(lines.slice(i, i + maxLines)); const lens = pages.map((p) => p.join(' ').length); const sum = lens.reduce((a, b) => a + b, 0); let acc = 0; const f = clamp(local / dur, 0, 0.999) * sum; for (let i = 0; i < pages.length; i += 1) { acc += lens[i]; if (f < acc) return pages[i]; } return pages[pages.length - 1]; };
+  const pageAt = (txt, local, dur, c, maxW, maxLines) => { const lines = wrap(c, txt, maxW); if (lines.length <= maxLines) return { lines, a: 0, b: 1 }; const pages = []; for (let i = 0; i < lines.length; i += maxLines) pages.push(lines.slice(i, i + maxLines)); const lens = pages.map((p) => p.join(' ').length); const sum = lens.reduce((x, y) => x + y, 0); let acc = 0; const f = clamp(local / dur, 0, 0.999) * sum; for (let i = 0; i < pages.length; i += 1) { const a = acc / sum; acc += lens[i]; if (f < acc) return { lines: pages[i], a, b: acc / sum }; } return { lines: pages[pages.length - 1], a: 1 - lens[lens.length - 1] / sum, b: 1 }; };
 
   // ── camera ──
   function camRect(sc, idx, local, dur, W, H, focus) {
     const A = W / H; let bw; let bh; if (A >= WW / WH) { bw = WW; bh = WW / A; } else { bh = WH; bw = WH * A; }
-    let mode = sc.cam; if (mode === 'auto') mode = sc.cast.length <= 1 ? ['zoomIn', 'static', 'speaker'][idx % 3] : ['static', 'speaker', 'zoomIn', 'static', 'panLR'][idx % 5];
+    let mode = sc.cam; if (mode === 'auto') mode = sc.cast.length <= 1 ? ['zoomIn', 'static', 'speaker'][idx % 3] : ['static', 'speaker', 'zoomIn', 'static', 'panLR', 'speaker'][idx % 6];
     const p = ease(clamp(local / Math.max(0.1, dur), 0, 1)); let z = 1; let cx = WW / 2; let cy = WH / 2;
     const fx = focus ? focus[0] : WW / 2; const fy = focus ? focus[1] : WH / 2;
-    if (A < 1) cx = fx; // vertical: always follow
-    if (mode === 'zoomIn') { z = 1 + 0.16 * p; cx = cx + (fx - cx) * p * 0.6; }
-    if (mode === 'zoomOut') { z = 1.16 - 0.16 * p; cx = fx + (cx - fx) * p; }
-    if (mode === 'speaker') { z = 1.32; cx = fx; cy = fy + 70; }
+    if (A < 1) cx = fx;
+    if (mode === 'static') { z = 1.02 + 0.04 * p; cx += (idx % 2 ? 1 : -1) * 30 * p; }
+    if (mode === 'zoomIn') { z = 1 + 0.18 * p; cx += (fx - cx) * p * 0.6; }
+    if (mode === 'zoomOut') { z = 1.18 - 0.16 * p; cx = fx + (cx - fx) * p; }
+    if (mode === 'speaker') { z = 1.3 + 0.05 * p; cx = fx; cy = fy + 70; }
     if (mode === 'panLR' || mode === 'panRL') { z = 1.14; const span = WW - bw / z; const k = mode === 'panLR' ? p : 1 - p; cx = bw / z / 2 + span * k; }
-    if (mode === 'shake') { z = 1.12 + (local < 0.6 ? 0.06 : 0); const amp = local < 0.8 ? 14 * (1 - local / 0.8) : 0; cx += Math.sin(local * 70) * amp; cy += Math.cos(local * 63) * amp; }
+    if (mode === 'shake') { z = 1.12 + (local < 0.6 ? 0.08 : 0); const amp = local < 0.8 ? 16 * (1 - local / 0.8) : 0; cx += Math.sin(local * 70) * amp; cy += Math.cos(local * 63) * amp; }
     const w = bw / z; const h = bh / z; cx = clamp(cx, w / 2, WW - w / 2); cy = clamp(A >= WW / WH ? Math.max(cy, GROUND + 30 - h * 0.55) : cy, h / 2, WH - h / 2);
     return { x: cx - w / 2, y: cy - h / 2, w, h };
   }
 
+  // talk amount for the speaker of a scene at time tt
+  function talkAt(sc, tt) {
+    const local = tt - sc.start; const cl = clips.get(sc.id);
+    if (voiceMode === 'ai' && cl) { const i = Math.floor(local * 60); return clamp(((cl.env[i] || 0) + (cl.env[i + 1] || 0)) / 2, 0, 1); }
+    if (voiceMode === 'upload' && env) { const i = Math.floor(tt * 60); return clamp(((env[i] || 0) + (env[i + 1] || 0)) / 2, 0, 1); }
+    const txt = stripName(sc.text); if (!txt || local > estDur(txt) - 0.3) return 0; return Math.max(0, Math.sin(tt * 17) * 0.5 + Math.sin(tt * 7.3) * 0.35 + 0.15);
+  }
+
   // ── frame ──
   function frame(c, W, H, tt) {
-    const sc0 = vis(); if (!sc0.length) { c.fillStyle = '#222'; c.fillRect(0, 0, W, H); return; }
+    const sc0 = vis(); c.setTransform(1, 0, 0, 1, 0, 0); if (!sc0.length) { c.fillStyle = '#222'; c.fillRect(0, 0, W, H); return; }
     const idx = sceneAt(tt); const sc = sc0[idx]; const dur = Math.max(0.1, sc.end - sc.start); const local = clamp(tt - sc.start, 0, dur);
     const u = W >= H ? H / 900 : W / 720; const S = P.settings;
-    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H);
+    c.clearRect(0, 0, W, H);
+    // transition offset (slide / zoom) for the first 0.45 s
+    const tr = sc.trans; const tp = local < 0.45 ? ease(local / 0.45) : 1;
+    c.save();
+    if (tr === 'slide' && tp < 1) c.translate((1 - tp) * W, 0);
+    if (tr === 'zoom' && tp < 1) { const k = 1.25 - 0.25 * tp; c.translate(W / 2, H / 2); c.scale(k, k); c.translate(-W / 2, -H / 2); }
     if (sc.type === 'info') drawInfo(c, W, H, sc, local, u);
-    else {
-      const night = ['night', 'lantern', 'horror'].includes(sc.light);
-      const talkAmt = (cid) => { if (sc.speaker !== cid) return 0; if (env) { const i = Math.floor(tt * 60); const a = env[i] || 0; const b = env[i + 1] || 0; return clamp((a + b) / 2, 0, 1); } const txt = stripName(sc.text); if (!txt) return 0; return Math.max(0, Math.sin(tt * 17) * 0.5 + Math.sin(tt * 7.3) * 0.35 + 0.15); };
-      // positions first (for camera focus)
-      const pos = sc.cast.map((k) => { let x = k.x * WW; let walk = null; const ent = k.enter || 'none'; if (ent !== 'none' && local < 1.6) { const p = ease(local / 1.6); const from = ent === 'left' ? -160 : WW + 160; x = from + (x - from) * p; walk = local * 1.6; } if (ent === 'exitL' || ent === 'exitR') { const ts = dur - 1.6; if (local > ts) { const p = ease((local - ts) / 1.6); const to = ent === 'exitL' ? -200 : WW + 200; x += (to - x) * p; walk = local * 1.6; } } return { k, x, walk, dir: walk != null ? (ent === 'left' || ent === 'exitR' ? 1 : -1) : k.dir || 1 }; });
-      const spk = pos.find((q) => q.k.cid === sc.speaker); const focus = spk ? [spk.x, GROUND - 330] : pos.length ? [pos.reduce((a, q) => a + q.x, 0) / pos.length, GROUND - 300] : null;
-      const cr = camRect(sc, idx, local, dur, W, H, focus); const sx = W / cr.w; const sy = H / cr.h;
-      c.setTransform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy);
-      c.drawImage(bgImg(sc.bg, night && isOutdoor(sc.bg)), 0, 0);
-      const heads = {};
-      pos.forEach((q) => { const ch = charById(q.k.cid); if (!ch) return; const seed = (ch.id.charCodeAt(1) || 3) * 0.37; const blink = ((tt + seed) % 3.6) < 0.13; const r = drawChar(c, ch, q.x, GROUND, 1.45, { expr: q.k.expr, pose: q.walk != null ? 'idle' : q.k.pose, talk: talkAmt(ch.id), blink, dir: q.dir, t: tt, walk: q.walk, nod: sc.speaker === ch.id }); heads[ch.id] = r; });
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      const toScreen = (x, y) => [(x - cr.x) * sx, (y - cr.y) * sy];
-      const glow = spk && heads[spk.k.cid] ? toScreen(heads[spk.k.cid].headX, heads[spk.k.cid].headY) : null;
-      drawLight(c, W, H, sc.light, tt, glow);
-      // subtitles / bubble
-      const txt = stripName(sc.text).trim();
-      if (txt && S.subs !== 'none') {
-        const fs = 34 * u * (S.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
-        const h = spk && heads[spk.k.cid];
-        if (S.subs === 'bubble' && h) {
-          const maxW = Math.min(W * 0.62, 560 * u); const lines = chunkAt(txt, local, dur, c, maxW, 3); const lw = Math.max(...lines.map((l) => c.measureText(l).width)); const pad = 18 * u; const bw = lw + pad * 2; const bh = lines.length * fs * 1.35 + pad * 1.4;
-          const [hx, hy] = toScreen(h.headX, h.top); const bx = clamp(hx - bw / 2, 12 * u, W - bw - 12 * u); const by = clamp(hy - bh - 34 * u, 12 * u, H - bh - 12 * u);
-          const pop = clamp(local / 0.18, 0, 1); c.save(); c.translate(bx + bw / 2, by + bh); c.scale(0.85 + pop * 0.15, 0.85 + pop * 0.15); c.translate(-(bx + bw / 2), -(by + bh)); c.globalAlpha = pop;
-          c.fillStyle = '#fff'; c.strokeStyle = '#1b1410'; c.lineWidth = 3.5 * u; c.beginPath(); c.roundRect(bx, by, bw, bh, 18 * u); c.fill(); c.stroke();
-          const tx = clamp(hx, bx + 24 * u, bx + bw - 24 * u); c.beginPath(); c.moveTo(tx - 12 * u, by + bh - 2); c.lineTo(clamp(hx, tx - 30 * u, tx + 30 * u), by + bh + 24 * u); c.lineTo(tx + 12 * u, by + bh - 2); c.fill(); c.stroke(); c.fillRect(tx - 10 * u, by + bh - 6 * u, 20 * u, 8 * u);
-          c.fillStyle = '#1b1410'; c.textAlign = 'center'; lines.forEach((l, i) => c.fillText(l, bx + bw / 2, by + pad * 0.7 + fs * 0.68 + i * fs * 1.35)); c.restore();
-        } else {
-          const maxW = W * 0.86; const lines = chunkAt(txt, local, dur, c, maxW, 2); c.textAlign = 'center'; const base = H - (W < H ? H * 0.24 : 60 * u) - (lines.length - 1) * fs * 1.3;
-          lines.forEach((l, i) => { const y = base + i * fs * 1.3; c.lineWidth = 7 * u; c.strokeStyle = 'rgba(0,0,0,.9)'; c.lineJoin = 'round'; c.strokeText(l, W / 2, y); c.fillStyle = spk ? '#ffe066' : '#ffffff'; c.fillText(l, W / 2, y); });
-        }
-      }
-    }
+    else if (sc.type === 'title') drawTitle(c, W, H, sc, local, u, idx);
+    else if (sc.type === 'outro') drawOutro(c, W, H, sc, local, u, tt);
+    else drawStory(c, W, H, sc, idx, local, dur, u, tt);
+    c.restore();
     if (S.watermark) { c.font = `700 ${18 * u}px "${FONT}", sans-serif`; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, H - 44 * u, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, H - 23 * u); }
-    // transitions
-    if (sc.trans !== 'cut' && local < 0.35) { c.fillStyle = sc.trans === 'flash' ? `rgba(255,255,255,${1 - local / 0.35})` : `rgba(0,0,0,${1 - local / 0.35})`; c.fillRect(0, 0, W, H); }
+    if ((tr === 'fade' || tr === 'flash') && local < 0.35) { c.fillStyle = tr === 'flash' ? `rgba(255,255,255,${1 - local / 0.35})` : `rgba(0,0,0,${1 - local / 0.35})`; c.fillRect(0, 0, W, H); }
     const nx = sc0[idx + 1]; if (nx && nx.trans === 'fade' && dur - local < 0.3) { c.fillStyle = `rgba(0,0,0,${1 - (dur - local) / 0.3})`; c.fillRect(0, 0, W, H); }
   }
 
+  function drawStory(c, W, H, sc, idx, local, dur, u, tt) {
+    const S = P.settings; const night = ['night', 'lantern', 'horror'].includes(sc.light);
+    const pos = sc.cast.map((k) => { let x = k.x * WW; let walk = null; const ent = k.enter || 'none'; if ((ent === 'left' || ent === 'right') && local < 1.6) { const p = ease(local / 1.6); const from = ent === 'left' ? -160 : WW + 160; x = from + (x - from) * p; walk = local * 1.6; } if (ent === 'exitL' || ent === 'exitR') { const ts = dur - 1.6; if (local > ts) { const p = ease((local - ts) / 1.6); const to = ent === 'exitL' ? -200 : WW + 200; x += (to - x) * p; walk = local * 1.6; } } return { k, x, walk, dir: walk != null ? (ent === 'left' || ent === 'exitR' ? 1 : -1) : k.dir || 1 }; });
+    const spk = pos.find((q) => q.k.cid === sc.speaker);
+    if (S.autoLook && spk) pos.forEach((q) => { if (q !== spk && q.walk == null) q.dir = spk.x >= q.x ? 1 : -1; });
+    const focus = spk ? [spk.x, GROUND - 330] : pos.length ? [pos.reduce((a, q) => a + q.x, 0) / pos.length, GROUND - 300] : null;
+    const cr = camRect(sc, idx, local, dur, W, H, focus); const sx = W / cr.w; const sy = H / cr.h;
+    // background with light parallax (moves ~12% less than the characters)
+    const par = (cr.x + cr.w / 2 - WW / 2) * 0.12;
+    c.save(); c.transform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy); c.drawImage(bgImg(sc.bg, night && isOutdoor(sc.bg)), par - 24, -12, WW + 48, WH + 24);
+    const heads = {}; const talking = talkAt(sc, tt);
+    pos.forEach((q) => {
+      const ch = charById(q.k.cid); if (!ch) return; const seed = (ch.id.charCodeAt(1) || 3) * 0.37; const blink = ((tt + seed) % 3.6) < 0.13; const isSp = sc.speaker === ch.id;
+      let pose = q.walk != null ? 'idle' : q.k.pose; if (S.gestures && isSp && pose === 'idle' && talking > 0.05) pose = Math.floor((local + seed) / 1.7) % 3 === 1 ? 'talk' : 'idle';
+      const r = drawChar(c, ch, q.x, GROUND, 1.45, { expr: q.k.expr, pose, talk: isSp ? talking : 0, blink, dir: q.dir, t: tt, walk: q.walk, nod: isSp }); heads[ch.id] = r;
+    });
+    c.restore();
+    const toScreen = (x, y) => [(x - cr.x) * sx, (y - cr.y) * sy];
+    const glow = spk && heads[spk.k.cid] ? toScreen(heads[spk.k.cid].headX, heads[spk.k.cid].headY) : null;
+    drawLight(c, W, H, sc.light, tt, glow);
+    drawParticles(c, W, H, autoParticles(sc), tt, u);
+    const txt = stripName(sc.text).trim(); const mode = subsMode();
+    if (!txt || mode === 'none') return;
+    const fs = 34 * u * (S.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
+    const h = spk && heads[spk.k.cid];
+    if (mode === 'bubble' && h) {
+      const dark = P.model === 'horror'; const maxW = Math.min(W * 0.62, 560 * u); const pg = pageAt(txt, local, dur, c, maxW, 3); const lines = pg.lines; const lw = Math.max(...lines.map((l) => c.measureText(l).width)); const pad = 18 * u; const bw = lw + pad * 2; const bh = lines.length * fs * 1.35 + pad * 1.4;
+      const [hx, hy] = toScreen(h.headX, h.top); const bx = clamp(hx - bw / 2, 12 * u, W - bw - 12 * u); const by = clamp(hy - bh - 34 * u, 12 * u, H - bh - 12 * u);
+      const pop = back(clamp(local / 0.25, 0, 1)); c.save(); c.translate(hx, by + bh); c.scale(pop, pop); c.translate(-hx, -(by + bh));
+      c.fillStyle = dark ? 'rgba(20,18,22,.92)' : '#fff'; c.strokeStyle = dark ? '#b11d2a' : '#1b1410'; c.lineWidth = 3.5 * u; c.beginPath(); c.roundRect(bx, by, bw, bh, 18 * u); c.fill(); c.stroke();
+      const tx = clamp(hx, bx + 24 * u, bx + bw - 24 * u); c.beginPath(); c.moveTo(tx - 12 * u, by + bh - 2); c.lineTo(clamp(hx, tx - 30 * u, tx + 30 * u), by + bh + 24 * u); c.lineTo(tx + 12 * u, by + bh - 2); c.fill(); c.stroke(); c.fillRect(tx - 10 * u, by + bh - 6 * u, 20 * u, 8 * u);
+      c.fillStyle = dark ? '#f3f3f3' : '#1b1410'; c.textAlign = 'center'; lines.forEach((l, i) => c.fillText(l, bx + bw / 2, by + pad * 0.7 + fs * 0.68 + i * fs * 1.35)); c.restore();
+    } else if (mode === 'karaoke') {
+      const kfs = fs * 1.25; c.font = `800 ${kfs}px "${FONT}", sans-serif`; const maxW = W * 0.84; const pg = pageAt(txt, local, dur, c, maxW, 2); const prog = clamp((local / dur - pg.a) / Math.max(0.01, pg.b - pg.a), 0, 1);
+      const words = pg.lines.join(' ').split(/\s+/); const cur = Math.min(words.length - 1, Math.floor(prog * words.length)); let wi = 0; const baseY = H - (W < H ? H * 0.26 : 92 * u) - (pg.lines.length - 1) * kfs * 1.25;
+      pg.lines.forEach((ln, li) => { const ws = ln.split(/\s+/); const widths = ws.map((w) => c.measureText(`${w} `).width); const tw = widths.reduce((a, b) => a + b, 0); let x = W / 2 - tw / 2; const y = baseY + li * kfs * 1.25; c.textAlign = 'left';
+        ws.forEach((w, k) => { const on = wi === cur; const done = wi < cur; c.lineWidth = 9 * u; c.strokeStyle = '#000'; c.lineJoin = 'round'; if (on) { c.fillStyle = '#e02a2a'; c.beginPath(); c.roundRect(x - 6 * u, y - kfs * 0.62, widths[k] - c.measureText(' ').width + 12 * u, kfs * 1.2, 8 * u); c.fill(); } c.strokeText(w, x, y); c.fillStyle = on ? '#ffffff' : done ? '#ffe14d' : '#ffffff'; c.fillText(w, x, y); x += widths[k]; wi += 1; }); });
+    } else {
+      const maxW = W * 0.86; const pg = pageAt(txt, local, dur, c, maxW, 2); c.textAlign = 'center'; const base = H - (W < H ? H * 0.24 : 60 * u) - (pg.lines.length - 1) * fs * 1.3;
+      pg.lines.forEach((l, i) => { const y = base + i * fs * 1.3; c.lineWidth = 7 * u; c.strokeStyle = 'rgba(0,0,0,.9)'; c.lineJoin = 'round'; c.strokeText(l, W / 2, y); c.fillStyle = spk ? '#ffe066' : P.model === 'horror' ? '#f1e6e6' : '#ffffff'; c.fillText(l, W / 2, y); });
+    }
+  }
+
+  function bigText(c, txt, x, y, fs, fill, stroke, u, font = `"Baloo Da 2", "${FONT}"`) { c.font = `800 ${fs}px ${font}, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = fs * 0.16; c.strokeStyle = stroke; c.strokeText(txt, x, y); c.fillStyle = fill; c.fillText(txt, x, y); }
+  function drawTitle(c, W, H, sc, local, u, idx) {
+    const nxt = vis().slice(idx + 1).find((s) => s.type === 'story'); const night = P.model === 'horror';
+    c.save(); c.filter = 'blur(6px)'; const A = W / H; const bw = A >= 16 / 9 ? WW : WH * A; const bh = bw / A; c.drawImage(bgImg(nxt ? nxt.bg : 'yard', night && nxt && isOutdoor(nxt.bg)), (WW - bw) / 2, (WH - bh) / 2, bw, bh, 0, 0, W, H); c.restore();
+    c.fillStyle = P.model === 'horror' ? 'rgba(10,0,0,.72)' : 'rgba(0,0,0,.45)'; c.fillRect(0, 0, W, H);
+    const p = back(clamp(local / 0.6, 0, 1)); const title = sc.text || P.story.title || 'গল্প';
+    let fs = 120 * u; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; while (c.measureText(title).width > W * 0.88 && fs > 40 * u) { fs -= 4 * u; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; }
+    c.save(); c.translate(W / 2, H * 0.44); c.scale(p, p);
+    if (P.model === 'explainer') { c.save(); c.rotate(local * 0.2); c.fillStyle = 'rgba(255,214,0,.18)'; for (let i = 0; i < 16; i += 1) { c.rotate(Math.PI / 8); c.beginPath(); c.moveTo(0, 0); c.lineTo(W, -60 * u); c.lineTo(W, 60 * u); c.fill(); } c.restore(); const tw = c.measureText(title).width + 80 * u; c.fillStyle = '#d6202a'; c.beginPath(); c.roundRect(-tw / 2, -fs * 0.7, tw, fs * 1.4, 18 * u); c.fill(); bigText(c, title, 0, 4 * u, fs, '#ffffff', '#000', u); }
+    else if (P.model === 'horror') { const j = local < 1.5 ? Math.sin(local * 40) * 3 * u : 0; c.shadowColor = '#ff0000'; c.shadowBlur = 30 * u; bigText(c, title, j, 0, fs, '#e8e2dc', '#5a0008', u); c.shadowBlur = 0; c.fillStyle = '#9e0b12'; for (let i = 0; i < 6; i += 1) { const dx = (i - 2.5) * fs * 0.6; const len = clamp(local - 0.5 - i * 0.1, 0, 1) * 60 * u; c.fillRect(dx, fs * 0.4, 6 * u, len); c.beginPath(); c.arc(dx + 3 * u, fs * 0.4 + len, 5 * u, 0, Math.PI * 2); c.fill(); } }
+    else bigText(c, title, 0, 0, fs, '#ffd400', '#000', u);
+    c.restore();
+    const sub = sc.emotion || P.story.hook || ''; if (sub) { const a = clamp((local - 0.6) / 0.5, 0, 1); c.globalAlpha = a; c.font = `700 ${34 * u}px "${FONT}", sans-serif`; const ls = wrap(c, sub, W * 0.8).slice(0, 2); ls.forEach((l, i) => bigText(c, l, W / 2, H * 0.66 + i * 46 * u, 34 * u, '#ffffff', 'rgba(0,0,0,.8)', u, `"${FONT}"`)); c.globalAlpha = 1; }
+  }
+  function drawOutro(c, W, H, sc, local, u, tt) {
+    const g = c.createLinearGradient(0, 0, 0, H); const pal = { family: ['#2d4b3a', '#13251c'], horror: ['#2a0a0d', '#0a0204'], explainer: ['#1f4a55', '#0f2a31'] }[P.model]; g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    drawParticles(c, W, H, P.model === 'horror' ? 'fog' : 'sparkle', tt, u);
+    const main = P.chars.find((ch) => !ch.ghost) || P.chars[0]; if (main) { c.save(); const sx = W >= H ? W * 0.22 : W * 0.5; const gy = W >= H ? H * 0.94 : H * 0.62; drawChar(c, main, sx, gy, (W >= H ? H : W * 1.2) / 620, { expr: 'happy', pose: 'wave', t: tt, dir: 1 }); c.restore(); }
+    const cx = W >= H ? W * 0.62 : W / 2; const p = back(clamp(local / 0.5, 0, 1));
+    c.save(); c.translate(cx, H * (W >= H ? 0.3 : 0.12)); c.scale(p, p); bigText(c, 'গল্পটা ভালো লাগলে', 0, 0, 52 * u, '#ffffff', '#000', u, `"${FONT}"`); c.restore();
+    const bp = back(clamp((local - 0.4) / 0.5, 0, 1)); const pulse = 1 + Math.sin(tt * 6) * 0.04; c.save(); c.translate(cx, H * (W >= H ? 0.5 : 0.22)); c.scale(bp * pulse, bp * pulse); c.fillStyle = '#e0141b'; c.beginPath(); c.roundRect(-190 * u, -48 * u, 380 * u, 96 * u, 18 * u); c.fill(); bigText(c, 'সাবস্ক্রাইব করুন', 0, 2 * u, 44 * u, '#ffffff', 'rgba(0,0,0,.3)', u, `"${FONT}"`); c.restore();
+    const bell = clamp((local - 0.9) / 0.4, 0, 1); if (bell > 0) { c.save(); c.translate(cx + 240 * u, H * (W >= H ? 0.5 : 0.22)); c.rotate(Math.sin(tt * 12) * 0.25 * bell); c.scale(bell, bell); c.fillStyle = '#ffd34d'; c.strokeStyle = '#000'; c.lineWidth = 4 * u; c.beginPath(); c.moveTo(-24 * u, 18 * u); c.quadraticCurveTo(-24 * u, -30 * u, 0, -30 * u); c.quadraticCurveTo(24 * u, -30 * u, 24 * u, 18 * u); c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.arc(0, 24 * u, 7 * u, 0, Math.PI * 2); c.fill(); c.stroke(); c.restore(); }
+    const ch = P.settings.channel; if (ch) { c.globalAlpha = clamp((local - 0.8) / 0.5, 0, 1); bigText(c, ch, cx, H * (W >= H ? 0.68 : 0.32), 36 * u, '#ffd400', '#000', u, `"${FONT}"`); c.globalAlpha = 1; }
+  }
+
   function drawInfo(c, W, H, sc, local, u) {
-    const g = c.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.7); g.addColorStop(0, '#5f8f86'); g.addColorStop(1, '#1f4a55'); c.fillStyle = g; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#5a4630'; c.fillRect(0, H * 0.78, W, H * 0.22); c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(0, H * 0.78, W, 6 * u);
+    const pal = P.model === 'horror' ? ['#4a2a2e', '#1a0c0e'] : P.model === 'explainer' ? ['#2f8f7f', '#123f48'] : ['#5f8f86', '#1f4a55'];
+    const g = c.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.7); g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#5a4630'; c.fillRect(0, H * 0.8, W, H * 0.2); c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(0, H * 0.8, W, 6 * u);
     const inf = sc.info || {}; const lines = String(inf.lines || '').split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((l) => l[0]);
-    const tp = ease(clamp(local / 0.4, 0, 1)); c.textAlign = 'center'; c.textBaseline = 'middle';
+    const tp = back(clamp(local / 0.45, 0, 1)); c.textAlign = 'center'; c.textBaseline = 'middle';
     if (inf.title) { c.font = `800 ${44 * u}px "${FONT}", sans-serif`; const tw = c.measureText(inf.title).width + 60 * u; c.save(); c.translate(W / 2, H * 0.14); c.scale(tp, tp); c.fillStyle = '#f08a6a'; c.strokeStyle = '#1b1410'; c.lineWidth = 4 * u; c.beginPath(); c.roundRect(-tw / 2, -36 * u, tw, 72 * u, 36 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.fillText(inf.title, 0, 3 * u); c.restore(); }
-    const L = inf.layout || 'icons'; const st0 = 0.35; const gap = Math.min(0.55, Math.max(0.2, (Math.max(1, sc.end - sc.start) - 1.2) / Math.max(1, lines.length)));
-    const appear = (i) => ease(clamp((local - st0 - i * gap) / 0.35, 0, 1));
-    if (L === 'icons') { const n = lines.length; const perRow = W < H ? 2 : Math.min(n, 4); const rows = Math.ceil(n / perRow); const cellW = Math.min(W / (perRow + 0.4), 330 * u); lines.forEach((l, i) => { const r = Math.floor(i / perRow); const cIn = i % perRow; const rowN = Math.min(perRow, n - r * perRow); const x = W / 2 + (cIn - (rowN - 1) / 2) * cellW; const y = H * (rows > 1 ? 0.36 + r * 0.26 : 0.46); const a = appear(i); if (a <= 0) return; c.save(); c.globalAlpha = a; c.translate(x, y); c.scale(0.6 + a * 0.4, 0.6 + a * 0.4); drawIcon(c, ICONS.includes(l[0]) ? l[0] : 'question', 0, 0, 120 * u); c.fillStyle = '#d23b3f'; c.beginPath(); c.arc(0, 92 * u, 20 * u, 0, Math.PI * 2); c.fill(); c.fillStyle = '#fff'; c.font = `800 ${22 * u}px "${FONT}", sans-serif`; c.fillText('০১২৩৪৫৬৭৮৯'[i + 1] || String(i + 1), 0, 93 * u); if (l[1]) { c.font = `700 ${28 * u}px "${FONT}", sans-serif`; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.55)'; c.strokeText(l[1], 0, 140 * u); c.fillStyle = '#fff'; c.fillText(l[1], 0, 140 * u); } c.restore(); }); }
-    if (L === 'bullets' || L === 'table') { const top = H * 0.27; const rowH = Math.min(78 * u, (H * 0.48) / Math.max(1, lines.length)); const boxW = Math.min(W * 0.84, 980 * u); lines.forEach((l, i) => { const a = appear(i); if (a <= 0) return; const y = top + i * rowH; const isTotal = L === 'table' && i === lines.length - 1 && /মোট|total/i.test(l[0]); c.save(); c.globalAlpha = a; c.translate((1 - a) * -40 * u, 0); c.fillStyle = isTotal ? '#ffe066' : 'rgba(255,255,255,.92)'; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(W / 2 - boxW / 2, y, boxW, rowH * 0.82, 14 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.font = `700 ${Math.min(32 * u, rowH * 0.42)}px "${FONT}", sans-serif`; c.textAlign = 'left'; if (L === 'bullets') { drawIcon(c, 'check', W / 2 - boxW / 2 + 36 * u, y + rowH * 0.41, rowH * 0.55); c.fillText(l[0], W / 2 - boxW / 2 + 72 * u, y + rowH * 0.43); } else { c.fillText(l[0], W / 2 - boxW / 2 + 24 * u, y + rowH * 0.43); c.textAlign = 'right'; c.fillText(l[1] || '', W / 2 + boxW / 2 - 24 * u, y + rowH * 0.43); } c.restore(); }); }
-    if (L === 'counter') { const l = lines[0] || ['100000', '']; const target = parseFloat(String(l[0]).replace(/[^\d.]/g, '')) || 0; const p = ease(clamp((local - 0.4) / 1.6, 0, 1)); const v = Math.round(target * p).toLocaleString('bn-BD'); c.font = `800 ${120 * u}px "${FONT}", sans-serif`; c.lineWidth = 10 * u; c.strokeStyle = '#1b1410'; const txt = `${l[2] || ''}${v}`; c.strokeText(txt, W / 2, H * 0.45); c.fillStyle = '#ffe066'; c.fillText(txt, W / 2, H * 0.45); if (l[1]) { c.font = `700 ${40 * u}px "${FONT}", sans-serif`; c.fillStyle = '#fff'; c.fillText(l[1], W / 2, H * 0.62); } drawIcon(c, 'coin', W / 2 - Math.min(W * 0.36, 520 * u), H * 0.45, 110 * u); }
-    if (L === 'compare') { const vals = lines.map((l) => parseFloat(String(l[1] || '0').replace(/[^\d.]/g, '')) || 0); const max = Math.max(1, ...vals); const n = lines.length; const bwid = Math.min(180 * u, (W * 0.7) / Math.max(1, n)); const baseY = H * 0.74; const maxH = H * 0.42; lines.forEach((l, i) => { const a = appear(i); const x = W / 2 + (i - (n - 1) / 2) * bwid * 1.5; const h = maxH * (vals[i] / max) * a; c.fillStyle = ['#ffd34d', '#7cc576', '#f08a6a', '#6fa8dc', '#c27bd8'][i % 5]; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(x - bwid / 2, baseY - h, bwid, h, 10 * u); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.font = `800 ${30 * u}px "${FONT}", sans-serif`; if (a > 0.5) c.fillText(l[1] || '', x, baseY - h - 26 * u); c.font = `700 ${26 * u}px "${FONT}", sans-serif`; c.fillText(l[0], x, baseY + 34 * u); }); }
-    // narration subtitle for info scenes
-    const txt = String(sc.text || '').trim(); if (txt && P.settings.subs !== 'none') { const fs = 30 * u * (P.settings.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; const ls = chunkAt(txt, local, sc.end - sc.start, c, W * 0.86, 2); ls.forEach((l, i) => { const y = H * 0.89 + (i - (ls.length - 1) / 2) * fs * 1.25; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(l, W / 2, y); c.fillStyle = '#fff'; c.fillText(l, W / 2, y); }); }
+    const L = inf.layout || 'icons'; const gap = Math.min(0.6, Math.max(0.2, (Math.max(1, sc.end - sc.start) - 1.2) / Math.max(1, lines.length)));
+    const appear = (i) => back(clamp((local - 0.35 - i * gap) / 0.4, 0, 1));
+    const bn = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+    if (L === 'icons') { const n = lines.length; const perRow = W < H ? 2 : Math.min(n, 4); const rows = Math.ceil(n / perRow); const cellW = Math.min(W / (perRow + 0.4), 330 * u); lines.forEach((l, i) => { const r = Math.floor(i / perRow); const cIn = i % perRow; const rowN = Math.min(perRow, n - r * perRow); const x = W / 2 + (cIn - (rowN - 1) / 2) * cellW; const y = H * (rows > 1 ? 0.36 + r * 0.26 : 0.46); const a = appear(i); if (a <= 0) return; c.save(); c.globalAlpha = clamp(a, 0, 1); c.translate(x, y + Math.sin(local * 2 + i) * 4 * u); c.scale(a, a); drawIcon(c, ICONS.includes(l[0]) ? l[0] : 'question', 0, 0, 120 * u); c.fillStyle = '#d23b3f'; c.beginPath(); c.arc(0, 92 * u, 20 * u, 0, Math.PI * 2); c.fill(); c.fillStyle = '#fff'; c.font = `800 ${22 * u}px "${FONT}", sans-serif`; c.fillText(bn(i + 1), 0, 93 * u); if (l[1]) { c.font = `700 ${28 * u}px "${FONT}", sans-serif`; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.55)'; c.strokeText(l[1], 0, 140 * u); c.fillStyle = '#fff'; c.fillText(l[1], 0, 140 * u); } c.restore(); }); }
+    if (L === 'bullets' || L === 'table') { const top = H * 0.27; const rowH = Math.min(78 * u, (H * 0.48) / Math.max(1, lines.length)); const boxW = Math.min(W * 0.84, 980 * u); lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); if (a <= 0) return; const y = top + i * rowH; const isTotal = L === 'table' && i === lines.length - 1 && /মোট|total/i.test(l[0]); c.save(); c.globalAlpha = a; c.translate((1 - a) * -40 * u, 0); c.fillStyle = isTotal ? '#ffe066' : 'rgba(255,255,255,.92)'; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(W / 2 - boxW / 2, y, boxW, rowH * 0.82, 14 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.font = `700 ${Math.min(32 * u, rowH * 0.42)}px "${FONT}", sans-serif`; c.textAlign = 'left'; if (L === 'bullets') { drawIcon(c, 'check', W / 2 - boxW / 2 + 36 * u, y + rowH * 0.41, rowH * 0.55); c.fillText(l[0], W / 2 - boxW / 2 + 72 * u, y + rowH * 0.43); } else { c.fillText(l[0], W / 2 - boxW / 2 + 24 * u, y + rowH * 0.43); c.textAlign = 'right'; c.fillText(l[1] || '', W / 2 + boxW / 2 - 24 * u, y + rowH * 0.43); } c.restore(); }); }
+    if (L === 'counter') { const l = lines[0] || ['100000', '']; const target = parseFloat(String(l[0]).replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const p = ease(clamp((local - 0.4) / 1.6, 0, 1)); const v = Math.round(target * p).toLocaleString('bn-BD'); c.font = `800 ${120 * u}px "${FONT}", sans-serif`; c.lineWidth = 10 * u; c.strokeStyle = '#1b1410'; const txt = `${l[2] || ''}${v}`; c.strokeText(txt, W / 2, H * 0.45); c.fillStyle = '#ffe066'; c.fillText(txt, W / 2, H * 0.45); if (l[1]) { c.font = `700 ${40 * u}px "${FONT}", sans-serif`; c.fillStyle = '#fff'; c.fillText(l[1], W / 2, H * 0.62); } drawIcon(c, 'coin', W / 2 - Math.min(W * 0.36, 520 * u), H * 0.45 + Math.sin(local * 3) * 6 * u, 110 * u); }
+    if (L === 'compare') { const num = (s) => parseFloat(String(s || '0').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const vals = lines.map((l) => num(l[1])); const max = Math.max(1, ...vals); const n = lines.length; const bwid = Math.min(180 * u, (W * 0.7) / Math.max(1, n)); const baseY = H * 0.76; const maxH = H * 0.42; lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); const x = W / 2 + (i - (n - 1) / 2) * bwid * 1.5; const hh = maxH * (vals[i] / max) * a; c.fillStyle = ['#ffd34d', '#7cc576', '#f08a6a', '#6fa8dc', '#c27bd8'][i % 5]; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(x - bwid / 2, baseY - hh, bwid, hh, 10 * u); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.font = `800 ${30 * u}px "${FONT}", sans-serif`; if (a > 0.5) c.fillText(l[1] || '', x, baseY - hh - 26 * u); c.font = `700 ${26 * u}px "${FONT}", sans-serif`; c.fillText(l[0], x, baseY + 34 * u); }); }
+    const txt = String(sc.text || '').trim(); if (txt && subsMode() !== 'none') { const fs = 30 * u * (P.settings.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; const pg = pageAt(txt, local, sc.end - sc.start, c, W * 0.86, 2); pg.lines.forEach((l, i) => { const y = H * 0.9 + (i - (pg.lines.length - 1) / 2) * fs * 1.25; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(l, W / 2, y); c.fillStyle = '#fff'; c.fillText(l, W / 2, y); }); }
   }
 
   // ── preview ──
   function sizePreview() { const [w, h] = dims(aspect() === '9:16' ? 360 : 540); if (pv.width !== w || pv.height !== h) { pv.width = w; pv.height = h; } pv.style.maxHeight = '70vh'; pv.style.width = aspect() === '16:9' ? '100%' : 'auto'; pv.style.margin = '0 auto'; }
   function draw() { sizePreview(); frame(pc, pv.width, pv.height, t); $('.tm').textContent = `${fmt(t)} / ${fmt(total())}`; $('.scrub').value = String(Math.round((t / total()) * 1000)); drawTimeline(); }
-  function drawTimeline() { const tl = $('.tl'); const T = total(); tl.innerHTML = vis().map((s, i) => `<div data-si="${i}" title="${U.esc(stripName(s.text).slice(0, 80))}" style="position:absolute;top:4px;bottom:4px;left:${(s.start / T) * 100}%;width:calc(${((s.end - s.start) / T) * 100}% - 2px);background:${s.type === 'info' ? '#8fb9b0' : { horror: '#5b6470', night: '#5468a0', lantern: '#c08a3e', evening: '#e7a06a', flashback: '#b59a6a' }[s.light] || '#7cb7e0'};border-radius:6px;${i === selScene ? 'outline:3px solid #111;' : ''}font-size:10px;color:#fff;overflow:hidden;padding:2px 4px;white-space:nowrap">${i + 1}. ${U.esc(stripName(s.text).slice(0, 30))}</div>`).join('') + `<div style="position:absolute;top:0;bottom:0;width:2px;background:#e11d48;left:${(t / T) * 100}%"></div>`; }
+  const typeColor = (s) => (s.type === 'info' ? '#8fb9b0' : s.type === 'title' ? '#d6a21e' : s.type === 'outro' ? '#d6202a' : { horror: '#5b6470', night: '#5468a0', lantern: '#c08a3e', evening: '#e7a06a', flashback: '#b59a6a' }[s.light] || '#7cb7e0');
+  function drawTimeline() { const tl = $('.tl'); const T = total(); tl.innerHTML = vis().map((s, i) => `<div data-si="${i}" title="${U.esc(stripName(s.text).slice(0, 80))}" style="position:absolute;top:4px;bottom:4px;left:${(s.start / T) * 100}%;width:calc(${((s.end - s.start) / T) * 100}% - 2px);background:${typeColor(s)};border-radius:6px;${i === selScene ? 'outline:3px solid #111;' : ''}font-size:10px;color:#fff;overflow:hidden;padding:2px 4px;white-space:nowrap">${clips.has(s.id) ? '🔊' : ''}${i + 1}. ${U.esc(stripName(s.text).slice(0, 30))}</div>`).join('') + `<div style="position:absolute;top:0;bottom:0;width:2px;background:#e11d48;left:${(t / T) * 100}%"></div>`; }
   $('.tl').addEventListener('click', (e) => { const el = e.target.closest('[data-si]'); const T = total(); const r = $('.tl').getBoundingClientRect(); t = clamp(((e.clientX - r.left) / r.width) * T, 0, T); if (el) { selScene = +el.dataset.si; renderScenes(); } draw(); });
   $('.scrub').addEventListener('input', (e) => { t = (+e.target.value / 1000) * total(); const i = sceneAt(t); if (i !== selScene) { selScene = i; renderScenes(); } draw(); });
   function stopAudio() { if (liveAc) { liveAc.close(); liveAc = null; } }
-  function startAudio() { stopAudio(); liveAc = new AudioContext(); const ac = liveAc; const mix = ac.createGain(); mix.connect(ac.destination); if (voice) { const s = ac.createBufferSource(); s.buffer = voice; s.connect(mix); s.start(0, Math.min(t, voice.duration)); } if (music) { const s = ac.createBufferSource(); s.buffer = music; s.loop = true; const g = ac.createGain(); g.gain.value = P.settings.musicVol; s.connect(g); g.connect(mix); s.start(0, t % music.duration); } vis().forEach((s) => { if (s.sfx && s.sfx !== 'none' && s.start >= t - 0.01) playSfx(ac, mix, s.sfx, ac.currentTime + (s.start - t), s.end - s.start); }); t0 = ac.currentTime - t; }
+  function scheduleVoice(ac, dest, from, offsetAt) { if (voiceMode === 'upload' && voice) { const s = ac.createBufferSource(); s.buffer = voice; s.connect(dest); s.start(offsetAt, Math.min(from, voice.duration)); } if (voiceMode === 'ai') vis().forEach((sc) => { const cl = clips.get(sc.id); if (!cl || sc.end <= from) return; const s = ac.createBufferSource(); s.buffer = cl.buf; s.connect(dest); const into = Math.max(0, from - sc.start); if (into >= cl.buf.duration) return; s.start(offsetAt + Math.max(0, sc.start - from), into); }); }
+  function startAudio() { stopAudio(); liveAc = new AudioContext(); const ac = liveAc; const mix = ac.createGain(); mix.connect(ac.destination); const now = ac.currentTime + 0.05; scheduleVoice(ac, mix, t, now); if (music) { const s = ac.createBufferSource(); s.buffer = music; s.loop = true; const g = ac.createGain(); g.gain.value = P.settings.musicVol; s.connect(g); g.connect(mix); s.start(now, t % music.duration); } vis().forEach((s) => { if (s.sfx && s.sfx !== 'none' && s.start >= t - 0.01) playSfx(ac, mix, s.sfx, now + (s.start - t), s.end - s.start); }); t0 = now - t; }
   const B = (a) => U.$(`[data-a="${a}"]`, root);
-  B('play').onclick = () => { playing = !playing; B('play').textContent = playing ? '❚❚ থামান' : '▶ চালান'; if (playing) { if (t >= total() - 0.05) t = 0; startAudio(); const step = () => { if (!playing) return; t = liveAc ? liveAc.currentTime - t0 : t + 1 / 60; if (t >= total()) { t = total(); playing = false; B('play').textContent = '▶ চালান'; stopAudio(); } const i = sceneAt(t); if (i !== selScene) { selScene = i; renderScenes(); } draw(); raf = requestAnimationFrame(step); }; step(); } else { stopAudio(); cancelAnimationFrame(raf); } };
+  B('play').onclick = () => { playing = !playing; B('play').textContent = playing ? '❚❚ থামান' : '▶ চালান'; if (playing) { if (t >= total() - 0.05) t = 0; startAudio(); const step = () => { if (!playing) return; t = liveAc ? Math.max(0, liveAc.currentTime - t0) : t + 1 / 60; if (t >= total()) { t = total(); playing = false; B('play').textContent = '▶ চালান'; stopAudio(); } const i = sceneAt(t); if (i !== selScene) { selScene = i; renderScenes(); } draw(); raf = requestAnimationFrame(step); }; step(); } else { stopAudio(); cancelAnimationFrame(raf); } };
+  const opt = (arr, v, labels) => arr.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${labels ? labels[k] || k : k}</option>`).join('');
+  const retimeAll = () => { let acc = 0; vis().forEach((s) => { const cl = clips.get(s.id); let d; if (s.type === 'title') d = 3.2; else if (s.type === 'outro') d = 4.5; else if (cl) d = cl.buf.duration + 0.3; else d = estDur(s.text); if (s.type === 'info') d = Math.max(d, 1.6 + (String(s.info.lines).split('\n').length) * 0.6); s.start = acc; s.end = acc + d; acc += d; }); };
 
-  // ── characters tab ──
+  // ═══════════ ① MODEL ═══════════
+  const mp = U.$('[data-p="model"]', root);
+  function renderModel() {
+    mp.innerHTML = `<div class="card col"><h3>🎨 ভিডিওর মডেল বাছুন</h3><div class="small muted">তিনটা জনপ্রিয় ধরনের ভিডিও স্টাইল — চরিত্রের ধরন, আলো, ক্যাপশন, টাইটেল কার্ড সব বদলে যায়।</div>
+      ${Object.entries(MODELS).map(([k, m]) => `<button data-model="${k}" class="${P.model === k ? '' : 'sec'}" style="display:flex;gap:10px;align-items:center;text-align:left;padding:8px"><canvas data-mprev="${k}" width="320" height="180" style="width:160px;height:90px;border-radius:8px;flex:none"></canvas><span><b>${m.bn}</b><br><span class="small">${m.desc}</span></span></button>`).join('')}</div>
+      <div class="card col"><h3>📚 আরও ভিডিওর ধরন (জনরা)</h3><div class="small muted">জনরা বাছলে AI সেই ধরনের গল্প লিখবে, মডেলও নিজে থেকে মিলিয়ে নেবে।</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.entries(GENRES).map(([k, g]) => `<button class="${P.genre === k ? '' : 'sec'} small" data-genre="${k}">${g.bn}</button>`).join('')}</div><button data-a="goStory">পরের ধাপ: গল্প লিখুন →</button></div>`;
+    U.$$('[data-mprev]', mp).forEach((cv) => { const keep = P.model; P.model = cv.dataset.mprev; const sample = demoProject(P.model); const keepP = P; P = { ...sample, model: cv.dataset.mprev, settings: { ...sample.settings, watermark: '' } }; if (P.model === 'explainer') P.chars = P.chars.map((ch) => ({ ...ch, rig: 'stick' })); const si = P.model === 'horror' ? 4 : 3; if (P.model === 'horror') { P.scenes[si].light = 'horror'; P.scenes[si].cast[0].expr = 'scared'; } frame(cv.getContext('2d'), 320, 180, P.scenes[si].start + 1.2); P = keepP; P.model = keep; bgCache.clear(); });
+    U.$$('[data-model]', mp).forEach((b) => { b.onclick = () => { setModel(b.dataset.model); renderModel(); }; });
+    U.$$('[data-genre]', mp).forEach((b) => { b.onclick = () => { P.genre = b.dataset.genre; setModel(GENRES[P.genre].model); renderModel(); renderStory(); }; });
+    B('goStory').onclick = () => showTab('story');
+  }
+  function setModel(m) { P.model = m; bgCache.clear(); if (m === 'explainer') P.chars.forEach((ch) => { if (!ch.ghost && ch.rigAuto !== false) ch.rig = 'stick'; }); else P.chars.forEach((ch) => { if (ch.rig === 'stick' && ch.rigAuto !== false) ch.rig = 'round'; }); renderChars(); draw(); }
+
+  // ═══════════ ② STORY (AI) ═══════════
+  const sp2 = U.$('[data-p="story"]', root);
+  function renderStory() {
+    const S = P.story;
+    sp2.innerHTML = `<div class="card col"><h3>✨ AI দিয়ে পুরো গল্প</h3>
+      <label>গল্পের আইডিয়া / প্রম্পট<textarea class="idea" rows="4" placeholder="যেমন: বাবা মুদি দোকান চালায়, এমএ পাস ছেলে চাকরি না পেয়ে দোকানে বসে, বাজারের সবাই হাসে, শেষে ছেলেই দোকানকে বড় ব্যবসা বানায়।">${U.esc(S.idea)}</textarea></label>
+      <div class="row"><label style="flex:1">জনরা<select class="genre">${Object.entries(GENRES).map(([k, g]) => `<option value="${k}" ${P.genre === k ? 'selected' : ''}>${g.bn}</option>`).join('')}</select></label><label>দৈর্ঘ্য<select class="mins">${[1, 2, 3, 5, 8, 10, 15].map((m) => `<option value="${m}" ${S.minutes === m ? 'selected' : ''}>~${m} মিনিট</option>`).join('')}</select></label></div>
+      <div class="row"><label style="flex:1">ভাষা<select class="lang"><option value="dhaka" ${S.lang === 'dhaka' ? 'selected' : ''}>কথ্য বাংলা (আছিলো, যামু)</option><option value="bn" ${S.lang === 'bn' ? 'selected' : ''}>শুদ্ধ বাংলা</option><option value="en" ${S.lang === 'en' ? 'selected' : ''}>English</option></select></label><label>চরিত্র<select class="nch">${[2, 3, 4, 5].map((n) => `<option ${S.nChars === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <div class="row"><button data-a="aiStory">✨ AI দিয়ে গল্প + দৃশ্য বানান</button><button class="sec" data-a="aiStop">থামান</button></div>
+      <div class="progress"><div class="aibar"></div></div><div class="small muted ailog">গল্প লেখার জন্য সাইটের AI কানেকশন (Gemini / Groq / OpenRouter …) ব্যবহার হবে।</div></div>
+      ${S.seo ? `<div class="card col"><h3>📈 YouTube SEO (AI)</h3><label>টাইটেল<input value="${U.esc(S.title)}" readonly></label><label>ডেসক্রিপশন<textarea rows="3" readonly>${U.esc(S.seo.description || '')}</textarea></label><label>ট্যাগ<input value="${U.esc((S.seo.tags || []).join(', '))}" readonly></label><button class="sec small" data-a="copySeo">কপি করুন</button></div>` : ''}
+      <div class="card col"><h3>📝 নিজের স্ক্রিপ্ট দিন (AI ছাড়া)</h3><textarea class="scTxt" rows="5" placeholder="প্রতি লাইন = একটা দৃশ্য\nনব্বইয়ের দশকের কথা...\nআব্বা: পড়ালেখা শেষ কর!\nআম্মা: থাক, একটু দেখুক।\n[info] তখনকার হিসাব | money|দাম ৬০০০ টাকা ; person|৪০ জন দর্শক"></textarea><button class="sec" data-a="loadScript">স্ক্রিপ্ট থেকে দৃশ্য বানান</button></div>
+      <div class="card col"><h3>💾 প্রজেক্ট</h3><div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="saveP">সেভ (.json)</button><label class="sec small" style="cursor:pointer;padding:6px 10px;border-radius:8px">খুলুন<input type="file" accept=".json" class="pIn" hidden></label><button class="sec small" data-a="demoP">উদাহরণ</button><button class="sec small" data-a="newP">খালি</button></div></div>`;
+    const Q = (s) => U.$(s, sp2);
+    Q('.idea').oninput = (e) => { S.idea = e.target.value; };
+    Q('.genre').onchange = (e) => { P.genre = e.target.value; setModel(GENRES[P.genre].model); renderModel(); };
+    Q('.mins').onchange = (e) => { S.minutes = +e.target.value; }; Q('.lang').onchange = (e) => { S.lang = e.target.value; }; Q('.nch').onchange = (e) => { S.nChars = +e.target.value; };
+    B('aiStory').onclick = runAiStory; B('aiStop').onclick = () => { if (aiAbort) aiAbort.stop = true; };
+    const cs = B('copySeo'); if (cs) cs.onclick = () => { U.copy(`${S.title}\n\n${S.seo.description}\n\n${(S.seo.tags || []).join(', ')}`); U.toast('কপি হয়েছে'); };
+    B('loadScript').onclick = () => loadScript(Q('.scTxt').value);
+    B('saveP').onclick = () => U.text(JSON.stringify({ version: 2, ...P }, null, 1), 'cartoon-story.json', 'application/json');
+    Q('.pIn').onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('এটা এই টুলের প্রজেক্ট না'); const d = demoProject(); P = { ...d, ...j, story: { ...d.story, ...(j.story || {}) }, settings: { ...d.settings, ...(j.settings || {}) }, scenes: j.scenes.map((s) => baseScene(s)) }; clips.clear(); voiceMode = 'none'; selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; refreshAll(); } catch (err) { st.textContent = err.message; } };
+    B('demoP').onclick = () => { P = demoProject(P.model); clips.clear(); voiceMode = 'none'; selChar = P.chars[0].id; selScene = 1; t = 0; refreshAll(); };
+    B('newP').onclick = () => { const d = demoProject(P.model); P = { ...d, chars: [newChar({ name: 'ন্যারেটর', hair: 'side', voice: 'Charon' })], scenes: [baseScene({ start: 0, end: 4 })] }; clips.clear(); selChar = P.chars[0].id; selScene = 0; t = 0; refreshAll(); };
+  }
+  const log = (m) => { const el = U.$('.ailog', sp2); if (el) el.textContent = m; st.textContent = m; };
+  function charFromAi(c, i) { const look = c.look || {}; const female = look.female != null ? !!look.female : c.gender === 'female'; const used = new Set(P.chars.map((x) => x.voice)); const pool = female ? VOICES.female : VOICES.male; const v = pool.find((x) => !used.has(x)) || pool[i % pool.length]; return newChar({ ...look, female, name: c.name, rig: P.model === 'explainer' && !look.ghost ? 'stick' : 'round', voice: v, voiceStyle: c.voiceStyle || '', role: c.role || '' }); }
+  async function runAiStory() {
+    const S = P.story; const bar = U.$('.aibar', sp2); aiAbort = { stop: false }; const me = aiAbort;
+    try {
+      log('AI গল্পের প্ল্যান লিখছে…'); bar.style.width = '8%';
+      const outline = await aiOutline({ idea: S.idea, genre: P.genre, minutes: S.minutes, lang: S.lang, nChars: S.nChars }, (n) => log(`গল্পের প্ল্যান… (${n})`));
+      if (!outline.characters || !outline.parts) throw new Error('AI-র উত্তর অসম্পূর্ণ — আবার চেষ্টা করুন।');
+      const chars = []; P.chars = []; outline.characters.slice(0, 6).forEach((c, i) => { const ch = charFromAi(c, i); P.chars.push(ch); chars.push(ch); });
+      const byName = (nm) => { const n = String(nm || '').trim(); if (!n || /narrator|ন্যারেটর|বর্ণনা/i.test(n)) return null; let ch = P.chars.find((c) => c.name === n) || P.chars.find((c) => n.includes(c.name) || c.name.includes(n)); if (!ch) { ch = newChar({ name: n, rig: P.model === 'explainer' ? 'stick' : 'round', voice: VOICES.male[P.chars.length % VOICES.male.length] }); P.chars.push(ch); } return ch; };
+      const out = [baseScene({ type: 'title', text: outline.title || 'গল্প', emotion: outline.hook || '' })]; S.title = outline.title || ''; S.hook = outline.hook || ''; S.seo = outline.seo || null; S.thumb = outline.thumbnail || S.thumb;
+      const linesPer = Math.round((S.minutes * 11) / outline.parts.length); const stt = { prevTail: '', lastBg: '' };
+      for (let pi = 0; pi < outline.parts.length; pi += 1) {
+        if (me.stop) throw new Error('থামানো হয়েছে');
+        log(`AI পর্ব ${pi + 1}/${outline.parts.length} লিখছে…`); bar.style.width = `${10 + (pi / outline.parts.length) * 85}%`;
+        // eslint-disable-next-line no-await-in-loop
+        const part = await aiPart({ outline, index: pi, genre: P.genre, lang: S.lang, linesPerPart: linesPer, prevTail: stt.prevTail }, (n) => log(`পর্ব ${pi + 1}… (${n})`));
+        ingestPart(part, out, stt, byName, chars);
+      }
+      out.push(baseScene({ type: 'outro' }));
+      P.scenes = out; clips.clear(); voiceMode = 'none'; retimeAll(); selScene = 1; selChar = P.chars[0] ? P.chars[0].id : null; t = 0; bar.style.width = '100%';
+      refreshAll(); log(`✓ "${S.title}" — ${out.length}টা দৃশ্য, ${P.chars.length}টা চরিত্র তৈরি। এখন ধাপ ৪-এ AI ভয়েস বানান।`);
+    } catch (err) { log(`সমস্যা: ${err.message}`); }
+    setTimeout(() => { bar.style.width = '0'; }, 1500); aiAbort = null;
+  }
+  function ingestPart(part, out, stt, byName, chars) {
+  (part.scenes || []).forEach((scn) => {
+          const lines = (scn.lines || []).filter((l) => l && l.text);
+          if (scn.type === 'info' && scn.info) { const il = Array.isArray(scn.info.lines) ? scn.info.lines.join('\n') : String(scn.info.lines || ''); const text = lines.map((l) => l.text).join(' '); out.push(baseScene({ type: 'info', text, emotion: (lines[0] && lines[0].emotion) || '', info: { title: scn.info.title || '', layout: LAYOUTS[scn.info.layout] ? scn.info.layout : 'icons', lines: il } })); return; }
+          const bg = BGS[scn.bg] ? scn.bg : stt.lastBg || 'yard'; const light = LIGHTS[scn.light] ? scn.light : 'day';
+          const castIn = (scn.cast || []).map((k) => ({ ch: byName(k.name), expr: EXPR.includes(k.expr) ? k.expr : 'neutral', pose: POSES.includes(k.pose) ? k.pose : 'idle' })).filter((k) => k.ch);
+          lines.forEach((l, li) => {
+            const spk = byName(l.speaker); let cast = castIn.map((k) => ({ cid: k.ch.id, x: 0.5, expr: k.expr, pose: k.pose, dir: 1, enter: 'none' }));
+            if (spk && !cast.some((k) => k.cid === spk.id)) cast.push({ cid: spk.id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' });
+            if (!cast.length && chars[0]) cast = [{ cid: chars[0].id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }];
+            cast = cast.slice(0, 3);
+            const s = baseScene({ text: l.text, speaker: spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: li === 0 && bg !== stt.lastBg ? 'fade' : 'cut' });
+            relayout(s); out.push(s);
+          });
+          stt.lastBg = bg; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
+        });
+  }
+  function loadScript(text) { const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; list.forEach((s, i) => { if (s.type === 'story') autoDirect(i); }); clips.clear(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length}টা দৃশ্য তৈরি — ধাপ ৫-এ প্রতিটা ঠিক করে নিন।`; }
+  const applyInfoTag = (s) => { const m = s.text.match(/^\s*\[info\]\s*(.*)$/i); if (!m) return; const parts = m[1].split('|'); const title = parts.shift().trim(); const lines = parts.join('|').split(';').map((x) => x.trim()).filter(Boolean).join('\n'); s.type = 'info'; s.info = { title, layout: 'icons', lines }; s.text = ''; };
+
+  // ═══════════ ③ CHARACTERS ═══════════
   const cp = U.$('[data-p="chars"]', root);
   function avatar(ch, w = 64, h = 84, expr = 'neutral') { const c = U.canvas(w * 2, h * 2); const x = c.getContext('2d'); x.scale(2, 2); drawChar(x, ch, w / 2, h - 2, h / 360, { expr, pose: 'idle', t: 0 }); return c.toDataURL(); }
-  const opt = (arr, v, labels) => arr.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${labels ? labels[k] || k : k}</option>`).join('');
   function renderChars() {
     const ch = charById(selChar) || P.chars[0]; if (ch) selChar = ch.id;
     cp.innerHTML = `<div class="card col"><h3>🎭 চরিত্র (${P.chars.length})</h3>
-      <div class="row" style="flex-wrap:wrap;gap:6px">${P.chars.map((c) => `<button class="${c.id === selChar ? '' : 'sec'}" data-ch="${c.id}" style="padding:4px;display:flex;flex-direction:column;align-items:center;width:78px"><img src="${avatar(c)}" style="width:64px;height:84px"><span class="small" style="max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${U.esc(c.name)}</span></button>`).join('')}</div>
-      <div class="small muted">প্রিসেট থেকে নতুন চরিত্র:</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.keys(PRESETS).map((k) => `<button class="sec small" data-pre="${k}">+ ${k}</button>`).join('')}</div></div>
+      <div class="row" style="flex-wrap:wrap;gap:6px">${P.chars.map((c) => `<button class="${c.id === selChar ? '' : 'sec'}" data-ch="${c.id}" style="padding:4px;display:flex;flex-direction:column;align-items:center;width:78px"><img src="${avatar(c)}" style="width:64px;height:84px" alt=""><span class="small" style="max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${U.esc(c.name)}</span></button>`).join('')}</div>
+      <label>✨ AI দিয়ে চরিত্র বানান<textarea class="aiDesc" rows="2" placeholder="যেমন: ৬০ বছরের গ্রামের মাতবর, পাকা দাড়ি, সাদা পাঞ্জাবি, রাগী"></textarea></label><button class="sec small" data-a="aiChar">✨ চরিত্র বানাও</button>
+      <div class="small muted">অথবা প্রিসেট থেকে:</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.keys(PRESETS).map((k) => `<button class="sec small" data-pre="${k}">+ ${k}</button>`).join('')}</div></div>
     ${ch ? `<div class="card col ced"><h3>✏ ${U.esc(ch.name)}</h3>
       <div class="row" style="align-items:flex-start;gap:10px"><canvas class="bigav" width="300" height="420" style="width:150px;height:210px;background:#f3efe6;border-radius:12px"></canvas>
-      <div class="col" style="flex:1;gap:6px"><label>নাম<input data-f="name" value="${U.esc(ch.name)}"></label><label>বয়স<select data-f="age">${opt(AGES, ch.age, { child: 'শিশু', teen: 'কিশোর', adult: 'প্রাপ্তবয়স্ক', old: 'বৃদ্ধ' })}</select></label><label class="chk"><input type="checkbox" data-f="female" ${ch.female ? 'checked' : ''}> নারী</label><label>এক্সপ্রেশন দেখুন<select class="tryE">${opt(EXPR, 'neutral', EXPR_BN)}</select></label></div></div>
+      <div class="col" style="flex:1;gap:6px"><label>নাম<input data-f="name" value="${U.esc(ch.name)}"></label><label>ধরন<select data-f="rig"><option value="round" ${ch.rig !== 'stick' ? 'selected' : ''}>গোল-মাথা কার্টুন</option><option value="stick" ${ch.rig === 'stick' ? 'selected' : ''}>মাসকট (সাদা মাথা, স্টিক বডি)</option></select></label><label>বয়স<select data-f="age">${opt(AGES, ch.age, { child: 'শিশু', teen: 'কিশোর', adult: 'প্রাপ্তবয়স্ক', old: 'বৃদ্ধ' })}</select></label><label class="chk"><input type="checkbox" data-f="female" ${ch.female ? 'checked' : ''}> নারী</label><label>এক্সপ্রেশন দেখুন<select class="tryE">${opt(EXPR, 'neutral', EXPR_BN)}</select></label></div></div>
       <div class="small muted">গায়ের রং</div><div class="row" style="gap:4px">${SKINS.map((s) => `<button data-skin="${s}" style="width:30px;height:30px;padding:0;border-radius:50%;background:${s};border:${s === ch.skin ? '3px solid #111' : '1px solid #999'}"></button>`).join('')}<input type="color" data-f="skin" value="${ch.skin}"></div>
       <div class="row"><label style="flex:1">চুল<select data-f="hair">${opt(HAIR, ch.hair, { short: 'ছোট', side: 'সিঁথি', curly: 'কোঁকড়া', spiky: 'খাড়া', bald: 'টাক', long: 'লম্বা', bun: 'খোঁপা', braid: 'বেণী', hijab: 'হিজাব', ghost: 'ভূতের খোলা চুল' })}</select></label><label>রং<input type="color" data-f="hairColor" value="${ch.hairColor}"></label></div>
       <div class="row"><label style="flex:1">পোশাক<select data-f="outfit">${opt(OUTFITS, ch.outfit, { shirt: 'শার্ট', tshirt: 'টি-শার্ট', panjabi: 'পাঞ্জাবি', vest: 'স্যান্ডো গেঞ্জি', suit: 'স্যুট', sari: 'শাড়ি', kameez: 'সালোয়ার-কামিজ', burka: 'বোরকা', frock: 'ফ্রক', school: 'স্কুল ড্রেস' })}</select></label><label>রং<input type="color" data-f="top" value="${ch.top}"></label></div>
       <div class="row"><label style="flex:1">নিচে<select data-f="bottom">${opt(BOTTOMS, ch.bottom, { lungi: 'লুঙ্গি', pants: 'প্যান্ট', shorts: 'হাফপ্যান্ট', pajama: 'পায়জামা' })}</select></label><label>রং<input type="color" data-f="bottomColor" value="${ch.bottomColor}"></label></div>
       <div class="row"><label style="flex:1">দাড়ি-গোঁফ<select data-f="beard">${opt(['none', 'mustache', 'beard', 'white'], ch.beard, { none: 'নেই', mustache: 'গোঁফ', beard: 'দাড়ি', white: 'সাদা দাড়ি' })}</select></label><label style="flex:1">গামছা<select data-f="gamcha">${opt(['none', 'head', 'shoulder'], ch.gamcha, { none: 'নেই', head: 'মাথায়', shoulder: 'কাঁধে' })}</select></label></div>
-      <div class="row"><label class="chk"><input type="checkbox" data-f="glasses" ${ch.glasses ? 'checked' : ''}> চশমা</label><label class="chk"><input type="checkbox" data-f="bindi" ${ch.bindi ? 'checked' : ''}> টিপ</label><label class="chk"><input type="checkbox" data-f="ghost" ${ch.ghost ? 'checked' : ''}> ভূত (ফ্যাকাশে)</label></div>
-      <div class="row"><button class="sec small" data-a="dupChar">⧉ কপি</button><button class="sec small" data-a="libSave">💾 লাইব্রেরিতে রাখুন</button><button class="sec small" data-a="libLoad">📂 লাইব্রেরি থেকে</button><button class="sec small" data-a="delChar">✕ মুছুন</button></div></div>` : ''}`;
-    const big = U.$('.bigav', cp); const paintBig = () => { if (!big || !ch) return; const x = big.getContext('2d'); x.clearRect(0, 0, 300, 420); drawChar(x, ch, 150, 405, 1.12, { expr: U.$('.tryE', cp).value, pose: 'idle', t: performance.now() / 1000 }); }; paintBig();
+      <div class="row"><label class="chk"><input type="checkbox" data-f="glasses" ${ch.glasses ? 'checked' : ''}> চশমা</label><label class="chk"><input type="checkbox" data-f="bindi" ${ch.bindi ? 'checked' : ''}> টিপ</label><label class="chk"><input type="checkbox" data-f="ghost" ${ch.ghost ? 'checked' : ''}> ভূত</label></div>
+      <div class="row"><label style="flex:1">🎙 AI ভয়েস<select data-f="voice"><optgroup label="পুরুষ">${opt(VOICES.male, ch.voice)}</optgroup><optgroup label="নারী">${opt(VOICES.female, ch.voice)}</optgroup></select></label><button class="sec small" data-a="hear" style="align-self:flex-end">▶ শুনুন</button></div>
+      <label>কণ্ঠের ধরন<input data-f="voiceStyle" value="${U.esc(ch.voiceStyle || '')}" placeholder="যেমন: বয়স্ক, ভারী, রাগী"></label>
+      <div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="dupChar">⧉ কপি</button><button class="sec small" data-a="libSave">💾 লাইব্রেরিতে রাখুন</button><button class="sec small" data-a="libLoad">📂 লাইব্রেরি থেকে</button><button class="sec small" data-a="delChar">✕ মুছুন</button></div></div>` : ''}`;
+    const big = U.$('.bigav', cp); const paintBig = () => { if (!big || !ch) return; const x = big.getContext('2d'); x.clearRect(0, 0, 300, 420); drawChar(x, ch, 150, 405, 1.12, { expr: U.$('.tryE', cp).value, pose: 'idle', t: 0.4 }); }; paintBig();
     U.$$('[data-ch]', cp).forEach((b) => { b.onclick = () => { selChar = b.dataset.ch; renderChars(); }; });
-    U.$$('[data-pre]', cp).forEach((b) => { b.onclick = () => { const c2 = newChar({ ...PRESETS[b.dataset.pre], name: b.dataset.pre }); P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); }; });
+    U.$$('[data-pre]', cp).forEach((b) => { b.onclick = () => { const pr = PRESETS[b.dataset.pre]; const c2 = newChar({ rig: P.model === 'explainer' ? 'stick' : 'round', ...pr, name: b.dataset.pre, voice: pr.female ? VOICES.female[P.chars.length % 14] : VOICES.male[P.chars.length % 15] }); P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); }; });
     U.$$('[data-skin]', cp).forEach((b) => { b.onclick = () => { ch.skin = b.dataset.skin; renderChars(); draw(); }; });
+    B('aiChar').onclick = async (e) => { const d = U.$('.aiDesc', cp).value.trim(); if (!d) return; e.target.disabled = true; st.textContent = 'AI চরিত্র ডিজাইন করছে…'; try { const j = await aiCharacter(d, (n) => { st.textContent = `AI চরিত্র… (${n})`; }); const c2 = charFromAi(j, P.chars.length); P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); st.textContent = `✓ ${c2.name} তৈরি`; } catch (err) { st.textContent = `সমস্যা: ${err.message}`; } e.target.disabled = false; };
     const ced = U.$('.ced', cp);
     if (ced) {
-      ced.addEventListener('input', (e) => { const f = e.target.dataset.f; if (!f) { if (e.target.classList.contains('tryE')) paintBig(); return; } ch[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; paintBig(); draw(); });
-      ced.addEventListener('change', (e) => { if (e.target.dataset.f) { renderChars(); renderScenes(); } });
+      ced.addEventListener('input', (e) => { const f = e.target.dataset.f; if (!f) { if (e.target.classList.contains('tryE')) paintBig(); return; } ch[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (f === 'rig') ch.rigAuto = false; if (f === 'voice' || f === 'voiceStyle') return; paintBig(); draw(); });
+      ced.addEventListener('change', (e) => { const f = e.target.dataset.f; if (f && f !== 'voiceStyle') { renderChars(); renderScenes(); } });
+      B('hear').onclick = () => previewVoice(ch.voice, ch.voiceStyle, `আমি ${ch.name}। এইটা আমার গলা।`);
       B('dupChar').onclick = () => { const c2 = { ...ch, id: newChar().id, name: `${ch.name} ২` }; P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); };
       B('delChar').onclick = () => { if (P.chars.length <= 1) return; P.chars = P.chars.filter((c) => c.id !== ch.id); P.scenes.forEach((s) => { s.cast = s.cast.filter((k) => k.cid !== ch.id); if (s.speaker === ch.id) s.speaker = ''; }); selChar = P.chars[0].id; renderChars(); renderScenes(); draw(); };
       B('libSave').onclick = () => { let lib = []; try { lib = JSON.parse(localStorage.getItem('cartoonChars') || '[]'); } catch { lib = []; } lib = lib.filter((c) => c.name !== ch.name); lib.push(ch); try { localStorage.setItem('cartoonChars', JSON.stringify(lib.slice(-60))); U.toast('লাইব্রেরিতে রাখা হলো'); } catch { U.toast('Could not save'); } };
@@ -226,122 +382,138 @@ export function mount(root) {
     }
   }
 
-  // ── scenes tab ──
+  // ═══════════ ④ VOICE ═══════════
+  const vp = U.$('[data-p="voice"]', root);
+  const voiceFor = (sc) => { const ch = charById(sc.speaker); if (ch) return { voice: ch.voice || 'Puck', style: [ch.voiceStyle, sc.emotion].filter(Boolean).join(', ') }; return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; };
+  const clipKey = (sc) => { const v = voiceFor(sc); return `${stripName(sc.text)}|${v.voice}|${v.style}`; };
+  async function makeClip(sc, signal) { const v = voiceFor(sc); const ab = await tts(stripName(sc.text), v.voice, v.style, signal); const ac = new (window.AudioContext || window.webkitAudioContext)(); try { const buf = await ac.decodeAudioData(ab); clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc) }); } finally { ac.close(); } }
+  async function previewVoice(vname, style, text) { try { st.textContent = 'ভয়েস বানানো হচ্ছে…'; const ab = await tts(text, vname, style); const ac = new AudioContext(); const buf = await ac.decodeAudioData(ab); const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(); s.onended = () => ac.close(); st.textContent = `▶ ${vname}`; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'AI ভয়েসের জন্য Gemini API key লাগবে — API Settings (/api) পেজে key যোগ করুন।' : `সমস্যা: ${err.message}`; } }
+  function renderVoice() {
+    const hasKey = !!geminiKey(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info') && stripName(s.text).trim()); const done = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
+    vp.innerHTML = `<div class="card col"><h3>🎙 AI ভয়েস (Gemini TTS, বাংলা)</h3>
+      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? '✓ Gemini key পাওয়া গেছে — প্রতিটা চরিত্র নিজের কণ্ঠে কথা বলবে।' : '✗ Gemini key পাওয়া যায়নি। <a href="/api">API Settings</a> পেজে একটা Gemini key যোগ করুন (Google AI Studio থেকে ফ্রি key পাওয়া যায়)। অথবা নিচে নিজের রেকর্ড করা ভয়েস দিন।'}</div>
+      <div class="row"><label style="flex:1">ন্যারেটরের কণ্ঠ<select class="nv"><optgroup label="পুরুষ">${opt(VOICES.male, P.settings.narratorVoice)}</optgroup><optgroup label="নারী">${opt(VOICES.female, P.settings.narratorVoice)}</optgroup></select></label><button class="sec small" data-a="hearN" style="align-self:flex-end">▶ শুনুন</button></div>
+      <label>ন্যারেশনের ধরন<input class="ns" value="${U.esc(P.settings.narratorStyle)}" placeholder="যেমন: শান্ত গল্পকথক, আবেগী"></label>
+      <div class="small muted">চরিত্রদের কণ্ঠ ধাপ ৩-এ প্রতিটা চরিত্রে বাছাই করা যায়। প্রতিটা লাইনের "আবেগ" (emotion) অনুযায়ী বলার ধরন বদলায়।</div>
+      <div class="row"><button data-a="genVoice" ${hasKey ? '' : 'disabled'}>🎙 সব লাইনের ভয়েস বানান (${done}/${need.length})</button><button class="sec" data-a="stopVoice">থামান</button></div>
+      <div class="progress"><div class="vbar"></div></div><div class="small muted vlog">ভয়েস তৈরি হলে প্রতিটা দৃশ্যের সময় ভয়েসের দৈর্ঘ্য অনুযায়ী নিজে থেকে মিলে যাবে।</div></div>
+    <div class="card col"><h3>🎤 নিজের ভয়েস দিন</h3><input type="file" accept="audio/*" class="vIn"><div class="small muted">পুরো গল্পের রেকর্ড করা ভয়েস (MP3/WAV)। সাথে SRT দিলে দৃশ্য ঠিক সময়ে মিলবে।</div>
+      <input type="file" accept=".srt,.vtt,.txt" class="sIn"><textarea class="srtTxt" rows="3" placeholder="SRT পেস্ট করুন…"></textarea><label class="chk"><input type="checkbox" class="autoD" checked> অটো-ডিরেক্ট (লেখা দেখে চরিত্র/ব্যাকগ্রাউন্ড/আলো)</label><button class="sec" data-a="loadSrt">SRT থেকে দৃশ্য বানান</button></div>
+    <div class="card col"><h3>🎵 ব্যাকগ্রাউন্ড মিউজিক</h3><input type="file" accept="audio/*" class="mIn"><label>ভলিউম <input type="range" class="mVol" min="0" max="0.6" step="0.01" value="${P.settings.musicVol}"></label><button class="sec small" data-a="clrAudio">সব অডিও সরান</button></div>`;
+    const Q = (s) => U.$(s, vp);
+    Q('.nv').onchange = (e) => { P.settings.narratorVoice = e.target.value; }; Q('.ns').oninput = (e) => { P.settings.narratorStyle = e.target.value; };
+    B('hearN').onclick = () => previewVoice(P.settings.narratorVoice, P.settings.narratorStyle, 'সেই দিনের কথা আমি আজও ভুলতে পারি নাই।');
+    B('genVoice').onclick = async () => {
+      const todo = need.filter((s) => !(clips.has(s.id) && clips.get(s.id).key === clipKey(s))); if (!todo.length) { retimeAll(); voiceMode = 'ai'; draw(); return; }
+      aiAbort = { stop: false }; const me = aiAbort; const ctl = new AbortController(); me.ctl = ctl; let n = 0; let failed = 0; const bar = Q('.vbar');
+      const worker = async () => { while (todo.length && !me.stop) { const sc = todo.shift(); try { await makeClip(sc, ctl.signal); } catch (err) { if (err.message === 'NO_KEY' || /rejected|quota/.test(err.message)) { me.stop = true; Q('.vlog').textContent = err.message === 'NO_KEY' ? 'Gemini key নেই।' : err.message; return; } failed += 1; } n += 1; bar.style.width = `${(n / need.length) * 100}%`; Q('.vlog').textContent = `ভয়েস ${n}/${todo.length + n} তৈরি${failed ? ` · ${failed}টা ব্যর্থ (আবার চাপলে শুধু বাকিগুলো হবে)` : ''}`; } };
+      await Promise.all([worker(), worker()]);
+      voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); refreshAll(); renderVoice(); st.textContent = `✓ ভয়েস তৈরি — টাইমলাইন ভয়েসের সাথে মেলানো হয়েছে (${fmt(total())})।`;
+      aiAbort = null;
+    };
+    B('stopVoice').onclick = () => { if (aiAbort) { aiAbort.stop = true; if (aiAbort.ctl) aiAbort.ctl.abort(); } };
+    Q('.vIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; st.textContent = 'ভয়েস পড়া হচ্ছে…'; try { voice = await U.decodeAudio(f); env = envelope(voice); voiceMode = 'upload'; st.textContent = `✓ ${f.name} — ${fmt(voice.duration)}। এখন SRT দিন।`; draw(); } catch (err) { st.textContent = `ভয়েস পড়া যায়নি: ${err.message}`; } };
+    Q('.sIn').onchange = async (e) => { const f = e.target.files[0]; if (f) Q('.srtTxt').value = await f.text(); };
+    Q('.mIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { music = await U.decodeAudio(f); st.textContent = `মিউজিক: ${f.name}`; } catch (err) { st.textContent = err.message; } };
+    Q('.mVol').oninput = (e) => { P.settings.musicVol = +e.target.value; };
+    B('clrAudio').onclick = () => { voice = null; music = null; env = null; clips.clear(); voiceMode = 'none'; retimeAll(); refreshAll(); renderVoice(); };
+    B('loadSrt').onclick = () => { const txt = Q('.srtTxt').value.replace(/\r/g, ''); const list = []; txt.split(/\n\s*\n/).forEach((b) => { const lines = b.split('\n').filter((l) => l.trim() && !/^WEBVTT/.test(l)); const ti = lines.findIndex((l) => l.includes('-->')); if (ti < 0) return; const [a, z] = lines[ti].split('-->'); const s = baseScene({ start: parseTime(a), end: parseTime(z), text: lines.slice(ti + 1).join(' ').replace(/<[^>]+>/g, '').trim() }); applyInfoTag(s); list.push(s); }); if (!list.length) { st.textContent = 'SRT-তে কোনো লাইন পাওয়া যায়নি।'; return; } list.sort((x, y) => x.start - y.start); for (let i = 0; i < list.length - 1; i += 1) if (list[i + 1].start - list[i].end < 0.6) list[i].end = list[i + 1].start; P.scenes = list; clips.clear(); if (Q('.autoD').checked) list.forEach((s, i) => { if (s.type === 'story') autoDirect(i); }); selScene = 0; t = 0; refreshAll(); st.textContent = `✓ ${list.length}টা দৃশ্য — ভয়েসের সময় অনুযায়ী।`; };
+  }
+  const parseTime = (s) => { const m = s.trim().match(/(?:(\d+):)?(\d+):(\d+)[,.](\d+)/); if (!m) return 0; return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 10 ** m[4].length; };
+
+  // ═══════════ ⑤ SCENES ═══════════
   const sp = U.$('[data-p="scenes"]', root);
   function renderScenes() {
     const sc = vis()[selScene]; const n = vis().length;
     sp.innerHTML = `<div class="card col"><div class="row" style="align-items:center"><h3 style="flex:1">🎬 দৃশ্য ${n ? selScene + 1 : 0} / ${n}</h3><button class="sec small" data-a="prevS">◀</button><button class="sec small" data-a="nextS">▶</button></div>
-      <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ নতুন দৃশ্য</button><button class="sec small" data-a="dupS">⧉ কপি</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕ মুছুন</button><button class="sec small" data-a="auto1">🪄 এই দৃশ্য অটো</button></div></div>
+      <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ নতুন</button><button class="sec small" data-a="dupS">⧉ কপি</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕</button><button class="sec small" data-a="auto1">🪄 অটো সাজাও</button></div></div>
     ${sc ? `<div class="card col sed">
-      <div class="row"><label>শুরু (s)<input type="number" step="0.1" data-s="start" value="${sc.start.toFixed(2)}" style="width:80px"></label><label>শেষ (s)<input type="number" step="0.1" data-s="end" value="${sc.end.toFixed(2)}" style="width:80px"></label><label style="flex:1">ধরন<select data-s="type"><option value="story" ${sc.type === 'story' ? 'selected' : ''}>গল্পের দৃশ্য</option><option value="info" ${sc.type === 'info' ? 'selected' : ''}>ইনফো / হিসাব স্ক্রিন</option></select></label></div>
-      <label>লেখা / ডায়লগ <span class="small muted">("নাম: কথা" লিখলে ঐ চরিত্র কথা বলবে)</span><textarea data-s="text" rows="3">${U.esc(sc.text)}</textarea></label>
-      ${sc.type === 'story' ? `<div class="row"><label style="flex:1">কে কথা বলছে<select data-s="speaker"><option value="">— ন্যারেটর —</option>${P.chars.map((c) => `<option value="${c.id}" ${c.id === sc.speaker ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select></label><label style="flex:1">ব্যাকগ্রাউন্ড<select data-s="bg">${opt(Object.keys(BGS), sc.bg, BGS)}</select></label></div>
-      <div class="row"><label style="flex:1">আলো<select data-s="light">${opt(Object.keys(LIGHTS), sc.light, LIGHTS)}</select></label><label style="flex:1">ক্যামেরা<select data-s="cam">${opt(Object.keys(CAMS), sc.cam, CAMS)}</select></label></div>` : `<div class="row"><label style="flex:1">শিরোনাম<input data-i="title" value="${U.esc(sc.info.title)}"></label><label>লেআউট<select data-i="layout">${opt(Object.keys(LAYOUTS), sc.info.layout, LAYOUTS)}</select></label></div>
-      <label>লাইন <span class="small muted">(প্রতি লাইনে: আইকন|লেখা — অথবা লেখা|মান। আইকন: ${ICONS.join(', ')})</span><textarea data-i="lines" rows="5">${U.esc(sc.info.lines)}</textarea></label>`}
-      <div class="row"><label style="flex:1">ট্রানজিশন<select data-s="trans">${opt(Object.keys(TRANS), sc.trans, TRANS)}</select></label><label style="flex:1">সাউন্ড ইফেক্ট<select data-s="sfx">${opt(Object.keys(SFX), sc.sfx, SFX)}</select></label></div></div>
-    ${sc.type === 'story' ? `<div class="card col"><h3>👥 এই দৃশ্যে কারা</h3>${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px"><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b></label>${k ? `<select data-k="dir" title="মুখ কোন দিকে"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
-        ${k ? `<div class="row" style="margin-top:4px"><label style="flex:1">অবস্থান<input type="range" data-k="x" min="0.05" max="0.95" step="0.01" value="${k.x}"></label></div><div class="row"><label style="flex:1">মুখের ভাব<select data-k="expr">${opt(EXPR, k.expr, EXPR_BN)}</select></label><label style="flex:1">ভঙ্গি<select data-k="pose">${opt(POSES, k.pose, POSE_BN)}</select></label><label style="flex:1">ঢোকা/বের হওয়া<select data-k="enter">${opt(['none', 'left', 'right', 'exitL', 'exitR'], k.enter, { none: '—', left: 'বাম থেকে ঢুকবে', right: 'ডান থেকে ঢুকবে', exitL: 'বামে বের হবে', exitR: 'ডানে বের হবে' })}</select></label></div>` : ''}</div>`; }).join('')}
-      <button class="sec small" data-a="relayout">↔ সমান দূরত্বে সাজান</button></div>` : ''}` : '<div class="card small muted">কোনো দৃশ্য নেই — "+ নতুন দৃশ্য" চাপুন অথবা SRT ইমপোর্ট করুন।</div>'}`;
-    const mutate = (fn) => { fn(); draw(); };
-    U.$('[data-a="prevS"]', sp).onclick = () => { selScene = Math.max(0, selScene - 1); t = vis()[selScene] ? vis()[selScene].start + 0.5 : 0; renderScenes(); draw(); };
-    U.$('[data-a="nextS"]', sp).onclick = () => { selScene = Math.min(n - 1, selScene + 1); t = vis()[selScene] ? vis()[selScene].start + 0.5 : 0; renderScenes(); draw(); };
-    U.$('[data-a="addS"]', sp).onclick = () => { const prev = vis()[selScene]; const start = prev ? prev.end : 0; const ns = { ...(prev ? JSON.parse(JSON.stringify(prev)) : { cast: [], bg: 'yard', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', type: 'story', info: { title: '', layout: 'icons', lines: '' }, speaker: '' }), id: sid(), start, end: start + 4, text: '' }; vis().splice(selScene + 1, 0, ns); retime(selScene + 1); selScene += prev ? 1 : 0; renderScenes(); draw(); };
-    U.$('[data-a="dupS"]', sp).onclick = () => { if (!sc) return; const d = JSON.parse(JSON.stringify(sc)); d.id = sid(); const len = sc.end - sc.start; d.start = sc.end; d.end = sc.end + len; vis().splice(selScene + 1, 0, d); retime(selScene + 1); selScene += 1; renderScenes(); draw(); };
-    U.$('[data-a="delS"]', sp).onclick = () => { if (!sc) return; vis().splice(selScene, 1); selScene = clamp(selScene, 0, vis().length - 1); renderScenes(); draw(); };
-    const swap = (d) => { const j = selScene + d; if (!sc || j < 0 || j >= n) return; const a = vis()[selScene]; const b = vis()[j]; const keepA = [a.start, a.end]; const keepB = [b.start, b.end]; const tmpText = a.text; a.text = b.text; b.text = tmpText; [a.start, a.end] = keepA; [b.start, b.end] = keepB; const fields = ['speaker', 'cast', 'bg', 'light', 'cam', 'trans', 'sfx', 'type', 'info']; fields.forEach((f) => { const tmp = a[f]; a[f] = b[f]; b[f] = tmp; }); selScene = j; renderScenes(); draw(); };
-    U.$('[data-a="upS"]', sp).onclick = () => swap(-1); U.$('[data-a="downS"]', sp).onclick = () => swap(1);
-    U.$('[data-a="auto1"]', sp).onclick = () => { if (!sc) return; autoDirect(selScene); renderScenes(); draw(); };
+      <div class="row"><label style="flex:1">ধরন<select data-s="type">${opt(Object.keys(TYPES), sc.type, TYPES)}</select></label><label>সময়<input type="number" step="0.1" data-s="dur" value="${(sc.end - sc.start).toFixed(1)}" style="width:70px" title="সেকেন্ড"></label></div>
+      <label>${sc.type === 'title' ? 'টাইটেল' : sc.type === 'outro' ? 'লেখা (ঐচ্ছিক)' : 'ডায়লগ / ন্যারেশন'}<textarea data-s="text" rows="3">${U.esc(sc.text)}</textarea></label>
+      ${sc.type !== 'outro' ? `<div class="row"><label style="flex:1">${sc.type === 'title' ? 'সাবটাইটেল / হুক' : 'বলার আবেগ (AI ভয়েসের জন্য)'}<input data-s="emotion" value="${U.esc(sc.emotion || '')}" placeholder="যেমন: দুঃখী, ধীরে"></label></div>` : ''}
+      ${sc.type === 'story' || sc.type === 'info' ? `<div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="regen">🎙 এই লাইনের ভয়েস</button><button class="sec small" data-imp="আরও আবেগী ও নাটকীয় করো">✨ আরও আবেগী</button><button class="sec small" data-imp="ছোট ও শক্তিশালী করো">✨ ছোট করো</button><button class="sec small" data-imp="মজার করো">✨ মজার</button></div>` : ''}
+      ${sc.type === 'story' ? `<div class="row"><label style="flex:1">কে বলছে<select data-s="speaker"><option value="">— ন্যারেটর —</option>${P.chars.map((c) => `<option value="${c.id}" ${c.id === sc.speaker ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select></label><label style="flex:1">ব্যাকগ্রাউন্ড<select data-s="bg">${opt(Object.keys(BGS), sc.bg, BGS)}</select></label></div>
+      <div class="row"><label style="flex:1">আলো<select data-s="light">${opt(Object.keys(LIGHTS), sc.light, LIGHTS)}</select></label><label style="flex:1">ক্যামেরা<select data-s="cam">${opt(Object.keys(CAMS), sc.cam, CAMS)}</select></label></div>
+      <div class="row"><label style="flex:1">পরিবেশ<select data-s="particles"><option value="auto" ${sc.particles === 'auto' ? 'selected' : ''}>অটো</option>${opt(Object.keys(PARTICLES), sc.particles, PARTICLES)}</select></label></div>` : ''}
+      ${sc.type === 'info' ? `<div class="row"><label style="flex:1">শিরোনাম<input data-i="title" value="${U.esc(sc.info.title)}"></label><label>লেআউট<select data-i="layout">${opt(Object.keys(LAYOUTS), sc.info.layout, LAYOUTS)}</select></label></div><label>লাইন <span class="small muted">(আইকন|লেখা অথবা লেখা|মান — আইকন: ${ICONS.join(', ')})</span><textarea data-i="lines" rows="5">${U.esc(sc.info.lines)}</textarea></label>` : ''}
+      <div class="row"><label style="flex:1">ট্রানজিশন<select data-s="trans">${opt(Object.keys(TRANS), sc.trans, TRANS)}</select></label><label style="flex:1">সাউন্ড<select data-s="sfx">${opt(Object.keys(SFX), sc.sfx, SFX)}</select></label></div></div>
+    ${sc.type === 'story' ? `<div class="card col"><h3>👥 এই দৃশ্যে কারা</h3>${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px" alt=""><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b></label>${k ? `<select data-k="dir" title="মুখ কোন দিকে"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
+        ${k ? `<div class="row" style="margin-top:4px"><label style="flex:1">অবস্থান<input type="range" data-k="x" min="0.05" max="0.95" step="0.01" value="${k.x}"></label></div><div class="row"><label style="flex:1">মুখ<select data-k="expr">${opt(EXPR, k.expr, EXPR_BN)}</select></label><label style="flex:1">ভঙ্গি<select data-k="pose">${opt(POSES, k.pose, POSE_BN)}</select></label><label style="flex:1">ঢোকা/বের<select data-k="enter">${opt(['none', 'left', 'right', 'exitL', 'exitR'], k.enter, { none: '—', left: 'বাম থেকে ঢুকবে', right: 'ডান থেকে ঢুকবে', exitL: 'বামে বের', exitR: 'ডানে বের' })}</select></label></div>` : ''}</div>`; }).join('')}
+      <button class="sec small" data-a="relayout">↔ সমান দূরত্বে সাজান</button></div>` : ''}` : '<div class="card small muted">কোনো দৃশ্য নেই।</div>'}`;
+    const go = (i) => { selScene = clamp(i, 0, n - 1); t = vis()[selScene] ? vis()[selScene].start + 0.6 : 0; renderScenes(); draw(); };
+    U.$('[data-a="prevS"]', sp).onclick = () => go(selScene - 1); U.$('[data-a="nextS"]', sp).onclick = () => go(selScene + 1);
+    U.$('[data-a="addS"]', sp).onclick = () => { const prev = vis()[selScene]; const ns = prev ? { ...JSON.parse(JSON.stringify(prev)), id: sid(), text: '', type: prev.type === 'title' || prev.type === 'outro' ? 'story' : prev.type } : baseScene({}); vis().splice(selScene + 1, 0, baseScene(ns)); retimeAll(); go(selScene + 1); };
+    U.$('[data-a="dupS"]', sp).onclick = () => { if (!sc) return; const d = JSON.parse(JSON.stringify(sc)); d.id = sid(); vis().splice(selScene + 1, 0, d); retimeAll(); go(selScene + 1); };
+    U.$('[data-a="delS"]', sp).onclick = () => { if (!sc) return; vis().splice(selScene, 1); clips.delete(sc.id); retimeAll(); go(selScene); };
+    const move = (d) => { const j = selScene + d; if (!sc || j < 0 || j >= n) return; const arr = vis(); [arr[selScene], arr[j]] = [arr[j], arr[selScene]]; retimeAll(); go(j); };
+    U.$('[data-a="upS"]', sp).onclick = () => move(-1); U.$('[data-a="downS"]', sp).onclick = () => move(1);
+    U.$('[data-a="auto1"]', sp).onclick = () => { if (!sc || sc.type !== 'story') return; autoDirect(selScene); renderScenes(); draw(); };
     if (!sc) return;
+    const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { rg.disabled = true; st.textContent = 'ভয়েস বানানো হচ্ছে…'; try { await makeClip(sc); voiceMode = 'ai'; retimeAll(); refreshAll(); st.textContent = '✓ এই লাইনের ভয়েস তৈরি'; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'Gemini key লাগবে (API Settings)।' : `সমস্যা: ${err.message}`; } rg.disabled = false; };
+    U.$$('[data-imp]', sp).forEach((b) => { b.onclick = async () => { b.disabled = true; st.textContent = 'AI লাইন উন্নত করছে…'; try { sc.text = await aiImproveLine(stripName(sc.text), b.dataset.imp, P.story.lang); clips.delete(sc.id); renderScenes(); draw(); st.textContent = '✓ লাইন বদলানো হয়েছে (ভয়েস আবার বানাতে হবে)'; } catch (err) { st.textContent = `সমস্যা: ${err.message}`; } b.disabled = false; }; });
     const sed = U.$('.sed', sp);
-    sed.addEventListener('input', (e) => { const k = e.target.dataset.s; const ik = e.target.dataset.i; if (k) mutate(() => { sc[k] = k === 'start' || k === 'end' ? Math.max(0, +e.target.value) : e.target.value; if (k === 'end' && sc.end <= sc.start) sc.end = sc.start + 0.5; }); if (ik) mutate(() => { sc.info[ik] = e.target.value; }); });
-    sed.addEventListener('change', (e) => { const k = e.target.dataset.s; if (k === 'type' || k === 'speaker') { if (k === 'speaker' && sc.speaker && !sc.cast.some((q) => q.cid === sc.speaker)) { sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } renderScenes(); draw(); } if (k === 'start' || k === 'end') { vis().sort((a, b) => a.start - b.start); selScene = vis().indexOf(sc); renderScenes(); draw(); } });
-    U.$$('[data-cc]', sp).forEach((row) => { const cid = row.dataset.cc; row.addEventListener('input', (e) => { const kk = e.target.dataset.k; if (!kk) return; if (kk === 'in') { if (e.target.checked) sc.cast.push({ cid, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); else sc.cast = sc.cast.filter((q) => q.cid !== cid); relayout(sc); renderScenes(); draw(); return; } const k = sc.cast.find((q) => q.cid === cid); if (!k) return; k[kk] = kk === 'x' ? +e.target.value : kk === 'dir' ? +e.target.value : e.target.value; draw(); }); });
+    sed.addEventListener('input', (e) => { const k = e.target.dataset.s; const ik = e.target.dataset.i; if (k === 'dur') { const d = Math.max(0.5, +e.target.value || 1); sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = e.target.value; draw(); } if (ik) { sc.info[ik] = e.target.value; draw(); } });
+    sed.addEventListener('change', (e) => { const k = e.target.dataset.s; if (k === 'type' || k === 'speaker') { if (k === 'speaker' && sc.speaker && !sc.cast.some((q) => q.cid === sc.speaker)) { sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } renderScenes(); draw(); } if (k === 'text') drawTimeline(); });
+    U.$$('[data-cc]', sp).forEach((row) => { const cid = row.dataset.cc; row.addEventListener('input', (e) => { const kk = e.target.dataset.k; if (!kk) return; if (kk === 'in') { if (e.target.checked) sc.cast.push({ cid, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); else sc.cast = sc.cast.filter((q) => q.cid !== cid); relayout(sc); renderScenes(); draw(); return; } const k = sc.cast.find((q) => q.cid === cid); if (!k) return; k[kk] = kk === 'x' || kk === 'dir' ? +e.target.value : e.target.value; draw(); }); });
     const rl = U.$('[data-a="relayout"]', sp); if (rl) rl.onclick = () => { relayout(sc); renderScenes(); draw(); };
   }
+  function retimeFrom(i) { const sc = vis(); for (let k = i + 1; k < sc.length; k += 1) { const len = sc[k].end - sc[k].start; sc[k].start = sc[k - 1].end; sc[k].end = sc[k].start + len; } }
   function relayout(sc) { const xs = layoutX(sc.cast.length); sc.cast.sort((a, b) => a.x - b.x).forEach((k, i) => { k.x = xs[i]; k.dir = xs[i] <= 0.5 ? 1 : -1; if (sc.cast.length === 1) k.dir = 1; }); }
-  function retime(from) { const sc = vis(); for (let i = Math.max(1, from); i < sc.length; i += 1) { if (sc[i].start < sc[i - 1].end) { const len = sc[i].end - sc[i].start; sc[i].start = sc[i - 1].end; sc[i].end = sc[i].start + len; } } }
-
-  // auto-direct one scene from its text
   function autoDirect(i) {
-    const sc = vis()[i]; const prev = vis()[i - 1]; const txt = String(sc.text || '');
-    const m = txt.match(/^\s*([^:：\n]{1,24})[:：]/); let spk = ''; if (m) { const nm = m[1].trim(); let ch = P.chars.find((c) => c.name === nm); if (!ch && nm.length <= 14) { const pre = Object.keys(PRESETS).find((k) => nm.includes(k)); ch = newChar({ ...(pre ? PRESETS[pre] : {}), name: nm }); P.chars.push(ch); } if (ch) spk = ch.id; }
-    sc.type = 'story'; sc.speaker = spk;
-    const found = (list) => { const hit = list.find(([re]) => re.test(txt)); return hit ? hit[1] : null; };
-    sc.bg = found(KEY_BG) || (prev && prev.type === 'story' ? prev.bg : sc.bg || 'yard');
-    sc.light = found(KEY_LIGHT) || (prev && prev.type === 'story' && prev.bg === sc.bg ? prev.light : 'day');
-    sc.sfx = found(KEY_SFX) || 'none';
-    let cast = prev && prev.type === 'story' && prev.bg === sc.bg ? prev.cast.map((k) => ({ ...k, expr: 'neutral', pose: 'idle', enter: 'none' })) : [];
+    const sc = vis()[i]; const prev = vis().slice(0, i).reverse().find((s) => s.type === 'story'); const txt = String(sc.text || '');
+    const m = txt.match(/^\s*([^:：\n]{1,24})[:：]/); let spk = ''; if (m) { const nm = m[1].trim(); let ch = P.chars.find((c) => c.name === nm); if (!ch && nm.length <= 14) { const pre = Object.keys(PRESETS).find((k) => nm.includes(k)); ch = newChar({ ...(pre ? PRESETS[pre] : {}), name: nm, voice: VOICES.male[P.chars.length % 15] }); P.chars.push(ch); } if (ch) { spk = ch.id; sc.text = txt.replace(/^\s*[^:：\n]{1,24}[:：]\s*/, ''); } }
+    sc.speaker = spk; const found = (list) => { const hit = list.find(([re]) => re.test(txt)); return hit ? hit[1] : null; };
+    sc.bg = found(KEY_BG) || (prev ? prev.bg : sc.bg || 'yard'); sc.light = found(KEY_LIGHT) || (prev && prev.bg === sc.bg ? prev.light : P.model === 'horror' ? 'night' : 'day'); sc.sfx = found(KEY_SFX) || 'none';
+    let cast = prev && prev.bg === sc.bg ? prev.cast.map((k) => ({ ...k, expr: 'neutral', pose: 'idle', enter: 'none' })) : [];
     if (spk && !cast.some((k) => k.cid === spk)) cast.push({ cid: spk, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' });
-    if (!cast.length) cast = [{ cid: P.chars[0].id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }];
+    if (!cast.length && P.chars[0]) cast = [{ cid: P.chars[0].id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }];
     if (cast.length > 3) cast = cast.filter((k) => k.cid === spk).concat(cast.filter((k) => k.cid !== spk)).slice(0, 3);
-    sc.cast = cast; relayout(sc);
-    const ex = found(KEY_EXPR); cast.forEach((k) => { if (k.cid === spk || cast.length === 1) { if (ex) k.expr = ex; if (/!/.test(txt) && !ex) k.expr = 'surprised'; if (/সালাম|আসসালামু/.test(txt)) k.pose = 'wave'; if (/দেখ|ওই যে|ঐ যে/.test(txt)) k.pose = 'point'; if (/ফোন/.test(txt)) k.pose = 'phone'; if (/আল্লাহ|দোয়া|মাফ/.test(txt)) k.pose = 'pray'; } else if (ex === 'cry' || ex === 'sad') k.expr = 'sad'; });
-    if (sc.light === 'horror' && /হঠাৎ|চিৎকার|দেখি/.test(txt)) sc.cam = 'shake'; else sc.cam = 'auto';
-    if (prev && prev.bg !== sc.bg) sc.trans = 'fade'; else sc.trans = 'cut';
+    sc.cast = cast; relayout(sc); const ex = found(KEY_EXPR);
+    cast.forEach((k) => { if (k.cid === spk || cast.length === 1) { if (ex) k.expr = ex; if (/!/.test(txt) && !ex) k.expr = 'surprised'; if (/সালাম/.test(txt)) k.pose = 'wave'; if (/দেখ|ওই যে|ঐ যে/.test(txt)) k.pose = 'point'; if (/ফোন/.test(txt)) k.pose = 'phone'; if (/আল্লাহ|দোয়া|মাফ/.test(txt)) k.pose = 'pray'; if (ex === 'cry') k.pose = 'cry'; } else if (ex === 'cry' || ex === 'sad') k.expr = 'sad'; });
+    sc.cam = sc.light === 'horror' && /হঠাৎ|চিৎকার/.test(txt) ? 'shake' : 'auto'; sc.trans = prev && prev.bg !== sc.bg ? 'fade' : 'cut';
   }
 
-  // ── import tab ──
-  const ip = U.$('[data-p="import"]', root);
-  ip.innerHTML = `<div class="card col"><h3>🎙 ভয়েস-ওভার</h3><input type="file" accept="audio/*" class="vIn"><div class="small muted vInfo">MP3 / WAV / M4A — মুখ নাড়া (lip-sync) এই ভয়েস থেকে হবে।</div>
-      <h3>🎵 ব্যাকগ্রাউন্ড মিউজিক</h3><input type="file" accept="audio/*" class="mIn"><label>মিউজিক ভলিউম <input type="range" class="mVol" min="0" max="0.6" step="0.01" value="${P.settings.musicVol}"></label><button class="sec small" data-a="clrAudio">অডিও সরান</button></div>
-    <div class="card col"><h3>📄 SRT / সাবটাইটেল</h3><input type="file" accept=".srt,.vtt,.txt" class="sIn"><textarea class="srtTxt" rows="5" placeholder="1\n00:00:00,000 --> 00:00:03,500\nআব্বা: পড়ালেখা শেষ কর!\n\n2\n..."></textarea>
-      <label class="chk"><input type="checkbox" class="autoD" checked> অটো-ডিরেক্ট (চরিত্র, ব্যাকগ্রাউন্ড, আলো, এক্সপ্রেশন লেখা দেখে বাছাই)</label><button data-a="loadSrt">SRT থেকে দৃশ্য বানান</button></div>
-    <div class="card col"><h3>📝 শুধু স্ক্রিপ্ট (SRT না থাকলে)</h3><textarea class="scTxt" rows="6" placeholder="প্রতি লাইন = একটা দৃশ্য\nনব্বইয়ের দশকের কথা...\nআব্বা: পড়ালেখা শেষ কর!\nআম্মা: থাক, একটু দেখুক।\n[info] তখনকার হিসাব | money|দাম ৬০০০ টাকা ; person|৪০ জন দর্শক"></textarea>
-      <div class="small muted">ভয়েস দেওয়া থাকলে পুরো ভয়েসের দৈর্ঘ্য লেখার পরিমাণ অনুযায়ী ভাগ হবে; না থাকলে পড়ার গতি ধরে সময় বসবে।</div><button class="sec" data-a="loadScript">স্ক্রিপ্ট থেকে দৃশ্য বানান</button><button class="sec small" data-a="autoAll">🪄 সব দৃশ্য আবার অটো-ডিরেক্ট</button></div>
-    <div class="card col"><h3>💾 প্রজেক্ট</h3><div class="row"><button class="sec small" data-a="saveP">প্রজেক্ট সেভ (.json)</button><label class="sec small" style="cursor:pointer">প্রজেক্ট খুলুন<input type="file" accept=".json" class="pIn" hidden></label><button class="sec small" data-a="newP">খালি প্রজেক্ট</button><button class="sec small" data-a="demoP">উদাহরণ</button></div></div>`;
-  const IQ = (s) => U.$(s, ip);
-  IQ('.vIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; st.textContent = 'ভয়েস পড়া হচ্ছে…'; try { voice = await U.decodeAudio(f); env = envelope(voice); IQ('.vInfo').textContent = `✓ ${f.name} — ${fmt(voice.duration)}`; st.textContent = 'ভয়েস যোগ হয়েছে। এখন SRT বা স্ক্রিপ্ট দিন।'; draw(); } catch (err) { st.textContent = `ভয়েস পড়া যায়নি: ${err.message}`; } };
-  IQ('.mIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { music = await U.decodeAudio(f); st.textContent = `মিউজিক: ${f.name}`; } catch (err) { st.textContent = err.message; } };
-  IQ('.mVol').oninput = (e) => { P.settings.musicVol = +e.target.value; };
-  U.$('[data-a="clrAudio"]', ip).onclick = () => { voice = null; music = null; env = null; IQ('.vInfo').textContent = 'অডিও সরানো হয়েছে'; };
-  IQ('.sIn').onchange = async (e) => { const f = e.target.files[0]; if (f) IQ('.srtTxt').value = await f.text(); };
-  const parseTime = (s) => { const m = s.trim().match(/(?:(\d+):)?(\d+):(\d+)[,.](\d+)/); if (!m) return 0; return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 10 ** m[4].length; };
-  const baseScene = (o) => ({ id: sid(), speaker: '', cast: [], bg: 'yard', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', type: 'story', info: { title: '', layout: 'icons', lines: '' }, ...o });
-  const applyInfoTag = (s) => { const m = s.text.match(/^\s*\[info\]\s*(.*)$/i); if (!m) return; const parts = m[1].split('|'); const title = parts.shift().trim(); const lines = parts.join('|').split(';').map((x) => x.trim()).filter(Boolean).join('\n'); s.type = 'info'; s.info = { title, layout: 'icons', lines }; s.text = ''; };
-  function loadScenes(list) { P.scenes = list; selScene = 0; t = 0; if (IQ('.autoD').checked) list.forEach((s, i) => { if (s.type !== 'info') autoDirect(i); }); renderChars(); renderScenes(); draw(); st.textContent = `✓ ${list.length}টা দৃশ্য তৈরি হয়েছে — "দৃশ্য" ট্যাবে প্রতিটা ঠিক করে নিন।`; }
-  U.$('[data-a="loadSrt"]', ip).onclick = () => { const txt = IQ('.srtTxt').value.replace(/\r/g, ''); const blocks = txt.split(/\n\s*\n/); const list = []; blocks.forEach((b) => { const lines = b.split('\n').filter((l) => l.trim() && !/^WEBVTT/.test(l)); const ti = lines.findIndex((l) => l.includes('-->')); if (ti < 0) return; const [a, z] = lines[ti].split('-->'); const text = lines.slice(ti + 1).join(' ').replace(/<[^>]+>/g, '').trim(); const s = baseScene({ start: parseTime(a), end: parseTime(z), text }); applyInfoTag(s); list.push(s); }); if (!list.length) { st.textContent = 'SRT-তে কোনো লাইন পাওয়া যায়নি।'; return; } list.sort((x, y) => x.start - y.start); for (let i = 0; i < list.length - 1; i += 1) if (list[i + 1].start - list[i].end < 0.6) list[i].end = list[i + 1].start; loadScenes(list); };
-  U.$('[data-a="loadScript"]', ip).onclick = () => { const lines = IQ('.scTxt').value.split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const weights = lines.map((l) => Math.max(18, l.length)); const sum = weights.reduce((a, b) => a + b, 0); const totalDur = voice ? voice.duration : sum * 0.085; let acc = 0; const list = lines.map((l, i) => { const d = (weights[i] / sum) * totalDur; const s = baseScene({ start: acc, end: acc + Math.max(1.2, d), text: l }); acc += Math.max(1.2, d); applyInfoTag(s); return s; }); loadScenes(list); };
-  U.$('[data-a="autoAll"]', ip).onclick = () => { vis().forEach((s, i) => { if (s.type !== 'info') autoDirect(i); }); renderChars(); renderScenes(); draw(); st.textContent = 'সব দৃশ্য অটো-ডিরেক্ট হয়েছে।'; };
-  U.$('[data-a="saveP"]', ip).onclick = () => U.text(JSON.stringify({ version: 1, ...P }, null, 1), 'cartoon-story.json', 'application/json');
-  IQ('.pIn').onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('এটা এই টুলের প্রজেক্ট না'); P = { chars: j.chars, scenes: j.scenes, settings: { ...P.settings, ...(j.settings || {}) } }; selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; renderChars(); renderScenes(); syncExport(); draw(); } catch (err) { st.textContent = err.message; } };
-  U.$('[data-a="newP"]', ip).onclick = () => { P = { chars: [newChar({ name: 'ন্যারেটর', hair: 'side' })], scenes: [baseScene({ start: 0, end: 4, text: '' })], settings: P.settings }; selChar = P.chars[0].id; selScene = 0; t = 0; renderChars(); renderScenes(); draw(); };
-  U.$('[data-a="demoP"]', ip).onclick = () => { P = demoProject(); selChar = P.chars[0].id; selScene = 0; t = 0; renderChars(); renderScenes(); syncExport(); draw(); };
-
-  // ── export tab ──
+  // ═══════════ ⑥ EXPORT ═══════════
   const ep = U.$('[data-p="export"]', root);
   ep.innerHTML = `<div class="card col"><h3>📐 ফরম্যাট</h3><div class="row"><label>অনুপাত<select data-x="aspect"><option value="16:9">16:9 (YouTube)</option><option value="9:16">9:16 (Shorts/Reels)</option><option value="1:1">1:1</option></select></label><label>রেজোলিউশন<select data-x="res"><option value="720">720p</option><option value="1080">1080p</option></select></label><label>FPS<select data-x="fps"><option>24</option><option>30</option></select></label></div>
       <div class="row"><label>ফাইল<select data-x="format"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><label>কোয়ালিটি<select data-x="quality"><option value="medium">মাঝারি (ছোট ফাইল)</option><option value="high">ভালো</option></select></label></div></div>
-    <div class="card col"><h3>💬 সাবটাইটেল ও ব্র্যান্ড</h3><div class="row"><label style="flex:1">ডায়লগ দেখানো<select data-x="subs"><option value="bubble">স্পিচ বাবল (ন্যারেশন নিচে)</option><option value="bottom">সব নিচে সাবটাইটেল</option><option value="none">কিছু না</option></select></label><label>সাইজ<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label></div><label>ওয়াটারমার্ক<input data-x="watermark" value="${U.esc(P.settings.watermark)}"></label></div>
+    <div class="card col"><h3>💬 ক্যাপশন ও ব্র্যান্ড</h3><label>ডায়লগ দেখানো<select data-x="subs">${opt(Object.keys(SUBS), P.settings.subs, SUBS)}</select></label><label>সাইজ<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label>
+      <div class="row"><label style="flex:1">ওয়াটারমার্ক<input data-x="watermark" value="${U.esc(P.settings.watermark)}"></label><label style="flex:1">চ্যানেলের নাম (শেষ স্ক্রিন)<input data-x="channel" value="${U.esc(P.settings.channel)}"></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" data-x="autoLook" ${P.settings.autoLook ? 'checked' : ''}> অন্যরা বক্তার দিকে তাকাবে</label><label class="chk"><input type="checkbox" data-x="gestures" ${P.settings.gestures ? 'checked' : ''}> কথা বলার সময় হাত নড়বে</label></div></div>
     <div class="card col"><h3>🎬 ভিডিও এক্সপোর্ট</h3><div class="row"><label>দৃশ্য থেকে<input type="number" data-x="from" min="1" value="1" style="width:70px"></label><label>পর্যন্ত<input type="number" data-x="to" min="1" value="999" style="width:70px"></label></div>
-      <div class="small muted">লম্বা গল্প (২০–৩০ মিনিট) কয়েক ভাগে এক্সপোর্ট করলে দ্রুত হয় ও মেমরি কম লাগে। 720p / 24fps / মাঝারি সবচেয়ে দ্রুত।</div>
-      <div class="row"><button data-a="export">● ভিডিও এক্সপোর্ট</button><button class="sec" data-a="cancel">বাতিল</button></div><div class="progress"><div></div></div><div class="small muted est"></div></div>
-    <div class="card col"><h3>🖼 থাম্বনেইল</h3><label>বড় লেখা<input class="thT" value="জানালার ওপাশের টিভি"></label><label>ছোট লেখা<input class="thS" value="পুরা গল্প"></label><div class="row"><label>রং<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">থাম্বনেইল PNG (1280×720)</button><button class="sec" data-a="frame">এই ফ্রেম PNG</button></div></div>
-    <div class="card col"><h3>📄 অন্যান্য</h3><button class="sec small" data-a="srtOut">দৃশ্যগুলো SRT হিসেবে ডাউনলোড</button></div>`;
-  function syncExport() { const w = U.$('[data-x="watermark"]', ep); if (w) w.value = P.settings.watermark || ''; const s = U.$('[data-x="subs"]', ep); if (s) s.value = P.settings.subs || 'bubble'; }
-  syncExport();
-  ep.addEventListener('input', (e) => { const k = e.target.dataset.x; if (k === 'subs' || k === 'watermark') P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; draw(); });
+      <div class="small muted">লম্বা গল্প কয়েক ভাগে এক্সপোর্ট করলে দ্রুত হয়। 720p / 24fps / মাঝারি সবচেয়ে দ্রুত।</div>
+      <div class="row"><button data-a="export">● ভিডিও এক্সপোর্ট</button><button class="sec" data-a="cancel">বাতিল</button></div><div class="progress"><div class="ebar"></div></div><div class="small muted est"></div></div>
+    <div class="card col"><h3>🖼 থাম্বনেইল</h3><label>বড় লেখা<input class="thT" value=""></label><label>ছোট লেখা<input class="thS" value=""></label><div class="row"><label>রং<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">থাম্বনেইল PNG (1280×720)</button><button class="sec" data-a="frame">এই ফ্রেম PNG</button></div></div>
+    <div class="card col"><h3>📄 অন্যান্য</h3><div class="row"><button class="sec small" data-a="srtOut">SRT ডাউনলোড</button><button class="sec small" data-a="scriptOut">স্ক্রিপ্ট (.txt)</button></div></div>`;
+  function syncExport() { const set = (k, v) => { const el = U.$(`[data-x="${k}"]`, ep); if (el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } }; set('watermark', P.settings.watermark || ''); set('channel', P.settings.channel || ''); set('subs', P.settings.subs || 'auto'); set('autoLook', P.settings.autoLook); set('gestures', P.settings.gestures); U.$('.thT', ep).value = (P.story.thumb && P.story.thumb.title) || P.story.title || ''; U.$('.thS', ep).value = (P.story.thumb && P.story.thumb.sub) || ''; }
+  ep.addEventListener('input', (e) => { const k = e.target.dataset.x; if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures') P.settings[k] = e.target.checked; draw(); });
   const XV = () => Object.fromEntries(U.$$('[data-x]', ep).map((el) => [el.dataset.x, el.value]));
-  const bar = U.$('.progress div', ep);
-  async function mixAudio(a, b) { const sr = 44100; const len = Math.max(1, Math.round((b - a) * sr)); const oc = new OfflineAudioContext(2, len, sr); const mix = oc.createGain(); mix.connect(oc.destination); let any = false; if (voice) { const s = oc.createBufferSource(); s.buffer = voice; s.connect(mix); s.start(0, Math.min(a, voice.duration)); any = true; } if (music) { const s = oc.createBufferSource(); s.buffer = music; s.loop = true; const g = oc.createGain(); const mv = P.settings.musicVol; g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(mv, 1.2); g.gain.setValueAtTime(mv, Math.max(1.2, b - a - 1.5)); g.gain.linearRampToValueAtTime(0, b - a); s.connect(g); g.connect(mix); s.start(0, a % music.duration); any = true; } vis().forEach((s) => { if (s.sfx && s.sfx !== 'none' && s.start >= a && s.start < b) { playSfx(oc, mix, s.sfx, s.start - a, Math.min(s.end, b) - s.start); any = true; } }); return any ? oc.startRendering() : null; }
-  U.$('[data-a="export"]', ep).onclick = async (e) => {
-    const v = XV(); const sc = vis(); if (!sc.length) return; const i0 = clamp((+v.from || 1) - 1, 0, sc.length - 1); const i1 = clamp((+v.to || sc.length) - 1, i0, sc.length - 1); const a = sc[i0].start; const b = sc[i1].end; const [W, H] = dims(+v.res); const fps = +v.fps;
+  const bar = U.$('.ebar', ep);
+  async function mixAudio(a, b) { const sr = 44100; const len = Math.max(1, Math.round((b - a) * sr)); const oc = new OfflineAudioContext(2, len, sr); const mix = oc.createGain(); mix.connect(oc.destination); let any = voiceMode !== 'none'; scheduleVoice(oc, mix, a, 0); if (music) { const s = oc.createBufferSource(); s.buffer = music; s.loop = true; const g = oc.createGain(); const mv = P.settings.musicVol; g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(mv, 1.2); g.gain.setValueAtTime(mv, Math.max(1.2, b - a - 1.5)); g.gain.linearRampToValueAtTime(0, b - a); s.connect(g); g.connect(mix); s.start(0, a % music.duration); any = true; } vis().forEach((s) => { if (s.sfx && s.sfx !== 'none' && s.start >= a && s.start < b) { playSfx(oc, mix, s.sfx, s.start - a, Math.min(s.end, b) - s.start); any = true; } }); return any ? oc.startRendering() : null; }
+  B('export').onclick = async (e) => {
+    const v = XV(); const sc = vis(); if (!sc.length) return; const i0 = clamp((+v.from || 1) - 1, 0, sc.length - 1); const i1 = clamp((+v.to || sc.length) - 1, i0, sc.length - 1); const a = sc[i0].start; const b2 = sc[i1].end; const [W, H] = dims(+v.res); const fps = +v.fps;
     const cv = U.canvas(W, H); const cx = cv.getContext('2d'); e.target.disabled = true; abort = new AbortController(); playing = false; stopAudio(); const t1 = performance.now();
-    try { st.textContent = 'অডিও মিক্স হচ্ছে…'; const audio = await mixAudio(a, b); const r = await U.encodeVideo(cv, { fps, duration: b - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (p) => { bar.style.width = `${p * 100}%`; const el = (performance.now() - t1) / 1000; U.$('.est', ep).textContent = p > 0.02 ? `${Math.round(p * 100)}% — বাকি আনুমানিক ${fmt((el / p) * (1 - p))}` : 'শুরু হচ্ছে…'; } }); U.download(r.blob, `cartoon_story_${i0 + 1}-${i1 + 1}_${W}x${H}.${r.ext}`); st.textContent = `✓ ভিডিও তৈরি (${(r.blob.size / 1048576).toFixed(1)} MB)`; } catch (err) { st.textContent = err.message === 'Cancelled' ? 'বাতিল করা হয়েছে' : `সমস্যা: ${err.message}`; }
+    try { st.textContent = 'অডিও মিক্স হচ্ছে…'; const audio = await mixAudio(a, b2); const r = await U.encodeVideo(cv, { fps, duration: b2 - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (p) => { bar.style.width = `${p * 100}%`; const el = (performance.now() - t1) / 1000; U.$('.est', ep).textContent = p > 0.02 ? `${Math.round(p * 100)}% — বাকি আনুমানিক ${fmt((el / p) * (1 - p))}` : 'শুরু হচ্ছে…'; } }); U.download(r.blob, `cartoon_story_${i0 + 1}-${i1 + 1}_${W}x${H}.${r.ext}`); st.textContent = `✓ ভিডিও তৈরি (${(r.blob.size / 1048576).toFixed(1)} MB)`; } catch (err) { st.textContent = err.message === 'Cancelled' ? 'বাতিল করা হয়েছে' : `সমস্যা: ${err.message}`; }
     e.target.disabled = false; bar.style.width = '0'; abort = null;
   };
-  U.$('[data-a="cancel"]', ep).onclick = () => { if (abort) abort.abort(); };
-  U.$('[data-a="frame"]', ep).onclick = async () => { const [W, H] = dims(+XV().res); const c = U.canvas(W, H); frame(c.getContext('2d'), W, H, t); U.download(await U.canvasBlob(c), `frame_${W}x${H}.png`); };
-  U.$('[data-a="thumb"]', ep).onclick = async () => {
-    const W = 1280; const H = 720; const c = U.canvas(W, H); const x = c.getContext('2d'); const keepSubs = P.settings.subs; const keepWm = P.settings.watermark; P.settings.subs = 'none'; P.settings.watermark = ''; const keepAsp = U.$('[data-x="aspect"]', ep).value; U.$('[data-x="aspect"]', ep).value = '16:9'; frame(x, W, H, t); P.settings.subs = keepSubs; P.settings.watermark = keepWm; U.$('[data-x="aspect"]', ep).value = keepAsp;
+  B('cancel').onclick = () => { if (abort) abort.abort(); };
+  B('frame').onclick = async () => { const [W, H] = dims(+XV().res); const c = U.canvas(W, H); frame(c.getContext('2d'), W, H, t); U.download(await U.canvasBlob(c), `frame_${W}x${H}.png`); };
+  B('thumb').onclick = async () => {
+    const W = 1280; const H = 720; const c = U.canvas(W, H); const x = c.getContext('2d'); const keep = { subs: P.settings.subs, wm: P.settings.watermark }; P.settings.subs = 'none'; P.settings.watermark = ''; const asp = U.$('[data-x="aspect"]', ep); const keepA = asp.value; asp.value = '16:9';
+    const si = vis()[sceneAt(t)].type === 'story' ? t : (vis().find((s) => s.type === 'story') || { start: 0 }).start + 1; frame(x, W, H, si); P.settings.subs = keep.subs; P.settings.watermark = keep.wm; asp.value = keepA;
     const g = x.createLinearGradient(0, 0, 0, H * 0.45); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.45);
     const T = U.$('.thT', ep).value; const Sx = U.$('.thS', ep).value; x.textAlign = 'center'; x.textBaseline = 'middle'; let fs = 112; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; while (x.measureText(T).width > W * 0.92 && fs > 50) { fs -= 4; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; }
-    x.lineJoin = 'round'; x.lineWidth = fs * 0.16; x.strokeStyle = '#000'; x.strokeText(T, W / 2, 105); x.fillStyle = U.$('.thC', ep).value; x.fillText(T, W / 2, 105);
+    x.lineJoin = 'round'; x.lineWidth = fs * 0.16; x.strokeStyle = '#000'; x.strokeText(T, W / 2, 105); x.fillStyle = P.model === 'horror' ? '#ff2b2b' : U.$('.thC', ep).value; x.fillText(T, W / 2, 105);
     if (Sx) { x.font = `800 44px "${FONT}", sans-serif`; const tw = x.measureText(Sx).width + 40; x.fillStyle = '#d6202a'; x.beginPath(); x.roundRect(W - tw - 40, H - 100, tw, 62, 10); x.fill(); x.fillStyle = '#fff'; x.fillText(Sx, W - tw / 2 - 40, H - 68); }
     U.download(await U.canvasBlob(c), 'thumbnail_1280x720.png');
   };
-  U.$('[data-a="srtOut"]', ep).onclick = () => { const ts = (s) => { const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const sec = Math.floor(s % 60); const ms = Math.round((s % 1) * 1000); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')},${String(ms).padStart(3, '0')}`; }; U.text(vis().map((s, i) => `${i + 1}\n${ts(s.start)} --> ${ts(s.end)}\n${s.text}\n`).join('\n'), 'story.srt'); };
+  const ts = (s) => { const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const sec = Math.floor(s % 60); const ms = Math.round((s % 1) * 1000); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')},${String(ms).padStart(3, '0')}`; };
+  const who = (s) => { const ch = charById(s.speaker); return ch ? `${ch.name}: ` : ''; };
+  B('srtOut').onclick = () => U.text(vis().filter((s) => stripName(s.text)).map((s, i) => `${i + 1}\n${ts(s.start)} --> ${ts(s.end)}\n${stripName(s.text)}\n`).join('\n'), 'story.srt');
+  B('scriptOut').onclick = () => U.text(`${P.story.title || ''}\n\n${vis().filter((s) => s.type === 'story' || s.type === 'info').map((s) => `${who(s)}${stripName(s.text)}`).join('\n')}`, 'story-script.txt');
 
-  renderChars(); renderScenes(); draw();
+  function refreshAll() { renderModel(); renderStory(); renderChars(); renderScenes(); syncExport(); draw(); }
+  refreshAll();
   const ro = new ResizeObserver(() => draw()); ro.observe(pv.parentElement);
-  return () => { playing = false; cancelAnimationFrame(raf); stopAudio(); ro.disconnect(); if (abort) abort.abort(); };
+  return () => { playing = false; cancelAnimationFrame(raf); stopAudio(); ro.disconnect(); if (abort) abort.abort(); if (aiAbort) aiAbort.stop = true; };
 }

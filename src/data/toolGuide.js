@@ -426,10 +426,10 @@ const TOOL_GUIDE = [
     route: '/tools/cartoon-story',
     category: 'Video',
     tagline: "Bangla 2D cartoon story videos from your voice-over + SRT — characters, lip-sync, bubbles, MP4.",
-    what: "Turn a voice-over and an SRT (or a plain script) into a flat 2D cartoon story video: build characters (age, skin, hair, sari/lungi/panjabi/burka, beard, gamcha, glasses), place them in 16 village, home, city and horror backgrounds, and they talk with lip-sync from your voice. Speech bubbles, Bangla subtitles, lighting (night, lantern, horror, flashback), camera moves, sound effects, info/calculation screens and a thumbnail maker are built in.",
+    what: "Type a story idea and AI writes the full story (characters, scenes, dialogue, info screens), designs the characters and voices every line in Bangla with Gemini TTS — or use your own script, SRT and voice-over. Three style models (family drama, horror, finance explainer) and 13 genres. It then becomes a flat 2D cartoon story video: build characters (age, skin, hair, sari/lungi/panjabi/burka, beard, gamcha, glasses), place them in 16 village, home, city and horror backgrounds, and they talk with lip-sync from your voice. Speech bubbles, Bangla subtitles, lighting (night, lantern, horror, flashback), camera moves, sound effects, info/calculation screens and a thumbnail maker are built in.",
     how: [
-      "Create your characters (or use the presets).",
-      "Add your voice-over, then load the SRT or paste the script — scenes are created and auto-directed.",
+      "Pick a style model and genre, type your idea and press ✨ AI — story, characters and scenes are created.",
+      "Generate AI voices (Gemini key in API Settings) or add your own voice-over + SRT.",
       "Fix each scene: who is in it, who speaks, expression, pose, background, light and camera.",
       "Export MP4 (16:9 for YouTube or 9:16 for Shorts) and a thumbnail.",
     ],

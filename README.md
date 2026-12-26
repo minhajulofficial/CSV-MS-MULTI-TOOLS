@@ -96,3 +96,12 @@ character builder (age, skin, 10 hair styles incl. hijab, sari/lungi/panjabi/bur
 16 backgrounds (home rooms, village yard, thatched hut, road + rickshaw, field, pond, shop, market, school, hospital, office, city, graveyard), lighting (night, lantern, horror, flashback),
 auto-direct from the text (`আব্বা: ...`, রাত, রান্নাঘর, কান্না …), lip-sync from the voice-over loudness, speech bubbles / Bangla subtitles, camera moves, synthetic SFX,
 info screens (icons, bullets, counter, comparison bars, cost table), MP4/WebM 16:9 · 9:16 · 1:1, scene-range export for long stories, thumbnail maker, project JSON and a character library.
+
+### Cartoon Story Maker v2 — AI pipeline
+
+- 3 style models: **Family drama**, **Horror**, **Finance/Business explainer** (stick-figure mascot rig, word-highlight captions) and 13 genres.
+- **AI story**: idea/prompt box → outline + part-by-part scenes through the site's AI router (`runVisionAi`: Gemini / Groq / Mistral / OpenRouter / Cloudflare with fallback). Also writes title, hook, thumbnail text and YouTube SEO.
+- **AI characters** from a text description; **AI line rewrite** (more emotional / shorter / funnier).
+- **AI voice**: Gemini TTS (Bangla), per-character voices + narrator, emotion per line, timeline auto-synced to the audio, lip-sync from each clip. Needs a Gemini key in **API Settings** (`/api`).
+- Title card and subscribe outro, ambient particles, parallax + camera drift, talking gestures, listeners look at the speaker, slide/zoom transitions.
+- Home page: new **AI Video Studio** section with a live preview rendered by the same engine.
