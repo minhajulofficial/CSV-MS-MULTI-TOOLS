@@ -5,7 +5,8 @@ import {
   WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES,
   newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor,
 } from './cartoon_art';
-import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, geminiKey } from './cartoon_ai';
+import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, geminiKey, geminiKeyCount } from './cartoon_ai';
+import { runVoiceBatch } from './cartoon_tts';
 
 const FONT = 'Hind Siliguri';
 const LIGHTS = { day: 'দিন', evening: 'বিকেল / সন্ধ্যা', night: 'রাত', lantern: 'রাত + হারিকেন', horror: 'হরর (অন্ধকার)', flashback: 'ফ্ল্যাশব্যাক (সেপিয়া)' };
@@ -386,12 +387,12 @@ export function mount(root) {
   const vp = U.$('[data-p="voice"]', root);
   const voiceFor = (sc) => { const ch = charById(sc.speaker); if (ch) return { voice: ch.voice || 'Puck', style: [ch.voiceStyle, sc.emotion].filter(Boolean).join(', ') }; return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; };
   const clipKey = (sc) => { const v = voiceFor(sc); return `${stripName(sc.text)}|${v.voice}|${v.style}`; };
-  async function makeClip(sc, signal) { const v = voiceFor(sc); const ab = await tts(stripName(sc.text), v.voice, v.style, signal); const ac = new (window.AudioContext || window.webkitAudioContext)(); try { const buf = await ac.decodeAudioData(ab); clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc) }); } finally { ac.close(); } }
+  async function makeClip(sc, signal, onNote) { const v = voiceFor(sc); const ab = await tts(stripName(sc.text), v.voice, v.style, signal, onNote); const ac = new (window.AudioContext || window.webkitAudioContext)(); try { const buf = await ac.decodeAudioData(ab); clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc) }); } finally { ac.close(); } }
   async function previewVoice(vname, style, text) { try { st.textContent = 'ভয়েস বানানো হচ্ছে…'; const ab = await tts(text, vname, style); const ac = new AudioContext(); const buf = await ac.decodeAudioData(ab); const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(); s.onended = () => ac.close(); st.textContent = `▶ ${vname}`; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'AI ভয়েসের জন্য Gemini API key লাগবে — API Settings (/api) পেজে key যোগ করুন।' : `সমস্যা: ${err.message}`; } }
   function renderVoice() {
     const hasKey = !!geminiKey(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info') && stripName(s.text).trim()); const done = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
     vp.innerHTML = `<div class="card col"><h3>🎙 AI ভয়েস (Gemini TTS, বাংলা)</h3>
-      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? '✓ Gemini key পাওয়া গেছে — প্রতিটা চরিত্র নিজের কণ্ঠে কথা বলবে।' : '✗ Gemini key পাওয়া যায়নি। <a href="/api">API Settings</a> পেজে একটা Gemini key যোগ করুন (Google AI Studio থেকে ফ্রি key পাওয়া যায়)। অথবা নিচে নিজের রেকর্ড করা ভয়েস দিন।'}</div>
+      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? `✓ Gemini key পাওয়া গেছে (${geminiKeyCount()}টা) — প্রতিটা চরিত্র নিজের কণ্ঠে কথা বলবে। একটা key-র quota শেষ হলে নিজে থেকে পরের key-তে switch হবে; key বেশি হলে ভয়েস তাড়াতাড়ি হবে।` : '✗ Gemini key পাওয়া যায়নি। <a href="/api">API Settings</a> পেজে একটা Gemini key যোগ করুন (Google AI Studio থেকে ফ্রি key পাওয়া যায়)। অথবা নিচে নিজের রেকর্ড করা ভয়েস দিন।'}</div>
       <div class="row"><label style="flex:1">ন্যারেটরের কণ্ঠ<select class="nv"><optgroup label="পুরুষ">${opt(VOICES.male, P.settings.narratorVoice)}</optgroup><optgroup label="নারী">${opt(VOICES.female, P.settings.narratorVoice)}</optgroup></select></label><button class="sec small" data-a="hearN" style="align-self:flex-end">▶ শুনুন</button></div>
       <label>ন্যারেশনের ধরন<input class="ns" value="${U.esc(P.settings.narratorStyle)}" placeholder="যেমন: শান্ত গল্পকথক, আবেগী"></label>
       <div class="small muted">চরিত্রদের কণ্ঠ ধাপ ৩-এ প্রতিটা চরিত্রে বাছাই করা যায়। প্রতিটা লাইনের "আবেগ" (emotion) অনুযায়ী বলার ধরন বদলায়।</div>
@@ -405,10 +406,26 @@ export function mount(root) {
     B('hearN').onclick = () => previewVoice(P.settings.narratorVoice, P.settings.narratorStyle, 'সেই দিনের কথা আমি আজও ভুলতে পারি নাই।');
     B('genVoice').onclick = async () => {
       const todo = need.filter((s) => !(clips.has(s.id) && clips.get(s.id).key === clipKey(s))); if (!todo.length) { retimeAll(); voiceMode = 'ai'; draw(); return; }
-      aiAbort = { stop: false }; const me = aiAbort; const ctl = new AbortController(); me.ctl = ctl; let n = 0; let failed = 0; const bar = Q('.vbar');
-      const worker = async () => { while (todo.length && !me.stop) { const sc = todo.shift(); try { await makeClip(sc, ctl.signal); } catch (err) { if (err.message === 'NO_KEY' || /rejected|quota/.test(err.message)) { me.stop = true; Q('.vlog').textContent = err.message === 'NO_KEY' ? 'Gemini key নেই।' : err.message; return; } failed += 1; } n += 1; bar.style.width = `${(n / need.length) * 100}%`; Q('.vlog').textContent = `ভয়েস ${n}/${todo.length + n} তৈরি${failed ? ` · ${failed}টা ব্যর্থ (আবার চাপলে শুধু বাকিগুলো হবে)` : ''}`; } };
-      await Promise.all([worker(), worker()]);
-      voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); refreshAll(); renderVoice(); st.textContent = `✓ ভয়েস তৈরি — টাইমলাইন ভয়েসের সাথে মেলানো হয়েছে (${fmt(total())})।`;
+      aiAbort = { stop: false }; const me = aiAbort; const ctl = new AbortController(); me.ctl = ctl;
+      const bar = Q('.vbar'); const log = Q('.vlog'); const already = need.length - todo.length;
+      const note = (msg) => { if (log) log.textContent = msg; };
+      // A failed line never stops the batch: key switching + pacing happen
+      // inside tts(); here we only count done/failed/pending honestly.
+      const result = await runVoiceBatch(todo, (sc) => makeClip(sc, ctl.signal, note), {
+        concurrency: 2,
+        shouldStop: () => me.stop,
+        onProgress: ({ done, failed, pending }) => {
+          const processed = already + done + failed;
+          if (bar) bar.style.width = `${Math.round((processed / Math.max(1, need.length)) * 100)}%`;
+          note(`ভয়েস তৈরি ${already + done}/${need.length} · ব্যর্থ ${failed} · বাকি ${pending}`);
+        },
+      });
+      voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); refreshAll(); renderVoice();
+      const doneTotal = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
+      if (result.noKey) st.textContent = '✗ Gemini key নেই — API Settings (/api) পেজে key যোগ করুন।';
+      else if (doneTotal >= need.length) st.textContent = `✓ সব ভয়েস তৈরি (${doneTotal}/${need.length}) — টাইমলাইন ভয়েসের সাথে মেলানো হয়েছে (${fmt(total())})।`;
+      else if (me.stop) st.textContent = `⏸ থামানো হয়েছে — ভয়েস ${doneTotal}/${need.length} তৈরি। আবার বাটন চাপলে শুধু বাকিগুলো হবে।`;
+      else st.textContent = `⚠ ভয়েস ${doneTotal}/${need.length} তৈরি, ${result.failed}টা ব্যর্থ — বাকিগুলো থামেনি, সব চেষ্টা হয়েছে। আবার বাটন চাপলে শুধু ব্যর্থ/বাকিগুলো আবার হবে (quota ফিরলে বা নতুন key যোগ করলে সফল হবে)।`;
       aiAbort = null;
     };
     B('stopVoice').onclick = () => { if (aiAbort) { aiAbort.stop = true; if (aiAbort.ctl) aiAbort.ctl.abort(); } };

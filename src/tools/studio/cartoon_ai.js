@@ -1,8 +1,10 @@
 // Cartoon Story Maker — AI layer.
 // Story + character writing goes through the site's own multi-provider AI router (runVisionAi:
 // Gemini / Groq / Mistral / OpenRouter / Cloudflare with key rotation and fallback).
-// Voices use Gemini TTS with the user's (or admin-provided) Gemini key.
-import { runVisionAi, getApiKeys, getAdminKeys } from '../../services/aiApi';
+// Voices use Gemini TTS (the only enabled free provider with Bangla TTS),
+// rotating across ALL available Gemini keys — see cartoon_tts.js.
+import { runVisionAi, getApiKeys, getAdminKeys, buildAttemptPlan, isProviderEnabled } from '../../services/aiApi';
+import { createTtsEngine } from './cartoon_tts';
 
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -98,42 +100,36 @@ Return ONLY JSON: {"text":"..."}`;
   const j = await ask(prompt, 400, onNote); return j.text || text;
 }
 
-// ── Gemini TTS ──
-export function geminiKey() { const k = getApiKeys(); const a = getAdminKeys(); return k.gemini || a.gemini || ''; }
-const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
-function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i); return u; }
-function pcmToWav(pcm, rate = 24000) { const h = new ArrayBuffer(44); const v = new DataView(h); const w = (o, s) => { for (let i = 0; i < s.length; i += 1) v.setUint8(o + i, s.charCodeAt(i)); }; w(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.length, true); const out = new Uint8Array(44 + pcm.length); out.set(new Uint8Array(h), 0); out.set(pcm, 44); return out; }
-let workingModel = null; let workingFormat = 'new';
-export async function tts(text, voice, style, signal) {
-  const key = geminiKey(); if (!key) throw new Error('NO_KEY');
-  const models = workingModel ? [workingModel, ...TTS_MODELS.filter((m) => m !== workingModel)] : TTS_MODELS;
-  let lastErr = null;
-  for (const model of models) {
-    for (const fmt of workingFormat === 'new' ? ['new', 'old'] : ['old', 'new']) {
-      const part = fmt === 'new' ? { text, ...(style ? { speech_metadata: { style } } : {}) } : { text: style ? `Say ${style}: ${text}` : text };
-      const voiceConfig = fmt === 'new' ? { voice } : { prebuiltVoiceConfig: { voiceName: voice } };
-      let res;
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        // eslint-disable-next-line no-await-in-loop
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts: [part] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig } } }) });
-        if (res.status !== 429 && res.status !== 503) break;
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((r) => { setTimeout(r, 4000 * (attempt + 1)); });
+// ── Gemini TTS (key rotation + pacing, see cartoon_tts.js) ──
+// Key order reuses the site router's attempt plan: the user's own Gemini
+// keys first (active, then least-recently-used, cooldown-aware), then the
+// admin key. The pool slot is skipped — the shared pool serves text/vision
+// only, it cannot return audio. Groq/Cloudflare/OpenRouter cannot serve
+// Bangla TTS, so switching happens across Gemini keys, not providers.
+export function geminiKeys() {
+  const out = [];
+  const seen = new Set();
+  try {
+    for (const slot of buildAttemptPlan()) {
+      if (slot.providerId !== 'gemini' || slot.source === 'pool') continue;
+      for (const k of slot.keys || []) {
+        if (k.keyValue && !seen.has(k.keyValue)) {
+          seen.add(k.keyValue);
+          out.push({ key: k.keyValue, source: slot.source });
+        }
       }
-      if (res.ok) {
-        const j = await res.json(); const p = (((j.candidates || [])[0] || {}).content || {}).parts || []; const d = p.find((x) => x.inlineData || x.inline_data);
-        if (!d) { lastErr = new Error('No audio in reply'); continue; }
-        const inl = d.inlineData || d.inline_data; let bytes = b64ToBytes(inl.data); const mime = String(inl.mimeType || inl.mime_type || '');
-        const isWav = bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
-        if (!isWav) { const m = mime.match(/rate=(\d+)/); bytes = pcmToWav(bytes, m ? +m[1] : 24000); }
-        workingModel = model; workingFormat = fmt;
-        return bytes.buffer;
-      }
-      const body = await res.text(); lastErr = new Error(`${res.status} ${body.slice(0, 160)}`);
-      if (res.status === 401 || res.status === 403) throw new Error('Gemini key rejected (401/403). Check the key in API settings.');
-      if (res.status === 429) throw new Error('Gemini voice quota reached (429). Wait a minute or use another key.');
-      if (res.status === 404) break; // model not available → next model
     }
+  } catch { /* fall through to legacy single-key lookup */ }
+  if (!out.length && isProviderEnabled('gemini')) {
+    const legacy = getApiKeys().gemini || getAdminKeys().gemini || '';
+    if (legacy) out.push({ key: legacy, source: 'legacy' });
   }
-  throw lastErr || new Error('Voice generation failed');
+  return out;
+}
+export function geminiKey() { const ks = geminiKeys(); return ks.length ? ks[0].key : ''; }
+export function geminiKeyCount() { return geminiKeys().length; }
+
+const ttsEngine = createTtsEngine({ getKeys: geminiKeys });
+export function tts(text, voice, style, signal, onNote) {
+  return ttsEngine.tts(text, voice, style, signal, onNote);
 }
