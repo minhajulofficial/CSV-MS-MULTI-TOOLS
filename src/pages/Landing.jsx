@@ -13,6 +13,7 @@ import PricingSection from '../components/PricingSection';
 import Topbar from '../components/Topbar';
 import Footer from '../components/Footer';
 import BannerSlider from '../components/BannerSlider';
+import AiVideoShowcase from '../components/landing/AiVideoShowcase';
 import AdSlot from '../components/AdSlot';
 import AnnouncementBanner from '../components/AnnouncementBanner';
 import SiteMeta from '../components/SiteMeta';
@@ -93,6 +94,7 @@ export default function Landing() {
     'stock photography tools', 'CSV Tree',
     'microstock chrome extensions', 'image to vector', 'vectorizer',
     'icon generator', 'seamless pattern generator', 'texture generator',
+    'AI cartoon video maker', 'Bangla cartoon story video', 'AI story video generator', 'reels maker', 'shorts video maker', 'bangla AI voice',
   ];
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://csvtree.pro.bd';
   const siteName = brand.name || 'CSV Tree';
@@ -115,6 +117,8 @@ export default function Landing() {
     { name: 'Dither Studio',         path: '/tools/dither-studio' },
     { name: 'Halftone Studio',       path: '/tools/halftone-studio' },
     { name: 'Adobe Stock Tracker',   path: '/tools/adobe-tracker' },
+    { name: 'Cartoon Story Maker (AI)', path: '/tools/cartoon-story' },
+    { name: 'Video Maker',           path: '/tools/video-maker' },
   ];
   const jsonLd = [
     {
@@ -158,6 +162,7 @@ export default function Landing() {
         { q: 'What is CSV Tree?', a: 'CSV Tree is an AI-powered toolkit for microstock contributors. It bundles metadata generation, image-to-prompt, a 33-studio Stock Image Builder, Vectorizer Pro, Icon Builder Pro, AI upscaling, background removal, guided AI prompt generation, file conversion and research tools into a single workspace.' },
         { q: 'How does image-to-prompt work?', a: 'Upload any image and CSV Tree uses a vision-capable AI model to produce a descriptive text prompt you can paste into Midjourney, DALL·E, Stable Diffusion or any other image model.' },
         { q: 'Which microstock platforms are supported?', a: 'Metadata is optimized for AdobeStock, Shutterstock, Magnific (Freepik), Vecteezy, Depositphotos, 123RF, Dreamstime and a generic format that fits every other site.' },
+        { q: 'Can CSV Tree make AI cartoon story videos?', a: 'Yes. Cartoon Story Maker turns a one-line idea into a full 2D Bangla cartoon video: AI writes the story, designs the characters and voices every line, then you export an MP4 for YouTube or Shorts. You can also use your own script, SRT and voice-over.' },
         { q: 'Is CSV Tree free?', a: `Yes. Sign up gets you ${freePlan.credits} free credits to start. Background remover, converter, palette and ASCII are always free and run entirely in your browser.` },
       ].map(({ q, a }) => ({
         '@type': 'Question',
@@ -184,6 +189,7 @@ export default function Landing() {
         <div className="max-w-6xl mx-auto px-4 w-full">
           <AnnouncementBanner />
           <Hero loggedIn={loggedIn} freeCredits={freePlan.credits} onDemo={() => setShowTutorial(true)} brand={brand} />
+          <AiVideoShowcase />
           <BannerSlider />
           <AdSlot slotId="landing-hero" />
           <ToolsGrid settings={settings} />
@@ -225,7 +231,7 @@ const HERO_ART = ['scene', 'pattern', 'occasion', 'mesh'];
 
 function Hero({ loggedIn, freeCredits, onDemo, brand }) {
   const heroArt = useLiveArt(HERO_ART, 400);
-  const perks = ['25+ AI Tools', '33 Stock Studios', 'Batch Processing', '4MP+ Exports', 'Built for Creators'];
+  const perks = ['25+ AI Tools', 'AI Video Studio', '33 Stock Studios', 'Batch Processing', '4MP+ Exports'];
   return (
     <section className="relative overflow-hidden rounded-3xl mt-4 mb-10 bg-gradient-to-br from-white via-th-tint to-th-soft dark:from-gray-900 dark:via-green-950/30 dark:to-gray-900 border border-gray-100 dark:border-gray-800">
       <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-th-soft blur-3xl" aria-hidden="true" />
@@ -237,8 +243,8 @@ function Hero({ loggedIn, freeCredits, onDemo, brand }) {
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-gray-900 border border-th-soft dark:border-green-900 text-[10px] font-bold uppercase tracking-[0.18em] text-th-primary-dark dark:text-th-primary-light shadow-sm">
               <Star size={11} className="text-th-primary" /> #1 AI Toolkit for Microstock Creators
             </div>
-            <Link to="/tools/vectorizer-pro" className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-th-primary text-[10px] font-bold text-gray-600 dark:text-gray-300 shadow-sm transition-colors">
-              <span className="px-1.5 py-0.5 rounded-full bg-th-primary text-white text-[9px] uppercase tracking-wider">New</span> Vectorizer Pro · Icon Builder Pro <ArrowRight size={10} />
+            <Link to="/tools/cartoon-story" className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-th-primary text-[10px] font-bold text-gray-600 dark:text-gray-300 shadow-sm transition-colors">
+              <span className="px-1.5 py-0.5 rounded-full bg-th-primary text-white text-[9px] uppercase tracking-wider">New</span> AI Cartoon Story Maker · Video Maker <ArrowRight size={10} />
             </Link>
           </div>
           <h1 className="text-4xl md:text-5xl font-extrabold leading-[1.05] tracking-tight">
@@ -720,7 +726,8 @@ function DualFeaturesNew() {
 function FaqSection() {
   const [open, setOpen] = useState(null);
   const items = [
-    { q: 'What is CSV Tree?', a: 'CSV Tree is an AI-powered toolkit for microstock contributors — metadata, a 33-studio Stock Image Builder, Vectorizer Pro, Icon Builder Pro, upscaling, background removal, prompts, conversion and more in one workspace.' },
+    { q: 'What is CSV Tree?', a: 'CSV Tree is an AI-powered toolkit for microstock contributors and video creators — metadata, a 33-studio Stock Image Builder, Vectorizer Pro, Icon Builder Pro, upscaling, background removal, prompts, conversion and more in one workspace.' },
+    { q: 'Can I make AI cartoon story videos?', a: 'Yes — open Cartoon Story Maker, pick a style (family drama, horror or finance explainer), type a story idea and AI writes the story, designs characters and voices every line in Bangla. Export MP4 for YouTube (16:9) or Shorts (9:16).' },
     { q: 'Can I sell what the Stock Image Builder makes?', a: 'Yes. Every generation is a new, unique image — never the same one twice — exported at 4MP or larger. Always follow each stock site’s own rules for generated content.' },
     { q: 'Which stock sites are supported?', a: 'AdobeStock, Shutterstock, Freepik (Magnific), Vecteezy, Depositphotos, 123RF, Dreamstime and a General format for everything else.' },
     { q: 'Do I need design skills?', a: 'No. Pick a tool, drop your file, and follow the guided steps. Every tool is built for non-designers.' },
