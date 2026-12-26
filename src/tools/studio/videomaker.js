@@ -1,9 +1,11 @@
 import { U } from './core';
+import { makeAdTemplates, aiAdCopy, AD_CATEGORY } from './ad_templates';
 /* eslint-disable no-mixed-operators, no-loop-func, no-sequences, no-unused-expressions, no-param-reassign */
 
 // ───────────────────────────────────────────────────────────────────────────
 // Video Maker — code-based short videos for Reels / Shorts / TikTok / Stories,
-// square posts and YouTube. 22 templates, all drawn on a canvas as a pure
+// square posts and YouTube. 38 templates (incl. 16 Bangla Business Ad
+// templates from ad_templates.js), all drawn on a canvas as a pure
 // function of time, so preview and export are frame-identical.
 //  • Export: MP4 (H.264) / WebM via WebCodecs (faster than real time) with
 //    music + voice-over mixed in. Falls back to real-time recording.
@@ -540,7 +542,12 @@ def('codeTyping', { name: 'Code / Terminal Typing', cat: 'Education', desc: 'Syn
     if (Math.floor(t * 2) % 2 === 0 || t < String(d.code).length / d.cps + 0.5) { c.fillStyle = th.accent; c.fillRect(cx + 2, cy - fs * 0.55, fs * 0.55, fs * 1.1); }
   } });
 
-const CATS = ['All', ...new Set(Object.values(T).map((x) => x.cat))];
+// Business Ad pack: definitions + draw live in ad_templates.js; the kinetic
+// headline reuses this file's word-animation engine via the helpers object.
+makeAdTemplates({ layout, words, text, pill, card, star, rrect, rgba, font, cl, pr, eo, eb, lerp, cover })
+  .forEach((tp) => def(tp.id, tp));
+
+const CATS = ['All', AD_CATEGORY, ...[...new Set(Object.values(T).map((x) => x.cat))].filter((c) => c !== AD_CATEGORY)];
 
 // ═════════════════════════════ UI ═════════════════════════════════════════
 export function mount(root) {
@@ -548,7 +555,8 @@ export function mount(root) {
   const style = { aspect: '9:16', res: '1080', fps: '30', theme: 'Midnight', font: 'Poppins', textStyle: 'shadow', size: 1, upper: false, bg: 'gradient', dim: 0.45, particles: 'none', grain: 0.06, vignette: 0.35, progress: true, handle: '@yourpage', handlePos: 'bottom', music: null, voice: null, musicVol: 0.6, voiceVol: 1, fade: true, durMode: 'auto', durCustom: 10, format: 'mp4', quality: 'high' };
   Object.values(T).forEach((tp) => { data[tp.id] = {}; tp.fields.forEach((f) => { if (f.v !== undefined) data[tp.id][f.k] = f.v; }); assets[tp.id] = {}; });
   const fontsLoaded = new Set();
-  const loadFont = async (f) => { if (f === 'Arial' || fontsLoaded.has(f)) return; fontsLoaded.add(f); const id = `sfvm-font-${f.replace(/\s/g, '')}`; if (!document.getElementById(id)) { const l = document.createElement('link'); l.id = id; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f)}:wght@400;500;600;700;800;900&display=swap`; document.head.append(l); } try { await Promise.race([document.fonts.load(`800 40px "${f}"`, 'Aaঅ'), U.sleep(2500)]); } catch { /* offline */ } };
+  const FONT_W = { Anton: '400', 'Bebas Neue': '400', Oswald: '400;500;600;700', Lobster: '400', Pacifico: '400', 'Roboto Mono': '400;500;700', 'Hind Siliguri': '400;500;600;700', 'Noto Sans Bengali': '400;500;600;700;800;900', 'Baloo Da 2': '400;500;600;700;800', Galada: '400' };
+  const loadFont = async (f) => { if (f === 'Arial' || fontsLoaded.has(f)) return; fontsLoaded.add(f); const id = `sfvm-font-${f.replace(/\s/g, '')}`; if (!document.getElementById(id)) { const l = document.createElement('link'); l.id = id; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f)}:wght@${FONT_W[f] || '400;500;600;700;800;900'}&display=swap`; document.head.append(l); } try { await Promise.race([document.fonts.load(`700 40px "${f}"`, 'Aaঅ'), U.sleep(2500)]); } catch { /* offline */ } };
 
   root.innerHTML = `
   <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><div class="row cats"></div><div class="small muted">${Object.keys(T).length} templates · MP4 / WebM · CSV batch</div></div>
@@ -625,10 +633,42 @@ export function mount(root) {
     const g = $('.tpls'); g.innerHTML = '';
     for (const tp of Object.values(T).filter((x) => cat === 'All' || x.cat === cat)) {
       const el = U.el(`<div class="card" data-t="${tp.id}" style="padding:0;margin:0;cursor:pointer;overflow:hidden;${tp.id === cur ? 'outline:3px solid var(--sf-acc)' : ''}"><canvas width="160" height="200" style="width:100%;display:block;background:#000"></canvas><div style="padding:8px 10px"><b class="small">${tp.icon} ${tp.name}</b><div class="small muted" style="font-size:11px;line-height:1.3">${tp.desc}</div></div></div>`);
-      g.append(el); const cv = U.$('canvas', el); const prev = cur; cur = tp.id; const D = durOf(); const S = S0(160, 200); S.dur = D; const c2 = cv.getContext('2d');
-      try { await background(c2, S, D * 0.55, liveFrame); await tp.draw.call(tp, c2, S, Math.min(D * 0.55, D - 0.5), data[tp.id], async () => null); } catch { /* thumbnails are best effort */ } cur = prev;
+      g.append(el); const cv = U.$('canvas', el); const prev = cur; cur = tp.id; const D = durOf();
+      const savedStyle = { theme: style.theme, font: style.font, particles: style.particles, custom: style.custom };
+      if (tp.preset) { style.theme = tp.preset.theme; style.font = tp.preset.font; style.particles = tp.preset.particles; style.custom = null; }
+      const S = S0(160, 200); S.dur = D; const c2 = cv.getContext('2d');
+      try { await background(c2, S, D * 0.55, liveFrame); particles(c2, S, D * 0.55); await tp.draw.call(tp, c2, S, Math.min(D * 0.55, D - 0.5), data[tp.id], async () => null); } catch { /* thumbnails are best effort */ }
+      Object.assign(style, savedStyle); cur = prev;
     }
   };
+
+  // ── AI ad copy (Business Ad only; no credit charging — pricing pending) ──
+  const aiCopy = { product: '', price: '', loading: false, options: null, note: '' };
+  const aiCopyHtml = () => {
+    if (T[cur].cat !== AD_CATEGORY) return '';
+    const opts = (aiCopy.options || []).map((o, i) => `<div class="card" style="margin:0;padding:10px"><b>${U.esc(o.headline)}</b><div class="small muted">${U.esc(o.hook)}</div><div class="row" style="justify-content:space-between;margin-top:6px"><span class="small">বাটন: ${U.esc(o.cta)}</span><button class="sec small" data-aiapply="${i}">এটা ব্যবহার করুন</button></div></div>`).join('');
+    return `<div class="card col" style="margin:10px 0 0"><h3>✨ AI দিয়ে বিজ্ঞাপনের লেখা</h3>
+      <div class="small muted">পণ্য/সেবার নাম আর দাম দিলে AI ৩টি হেডলাইন + হুক + বাটনের লেখা সাজিয়ে দেবে। নিজের API কী আগে ব্যবহার হয়।</div>
+      <label>পণ্য / সেবার নাম<input data-ai="product" value="${U.esc(aiCopy.product)}" placeholder="যেমন: সুতি পাঞ্জাবি"></label>
+      <label>দাম<input data-ai="price" value="${U.esc(aiCopy.price)}" placeholder="যেমন: ৯৯৯ টাকা"></label>
+      <button data-aiwrite="1" ${aiCopy.loading ? 'disabled' : ''}>${aiCopy.loading ? 'AI লিখছে…' : '✨ ৩টি লেখা বানান'}</button>
+      ${aiCopy.note ? `<div class="small muted">${U.esc(aiCopy.note)}</div>` : ''}${opts}</div>`;
+  };
+  async function writeAiCopy() {
+    if (aiCopy.loading) return;
+    aiCopy.loading = true; aiCopy.note = ''; drawFields();
+    const runAi = async (prompt) => {
+      // Lazy-load the site AI router only on click (same pattern as
+      // cartoon_ai.js: runVisionAi with a 1px image, text mode). Enabled
+      // free providers only; the router tries the user's keys first.
+      const { runVisionAi } = await import('../../services/aiApi');
+      const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+      return runVisionAi(prompt, PNG1, 'image/png', { textMode: true, maxTokens: 900, providers: ['cloudflare', 'groq', 'gemini', 'openrouter'], providersMessage: 'কোনো চালু ফ্রি AI প্রোভাইডারের কী পাওয়া যায়নি।' });
+    };
+    const r = await aiAdCopy({ product: aiCopy.product, price: aiCopy.price, templateName: T[cur].name, runAi });
+    aiCopy.loading = false; aiCopy.options = r.options; aiCopy.note = r.error || 'পছন্দের লেখাটিতে "এটা ব্যবহার করুন" চাপুন।';
+    drawFields();
+  }
 
   // ── per-template fields ──
   function drawFields() {
@@ -641,11 +681,19 @@ export function mount(root) {
       if (f.type === 'check') return `<label class="chk"><input type="checkbox" data-f="${f.k}" ${v ? 'checked' : ''}> ${f.l}</label>`;
       if (['image', 'images', 'video', 'audio', 'srt'].includes(f.type)) { const has = assets[cur][f.k]; const n = Array.isArray(has) ? `${has.length} added` : has ? '✓ added' : ''; const acc = { image: 'image/*', images: 'image/*', video: 'video/*', audio: 'audio/*', srt: '.srt,.vtt,text/plain' }[f.type]; return `<label id="${id}">${f.l} <span class="ok">${n}</span><input type="file" data-af="${f.k}" data-ty="${f.type}" accept="${acc}" ${f.type === 'images' ? 'multiple' : ''}></label>${has ? `<button class="sec small" data-clr="${f.k}" style="align-self:flex-start">Remove</button>` : ''}`; }
       return `<label>${f.l}<input data-f="${f.k}" value="${U.esc(v ?? '')}"></label>`;
-    }).join('');
+    }).join('') + aiCopyHtml();
   }
   const refresh = () => { mixDirty = true; if (!playing) draw(tPause); updTime(curT()); };
-  $('.fields').addEventListener('input', (e) => { const k = e.target.dataset.f; if (!k) return; const f = T[cur].fields.find((x) => x.k === k); data[cur][k] = f.type === 'num' ? +e.target.value : f.type === 'check' ? e.target.checked : e.target.value; if (f.type === 'num') e.target.previousElementSibling.textContent = e.target.value; refresh(); });
-  $('.fields').addEventListener('click', (e) => { const k = e.target.dataset.clr; if (!k) return; delete assets[cur][k]; if (k === 'video') delete assets[cur].videoAudio; if (k === 'audio') delete assets[cur].audioEnv; drawFields(); refresh(); });
+  $('.fields').addEventListener('input', (e) => { const ak = e.target.dataset.ai; if (ak) { aiCopy[ak] = e.target.value; return; } const k = e.target.dataset.f; if (!k) return; const f = T[cur].fields.find((x) => x.k === k); data[cur][k] = f.type === 'num' ? +e.target.value : f.type === 'check' ? e.target.checked : e.target.value; if (f.type === 'num') e.target.previousElementSibling.textContent = e.target.value; refresh(); });
+  $('.fields').addEventListener('click', (e) => {
+    if (e.target.dataset.aiwrite) { writeAiCopy(); return; }
+    const aiIdx = e.target.dataset.aiapply;
+    if (aiIdx !== undefined && aiCopy.options && aiCopy.options[+aiIdx]) {
+      const o = aiCopy.options[+aiIdx];
+      data[cur].headline = o.headline; data[cur].hook = o.hook; data[cur].cta = o.cta;
+      drawFields(); refresh(); return;
+    }
+    const k = e.target.dataset.clr; if (!k) return; delete assets[cur][k]; if (k === 'video') delete assets[cur].videoAudio; if (k === 'audio') delete assets[cur].audioEnv; drawFields(); refresh(); });
   $('.fields').addEventListener('change', async (e) => {
     const k = e.target.dataset.af; if (!k) return; const files = [...e.target.files]; if (!files.length) return; const ty = e.target.dataset.ty; st.textContent = 'Loading…';
     try {
@@ -681,7 +729,10 @@ export function mount(root) {
   playBtn.onclick = () => setPlay(!playing);
   $('.scrub').addEventListener('input', (e) => { const t = (+e.target.value / 1000) * durOf(); tPause = t; if (playing) { t0 = performance.now() - t * 1000; startAudio(t); [assets[cur].video, style.bgVideo].filter(Boolean).forEach((v) => { v.currentTime = t % (v.duration || 1); }); } else draw(t); updTime(t); });
 
-  const select = (id) => { if (playing) setPlay(false); cur = id; tPause = Math.min(durOf() * 0.5, 3); drawFields(); mixDirty = true; U.$$('.tpls .card', root).forEach((el) => { el.style.outline = el.dataset.t === id ? '3px solid var(--sf-acc)' : ''; }); draw(tPause); updTime(tPause); };
+  const select = (id) => { if (playing) setPlay(false); cur = id; const tp = T[id];
+    if (tp.preset) { style.theme = tp.preset.theme; style.font = tp.preset.font; style.particles = tp.preset.particles; style.custom = null; fillStyle(); loadFont(style.font).then(() => draw(tPause)); }
+    if (tp.cat === AD_CATEGORY && !aiCopy.product) { aiCopy.product = data[id].shop || ''; aiCopy.price = data[id].price || ''; }
+    tPause = Math.min(durOf() * 0.5, 3); drawFields(); mixDirty = true; U.$$('.tpls .card', root).forEach((el) => { el.style.outline = el.dataset.t === id ? '3px solid var(--sf-acc)' : ''; }); draw(tPause); updTime(tPause); };
   $('.tpls').addEventListener('click', (e) => { const el = e.target.closest('[data-t]'); if (el) select(el.dataset.t); });
   $('.cats').addEventListener('click', (e) => { const c = e.target.dataset.cat; if (!c) return; drawCats(c); drawGallery(c); });
 
