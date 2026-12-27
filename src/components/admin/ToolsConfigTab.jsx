@@ -270,7 +270,7 @@ export default function ToolsConfigTab({ settingsDraft, setSettingsDraft, onSave
           <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
           <span className="w-2.5 h-2.5 rounded-full bg-green-400/80" />
         </span>
-        <span className="truncate">csvtree://tools — console</span>
+        <span className="truncate">csvtree.pro.bd/tools — console</span>
         <span className="ml-auto shrink-0 text-[#C7DDD0]">{sortedKeys.length} tools</span>
       </div>
       <div className={`${theme.card} p-5`}>

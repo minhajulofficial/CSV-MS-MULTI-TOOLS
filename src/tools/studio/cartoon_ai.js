@@ -10,26 +10,26 @@ import { BGS, POSES } from './cartoon_art';
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 export const GENRES = {
-  family: { model: 'family', bn: 'পারিবারিক গল্প', hint: 'emotional Bangladeshi family drama: parents, siblings, sacrifice, regret, love; village or small-town home life' },
-  village: { model: 'village', bn: 'গ্রামের গল্প (আবেগী পর্ব)', hint: 'emotional episodic Bangladeshi village family story told by one narrator: an elderly parent, grown children in the city, a small mistake, guilt, and a tear-jerking payoff; village home, school, river ghat, old-age home' },
-  love: { model: 'family', bn: 'প্রেম / বিয়ের গল্প', hint: 'gentle romantic or arranged-marriage story with humour and warmth, no explicit content' },
-  comedy: { model: 'family', bn: 'কমেডি স্কিট', hint: 'light everyday comedy with funny misunderstandings and a punchline' },
-  moral: { model: 'family', bn: 'শিশুদের নীতিকথা', hint: 'short moral story for children with a clear lesson at the end, simple words' },
-  islamic: { model: 'family', bn: 'নৈতিক / ইসলামিক শিক্ষামূলক গল্প', hint: 'respectful moral story about honesty, kindness, patience and family values; no rulings or fatwas' },
-  motivation: { model: 'family', bn: 'মোটিভেশনাল জীবনগল্প', hint: 'struggle-to-success life story of an ordinary person, ending with a hopeful lesson' },
-  horror: { model: 'horror', bn: 'ভূতের গল্প', hint: 'Bengali village ghost story: nishi, jinn, petni, old house, graveyard, midnight; suspense build-up, a twist, never gore' },
-  mystery: { model: 'horror', bn: 'রহস্য / থ্রিলার', hint: 'suspense mystery with clues and a reveal; no graphic violence' },
-  business: { model: 'explainer', bn: 'ব্যবসার আইডিয়া (খরচ-লাভ)', hint: 'small business idea for Bangladesh told as a story: one person starts it, with real-feeling cost, income and risks, ending with practical advice' },
-  finance: { model: 'explainer', bn: 'টাকা / সঞ্চয় / বিনিয়োগ শিক্ষা', hint: 'personal finance lesson (saving, debt, investing basics) via a relatable character story with numbers; general education, not personal advice' },
-  explainer: { model: 'explainer', bn: 'শিক্ষামূলক এক্সপ্লেইনার', hint: 'explain a topic step by step through two characters talking, with info screens for key points' },
-  history: { model: 'explainer', bn: 'ইতিহাস / জীবনী (গল্পে)', hint: 'a historical event or famous life told as a simple narrated story with timeline info screens; neutral and factual' },
+  family: { model: 'family', bn: 'Family story (পারিবারিক গল্প)', hint: 'emotional Bangladeshi family drama: parents, siblings, sacrifice, regret, love; village or small-town home life' },
+  village: { model: 'village', bn: 'Village Story — emotional episodes (গ্রামের গল্প)', hint: 'emotional episodic Bangladeshi village family story told by one narrator: an elderly parent, grown children in the city, a small mistake, guilt, and a tear-jerking payoff; village home, school, river ghat, old-age home' },
+  love: { model: 'family', bn: 'Love / marriage story (প্রেম / বিয়ে)', hint: 'gentle romantic or arranged-marriage story with humour and warmth, no explicit content' },
+  comedy: { model: 'family', bn: 'Comedy skit (কমেডি)', hint: 'light everyday comedy with funny misunderstandings and a punchline' },
+  moral: { model: 'family', bn: 'Moral story for children (নীতিকথা)', hint: 'short moral story for children with a clear lesson at the end, simple words' },
+  islamic: { model: 'family', bn: 'Moral / Islamic lesson story (ইসলামিক শিক্ষা)', hint: 'respectful moral story about honesty, kindness, patience and family values; no rulings or fatwas' },
+  motivation: { model: 'family', bn: 'Motivational life story (মোটিভেশনাল)', hint: 'struggle-to-success life story of an ordinary person, ending with a hopeful lesson' },
+  horror: { model: 'horror', bn: 'Ghost story (ভূতের গল্প)', hint: 'Bengali village ghost story: nishi, jinn, petni, old house, graveyard, midnight; suspense build-up, a twist, never gore' },
+  mystery: { model: 'horror', bn: 'Mystery / thriller (রহস্য)', hint: 'suspense mystery with clues and a reveal; no graphic violence' },
+  business: { model: 'explainer', bn: 'Business idea — cost & profit (ব্যবসার আইডিয়া)', hint: 'small business idea for Bangladesh told as a story: one person starts it, with real-feeling cost, income and risks, ending with practical advice' },
+  finance: { model: 'explainer', bn: 'Money / saving / investing lesson (টাকা শিক্ষা)', hint: 'personal finance lesson (saving, debt, investing basics) via a relatable character story with numbers; general education, not personal advice' },
+  explainer: { model: 'explainer', bn: 'Educational explainer (শিক্ষামূলক)', hint: 'explain a topic step by step through two characters talking, with info screens for key points' },
+  history: { model: 'explainer', bn: 'History / biography as a story (ইতিহাস)', hint: 'a historical event or famous life told as a simple narrated story with timeline info screens; neutral and factual' },
 };
 
 export const MODELS = {
-  family: { bn: 'পারিবারিক ড্রামা', desc: 'উষ্ণ ঘর-উঠান, আবেগের ডায়লগ, স্পিচ বাবল', rig: 'round' },
-  village: { bn: 'গ্রামের গল্প', desc: '৯:১৬ রিল, ব্লার ব্যাকগ্রাউন্ড, ক্যারাওকে ক্যাপশন, একক আবেগী ন্যারেটর, পর্ব ব্যাজ', rig: 'round' },
-  horror: { bn: 'হরর / ভূতের গল্প', desc: 'অন্ধকার আলো, কুয়াশা, ভৌতিক মুখ, জাম্প-স্কেয়ার', rig: 'round' },
-  explainer: { bn: 'এক্সপ্লেইনার / ফাইন্যান্স', desc: 'মাসকট চরিত্র, হিসাবের স্ক্রিন, বড় ক্যাপশন', rig: 'stick' },
+  family: { bn: 'Family Drama (পারিবারিক ড্রামা)', desc: 'Warm home & yard, emotional dialogue, speech bubbles (আবেগের ডায়লগ)', rig: 'round' },
+  village: { bn: 'Village Story (গ্রামের গল্প)', desc: '9:16 reel, blurred background, karaoke captions, one emotional narrator, episode badge (পর্ব ব্যাজ)', rig: 'round' },
+  horror: { bn: 'Horror / Ghost Story (ভূতের গল্প)', desc: 'Dark light, fog, creepy faces, jump scares (অন্ধকার, কুয়াশা)', rig: 'round' },
+  explainer: { bn: 'Explainer / Finance (এক্সপ্লেইনার)', desc: 'Mascot character, numbers screens, big captions (হিসাবের স্ক্রিন)', rig: 'stick' },
 };
 
 // গ্রামের গল্প story formula (reference style): one emotional first-person
@@ -89,7 +89,7 @@ const LOOK_SCHEMA = '{"age":"child|teen|adult|old","female":true|false,"skin":"#
 // constraint explicitly AND the code post-validates/repairs the reply,
 // so a model that ignores the prompt still yields a usable story.
 
-export const AI_JSON_ERROR_BN = 'AI ঠিকমতো গল্পের ডেটা দিতে পারেনি — আবার চেষ্টা করুন।';
+export const AI_JSON_ERROR_BN = 'The AI could not return proper story data — please try again. (আবার চেষ্টা করুন।)';
 
 // Foreign-script ranges that must never appear INSIDE a Bengali word
 // (Arabic first — the QA corruption — plus Hebrew/Devanagari/Cyrillic/
@@ -133,21 +133,82 @@ export function validateBanglaText(text) {
 
 const bnDigitsToAscii = (s) => String(s || '').replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
 
-// Bangla TTS pacing estimate. QA calibration: 29 lines rendered 2:59
-// (~6.2s/line) and 17 longer lines 2:15 (~7.9s/line). At ~60 chars per
-// line that is ~11 chars/sec of speech plus ~0.6s pause/scene hold.
-export const BANGLA_CHARS_PER_SEC = 11;
-export const LINE_PAUSE_SEC = 0.6;
+// ── Canonical duration model (single source of truth) ──────────────
+// Every panel (AI-story banner, voice panel, scene editor, timeline)
+// and the pre-voice scene retiming MUST derive from these constants
+// and functions, so they can never show different totals again
+// (QA 2026-12-27: banner 2:30.7 vs timeline 2:37.9 vs scene-edit
+// 2:38.4 vs final voice 2:58.3 for the same story).
+// Calibration from that QA run: the old model (chars/11 + 0.6s/line,
+// title/outro excluded in the banner) estimated 150.7s of speech;
+// the finished video was 178.3s = title 3.2 + outro 4.5 + clips +
+// 0.3s hold per line. Solving chars/CPS + 0.3*lines + 7.7 = 178.3
+// gives CPS ≈ 9.1 for any plausible line count (24–30), i.e. real
+// Bangla TTS pacing is ~9.1 non-space chars/sec, not 11.
+export const BANGLA_CHARS_PER_SEC = 9.1;
+export const SCENE_HOLD_SEC = 0.3; // retimeAll: clip duration + hold
+export const LINE_PAUSE_SEC = SCENE_HOLD_SEC; // legacy alias
+export const MIN_LINE_SEC = 1.8;
+export const TITLE_CARD_SEC = 3.2;
+export const OUTRO_CARD_SEC = 4.5;
 export const TARGET_CHARS_PER_LINE = 60;
+
+// Spoken characters = non-whitespace characters (the calibration
+// above was derived with exactly this definition — do not change
+// one without the other).
+export const spokenChars = (text) => String(text || '').replace(/\s/g, '').length;
+
+// Predicted on-timeline seconds for ONE spoken line: TTS clip
+// estimate + scene hold, floored like the editor retiming.
+export function estimateLineSeconds(text) {
+  return Math.max(MIN_LINE_SEC, spokenChars(text) / BANGLA_CHARS_PER_SEC + SCENE_HOLD_SEC);
+}
 
 export function estimateDurationSeconds(lines) {
   const texts = (Array.isArray(lines) ? lines : [lines])
     .map((l) => (typeof l === 'string' ? l : (l && l.text) || ''))
     .filter((t) => String(t).trim());
-  const chars = texts.reduce((n, t) => n + String(t).replace(/\s/g, '').length, 0);
-  return Math.round((chars / BANGLA_CHARS_PER_SEC + texts.length * LINE_PAUSE_SEC) * 10) / 10;
+  return Math.round(texts.reduce((n, t) => n + estimateLineSeconds(t), 0) * 10) / 10;
 }
 export const estimateSpeechSeconds = estimateDurationSeconds;
+
+// Info scenes hold at least this long so the screen can be read.
+export function infoFloorSeconds(scene) {
+  const raw = scene && scene.info ? scene.info.lines : '';
+  const count = Array.isArray(raw) ? raw.length : String(raw || '').split('\n').length;
+  return 1.6 + count * 0.6;
+}
+
+// Predicted on-timeline seconds for ONE editor/AI scene. With
+// clipSeconds (a real generated clip) this is exactly what
+// retimeAll assigns; without it, the pre-voice estimate. textOf
+// lets the editor strip a "নাম:" speaker prefix before measuring,
+// matching the text actually sent to TTS.
+export function estimateSceneSeconds(scene, textOf, clipSeconds) {
+  const sc = scene || {};
+  if (sc.type === 'title') return TITLE_CARD_SEC;
+  if (sc.type === 'outro') return OUTRO_CARD_SEC;
+  const text = textOf ? textOf(sc.text) : sc.text;
+  let d = clipSeconds != null && Number.isFinite(Number(clipSeconds))
+    ? Number(clipSeconds) + SCENE_HOLD_SEC
+    : estimateLineSeconds(text);
+  if (sc.type === 'info') d = Math.max(d, infoFloorSeconds(sc));
+  return d;
+}
+
+// Whole-story estimate shown in every panel: title + outro + every
+// spoken scene, identical to the pre-voice timeline total.
+export function estimateScenesDuration(scenes, textOf) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  let seconds = 0; let lines = 0; let chars = 0;
+  list.forEach((sc) => {
+    seconds += estimateSceneSeconds(sc, textOf);
+    if (sc.type === 'title' || sc.type === 'outro') return;
+    const text = String((textOf ? textOf(sc.text) : sc.text) || '').trim();
+    if (text) { lines += 1; chars += spokenChars(text); }
+  });
+  return { seconds: Math.round(seconds * 10) / 10, lines, chars };
+}
 
 export function extractExplicitLineRange(idea) {
   const s = bnDigitsToAscii(idea);
@@ -163,16 +224,19 @@ export function extractExplicitLineRange(idea) {
 }
 
 // Dialogue count derived from the duration target (not a flat
-// minutes*11 guess): one ~60-char line ≈ 6.05s of finished video.
+// minutes*11 guess): one ~60-char line ≈ 6.9s of finished video.
 // An explicit count in the user's prompt wins, and the per-line length
 // instruction then stretches/shrinks so both targets can hold.
 export function targetLineCount(minutes, idea) {
   const mins = Math.max(0.5, Number(minutes) || 3);
   const targetSeconds = mins * 60;
+  // Title/outro cards are part of the finished duration, so the
+  // spoken-line budget is what remains after them.
+  const speechSeconds = Math.max(30, targetSeconds - TITLE_CARD_SEC - OUTRO_CARD_SEC);
   const explicit = extractExplicitLineRange(idea);
   if (explicit) {
     const target = Math.round((explicit.min + explicit.max) / 2);
-    const charsPerLine = Math.round((targetSeconds / target - LINE_PAUSE_SEC) * BANGLA_CHARS_PER_SEC);
+    const charsPerLine = Math.round((speechSeconds / target - LINE_PAUSE_SEC) * BANGLA_CHARS_PER_SEC);
     return {
       target, min: explicit.min, max: explicit.max, explicit: true, targetSeconds,
       charsPerLine: Math.max(35, Math.min(95, charsPerLine)),
@@ -180,7 +244,7 @@ export function targetLineCount(minutes, idea) {
     };
   }
   const perLine = TARGET_CHARS_PER_LINE / BANGLA_CHARS_PER_SEC + LINE_PAUSE_SEC;
-  const target = Math.max(6, Math.round(targetSeconds / perLine));
+  const target = Math.max(6, Math.round(speechSeconds / perLine));
   return {
     target, min: Math.max(4, Math.ceil(target * 0.85)), max: Math.floor(target * 1.15),
     explicit: false, targetSeconds, charsPerLine: TARGET_CHARS_PER_LINE, warning: null,
@@ -679,6 +743,120 @@ export function ensureRequiredScenes(scenes, requiredBgs) {
   return scenes;
 }
 
+// ── Near-duplicate line repair ─────────────────────────────────────
+// AI parts sometimes repeat a line with tiny wording changes (QA
+// 2026-12-27: "পরের দিন আব্বা পল্টুকে বাজারে নিয়ে গেলেন" and variants
+// of it in the same story). Detection is normalized token similarity;
+// repair keeps the richer (longer) line — with its scene, pose and
+// speaker untouched — and removes the other. The first spoken line
+// (hook) and the last (payoff) are never removed, so an intentional
+// hook callback at the end survives.
+const DEDUPE_STOP = new Set(['পরের', 'পরদিন', 'পরেরদিন', 'তারপর', 'এরপর', 'তখন', 'সেদিন', 'সেইদিন', 'একদিন', 'সকালে', 'রাতে', 'সন্ধ্যায়', 'আবার', 'তো', 'ই', 'ও', 'আর', 'কিন্তু', 'যে', 'টা', 'টি']);
+export function normalizeLineForDedupe(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[।.,!?…"'“”‘’()[\]{}:;—–\-_/\\|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+export function dedupeTokens(text) {
+  return normalizeLineForDedupe(text).split(' ').filter((w) => w && !DEDUPE_STOP.has(w));
+}
+// 0..1 similarity: max of token Jaccard and (length-guarded)
+// containment, so "…বাজারে নিয়ে গেলেন" vs "…সকালে বাজারে নিয়ে
+// গেলেন" still matches while a short line contained in a much
+// longer, different line does not.
+export function lineSimilarity(a, b) {
+  const ta = dedupeTokens(a); const tb = dedupeTokens(b);
+  if (!ta.length || !tb.length) return 0;
+  const sa = new Set(ta); const sb = new Set(tb);
+  let inter = 0; sa.forEach((w) => { if (sb.has(w)) inter += 1; });
+  const jaccard = inter / (sa.size + sb.size - inter);
+  const containment = inter / Math.min(sa.size, sb.size);
+  const lenRatio = Math.min(sa.size, sb.size) / Math.max(sa.size, sb.size);
+  return Math.max(jaccard, lenRatio >= 0.65 ? containment * 0.92 : 0);
+}
+export function isNearDuplicateLine(a, b, opts = {}) {
+  const na = normalizeLineForDedupe(a); const nb = normalizeLineForDedupe(b);
+  if (!na || !nb) return false;
+  const minTokens = Math.min(dedupeTokens(a).length, dedupeTokens(b).length);
+  if (na === nb) {
+    // Short exact repeats ("হ্যাঁ।", "আমি জানি না।") are often real
+    // dialogue/refrain — only repair them when they sit close.
+    return minTokens >= 5 || (opts.distance != null && opts.distance <= 2);
+  }
+  if (minTokens < 4) return false;
+  // Two different characters echoing similar words can be real
+  // dialogue; only narrator-involved or same-speaker pairs get the
+  // fuzzy threshold (exact matches above still count).
+  if (opts.speakerA && opts.speakerB && opts.speakerA !== opts.speakerB
+    && !isNarratorName(opts.speakerA) && !isNarratorName(opts.speakerB)) return false;
+  // Lines differing ONLY by a number or a character name are
+  // different events ("লাইন নম্বর ৫…" vs "…৬…", আব্বা vs মা doing the
+  // same thing in parallel beats) — never repair those away.
+  const sa = new Set(dedupeTokens(a)); const sb = new Set(dedupeTokens(b));
+  const diff = [...sa].filter((w) => !sb.has(w)).concat([...sb].filter((w) => !sa.has(w)));
+  const distinct = opts.distinctTokens || [];
+  if (diff.length && diff.every((w) => /^[0-9০-৯]+$/.test(w) || distinct.includes(w))) return false;
+  return lineSimilarity(a, b) >= 0.72;
+}
+
+// Generic repair over any item list (AI lines or editor scenes).
+// textOf/speakerOf extract the spoken text/speaker; eligible(item)
+// limits which items may be removed (default: all). Returns the kept
+// items plus a removal report; kept items are never mutated, so
+// scene/pose/speaker of the surviving line are preserved exactly.
+export function dedupeNearDuplicates(items, opts = {}) {
+  const list = Array.isArray(items) ? items : [];
+  const textOf = opts.textOf || ((it) => it && it.text);
+  const speakerOf = opts.speakerOf || ((it) => it && it.speaker);
+  const eligible = opts.eligible || (() => true);
+  const spokenIdx = list.map((it, i) => (eligible(it) && String(textOf(it) || '').trim() ? i : -1)).filter((i) => i >= 0);
+  const protectedIdx = new Set(spokenIdx.length > 2 ? [spokenIdx[0], spokenIdx[spokenIdx.length - 1]] : spokenIdx);
+  const removed = new Set(); const report = [];
+  for (let a = 0; a < spokenIdx.length; a += 1) {
+    const i = spokenIdx[a];
+    if (removed.has(i)) continue;
+    for (let b = a + 1; b < spokenIdx.length; b += 1) {
+      const j = spokenIdx[b];
+      if (removed.has(j)) continue;
+      const dup = isNearDuplicateLine(textOf(list[i]), textOf(list[j]), {
+        distance: b - a, speakerA: speakerOf(list[i]), speakerB: speakerOf(list[j]), distinctTokens: opts.distinctTokens,
+      });
+      if (!dup) continue;
+      // Keep the richer line; ties keep the earlier one. A protected
+      // hook/payoff line always wins over an unprotected duplicate.
+      const richness = (idx) => normalizeLineForDedupe(textOf(list[idx])).split(' ').filter(Boolean).length * 1000
+        + String(textOf(list[idx]) || '').length;
+      const richer = richness(j) > richness(i) ? j : i;
+      let drop = richer === i ? j : i;
+      if (protectedIdx.has(drop) && !protectedIdx.has(richer)) drop = richer;
+      if (protectedIdx.has(drop)) continue; // both protected: intentional callback
+      removed.add(drop);
+      report.push({ index: drop, text: String(textOf(list[drop]) || ''), keptIndex: drop === i ? j : i, keptText: String(textOf(list[drop === i ? j : i]) || '') });
+      if (drop === i) break;
+    }
+  }
+  return { kept: list.filter((_, i) => !removed.has(i)), removed: report };
+}
+
+// Repair one AI part: dedupe its story lines in place (chat/info
+// scenes keep their own text), dropping scenes left empty.
+export function dedupePartLines(scenes, distinctTokens) {
+  const flat = [];
+  (scenes || []).forEach((scene) => {
+    if (scene.type === 'chat' || scene.type === 'info') return;
+    (scene.lines || []).forEach((line) => flat.push({ scene, line, text: line.text, speaker: line.speaker }));
+  });
+  const { removed } = dedupeNearDuplicates(flat, { distinctTokens });
+  if (!removed.length) return { scenes, removed };
+  const dropLines = new Set(removed.map((r) => flat[r.index].line));
+  const out = (scenes || [])
+    .map((scene) => ({ ...scene, lines: (scene.lines || []).filter((l) => !dropLines.has(l)) }))
+    .filter((scene) => scene.lines.length || scene.type === 'chat' || scene.type === 'info');
+  return { scenes: out, removed };
+}
+
 export function countDialogueLines(scenes) {
   return (scenes || []).reduce((n, s) => n + ((s.lines || []).filter((l) => l && String(l.text || '').trim()).length), 0);
 }
@@ -757,6 +935,12 @@ export function normalizePart(raw, ctx = {}) {
 
   reassignNarratorLines(scenes, characters, { village });
 
+  // Remove near-duplicate lines before anything counts them, so the
+  // duration/line-count QA below (and the continuation refill in
+  // aiPart) sees the repaired story.
+  const deduped = dedupePartLines(scenes, names);
+  scenes = deduped.scenes;
+
   // Speaker must be on screen (UI keeps max 3 cast and would drop a
   // 4th speaker): put the first speaker first in cast.
   for (const scene of scenes) {
@@ -793,7 +977,7 @@ export function normalizePart(raw, ctx = {}) {
     genre: ctx.genre || outline.genre || 'family',
     genreBn: GENRES[ctx.genre || outline.genre] ? GENRES[ctx.genre || outline.genre].bn : undefined,
     requiredBgs,
-    _qa: { lineCount, narratorLines, estimatedSeconds, targetLines: target, warnings },
+    _qa: { lineCount, narratorLines, estimatedSeconds, targetLines: target, warnings, duplicatesRemoved: deduped.removed.length, duplicateLines: deduped.removed.map((r) => r.text) },
   };
 }
 
@@ -895,7 +1079,8 @@ Characters (use these exact names as speaker): ${names}, and "narrator".
 Full plan: ${outline.parts.map((p, i) => `Part ${i + 1}: ${p.summary}`).join(' | ')}
 Now write PART ${index + 1} of ${outline.parts.length} only: ${part.summary}
 ${prevTail ? `The previous part ended with: "${prevTail}"` : 'This is the opening — start with a powerful hook line.'}
-${lineRule}${requiredRule}
+${lineRule}
+NO REPEATS (mandatory): never repeat a line, and never write two lines that say the same thing in slightly different words (e.g. the same "next day father took him to the market" event twice). Every line must move the story forward with a new event, reaction or piece of dialogue.${requiredRule}
 ${langRule(lang)} ${vil ? '' : infoRule}${villageRules}
 JSON RULES: return ONLY one valid JSON object, no code fences, no explanation. Every string value MUST be wrapped in double quotes, including Bangla text ("text":"দেহি জুতোট"), no trailing commas, no single quotes. Write Bangla in Bangla script only — never mix Arabic or other-script letters inside Bengali words.
 Return ONLY JSON:
@@ -918,7 +1103,8 @@ export async function aiPart(args, onNote) {
   let part = normalizePart(raw, ctx);
   // Duration post-check: far too few lines -> ONE continuation request
   // for the missing lines only; far too many -> trim the middle.
-  if (part._qa.lineCount < Math.ceil(target.min * 0.8)) {
+  if (part._qa.lineCount < Math.ceil(target.min * 0.8)
+    || (part._qa.duplicatesRemoved > 0 && part._qa.lineCount < target.min)) {
     const need = target.target - part._qa.lineCount;
     const tail = partLineTexts(part.scenes).slice(-1)[0] || args.prevTail || '';
     const names = (args.outline.characters || []).map((c) => c.name).join(', ');
@@ -928,7 +1114,7 @@ export async function aiPart(args, onNote) {
 Characters (exact speaker names): ${names}, and "narrator". ${vil ? 'Every line is single-narrator narration.' : 'At most 30% narrator lines; characters speak their own dialogue.'}
 The part so far ends with: "${tail}"
 Write EXACTLY ${need} MORE lines (aim ${need}, ${Math.max(2, need - 2)}-${need + 2} acceptable) as new scenes that continue and complete this part: ${args.outline.parts[args.index].summary}
-Each line about ${target.charsPerLine} Bangla characters. ${langRule(args.lang)}
+Each line about ${target.charsPerLine} Bangla characters. NEVER repeat or rephrase a line already written — every new line must advance the story with new action or dialogue. ${langRule(args.lang)}
 JSON RULES: ONLY one valid JSON object, every string double-quoted including Bangla, no trailing commas, no code fences, Bangla script only.
 Return ONLY JSON: {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral","pose":"talk"}],"lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it"}]}]}`, 5000, onNote, partShapeProblem);
       const extra = normalizePart(extraRaw, { ...ctx, requiredBgs: [] });

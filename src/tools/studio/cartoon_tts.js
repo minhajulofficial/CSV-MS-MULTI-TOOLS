@@ -170,7 +170,7 @@ export function createTtsEngine({
       const wait = best.readyAt - now;
       if (wait <= 0) { rrCursor = (best.idx + 1) % entries.length; return best; }
       if (wait > maxWaitMs) return null; // all remaining keys parked long
-      if (onNote) onNote(`ভয়েসের rate limit — ${Math.ceil(wait / 1000)}s অপেক্ষা করে আবার চেষ্টা হচ্ছে…`);
+      if (onNote) onNote(`Voice rate limit — retrying in ${Math.ceil(wait / 1000)}s…`);
       // eslint-disable-next-line no-await-in-loop
       await sleepAbortable(wait, signal);
     }
@@ -305,7 +305,7 @@ export function createTtsEngine({
         if (sawQuota && waits.length && quotaRetries < 2) {
           quotaRetries += 1;
           const wait = Math.min(...waits);
-          if (onNote) onNote(`সব key rate-limited — ${Math.ceil(wait / 1000)}s অপেক্ষা করে এই লাইনটাই আবার চেষ্টা হচ্ছে…`);
+          if (onNote) onNote(`All keys rate-limited — retrying this line in ${Math.ceil(wait / 1000)}s…`);
           // eslint-disable-next-line no-await-in-loop
           await sleepAbortable(wait, signal);
           tried.clear();
@@ -320,7 +320,7 @@ export function createTtsEngine({
           // eslint-disable-next-line no-await-in-loop
           const r = await callPoolOnce(entry, text, voice, style, signal);
           if (onNote && r && r.poolTried > 1) {
-            onNote(`vault-এর একটা ${providerLabel(entry)} key-তে quota শেষ — vault-এর পরের key দিয়ে ভয়েস হয়েছে…`);
+            onNote(`One vault ${providerLabel(entry)} key is out of quota — voiced with the next vault key…`);
           }
           return audioBufferFromBase64(r.audioBase64, r.mimeType);
         } catch (err) {
@@ -339,7 +339,7 @@ export function createTtsEngine({
               : Math.min(Math.max(Number(err.retryAfterMs) || PARK_RATE_MS, 2000), PARK_DAILY_MS);
             parkedUntil.set(entryId(entry), nowImpl() + park);
             if (onNote && entries.length > 1) {
-              onNote(`vault-এর ${providerLabel(entry)} key-গুলোতে quota শেষ — পরের source-এ switch করা হচ্ছে…`);
+              onNote(`Vault ${providerLabel(entry)} keys are out of quota — switching to the next source…`);
             }
           } else if (code === 'pool-disabled' || code === 'provider-disabled' || code === 'pool-unavailable' || code === 'unauthenticated' || code === 'pool-plan-required') {
             // NOTE: this branch must stay ABOVE the 401/403 auth branch
@@ -351,12 +351,12 @@ export function createTtsEngine({
             // batch. Never hang, never silently stop.
             parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
             if (code === 'pool-plan-required' && onNote && entries.length > 1) {
-              onNote('vault voice Pro/included plan-এর জন্য — নিজের/admin key দিয়ে চলছে…');
+              onNote('Vault voice is Pro/included only — continuing with your own/admin key…');
             }
           } else if (code === 'pool-auth' || err.status === 401 || err.status === 403) {
             sawAuth = true;
             parkedUntil.set(entryId(entry), nowImpl() + (moreVault ? 2000 : PARK_AUTH_MS));
-            if (onNote && entries.length > 1) onNote(`vault-এর ${providerLabel(entry)} key rejected — পরের source-এ switch করা হচ্ছে…`);
+            if (onNote && entries.length > 1) onNote(`Vault ${providerLabel(entry)} key rejected — switching to the next source…`);
           } else {
             parkedUntil.set(entryId(entry), nowImpl() + 15000);
           }
@@ -381,14 +381,14 @@ export function createTtsEngine({
               : Math.min(Math.max(Number(err.retryAfterMs) || PARK_RATE_MS, 2000), PARK_DAILY_MS);
             parkedUntil.set(entryId(entry), nowImpl() + park);
             if (onNote && entries.length > 1) {
-              onNote(`একটা Azure key-তে quota/rate limit শেষ — পরের key/source-এ switch করা হচ্ছে (${idx + 1}/${entries.length})…`);
+              onNote(`An Azure key hit its quota/rate limit — switching to the next key/source (${idx + 1}/${entries.length})…`);
             }
           } else if (code === 'provider-disabled' || code === 'pool-unavailable' || code === 'unauthenticated') {
             parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
           } else if (code === 'direct-auth' || err.status === 401 || err.status === 403) {
             sawAuth = true;
             parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
-            if (onNote && entries.length > 1) onNote('একটা Azure key rejected (key/region মিলছে না?) — পরের key/source-এ switch করা হচ্ছে…');
+            if (onNote && entries.length > 1) onNote('An Azure key was rejected (key/region mismatch?) — switching to the next key/source…');
           } else {
             parkedUntil.set(entryId(entry), nowImpl() + 15000);
           }
@@ -436,7 +436,7 @@ export function createTtsEngine({
             const park = isDailyQuotaText(body) ? PARK_DAILY_MS : Math.max(PARK_RATE_MS, (hint || 0) + 2000);
             parkedUntil.set(entryId(entry), nowImpl() + park);
             if (onNote && entries.length > 1) {
-              onNote(`একটা Gemini key-তে quota শেষ (${res.status}) — পরের key-তে switch করা হচ্ছে (${idx + 1}/${entries.length})…`);
+              onNote(`A Gemini key is out of quota (${res.status}) — switching to the next key (${idx + 1}/${entries.length})…`);
             }
             keyDone = true;
             break;
@@ -444,7 +444,7 @@ export function createTtsEngine({
           if (res.status === 401 || res.status === 403) {
             sawAuth = true;
             parkedUntil.set(entryId(entry), nowImpl() + PARK_AUTH_MS);
-            if (onNote && entries.length > 1) onNote('একটা Gemini key rejected — পরের key-তে switch করা হচ্ছে…');
+            if (onNote && entries.length > 1) onNote('A Gemini key was rejected — switching to the next key…');
             keyDone = true;
             break;
           }
@@ -459,7 +459,7 @@ export function createTtsEngine({
 
     const err = new Error(
       sawQuota
-        ? 'সব voice key-র quota শেষ (429)। কিছুক্ষণ পরে আবার চেষ্টা করুন, অথবা API Settings-এ আরও Gemini/Azure key যোগ করুন — key বেশি হলে switch করে চলতে থাকবে।'
+        ? 'All voice keys are out of quota (429). Try again later, or add more Gemini/Azure keys in API Settings — more keys means it keeps switching. (সব key-র quota শেষ।)'
         : sawAuth
           ? 'Voice key rejected (401/403). Check the Gemini/Azure key (and Azure region) in API settings.'
           : (lastErr ? lastErr.message : 'Voice generation failed'),

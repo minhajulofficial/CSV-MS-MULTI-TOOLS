@@ -22,62 +22,62 @@ import { U } from './core';
 import { aiAdCopy, priceBadge } from './ad_templates';
 
 export const SIZES = [
-  { id: 'square', label: '1080 × 1080 — ফেসবুক পোস্ট', w: 1080, h: 1080 },
-  { id: 'portrait', label: '1080 × 1350 — পোর্ট্রেট পোস্ট', w: 1080, h: 1350 },
-  { id: 'story', label: '1080 × 1920 — স্টোরি / রিলস কভার', w: 1080, h: 1920 },
-  { id: 'landscape', label: '1920 × 1080 — ল্যান্ডস্কেপ / ইউটিউব', w: 1920, h: 1080 },
+  { id: 'square', label: '1080 × 1080 — Facebook post (ফেসবুক পোস্ট)', w: 1080, h: 1080 },
+  { id: 'portrait', label: '1080 × 1350 — Portrait post (পোর্ট্রেট)', w: 1080, h: 1350 },
+  { id: 'story', label: '1080 × 1920 — Story / Reels cover (স্টোরি)', w: 1080, h: 1920 },
+  { id: 'landscape', label: '1920 × 1080 — Landscape / YouTube (ল্যান্ডস্কেপ)', w: 1920, h: 1080 },
 ];
 
 export const THEMES = [
-  { id: 'organic', name: 'সবুজ অর্গানিক', bg: '#f4f9ec', bg2: '#dcecc4', ink: '#17351c', sub: '#44603f', accent: '#2e7d32', accent2: '#f2a81d', card: '#ffffff', bar: '#1e5c26', barInk: '#ffffff', dark: false },
-  { id: 'warm', name: 'উষ্ণ খাবার', bg: '#fff6ea', bg2: '#ffe3bd', ink: '#4a2103', sub: '#7c4a1e', accent: '#e65100', accent2: '#c62828', card: '#ffffff', bar: '#b33c00', barInk: '#ffffff', dark: false },
-  { id: 'dark', name: 'ডার্ক প্রিমিয়াম', bg: '#101820', bg2: '#1d2b3a', ink: '#f5efe2', sub: '#c9bfa8', accent: '#e8b64c', accent2: '#37c978', card: '#1a2634', bar: '#e8b64c', barInk: '#201503', dark: true },
-  { id: 'bright', name: 'ব্রাইট অফার', bg: '#fff3d6', bg2: '#ffd54f', ink: '#5d2b00', sub: '#8a5a12', accent: '#d81b60', accent2: '#1565c0', card: '#ffffff', bar: '#d81b60', barInk: '#ffffff', dark: false },
-  { id: 'cream', name: 'ক্রিম ন্যাচারাল', bg: '#faf5ec', bg2: '#efe3cd', ink: '#3d2c17', sub: '#77644a', accent: '#8a5a2b', accent2: '#5c7a3a', card: '#fffdf8', bar: '#5c4020', barInk: '#fff8ec', dark: false },
-  { id: 'maroon', name: 'রয়্যাল মেরুন', bg: '#2a0e14', bg2: '#4a1622', ink: '#fdf3e3', sub: '#e6c9a8', accent: '#f0b429', accent2: '#ef6c4d', card: '#3a1420', bar: '#f0b429', barInk: '#331a02', dark: true },
+  { id: 'organic', name: 'Green Organic (সবুজ অর্গানিক)', bg: '#f4f9ec', bg2: '#dcecc4', ink: '#17351c', sub: '#44603f', accent: '#2e7d32', accent2: '#f2a81d', card: '#ffffff', bar: '#1e5c26', barInk: '#ffffff', dark: false },
+  { id: 'warm', name: 'Warm Food (উষ্ণ খাবার)', bg: '#fff6ea', bg2: '#ffe3bd', ink: '#4a2103', sub: '#7c4a1e', accent: '#e65100', accent2: '#c62828', card: '#ffffff', bar: '#b33c00', barInk: '#ffffff', dark: false },
+  { id: 'dark', name: 'Dark Premium (ডার্ক প্রিমিয়াম)', bg: '#101820', bg2: '#1d2b3a', ink: '#f5efe2', sub: '#c9bfa8', accent: '#e8b64c', accent2: '#37c978', card: '#1a2634', bar: '#e8b64c', barInk: '#201503', dark: true },
+  { id: 'bright', name: 'Bright Offer (ব্রাইট অফার)', bg: '#fff3d6', bg2: '#ffd54f', ink: '#5d2b00', sub: '#8a5a12', accent: '#d81b60', accent2: '#1565c0', card: '#ffffff', bar: '#d81b60', barInk: '#ffffff', dark: false },
+  { id: 'cream', name: 'Cream Natural (ক্রিম ন্যাচারাল)', bg: '#faf5ec', bg2: '#efe3cd', ink: '#3d2c17', sub: '#77644a', accent: '#8a5a2b', accent2: '#5c7a3a', card: '#fffdf8', bar: '#5c4020', barInk: '#fff8ec', dark: false },
+  { id: 'maroon', name: 'Royal Maroon (রয়্যাল মেরুন)', bg: '#2a0e14', bg2: '#4a1622', ink: '#fdf3e3', sub: '#e6c9a8', accent: '#f0b429', accent2: '#ef6c4d', card: '#3a1420', bar: '#f0b429', barInk: '#331a02', dark: true },
 ];
 
 export const TEMPLATES = [
-  { id: 'heroFood', name: 'খাবার হিরো', desc: 'বড় প্রোডাক্ট ছবি + অফার হেডলাইন', theme: 'warm', motif: 'plate', frame: 'arch',
+  { id: 'heroFood', name: 'Food Hero (খাবার হিরো)', desc: 'Big product photo + offer headline', theme: 'warm', motif: 'plate', frame: 'arch',
     sample: { headline: 'ঘরোয়া স্বাদ, এখন অফারে!', sub: 'প্রতিদিন তাজা উপকরণে তৈরি', bullets: '১০০% ঘরোয়া রেসিপি\nকোনো প্রিজারভেটিভ নেই\nসারাদেশে ডেলিভারি' } },
-  { id: 'honeyOrganic', name: 'মধু / অর্গানিক', desc: 'জার হিরো শট + উপকারিতার তালিকা', theme: 'organic', motif: 'jar', frame: 'circle',
+  { id: 'honeyOrganic', name: 'Honey / Organic (মধু)', desc: 'Jar hero shot + benefits list', theme: 'organic', motif: 'jar', frame: 'circle',
     sample: { headline: 'খাঁটি মধু, সরাসরি খামার থেকে', sub: 'চিনি বা ভেজাল ছাড়া, ল্যাব টেস্টেড', bullets: '১০০% খাঁটি ও প্রাকৃতিক\nরোগ প্রতিরোধে সহায়ক\nক্যাশ অন ডেলিভারি' } },
-  { id: 'combo', name: 'কম্বো ডিল', desc: 'দুটি পণ্য একসাথে, এক দামে', theme: 'bright', motif: 'jar', frame: 'circle',
+  { id: 'combo', name: 'Combo Deal (কম্বো ডিল)', desc: 'Two products together, one price', theme: 'bright', motif: 'jar', frame: 'circle',
     sample: { headline: 'কম্বো প্যাকে বিশাল সাশ্রয়!', sub: 'দুটি পছন্দের পণ্য একসাথে নিন', bullets: 'আলাদা কিনলে বেশি খরচ\nসীমিত স্টক\nআজই অর্ডার করুন' } },
-  { id: 'menuItem', name: 'মেনু আইটেম', desc: 'রেস্টুরেন্ট / ক্যাফে মেনু পোস্টার', theme: 'warm', motif: 'plate', frame: 'circle',
+  { id: 'menuItem', name: 'Menu Item (মেনু আইটেম)', desc: 'Restaurant / cafe menu poster', theme: 'warm', motif: 'plate', frame: 'circle',
     sample: { headline: 'আজকের স্পেশাল প্ল্যাটার', sub: 'শেফের সিগনেচার রেসিপি', bullets: 'তাজা ও গরম পরিবেশন\nপরিবারের জন্য পারফেক্ট\nহোম ডেলিভারি available' } },
-  { id: 'eidFestival', name: 'ঈদ / উৎসব অফার', desc: 'উৎসবের অফার, প্রিমিয়াম লুক', theme: 'maroon', motif: 'box', frame: 'arch',
+  { id: 'eidFestival', name: 'Eid / Festival Offer (ঈদ অফার)', desc: 'Festival offer, premium look', theme: 'maroon', motif: 'box', frame: 'arch',
     sample: { headline: 'ঈদ মোবারক! উৎসব অফার', sub: 'প্রিয়জনের জন্য উপহার প্যাক', bullets: 'গিফট র‍্যাপিং ফ্রি\nঈদের আগেই ডেলিভারি\nসীমিত সময়ের অফার' } },
-  { id: 'delivery', name: 'ডেলিভারি অফার', desc: 'ফ্রি ডেলিভারি / দ্রুত পৌঁছে দেওয়া', theme: 'organic', motif: 'bag', frame: 'round',
+  { id: 'delivery', name: 'Delivery Offer (ডেলিভারি)', desc: 'Free / fast delivery', theme: 'organic', motif: 'bag', frame: 'round',
     sample: { headline: 'সারাদেশে হোম ডেলিভারি!', sub: 'ঘরে বসে অর্ডার, দরজায় পৌঁছে যাবে', bullets: 'ক্যাশ অন ডেলিভারি\n২৪–৪৮ ঘণ্টায় পৌঁছায়\nসহজ রিটার্ন সুবিধা' } },
-  { id: 'launch', name: 'নতুন আইটেম লঞ্চ', desc: 'নতুন পণ্য এসেছে ঘোষণা', theme: 'bright', motif: 'box', frame: 'round',
+  { id: 'launch', name: 'New Item Launch (নতুন আইটেম)', desc: 'New product announcement', theme: 'bright', motif: 'box', frame: 'round',
     sample: { headline: 'নতুন এসেছে!', sub: 'সবার আগে ট্রাই করুন আমাদের নতুন আইটেম', bullets: 'লঞ্চ অফার চলছে\nপ্রথম ১০০ জনের জন্য বিশেষ ছাড়\nস্টক সীমিত' } },
-  { id: 'priceDrop', name: 'দাম কমেছে', desc: 'বড় দাম + ছাড়ের ব্যাজ', theme: 'bright', motif: 'jar', frame: 'round',
+  { id: 'priceDrop', name: 'Price Drop (দাম কমেছে)', desc: 'Big price + discount badge', theme: 'bright', motif: 'jar', frame: 'round',
     sample: { headline: 'দাম কমেছে, সুযোগ হাতছাড়া নয়!', sub: 'আগের চেয়ে অনেক কম দামে এখনই নিন', bullets: 'সরাসরি মূল্যছাড়\nকোনো লুকানো খরচ নেই\nঅফার শেষ হওয়ার আগেই নিন' } },
-  { id: 'benefits', name: 'উপকারিতা পোস্টার', desc: 'বেনিফিট লিস্ট + প্রোডাক্ট', theme: 'cream', motif: 'bottle', frame: 'arch',
+  { id: 'benefits', name: 'Benefits Poster (উপকারিতা)', desc: 'Benefit list + product', theme: 'cream', motif: 'bottle', frame: 'arch',
     sample: { headline: 'কেন বেছে নেবেন আমাদের পণ্য?', sub: 'প্রতিদিনের যত্নে প্রাকৃতিক সমাধান', bullets: 'প্রাকৃতিক উপকরণ\nপার্শ্বপ্রতিক্রিয়া নেই\nসব বয়সের জন্য উপযোগী\nবিশ্বস্ত ব্র্যান্ড' } },
-  { id: 'generalOffer', name: 'সাধারণ ব্যবসা অফার', desc: 'যেকোনো ব্যবসার অফার পোস্টার', theme: 'organic', motif: 'bag', frame: 'round',
+  { id: 'generalOffer', name: 'General Business Offer (সাধারণ অফার)', desc: 'Offer poster for any business', theme: 'organic', motif: 'bag', frame: 'round',
     sample: { headline: 'বিশেষ অফার চলছে!', sub: 'আপনার পছন্দের সব পণ্যে ছাড়', bullets: 'মানসম্মত পণ্য\nসাশ্রয়ী দাম\nদ্রুত ডেলিভারি' } },
-  { id: 'clothing', name: 'পোশাক', desc: 'ফ্যাশন / পোশাকের পোস্টার', theme: 'cream', motif: 'shirt', frame: 'arch',
+  { id: 'clothing', name: 'Clothing (পোশাক)', desc: 'Fashion / clothing poster', theme: 'cream', motif: 'shirt', frame: 'arch',
     sample: { headline: 'নতুন কালেকশন এসেছে', sub: 'আরামদায়ক কাপড়, ট্রেন্ডি ডিজাইন', bullets: 'সব সাইজ available\nক্যাশ অন ডেলিভারি\nসহজ এক্সচেঞ্জ' } },
-  { id: 'gadget', name: 'গ্যাজেট', desc: 'ডার্ক টেক লুক, গ্যাজেট অফার', theme: 'dark', motif: 'phone', frame: 'round',
+  { id: 'gadget', name: 'Gadget (গ্যাজেট)', desc: 'Dark tech look, gadget offer', theme: 'dark', motif: 'phone', frame: 'round',
     sample: { headline: 'স্মার্ট গ্যাজেট, স্মার্ট দামে', sub: 'অফিসিয়াল ওয়ারেন্টিসহ', bullets: '১ বছরের ওয়ারেন্টি\nসারাদেশে ডেলিভারি\nEMI সুবিধা available' } },
   // ── Nature-scene family (original procedural backgrounds; square-first
   // layout: logo top-left, two-tone headline top, hero packshot centre,
   // gold trust seal, white website+phone footer; badge/CTA off by default).
-  { id: 'natureHoney', name: 'প্রকৃতি হানি / অর্গানিক', desc: 'সবুজ মাঠের দৃশ্য, বড় জার হিরো শট', theme: 'organic', motif: 'jar', frame: 'round',
+  { id: 'natureHoney', name: 'Nature Honey / Organic (প্রকৃতি হানি)', desc: 'Green field scene, big jar hero shot', theme: 'organic', motif: 'jar', frame: 'round',
     nature: true, scene: 'field', headInk: '#173d1e', headAccent: '#e65100',
     defaults: { showPrice: false, showBadge: false, showCta: false, showSeal: true, showBullets: false },
     sample: { headline: 'খাঁটি *মধু* সরাসরি প্রকৃতি থেকে', sub: 'ভেজাল ছাড়া, যত্নে সংগ্রহ করা', bullets: '১০০% খাঁটি ও প্রাকৃতিক\nক্যাশ অন ডেলিভারি' } },
-  { id: 'natureCombo', name: 'প্রকৃতি কম্বো', desc: 'নদী ও নৌকার দৃশ্য, দুটি পণ্য একসাথে', theme: 'organic', motif: 'jar', frame: 'round',
+  { id: 'natureCombo', name: 'Nature Combo (প্রকৃতি কম্বো)', desc: 'River and boat scene, two products together', theme: 'organic', motif: 'jar', frame: 'round',
     nature: true, scene: 'river', headInk: '#123c2a', headAccent: '#d84315', combo: true,
     defaults: { showPrice: false, showBadge: false, showCta: false, showSeal: true, showBullets: false },
     sample: { headline: 'দুই পণ্যের *কম্বো* এখন একসাথে', sub: 'পরিবারের জন্য সাশ্রয়ী প্যাক', bullets: 'একসাথে নিলে সাশ্রয়\nসারাদেশে ডেলিভারি' } },
-  { id: 'natureWinter', name: 'শীতের সকাল / খেজুর গুড়', desc: 'কুয়াশা ভোর, খেজুর গাছ, মাটির হাঁড়ি', theme: 'cream', motif: 'pot', frame: 'round',
+  { id: 'natureWinter', name: 'Winter Morning / Date Jaggery (খেজুর গুড়)', desc: 'Foggy dawn, date palms, clay pot', theme: 'cream', motif: 'pot', frame: 'round',
     nature: true, scene: 'winter', headInk: '#4a2405', headAccent: '#c62828',
     defaults: { showPrice: false, showBadge: false, showCta: false, showSeal: true, showBullets: false },
     sample: { headline: 'শীতের সকালে *খেজুর গুড়*', sub: 'গ্রামের ঐতিহ্য, মাটির হাঁড়ির স্বাদ', bullets: 'তাজা রস থেকে তৈরি\nসীমিত মৌসুমি স্টক' } },
-  { id: 'natureTrust', name: 'আস্থা / উৎস সিল পোস্টার', desc: 'পাতার ফ্রেম, বড় সোনালি আস্থার সিল', theme: 'organic', motif: 'bottle', frame: 'round',
+  { id: 'natureTrust', name: 'Trust / Source Seal (আস্থার সিল)', desc: 'Leaf frame, big golden trust seal', theme: 'organic', motif: 'bottle', frame: 'round',
     nature: true, scene: 'foliage', headInk: '#173d1e', headAccent: '#e65100', sealBig: true,
     defaults: { showPrice: false, showBadge: false, showCta: false, showSeal: true, showBullets: false },
     sample: { headline: 'বিশ্বাসের *খাঁটি* পণ্য প্রতিদিন', sub: 'উৎস থেকে সরাসরি আপনার ঘরে', bullets: 'যাচাই করা মান\nসহজ রিটার্ন সুবিধা' } },
@@ -1165,63 +1165,63 @@ export function mount(root) {
   let bgBusy = false;
 
   root.innerHTML = `
-    <p class="sub">বাংলা বিজনেস পোস্টার বানান মিনিটেই — প্রোডাক্টের ছবি দিন, লেখা বসান, PNG/JPG ডাউনলোড করুন। সবকিছু আপনার ব্রাউজারেই তৈরি হয়।</p>
-    <div class="card"><h3>১. টেমপ্লেট বেছে নিন</h3><div class="gal" data-gal></div></div>
+    <p class="sub">Make Bangla business posters in minutes — add a product photo, set the text, download PNG/JPG. Everything is made in your browser. (বাংলা বিজনেস পোস্টার মিনিটেই।)</p>
+    <div class="card"><h3>1. Choose a template (টেমপ্লেট বেছে নিন)</h3><div class="gal" data-gal></div></div>
     <div class="split">
       <div class="col">
-        <div class="card"><h3>২. ছবি</h3><div class="col">
-          <label>প্রোডাক্ট / খাবারের ছবি<input type="file" accept="image/*" data-file="product"></label>
+        <div class="card"><h3>2. Photo (ছবি)</h3><div class="col">
+          <label>Product / food photo (প্রোডাক্টের ছবি)<input type="file" accept="image/*" data-file="product"></label>
           <div class="row">
-            <button class="sec small" data-bgremove>✂️ ব্যাকগ্রাউন্ড সরান (AI)</button>
-            <button class="sec small" data-clear="product">ছবি মুছুন</button>
+            <button class="sec small" data-bgremove>✂️ Remove background (AI · ব্যাকগ্রাউন্ড সরান)</button>
+            <button class="sec small" data-clear="product">Remove photo (মুছুন)</button>
           </div>
-          <div class="small muted" data-bgnote>ছবি না দিলে নমুনা ছবি দেখাবে। ব্যাকগ্রাউন্ড সরালে প্রোডাক্ট ফ্রেমে সুন্দর বসবে (প্রথমবার মডেল ডাউনলোড হবে)।</div>
-          <label>দ্বিতীয় প্রোডাক্ট (কম্বো ডিলের জন্য)<input type="file" accept="image/*" data-file="product2"></label>
-          <label>লোগো (ঐচ্ছিক)<input type="file" accept="image/*" data-file="logo"></label>
-          ${U.range('zoom', 'ছবি জুম', 1, 2.5, 0.05, s.zoom)}
+          <div class="small muted" data-bgnote>Without a photo a sample image shows. Removing the background seats the product cleanly in the frame (the model downloads the first time).</div>
+          <label>Second product — for combo deals (দ্বিতীয় প্রোডাক্ট)<input type="file" accept="image/*" data-file="product2"></label>
+          <label>Logo (optional · লোগো)<input type="file" accept="image/*" data-file="logo"></label>
+          ${U.range('zoom', 'Photo zoom (ছবি জুম)', 1, 2.5, 0.05, s.zoom)}
         </div></div>
-        <div class="card"><h3>৩. লেখা</h3><div class="col">
-          <label>হেডলাইন<input data-k="headline" value="${U.esc(s.headline)}"></label>
-          <div class="small muted">প্রকৃতি টেমপ্লেটে: *শব্দ* এভাবে লিখলে সেই শব্দটি কমলা/লাল রঙে দেখাবে; না লিখলে শেষ শব্দটি রঙিন হবে।</div>
-          <label>সাব-হেডলাইন<input data-k="sub" value="${U.esc(s.sub)}"></label>
-          <label>উপকারিতা / বুলেট (প্রতি লাইনে একটি)<textarea data-k="bullets" rows="4">${U.esc(s.bullets)}</textarea></label>
+        <div class="card"><h3>3. Text (লেখা)</h3><div class="col">
+          <label>Headline (হেডলাইন)<input data-k="headline" value="${U.esc(s.headline)}"></label>
+          <div class="small muted">On nature templates, write *word* to colour that word orange/red; without it, the last word is coloured.</div>
+          <label>Sub-headline (সাব-হেডলাইন)<input data-k="sub" value="${U.esc(s.sub)}"></label>
+          <label>Benefits / bullets — one per line (উপকারিতা)<textarea data-k="bullets" rows="4">${U.esc(s.bullets)}</textarea></label>
           <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
-            <label>আগের দাম (৳)<input data-k="oldPrice" value="${U.esc(s.oldPrice)}"></label>
-            <label>এখনকার দাম (৳)<input data-k="newPrice" value="${U.esc(s.newPrice)}"></label>
+            <label>Old price ৳ (আগের দাম)<input data-k="oldPrice" value="${U.esc(s.oldPrice)}"></label>
+            <label>New price ৳ (এখনকার দাম)<input data-k="newPrice" value="${U.esc(s.newPrice)}"></label>
           </div>
           <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
-            <label>ব্যাজ লেখা (খালি = অটো ছাড়)<input data-k="badge" value="${U.esc(s.badge)}" placeholder="যেমন: ৩০% ছাড়"></label>
-            <label>CTA বোতাম<input data-k="cta" value="${U.esc(s.cta)}"></label>
+            <label>Badge text — empty = auto discount (ব্যাজ)<input data-k="badge" value="${U.esc(s.badge)}" placeholder="Example: ৩০% ছাড়"></label>
+            <label>CTA button (বোতাম)<input data-k="cta" value="${U.esc(s.cta)}"></label>
           </div>
           <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
-            <label>শপের নাম<input data-k="shop" value="${U.esc(s.shop)}"></label>
-            <label>ফোন / WhatsApp<input data-k="phone" value="${U.esc(s.phone)}"></label>
+            <label>Shop name (শপের নাম)<input data-k="shop" value="${U.esc(s.shop)}"></label>
+            <label>Phone / WhatsApp (ফোন)<input data-k="phone" value="${U.esc(s.phone)}"></label>
           </div>
           <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
-            <label>ওয়েবসাইট (প্রকৃতি পোস্টারের ফুটারে)<input data-k="website" value="${U.esc(s.website)}" placeholder="www.yourshop.com"></label>
-            <label>আস্থার সিলের লেখা (প্রতি লাইনে অংশ)<textarea data-k="sealText" rows="2">${U.esc(s.sealText)}</textarea></label>
+            <label>Website — nature poster footer (ওয়েবসাইট)<input data-k="website" value="${U.esc(s.website)}" placeholder="www.yourshop.com"></label>
+            <label>Trust-seal text — one part per line (সিলের লেখা)<textarea data-k="sealText" rows="2">${U.esc(s.sealText)}</textarea></label>
           </div>
           <div class="row" style="flex-wrap:wrap">
-            <label class="chk"><input type="checkbox" data-k="showPrice" ${s.showPrice ? 'checked' : ''}> দাম দেখান</label>
-            <label class="chk"><input type="checkbox" data-k="showBullets" ${s.showBullets ? 'checked' : ''}> বুলেট দেখান</label>
-            <label class="chk"><input type="checkbox" data-k="showBadge" ${s.showBadge ? 'checked' : ''}> ছাড়ের ব্যাজ</label>
-            <label class="chk"><input type="checkbox" data-k="showSeal" ${s.showSeal ? 'checked' : ''}> আস্থার সিল</label>
-            <label class="chk"><input type="checkbox" data-k="showCta" ${s.showCta ? 'checked' : ''}> CTA বোতাম</label>
+            <label class="chk"><input type="checkbox" data-k="showPrice" ${s.showPrice ? 'checked' : ''}> Show price (দাম দেখান)</label>
+            <label class="chk"><input type="checkbox" data-k="showBullets" ${s.showBullets ? 'checked' : ''}> Show bullets (বুলেট দেখান)</label>
+            <label class="chk"><input type="checkbox" data-k="showBadge" ${s.showBadge ? 'checked' : ''}> Discount badge (ছাড়ের ব্যাজ)</label>
+            <label class="chk"><input type="checkbox" data-k="showSeal" ${s.showSeal ? 'checked' : ''}> Trust seal (আস্থার সিল)</label>
+            <label class="chk"><input type="checkbox" data-k="showCta" ${s.showCta ? 'checked' : ''}> CTA button (বোতাম)</label>
           </div>
-          <div class="small muted">প্রকৃতি টেমপ্লেটে ডিফল্টভাবে দাম/ছাড়ের ব্যাজ ও CTA বোতাম বন্ধ, আস্থার সিল চালু থাকে — দরকার হলে এখান থেকে চালু করুন।</div>
+          <div class="small muted">On nature templates the price/discount badge and CTA button are off by default and the trust seal is on — switch them here if needed.</div>
         </div></div>
-        <div class="card"><h3>✨ AI দিয়ে লেখা বানান</h3><div class="col" data-ai></div></div>
-        <div class="card"><h3>৪. রঙ ও সাইজ</h3><div class="col">
+        <div class="card"><h3>✨ AI copy writer (AI দিয়ে লেখা)</h3><div class="col" data-ai></div></div>
+        <div class="card"><h3>4. Colour & size (রঙ ও সাইজ)</h3><div class="col">
           <div class="row" data-themes></div>
-          <label>সাইজ<select data-k="sizeId">${SIZES.map((z) => `<option value="${z.id}" ${z.id === s.sizeId ? 'selected' : ''}>${z.label}</option>`).join('')}</select></label>
+          <label>Size (সাইজ)<select data-k="sizeId">${SIZES.map((z) => `<option value="${z.id}" ${z.id === s.sizeId ? 'selected' : ''}>${z.label}</option>`).join('')}</select></label>
           <div class="row">
-            <button data-dl="png">⬇ PNG ডাউনলোড</button>
-            <button class="sec" data-dl="jpg">⬇ JPG ডাউনলোড</button>
+            <button data-dl="png">⬇ Download PNG (ডাউনলোড)</button>
+            <button class="sec" data-dl="jpg">⬇ Download JPG (ডাউনলোড)</button>
           </div>
-          <div class="small muted">ফেসবুক পোস্টের জন্য 1080×1080 বা 1080×1350, স্টোরির জন্য 1080×1920 ব্যবহার করুন।</div>
+          <div class="small muted">Use 1080×1080 or 1080×1350 for Facebook posts, 1080×1920 for stories.</div>
         </div></div>
       </div>
-      <div class="card"><h3>প্রিভিউ</h3><div class="preview"><canvas data-preview></canvas></div>
+      <div class="card"><h3>Preview (প্রিভিউ)</h3><div class="preview"><canvas data-preview></canvas></div>
       <div class="small muted" style="margin-top:8px" data-pvnote></div></div>
     </div>`;
 
@@ -1244,7 +1244,7 @@ export function mount(root) {
     preview.width = Math.round(size.w * scale);
     preview.height = Math.round(size.h * scale);
     drawPoster(preview.getContext('2d'), preview.width, preview.height, s, assets);
-    $('[data-pvnote]').textContent = `${templateById(s.templateId).name} · ${themeById(s.themeId).name} · এক্সপোর্ট ${size.w}×${size.h}`;
+    $('[data-pvnote]').textContent = `${templateById(s.templateId).name} · ${themeById(s.themeId).name} · export ${size.w}×${size.h}`;
   }
   function renderGallery() {
     gal.innerHTML = '';
@@ -1299,11 +1299,11 @@ export function mount(root) {
     const opts = ai.options.map((o, i) => `<div style="border:1px solid var(--sf-line);border-radius:12px;padding:10px">
       <div style="font-weight:700">${U.esc(o.headline)}</div>
       <div class="small muted">${U.esc(o.hook)} · ${U.esc(o.cta)}</div>
-      <button class="sec small" data-aiuse="${i}" style="margin-top:6px">এটা ব্যবহার করুন</button></div>`).join('');
+      <button class="sec small" data-aiuse="${i}" style="margin-top:6px">Use this (এটা ব্যবহার করুন)</button></div>`).join('');
     box.innerHTML = `
-      <label>পণ্য / সেবার নাম<input data-ai-in="product" value="${U.esc(ai.product)}" placeholder="যেমন: খাঁটি সরিষার তেল"></label>
-      <label>দাম<input data-ai-in="price" value="${U.esc(ai.price)}" placeholder="যেমন: ৮৫০ টাকা"></label>
-      <button data-aiwrite ${ai.loading ? 'disabled' : ''}>${ai.loading ? 'AI লিখছে…' : '✨ ৩টি হেডলাইন বানান'}</button>
+      <label>Product / service name (পণ্য / সেবা)<input data-ai-in="product" value="${U.esc(ai.product)}" placeholder="Example: খাঁটি সরিষার তেল"></label>
+      <label>Price (দাম)<input data-ai-in="price" value="${U.esc(ai.price)}" placeholder="Example: ৮৫০ টাকা"></label>
+      <button data-aiwrite ${ai.loading ? 'disabled' : ''}>${ai.loading ? 'AI is writing…' : '✨ Write 3 headlines (৩টি হেডলাইন)'}</button>
       ${ai.note ? `<div class="small muted">${U.esc(ai.note)}</div>` : ''}${opts}`;
     box.querySelectorAll('[data-ai-in]').forEach((e) => { e.oninput = () => { ai[e.dataset.aiIn] = e.value; }; });
     const write = box.querySelector('[data-aiwrite]');
@@ -1314,7 +1314,7 @@ export function mount(root) {
         if (!o) return;
         s.headline = o.headline; s.sub = o.hook; s.cta = o.cta || s.cta;
         syncInputs(); persist(); renderGallery(); renderPreview();
-        U.toast('লেখা বসানো হয়েছে ✓');
+        U.toast('Copy applied ✓ (লেখা বসানো হয়েছে)');
       };
     });
   }
@@ -1326,11 +1326,11 @@ export function mount(root) {
       // runVisionAi in text mode, enabled free providers only, user keys first.
       const { runVisionAi } = await import('../../services/aiApi');
       const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-      return runVisionAi(prompt, PNG1, 'image/png', { textMode: true, maxTokens: 900, providers: ['cloudflare', 'groq', 'gemini', 'openrouter'], providersMessage: 'কোনো চালু ফ্রি AI প্রোভাইডারের কী পাওয়া যায়নি।' });
+      return runVisionAi(prompt, PNG1, 'image/png', { textMode: true, maxTokens: 900, providers: ['cloudflare', 'groq', 'gemini', 'openrouter'], providersMessage: 'No enabled free AI provider key found. (কোনো ফ্রি AI কী পাওয়া যায়নি।)' });
     };
     const r = await aiAdCopy({ product: ai.product, price: ai.price, templateName: templateById(s.templateId).name, runAi });
     ai.loading = false; ai.options = r.options;
-    ai.note = r.error || 'পছন্দের লেখাটিতে "এটা ব্যবহার করুন" চাপুন।';
+    ai.note = r.error || 'Press "Use this" on the option you like.';
     drawAi();
   }
 
@@ -1355,8 +1355,8 @@ export function mount(root) {
         assets[inp.dataset.file] = await U.fileToImage(f);
         files[inp.dataset.file] = f;
         renderGallery(); renderPreview();
-        U.toast('ছবি বসানো হয়েছে ✓');
-      } catch { U.toast('ছবিটা পড়া যায়নি — অন্য ছবি দিন'); }
+        U.toast('Photo added ✓ (ছবি বসানো হয়েছে)');
+      } catch { U.toast('Could not read that photo — try another one'); }
     };
   });
   root.querySelector('[data-clear="product"]').onclick = () => {
@@ -1365,7 +1365,7 @@ export function mount(root) {
   };
   root.querySelector('[data-bgremove]').onclick = async (e) => {
     if (bgBusy) return;
-    if (!files.product) { U.toast('আগে প্রোডাক্টের ছবি দিন'); return; }
+    if (!files.product) { U.toast('Add a product photo first (আগে ছবি দিন)'); return; }
     bgBusy = true;
     const btn = e.currentTarget;
     const note = $('[data-bgnote]');
@@ -1379,15 +1379,15 @@ export function mount(root) {
         progress: (key, current, total) => {
           const pct = total ? Math.min(99, Math.round((current / total) * 100)) : 0;
           note.textContent = key.startsWith('fetch')
-            ? `AI মডেল ডাউনলোড হচ্ছে… ${pct}% (শুধু প্রথমবার)`
-            : `ব্যাকগ্রাউন্ড সরানো হচ্ছে… ${pct}%`;
+            ? `Downloading the AI model… ${pct}% (first time only)`
+            : `Removing background… ${pct}%`;
         },
       });
       assets.product = await U.loadImage(URL.createObjectURL(blob));
-      note.textContent = 'ব্যাকগ্রাউন্ড সরানো হয়েছে ✓ প্রোডাক্ট এখন ফ্রেমে পরিষ্কার বসবে।';
+      note.textContent = 'Background removed ✓ The product now sits cleanly in the frame.';
       renderGallery(); renderPreview();
     } catch {
-      note.textContent = 'ব্যাকগ্রাউন্ড সরানো যায়নি — ছবিটা যেমন আছে তেমনই ফ্রেমে বসবে। আবার চেষ্টা করতে পারেন।';
+      note.textContent = 'Background removal failed — the photo will sit in the frame as it is. You can try again.';
     } finally {
       bgBusy = false; btn.disabled = false;
     }
@@ -1406,9 +1406,9 @@ export function mount(root) {
         const blob = await U.canvasBlob(cv, ext === 'jpg' ? 'image/jpeg' : 'image/png', 0.92);
         if (!blob) throw new Error('encode');
         U.download(blob, exportName(s, size, ext));
-        U.toast(`ডাউনলোড হয়েছে ✓ ${size.w}×${size.h} ${ext.toUpperCase()}`);
+        U.toast(`Downloaded ✓ ${size.w}×${size.h} ${ext.toUpperCase()}`);
       } catch {
-        U.toast('ডাউনলোড তৈরি করা যায়নি — আবার চেষ্টা করুন');
+        U.toast('Could not create the download — try again');
       } finally { btn.disabled = false; }
     };
   });

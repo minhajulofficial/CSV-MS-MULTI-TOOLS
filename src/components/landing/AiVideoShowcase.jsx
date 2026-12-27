@@ -71,7 +71,7 @@ export default function AiVideoShowcase() {
             <span className="px-1.5 py-0.5 rounded-full bg-th-primary text-white text-[9px]">New</span> AI Video Studio
           </div>
           <h2 className="text-3xl md:text-4xl font-extrabold leading-tight mt-4">Write a story.<br /><span className="text-th-primary-light">AI makes the cartoon.</span></h2>
-          <p className="text-[15px] text-white/70 mt-1 font-semibold">গল্পের আইডিয়া লিখুন — AI বানাবে পুরো কার্টুন ভিডিও।</p>
+          <p className="text-[15px] text-white/70 mt-1 font-semibold">Type a story idea — AI builds the full cartoon video. <span lang="bn">গল্পের আইডিয়া লিখুন, AI বানাবে পুরো ভিডিও।</span></p>
           <p className="text-sm text-white/60 leading-relaxed mt-3 max-w-lg">Family dramas, ghost stories and money explainers — the three formats Bangla YouTube channels grow with. Pick a style, type an idea, and get characters, scenes, Bangla voices and an MP4, all in your browser.</p>
           <div className="flex flex-wrap gap-2 mt-5">
             {MODELS.map((m) => (

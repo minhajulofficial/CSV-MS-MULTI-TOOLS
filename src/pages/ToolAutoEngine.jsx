@@ -957,9 +957,9 @@ ${priorText ?? (priorPromptsText() || '(none yet)')}`;
             <section className="rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 p-8 text-center">
               <BookOpen size={24} className="mx-auto mb-2 text-gray-300 dark:text-gray-600" />
               <p className="text-[11px] text-gray-400 leading-relaxed max-w-md mx-auto">
-                Upor theke ekta master prompt select kore <b>Start</b> chap daw.
-                AI question korbe — button e click kore answer daw.
-                Question sesh hole count box asbe — number diye Generate chaplei ekta ekta kore prompt asbe.
+                Pick a master prompt above and press <b>Start</b>.
+                The AI will ask questions — answer by clicking the buttons.
+                When the questions end, a count box appears — enter a number and press Generate to get prompts one by one. (উপরে থেকে প্রম্পট বেছে Start চাপুন।)
               </p>
             </section>
           )}

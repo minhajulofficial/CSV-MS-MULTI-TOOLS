@@ -116,8 +116,8 @@ export function buildAdCopyPrompt({ product, price, templateName } = {}) {
 // usable options (fallback copy) plus a Bangla note to show the user.
 export async function aiAdCopy({ product, price, templateName, runAi, timeoutMs = 45000 } = {}) {
   const p = String(product || '').trim();
-  if (!p) return { options: fallbackAdCopy(product, price), source: 'fallback', error: 'আগে পণ্য/সেবার নাম লিখুন।' };
-  if (typeof runAi !== 'function') return { options: fallbackAdCopy(p, price), source: 'fallback', error: 'AI এখন পাওয়া যাচ্ছে না — তৈরি লেখা দেওয়া হলো।' };
+  if (!p) return { options: fallbackAdCopy(product, price), source: 'fallback', error: 'Write the product/service name first. (আগে নাম লিখুন।)' };
+  if (typeof runAi !== 'function') return { options: fallbackAdCopy(p, price), source: 'fallback', error: 'AI is unavailable right now — ready-made copy was used.' };
   let timer = null;
   try {
     const out = await Promise.race([
@@ -126,15 +126,15 @@ export async function aiAdCopy({ product, price, templateName, runAi, timeoutMs 
     ]);
     const text = typeof out === 'string' ? out : (out && out.text) || '';
     const { options, source } = parseAdCopy(text, p, price);
-    return { options, source, error: source === 'fallback' ? 'AI-এর উত্তর বোঝা যায়নি — তৈরি লেখা দেওয়া হলো।' : null };
+    return { options, source, error: source === 'fallback' ? 'The AI reply could not be read — ready-made copy was used.' : null };
   } catch (e) {
     const timedOut = e && e.message === 'timeout';
     return {
       options: fallbackAdCopy(p, price),
       source: 'fallback',
       error: timedOut
-        ? 'AI উত্তর দিতে দেরি করছে — তৈরি লেখা দেওয়া হলো, চাইলে আবার চেষ্টা করুন।'
-        : 'AI এখন উত্তর দিতে পারছে না (কী/কোটা দেখুন) — তৈরি লেখা দেওয়া হলো।',
+        ? 'AI is taking long to reply — ready-made copy was used; try again if you like.'
+        : 'AI cannot reply right now (check key/quota) — ready-made copy was used.',
     };
   } finally {
     if (timer) clearTimeout(timer);
@@ -146,95 +146,95 @@ export async function aiAdCopy({ product, price, templateName, runAi, timeoutMs 
 // select · motif: subtle original vector decoration · defaults: Bangla
 // example copy so every template opens ready to export.
 export const AD_DEFS = [
-  { id: 'adEid', name: 'ঈদ অফার', icon: '🌙', anim: 'zoom-pop', theme: 'Emerald', font: 'Baloo Da 2', particles: 'stars', motif: 'crescent',
-    desc: 'ঈদের কেনাকাটায় ছাড় — চাঁদ-তারা সাজ, দামের ব্যাজ আর অর্ডার বাটন।',
+  { id: 'adEid', name: 'Eid Offer (ঈদ অফার)', icon: '🌙', anim: 'zoom-pop', theme: 'Emerald', font: 'Baloo Da 2', particles: 'stars', motif: 'crescent',
+    desc: 'Eid shopping discount — moon-star decor, price badge and order button.',
     d: { headline: 'ঈদ অফার চলছে!', hook: 'সব পোশাকে বিশেষ ছাড়', badge: 'ঈদ স্পেশাল', old: '৳২,৪৯৯', price: '৳১,৪৯৯', cta: 'অর্ডার করুন', shop: 'আপনার দোকান', stars: 5 } },
-  { id: 'adPuja', name: 'পূজা অফার', icon: '🪔', anim: 'bounce', theme: 'Sunset', font: 'Baloo Da 2', particles: 'bokeh', motif: 'lights',
-    desc: 'শারদীয় উৎসবের অফার — প্রদীপের আলোর সাজে নতুন কালেকশন।',
+  { id: 'adPuja', name: 'Puja Offer (পূজা অফার)', icon: '🪔', anim: 'bounce', theme: 'Sunset', font: 'Baloo Da 2', particles: 'bokeh', motif: 'lights',
+    desc: 'Sharadiya festival offer — new collection in lamp-light decor.',
     d: { headline: 'পূজার নতুন কালেকশন!', hook: 'উৎসবের সাজে সেরা ছাড়', badge: 'পূজা অফার', old: '৳৩,৯৯৯', price: '৳২,৪৯৯', cta: 'ইনবক্স করুন', shop: 'আপনার দোকান', stars: 5 } },
-  { id: 'adFlash', name: 'ফ্ল্যাশ সেল', icon: '⚡', anim: 'spotlight', theme: 'Neon', font: 'Hind Siliguri', particles: 'confetti', motif: 'bolt',
-    desc: 'অল্প সময়ের ঝড়ো অফার — শব্দে শব্দে আলো জ্বলে ওঠে।',
+  { id: 'adFlash', name: 'Flash Sale (ফ্ল্যাশ সেল)', icon: '⚡', anim: 'spotlight', theme: 'Neon', font: 'Hind Siliguri', particles: 'confetti', motif: 'bolt',
+    desc: 'Short storm offer — words light up one by one.',
     d: { headline: 'ফ্ল্যাশ সেল! আজই শেষ', hook: 'মাত্র কয়েক ঘণ্টার জন্য', badge: 'ঝড়ো অফার', old: '৳১,৯৯৯', price: '৳৯৯৯', cta: 'অর্ডার করুন', shop: 'আপনার দোকান', stars: 4.5 } },
-  { id: 'adRestaurant', name: 'রেস্টুরেন্ট ডিল', icon: '🍽️', anim: 'slide', theme: 'Gold', font: 'Hind Siliguri', particles: 'bokeh', motif: 'rings',
-    desc: 'খাবারের কম্বো ডিল — ছবি, দাম আর হোম ডেলিভারির ডাক।',
+  { id: 'adRestaurant', name: 'Restaurant Deal (রেস্টুরেন্ট ডিল)', icon: '🍽️', anim: 'slide', theme: 'Gold', font: 'Hind Siliguri', particles: 'bokeh', motif: 'rings',
+    desc: 'Food combo deal — photo, price and a home-delivery call.',
     d: { headline: 'আজকের স্পেশাল কম্বো!', hook: 'দুজনের খাবার এক দামে', badge: 'কম্বো ডিল', old: '৳৮৯৯', price: '৳৫৯৯', cta: 'অর্ডার করুন', shop: 'আপনার রেস্টুরেন্ট', stars: 5 } },
-  { id: 'adCoaching', name: 'কোচিং ভর্তি', icon: '🎓', anim: 'zoom-pop', theme: 'Ocean', font: 'Hind Siliguri', particles: 'none', motif: 'dots',
-    desc: 'ভর্তি চলছে — ব্যাচ, ছাড় আর আসন সীমিত বার্তা।',
+  { id: 'adCoaching', name: 'Coaching Admission (কোচিং ভর্তি)', icon: '🎓', anim: 'zoom-pop', theme: 'Ocean', font: 'Hind Siliguri', particles: 'none', motif: 'dots',
+    desc: 'Admission open — batch, discount and limited-seat message.',
     d: { headline: 'নতুন ব্যাচে ভর্তি চলছে!', hook: 'আসন সীমিত, আজই বুক করুন', badge: 'ভর্তি অফার', old: '৳৫,০০০', price: '৳৩,৫০০', cta: 'ইনবক্স করুন', shop: 'আপনার কোচিং', stars: 5 } },
-  { id: 'adClothing', name: 'পোশাক নতুন কালেকশন', icon: '👗', anim: 'slide', theme: 'Candy', font: 'Baloo Da 2', particles: 'bokeh', motif: 'sparkle',
-    desc: 'নতুন পোশাকের কালেকশন — ছবি বড়, দাম পরিষ্কার।',
+  { id: 'adClothing', name: 'Clothing New Collection (পোশাক কালেকশন)', icon: '👗', anim: 'slide', theme: 'Candy', font: 'Baloo Da 2', particles: 'bokeh', motif: 'sparkle',
+    desc: 'New clothing collection — big photo, clear price.',
     d: { headline: 'নতুন কালেকশন এসেছে!', hook: 'এই সিজনের সেরা ডিজাইন', badge: 'নতুন এসেছে', old: '৳২,৯৯৯', price: '৳১,৯৯৯', cta: 'অর্ডার করুন', shop: 'আপনার বুটিক', stars: 4.5 } },
-  { id: 'adGadget', name: 'গ্যাজেট লঞ্চ', icon: '🎧', anim: 'spotlight', theme: 'Midnight', font: 'Hind Siliguri', particles: 'dust', motif: 'grid',
-    desc: 'নতুন গ্যাজেটের লঞ্চ অফার — প্রি-অর্ডার আর ওয়ারেন্টি।',
+  { id: 'adGadget', name: 'Gadget Launch (গ্যাজেট লঞ্চ)', icon: '🎧', anim: 'spotlight', theme: 'Midnight', font: 'Hind Siliguri', particles: 'dust', motif: 'grid',
+    desc: 'New gadget launch offer — pre-order and warranty.',
     d: { headline: 'নতুন গ্যাজেট এসে গেছে!', hook: 'লঞ্চ অফারে বিশেষ দাম', badge: 'লঞ্চ অফার', old: '৳৪,৯৯৯', price: '৳৩,৪৯৯', cta: 'অর্ডার করুন', shop: 'আপনার গ্যাজেট শপ', stars: 5 } },
-  { id: 'adGrocery', name: 'মুদি / হোম ডেলিভারি', icon: '🛒', anim: 'bounce', theme: 'Mint', font: 'Hind Siliguri', particles: 'none', motif: 'waves',
-    desc: 'বাজারের জিনিস ঘরে পৌঁছে যাবে — ডেলিভারি ফ্রি বার্তাসহ।',
+  { id: 'adGrocery', name: 'Grocery / Home Delivery (মুদি ডেলিভারি)', icon: '🛒', anim: 'bounce', theme: 'Mint', font: 'Hind Siliguri', particles: 'none', motif: 'waves',
+    desc: 'Groceries delivered home — with a free-delivery message.',
     d: { headline: 'বাজার এখন ঘরে বসেই!', hook: '৫০০ টাকার উপরে ডেলিভারি ফ্রি', badge: 'ডেলিভারি ফ্রি', old: '৳১,২০০', price: '৳৯৯৯', cta: 'অর্ডার করুন', shop: 'আপনার মুদি দোকান', stars: 4.5 } },
-  { id: 'adBeauty', name: 'বিউটি পার্লার', icon: '💄', anim: 'slide', theme: 'Coral', font: 'Baloo Da 2', particles: 'hearts', motif: 'sparkle',
-    desc: 'পার্লারের প্যাকেজ অফার — সাজের আগে বুকিংয়ের ডাক।',
+  { id: 'adBeauty', name: 'Beauty Parlour (বিউটি পার্লার)', icon: '💄', anim: 'slide', theme: 'Coral', font: 'Baloo Da 2', particles: 'hearts', motif: 'sparkle',
+    desc: 'Parlour package offer — book before the makeover.',
     d: { headline: 'ব্রাইডাল প্যাকেজে ছাড়!', hook: 'আগে বুক করলেই বিশেষ দাম', badge: 'প্যাকেজ অফার', old: '৳১৫,০০০', price: '৳৯,৯৯৯', cta: 'ইনবক্স করুন', shop: 'আপনার পার্লার', stars: 5 } },
-  { id: 'adFlat', name: 'ফ্ল্যাট / আবাসন', icon: '🏠', anim: 'zoom-pop', theme: 'Royal', font: 'Hind Siliguri', particles: 'none', motif: 'building',
-    desc: 'ফ্ল্যাট বুকিংয়ের বিজ্ঞাপন — লোকেশন আর কিস্তির সুবিধা।',
+  { id: 'adFlat', name: 'Flat / Housing (ফ্ল্যাট)', icon: '🏠', anim: 'zoom-pop', theme: 'Royal', font: 'Hind Siliguri', particles: 'none', motif: 'building',
+    desc: 'Flat booking ad — location and instalment facility.',
     d: { headline: 'স্বপ্নের ফ্ল্যাট এখন হাতের কাছে!', hook: 'সহজ কিস্তিতে বুকিং চলছে', badge: 'বুকিং চলছে', old: '৳৬৫ লাখ', price: '৳৫৮ লাখ', cta: 'ইনবক্স করুন', shop: 'আপনার আবাসন', stars: 4.5 } },
-  { id: 'adCourse', name: 'কোর্স / ইবুক', icon: '📚', anim: 'bounce', theme: 'Paper', font: 'Hind Siliguri', particles: 'none', motif: 'book',
-    desc: 'অনলাইন কোর্স বা ইবুকের অফার — শেখার ডাক এক লাইনে।',
+  { id: 'adCourse', name: 'Course / Ebook (কোর্স)', icon: '📚', anim: 'bounce', theme: 'Paper', font: 'Hind Siliguri', particles: 'none', motif: 'book',
+    desc: 'Online course or ebook offer — the learning call in one line.',
     d: { headline: 'ঘরে বসেই শিখুন নতুন স্কিল!', hook: 'লাইফটাইম অ্যাক্সেসসহ সম্পূর্ণ কোর্স', badge: 'কোর্স অফার', old: '৳২,০০০', price: '৳৯৯৯', cta: 'অর্ডার করুন', shop: 'আপনার একাডেমি', stars: 5 } },
-  { id: 'adOpening', name: 'দোকান উদ্বোধন', icon: '🎉', anim: 'spotlight', theme: 'Sunset', font: 'Baloo Da 2', particles: 'confetti', motif: 'confetti',
-    desc: 'নতুন দোকানের উদ্বোধন — প্রথম সপ্তাহে সবার জন্য ছাড়।',
+  { id: 'adOpening', name: 'Shop Opening (দোকান উদ্বোধন)', icon: '🎉', anim: 'spotlight', theme: 'Sunset', font: 'Baloo Da 2', particles: 'confetti', motif: 'confetti',
+    desc: 'New shop opening — discount for everyone in the first week.',
     d: { headline: 'আমাদের নতুন দোকান খুলেছে!', hook: 'উদ্বোধন উপলক্ষে সবার জন্য ছাড়', badge: 'শুভ উদ্বোধন', old: '৳১,০০০', price: '৳৭০০', cta: 'ইনবক্স করুন', shop: 'আপনার নতুন দোকান', stars: 5 } },
-  { id: 'adPharmacy', name: 'ফার্মেসি / ওষুধ ডেলিভারি', icon: '💊', anim: 'slide', theme: 'Mint', font: 'Hind Siliguri', particles: 'none', motif: 'cross',
-    desc: 'ওষুধ ঘরে পৌঁছে দেওয়ার সেবা — প্রেসক্রিপশন পাঠালেই হলো।',
+  { id: 'adPharmacy', name: 'Pharmacy / Medicine Delivery (ফার্মেসি)', icon: '💊', anim: 'slide', theme: 'Mint', font: 'Hind Siliguri', particles: 'none', motif: 'cross',
+    desc: 'Medicine home-delivery service — just send the prescription.',
     d: { headline: 'ওষুধ এখন ঘরে বসেই!', hook: 'প্রেসক্রিপশনের ছবি পাঠান, পৌঁছে যাবে', badge: 'হোম ডেলিভারি', old: '৳৮০০', price: '৳৬৫০', cta: 'অর্ডার করুন', shop: 'আপনার ফার্মেসি', stars: 5 } },
-  { id: 'adTravel', name: 'ভ্রমণ / ট্যুর প্যাকেজ', icon: '✈️', anim: 'zoom-pop', theme: 'Ocean', font: 'Baloo Da 2', particles: 'bokeh', motif: 'plane',
-    desc: 'ট্যুর প্যাকেজের অফার — জনপ্রতি দাম আর বুকিংয়ের ডাক।',
+  { id: 'adTravel', name: 'Travel / Tour Package (ট্যুর প্যাকেজ)', icon: '✈️', anim: 'zoom-pop', theme: 'Ocean', font: 'Baloo Da 2', particles: 'bokeh', motif: 'plane',
+    desc: 'Tour package offer — per-person price and booking call.',
     d: { headline: 'কক্সবাজার ট্যুর প্যাকেজ!', hook: 'হোটেলসহ ৩ দিন ২ রাত', badge: 'ট্যুর অফার', old: '৳১২,০০০', price: '৳৮,৯৯৯', cta: 'ইনবক্স করুন', shop: 'আপনার ট্রাভেলস', stars: 4.5 } },
-  { id: 'adMobileShop', name: 'মোবাইল / ফ্লেক্সিলোড শপ', icon: '📱', anim: 'bounce', theme: 'Neon', font: 'Hind Siliguri', particles: 'dust', motif: 'phone',
-    desc: 'মোবাইল, অ্যাক্সেসরিজ আর ফ্লেক্সিলোড — সব এক দোকানে।',
+  { id: 'adMobileShop', name: 'Mobile / Flexiload Shop (মোবাইল শপ)', icon: '📱', anim: 'bounce', theme: 'Neon', font: 'Hind Siliguri', particles: 'dust', motif: 'phone',
+    desc: 'Mobile, accessories and flexiload — all in one shop.',
     d: { headline: 'সব মোবাইল সেবা একখানে!', hook: 'ফ্লেক্সিলোড, বিকাশ, অ্যাক্সেসরিজ', badge: 'স্পেশাল অফার', old: '৳১,৫০০', price: '৳৯৯৯', cta: 'ইনবক্স করুন', shop: 'আপনার মোবাইল শপ', stars: 4.5 } },
-  { id: 'adWeddingPhoto', name: 'ওয়েডিং ফটোগ্রাফি', icon: '📸', anim: 'spotlight', theme: 'Gold', font: 'Baloo Da 2', particles: 'bokeh', motif: 'heart',
-    desc: 'বিয়ে-হলুদের ছবি-ভিডিও প্যাকেজ — তারিখ বুকিংয়ের ডাক।',
+  { id: 'adWeddingPhoto', name: 'Wedding Photography (ওয়েডিং ফটোগ্রাফি)', icon: '📸', anim: 'spotlight', theme: 'Gold', font: 'Baloo Da 2', particles: 'bokeh', motif: 'heart',
+    desc: 'Wedding/holud photo-video package — book your date.',
     d: { headline: 'আপনার বিশেষ দিনের স্মৃতি!', hook: 'ছবি ও সিনেমাটিক ভিডিও প্যাকেজ', badge: 'বুকিং অফার', old: '৳৩৫,০০০', price: '৳২৪,৯৯৯', cta: 'ইনবক্স করুন', shop: 'আপনার স্টুডিও', stars: 5 } },
   // ── chapter / step-slide ads (landscape-first; see chapterTiming) ──
-  { id: 'adToolAccess', name: 'টুল অ্যাক্সেস চ্যাপ্টার', icon: '🔑', anim: 'slide', kind: 'chapter', transition: 'slide-left', theme: 'Sunset', font: 'Hind Siliguri', particles: 'none', motif: 'grid',
-    desc: 'SaaS/টুল অ্যাক্সেসের chapter slide — ০১/০৪ নম্বর, কমলা highlight হেডলাইন, tick checklist, শেষে Order Now দামের ফ্রেম। 16:9-তে সবচেয়ে ভালো।',
+  { id: 'adToolAccess', name: 'Tool Access Chapter (টুল অ্যাক্সেস)', icon: '🔑', anim: 'slide', kind: 'chapter', transition: 'slide-left', theme: 'Sunset', font: 'Hind Siliguri', particles: 'none', motif: 'grid',
+    desc: 'SaaS/tool-access chapter slide — 01/04 number, orange highlight headline, tick checklist, Order Now price frame at the end. Best in 16:9.',
     d: { headline: 'প্রিমিয়াম টুল অ্যাক্সেস এখন সহজে!', highlight: 'প্রিমিয়াম অ্যাক্সেস', hook: 'কীভাবে পাবেন — ধাপে ধাপে দেখুন', checklist: 'পছন্দের টুল বেছে নিন\nঅর্ডার করে পেমেন্ট করুন\nলগইন তথ্য পেয়ে যান\nসাথে সাথে কাজ শুরু করুন', bundle: 'সব প্রিমিয়াম টুল একসাথে', old: '৳১,৯৯৯', price: '৳৪৯৯', cta: 'Order Now', shop: 'আপনার টুল শপ' } },
-  { id: 'adOrderFlow', name: 'অর্ডার প্রসেস ফ্লো', icon: '🛒', anim: 'zoom-pop', kind: 'flow', transition: 'slide-up', theme: 'Ocean', font: 'Hind Siliguri', particles: 'none', motif: 'dots',
-    desc: 'Order → Pay → Deliver ধাপগুলো তীরসহ একে একে আসে — কীভাবে অর্ডার করবেন বোঝাতে। শেষে Order Now দামের ফ্রেম।',
+  { id: 'adOrderFlow', name: 'Order Process Flow (অর্ডার ফ্লো)', icon: '🛒', anim: 'zoom-pop', kind: 'flow', transition: 'slide-up', theme: 'Ocean', font: 'Hind Siliguri', particles: 'none', motif: 'dots',
+    desc: 'Order → Pay → Deliver steps arrive one by one with arrows — to explain how to order. Order Now price frame at the end.',
     d: { headline: 'মাত্র ৩ ধাপে অর্ডার সম্পন্ন!', highlight: '৩ ধাপে', hook: 'ঝামেলা ছাড়াই ঘরে বসে অর্ডার করুন', steps: 'অর্ডার করুন | ইনবক্সে নাম-ঠিকানা পাঠান\nপেমেন্ট করুন | বিকাশ / নগদে সহজে\nডেলিভারি পান | সারাদেশে ক্যাশ অন ডেলিভারি', bundle: 'কম্বো অফার — আজই নিন', old: '৳১,৪৯৯', price: '৳৯৯৯', cta: 'Order Now', shop: 'আপনার দোকান' } },
-  { id: 'adPresenterCard', name: 'প্রোডাক্ট কার্ড + স্টেপ লিস্ট', icon: '🖥️', anim: 'slide', kind: 'card', transition: 'zoom', theme: 'Midnight', font: 'Hind Siliguri', particles: 'dust', motif: 'grid',
-    desc: 'পাশে প্রোডাক্ট/UI কার্ড, পাশে animated step list — presenter ছাড়াই presenter-style বোঝানো। শেষে Order Now দামের ফ্রেম।',
+  { id: 'adPresenterCard', name: 'Product Card + Step List (প্রোডাক্ট কার্ড)', icon: '🖥️', anim: 'slide', kind: 'card', transition: 'zoom', theme: 'Midnight', font: 'Hind Siliguri', particles: 'dust', motif: 'grid',
+    desc: 'Product/UI card on one side, animated step list on the other — presenter-style explaining without a presenter. Order Now price frame at the end.',
     d: { headline: 'এই টুল দিয়ে কাজ হবে দ্রুত!', highlight: 'দ্রুত', hook: 'দেখুন কীভাবে শুরু করবেন', steps: 'অ্যাকাউন্টে লগইন করুন\nপছন্দের ফিচার বেছে নিন\nএক ক্লিকে কাজ শেষ করুন\nফলাফল ডাউনলোড করুন', bundle: 'প্রো প্যাকেজ — সব ফিচারসহ', old: '৳২,৪৯৯', price: '৳৭৯৯', cta: 'Order Now', shop: 'আপনার ব্র্যান্ড' } },
 ];
 
 const adFields = (d) => [
-  { k: 'headline', l: 'হেডলাইন (বড় লেখা)', type: 'text', v: d.headline },
-  { k: 'hook', l: 'হুক (ছোট লেখা)', type: 'text', v: d.hook },
-  { k: 'image', l: 'পণ্যের ছবি', type: 'image' },
-  { k: 'logoImg', l: 'লোগো (ঐচ্ছিক)', type: 'image' },
-  { k: 'badge', l: 'ব্যাজের লেখা', type: 'text', v: d.badge },
-  { k: 'old', l: 'আগের দাম', type: 'text', v: d.old },
-  { k: 'price', l: 'এখনকার দাম', type: 'text', v: d.price },
-  { k: 'stars', l: 'স্টার রেটিং', type: 'num', v: d.stars, min: 0, max: 5, step: 0.5 },
-  { k: 'cta', l: 'বাটনের লেখা', type: 'text', v: d.cta },
-  { k: 'shop', l: 'দোকান / ব্র্যান্ডের নাম', type: 'text', v: d.shop },
+  { k: 'headline', l: 'Headline — big text (হেডলাইন)', type: 'text', v: d.headline },
+  { k: 'hook', l: 'Hook — small text (হুক)', type: 'text', v: d.hook },
+  { k: 'image', l: 'Product photo (পণ্যের ছবি)', type: 'image' },
+  { k: 'logoImg', l: 'Logo — optional (লোগো)', type: 'image' },
+  { k: 'badge', l: 'Badge text (ব্যাজের লেখা)', type: 'text', v: d.badge },
+  { k: 'old', l: 'Old price (আগের দাম)', type: 'text', v: d.old },
+  { k: 'price', l: 'New price (এখনকার দাম)', type: 'text', v: d.price },
+  { k: 'stars', l: 'Star rating (স্টার রেটিং)', type: 'num', v: d.stars, min: 0, max: 5, step: 0.5 },
+  { k: 'cta', l: 'Button text (বাটনের লেখা)', type: 'text', v: d.cta },
+  { k: 'shop', l: 'Shop / brand name (দোকানের নাম)', type: 'text', v: d.shop },
 ];
 
 const chapterFields = (def) => {
   const d = def.d;
   const listField = def.kind === 'chapter'
-    ? { k: 'checklist', l: 'Checklist (প্রতি লাইনে একটা, সর্বোচ্চ ৬টা)', type: 'area', v: d.checklist }
-    : { k: 'steps', l: def.kind === 'flow' ? 'ধাপসমূহ ("নাম | বিবরণ" প্রতি লাইনে, সর্বোচ্চ ৪টা)' : 'Step list (প্রতি লাইনে একটা, সর্বোচ্চ ৬টা)', type: 'area', v: d.steps };
+    ? { k: 'checklist', l: 'Checklist — one per line, max 6 (প্রতি লাইনে একটা)', type: 'area', v: d.checklist }
+    : { k: 'steps', l: def.kind === 'flow' ? 'Steps — "name | detail" per line, max 4 (ধাপসমূহ)' : 'Step list — one per line, max 6 (প্রতি লাইনে একটা)', type: 'area', v: d.steps };
   return [
-    { k: 'headline', l: 'হেডলাইন (বড় লেখা)', type: 'text', v: d.headline },
-    { k: 'highlight', l: 'Highlight শব্দ (কমলা রঙে দেখাবে)', type: 'text', v: d.highlight },
-    { k: 'hook', l: 'হুক (ছোট লেখা)', type: 'text', v: d.hook },
+    { k: 'headline', l: 'Headline — big text (হেডলাইন)', type: 'text', v: d.headline },
+    { k: 'highlight', l: 'Highlight word — shown in orange (Highlight শব্দ)', type: 'text', v: d.highlight },
+    { k: 'hook', l: 'Hook — small text (হুক)', type: 'text', v: d.hook },
     listField,
-    { k: 'image', l: def.kind === 'flow' ? 'পণ্যের ছবি (ঐচ্ছিক)' : 'প্রোডাক্ট / UI-এর ছবি', type: 'image' },
-    { k: 'bundle', l: 'বান্ডল / অফারের লেখা (শেষ ফ্রেমে)', type: 'text', v: d.bundle },
-    { k: 'old', l: 'আগের দাম', type: 'text', v: d.old },
-    { k: 'price', l: 'এখনকার দাম', type: 'text', v: d.price },
-    { k: 'cta', l: 'বাটনের লেখা (শেষ ফ্রেমে)', type: 'text', v: d.cta },
-    { k: 'shop', l: 'দোকান / ব্র্যান্ডের নাম', type: 'text', v: d.shop },
+    { k: 'image', l: def.kind === 'flow' ? 'Product photo — optional (পণ্যের ছবি)' : 'Product / UI photo (প্রোডাক্টের ছবি)', type: 'image' },
+    { k: 'bundle', l: 'Bundle / offer text — last frame (বান্ডল)', type: 'text', v: d.bundle },
+    { k: 'old', l: 'Old price (আগের দাম)', type: 'text', v: d.old },
+    { k: 'price', l: 'New price (এখনকার দাম)', type: 'text', v: d.price },
+    { k: 'cta', l: 'Button text — last frame (বাটনের লেখা)', type: 'text', v: d.cta },
+    { k: 'shop', l: 'Shop / brand name (দোকানের নাম)', type: 'text', v: d.shop },
   ];
 };
 

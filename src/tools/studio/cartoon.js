@@ -5,19 +5,19 @@ import {
   WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES, PROPS,
   newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
 } from './cartoon_art';
-import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateDurationSeconds } from './cartoon_ai';
+import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
 
 const FONT = 'Hind Siliguri';
-const LIGHTS = { day: 'দিন', evening: 'বিকেল / সন্ধ্যা', night: 'রাত', lantern: 'রাত + হারিকেন', horror: 'হরর (অন্ধকার)', flashback: 'ফ্ল্যাশব্যাক (সেপিয়া)' };
-const CAMS = { auto: 'অটো', calm: 'শান্ত ধীর জুম (গ্রামের গল্প)', static: 'স্থির (হালকা ড্রিফট)', zoomIn: 'ধীরে জুম ইন', zoomOut: 'জুম আউট', speaker: 'বক্তার ক্লোজআপ', panLR: 'প্যান →', panRL: 'প্যান ←', shake: 'ঝাঁকুনি (হরর)' };
-const TRANS = { cut: 'কাট', fade: 'কালো ফেড', flash: 'সাদা ফ্ল্যাশ', slide: 'স্লাইড', zoom: 'জুম' };
-const SFX = { none: '—', knock: 'দরজায় টোকা', thunder: 'বজ্রপাত', heartbeat: 'হার্টবিট', whoosh: 'হুশ', pop: 'পপ', ding: 'টুং', rain: 'বৃষ্টি (পুরো দৃশ্য)', wind: 'বাতাস (পুরো দৃশ্য)' };
-const LAYOUTS = { icons: 'আইকন সারি', bullets: 'পয়েন্ট লিস্ট', counter: 'সংখ্যা গোনা', compare: 'তুলনা বার', table: 'হিসাব টেবিল' };
-const TYPES = { story: 'গল্পের দৃশ্য', chat: 'ফোন চ্যাট', info: 'ইনফো / হিসাব', title: 'টাইটেল কার্ড', outro: 'শেষ (সাবস্ক্রাইব)' };
-const SUBS = { auto: 'মডেল অনুযায়ী (অটো)', bubble: 'স্পিচ বাবল', bottom: 'নিচে সাবটাইটেল', karaoke: 'বড় ক্যাপশন (শব্দ হাইলাইট)', none: 'কিছু না' };
-const EXPR_BN = { neutral: 'স্বাভাবিক', happy: 'হাসি', laugh: 'অট্টহাসি', sad: 'দুঃখ', cry: 'কান্না', angry: 'রাগ', surprised: 'অবাক', scared: 'ভয়', worried: 'চিন্তিত', thinking: 'ভাবনা', sleepy: 'ঘুম ঘুম', creepy: 'ভৌতিক হাসি' };
-const POSE_BN = { idle: 'দাঁড়িয়ে', talk: 'কথা বলার ভঙ্গি', point: 'আঙুল দেখানো', wave: 'হাত নাড়া', think: 'চিন্তা', hips: 'কোমরে হাত', handsUp: 'দুই হাত উপরে', shrug: 'কাঁধ ঝাঁকানো', pray: 'দোয়া/মিনতি', phone: 'ফোনে', cry: 'চোখ মোছা', arms: 'হাত ভাঁজ', run: 'দৌড়', sit: 'বসা', lie: 'শোয়া', bag: 'কাঁধে ব্যাগ', umbrella: 'ছাতা ধরা' };
+const LIGHTS = { day: 'Day (দিন)', evening: 'Afternoon / evening (বিকেল)', night: 'Night (রাত)', lantern: 'Night + hurricane lamp (হারিকেন)', horror: 'Horror (dark · অন্ধকার)', flashback: 'Flashback (sepia · ফ্ল্যাশব্যাক)' };
+const CAMS = { auto: 'Auto (অটো)', calm: 'Calm slow zoom (শান্ত জুম)', static: 'Static (light drift · স্থির)', zoomIn: 'Slow zoom in (জুম ইন)', zoomOut: 'Zoom out (জুম আউট)', speaker: 'Speaker close-up (ক্লোজআপ)', panLR: 'Pan →', panRL: 'Pan ←', shake: 'Shake (horror · ঝাঁকুনি)' };
+const TRANS = { cut: 'Cut (কাট)', fade: 'Fade to black (কালো ফেড)', flash: 'White flash (সাদা ফ্ল্যাশ)', slide: 'Slide (স্লাইড)', zoom: 'Zoom (জুম)' };
+const SFX = { none: '—', knock: 'Door knock (টোকা)', thunder: 'Thunder (বজ্রপাত)', heartbeat: 'Heartbeat (হার্টবিট)', whoosh: 'Whoosh (হুশ)', pop: 'Pop (পপ)', ding: 'Ding (টুং)', rain: 'Rain (whole scene · বৃষ্টি)', wind: 'Wind (whole scene · বাতাস)' };
+const LAYOUTS = { icons: 'Icon row (আইকন সারি)', bullets: 'Bullet list (পয়েন্ট লিস্ট)', counter: 'Counting number (সংখ্যা গোনা)', compare: 'Comparison bars (তুলনা বার)', table: 'Accounts table (হিসাব টেবিল)' };
+const TYPES = { story: 'Story scene (গল্পের দৃশ্য)', chat: 'Phone chat (ফোন চ্যাট)', info: 'Info / accounts (ইনফো)', title: 'Title card (টাইটেল কার্ড)', outro: 'Outro (subscribe · শেষ)' };
+const SUBS = { auto: 'By model (auto · অটো)', bubble: 'Speech bubble (স্পিচ বাবল)', bottom: 'Bottom subtitles (সাবটাইটেল)', karaoke: 'Big captions (word highlight · ক্যাপশন)', none: 'None (কিছু না)' };
+const EXPR_BN = { neutral: 'Neutral (স্বাভাবিক)', happy: 'Happy (হাসি)', laugh: 'Big laugh (অট্টহাসি)', sad: 'Sad (দুঃখ)', cry: 'Crying (কান্না)', angry: 'Angry (রাগ)', surprised: 'Surprised (অবাক)', scared: 'Scared (ভয়)', worried: 'Worried (চিন্তিত)', thinking: 'Thinking (ভাবনা)', sleepy: 'Sleepy (ঘুম ঘুম)', creepy: 'Creepy smile (ভৌতিক হাসি)' };
+const POSE_BN = { idle: 'Standing (দাঁড়িয়ে)', talk: 'Talking pose (কথা বলা)', point: 'Pointing (আঙুল দেখানো)', wave: 'Waving (হাত নাড়া)', think: 'Thinking (চিন্তা)', hips: 'Hands on hips (কোমরে হাত)', handsUp: 'Both hands up (হাত উপরে)', shrug: 'Shrug (কাঁধ ঝাঁকানো)', pray: 'Praying (দোয়া)', phone: 'On phone (ফোনে)', cry: 'Wiping eyes (চোখ মোছা)', arms: 'Arms folded (হাত ভাঁজ)', run: 'Running (দৌড়)', sit: 'Sitting (বসা)', lie: 'Lying (শোয়া)', bag: 'Bag on shoulder (কাঁধে ব্যাগ)', umbrella: 'Holding umbrella (ছাতা)' };
 const PRESETS = {
   'বাবা': { age: 'old', hair: 'bald', hairColor: '#e6e6e6', outfit: 'panjabi', top: '#f1ece0', bottom: 'lungi', bottomColor: '#3f6a8f', beard: 'white', glasses: true },
   'শিক্ষক': { age: 'adult', hair: 'side', outfit: 'panjabi', top: '#e8dfc8', bottom: 'pajama', bottomColor: '#ffffff', beard: 'mustache', glasses: true, prop: 'redpen' },
@@ -53,7 +53,9 @@ const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
 const back = (x) => { const c1 = 1.7; return 1 + (c1 + 1) * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const layoutX = (n) => ([[0.5], [0.36, 0.64], [0.26, 0.5, 0.74], [0.2, 0.4, 0.6, 0.8]][Math.min(n, 4) - 1] || [0.5]);
-const estDur = (txt) => Math.max(1.8, String(txt || '').length * 0.075 + 0.6);
+// Canonical duration model lives in cartoon_ai.js — every panel and
+// the timeline derive from it, so estimates can never disagree.
+const estDur = (txt) => estimateLineSeconds(txt);
 const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', particles: 'auto', type: 'story', frame: 'auto', info: { title: '', layout: 'icons', lines: '' }, chat: { kind: 'group', title: '', members: '', messages: [] }, ...o });
 const bnNum = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
 
@@ -142,33 +144,6 @@ export function exportFileName({ projectName, title, from, to, w, h, ext } = {})
   return `${base}${range}${size}.${String(ext || 'mp4').replace(/^\./, '')}`;
 }
 
-// Chars-based duration estimate shown before voice generation. Same
-// per-line model as the scene retiming estimate (0.075s/char + 0.6s,
-// min 1.8s) plus fixed title/outro cards, so the number the user sees
-// before voice matches the timeline they already have.
-export function estimateSpokenDuration(scenes, estimateFn) {
-  const list = Array.isArray(scenes) ? scenes : [];
-  let seconds = 0;
-  let lines = 0;
-  let chars = 0;
-  const texts = [];
-  list.forEach((s) => {
-    if (s.type === 'title') { seconds += 3.2; return; }
-    if (s.type === 'outro') { seconds += 4.5; return; }
-    const txt = String(s.text || '').trim();
-    if (!txt) return;
-    lines += 1;
-    chars += txt.length;
-    texts.push(txt);
-    if (!estimateFn) seconds += Math.max(1.8, txt.length * 0.075 + 0.6);
-  });
-  // UI passes cartoon_ai's estimateDurationSeconds (Bangla TTS pacing:
-  // ~11 chars/sec + 0.6s/line) so the pre-voice estimate matches the
-  // AI story target instead of the old flat minutes*11 guess.
-  if (estimateFn) seconds += Number(estimateFn(texts)) || 0;
-  return { seconds, lines, chars };
-}
-
 // One readable line per scene: scene no. + type + speaker + cast poses.
 export function sceneSummary(scenes, chars, poseBn = {}, typeBn = {}) {
   const list = Array.isArray(scenes) ? scenes : [];
@@ -183,7 +158,7 @@ export function sceneSummary(scenes, chars, poseBn = {}, typeBn = {}) {
       index: i,
       speaker: spk,
       poses,
-      label: `${bnDigits(i + 1)}. ${typeBn[s.type] || s.type || 'গল্পের দৃশ্য'} · বক্তা: ${spk} · ভঙ্গি: ${poses || '—'}`,
+      label: `${i + 1}. ${typeBn[s.type] || s.type || 'Story scene'} · speaker: ${spk} · pose: ${poses || '—'}`,
       text: String(s.text || '').trim(),
     };
   });
@@ -248,10 +223,24 @@ export function suggestedAspectForModel(model) {
   return model === 'village' ? '9:16' : '16:9';
 }
 
+// Voice "থামান" (stop) button: visible ONLY while a voice batch is
+// actually running. Idle/complete/error/cancelled all hide it — it
+// used to stay on screen after a successful run (QA 2026-12-27).
+export function voiceStopVisible(state) {
+  return state === 'running';
+}
+
 export function isErrorStatus(msg) {
   return /সমস্যা|✗|⚠|ব্যর্থ|পাওয়া যায়নি|লাগবে|যায়নি|error|failed/i.test(String(msg || ''));
 }
 // __PURE_HELPERS_END__
+
+// Whole-story duration estimate (title + outro + spoken scenes) from
+// the canonical model in cartoon_ai.js. The AI-story banner, voice
+// panel, scene editor and pre-voice timeline all show this number.
+export function estimateSpokenDuration(scenes, textOf) {
+  return estimateScenesDuration(scenes, textOf);
+}
 
 function demoProject(model = 'family') {
   if (model === 'village') return villageDemoProject();
@@ -267,7 +256,7 @@ function demoProject(model = 'family') {
     baseScene({ text: 'ভাইয়া, আইজ রাইতে সিনেমা আছে!', speaker: 'mitu', bg: 'yard', light: 'evening', cast: cast(['mitu', 'rafi'], { mitu: 'happy', rafi: 'surprised' }), trans: 'fade' }),
     baseScene({ type: 'outro', text: '', end: 4 }),
   ];
-  let acc = 0; list.forEach((s) => { const d = s.type === 'title' ? 3 : s.type === 'outro' ? 4 : s.type === 'info' ? 5 : estDur(s.text); s.start = acc; s.end = acc + d; acc += d; });
+  let acc = 0; list.forEach((s) => { const d = estimateSceneSeconds(s); s.start = acc; s.end = acc + d; acc += d; });
   return { name: 'জানালার ওপাশের টিভি', aspect: '16:9', model, genre: 'family', chars, scenes: list, story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'জানালার ওপাশের টিভি', seo: null, thumb: { title: 'জানালার ওপাশের টিভি', sub: 'পুরা গল্প' } }, settings: { subs: 'auto', subSize: 1, watermark: '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'warm storyteller, calm', autoLook: true, gestures: true, episode: 1, episodeBadge: true } };
 }
 
@@ -304,7 +293,7 @@ function villageDemoProject() {
     baseScene({ text: 'বৃদ্ধাশ্রমের বারান্দায় বাবা একা বসে ছিলেন, হাতে সেই চিঠি।', bg: 'oldage', light: 'evening', cast: cast(['abba'], { abba: 'cry' }, { abba: 'sit' }) }),
     baseScene({ type: 'outro', text: '', end: 4 }),
   ];
-  let acc = 0; list.forEach((sc) => { const d = sc.type === 'title' ? 3 : sc.type === 'outro' ? 4 : Math.max(estDur(sc.text), sc.type === 'chat' ? 5 : 0); sc.start = acc; sc.end = acc + d; acc += d; });
+  let acc = 0; list.forEach((sc) => { const d = estimateSceneSeconds(sc); sc.start = acc; sc.end = acc + d; acc += d; });
   return {
     name: 'বাবার শেষ চিঠি', aspect: '9:16', model: 'village', genre: 'village', chars, scenes: list,
     story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'বাবার শেষ চিঠি', hook: 'যে চিঠিটা আমি কোনোদিন খুলি নাই…', seo: null, thumb: { title: 'বাবার শেষ চিঠি!', sub: 'পর্ব ১' } },
@@ -334,6 +323,7 @@ export function mount(root) {
   const clips = new Map(); // scene id → { buf, env, key }
   let vaultKeyInfo = null; let vaultKeyInfoAt = 0; let vaultKeyInfoLoading = false; let prevVaultHealthy = null; let lastVaultHealthySeen = null;
   let playing = false; let t = 1.6; let raf = 0; let liveAc = null; let t0 = 0; let abort = null; let aiAbort = null;
+  let voiceState = 'idle'; // idle | running | complete | error | cancelled — drives the থামান button
   // User-edited thumbnail fields are dirty-flagged and never overwritten
   // by AI suggestions or panel re-renders (voice gen used to revert them).
   const thumbDirty = { title: false, sub: false };
@@ -344,16 +334,16 @@ export function mount(root) {
   const saveProjectName = () => { try { localStorage.setItem('cartoonProjectName', P.name || ''); } catch { /* storage unavailable */ } };
   const bgCache = new Map();
   const vis = () => P.scenes;
-  const STEPS = [['model', '১ মডেল'], ['story', '২ গল্প (AI)'], ['chars', '৩ চরিত্র'], ['voice', '৪ ভয়েস'], ['scenes', '৫ দৃশ্য এডিট'], ['export', '৬ এক্সপোর্ট']];
+  const STEPS = [['model', '1 Model (মডেল)'], ['story', '2 Story AI (গল্প)'], ['chars', '3 Characters (চরিত্র)'], ['voice', '4 Voice (ভয়েস)'], ['scenes', '5 Edit scenes (দৃশ্য)'], ['export', '6 Export (এক্সপোর্ট)']];
   root.innerHTML = `<div class="split" style="grid-template-columns:400px minmax(0,1fr)"><div>
     <div class="card" style="padding:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${STEPS.map(([k, n], i) => `<button class="${i ? 'sec' : ''} small" data-tab="${k}">${n}</button>`).join('')}</div>
     ${STEPS.map(([k], i) => `<div class="tabp" data-p="${k}" ${i ? 'hidden' : ''}></div>`).join('')}
   </div><div style="position:sticky;top:70px">
     <div class="card" style="padding:10px"><canvas class="pv" style="border-radius:12px;display:block;background:#111;margin:0 auto"></canvas>
       <div class="fmtNotice small" hidden style="margin-top:8px;padding:8px;border-radius:8px;background:#fff7e0;color:#5a4300"></div>
-      <div class="row" style="align-items:center;margin-top:8px"><button data-a="play">▶ চালান</button><input type="range" class="scrub" min="0" max="1000" value="0" style="flex:1"><span class="small tm" style="min-width:110px;text-align:right">0:00</span></div>
-      <div class="tl" style="height:58px;margin-top:8px;background:var(--sf-soft,#f1f5f9);border-radius:10px;overflow-x:auto;overflow-y:hidden;cursor:pointer" title="টাইমলাইন — পাশে স্ক্রল করে সব দৃশ্য দেখুন"></div>
-      <div class="small muted st" style="margin-top:6px;word-break:break-word">ধাপ ১: মডেল বাছুন → ধাপ ২: গল্পের আইডিয়া লিখে AI দিয়ে পুরো গল্প বানান।</div></div>
+      <div class="row" style="align-items:center;margin-top:8px"><button data-a="play">▶ Play (চালান)</button><input type="range" class="scrub" min="0" max="1000" value="0" style="flex:1"><span class="small tm" style="min-width:110px;text-align:right">0:00</span></div>
+      <div class="tl" style="height:58px;margin-top:8px;background:var(--sf-soft,#f1f5f9);border-radius:10px;overflow-x:auto;overflow-y:hidden;cursor:pointer" title="Timeline — scroll sideways to see all scenes (টাইমলাইন)"></div>
+      <div class="small muted st" style="margin-top:6px;word-break:break-word">Step 1: pick a model → Step 2: write a story idea and let AI build the full story. (ধাপ ১: মডেল বাছুন।)</div></div>
   </div></div>`;
   const $ = (s) => U.$(s, root); const st = $('.st'); const pv = $('.pv'); const pc = pv.getContext('2d');
   // Fixed error bar: status errors used to render only inside the sticky
@@ -365,7 +355,7 @@ export function mount(root) {
   errBar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:9999;max-height:40vh;overflow-y:auto;background:#7f1d1d;color:#fff;padding:12px 44px 12px 14px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.35);font-size:14px;line-height:1.5;word-break:break-word;white-space:pre-wrap;display:none';
   const errText = document.createElement('span');
   const errClose = document.createElement('button');
-  errClose.textContent = '✕'; errClose.title = 'বন্ধ করুন';
+  errClose.textContent = '✕'; errClose.title = 'Close (বন্ধ করুন)';
   errClose.style.cssText = 'position:absolute;top:6px;right:8px;background:transparent;border:0;color:#fff;font-size:16px;cursor:pointer;padding:4px 8px';
   errClose.onclick = () => { errBar.style.display = 'none'; };
   errBar.append(errText, errClose);
@@ -383,8 +373,8 @@ export function mount(root) {
     const box = $('.fmtNotice'); if (!box) return;
     if (!suggested || suggested === aspect()) { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
-    box.innerHTML = `এই মডেলের জন্য সাধারণত <b>${suggested}</b> ফরম্যাট ভালো হয় — ${userSetFormat ? 'আপনার বাছাই করা' : 'বর্তমান'} ফরম্যাট <b>${aspect()}</b> অপরিবর্তিত রাখা হয়েছে। <button class="sec small" data-a="applyFmt" style="margin-left:6px">${suggested} করুন</button> <button class="sec small" data-a="keepFmt">এভাবেই থাক</button>`;
-    U.$('[data-a="applyFmt"]', box).onclick = () => { setAspect(suggested); userSetFormat = true; P.aspect = suggested; box.hidden = true; st.textContent = `ফরম্যাট ${suggested} করা হয়েছে।`; draw(); };
+    box.innerHTML = `The <b>${suggested}</b> format usually suits this model — your ${userSetFormat ? 'chosen' : 'current'} format <b>${aspect()}</b> was left unchanged. <button class="sec small" data-a="applyFmt" style="margin-left:6px">Use ${suggested}</button> <button class="sec small" data-a="keepFmt">Keep as is (এভাবেই থাক)</button>`;
+    U.$('[data-a="applyFmt"]', box).onclick = () => { setAspect(suggested); userSetFormat = true; P.aspect = suggested; box.hidden = true; st.textContent = `Format set to ${suggested}.`; draw(); };
     U.$('[data-a="keepFmt"]', box).onclick = () => { box.hidden = true; };
   }
   const showTab = (k) => { U.$$('[data-tab]', root).forEach((x) => x.classList.toggle('sec', x.dataset.tab !== k)); U.$$('.tabp', root).forEach((p) => { p.hidden = p.dataset.p !== k; }); if (k === 'voice') renderVoice(); };
@@ -779,16 +769,16 @@ export function mount(root) {
   function scheduleVoice(ac, dest, from, offsetAt) { if (voiceMode === 'upload' && voice) { const s = ac.createBufferSource(); s.buffer = voice; s.connect(dest); s.start(offsetAt, Math.min(from, voice.duration)); } if (voiceMode === 'ai') vis().forEach((sc) => { const cl = clips.get(sc.id); if (!cl || sc.end <= from) return; const s = ac.createBufferSource(); s.buffer = cl.buf; s.connect(dest); const into = Math.max(0, from - sc.start); if (into >= cl.buf.duration) return; s.start(offsetAt + Math.max(0, sc.start - from), into); }); }
   function startAudio() { stopAudio(); liveAc = new AudioContext(); const ac = liveAc; const mix = ac.createGain(); mix.connect(ac.destination); const now = ac.currentTime + 0.05; scheduleVoice(ac, mix, t, now); if (music) { const s = ac.createBufferSource(); s.buffer = music; s.loop = true; const g = ac.createGain(); g.gain.value = P.settings.musicVol; s.connect(g); g.connect(mix); s.start(now, t % music.duration); } vis().forEach((s) => { if (s.sfx && s.sfx !== 'none' && s.start >= t - 0.01) playSfx(ac, mix, s.sfx, now + (s.start - t), s.end - s.start); }); t0 = now - t; }
   const B = (a) => U.$(`[data-a="${a}"]`, root);
-  B('play').onclick = () => { playing = !playing; B('play').textContent = playing ? '❚❚ থামান' : '▶ চালান'; if (playing) { if (t >= total() - 0.05) t = 0; startAudio(); const step = () => { if (!playing) return; t = liveAc ? Math.max(0, liveAc.currentTime - t0) : t + 1 / 60; if (t >= total()) { t = total(); playing = false; B('play').textContent = '▶ চালান'; stopAudio(); } const i = sceneAt(t); if (i !== selScene) { selScene = i; renderScenes(); } draw(); raf = requestAnimationFrame(step); }; step(); } else { stopAudio(); cancelAnimationFrame(raf); } };
+  B('play').onclick = () => { playing = !playing; B('play').textContent = playing ? '❚❚ Pause (থামান)' : '▶ Play (চালান)'; if (playing) { if (t >= total() - 0.05) t = 0; startAudio(); const step = () => { if (!playing) return; t = liveAc ? Math.max(0, liveAc.currentTime - t0) : t + 1 / 60; if (t >= total()) { t = total(); playing = false; B('play').textContent = '▶ Play (চালান)'; stopAudio(); } const i = sceneAt(t); if (i !== selScene) { selScene = i; renderScenes(); } draw(); raf = requestAnimationFrame(step); }; step(); } else { stopAudio(); cancelAnimationFrame(raf); } };
   const opt = (arr, v, labels) => arr.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${labels ? labels[k] || k : k}</option>`).join('');
-  const retimeAll = () => { let acc = 0; vis().forEach((s) => { const cl = clips.get(s.id); let d; if (s.type === 'title') d = 3.2; else if (s.type === 'outro') d = 4.5; else if (cl) d = cl.buf.duration + 0.3; else d = estDur(s.text); if (s.type === 'info') d = Math.max(d, 1.6 + (String(s.info.lines).split('\n').length) * 0.6); s.start = acc; s.end = acc + d; acc += d; }); };
+  const retimeAll = () => { let acc = 0; vis().forEach((s) => { const cl = clips.get(s.id); const d = estimateSceneSeconds(s, stripName, cl ? cl.buf.duration : null); s.start = acc; s.end = acc + d; acc += d; }); };
 
   // ═══════════ ① MODEL ═══════════
   const mp = U.$('[data-p="model"]', root);
   function renderModel() {
-    mp.innerHTML = `<div class="card col"><h3>🎨 ভিডিওর মডেল বাছুন</h3><div class="small muted">চারটা জনপ্রিয় ধরনের ভিডিও স্টাইল — চরিত্রের ধরন, আলো, ক্যাপশন, টাইটেল কার্ড সব বদলে যায়।</div>
+    mp.innerHTML = `<div class="card col"><h3>🎨 Choose a video model (মডেল বাছুন)</h3><div class="small muted">Four popular video styles — character type, lighting, captions and title cards all change with the model.</div>
       ${Object.entries(MODELS).map(([k, m]) => `<button data-model="${k}" class="${P.model === k ? '' : 'sec'}" style="display:flex;gap:10px;align-items:center;text-align:left;padding:8px"><canvas data-mprev="${k}" width="${k === 'village' ? 180 : 320}" height="${k === 'village' ? 320 : 180}" style="width:${k === 'village' ? 72 : 160}px;height:${k === 'village' ? 128 : 90}px;border-radius:8px;flex:none"></canvas><span><b>${m.bn}</b><br><span class="small">${m.desc}</span></span></button>`).join('')}</div>
-      <div class="card col"><h3>📚 আরও ভিডিওর ধরন (জনরা)</h3><div class="small muted">জনরা বাছলে AI সেই ধরনের গল্প লিখবে, মডেলও মিলিয়ে নেবে — তবে আপনার বাছাই করা ফরম্যাট (16:9 / 9:16) নিজে থেকে বদলাবে না; দরকার হলে নোটিশ থেকে বদলাতে পারবেন।</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.entries(GENRES).map(([k, g]) => `<button class="${P.genre === k ? '' : 'sec'} small" data-genre="${k}">${g.bn}</button>`).join('')}</div><button data-a="goStory">পরের ধাপ: গল্প লিখুন →</button></div>`;
+      <div class="card col"><h3>📚 More video types — genres (জনরা)</h3><div class="small muted">Picking a genre makes AI write that kind of story and match the model — but your chosen format (16:9 / 9:16) never changes on its own; change it from the notice if needed.</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.entries(GENRES).map(([k, g]) => `<button class="${P.genre === k ? '' : 'sec'} small" data-genre="${k}">${g.bn}</button>`).join('')}</div><button data-a="goStory">Next step: write the story (গল্প লিখুন) →</button></div>`;
     U.$$('[data-mprev]', mp).forEach((cv) => { const keepP = P; try { const sample = demoProject(cv.dataset.mprev); P = { ...sample, model: cv.dataset.mprev, settings: { ...sample.settings, watermark: '' } }; if (P.model === 'explainer') P.chars = P.chars.map((ch) => ({ ...ch, rig: 'stick' })); const si = P.model === 'horror' ? 4 : P.model === 'village' ? 1 : 3; if (P.model === 'horror') { P.scenes[si].light = 'horror'; P.scenes[si].cast[0].expr = 'scared'; } frame(cv.getContext('2d'), cv.width, cv.height, P.scenes[si].start + 1.2); } catch { /* preview card only */ } finally { P = keepP; bgCache.clear(); } });
     U.$$('[data-model]', mp).forEach((b) => { b.onclick = () => applyModel(b.dataset.model); });
     U.$$('[data-genre]', mp).forEach((b) => { b.onclick = () => applyGenre(b.dataset.genre); });
@@ -831,28 +821,28 @@ export function mount(root) {
   const sp2 = U.$('[data-p="story"]', root);
   function renderStory() {
     const S = P.story;
-    sp2.innerHTML = `<div class="card col"><h3>✨ AI দিয়ে পুরো গল্প</h3>
-      <label>গল্পের আইডিয়া / প্রম্পট<textarea class="idea" rows="4" placeholder="যেমন: বাবা মুদি দোকান চালায়, এমএ পাস ছেলে চাকরি না পেয়ে দোকানে বসে, বাজারের সবাই হাসে, শেষে ছেলেই দোকানকে বড় ব্যবসা বানায়।">${U.esc(S.idea)}</textarea></label>
-      <div class="row"><label style="flex:1">জনরা<select class="genre">${Object.entries(GENRES).map(([k, g]) => `<option value="${k}" ${P.genre === k ? 'selected' : ''}>${g.bn}</option>`).join('')}</select></label><label>দৈর্ঘ্য<select class="mins">${[1, 2, 3, 5, 8, 10, 15].map((m) => `<option value="${m}" ${S.minutes === m ? 'selected' : ''}>~${m} মিনিট</option>`).join('')}</select></label></div>
-      <div class="row"><label style="flex:1">ভাষা<select class="lang"><option value="dhaka" ${S.lang === 'dhaka' ? 'selected' : ''}>কথ্য বাংলা (আছিলো, যামু)</option><option value="bn" ${S.lang === 'bn' ? 'selected' : ''}>শুদ্ধ বাংলা</option><option value="en" ${S.lang === 'en' ? 'selected' : ''}>English</option></select></label><label>চরিত্র<select class="nch">${[2, 3, 4, 5].map((n) => `<option ${S.nChars === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+    sp2.innerHTML = `<div class="card col"><h3>✨ Full story with AI (AI দিয়ে গল্প)</h3>
+      <label>Story idea / prompt (গল্পের আইডিয়া)<textarea class="idea" rows="4" placeholder="Example: বাবা মুদি দোকান চালায়, এমএ পাস ছেলে চাকরি না পেয়ে দোকানে বসে, বাজারের সবাই হাসে, শেষে ছেলেই দোকানকে বড় ব্যবসা বানায়।">${U.esc(S.idea)}</textarea></label>
+      <div class="row"><label style="flex:1">Genre (জনরা)<select class="genre">${Object.entries(GENRES).map(([k, g]) => `<option value="${k}" ${P.genre === k ? 'selected' : ''}>${g.bn}</option>`).join('')}</select></label><label>Length (দৈর্ঘ্য)<select class="mins">${[1, 2, 3, 5, 8, 10, 15].map((m) => `<option value="${m}" ${S.minutes === m ? 'selected' : ''}>~${m} min (মিনিট)</option>`).join('')}</select></label></div>
+      <div class="row"><label style="flex:1">Language (ভাষা)<select class="lang"><option value="dhaka" ${S.lang === 'dhaka' ? 'selected' : ''}>Colloquial Bangla — কথ্য বাংলা (আছিলো, যামু)</option><option value="bn" ${S.lang === 'bn' ? 'selected' : ''}>Standard Bangla (শুদ্ধ বাংলা)</option><option value="en" ${S.lang === 'en' ? 'selected' : ''}>English</option></select></label><label>Characters (চরিত্র)<select class="nch">${[2, 3, 4, 5].map((n) => `<option ${S.nChars === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="small muted targetInfo"></div>
-      <div class="row"><button data-a="aiStory">✨ AI দিয়ে গল্প + দৃশ্য বানান</button><button class="sec" data-a="aiStop">থামান</button></div>
-      <div class="progress"><div class="aibar"></div></div><div class="small muted ailog">গল্প লেখার জন্য সাইটের AI কানেকশন (Gemini / Groq / OpenRouter …) ব্যবহার হবে।</div></div>
-      ${S.seo ? `<div class="card col"><h3>📈 YouTube SEO (AI)</h3><label>টাইটেল<input value="${U.esc(S.title)}" readonly></label><label>ডেসক্রিপশন<textarea rows="3" readonly>${U.esc(S.seo.description || '')}</textarea></label><label>ট্যাগ<input value="${U.esc((S.seo.tags || []).join(', '))}" readonly></label><button class="sec small" data-a="copySeo">কপি করুন</button></div>` : ''}
-      <div class="card col"><h3>📝 নিজের স্ক্রিপ্ট দিন (AI ছাড়া)</h3><textarea class="scTxt" rows="5" placeholder="প্রতি লাইন = একটা দৃশ্য\nনব্বইয়ের দশকের কথা...\nআব্বা: পড়ালেখা শেষ কর!\nআম্মা: থাক, একটু দেখুক।\n[info] তখনকার হিসাব | money|দাম ৬০০০ টাকা ; person|৪০ জন দর্শক"></textarea><button class="sec" data-a="loadScript">স্ক্রিপ্ট থেকে দৃশ্য বানান</button></div>
-      <div class="card col"><h3>💾 প্রজেক্ট</h3><label>প্রজেক্টের নাম<input class="pName" value="${U.esc(P.name || '')}" placeholder="যেমন: বাবার শেষ চিঠি — পর্ব ১"></label><div class="small muted">নামটা .json সেভে, ভিডিওর ফাইলের নামে আর এই ব্রাউজারে (localStorage) থাকবে।</div><div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="saveP">সেভ (.json)</button><label class="sec small" style="cursor:pointer;padding:6px 10px;border-radius:8px">খুলুন<input type="file" accept=".json" class="pIn" hidden></label><button class="sec small" data-a="demoP">উদাহরণ</button><button class="sec small" data-a="newP">খালি</button></div></div>`;
+      <div class="row"><button data-a="aiStory">✨ Build story + scenes with AI (গল্প বানান)</button><button class="sec" data-a="aiStop">Stop (থামান)</button></div>
+      <div class="progress"><div class="aibar"></div></div><div class="small muted ailog">Story writing uses the site AI connection (Gemini / Groq / OpenRouter …).</div></div>
+      ${S.seo ? `<div class="card col"><h3>📈 YouTube SEO (AI)</h3><label>Title (টাইটেল)<input value="${U.esc(S.title)}" readonly></label><label>Description (ডেসক্রিপশন)<textarea rows="3" readonly>${U.esc(S.seo.description || '')}</textarea></label><label>Tags (ট্যাগ)<input value="${U.esc((S.seo.tags || []).join(', '))}" readonly></label><button class="sec small" data-a="copySeo">Copy (কপি করুন)</button></div>` : ''}
+      <div class="card col"><h3>📝 Use your own script — no AI (নিজের স্ক্রিপ্ট)</h3><textarea class="scTxt" rows="5" placeholder="One line = one scene (প্রতি লাইন = একটা দৃশ্য)\nনব্বইয়ের দশকের কথা...\nআব্বা: পড়ালেখা শেষ কর!\nআম্মা: থাক, একটু দেখুক।\n[info] তখনকার হিসাব | money|দাম ৬০০০ টাকা ; person|৪০ জন দর্শক"></textarea><button class="sec" data-a="loadScript">Build scenes from script (দৃশ্য বানান)</button></div>
+      <div class="card col"><h3>💾 Project (প্রজেক্ট)</h3><label>Project name (নাম)<input class="pName" value="${U.esc(P.name || '')}" placeholder="Example: বাবার শেষ চিঠি — পর্ব ১"></label><div class="small muted">The name is kept in the .json save, the video file name and this browser (localStorage).</div><div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="saveP">Save (.json · সেভ)</button><label class="sec small" style="cursor:pointer;padding:6px 10px;border-radius:8px">Open (খুলুন)<input type="file" accept=".json" class="pIn" hidden></label><button class="sec small" data-a="demoP">Example (উদাহরণ)</button><button class="sec small" data-a="newP">Blank (খালি)</button></div></div>`;
     const Q = (s) => U.$(s, sp2);
-    const showTarget = () => { const el = Q('.targetInfo'); if (!el) return; const tg = targetLineCount(S.minutes, S.idea); el.textContent = `লক্ষ্য: ~${bnNum(tg.target)} লাইন (${bnNum(tg.min)}–${bnNum(tg.max)}), আনুমানিক দৈর্ঘ্য ~${fmt(tg.targetSeconds)}${tg.explicit ? ' — আপনার লেখা লাইন-সংখ্যা অনুযায়ী' : ''}।`; };
+    const showTarget = () => { const el = Q('.targetInfo'); if (!el) return; const tg = targetLineCount(S.minutes, S.idea); el.textContent = `Target: ~${tg.target} lines (${tg.min}–${tg.max}), estimated length ~${fmt(tg.targetSeconds)}${tg.explicit ? ' — from your written line count' : ''}. (লক্ষ্য লাইন)`; };
     showTarget();
     Q('.idea').oninput = (e) => { S.idea = e.target.value; showTarget(); };
     Q('.genre').onchange = (e) => applyGenre(e.target.value);
     Q('.pName').oninput = (e) => { P.name = e.target.value; saveProjectName(); };
     Q('.mins').onchange = (e) => { S.minutes = +e.target.value; showTarget(); }; Q('.lang').onchange = (e) => { S.lang = e.target.value; }; Q('.nch').onchange = (e) => { S.nChars = +e.target.value; };
     B('aiStory').onclick = runAiStory; B('aiStop').onclick = () => { if (aiAbort) aiAbort.stop = true; };
-    const cs = B('copySeo'); if (cs) cs.onclick = () => { U.copy(`${S.title}\n\n${S.seo.description}\n\n${(S.seo.tags || []).join(', ')}`); U.toast('কপি হয়েছে'); };
+    const cs = B('copySeo'); if (cs) cs.onclick = () => { U.copy(`${S.title}\n\n${S.seo.description}\n\n${(S.seo.tags || []).join(', ')}`); U.toast('Copied ✓ (কপি হয়েছে)'); };
     B('loadScript').onclick = () => loadScript(Q('.scTxt').value);
     B('saveP').onclick = () => { P.aspect = aspect(); saveProjectName(); U.text(JSON.stringify({ version: 2, ...P }, null, 1), `${sanitizeFileBase(P.name || P.story.title)}.json`, 'application/json'); };
-    Q('.pIn').onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('এটা এই টুলের প্রজেক্ট না'); const d = demoProject(); P = { ...d, ...j, name: j.name || (j.story && j.story.title) || '', story: { ...d.story, ...(j.story || {}) }, settings: { ...d.settings, ...(j.settings || {}) }, scenes: j.scenes.map((s) => baseScene(s)) }; clips.clear(); voiceMode = 'none'; selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); if (j.aspect && ['16:9', '9:16', '1:1'].includes(j.aspect)) { setAspect(j.aspect); userSetFormat = true; st.textContent = `✓ প্রজেক্ট খোলা হয়েছে — সেভ করা ফরম্যাট ${j.aspect} প্রয়োগ করা হয়েছে।`; draw(); } else showFormatNotice(suggestedAspectForModel(P.model)); } catch (err) { st.textContent = err.message; } };
+    Q('.pIn').onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('This is not a project from this tool'); const d = demoProject(); P = { ...d, ...j, name: j.name || (j.story && j.story.title) || '', story: { ...d.story, ...(j.story || {}) }, settings: { ...d.settings, ...(j.settings || {}) }, scenes: j.scenes.map((s) => baseScene(s)) }; clips.clear(); voiceMode = 'none'; selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); if (j.aspect && ['16:9', '9:16', '1:1'].includes(j.aspect)) { setAspect(j.aspect); userSetFormat = true; st.textContent = `✓ Project opened — saved format ${j.aspect} applied.`; draw(); } else showFormatNotice(suggestedAspectForModel(P.model)); } catch (err) { st.textContent = err.message; } };
     B('demoP').onclick = () => { P = demoProject(P.model); clips.clear(); voiceMode = 'none'; selChar = P.chars[0].id; selScene = 1; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); showFormatNotice(suggestedAspectForModel(P.model)); };
     B('newP').onclick = () => { const d = demoProject(P.model); P = { ...d, name: 'নতুন প্রজেক্ট', chars: [newChar({ name: 'ন্যারেটর', hair: 'side', voice: 'Charon' })], scenes: [baseScene({ start: 0, end: 4 })] }; clips.clear(); selChar = P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); };
   }
@@ -861,9 +851,9 @@ export function mount(root) {
   async function runAiStory() {
     const S = P.story; const bar = U.$('.aibar', sp2); aiAbort = { stop: false }; const me = aiAbort;
     try {
-      log('AI গল্পের প্ল্যান লিখছে…'); bar.style.width = '8%';
-      const outline = await aiOutline({ idea: S.idea, genre: P.genre, minutes: S.minutes, lang: S.lang, nChars: S.nChars, model: P.model, episode: P.settings.episode }, (n) => log(`গল্পের প্ল্যান… (${n})`));
-      if (!outline.characters || !outline.parts) throw new Error('AI-র উত্তর অসম্পূর্ণ — আবার চেষ্টা করুন।');
+      log('AI is writing the story plan… (গল্পের প্ল্যান)'); bar.style.width = '8%';
+      const outline = await aiOutline({ idea: S.idea, genre: P.genre, minutes: S.minutes, lang: S.lang, nChars: S.nChars, model: P.model, episode: P.settings.episode }, (n) => log(`Story plan… (${n})`));
+      if (!outline.characters || !outline.parts) throw new Error('The AI reply was incomplete — please try again.');
       const chars = []; P.chars = []; outline.characters.slice(0, 6).forEach((c, i) => { const ch = charFromAi(c, i); P.chars.push(ch); chars.push(ch); });
       const byName = (nm) => { const n = String(nm || '').trim(); if (!n || /narrator|ন্যারেটর|বর্ণনা/i.test(n)) return null; let ch = P.chars.find((c) => c.name === n) || P.chars.find((c) => n.includes(c.name) || c.name.includes(n)); if (!ch) { ch = newChar({ name: n, rig: P.model === 'explainer' ? 'stick' : 'round', voice: VOICES.male[P.chars.length % VOICES.male.length] }); P.chars.push(ch); } return ch; };
       const out = [baseScene({ type: 'title', text: outline.title || 'গল্প', emotion: outline.hook || '' })]; S.title = outline.title || ''; S.hook = outline.hook || '';
@@ -875,25 +865,39 @@ export function mount(root) {
       const stt = { prevTail: '', lastBg: '' };
       const qaParts = [];
       for (let pi = 0; pi < outline.parts.length; pi += 1) {
-        if (me.stop) throw new Error('থামানো হয়েছে');
+        if (me.stop) throw new Error('Stopped (থামানো হয়েছে)');
         const target = partTargetLines({ outline, index: pi, minutes: S.minutes, idea: S.idea });
-        log(`AI পর্ব ${pi + 1}/${outline.parts.length} লিখছে… (লক্ষ্য ~${bnNum(target.target)} লাইন)`); bar.style.width = `${10 + (pi / outline.parts.length) * 85}%`;
+        log(`AI writing part ${pi + 1}/${outline.parts.length}… (target ~${target.target} lines)`); bar.style.width = `${10 + (pi / outline.parts.length) * 85}%`;
         // eslint-disable-next-line no-await-in-loop
-        const part = await aiPart({ outline, index: pi, genre: P.genre, lang: S.lang, linesPerPart: target.target, minutes: S.minutes, idea: S.idea, prevTail: stt.prevTail, model: P.model, episode: P.settings.episode }, (n) => log(`পর্ব ${pi + 1}… (${n})`));
+        const part = await aiPart({ outline, index: pi, genre: P.genre, lang: S.lang, linesPerPart: target.target, minutes: S.minutes, idea: S.idea, prevTail: stt.prevTail, model: P.model, episode: P.settings.episode }, (n) => log(`Part ${pi + 1}… (${n})`));
         if (part && part._qa) qaParts.push(part._qa);
         ingestPart(part, out, stt, byName, chars);
       }
       out.push(baseScene({ type: 'outro' }));
+      // Cross-part near-duplicate repair: each part was deduped in
+      // cartoon_ai, but a line repeated across parts (or rephrased
+      // from an earlier part) only becomes visible here. Story
+      // scenes only; title/outro/chat/info and the hook/payoff
+      // lines are preserved.
+      const crossDedupe = dedupeNearDuplicates(out, {
+        textOf: (sc) => stripName(sc.text),
+        speakerOf: (sc) => { const ch = P.chars.find((c) => c.id === sc.speaker); return ch ? ch.name : 'narrator'; },
+        eligible: (sc) => sc.type === 'story',
+        distinctTokens: P.chars.map((c) => c.name),
+      });
+      const finalScenes = crossDedupe.kept;
+      const duplicatesRemoved = qaParts.reduce((n, q) => n + (q.duplicatesRemoved || 0), 0) + crossDedupe.removed.length;
       // All parts ingested OK — only now may SEO appear.
       S.seo = seoForCompletedStory(outline, true);
-      P.scenes = out; clips.clear(); voiceMode = 'none'; retimeAll(); selScene = 1; selChar = P.chars[0] ? P.chars[0].id : null; t = 0; bar.style.width = '100%';
-      const qaLines = qaParts.reduce((n, q) => n + (q.lineCount || 0), 0);
+      P.scenes = finalScenes; clips.clear(); voiceMode = 'none'; retimeAll(); selScene = 1; selChar = P.chars[0] ? P.chars[0].id : null; t = 0; bar.style.width = '100%';
       const qaNarrator = qaParts.reduce((n, q) => n + (q.narratorLines || 0), 0);
-      const qaSeconds = qaParts.reduce((n, q) => n + (q.estimatedSeconds || 0), 0);
-      const warnBn = { 'too-few-lines': 'কোনো পর্বে লাইন লক্ষ্যের চেয়ে কম', 'too-many-lines': 'কোনো পর্বে লাইন লক্ষ্যের চেয়ে বেশি', 'continuation-failed': 'এক পর্বে বাড়তি লাইন আনা যায়নি', 'explicit-count-too-few-for-duration': 'লাইন-সংখ্যা দৈর্ঘ্যের তুলনায় কম', 'explicit-count-too-many-for-duration': 'লাইন-সংখ্যা দৈর্ঘ্যের তুলনায় বেশি' };
+      // Same canonical estimate the voice/scene panels and timeline
+      // show (title + outro included) — never a speech-only sum.
+      const storyEst = estimateSpokenDuration(finalScenes, stripName);
+      const warnBn = { 'too-few-lines': 'a part has fewer lines than the target', 'too-many-lines': 'a part has more lines than the target', 'continuation-failed': 'extra lines could not be fetched for a part', 'explicit-count-too-few-for-duration': 'line count is low for the duration', 'explicit-count-too-many-for-duration': 'line count is high for the duration' };
       const qaWarnings = [...new Set(qaParts.flatMap((q) => q.warnings || []))].map((w) => warnBn[w] || w);
-      refreshAll(); log(`✓ "${S.title}" — ${out.length}টা দৃশ্য, ${P.chars.length}টা চরিত্র তৈরি${qaParts.length ? ` · ${bnNum(qaLines)} লাইন (ন্যারেটর ${bnNum(qaNarrator)}), আনুমানিক দৈর্ঘ্য ~${fmt(qaSeconds)}` : ''}${qaWarnings.length ? ` · ⚠ ${qaWarnings.join('; ')}` : ''}। এখন ধাপ ৪-এ AI ভয়েস বানান।`);
-    } catch (err) { S.seo = null; log(`সমস্যা: ${err.message}`); }
+      refreshAll(); log(`✓ "${S.title}" — ${finalScenes.length} scenes, ${P.chars.length} characters built · ${storyEst.lines} lines (narrator ${qaNarrator}), estimated length ~${fmt(storyEst.seconds)}${duplicatesRemoved ? ` · ${duplicatesRemoved} repeated line(s) removed` : ''}${qaWarnings.length ? ` · ⚠ ${qaWarnings.join('; ')}` : ''}. Now build the AI voice in step 4. (এখন ধাপ ৪-এ ভয়েস বানান।)`);
+    } catch (err) { S.seo = null; log(`Problem: ${err.message}`); }
     setTimeout(() => { bar.style.width = '0'; }, 1500); aiAbort = null;
   }
   function ingestPart(part, out, stt, byName, chars) {
@@ -928,7 +932,7 @@ export function mount(root) {
           stt.lastBg = bg; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
         });
   }
-  function loadScript(text) { const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; list.forEach((s, i) => { if (s.type === 'story') autoDirect(i); }); clips.clear(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length}টা দৃশ্য তৈরি — ধাপ ৫-এ প্রতিটা ঠিক করে নিন।`; }
+  function loadScript(text) { const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; list.forEach((s, i) => { if (s.type === 'story') autoDirect(i); }); clips.clear(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length} scenes built — adjust each one in step 5.`; }
   const applyInfoTag = (s) => {
     const cm = s.text.match(/^\s*\[chat\]\s*(.*)$/i);
     if (cm) {
@@ -948,27 +952,27 @@ export function mount(root) {
   function avatar(ch, w = 64, h = 84, expr = 'neutral') { const c = U.canvas(w * 2, h * 2); const x = c.getContext('2d'); x.scale(2, 2); drawChar(x, ch, w / 2, h - 2, h / 360, { expr, pose: 'idle', t: 0, cel: P.model === 'village' }); return c.toDataURL(); }
   function renderChars() {
     const ch = charById(selChar) || P.chars[0]; if (ch) selChar = ch.id;
-    cp.innerHTML = `<div class="card col"><h3>🎭 চরিত্র (${P.chars.length})</h3>
+    cp.innerHTML = `<div class="card col"><h3>🎭 Characters (চরিত্র) (${P.chars.length})</h3>
       <div class="row" style="flex-wrap:wrap;gap:6px">${P.chars.map((c) => `<button class="${c.id === selChar ? '' : 'sec'}" data-ch="${c.id}" style="padding:4px;display:flex;flex-direction:column;align-items:center;width:78px"><img src="${avatar(c)}" style="width:64px;height:84px" alt=""><span class="small" style="max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${U.esc(c.name)}</span></button>`).join('')}</div>
-      <label>✨ AI দিয়ে চরিত্র বানান<textarea class="aiDesc" rows="2" placeholder="যেমন: ৬০ বছরের গ্রামের মাতবর, পাকা দাড়ি, সাদা পাঞ্জাবি, রাগী"></textarea></label><button class="sec small" data-a="aiChar">✨ চরিত্র বানাও</button>
-      <div class="small muted">অথবা প্রিসেট থেকে:</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.keys(PRESETS).map((k) => `<button class="sec small" data-pre="${k}">+ ${k}</button>`).join('')}</div></div>
+      <label>✨ Build a character with AI (AI দিয়ে চরিত্র)<textarea class="aiDesc" rows="2" placeholder="Example: ৬০ বছরের গ্রামের মাতবর, পাকা দাড়ি, সাদা পাঞ্জাবি, রাগী"></textarea></label><button class="sec small" data-a="aiChar">✨ Build character (চরিত্র বানাও)</button>
+      <div class="small muted">Or from a preset (প্রিসেট):</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.keys(PRESETS).map((k) => `<button class="sec small" data-pre="${k}">+ ${k}</button>`).join('')}</div></div>
     ${ch ? `<div class="card col ced"><h3>✏ ${U.esc(ch.name)}</h3>
       <div class="row" style="align-items:flex-start;gap:10px"><canvas class="bigav" width="300" height="420" style="width:150px;height:210px;background:#f3efe6;border-radius:12px"></canvas>
-      <div class="col" style="flex:1;gap:6px"><label>নাম<input data-f="name" value="${U.esc(ch.name)}"></label><label>ধরন<select data-f="rig"><option value="round" ${ch.rig !== 'stick' ? 'selected' : ''}>গোল-মাথা কার্টুন</option><option value="stick" ${ch.rig === 'stick' ? 'selected' : ''}>মাসকট (সাদা মাথা, স্টিক বডি)</option></select></label><label>বয়স<select data-f="age">${opt(AGES, ch.age, { child: 'শিশু', teen: 'কিশোর', adult: 'প্রাপ্তবয়স্ক', old: 'বৃদ্ধ' })}</select></label><label class="chk"><input type="checkbox" data-f="female" ${ch.female ? 'checked' : ''}> নারী</label><label>এক্সপ্রেশন দেখুন<select class="tryE">${opt(EXPR, 'neutral', EXPR_BN)}</select></label></div></div>
-      <div class="small muted">গায়ের রং</div><div class="row" style="gap:4px">${SKINS.map((s) => `<button data-skin="${s}" style="width:30px;height:30px;padding:0;border-radius:50%;background:${s};border:${s === ch.skin ? '3px solid #111' : '1px solid #999'}"></button>`).join('')}<input type="color" data-f="skin" value="${ch.skin}"></div>
-      <div class="row"><label style="flex:1">চুল<select data-f="hair">${opt(HAIR, ch.hair, { short: 'ছোট', side: 'সিঁথি', curly: 'কোঁকড়া', spiky: 'খাড়া', bald: 'টাক', long: 'লম্বা', bun: 'খোঁপা', braid: 'বেণী', hijab: 'হিজাব', ghost: 'ভূতের খোলা চুল' })}</select></label><label>রং<input type="color" data-f="hairColor" value="${ch.hairColor}"></label></div>
-      <div class="row"><label style="flex:1">পোশাক<select data-f="outfit">${opt(OUTFITS, ch.outfit, { shirt: 'শার্ট', tshirt: 'টি-শার্ট', panjabi: 'পাঞ্জাবি', vest: 'স্যান্ডো গেঞ্জি', suit: 'স্যুট', sari: 'শাড়ি', kameez: 'সালোয়ার-কামিজ', burka: 'বোরকা', frock: 'ফ্রক', school: 'স্কুল ড্রেস' })}</select></label><label>রং<input type="color" data-f="top" value="${ch.top}"></label></div>
-      <div class="row"><label style="flex:1">নিচে<select data-f="bottom">${opt(BOTTOMS, ch.bottom, { lungi: 'লুঙ্গি', pants: 'প্যান্ট', shorts: 'হাফপ্যান্ট', pajama: 'পায়জামা' })}</select></label><label>রং<input type="color" data-f="bottomColor" value="${ch.bottomColor}"></label></div>
-      <div class="row"><label style="flex:1">দাড়ি-গোঁফ<select data-f="beard">${opt(['none', 'mustache', 'beard', 'white'], ch.beard, { none: 'নেই', mustache: 'গোঁফ', beard: 'দাড়ি', white: 'সাদা দাড়ি' })}</select></label><label style="flex:1">গামছা<select data-f="gamcha">${opt(['none', 'head', 'shoulder'], ch.gamcha, { none: 'নেই', head: 'মাথায়', shoulder: 'কাঁধে' })}</select></label></div>
-      <div class="row"><label class="chk"><input type="checkbox" data-f="glasses" ${ch.glasses ? 'checked' : ''}> চশমা</label><label class="chk"><input type="checkbox" data-f="bindi" ${ch.bindi ? 'checked' : ''}> টিপ</label><label class="chk"><input type="checkbox" data-f="ghost" ${ch.ghost ? 'checked' : ''}> ভূত</label><label style="flex:1">হাতে<select data-f="prop">${opt(PROPS, ch.prop || 'none', { none: 'কিছু না', redpen: 'লাল কলম', book: 'বই', envelope: 'চিঠির খাম' })}</select></label></div>
-      <div class="row"><label style="flex:1">🎙 AI ভয়েস<select data-f="voice"><optgroup label="পুরুষ">${opt(VOICES.male, ch.voice)}</optgroup><optgroup label="নারী">${opt(VOICES.female, ch.voice)}</optgroup></select></label><button class="sec small" data-a="hear" style="align-self:flex-end">▶ শুনুন</button></div>
-      <label>কণ্ঠের ধরন<input data-f="voiceStyle" value="${U.esc(ch.voiceStyle || '')}" placeholder="যেমন: বয়স্ক, ভারী, রাগী"></label>
-      <div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="dupChar">⧉ কপি</button><button class="sec small" data-a="libSave">💾 লাইব্রেরিতে রাখুন</button><button class="sec small" data-a="libLoad">📂 লাইব্রেরি থেকে</button><button class="sec small" data-a="delChar">✕ মুছুন</button></div></div>` : ''}`;
+      <div class="col" style="flex:1;gap:6px"><label>Name (নাম)<input data-f="name" value="${U.esc(ch.name)}"></label><label>Type (ধরন)<select data-f="rig"><option value="round" ${ch.rig !== 'stick' ? 'selected' : ''}>Round-head cartoon (গোল-মাথা)</option><option value="stick" ${ch.rig === 'stick' ? 'selected' : ''}>Mascot (white head, stick body · মাসকট)</option></select></label><label>Age (বয়স)<select data-f="age">${opt(AGES, ch.age, { child: 'Child (শিশু)', teen: 'Teen (কিশোর)', adult: 'Adult (প্রাপ্তবয়স্ক)', old: 'Old (বৃদ্ধ)' })}</select></label><label class="chk"><input type="checkbox" data-f="female" ${ch.female ? 'checked' : ''}> Female (নারী)</label><label>Preview expression (এক্সপ্রেশন)<select class="tryE">${opt(EXPR, 'neutral', EXPR_BN)}</select></label></div></div>
+      <div class="small muted">Skin colour (গায়ের রং)</div><div class="row" style="gap:4px">${SKINS.map((s) => `<button data-skin="${s}" style="width:30px;height:30px;padding:0;border-radius:50%;background:${s};border:${s === ch.skin ? '3px solid #111' : '1px solid #999'}"></button>`).join('')}<input type="color" data-f="skin" value="${ch.skin}"></div>
+      <div class="row"><label style="flex:1">Hair (চুল)<select data-f="hair">${opt(HAIR, ch.hair, { short: 'Short (ছোট)', side: 'Side part (সিঁথি)', curly: 'Curly (কোঁকড়া)', spiky: 'Spiky (খাড়া)', bald: 'Bald (টাক)', long: 'Long (লম্বা)', bun: 'Bun (খোঁপা)', braid: 'Braid (বেণী)', hijab: 'Hijab (হিজাব)', ghost: 'Ghost loose hair (ভূতের চুল)' })}</select></label><label>Colour (রং)<input type="color" data-f="hairColor" value="${ch.hairColor}"></label></div>
+      <div class="row"><label style="flex:1">Outfit (পোশাক)<select data-f="outfit">${opt(OUTFITS, ch.outfit, { shirt: 'Shirt (শার্ট)', tshirt: 'T-shirt (টি-শার্ট)', panjabi: 'Panjabi (পাঞ্জাবি)', vest: 'Vest (স্যান্ডো গেঞ্জি)', suit: 'Suit (স্যুট)', sari: 'Sari (শাড়ি)', kameez: 'Salwar-kameez (কামিজ)', burka: 'Burka (বোরকা)', frock: 'Frock (ফ্রক)', school: 'School dress (স্কুল ড্রেস)' })}</select></label><label>Colour (রং)<input type="color" data-f="top" value="${ch.top}"></label></div>
+      <div class="row"><label style="flex:1">Bottom (নিচে)<select data-f="bottom">${opt(BOTTOMS, ch.bottom, { lungi: 'Lungi (লুঙ্গি)', pants: 'Pants (প্যান্ট)', shorts: 'Shorts (হাফপ্যান্ট)', pajama: 'Pajama (পায়জামা)' })}</select></label><label>Colour (রং)<input type="color" data-f="bottomColor" value="${ch.bottomColor}"></label></div>
+      <div class="row"><label style="flex:1">Beard/moustache (দাড়ি-গোঁফ)<select data-f="beard">${opt(['none', 'mustache', 'beard', 'white'], ch.beard, { none: 'None (নেই)', mustache: 'Moustache (গোঁফ)', beard: 'Beard (দাড়ি)', white: 'White beard (সাদা দাড়ি)' })}</select></label><label style="flex:1">Gamcha (গামছা)<select data-f="gamcha">${opt(['none', 'head', 'shoulder'], ch.gamcha, { none: 'None (নেই)', head: 'On head (মাথায়)', shoulder: 'On shoulder (কাঁধে)' })}</select></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" data-f="glasses" ${ch.glasses ? 'checked' : ''}> Glasses (চশমা)</label><label class="chk"><input type="checkbox" data-f="bindi" ${ch.bindi ? 'checked' : ''}> Bindi (টিপ)</label><label class="chk"><input type="checkbox" data-f="ghost" ${ch.ghost ? 'checked' : ''}> Ghost (ভূত)</label><label style="flex:1">In hand (হাতে)<select data-f="prop">${opt(PROPS, ch.prop || 'none', { none: 'Nothing (কিছু না)', redpen: 'Red pen (লাল কলম)', book: 'Book (বই)', envelope: 'Letter envelope (চিঠির খাম)' })}</select></label></div>
+      <div class="row"><label style="flex:1">🎙 AI voice (ভয়েস)<select data-f="voice"><optgroup label="Male (পুরুষ)">${opt(VOICES.male, ch.voice)}</optgroup><optgroup label="Female (নারী)">${opt(VOICES.female, ch.voice)}</optgroup></select></label><button class="sec small" data-a="hear" style="align-self:flex-end">▶ Listen (শুনুন)</button></div>
+      <label>Voice style (কণ্ঠের ধরন)<input data-f="voiceStyle" value="${U.esc(ch.voiceStyle || '')}" placeholder="Example: বয়স্ক, ভারী, রাগী"></label>
+      <div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="dupChar">⧉ Copy (কপি)</button><button class="sec small" data-a="libSave">💾 Save to library (লাইব্রেরি)</button><button class="sec small" data-a="libLoad">📂 From library (লাইব্রেরি থেকে)</button><button class="sec small" data-a="delChar">✕ Delete (মুছুন)</button></div></div>` : ''}`;
     const big = U.$('.bigav', cp); const paintBig = () => { if (!big || !ch) return; const x = big.getContext('2d'); x.clearRect(0, 0, 300, 420); drawChar(x, ch, 150, 405, 1.12, { expr: U.$('.tryE', cp).value, pose: 'idle', t: 0.4, cel: P.model === 'village' }); }; paintBig();
     U.$$('[data-ch]', cp).forEach((b) => { b.onclick = () => { selChar = b.dataset.ch; renderChars(); }; });
     U.$$('[data-pre]', cp).forEach((b) => { b.onclick = () => { const pr = PRESETS[b.dataset.pre]; const c2 = newChar({ rig: P.model === 'explainer' ? 'stick' : 'round', ...pr, name: b.dataset.pre, voice: pr.female ? VOICES.female[P.chars.length % 14] : VOICES.male[P.chars.length % 15] }); P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); }; });
     U.$$('[data-skin]', cp).forEach((b) => { b.onclick = () => { ch.skin = b.dataset.skin; renderChars(); draw(); }; });
-    B('aiChar').onclick = async (e) => { const d = U.$('.aiDesc', cp).value.trim(); if (!d) return; e.target.disabled = true; st.textContent = 'AI চরিত্র ডিজাইন করছে…'; try { const j = await aiCharacter(d, (n) => { st.textContent = `AI চরিত্র… (${n})`; }); const c2 = charFromAi(j, P.chars.length); P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); st.textContent = `✓ ${c2.name} তৈরি`; } catch (err) { st.textContent = `সমস্যা: ${err.message}`; } e.target.disabled = false; };
+    B('aiChar').onclick = async (e) => { const d = U.$('.aiDesc', cp).value.trim(); if (!d) return; e.target.disabled = true; st.textContent = 'AI is designing the character…'; try { const j = await aiCharacter(d, (n) => { st.textContent = `AI character… (${n})`; }); const c2 = charFromAi(j, P.chars.length); P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); st.textContent = `✓ ${c2.name} created`; } catch (err) { st.textContent = `Problem: ${err.message}`; } e.target.disabled = false; };
     const ced = U.$('.ced', cp);
     if (ced) {
       ced.addEventListener('input', (e) => { const f = e.target.dataset.f; if (!f) { if (e.target.classList.contains('tryE')) paintBig(); return; } ch[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (f === 'rig') ch.rigAuto = false; if (f === 'voice' || f === 'voiceStyle') return; paintBig(); draw(); });
@@ -976,8 +980,8 @@ export function mount(root) {
       B('hear').onclick = () => previewVoice(ch.voice, ch.voiceStyle, `আমি ${ch.name}। এইটা আমার গলা।`);
       B('dupChar').onclick = () => { const c2 = { ...ch, id: newChar().id, name: `${ch.name} ২` }; P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); };
       B('delChar').onclick = () => { if (P.chars.length <= 1) return; P.chars = P.chars.filter((c) => c.id !== ch.id); P.scenes.forEach((s) => { s.cast = s.cast.filter((k) => k.cid !== ch.id); if (s.speaker === ch.id) s.speaker = ''; }); selChar = P.chars[0].id; renderChars(); renderScenes(); draw(); };
-      B('libSave').onclick = () => { let lib = []; try { lib = JSON.parse(localStorage.getItem('cartoonChars') || '[]'); } catch { lib = []; } lib = lib.filter((c) => c.name !== ch.name); lib.push(ch); try { localStorage.setItem('cartoonChars', JSON.stringify(lib.slice(-60))); U.toast('লাইব্রেরিতে রাখা হলো'); } catch { U.toast('Could not save'); } };
-      B('libLoad').onclick = () => { let lib = []; try { lib = JSON.parse(localStorage.getItem('cartoonChars') || '[]'); } catch { lib = []; } if (!lib.length) { U.toast('লাইব্রেরি খালি'); return; } const name = prompt(`কোন চরিত্র? (${lib.map((c) => c.name).join(', ')})`, lib[lib.length - 1].name); const f = lib.find((c) => c.name === name); if (!f) return; const c2 = { ...f, id: newChar().id }; P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); };
+      B('libSave').onclick = () => { let lib = []; try { lib = JSON.parse(localStorage.getItem('cartoonChars') || '[]'); } catch { lib = []; } lib = lib.filter((c) => c.name !== ch.name); lib.push(ch); try { localStorage.setItem('cartoonChars', JSON.stringify(lib.slice(-60))); U.toast('Saved to library ✓ (লাইব্রেরিতে রাখা হলো)'); } catch { U.toast('Could not save'); } };
+      B('libLoad').onclick = () => { let lib = []; try { lib = JSON.parse(localStorage.getItem('cartoonChars') || '[]'); } catch { lib = []; } if (!lib.length) { U.toast('Library is empty (লাইব্রেরি খালি)'); return; } const name = prompt(`Which character? (${lib.map((c) => c.name).join(', ')})`, lib[lib.length - 1].name); const f = lib.find((c) => c.name === name); if (!f) return; const c2 = { ...f, id: newChar().id }; P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); };
     }
   }
 
@@ -986,7 +990,7 @@ export function mount(root) {
   const voiceFor = (sc) => { const ch = charById(sc.speaker); if (ch) return { voice: ch.voice || 'Puck', style: [ch.voiceStyle, sc.emotion].filter(Boolean).join(', ') }; return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; };
   const clipKey = (sc) => { const v = voiceFor(sc); return `${stripName(sc.text)}|${v.voice}|${v.style}`; };
   async function makeClip(sc, signal, onNote) { const v = voiceFor(sc); const ab = await tts(stripName(sc.text), v.voice, v.style, signal, onNote); const ac = new (window.AudioContext || window.webkitAudioContext)(); try { const buf = await ac.decodeAudioData(ab); clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc) }); } finally { ac.close(); } }
-  async function previewVoice(vname, style, text) { try { st.textContent = 'ভয়েস বানানো হচ্ছে…'; const ab = await tts(text, vname, style); const ac = new AudioContext(); const buf = await ac.decodeAudioData(ab); const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(); s.onended = () => ac.close(); st.textContent = `▶ ${vname}`; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'AI ভয়েসের জন্য Gemini বা Azure Speech key লাগবে — API Settings (/api) পেজে key যোগ করুন (Pro/included plan-এ vault voice-ও চলবে)।' : `সমস্যা: ${err.message}`; } }
+  async function previewVoice(vname, style, text) { try { st.textContent = 'Generating voice… (ভয়েস হচ্ছে)'; const ab = await tts(text, vname, style); const ac = new AudioContext(); const buf = await ac.decodeAudioData(ab); const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(); s.onended = () => ac.close(); st.textContent = `▶ ${vname}`; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'AI voice needs a Gemini or Azure Speech key — add one on the API Settings (/api) page (vault voice also works on Pro/included plans).' : `Problem: ${err.message}`; } }
   function renderVoice() {
     const hasKey = hasVoiceSource(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info' || s.type === 'chat') && stripName(s.text).trim()); const done = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
     // Honest key picture: own + admin from the browser, vault healthy
@@ -1006,63 +1010,79 @@ export function mount(root) {
     // 24 → 21 reads as temporary parking, not lost keys.
     const vm = vaultBannerModel(info, prevVaultHealthy);
     const splitText = bp && bp.gemini && bp.azure
-      ? ` (Gemini: নিজের ${bp.gemini.own} + admin ${bp.gemini.admin}; Azure: নিজের ${bp.azure.own} + admin ${bp.azure.admin})`
+      ? ` (Gemini: yours ${bp.gemini.own} + admin ${bp.gemini.admin}; Azure: yours ${bp.azure.own} + admin ${bp.azure.admin})`
       : '';
     const vaultNote = !vm.ready ? ''
-      : info.vaultAllowed === false ? ' vault voice শুধু Pro/included plan-এ — তাই vault মোটে ধরা হয়নি।'
-      : !vm.vaultInPlan ? ' এই mode-এ vault নেই।'
-      : vm.vaultHealthy === null ? ' vault আছে, কিন্তু healthy সংখ্যা যাচাই করা যায়নি — তাই মোট দেখানো হচ্ছে না।'
-      : `${vm.parked ? ` vault-এ আরও ${vm.parked}টা key এখন parked/অসুস্থ (quota বা auth cooldown) — healthy হলেই নিজে থেকে ফিরবে, তাই healthy সংখ্যা যাচাইভেদে ওঠানামা করতে পারে; key হারায়নি।` : ''}${vm.dropped ? ` আগের যাচাইয়ের চেয়ে healthy ${vm.dropped}টা কম — ওই keyগুলো সাময়িকভাবে parked, ফিরলে সংখ্যা আবার বাড়বে।` : ''}`;
+      : info.vaultAllowed === false ? ' Vault voice is Pro/included only — so the vault is not counted in the total.'
+      : !vm.vaultInPlan ? ' There is no vault in this mode.'
+      : vm.vaultHealthy === null ? ' A vault exists, but its healthy count could not be verified — so no total is shown.'
+      : `${vm.parked ? ` ${vm.parked} more vault key(s) are parked/unhealthy right now (quota or auth cooldown) — they return on their own when healthy, so the healthy count can move between checks; no key is lost.` : ''}${vm.dropped ? ` Healthy count is ${vm.dropped} lower than the last check — those keys are temporarily parked and the count rises again when they return.` : ''}`;
     const keyText = !vm.ready
-      ? 'key সংখ্যা যাচাই হচ্ছে… (সব অংশ যাচাই শেষ না হওয়া পর্যন্ত মোট দেখানো হচ্ছে না)'
-      : `নিজের ${vm.own}টা + admin ${vm.admin}টা${vm.vaultInPlan && vm.vaultHealthy !== null ? ` + vault healthy ${vm.vaultHealthy}টা` : ''}${vm.total !== null ? ` = মোট ${vm.total}টা` : ''}${splitText}।${vaultNote}`;
-    const orderText = info && info.vaultInPlan ? '(নিজের Gemini/Azure → vault Gemini/Azure → admin)' : '(নিজের Gemini/Azure → admin)';
-    const est = estimateSpokenDuration(vis(), estimateDurationSeconds);
-    vp.innerHTML = `<div class="card col"><h3>🎙 AI ভয়েস (Gemini + Azure বাংলা)</h3>
-      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? `✓ Voice source: ${keyText} প্রতিটা চরিত্র নিজের কণ্ঠে কথা বলবে (Azure-এ নাবনিতা/প্রদীপ/তানিশা/বাস্কার)। একটা key/provider-এর quota শেষ হলে নিজে থেকে পরের key/source-এ switch হবে ${orderText}; key বেশি হলে ভয়েস তাড়াতাড়ি হবে।` : '✗ Voice key পাওয়া যায়নি। <a href="/api">API Settings</a> পেজে Gemini key (Google AI Studio থেকে ফ্রি) অথবা Azure Speech key + region যোগ করুন। Pro/included plan-এ vault voice-ও চলবে। অথবা নিচে নিজের রেকর্ড করা ভয়েস দিন।'}</div>
-      <div class="row"><label style="flex:1">ন্যারেটরের কণ্ঠ<select class="nv"><optgroup label="পুরুষ">${opt(VOICES.male, P.settings.narratorVoice)}</optgroup><optgroup label="নারী">${opt(VOICES.female, P.settings.narratorVoice)}</optgroup></select></label><button class="sec small" data-a="hearN" style="align-self:flex-end">▶ শুনুন</button></div>
-      <label>ন্যারেশনের ধরন<input class="ns" value="${U.esc(P.settings.narratorStyle)}" placeholder="যেমন: শান্ত গল্পকথক, আবেগী"></label>
-      <div class="small muted">চরিত্রদের কণ্ঠ ধাপ ৩-এ প্রতিটা চরিত্রে বাছাই করা যায়। প্রতিটা লাইনের "আবেগ" (emotion) অনুযায়ী বলার ধরন বদলায়।</div>
-      <div class="small" style="padding:8px;border-radius:8px;background:var(--sf-soft,#f1f5f9)">⏱ ভয়েসের আগে আনুমানিক দৈর্ঘ্য: <b>~${fmt(est.seconds)}</b> (${bnNum(est.lines)} লাইন, ${bnNum(est.chars)} অক্ষর হিসেবে হিসাব) — আসল ভয়েস তৈরি হলে টাইমলাইন সেই দৈর্ঘ্য অনুযায়ী মিলবে।</div>
-      <div class="row"><button data-a="genVoice" ${hasKey ? '' : 'disabled'}>🎙 সব লাইনের ভয়েস বানান (${done}/${need.length})</button><button class="sec" data-a="stopVoice">থামান</button></div>
-      <div class="progress"><div class="vbar"></div></div><div class="small muted vlog">ভয়েস তৈরি হলে প্রতিটা দৃশ্যের সময় ভয়েসের দৈর্ঘ্য অনুযায়ী নিজে থেকে মিলে যাবে।</div></div>
-    <div class="card col"><h3>🎤 নিজের ভয়েস দিন</h3><input type="file" accept="audio/*" class="vIn"><div class="small muted">পুরো গল্পের রেকর্ড করা ভয়েস (MP3/WAV)। সাথে SRT দিলে দৃশ্য ঠিক সময়ে মিলবে।</div>
-      <input type="file" accept=".srt,.vtt,.txt" class="sIn"><textarea class="srtTxt" rows="3" placeholder="SRT পেস্ট করুন…"></textarea><label class="chk"><input type="checkbox" class="autoD" checked> অটো-ডিরেক্ট (লেখা দেখে চরিত্র/ব্যাকগ্রাউন্ড/আলো)</label><button class="sec" data-a="loadSrt">SRT থেকে দৃশ্য বানান</button></div>
-    <div class="card col"><h3>🎵 ব্যাকগ্রাউন্ড মিউজিক</h3><input type="file" accept="audio/*" class="mIn"><label>ভলিউম <input type="range" class="mVol" min="0" max="0.6" step="0.01" value="${P.settings.musicVol}"></label><button class="sec small" data-a="clrAudio">সব অডিও সরান</button></div>`;
+      ? 'verifying key counts… (no total until every part is verified · যাচাই হচ্ছে)'
+      : `yours ${vm.own} + admin ${vm.admin}${vm.vaultInPlan && vm.vaultHealthy !== null ? ` + vault healthy ${vm.vaultHealthy}` : ''}${vm.total !== null ? ` = total ${vm.total}` : ''}${splitText}.${vaultNote}`;
+    const orderText = info && info.vaultInPlan ? '(your Gemini/Azure → vault Gemini/Azure → admin)' : '(your Gemini/Azure → admin)';
+    const est = estimateSpokenDuration(vis(), stripName);
+    vp.innerHTML = `<div class="card col"><h3>🎙 AI voice — Gemini + Azure Bangla (ভয়েস)</h3>
+      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? `✓ Voice source: ${keyText} Each character speaks in its own voice (Nabanita/Pradeep/Tanishaa/Bashkar on Azure). When a key/provider runs out of quota it switches to the next key/source ${orderText}; more keys means faster voicing. (প্রতিটা চরিত্র নিজের কণ্ঠে বলবে।)` : '✗ No voice key found. Add a Gemini key (free from Google AI Studio) or an Azure Speech key + region on the <a href="/api">API Settings</a> page. Vault voice also works on Pro/included plans. Or add your own recorded voice below. (কোনো voice key নেই।)'}</div>
+      <div class="row"><label style="flex:1">Narrator voice (ন্যারেটরের কণ্ঠ)<select class="nv"><optgroup label="Male (পুরুষ)">${opt(VOICES.male, P.settings.narratorVoice)}</optgroup><optgroup label="Female (নারী)">${opt(VOICES.female, P.settings.narratorVoice)}</optgroup></select></label><button class="sec small" data-a="hearN" style="align-self:flex-end">▶ Listen (শুনুন)</button></div>
+      <label>Narration style (ন্যারেশনের ধরন)<input class="ns" value="${U.esc(P.settings.narratorStyle)}" placeholder="Example: শান্ত গল্পকথক, আবেগী"></label>
+      <div class="small muted">Character voices are picked per character in step 3. Delivery follows each line's emotion (আবেগ).</div>
+      <div class="small" style="padding:8px;border-radius:8px;background:var(--sf-soft,#f1f5f9)">⏱ Estimated length before voicing: <b>~${fmt(est.seconds)}</b> (${est.lines} lines, ${est.chars} characters) — once the real voice exists, the timeline fits that length.</div>
+      <div class="row"><button data-a="genVoice" ${hasKey && voiceState !== 'running' ? '' : 'disabled'}>🎙 Voice all lines (সব লাইনের ভয়েস) (${done}/${need.length})</button><button class="sec" data-a="stopVoice" ${voiceStopVisible(voiceState) ? '' : 'hidden disabled'}>Stop (থামান)</button></div>
+      <div class="progress"><div class="vbar"></div></div><div class="small muted vlog">Once voiced, each scene's timing fits the voice length automatically.</div></div>
+    <div class="card col"><h3>🎤 Add your own voice (নিজের ভয়েস)</h3><input type="file" accept="audio/*" class="vIn"><div class="small muted">A recorded voice for the whole story (MP3/WAV). Add an SRT and scenes land at the right times.</div>
+      <input type="file" accept=".srt,.vtt,.txt" class="sIn"><textarea class="srtTxt" rows="3" placeholder="Paste SRT… (SRT পেস্ট করুন)"></textarea><label class="chk"><input type="checkbox" class="autoD" checked> Auto-direct (character/background/light from the text · অটো-ডিরেক্ট)</label><button class="sec" data-a="loadSrt">Build scenes from SRT (দৃশ্য বানান)</button></div>
+    <div class="card col"><h3>🎵 Background music (মিউজিক)</h3><input type="file" accept="audio/*" class="mIn"><label>Volume (ভলিউম) <input type="range" class="mVol" min="0" max="0.6" step="0.01" value="${P.settings.musicVol}"></label><button class="sec small" data-a="clrAudio">Remove all audio (অডিও সরান)</button></div>`;
     const Q = (s) => U.$(s, vp);
     Q('.nv').onchange = (e) => { P.settings.narratorVoice = e.target.value; }; Q('.ns').oninput = (e) => { P.settings.narratorStyle = e.target.value; };
     B('hearN').onclick = () => previewVoice(P.settings.narratorVoice, P.settings.narratorStyle, 'সেই দিনের কথা আমি আজও ভুলতে পারি নাই।');
     B('genVoice').onclick = async () => {
-      const todo = need.filter((s) => !(clips.has(s.id) && clips.get(s.id).key === clipKey(s))); if (!todo.length) { retimeAll(); voiceMode = 'ai'; draw(); return; }
+      if (voiceState === 'running') return; // re-render must not double-start
+      const todo = need.filter((s) => !(clips.has(s.id) && clips.get(s.id).key === clipKey(s)));
+      if (!todo.length) { voiceState = 'complete'; retimeAll(); voiceMode = 'ai'; renderVoice(); draw(); return; }
       aiAbort = { stop: false }; const me = aiAbort; const ctl = new AbortController(); me.ctl = ctl;
+      voiceState = 'running';
+      const stopBtn = B('stopVoice'); if (stopBtn) { stopBtn.hidden = !voiceStopVisible(voiceState); stopBtn.disabled = false; stopBtn.textContent = 'থামান'; }
+      const genBtn = B('genVoice'); if (genBtn) genBtn.disabled = true;
       const bar = Q('.vbar'); const log = Q('.vlog'); const already = need.length - todo.length;
       const note = (msg) => { if (log) log.textContent = msg; };
-      // A failed line never stops the batch: key switching + pacing happen
-      // inside tts(); here we only count done/failed/pending honestly.
-      const result = await runVoiceBatch(todo, (sc) => makeClip(sc, ctl.signal, note), {
-        concurrency: 2,
-        shouldStop: () => me.stop,
-        onProgress: ({ done, failed, pending }) => {
-          const processed = already + done + failed;
-          if (bar) bar.style.width = `${Math.round((processed / Math.max(1, need.length)) * 100)}%`;
-          note(`ভয়েস তৈরি ${already + done}/${need.length} · ব্যর্থ ${failed} · বাকি ${pending}`);
-        },
-      });
-      voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); vaultKeyInfoAt = 0; refreshAll(); renderVoice();
+      let result = null; let batchError = null;
+      try {
+        // A failed line never stops the batch: key switching + pacing
+        // happen inside tts(); here we only count honestly.
+        result = await runVoiceBatch(todo, (sc) => makeClip(sc, ctl.signal, note), {
+          concurrency: 2,
+          shouldStop: () => me.stop,
+          onProgress: ({ done, failed, pending }) => {
+            const processed = already + done + failed;
+            if (bar) bar.style.width = `${Math.round((processed / Math.max(1, need.length)) * 100)}%`;
+            note(`Voice done ${already + done}/${need.length} · failed ${failed} · left ${pending}`);
+          },
+        });
+      } catch (err) { batchError = err; }
+      // Terminal state first, then re-render: the থামান button is
+      // hidden on complete/error/cancelled alike (voiceStopVisible).
       const doneTotal = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
-      if (result.noKey) st.textContent = '✗ Voice key নেই — API Settings (/api) পেজে Gemini বা Azure Speech key যোগ করুন (Pro/included plan-এ vault voice-ও চলবে)।';
-      else if (doneTotal >= need.length) st.textContent = `✓ সব ভয়েস তৈরি (${doneTotal}/${need.length}) — টাইমলাইন ভয়েসের সাথে মেলানো হয়েছে (${fmt(total())})।`;
-      else if (me.stop) st.textContent = `⏸ থামানো হয়েছে — ভয়েস ${doneTotal}/${need.length} তৈরি। আবার বাটন চাপলে শুধু বাকিগুলো হবে।`;
-      else st.textContent = `⚠ ভয়েস ${doneTotal}/${need.length} তৈরি, ${result.failed}টা ব্যর্থ — বাকিগুলো থামেনি, সব চেষ্টা হয়েছে। আবার বাটন চাপলে শুধু ব্যর্থ/বাকিগুলো আবার হবে (quota ফিরলে বা নতুন key যোগ করলে সফল হবে)।`;
+      voiceState = me.stop ? 'cancelled' : (batchError || (result && (result.noKey || result.failed)) ? 'error' : 'complete');
+      voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); vaultKeyInfoAt = 0; refreshAll(); renderVoice();
+      if (batchError) st.textContent = `Problem: ${batchError.message}`;
+      if (result.noKey) st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans).';
+      else if (doneTotal >= need.length) st.textContent = `✓ All voices done (${doneTotal}/${need.length}) — timeline fitted to the voice (${fmt(total())}).`;
+      else if (me.stop) st.textContent = `⏸ Stopped — voice ${doneTotal}/${need.length} done. Press the button again and only the rest will run.`;
+      else st.textContent = `⚠ Voice ${doneTotal}/${need.length} done, ${result.failed} failed — the rest did not stop; everything was tried. Press again and only failed/remaining lines retry (they succeed when quota returns or a new key is added).`;
       aiAbort = null;
     };
-    B('stopVoice').onclick = () => { if (aiAbort) { aiAbort.stop = true; if (aiAbort.ctl) aiAbort.ctl.abort(); } };
-    Q('.vIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; st.textContent = 'ভয়েস পড়া হচ্ছে…'; try { voice = await U.decodeAudio(f); env = envelope(voice); voiceMode = 'upload'; st.textContent = `✓ ${f.name} — ${fmt(voice.duration)}। এখন SRT দিন।`; draw(); } catch (err) { st.textContent = `ভয়েস পড়া যায়নি: ${err.message}`; } };
+    B('stopVoice').onclick = () => {
+      if (voiceState !== 'running' || !aiAbort) return;
+      aiAbort.stop = true; if (aiAbort.ctl) aiAbort.ctl.abort();
+      const stopBtn = B('stopVoice'); if (stopBtn) { stopBtn.disabled = true; stopBtn.textContent = 'Stopping… (থামানো হচ্ছে)'; }
+    };
+    Q('.vIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; st.textContent = 'Reading voice…'; try { voice = await U.decodeAudio(f); env = envelope(voice); voiceMode = 'upload'; st.textContent = `✓ ${f.name} — ${fmt(voice.duration)}. Now add the SRT.`; draw(); } catch (err) { st.textContent = `Could not read the voice: ${err.message}`; } };
     Q('.sIn').onchange = async (e) => { const f = e.target.files[0]; if (f) Q('.srtTxt').value = await f.text(); };
-    Q('.mIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { music = await U.decodeAudio(f); st.textContent = `মিউজিক: ${f.name}`; } catch (err) { st.textContent = err.message; } };
+    Q('.mIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { music = await U.decodeAudio(f); st.textContent = `Music: ${f.name}`; } catch (err) { st.textContent = err.message; } };
     Q('.mVol').oninput = (e) => { P.settings.musicVol = +e.target.value; };
     B('clrAudio').onclick = () => { voice = null; music = null; env = null; clips.clear(); voiceMode = 'none'; retimeAll(); refreshAll(); renderVoice(); };
-    B('loadSrt').onclick = () => { const txt = Q('.srtTxt').value.replace(/\r/g, ''); const list = []; txt.split(/\n\s*\n/).forEach((b) => { const lines = b.split('\n').filter((l) => l.trim() && !/^WEBVTT/.test(l)); const ti = lines.findIndex((l) => l.includes('-->')); if (ti < 0) return; const [a, z] = lines[ti].split('-->'); const s = baseScene({ start: parseTime(a), end: parseTime(z), text: lines.slice(ti + 1).join(' ').replace(/<[^>]+>/g, '').trim() }); applyInfoTag(s); list.push(s); }); if (!list.length) { st.textContent = 'SRT-তে কোনো লাইন পাওয়া যায়নি।'; return; } list.sort((x, y) => x.start - y.start); for (let i = 0; i < list.length - 1; i += 1) if (list[i + 1].start - list[i].end < 0.6) list[i].end = list[i + 1].start; P.scenes = list; clips.clear(); if (Q('.autoD').checked) list.forEach((s, i) => { if (s.type === 'story') autoDirect(i); }); selScene = 0; t = 0; refreshAll(); st.textContent = `✓ ${list.length}টা দৃশ্য — ভয়েসের সময় অনুযায়ী।`; };
+    B('loadSrt').onclick = () => { const txt = Q('.srtTxt').value.replace(/\r/g, ''); const list = []; txt.split(/\n\s*\n/).forEach((b) => { const lines = b.split('\n').filter((l) => l.trim() && !/^WEBVTT/.test(l)); const ti = lines.findIndex((l) => l.includes('-->')); if (ti < 0) return; const [a, z] = lines[ti].split('-->'); const s = baseScene({ start: parseTime(a), end: parseTime(z), text: lines.slice(ti + 1).join(' ').replace(/<[^>]+>/g, '').trim() }); applyInfoTag(s); list.push(s); }); if (!list.length) { st.textContent = 'No lines found in the SRT.'; return; } list.sort((x, y) => x.start - y.start); for (let i = 0; i < list.length - 1; i += 1) if (list[i + 1].start - list[i].end < 0.6) list[i].end = list[i + 1].start; P.scenes = list; clips.clear(); if (Q('.autoD').checked) list.forEach((s, i) => { if (s.type === 'story') autoDirect(i); }); selScene = 0; t = 0; refreshAll(); st.textContent = `✓ ${list.length} scenes — on the voice timing.`; };
   }
   const parseTime = (s) => { const m = s.trim().match(/(?:(\d+):)?(\d+):(\d+)[,.](\d+)/); if (!m) return 0; return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 10 ** m[4].length; };
 
@@ -1072,26 +1092,26 @@ export function mount(root) {
     const sc = vis()[selScene]; const n = vis().length;
     if (sc && !sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] };
     const summary = sceneSummary(vis(), P.chars, POSE_BN, TYPES);
-    const est = estimateSpokenDuration(vis(), estimateDurationSeconds);
-    sp.innerHTML = `<div class="card col"><div class="row" style="align-items:center"><h3 style="flex:1">🎬 দৃশ্য ${n ? selScene + 1 : 0} / ${n}</h3><button class="sec small" data-a="prevS">◀</button><button class="sec small" data-a="nextS">▶</button></div>
-      <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ নতুন</button><button class="sec small" data-a="dupS">⧉ কপি</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕</button><button class="sec small" data-a="auto1">🪄 অটো সাজাও</button></div>
-      <div class="small muted">⏱ আনুমানিক দৈর্ঘ্য ~${fmt(est.seconds)} (${bnNum(est.lines)} লাইন) · নিচের তালিকায় প্রতি লাইনে দৃশ্য + বক্তা + ভঙ্গি — ক্লিক করলে সেই দৃশ্য খুলবে।</div>
-      <div class="sceneSummary" style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${summary.map((r) => `<button class="${r.index === selScene ? '' : 'sec'} small" data-sum="${r.index}" title="${U.esc(r.text.slice(0, 160))}" style="text-align:left;white-space:normal;line-height:1.4;padding:5px 8px">${U.esc(r.label)}${r.text ? `<br><span style="opacity:.85">${U.esc(r.text.slice(0, 90))}</span>` : ''}</button>`).join('') || '<div class="small muted">কোনো দৃশ্য নেই।</div>'}</div></div>
+    const est = estimateSpokenDuration(vis(), stripName);
+    sp.innerHTML = `<div class="card col"><div class="row" style="align-items:center"><h3 style="flex:1">🎬 Scene (দৃশ্য) ${n ? selScene + 1 : 0} / ${n}</h3><button class="sec small" data-a="prevS">◀</button><button class="sec small" data-a="nextS">▶</button></div>
+      <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ New (নতুন)</button><button class="sec small" data-a="dupS">⧉ Copy (কপি)</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕</button><button class="sec small" data-a="auto1">🪄 Auto-arrange (অটো সাজাও)</button></div>
+      <div class="small muted">⏱ Estimated length ~${fmt(est.seconds)} (${est.lines} lines) · the list below shows scene + speaker + pose per line — click to open that scene.</div>
+      <div class="sceneSummary" style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${summary.map((r) => `<button class="${r.index === selScene ? '' : 'sec'} small" data-sum="${r.index}" title="${U.esc(r.text.slice(0, 160))}" style="text-align:left;white-space:normal;line-height:1.4;padding:5px 8px">${U.esc(r.label)}${r.text ? `<br><span style="opacity:.85">${U.esc(r.text.slice(0, 90))}</span>` : ''}</button>`).join('') || '<div class="small muted">No scenes. (কোনো দৃশ্য নেই।)</div>'}</div></div>
     ${sc ? `<div class="card col sed">
-      <div class="row"><label style="flex:1">ধরন<select data-s="type">${opt(Object.keys(TYPES), sc.type, TYPES)}</select></label><label>সময়<input type="number" step="0.1" data-s="dur" value="${(sc.end - sc.start).toFixed(1)}" style="width:70px" title="সেকেন্ড"></label></div>
-      <label>${sc.type === 'title' ? 'টাইটেল' : sc.type === 'outro' ? 'লেখা (ঐচ্ছিক)' : 'ডায়লগ / ন্যারেশন'}<textarea data-s="text" rows="3">${U.esc(sc.text)}</textarea></label>
-      ${sc.type !== 'outro' ? `<div class="row"><label style="flex:1">${sc.type === 'title' ? 'সাবটাইটেল / হুক' : 'বলার আবেগ (AI ভয়েসের জন্য)'}<input data-s="emotion" value="${U.esc(sc.emotion || '')}" placeholder="যেমন: দুঃখী, ধীরে"></label></div>` : ''}
-      ${sc.type === 'story' || sc.type === 'info' || sc.type === 'chat' ? `<div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="regen">🎙 এই লাইনের ভয়েস</button><button class="sec small" data-imp="আরও আবেগী ও নাটকীয় করো">✨ আরও আবেগী</button><button class="sec small" data-imp="ছোট ও শক্তিশালী করো">✨ ছোট করো</button><button class="sec small" data-imp="মজার করো">✨ মজার</button></div>` : ''}
-      ${sc.type === 'story' || sc.type === 'chat' ? `<div class="row"><label style="flex:1">কে বলছে<select data-s="speaker"><option value="">— ন্যারেটর —</option>${P.chars.map((c) => `<option value="${c.id}" ${c.id === sc.speaker ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select></label><label style="flex:1">ব্যাকগ্রাউন্ড<select data-s="bg">${opt(Object.keys(BGS), sc.bg, BGS)}</select></label></div>
-      <div class="row"><label style="flex:1">আলো<select data-s="light">${opt(Object.keys(LIGHTS), sc.light, LIGHTS)}</select></label><label style="flex:1">ক্যামেরা<select data-s="cam">${opt(Object.keys(CAMS), sc.cam, CAMS)}</select></label></div>
-      <div class="row"><label style="flex:1">পরিবেশ<select data-s="particles"><option value="auto" ${sc.particles === 'auto' ? 'selected' : ''}>অটো</option>${opt(Object.keys(PARTICLES), sc.particles, PARTICLES)}</select></label>${sc.type === 'story' ? `<label style="flex:1">ফ্রেমিং<select data-s="frame">${opt(['auto', 'waist', 'full'], sc.frame || 'auto', { auto: 'অটো (মডেল অনুযায়ী)', waist: 'কোমর থেকে (waist-up)', full: 'পুরো শরীর (wide)' })}</select></label>` : ''}</div>` : ''}
-      ${sc.type === 'chat' ? `<div class="row"><label style="flex:1">চ্যাটের ধরন<select data-c="kind">${opt(['group', 'single'], sc.chat.kind, { group: 'গ্রুপ চ্যাট', single: 'একক চ্যাট' })}</select></label><label style="flex:1">নাম / গ্রুপের নাম<input data-c="title" value="${U.esc(sc.chat.title || '')}" placeholder="যেমন: আব্বার খরচ"></label><label style="flex:1">সদস্য / অবস্থা<input data-c="members" value="${U.esc(sc.chat.members || '')}" placeholder="৪ জন সদস্য / অনলাইন"></label></div>
-      <label>বার্তা <span class="small muted">(প্রতি লাইনে নাম: বার্তা — নিজের বার্তায় "আমি:")</span><textarea data-c="messages" rows="5">${U.esc((sc.chat.messages || []).map((m) => `${m.name}: ${m.text}`).join('\n'))}</textarea></label>` : ''}
-      ${sc.type === 'info' ? `<div class="row"><label style="flex:1">শিরোনাম<input data-i="title" value="${U.esc(sc.info.title)}"></label><label>লেআউট<select data-i="layout">${opt(Object.keys(LAYOUTS), sc.info.layout, LAYOUTS)}</select></label></div><label>লাইন <span class="small muted">(আইকন|লেখা অথবা লেখা|মান — আইকন: ${ICONS.join(', ')})</span><textarea data-i="lines" rows="5">${U.esc(sc.info.lines)}</textarea></label>` : ''}
-      <div class="row"><label style="flex:1">ট্রানজিশন<select data-s="trans">${opt(Object.keys(TRANS), sc.trans, TRANS)}</select></label><label style="flex:1">সাউন্ড<select data-s="sfx">${opt(Object.keys(SFX), sc.sfx, SFX)}</select></label></div></div>
-    ${sc.type === 'story' || sc.type === 'chat' ? `<div class="card col"><h3>👥 এই দৃশ্যে কারা</h3>${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px" alt=""><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b></label>${k ? `<select data-k="dir" title="মুখ কোন দিকে"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
-        ${k ? `<div class="row" style="margin-top:4px"><label style="flex:1">অবস্থান<input type="range" data-k="x" min="0.05" max="0.95" step="0.01" value="${k.x}"></label></div><div class="row"><label style="flex:1">মুখ<select data-k="expr">${opt(EXPR, k.expr, EXPR_BN)}</select></label><label style="flex:1">ভঙ্গি<select data-k="pose">${opt(POSES, k.pose, POSE_BN)}</select></label><label style="flex:1">ঢোকা/বের<select data-k="enter">${opt(['none', 'left', 'right', 'exitL', 'exitR'], k.enter, { none: '—', left: 'বাম থেকে ঢুকবে', right: 'ডান থেকে ঢুকবে', exitL: 'বামে বের', exitR: 'ডানে বের' })}</select></label></div>` : ''}</div>`; }).join('')}
-      <button class="sec small" data-a="relayout">↔ সমান দূরত্বে সাজান</button></div>` : ''}` : '<div class="card small muted">কোনো দৃশ্য নেই।</div>'}`;
+      <div class="row"><label style="flex:1">Type (ধরন)<select data-s="type">${opt(Object.keys(TYPES), sc.type, TYPES)}</select></label><label>Time (সময়)<input type="number" step="0.1" data-s="dur" value="${(sc.end - sc.start).toFixed(1)}" style="width:70px" title="seconds (সেকেন্ড)"></label></div>
+      <label>${sc.type === 'title' ? 'Title (টাইটেল)' : sc.type === 'outro' ? 'Text (optional · লেখা)' : 'Dialogue / narration (ডায়লগ)'}<textarea data-s="text" rows="3">${U.esc(sc.text)}</textarea></label>
+      ${sc.type !== 'outro' ? `<div class="row"><label style="flex:1">${sc.type === 'title' ? 'Subtitle / hook (সাবটাইটেল)' : 'Speaking emotion — for AI voice (আবেগ)'}<input data-s="emotion" value="${U.esc(sc.emotion || '')}" placeholder="Example: দুঃখী, ধীরে"></label></div>` : ''}
+      ${sc.type === 'story' || sc.type === 'info' || sc.type === 'chat' ? `<div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="regen">🎙 Voice this line (এই লাইনের ভয়েস)</button><button class="sec small" data-imp="আরও আবেগী ও নাটকীয় করো">✨ More emotional (আরও আবেগী)</button><button class="sec small" data-imp="ছোট ও শক্তিশালী করো">✨ Shorter (ছোট করো)</button><button class="sec small" data-imp="মজার করো">✨ Funnier (মজার)</button></div>` : ''}
+      ${sc.type === 'story' || sc.type === 'chat' ? `<div class="row"><label style="flex:1">Who speaks (কে বলছে)<select data-s="speaker"><option value="">— Narrator (ন্যারেটর) —</option>${P.chars.map((c) => `<option value="${c.id}" ${c.id === sc.speaker ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select></label><label style="flex:1">Background (ব্যাকগ্রাউন্ড)<select data-s="bg">${opt(Object.keys(BGS), sc.bg, BGS)}</select></label></div>
+      <div class="row"><label style="flex:1">Light (আলো)<select data-s="light">${opt(Object.keys(LIGHTS), sc.light, LIGHTS)}</select></label><label style="flex:1">Camera (ক্যামেরা)<select data-s="cam">${opt(Object.keys(CAMS), sc.cam, CAMS)}</select></label></div>
+      <div class="row"><label style="flex:1">Ambience (পরিবেশ)<select data-s="particles"><option value="auto" ${sc.particles === 'auto' ? 'selected' : ''}>Auto (অটো)</option>${opt(Object.keys(PARTICLES), sc.particles, PARTICLES)}</select></label>${sc.type === 'story' ? `<label style="flex:1">Framing (ফ্রেমিং)<select data-s="frame">${opt(['auto', 'waist', 'full'], sc.frame || 'auto', { auto: 'Auto (by model · অটো)', waist: 'Waist-up (কোমর থেকে)', full: 'Full body, wide (পুরো শরীর)' })}</select></label>` : ''}</div>` : ''}
+      ${sc.type === 'chat' ? `<div class="row"><label style="flex:1">Chat type (চ্যাটের ধরন)<select data-c="kind">${opt(['group', 'single'], sc.chat.kind, { group: 'Group chat (গ্রুপ চ্যাট)', single: 'Single chat (একক চ্যাট)' })}</select></label><label style="flex:1">Name / group name (নাম)<input data-c="title" value="${U.esc(sc.chat.title || '')}" placeholder="Example: আব্বার খরচ"></label><label style="flex:1">Members / status (সদস্য)<input data-c="members" value="${U.esc(sc.chat.members || '')}" placeholder="৪ জন সদস্য / অনলাইন (members / online)"></label></div>
+      <label>Messages (বার্তা) <span class="small muted">(one per line: name: message — your own as "আমি:")</span><textarea data-c="messages" rows="5">${U.esc((sc.chat.messages || []).map((m) => `${m.name}: ${m.text}`).join('\n'))}</textarea></label>` : ''}
+      ${sc.type === 'info' ? `<div class="row"><label style="flex:1">Heading (শিরোনাম)<input data-i="title" value="${U.esc(sc.info.title)}"></label><label>Layout (লেআউট)<select data-i="layout">${opt(Object.keys(LAYOUTS), sc.info.layout, LAYOUTS)}</select></label></div><label>Lines (লাইন) <span class="small muted">(icon|text or text|value — icons: ${ICONS.join(', ')})</span><textarea data-i="lines" rows="5">${U.esc(sc.info.lines)}</textarea></label>` : ''}
+      <div class="row"><label style="flex:1">Transition (ট্রানজিশন)<select data-s="trans">${opt(Object.keys(TRANS), sc.trans, TRANS)}</select></label><label style="flex:1">Sound (সাউন্ড)<select data-s="sfx">${opt(Object.keys(SFX), sc.sfx, SFX)}</select></label></div></div>
+    ${sc.type === 'story' || sc.type === 'chat' ? `<div class="card col"><h3>👥 Who is in this scene (এই দৃশ্যে কারা)</h3>${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px" alt=""><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b></label>${k ? `<select data-k="dir" title="Which way the face points (মুখ কোন দিকে)"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
+        ${k ? `<div class="row" style="margin-top:4px"><label style="flex:1">Position (অবস্থান)<input type="range" data-k="x" min="0.05" max="0.95" step="0.01" value="${k.x}"></label></div><div class="row"><label style="flex:1">Face (মুখ)<select data-k="expr">${opt(EXPR, k.expr, EXPR_BN)}</select></label><label style="flex:1">Pose (ভঙ্গি)<select data-k="pose">${opt(POSES, k.pose, POSE_BN)}</select></label><label style="flex:1">Enter/exit (ঢোকা/বের)<select data-k="enter">${opt(['none', 'left', 'right', 'exitL', 'exitR'], k.enter, { none: '—', left: 'Enter from left (বাম থেকে)', right: 'Enter from right (ডান থেকে)', exitL: 'Exit left (বামে বের)', exitR: 'Exit right (ডানে বের)' })}</select></label></div>` : ''}</div>`; }).join('')}
+      <button class="sec small" data-a="relayout">↔ Space evenly (সমান দূরত্বে সাজান)</button></div>` : ''}` : '<div class="card small muted">কোনো দৃশ্য নেই।</div>'}`;
     const go = (i) => { selScene = clamp(i, 0, n - 1); const s2 = vis()[selScene]; t = s2 ? s2.start + Math.min(0.9, Math.max(0.1, s2.end - s2.start) * 0.4) : 0; renderScenes(); draw(); };
     U.$$('[data-sum]', sp).forEach((b) => { b.onclick = () => go(+b.dataset.sum); });
     U.$('[data-a="prevS"]', sp).onclick = () => go(selScene - 1); U.$('[data-a="nextS"]', sp).onclick = () => go(selScene + 1);
@@ -1102,8 +1122,8 @@ export function mount(root) {
     U.$('[data-a="upS"]', sp).onclick = () => move(-1); U.$('[data-a="downS"]', sp).onclick = () => move(1);
     U.$('[data-a="auto1"]', sp).onclick = () => { if (!sc || sc.type !== 'story') return; autoDirect(selScene); renderScenes(); draw(); };
     if (!sc) return;
-    const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { rg.disabled = true; st.textContent = 'ভয়েস বানানো হচ্ছে…'; try { await makeClip(sc); voiceMode = 'ai'; retimeAll(); refreshAll(); st.textContent = '✓ এই লাইনের ভয়েস তৈরি'; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'Gemini/Azure voice key লাগবে (API Settings; Pro/included plan-এ vault voice-ও চলবে)।' : `সমস্যা: ${err.message}`; } rg.disabled = false; };
-    U.$$('[data-imp]', sp).forEach((b) => { b.onclick = async () => { b.disabled = true; st.textContent = 'AI লাইন উন্নত করছে…'; try { sc.text = await aiImproveLine(stripName(sc.text), b.dataset.imp, P.story.lang); clips.delete(sc.id); renderScenes(); draw(); st.textContent = '✓ লাইন বদলানো হয়েছে (ভয়েস আবার বানাতে হবে)'; } catch (err) { st.textContent = `সমস্যা: ${err.message}`; } b.disabled = false; }; });
+    const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { rg.disabled = true; st.textContent = 'Generating voice… (ভয়েস হচ্ছে)'; try { await makeClip(sc); voiceMode = 'ai'; retimeAll(); refreshAll(); st.textContent = '✓ This line is voiced'; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'A Gemini/Azure voice key is needed (API Settings; vault voice also works on Pro/included plans).' : `Problem: ${err.message}`; } rg.disabled = false; };
+    U.$$('[data-imp]', sp).forEach((b) => { b.onclick = async () => { b.disabled = true; st.textContent = 'AI is improving the line…'; try { sc.text = await aiImproveLine(stripName(sc.text), b.dataset.imp, P.story.lang); clips.delete(sc.id); renderScenes(); draw(); st.textContent = '✓ Line changed (voice it again)'; } catch (err) { st.textContent = `Problem: ${err.message}`; } b.disabled = false; }; });
     const sed = U.$('.sed', sp);
     sed.addEventListener('input', (e) => { const k = e.target.dataset.s; const ik = e.target.dataset.i; const ck = e.target.dataset.c; if (k === 'dur') { const d = Math.max(0.5, +e.target.value || 1); sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = e.target.value; draw(); } if (ik) { sc.info[ik] = e.target.value; draw(); } if (ck) { if (!sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] }; if (ck === 'messages') sc.chat.messages = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const mm = x.match(/^([^:：]{1,24})[:：]\s*(.*)$/); return mm ? { name: mm[1].trim(), text: mm[2].trim(), mine: mm[1].trim() === 'আমি' } : { name: 'আমি', text: x, mine: true }; }); else sc.chat[ck] = e.target.value; draw(); } });
     sed.addEventListener('change', (e) => { const k = e.target.dataset.s; if (k === 'type' || k === 'speaker') { if (k === 'speaker' && sc.speaker && !sc.cast.some((q) => q.cid === sc.speaker)) { sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } renderScenes(); draw(); } if (k === 'text') drawTimeline(); });
@@ -1128,19 +1148,19 @@ export function mount(root) {
 
   // ═══════════ ⑥ EXPORT ═══════════
   const ep = U.$('[data-p="export"]', root);
-  ep.innerHTML = `<div class="card col"><h3>📐 ফরম্যাট</h3><div class="row"><label>অনুপাত<select data-x="aspect"><option value="16:9">16:9 (YouTube)</option><option value="9:16">9:16 (Shorts/Reels)</option><option value="1:1">1:1</option></select></label><label>রেজোলিউশন<select data-x="res"><option value="720">720p</option><option value="1080">1080p</option></select></label><label>FPS<select data-x="fps"><option>24</option><option>30</option><option>60</option></select></label></div>
-      <div class="small muted">⚠ 60fps বাছলে render অনেক ধীর হবে (30fps-এর প্রায় দ্বিগুণ frame আঁকতে হয়) — ছোট ভিডিওর জন্য ভালো, লম্বা গল্পে 24/30fps রাখুন।</div>
-      <div class="row"><label>ফাইল<select data-x="format"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><label>কোয়ালিটি<select data-x="quality"><option value="medium">মাঝারি (ছোট ফাইল)</option><option value="high">ভালো</option></select></label></div></div>
-    <div class="card col"><h3>💬 ক্যাপশন ও ব্র্যান্ড</h3><label>ডায়লগ দেখানো<select data-x="subs">${opt(Object.keys(SUBS), P.settings.subs, SUBS)}</select></label><label>সাইজ<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label>
-      <div class="row"><label style="flex:1">ওয়াটারমার্ক<input data-x="watermark" value="${U.esc(P.settings.watermark)}"></label><label style="flex:1">চ্যানেলের নাম (শেষ স্ক্রিন)<input data-x="channel" value="${U.esc(P.settings.channel)}"></label></div>
-      <div class="row"><label class="chk"><input type="checkbox" data-x="autoLook" ${P.settings.autoLook ? 'checked' : ''}> অন্যরা বক্তার দিকে তাকাবে</label><label class="chk"><input type="checkbox" data-x="gestures" ${P.settings.gestures ? 'checked' : ''}> কথা বলার সময় হাত নড়বে</label></div>
-      <div class="row"><label>পর্ব নম্বর (গ্রামের গল্প)<input type="number" data-x="episode" min="1" step="1" value="${P.settings.episode || 1}" style="width:80px"></label><label class="chk"><input type="checkbox" data-x="episodeBadge" ${P.settings.episodeBadge ? 'checked' : ''}> লাল পর্ব ব্যাজ দেখাবে</label></div></div>
-    <div class="card col"><h3>🎬 ভিডিও এক্সপোর্ট</h3><div class="row"><label>দৃশ্য থেকে<input type="number" data-x="from" min="1" value="1" style="width:70px"></label><label>পর্যন্ত<input type="number" data-x="to" min="1" value="999" style="width:70px"></label></div>
-      <div class="small muted">লম্বা গল্প কয়েক ভাগে এক্সপোর্ট করলে দ্রুত হয়। 720p / 24fps / মাঝারি সবচেয়ে দ্রুত।</div>
-      <div class="row"><button data-a="export">● ভিডিও এক্সপোর্ট</button><button class="sec" data-a="cancel">বাতিল</button></div><div class="progress"><div class="ebar"></div></div><div class="small muted est"></div>
+  ep.innerHTML = `<div class="card col"><h3>📐 Format (ফরম্যাট)</h3><div class="row"><label>Aspect (অনুপাত)<select data-x="aspect"><option value="16:9">16:9 (YouTube)</option><option value="9:16">9:16 (Shorts/Reels)</option><option value="1:1">1:1</option></select></label><label>Resolution (রেজোলিউশন)<select data-x="res"><option value="720">720p</option><option value="1080">1080p</option></select></label><label>FPS<select data-x="fps"><option>24</option><option>30</option><option>60</option></select></label></div>
+      <div class="small muted">⚠ 60fps renders much slower (about twice the frames of 30fps) — fine for short videos; keep 24/30fps for long stories.</div>
+      <div class="row"><label>File (ফাইল)<select data-x="format"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><label>Quality (কোয়ালিটি)<select data-x="quality"><option value="medium">Medium (small file · মাঝারি)</option><option value="high">Good (ভালো)</option></select></label></div></div>
+    <div class="card col"><h3>💬 Captions & brand (ক্যাপশন ও ব্র্যান্ড)</h3><label>Show dialogue (ডায়লগ দেখানো)<select data-x="subs">${opt(Object.keys(SUBS), P.settings.subs, SUBS)}</select></label><label>Size (সাইজ)<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label>
+      <div class="row"><label style="flex:1">Watermark (ওয়াটারমার্ক)<input data-x="watermark" value="${U.esc(P.settings.watermark)}"></label><label style="flex:1">Channel name — end screen (চ্যানেলের নাম)<input data-x="channel" value="${U.esc(P.settings.channel)}"></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" data-x="autoLook" ${P.settings.autoLook ? 'checked' : ''}> Others look at the speaker (বক্তার দিকে তাকাবে)</label><label class="chk"><input type="checkbox" data-x="gestures" ${P.settings.gestures ? 'checked' : ''}> Hands move while talking (হাত নড়বে)</label></div>
+      <div class="row"><label>Episode number — Village Story (পর্ব নম্বর)<input type="number" data-x="episode" min="1" step="1" value="${P.settings.episode || 1}" style="width:80px"></label><label class="chk"><input type="checkbox" data-x="episodeBadge" ${P.settings.episodeBadge ? 'checked' : ''}> Show the red episode badge (পর্ব ব্যাজ)</label></div></div>
+    <div class="card col"><h3>🎬 Export video (ভিডিও এক্সপোর্ট)</h3><div class="row"><label>From scene (দৃশ্য থেকে)<input type="number" data-x="from" min="1" value="1" style="width:70px"></label><label>To (পর্যন্ত)<input type="number" data-x="to" min="1" value="999" style="width:70px"></label></div>
+      <div class="small muted">Exporting a long story in parts is faster. 720p / 24fps / Medium is fastest.</div>
+      <div class="row"><button data-a="export">● Export video (এক্সপোর্ট)</button><button class="sec" data-a="cancel">Cancel (বাতিল)</button></div><div class="progress"><div class="ebar"></div></div><div class="small muted est"></div>
       <div class="exportDone" hidden style="padding:10px;border-radius:10px;background:#e7f7ec;color:#14532d"></div></div>
-    <div class="card col"><h3>🖼 থাম্বনেইল</h3><label>বড় লেখা<input class="thT" value=""></label><label>ছোট লেখা<input class="thS" value=""></label><div class="small muted">নিজে লিখলে সেই লেখাই থাকবে — AI গল্প/ভয়েস তৈরি হলেও আপনার লেখা বদলাবে না।</div><div class="row"><label>রং<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">থাম্বনেইল PNG (1280×720)</button><button class="sec" data-a="thumb9">হুক থাম্বনেইল PNG (720×1280)</button><button class="sec" data-a="frame">এই ফ্রেম PNG</button></div></div>
-    <div class="card col"><h3>📄 অন্যান্য</h3><div class="row"><button class="sec small" data-a="srtOut">SRT ডাউনলোড</button><button class="sec small" data-a="scriptOut">স্ক্রিপ্ট (.txt)</button></div></div>`;
+    <div class="card col"><h3>🖼 Thumbnail (থাম্বনেইল)</h3><label>Big text (বড় লেখা)<input class="thT" value=""></label><label>Small text (ছোট লেখা)<input class="thS" value=""></label><div class="small muted">Text you type stays — AI story/voice generation never overwrites it.</div><div class="row"><label>Colour (রং)<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">Thumbnail PNG (1280×720)</button><button class="sec" data-a="thumb9">Hook thumbnail PNG (720×1280)</button><button class="sec" data-a="frame">This frame PNG (ফ্রেম)</button></div></div>
+    <div class="card col"><h3>📄 Other (অন্যান্য)</h3><div class="row"><button class="sec small" data-a="srtOut">Download SRT (ডাউনলোড)</button><button class="sec small" data-a="scriptOut">Script (.txt · স্ক্রিপ্ট)</button></div></div>`;
   function syncExport() { const set = (k, v) => { const el = U.$(`[data-x="${k}"]`, ep); if (el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } }; set('watermark', P.settings.watermark || ''); set('channel', P.settings.channel || ''); set('subs', P.settings.subs || 'auto'); set('autoLook', P.settings.autoLook); set('gestures', P.settings.gestures); set('episode', P.settings.episode || 1); set('episodeBadge', P.settings.episodeBadge); if (!thumbDirty.title) U.$('.thT', ep).value = (P.story.thumb && P.story.thumb.title) || P.story.title || ''; if (!thumbDirty.sub) U.$('.thS', ep).value = (P.story.thumb && P.story.thumb.sub) || ''; }
   ep.addEventListener('input', (e) => { const k = e.target.dataset.x; if (e.target.classList.contains('thT')) { thumbDirty.title = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.title = e.target.value; return; } if (e.target.classList.contains('thS')) { thumbDirty.sub = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.sub = e.target.value; return; } if (k === 'aspect') { userSetFormat = true; P.aspect = e.target.value; const nb = $('.fmtNotice'); if (nb) nb.hidden = true; } if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures' || k === 'episodeBadge') P.settings[k] = e.target.checked; if (k === 'episode') P.settings.episode = Math.max(1, Math.round(+e.target.value) || 1); draw(); });
   const XV = () => Object.fromEntries(U.$$('[data-x]', ep).map((el) => [el.dataset.x, el.value]));
@@ -1155,15 +1175,15 @@ export function mount(root) {
     lastExport = { url, name, size: blob.size, meta };
     const box = U.$('.exportDone', ep);
     box.hidden = false;
-    box.innerHTML = `<div><b>✓ ভিডিও তৈরি</b></div><div class="small" style="word-break:break-all;margin:4px 0">${U.esc(name)} · ${formatBytes(blob.size)}${meta ? ` · ${U.esc(meta)}` : ''}</div><a href="${url}" download="${U.esc(name)}" style="display:inline-block;padding:9px 16px;border-radius:9px;background:#16a34a;color:#fff;font-weight:700;text-decoration:none">⬇ ভিডিও ডাউনলোড করুন</a><div class="small" style="margin-top:5px">ডাউনলোড না হলে এই বাটনেই আবার চাপুন — ফাইলটা এখানেই রাখা আছে, আবার এক্সপোর্ট লাগবে না।</div>`;
+    box.innerHTML = `<div><b>✓ Video ready (ভিডিও তৈরি)</b></div><div class="small" style="word-break:break-all;margin:4px 0">${U.esc(name)} · ${formatBytes(blob.size)}${meta ? ` · ${U.esc(meta)}` : ''}</div><a href="${url}" download="${U.esc(name)}" style="display:inline-block;padding:9px 16px;border-radius:9px;background:#16a34a;color:#fff;font-weight:700;text-decoration:none">⬇ Download video (ডাউনলোড করুন)</a><div class="small" style="margin-top:5px">If it did not download, press this button again — the file is kept here, no re-export needed.</div>`;
     U.$('.est', ep).textContent = '';
-    st.textContent = `✓ ভিডিও তৈরি: ${name} (${formatBytes(blob.size)}) — এক্সপোর্ট প্যানেলের ডাউনলোড বাটন চাপুন।`;
+    st.textContent = `✓ Video ready: ${name} (${formatBytes(blob.size)}) — press the download button in the export panel.`;
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   B('export').onclick = async (e) => {
     const v = XV(); const sc = vis(); if (!sc.length) return; const i0 = clamp((+v.from || 1) - 1, 0, sc.length - 1); const i1 = clamp((+v.to || sc.length) - 1, i0, sc.length - 1); const a = sc[i0].start; const b2 = sc[i1].end; const [W, H] = dims(+v.res); const fps = +v.fps;
     const cv = U.canvas(W, H); const cx = cv.getContext('2d'); e.target.disabled = true; abort = new AbortController(); playing = false; stopAudio(); const t1 = performance.now();
-    try { st.textContent = 'অডিও মিক্স হচ্ছে…'; const audio = await mixAudio(a, b2); const r = await U.encodeVideo(cv, { fps, duration: b2 - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (p) => { bar.style.width = `${p * 100}%`; const el = (performance.now() - t1) / 1000; U.$('.est', ep).textContent = p > 0.02 ? `${Math.round(p * 100)}% — বাকি আনুমানিক ${fmt((el / p) * (1 - p))}` : 'শুরু হচ্ছে…'; } }); showExportDone(r.blob, exportFileName({ projectName: P.name, title: P.story.title, from: i0 + 1, to: i1 + 1, w: W, h: H, ext: r.ext }), `${W}×${H} · ${fps}fps · দৈর্ঘ্য ${fmt(b2 - a)} · দৃশ্য ${i0 + 1}–${i1 + 1}`); } catch (err) { st.textContent = err.message === 'Cancelled' ? 'বাতিল করা হয়েছে' : `সমস্যা: ${err.message}`; }
+    try { st.textContent = 'Mixing audio… (অডিও মিক্স হচ্ছে)'; const audio = await mixAudio(a, b2); const r = await U.encodeVideo(cv, { fps, duration: b2 - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (p) => { bar.style.width = `${p * 100}%`; const el = (performance.now() - t1) / 1000; U.$('.est', ep).textContent = p > 0.02 ? `${Math.round(p * 100)}% — about ${fmt((el / p) * (1 - p))} left` : 'Starting…'; } }); showExportDone(r.blob, exportFileName({ projectName: P.name, title: P.story.title, from: i0 + 1, to: i1 + 1, w: W, h: H, ext: r.ext }), `${W}×${H} · ${fps}fps · length ${fmt(b2 - a)} · scenes ${i0 + 1}–${i1 + 1}`); } catch (err) { st.textContent = err.message === 'Cancelled' ? 'Cancelled (বাতিল করা হয়েছে)' : `Problem: ${err.message}`; }
     e.target.disabled = false; bar.style.width = '0'; abort = null;
   };
   B('cancel').onclick = () => { if (abort) abort.abort(); };

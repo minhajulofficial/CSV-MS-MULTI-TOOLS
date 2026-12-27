@@ -91,9 +91,9 @@ export default function ToolGateBanner({ gate, onSignIn, toolLabel }) {
       break;
     case 'api-onboarding-required': {
       icon = <Lock size={16} />;
-      title = 'API Hub task complete korte hobe';
+      title = 'Complete the API Hub task to unlock';
       const ob = gate.onboarding;
-      body = `${toolLabel || 'This tool'} backend AI use kore, tai API Hub task complete na korle use kora jabe na. API Hub-e giye API key add kore task-ta shesh korun — bonus credits-o paben. (${toolLabel || 'This tool'} uses backend AI and stays locked until you finish the API Hub task.)`;
+      body = `${toolLabel || 'This tool'} uses backend AI, so it stays locked until you finish the API Hub task. Add your API key in the API Hub to complete it — you will also earn bonus credits. (API Hub-এর কাজ শেষ করলেই টুলটি খুলবে।)`;
       actions = (
         <div>
           {ob && ob.total > 0 && (
@@ -108,7 +108,7 @@ export default function ToolGateBanner({ gate, onSignIn, toolLabel }) {
             </div>
           )}
           <Link to="/api" className="px-4 py-2 rounded-full bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1">
-            <Sparkles size={12} /> API Hub-e jan — task complete korun
+            <Sparkles size={12} /> Go to API Hub — complete the task
           </Link>
         </div>
       );

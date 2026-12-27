@@ -612,40 +612,40 @@ export function mount(root) {
         <div class="row bgfile" style="display:none"><label style="flex:1">Background file<input type="file" class="bgIn" accept="image/*,video/*"></label><label>Dim<input type="range" data-s="dim" min="0" max="0.9" step="0.05"></label></div>
         <div class="row"><label>Grain<input type="range" data-s="grain" min="0" max="0.3" step="0.01"></label><label>Vignette<input type="range" data-s="vignette" min="0" max="0.8" step="0.05"></label><label class="chk"><input type="checkbox" data-s="progress"> Progress bar</label></div>
         <div class="row"><label style="flex:1">Handle / watermark<input data-s="handle"></label><label>Where<select data-s="handlePos"><option value="bottom">Bottom</option><option value="top">Top</option></select></label><label>Logo<input type="file" class="logoIn" accept="image/*" style="width:110px"></label></div>
-        <div class="row"><label style="flex:1">🎬 Transition (সব টেমপ্লেটে)<select data-s="transition">${TRANSITIONS.map((x) => `<option value="${x.id}">${x.label}</option>`).join('')}</select></label><label style="flex:1">✨ Text animation<select data-s="textAnim"><option value="kinetic">Kinetic (punch + sweep + CTA pulse)</option><option value="subtle">Subtle</option><option value="off">Off</option></select></label></div>
+        <div class="row"><label style="flex:1">🎬 Transition (all templates · সব টেমপ্লেটে)<select data-s="transition">${TRANSITIONS.map((x) => `<option value="${x.id}">${x.label}</option>`).join('')}</select></label><label style="flex:1">✨ Text animation<select data-s="textAnim"><option value="kinetic">Kinetic (punch + sweep + CTA pulse)</option><option value="subtle">Subtle</option><option value="off">Off</option></select></label></div>
         <div class="small muted fxNote"></div>
       </div>
-      <div class="card col audCard"><h3>🎵 Audio — AI ভয়েস · AI মিউজিক · SRT</h3>
-        <h3 style="margin:4px 0 0">🎙 AI ভয়েস</h3>
-        <div class="small muted">স্ক্রিপ্ট খালি রাখলে টেমপ্লেটের নিজের লেখা (হেডলাইন/হুক/CTA…) দিয়ে ভয়েস হবে। প্রতি লাইন = একটা করে বলা লাইন। নিজের Gemini/Azure key আগে, তারপর vault (শুধু Pro/included), শেষে admin key — quota শেষ হলে key switch করে চলবে।</div>
-        <label>ভয়েস স্ক্রিপ্ট (প্রতি লাইনে এক লাইন)<textarea class="voScript" rows="4" placeholder="যেমন:&#10;ঈদ অফার চলছে!&#10;সব পোশাকে বিশেষ ছাড়।&#10;আজই অর্ডার করুন।"></textarea></label>
-        <div class="row"><button class="sec small" data-a="scriptFromTpl">টেমপ্লেটের লেখা বসান</button><span class="small muted scriptInfo"></span></div>
-        <div class="row"><label style="flex:1">কণ্ঠ (voice)<select class="voVoice"><option value="auto:Kore">Kore — নারী (Auto: Gemini/Azure)</option><option value="auto:Charon">Charon — পুরুষ (Auto: Gemini/Azure)</option><option value="azure:bn-BD-NabanitaNeural">Nabanita — বাংলা নারী (শুধু Azure)</option><option value="azure:bn-BD-PradeepNeural">Pradeep — বাংলা পুরুষ (শুধু Azure)</option><option value="azure:bn-IN-TanishaaNeural">Tanishaa — বাংলা নারী (শুধু Azure)</option><option value="azure:bn-IN-BashkarNeural">Bashkar — বাংলা পুরুষ (শুধু Azure)</option></select></label>
-        <label>ভঙ্গি<select class="voStyle"><option value="">সাধারণ</option><option value="energetic advertisement announcer, upbeat">বিজ্ঞাপনী / উৎসাহী</option><option value="warm and friendly">উষ্ণ / বন্ধুসুলভ</option><option value="calm and slow">শান্ত / ধীর</option><option value="excited, fast-paced promo">প্রোমো / দ্রুত</option></select></label></div>
+      <div class="card col audCard"><h3>🎵 Audio — AI voice · AI music · SRT <span class="small muted">(AI ভয়েস · মিউজিক)</span></h3>
+        <h3 style="margin:4px 0 0">🎙 AI voice <span class="small muted">(ভয়েস)</span></h3>
+        <div class="small muted">Leave the script empty to voice the template's own text (headline/hook/CTA…). One line = one spoken line. Your own Gemini/Azure key first, then the vault (Pro/included only), then the admin key — it switches keys when quota runs out. (স্ক্রিপ্ট খালি রাখলে টেমপ্লেটের লেখা দিয়েই ভয়েস হবে।)</div>
+        <label>Voice script — one line per spoken line (ভয়েস স্ক্রিপ্ট)<textarea class="voScript" rows="4" placeholder="Example:&#10;ঈদ অফার চলছে!&#10;সব পোশাকে বিশেষ ছাড়।&#10;আজই অর্ডার করুন।"></textarea></label>
+        <div class="row"><button class="sec small" data-a="scriptFromTpl">Use template text (টেমপ্লেটের লেখা)</button><span class="small muted scriptInfo"></span></div>
+        <div class="row"><label style="flex:1">Voice (কণ্ঠ)<select class="voVoice"><option value="auto:Kore">Kore — female (নারী, Auto: Gemini/Azure)</option><option value="auto:Charon">Charon — male (পুরুষ, Auto: Gemini/Azure)</option><option value="azure:bn-BD-NabanitaNeural">Nabanita — Bangla female (বাংলা নারী, Azure only)</option><option value="azure:bn-BD-PradeepNeural">Pradeep — Bangla male (বাংলা পুরুষ, Azure only)</option><option value="azure:bn-IN-TanishaaNeural">Tanishaa — Bangla female (বাংলা নারী, Azure only)</option><option value="azure:bn-IN-BashkarNeural">Bashkar — Bangla male (বাংলা পুরুষ, Azure only)</option></select></label>
+        <label>Style (ভঙ্গি)<select class="voStyle"><option value="">Normal (সাধারণ)</option><option value="energetic advertisement announcer, upbeat">Advertiser / energetic (বিজ্ঞাপনী)</option><option value="warm and friendly">Warm / friendly (বন্ধুসুলভ)</option><option value="calm and slow">Calm / slow (শান্ত)</option><option value="excited, fast-paced promo">Promo / fast (প্রোমো)</option></select></label></div>
         <div class="small muted voBanner"></div>
-        <div class="row"><button data-a="genVoice">🎙 AI ভয়েস বানান</button><button class="sec small" data-a="stopVoice" style="display:none">■ থামান</button><button class="sec small" data-a="playVoice">▶ ভয়েস শুনুন</button><button class="sec small" data-a="removeVoice">ভয়েস মুছুন</button></div>
+        <div class="row"><button data-a="genVoice">🎙 Generate AI voice (ভয়েস বানান)</button><button class="sec small" data-a="stopVoice" style="display:none">■ Stop (থামান)</button><button class="sec small" data-a="playVoice">▶ Play voice (শুনুন)</button><button class="sec small" data-a="removeVoice">Remove voice (মুছুন)</button></div>
         <div class="small muted voNote"></div>
-        <h3 style="margin:8px 0 0">🎼 AI ব্যাকগ্রাউন্ড মিউজিক</h3>
-        <div class="small muted">ব্রাউজারেই synth দিয়ে তৈরি সুর — কোনো বাইরের/copyrighted গান নয়, নিজের তৈরি royalty-free মিউজিক। ভিডিওর দৈর্ঘ্য অনুযায়ী loop হয়ে বসবে।</div>
-        <div class="row"><label style="flex:1">মুড (mood)<select class="musMood">${MUSIC_MOOD_IDS.map((id) => `<option value="${id}">${MUSIC_MOODS[id].bn}</option>`).join('')}</select></label>
-        <button data-a="genMusic">🎼 মিউজিক বানান</button><button class="sec small" data-a="playMusic">▶ শুনুন</button><button class="sec small" data-a="removeMusic">মিউজিক মুছুন</button></div>
+        <h3 style="margin:8px 0 0">🎼 AI background music (মিউজিক)</h3>
+        <div class="small muted">Synth music made in your browser — no external or copyrighted songs, fully royalty-free. It loops to fit the video length. (ব্রাউজারেই তৈরি royalty-free মিউজিক।)</div>
+        <div class="row"><label style="flex:1">Mood (মুড)<select class="musMood">${MUSIC_MOOD_IDS.map((id) => `<option value="${id}">${MUSIC_MOODS[id].bn}</option>`).join('')}</select></label>
+        <button data-a="genMusic">🎼 Generate music (মিউজিক বানান)</button><button class="sec small" data-a="playMusic">▶ Play (শুনুন)</button><button class="sec small" data-a="removeMusic">Remove music (মুছুন)</button></div>
         <div class="small muted musNote"></div>
-        <h3 style="margin:8px 0 0">📝 SRT (আলাদা করে ভয়েস বানানোর জন্য)</h3>
-        <div class="small muted">SRT নামিয়ে অন্য টুলে এই timing অনুযায়ী ভয়েস বানিয়ে sync করতে পারবেন। AI ভয়েস বানানো থাকলে আসল timing, না থাকলে ভিডিওর দৈর্ঘ্যে মিলিয়ে আনুমানিক timing যাবে।</div>
-        <div class="row"><button class="sec" data-a="srtExport">⬇ SRT ডাউনলোড</button><label class="small" style="flex:1">SRT import<input type="file" class="srtIn" accept=".srt,.vtt,text/plain"></label></div>
+        <h3 style="margin:8px 0 0">📝 SRT (for voicing separately · আলাদা ভয়েসের জন্য)</h3>
+        <div class="small muted">Download the SRT and voice it in another tool with the same timing. With AI voice it uses the real timing; otherwise timing is estimated across the video length.</div>
+        <div class="row"><button class="sec" data-a="srtExport">⬇ Download SRT (ডাউনলোড)</button><label class="small" style="flex:1">SRT import<input type="file" class="srtIn" accept=".srt,.vtt,text/plain"></label></div>
         <div class="small muted srtNote"></div>
-        <h3 style="margin:8px 0 0">🎤 Karaoke সাবটাইটেল (ভয়েসের সঙ্গে)</h3>
-        <div class="small muted">চালু করলে ভয়েসের লাইন ভিডিওর নিচে সাদা bold লেখায় বসবে, যে শব্দটা বলা হচ্ছে সেটা cyan রঙে জ্বলবে — preview আর export-এ একই। AI ভয়েসের আসল clip timing / import করা SRT timing থেকে শব্দের সময় মেলানো হয়। Default বন্ধ, যাতে আগের export হুবহু আগের মতোই থাকে।</div>
-        <div class="row"><label class="chk"><input type="checkbox" data-s="karaoke"> Karaoke সাবটাইটেল চালু</label></div>
+        <h3 style="margin:8px 0 0">🎤 Karaoke subtitles (with the voice · সাবটাইটেল)</h3>
+        <div class="small muted">When on, each voice line sits at the bottom in bold white and the spoken word lights up cyan — same in preview and export. Word timing comes from the AI voice clips or an imported SRT. Off by default, so existing exports stay unchanged. (চালু করলে শব্দে শব্দে সাবটাইটেল জ্বলবে।)</div>
+        <div class="row"><label class="chk"><input type="checkbox" data-s="karaoke"> Karaoke subtitles on (সাবটাইটেল চালু)</label></div>
         <div class="small muted karaokeNote"></div>
-        <h3 style="margin:8px 0 0">🔊 সাউন্ড এফেক্ট (SFX)</h3>
-        <div class="small muted">Whoosh / pop / ding / cash-register — ব্রাউজারেই synth দিয়ে তৈরি, কোনো বাইরের ফাইল নয়। হেডলাইন, ব্যাজ, দাম আর CTA আসার মুহূর্তেই বাজবে — সব টেমপ্লেটে। ভয়েসের নিচে মিউজিক কমলেও SFX স্পষ্ট শোনা যাবে।</div>
-        <div class="row"><label class="chk"><input type="checkbox" data-s="sfx"> SFX চালু</label><label style="flex:1">SFX volume<input type="range" data-s="sfxVol" min="0" max="1.5" step="0.05"></label><button class="sec small" data-a="playSfx">▶ SFX শুনুন</button></div>
+        <h3 style="margin:8px 0 0">🔊 Sound effects (SFX · সাউন্ড এফেক্ট)</h3>
+        <div class="small muted">Whoosh / pop / ding / cash-register — synth-made in your browser, no external files. They hit when the headline, badge, price and CTA appear, on every template, and stay clear even when music ducks under the voice.</div>
+        <div class="row"><label class="chk"><input type="checkbox" data-s="sfx"> SFX on (চালু)</label><label style="flex:1">SFX volume<input type="range" data-s="sfxVol" min="0" max="1.5" step="0.05"></label><button class="sec small" data-a="playSfx">▶ Play SFX (শুনুন)</button></div>
         <div class="small muted sfxNote"></div>
-        <h3 style="margin:8px 0 0">📁 নিজের ফাইল (upload)</h3>
+        <h3 style="margin:8px 0 0">📁 Your own files (upload · নিজের ফাইল)</h3>
         <div class="row"><label style="flex:1">Music<input type="file" class="musIn" accept="audio/*"></label><label>Volume<input type="range" data-s="musicVol" min="0" max="1" step="0.05"></label></div>
         <div class="row"><label style="flex:1">Voice-over<input type="file" class="voIn" accept="audio/*"></label><label>Volume<input type="range" data-s="voiceVol" min="0" max="1.5" step="0.05"></label></div>
-        <div class="row"><label class="chk"><input type="checkbox" data-s="fade"> Fade music in/out</label><label class="chk"><input type="checkbox" class="duckIn" checked> ভয়েসের সময় মিউজিক কমাও (ducking)</label><button class="sec small" data-a="clearAudio">Remove audio</button></div><div class="small muted aud"></div></div>
+        <div class="row"><label class="chk"><input type="checkbox" data-s="fade"> Fade music in/out</label><label class="chk"><input type="checkbox" class="duckIn" checked> Duck music under voice (ভয়েসের সময় মিউজিক কমাও)</label><button class="sec small" data-a="clearAudio">Remove audio</button></div><div class="small muted aud"></div></div>
       <div class="card col"><h3>⬇ Export</h3>
         <div class="row"><label>File<select data-s="format"><option value="mp4">MP4 (H.264)</option><option value="webm">WebM</option><option value="mov">MOV</option></select></label><label>Quality<select data-s="quality"><option value="medium">Medium (small)</option><option value="high" selected>High</option><option value="very">Very high</option></select></label></div>
         <div class="row"><button data-a="export">● Export video</button><button class="sec" data-a="png">PNG frame</button><button class="sec" data-a="cancel">Cancel</button></div>
@@ -736,8 +736,8 @@ export function mount(root) {
     const typed = scriptLines(aud.script).length;
     const derived = templateScriptLines(T[cur].fields, data[cur]).length;
     $('.scriptInfo').textContent = typed
-      ? `স্ক্রিপ্টে ${typed} লাইন`
-      : (derived ? `খালি আছে — টেমপ্লেটের ${derived} লাইন ব্যবহার হবে` : 'টেমপ্লেটে বলার মতো লেখা নেই — স্ক্রিপ্ট লিখুন');
+      ? `${typed} script line(s) (স্ক্রিপ্টে লাইন)`
+      : (derived ? `Empty — will use the template's ${derived} line(s)` : 'No speakable text in this template — write a script');
   };
 
   // Karaoke subtitle cues, best timing source first:
@@ -782,14 +782,14 @@ export function mount(root) {
   function updateKaraokeNote() {
     const el = $('.karaokeNote'); if (!el) return;
     if (!style.karaoke) {
-      el.textContent = 'Karaoke বন্ধ আছে — চালু করলে ভয়েসের সঙ্গে শব্দে শব্দে সাবটাইটেল জ্বলবে।';
+      el.textContent = 'Karaoke is off — turn it on for word-by-word subtitles with the voice. (Karaoke বন্ধ আছে।)';
     } else if (cur === 'captions' || cur === 'lyrics') {
-      el.textContent = 'এই টেমপ্লেটে নিজের caption/lyrics আছে, তাই karaoke আলাদা করে বসবে না।';
+      el.textContent = 'This template has its own captions/lyrics, so karaoke is not added separately.';
     } else {
       const cues = karaokeCuesFor();
       el.textContent = cues.length
-        ? `Karaoke চালু · ${cues.length} লাইনের timing পাওয়া গেছে — Play/export-এ নিচে সাবটাইটেল দেখা যাবে।`
-        : 'Karaoke চালু, কিন্তু timing নেই — AI ভয়েস বানান, SRT import করুন, অথবা স্ক্রিপ্টসহ ভয়েস upload করুন।';
+        ? `Karaoke on · timing for ${cues.length} line(s) — subtitles show in Play/export.`
+        : 'Karaoke on, but no timing yet — generate AI voice, import an SRT, or upload a voice with its script.';
     }
   }
 
@@ -889,12 +889,12 @@ export function mount(root) {
   const aiCopy = { product: '', price: '', loading: false, options: null, note: '' };
   const aiCopyHtml = () => {
     if (T[cur].cat !== AD_CATEGORY) return '';
-    const opts = (aiCopy.options || []).map((o, i) => `<div class="card" style="margin:0;padding:10px"><b>${U.esc(o.headline)}</b><div class="small muted">${U.esc(o.hook)}</div><div class="row" style="justify-content:space-between;margin-top:6px"><span class="small">বাটন: ${U.esc(o.cta)}</span><button class="sec small" data-aiapply="${i}">এটা ব্যবহার করুন</button></div></div>`).join('');
-    return `<div class="card col" style="margin:10px 0 0"><h3>✨ AI দিয়ে বিজ্ঞাপনের লেখা</h3>
-      <div class="small muted">পণ্য/সেবার নাম আর দাম দিলে AI ৩টি হেডলাইন + হুক + বাটনের লেখা সাজিয়ে দেবে। নিজের API কী আগে ব্যবহার হয়।</div>
-      <label>পণ্য / সেবার নাম<input data-ai="product" value="${U.esc(aiCopy.product)}" placeholder="যেমন: সুতি পাঞ্জাবি"></label>
-      <label>দাম<input data-ai="price" value="${U.esc(aiCopy.price)}" placeholder="যেমন: ৯৯৯ টাকা"></label>
-      <button data-aiwrite="1" ${aiCopy.loading ? 'disabled' : ''}>${aiCopy.loading ? 'AI লিখছে…' : '✨ ৩টি লেখা বানান'}</button>
+    const opts = (aiCopy.options || []).map((o, i) => `<div class="card" style="margin:0;padding:10px"><b>${U.esc(o.headline)}</b><div class="small muted">${U.esc(o.hook)}</div><div class="row" style="justify-content:space-between;margin-top:6px"><span class="small">Button: ${U.esc(o.cta)}</span><button class="sec small" data-aiapply="${i}">Use this (এটা ব্যবহার করুন)</button></div></div>`).join('');
+    return `<div class="card col" style="margin:10px 0 0"><h3>✨ AI ad copy (বিজ্ঞাপনের লেখা)</h3>
+      <div class="small muted">Give a product/service name and price and AI writes 3 headline + hook + button options. Your own API key is used first. (পণ্যের নাম আর দাম দিন।)</div>
+      <label>Product / service name (পণ্য / সেবা)<input data-ai="product" value="${U.esc(aiCopy.product)}" placeholder="Example: সুতি পাঞ্জাবি"></label>
+      <label>Price (দাম)<input data-ai="price" value="${U.esc(aiCopy.price)}" placeholder="Example: ৯৯৯ টাকা"></label>
+      <button data-aiwrite="1" ${aiCopy.loading ? 'disabled' : ''}>${aiCopy.loading ? 'AI is writing…' : '✨ Write 3 options (৩টি লেখা বানান)'}</button>
       ${aiCopy.note ? `<div class="small muted">${U.esc(aiCopy.note)}</div>` : ''}${opts}</div>`;
   };
   async function writeAiCopy() {
@@ -906,10 +906,10 @@ export function mount(root) {
       // free providers only; the router tries the user's keys first.
       const { runVisionAi } = await import('../../services/aiApi');
       const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-      return runVisionAi(prompt, PNG1, 'image/png', { textMode: true, maxTokens: 900, providers: ['cloudflare', 'groq', 'gemini', 'openrouter'], providersMessage: 'কোনো চালু ফ্রি AI প্রোভাইডারের কী পাওয়া যায়নি।' });
+      return runVisionAi(prompt, PNG1, 'image/png', { textMode: true, maxTokens: 900, providers: ['cloudflare', 'groq', 'gemini', 'openrouter'], providersMessage: 'No enabled free AI provider key found. (কোনো ফ্রি AI কী পাওয়া যায়নি।)' });
     };
     const r = await aiAdCopy({ product: aiCopy.product, price: aiCopy.price, templateName: T[cur].name, runAi });
-    aiCopy.loading = false; aiCopy.options = r.options; aiCopy.note = r.error || 'পছন্দের লেখাটিতে "এটা ব্যবহার করুন" চাপুন।';
+    aiCopy.loading = false; aiCopy.options = r.options; aiCopy.note = r.error || 'Press "Use this" on the option you like.';
     drawFields();
   }
 
@@ -963,9 +963,9 @@ export function mount(root) {
   });
   $('.bgIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; if (f.type.startsWith('video')) { const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.src = URL.createObjectURL(f); await new Promise((r) => { v.onloadeddata = r; }); v._file = f; style.bgVideo = v; style.bg = 'video'; } else { style.bgImg = await U.fileToImage(f); style.bg = 'image'; } fillStyle(); refresh(); };
   $('.logoIn').onchange = async (e) => { const f = e.target.files[0]; if (f) { style.logo = await U.fileToImage(f); refresh(); } };
-  $('.musIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { style.music = await U.decodeAudio(f); aud.musicGenerated = false; aud.musicCacheKey = ''; mixDirty = true; $('.musNote').textContent = 'নিজের আপলোড করা মিউজিক বসেছে (ভিডিওর দৈর্ঘ্য অনুযায়ী loop হবে)।'; await ensureMix(); } catch (err) { st.textContent = err.message; } };
-  $('.voIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { style.voice = await U.decodeAudio(f); aud.voiceLines = []; aud.voiceDurations = null; aud.voiceTotal = style.voice.duration; aud.voiceOffset = 0; mixDirty = true; $('.voNote').textContent = `নিজের আপলোড করা ভয়েস বসেছে · ${style.voice.duration.toFixed(1)}s`; await ensureMix(); } catch (err) { st.textContent = err.message; } };
-  root.querySelector('[data-a="clearAudio"]').onclick = () => { style.music = null; style.voice = null; aud.musicGenerated = false; aud.musicCacheKey = ''; aud.voiceLines = []; aud.voiceDurations = null; aud.voiceTotal = 0; aud.voiceOffset = 0; mixDirty = true; stopPreview(); $('.aud').textContent = 'Uploaded/AI audio removed (SFX synth আগের মতোই আছে)'; mixDirty = true; $('.voNote').textContent = ''; $('.musNote').textContent = ''; ['.musIn', '.voIn'].forEach((s) => { $(s).value = ''; }); };
+  $('.musIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { style.music = await U.decodeAudio(f); aud.musicGenerated = false; aud.musicCacheKey = ''; mixDirty = true; $('.musNote').textContent = 'Your uploaded music is set (it loops to the video length).'; await ensureMix(); } catch (err) { st.textContent = err.message; } };
+  $('.voIn').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { style.voice = await U.decodeAudio(f); aud.voiceLines = []; aud.voiceDurations = null; aud.voiceTotal = style.voice.duration; aud.voiceOffset = 0; mixDirty = true; $('.voNote').textContent = `Your uploaded voice is set · ${style.voice.duration.toFixed(1)}s`; await ensureMix(); } catch (err) { st.textContent = err.message; } };
+  root.querySelector('[data-a="clearAudio"]').onclick = () => { style.music = null; style.voice = null; aud.musicGenerated = false; aud.musicCacheKey = ''; aud.voiceLines = []; aud.voiceDurations = null; aud.voiceTotal = 0; aud.voiceOffset = 0; mixDirty = true; stopPreview(); $('.aud').textContent = 'Uploaded/AI audio removed (the SFX synth stays as it was)'; mixDirty = true; $('.voNote').textContent = ''; $('.musNote').textContent = ''; ['.musIn', '.voIn'].forEach((s) => { $(s).value = ''; }); };
 
   // ── AI voice / generated music / SRT ──
   // Voice reuses the Cartoon Story chain (cartoon_ai.js): own Gemini/Azure
@@ -983,9 +983,9 @@ export function mount(root) {
     if (sel && !sel.dataset.full && mod.VOICES) {
       const curVal = sel.value;
       const grp = (label, names, gender) => `<optgroup label="${label}">${names.map((v) => `<option value="auto:${v}">${v} — ${gender} (Auto)</option>`).join('')}</optgroup>`;
-      const azure = Object.entries(mod.AZURE_VOICES || {}).flatMap(([gender, names]) => names.map((v) => `<option value="azure:${v}">${v.replace('Neural', '')} — বাংলা ${gender === 'female' ? 'নারী' : 'পুরুষ'} (শুধু Azure)</option>`)).join('');
-      sel.innerHTML = grp('Gemini / Auto — পুরুষ', mod.VOICES.male, 'পুরুষ') + grp('Gemini / Auto — নারী', mod.VOICES.female, 'নারী')
-        + `<optgroup label="শুধু Azure বাংলা">${azure}</optgroup>`;
+      const azure = Object.entries(mod.AZURE_VOICES || {}).flatMap(([gender, names]) => names.map((v) => `<option value="azure:${v}">${v.replace('Neural', '')} — Bangla ${gender === 'female' ? 'female (নারী)' : 'male (পুরুষ)'} (Azure only)</option>`)).join('');
+      sel.innerHTML = grp('Gemini / Auto — male (পুরুষ)', mod.VOICES.male, 'male (পুরুষ)') + grp('Gemini / Auto — female (নারী)', mod.VOICES.female, 'female (নারী)')
+        + `<optgroup label="Azure Bangla only (শুধু Azure বাংলা)">${azure}</optgroup>`;
       sel.value = [...sel.options].some((o) => o.value === curVal) ? curVal : 'auto:Kore';
       sel.dataset.full = '1';
       aud.voiceSel = sel.value;
@@ -997,10 +997,10 @@ export function mount(root) {
       const mod = await loadVoiceModule();
       const info = await mod.voiceKeyInfo();
       const vault = info.vaultInPlan
-        ? `vault ${info.vaultHealthy === null ? '?' : info.vaultHealthy}টি healthy`
-        : (info.vaultAllowed ? 'vault নেই' : 'vault voice শুধু Pro/included plan-এ');
-      $('.voBanner').textContent = `Voice key: নিজের ${info.own}টি · admin ${info.admin}টি · ${vault}। Gemini quota কম (~10 লাইন/দিন/key) — key বেশি হলে switch করে চলবে।`;
-      if (!info.direct && !info.vaultInPlan) voNote('⚠ কোনো voice key পাওয়া যাচ্ছে না — API Settings-এ Gemini/Azure key যোগ করুন, নাহলে SRT নামিয়ে আলাদা করে ভয়েস বানান।');
+        ? `vault ${info.vaultHealthy === null ? '?' : info.vaultHealthy} healthy`
+        : (info.vaultAllowed ? 'no vault' : 'vault voice is Pro/included only');
+      $('.voBanner').textContent = `Voice keys: yours ${info.own} · admin ${info.admin} · ${vault}. Gemini quota is small (~10 lines/day/key) — more keys means it keeps switching.`;
+      if (!info.direct && !info.vaultInPlan) voNote('⚠ No voice key found — add a Gemini/Azure key in API Settings, or download the SRT and voice it separately. (কোনো voice key নেই।)');
     } catch { $('.voBanner').textContent = ''; }
   }
   $('.voScript').addEventListener('input', (e) => { aud.script = e.target.value; aud.importedCues = null; updateScriptInfo(); });
@@ -1010,15 +1010,15 @@ export function mount(root) {
   $('.duckIn').addEventListener('change', (e) => { aud.duck = e.target.checked; mixDirty = true; if (playing) startAudio(curT()); });
   root.querySelector('[data-a="scriptFromTpl"]').onclick = () => {
     const lines = templateScriptLines(T[cur].fields, data[cur]);
-    if (!lines.length) { voNote('এই টেমপ্লেটে বলার মতো লেখা পাওয়া যায়নি — স্ক্রিপ্ট নিজে লিখুন।'); return; }
+    if (!lines.length) { voNote('No speakable text found in this template — write your own script.'); return; }
     aud.script = lines.join('\n'); $('.voScript').value = aud.script; aud.importedCues = null;
-    updateScriptInfo(); voNote(`টেমপ্লেট থেকে ${lines.length} লাইন স্ক্রিপ্টে বসেছে — চাইলে বদলে নিন।`);
+    updateScriptInfo(); voNote(`${lines.length} line(s) from the template are in the script — edit them if you like.`);
   };
   root.querySelector('[data-a="genVoice"]').onclick = async (e) => {
     if (aud.generating) return;
     const lines = chunkScriptLines(currentScriptLines());
-    if (!lines.length) { voNote('স্ক্রিপ্ট খালি — লাইন লিখুন অথবা “টেমপ্লেটের লেখা বসান” চাপুন।'); return; }
-    if (lines.length > 40) { voNote(`স্ক্রিপ্টে ${lines.length} লাইন — একবারে সর্বোচ্চ ৪০ লাইন ভয়েস হবে। ছোট করে আবার চেষ্টা করুন।`); return; }
+    if (!lines.length) { voNote('Script is empty — write lines or press “Use template text”.'); return; }
+    if (lines.length > 40) { voNote(`${lines.length} script lines — at most 40 lines can be voiced at once. Shorten it and try again.`); return; }
     const [pref, voiceName] = String(aud.voiceSel || 'auto:Kore').split(/:(.+)/).filter(Boolean);
     const providerPref = pref === 'azure' ? 'azure' : '';
     aud.generating = true; e.target.disabled = true;
@@ -1028,12 +1028,12 @@ export function mount(root) {
       const mod = await loadVoiceModule();
       const clips = [];
       for (let i = 0; i < lines.length; i += 1) {
-        voNote(`🎙 ভয়েস হচ্ছে… লাইন ${i + 1}/${lines.length}`);
+        voNote(`🎙 Voicing… line ${i + 1}/${lines.length}`);
         // Sequential per line: order + progress stay exact, and the engine
         // paces/rotates keys between lines instead of bursting quota.
         // eslint-disable-next-line no-await-in-loop
         const wav = await mod.ttsWithProvider(providerPref || null, lines[i], voiceName || 'Kore', aud.voiceStyle || '', voiceAbort.signal,
-          (note) => voNote(`লাইন ${i + 1}/${lines.length}: ${note}`));
+          (note) => voNote(`Line ${i + 1}/${lines.length}: ${note}`));
         const ac = new AudioContext();
         try { clips.push(await ac.decodeAudioData(wav.slice(0))); } finally { ac.close(); }
       }
@@ -1043,12 +1043,12 @@ export function mount(root) {
       let extra = '';
       if (total + 0.6 > durOf()) {
         style.durMode = 'custom'; style.durCustom = Math.ceil(total + 0.6);
-        fillStyle(); extra = ` ভয়েস ভিডিওর চেয়ে লম্বা, তাই ভিডিওর দৈর্ঘ্য ${style.durCustom}s করা হয়েছে (Format & style-এ বদলাতে পারবেন)।`;
+        fillStyle(); extra = ` The voice is longer than the video, so the video length was set to ${style.durCustom}s (change it in Format & style).`;
       }
-      voNote(`✓ AI ভয়েস তৈরি · ${lines.length} লাইন · ${total.toFixed(1)}s। Play দিলে মিউজিকসহ শুনবেন, export-এও যাবে।${extra}`);
+      voNote(`✓ AI voice ready · ${lines.length} line(s) · ${total.toFixed(1)}s. Press Play to hear it with music; it also goes into the export.${extra}`);
       refresh(); await ensureMix();
     } catch (err) {
-      voNote(`⚠ ${voiceErrorMessage(err, providerPref)} আগের ভয়েস থাকলে সেটাই আছে।`);
+      voNote(`⚠ ${voiceErrorMessage(err, providerPref)} Any previous voice is kept.`);
     } finally {
       aud.generating = false; e.target.disabled = false; stopBtn.style.display = 'none'; voiceAbort = null;
     }
@@ -1056,58 +1056,58 @@ export function mount(root) {
   root.querySelector('[data-a="stopVoice"]').onclick = () => { if (voiceAbort) voiceAbort.abort(); };
   root.querySelector('[data-a="playVoice"]').onclick = async () => {
     if (previewNode) { stopPreview(); return; }
-    if (!style.voice) { voNote('আগে AI ভয়েস বানান অথবা ভয়েস ফাইল upload করুন।'); return; }
+    if (!style.voice) { voNote('Generate the AI voice first, or upload a voice file.'); return; }
     await playBufferAlone(style.voice);
   };
   root.querySelector('[data-a="removeVoice"]').onclick = () => {
     style.voice = null; aud.voiceLines = []; aud.voiceDurations = null; aud.voiceTotal = 0; aud.voiceOffset = 0;
-    mixDirty = true; stopPreview(); $('.voIn').value = ''; voNote('ভয়েস মুছে ফেলা হয়েছে।');
+    mixDirty = true; stopPreview(); $('.voIn').value = ''; voNote('Voice removed. (ভয়েস মুছে ফেলা হয়েছে।)');
   };
   root.querySelector('[data-a="genMusic"]').onclick = async (e) => {
-    e.target.disabled = true; $('.musNote').textContent = '🎼 মিউজিক তৈরি হচ্ছে…';
+    e.target.disabled = true; $('.musNote').textContent = '🎼 Generating music… (মিউজিক তৈরি হচ্ছে)';
     try {
       const D = durOf();
       const { buffer, plan } = await renderMusicBuffer(aud.mood, D);
       style.music = buffer; aud.musicGenerated = true; aud.musicCacheKey = `${aud.mood}|${D.toFixed(2)}`;
       mixDirty = true;
-      $('.musNote').textContent = `✓ Generated মিউজিক তৈরি · ${MUSIC_MOODS[aud.mood].bn} · ${plan.bpm} BPM · ${D.toFixed(1)}s (export-এর দৈর্ঘ্য অনুযায়ী আবার loop/render হবে)। Play দিলে ভয়েসসহ শুনবেন।`;
+      $('.musNote').textContent = `✓ Generated music ready · ${MUSIC_MOODS[aud.mood].bn} · ${plan.bpm} BPM · ${D.toFixed(1)}s (re-looped/rendered to the export length). Press Play to hear it with the voice.`;
       await ensureMix();
-    } catch (err) { $('.musNote').textContent = `⚠ মিউজিক হয়নি: ${err.message || err}`; }
+    } catch (err) { $('.musNote').textContent = `⚠ Music failed: ${err.message || err}`; }
     e.target.disabled = false;
   };
   root.querySelector('[data-a="playMusic"]').onclick = async () => {
     if (previewNode) { stopPreview(); return; }
-    if (!style.music) { $('.musNote').textContent = 'আগে “মিউজিক বানান” চাপুন অথবা মিউজিক ফাইল upload করুন।'; return; }
+    if (!style.music) { $('.musNote').textContent = 'Press “Generate music” first, or upload a music file.'; return; }
     await playBufferAlone(style.music);
   };
   root.querySelector('[data-a="removeMusic"]').onclick = () => {
     style.music = null; aud.musicGenerated = false; aud.musicCacheKey = '';
-    mixDirty = true; stopPreview(); $('.musIn').value = ''; $('.musNote').textContent = 'মিউজিক মুছে ফেলা হয়েছে।';
+    mixDirty = true; stopPreview(); $('.musIn').value = ''; $('.musNote').textContent = 'Music removed. (মিউজিক মুছে ফেলা হয়েছে।)';
   };
   root.querySelector('[data-a="srtExport"]').onclick = () => {
     const lines = chunkScriptLines(currentScriptLines());
-    if (!lines.length) { $('.srtNote').textContent = 'SRT-র জন্য স্ক্রিপ্ট/টেমপ্লেটের লেখা পাওয়া যায়নি।'; return; }
+    if (!lines.length) { $('.srtNote').textContent = 'No script/template text found for the SRT.'; return; }
     let cues; let how;
     if (aud.importedCues && aud.importedCues.length === lines.length) {
-      cues = aud.importedCues; how = 'import করা SRT-র আসল timing';
+      cues = aud.importedCues; how = 'the imported SRT timing';
     } else if (aud.voiceDurations && aud.voiceLines.join('\n') === lines.join('\n')) {
-      cues = buildSrtCues(lines, { durations: aud.voiceDurations }); how = 'AI ভয়েসের আসল timing';
+      cues = buildSrtCues(lines, { durations: aud.voiceDurations }); how = 'the real AI voice timing';
     } else {
-      cues = buildSrtCues(lines, { fitDuration: durOf() }); how = `ভিডিওর ${durOf().toFixed(1)}s দৈর্ঘ্যে মিলিয়ে আনুমানিক timing`;
+      cues = buildSrtCues(lines, { fitDuration: durOf() }); how = `estimated timing fitted to the ${durOf().toFixed(1)}s video`;
     }
     U.text(formatSrt(cues), `${cur}_voice.srt`, 'application/x-subrip');
-    $('.srtNote').textContent = `✓ SRT ডাউনলোড হয়েছে · ${cues.length} লাইন · ${how}। এই timing অনুযায়ী আলাদা টুলে ভয়েস বানিয়ে sync করুন।`;
+    $('.srtNote').textContent = `✓ SRT downloaded · ${cues.length} line(s) · ${how}. Voice it in another tool with this timing to stay in sync.`;
   };
   $('.srtIn').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
       const cues = parseSrtText(await f.text());
-      if (!cues.length) throw new Error('SRT-তে কোনো লাইন পাওয়া যায়নি');
+      if (!cues.length) throw new Error('No lines found in the SRT');
       aud.importedCues = cues;
       aud.script = cues.map((c) => c.text).join('\n');
       $('.voScript').value = aud.script; updateScriptInfo();
-      $('.srtNote').textContent = `✓ SRT import হয়েছে · ${cues.length} লাইন স্ক্রিপ্টে বসেছে (আসল timing রাখা আছে — এখন AI ভয়েস বানাতে বা SRT আবার নামাতে পারবেন)।`;
-    } catch (err) { $('.srtNote').textContent = `⚠ SRT import হয়নি: ${err.message || err}`; }
+      $('.srtNote').textContent = `✓ SRT imported · ${cues.length} line(s) are in the script (real timing kept — now generate AI voice or download the SRT again).`;
+    } catch (err) { $('.srtNote').textContent = `⚠ SRT import failed: ${err.message || err}`; }
     e.target.value = '';
   };
 
@@ -1115,10 +1115,10 @@ export function mount(root) {
   const updateFxNote = () => {
     const tp = T[cur]; const tr = resolveTransition(style.transition, tp);
     const beats = beatSchedule(tp, durOf(), data[cur]);
-    $('.fxNote').textContent = `এই টেমপ্লেটে transition: ${tr}${style.transition === 'auto' ? ' (Auto default)' : ''} · text animation: ${style.textAnim} — Play দিলে শুরুতেই দেখা যাবে।`;
+    $('.fxNote').textContent = `Transition on this template: ${tr}${style.transition === 'auto' ? ' (Auto default)' : ''} · text animation: ${style.textAnim} — press Play to see it at the start.`;
     $('.sfxNote').textContent = style.sfx
-      ? `SFX চালু · ${beats.length}টা hit (${beats.map((b) => `${b.label} ${b.t.toFixed(1)}s`).join(' · ')})`
-      : 'SFX বন্ধ আছে — চালু করলে হেডলাইন/দাম/CTA-র মুহূর্তে শব্দ বাজবে।';
+      ? `SFX on · ${beats.length} hit(s) (${beats.map((b) => `${b.label} ${b.t.toFixed(1)}s`).join(' · ')})`
+      : 'SFX is off — turn it on for sounds at the headline/price/CTA moments.';
     updateKaraokeNote();
   };
   root.querySelector('[data-a="playSfx"]').onclick = async () => {
@@ -1127,7 +1127,7 @@ export function mount(root) {
     const t0s = actx.currentTime + 0.05;
     const evs = beatSchedule(T[cur], durOf(), data[cur]).map((b) => ({ ...b, t: t0s + b.t }));
     scheduleSfx(actx, evs, { volume: +style.sfxVol });
-    $('.sfxNote').textContent = `▶ SFX বাজছে (${evs.length}টা hit, ভিডিওর timing অনুযায়ী)…`;
+    $('.sfxNote').textContent = `▶ Playing SFX (${evs.length} hit(s), on the video timing)…`;
   };
 
   // ── transport ──

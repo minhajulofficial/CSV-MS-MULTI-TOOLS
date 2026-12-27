@@ -1481,7 +1481,7 @@ export default function AdminPanel() {
             <div className={`mb-4 p-3 ${theme.inner}`}>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">PipraPay Base URL (self-hosted panel)</label>
               <input type="text" value={((settingsDraft.payments || {}).piprapay || {}).baseUrl || 'https://paybyplickify.freedev.app'} onChange={(e) => setSettingsDraft({ ...settingsDraft, payments: { ...(settingsDraft.payments || {}), piprapay: { ...((settingsDraft.payments || {}).piprapay || {}), baseUrl: e.target.value } } })} placeholder="https://paybyplickify.freedev.app" className={`w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm focus:outline-none ${theme.focus}`} />
-              <p className="text-[11px] text-[#64748B] dark:text-gray-400 mt-1">API key Vercel env (<span className="font-mono">PIPRAPAY_API_KEY</span>) e thakbe — ekhane kokhono key bosabe na (public document).</p>
+              <p className="text-[11px] text-[#64748B] dark:text-gray-400 mt-1">The API key lives in the Vercel env (<span className="font-mono">PIPRAPAY_API_KEY</span>) — never paste a key here (this is a public document).</p>
             </div>
             <h3 className="text-sm font-bold mb-2">Manual Methods & Numbers</h3>
             <div className="grid md:grid-cols-2 gap-3 mb-4">
@@ -1570,7 +1570,7 @@ export default function AdminPanel() {
       {tab === 'credits-alignment' && settingsDraft && (
         <div className="space-y-4">
           <div className={`${theme.card} p-5`}>
-            <AdminSectionHeader theme={theme} icon={Coins} title="Credits & Costs — Credit Rules" tagline="Default credits for new users, what one generation costs, and how monthly credit resets behave. Save korle live. Per-tool access and cost live in the Tools tab — this page no longer duplicates them." />
+            <AdminSectionHeader theme={theme} icon={Coins} title="Credits & Costs — Credit Rules" tagline="Default credits for new users, what one generation costs, and how monthly credit resets behave. Saving goes live immediately. Per-tool access and cost live in the Tools tab — this page no longer duplicates them." />
             <div className="grid md:grid-cols-3 gap-3">
               <div><label className="block text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">Default credits (new user)</label><input type="number" value={settingsDraft.defaultCredits ?? 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, defaultCredits: Number(e.target.value) || 0 })} className={`w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm focus:outline-none ${theme.focus}`} /></div>
               <div><label className="block text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-gray-400 mb-1">Credits per generation</label><input type="number" value={settingsDraft.generationCost ?? 0} onChange={(e) => setSettingsDraft({ ...settingsDraft, generationCost: Number(e.target.value) || 0 })} className={`w-full px-3 py-2 bg-white dark:bg-[#0F1F16] border border-[#E6EBE8] dark:border-[#1E3327] rounded-[12px] text-[#0B1F14] dark:text-gray-100 text-sm focus:outline-none ${theme.focus}`} /></div>
@@ -1847,7 +1847,7 @@ export default function AdminPanel() {
       {tab === 'reports' && (
         <div className="space-y-4">
           <div className={`${theme.card} p-5`}>
-            <AdminSectionHeader theme={theme} icon={Activity} title="Per-user credit spend" tagline="Kon user koto credit spend korse — top spenders first. Live users list theke." />
+            <AdminSectionHeader theme={theme} icon={Activity} title="Per-user credit spend" tagline="How many credits each user spent — top spenders first, from the live users list." />
             <div className="overflow-x-auto">
               <table className="w-full text-sm tabular-nums text-[#0B1F14] dark:text-gray-100">
                 <thead className="text-left text-[10px] font-bold uppercase tracking-wider text-[#94A3B8] dark:text-gray-500">

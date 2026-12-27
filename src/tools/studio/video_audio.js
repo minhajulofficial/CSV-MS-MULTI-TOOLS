@@ -28,42 +28,42 @@ export const VOICE_GAP_S = 0.18; // silence between spoken lines
 // pattern shifts by bar so a 4-bar loop does not feel like one bar repeated.
 export const MUSIC_MOODS = {
   happy: {
-    bn: 'হাসিখুশি / Happy', bpm: 112, root: 60, drums: true, bassSteps: [0, 4],
+    bn: 'Happy (হাসিখুশি)', bpm: 112, root: 60, drums: true, bassSteps: [0, 4],
     prog: [{ r: 0 }, { r: 7 }, { r: 9, m: true }, { r: 5 }],
     scale: [0, 2, 4, 7, 9, 12, 14],
     melody: [4, null, 3, 4, 5, null, 4, 3],
     wave: 'triangle', padVel: 0.045, melVel: 0.11,
   },
   corporate: {
-    bn: 'কর্পোরেট / Corporate', bpm: 100, root: 53, drums: true, bassSteps: [0, 4],
+    bn: 'Corporate (কর্পোরেট)', bpm: 100, root: 53, drums: true, bassSteps: [0, 4],
     prog: [{ r: 0 }, { r: 9, m: true }, { r: 5 }, { r: 7 }],
     scale: [0, 2, 4, 7, 9, 12],
     melody: [2, null, null, 3, 4, null, 3, null],
     wave: 'sine', padVel: 0.05, melVel: 0.09,
   },
   emotional: {
-    bn: 'আবেগী / Emotional', bpm: 72, root: 57, drums: false, bassSteps: [0],
+    bn: 'Emotional (আবেগী)', bpm: 72, root: 57, drums: false, bassSteps: [0],
     prog: [{ r: 0, m: true }, { r: 8 }, { r: 3 }, { r: 10 }],
     scale: [0, 3, 5, 7, 10, 12, 15],
     melody: [4, null, null, 3, null, 2, null, null],
     wave: 'sine', padVel: 0.06, melVel: 0.1,
   },
   energetic: {
-    bn: 'এনার্জেটিক / Energetic', bpm: 132, root: 55, drums: true, bassSteps: [0, 2, 4, 6],
+    bn: 'Energetic (এনার্জেটিক)', bpm: 132, root: 55, drums: true, bassSteps: [0, 2, 4, 6],
     prog: [{ r: 0 }, { r: 7 }, { r: 9, m: true }, { r: 5 }],
     scale: [0, 2, 4, 7, 9, 12, 14, 16],
     melody: [4, 4, null, 5, 4, null, 3, 4],
     wave: 'square', padVel: 0.035, melVel: 0.07,
   },
   calm: {
-    bn: 'শান্ত / Calm', bpm: 64, root: 60, drums: false, bassSteps: [0],
+    bn: 'Calm (শান্ত)', bpm: 64, root: 60, drums: false, bassSteps: [0],
     prog: [{ r: 0 }, { r: 4, m: true }, { r: 5 }, { r: 7 }],
     scale: [0, 2, 4, 7, 9, 12],
     melody: [3, null, null, null, 4, null, 2, null],
     wave: 'sine', padVel: 0.055, melVel: 0.08,
   },
   cinematic: {
-    bn: 'সিনেমাটিক / Cinematic', bpm: 84, root: 50, drums: true, bassSteps: [0, 6],
+    bn: 'Cinematic (সিনেমাটিক)', bpm: 84, root: 50, drums: true, bassSteps: [0, 6],
     prog: [{ r: 0, m: true }, { r: 8 }, { r: 3 }, { r: 10 }],
     scale: [0, 3, 5, 7, 10, 12, 15],
     melody: [null, null, 4, null, 5, null, 4, 3],
@@ -393,18 +393,18 @@ export function voiceErrorMessage(err, providerPref = '') {
   const msg = String((err && err.message) || err || '');
   if (code === 'NO_KEY' || msg === 'NO_KEY') {
     return providerPref === 'azure'
-      ? 'Azure voice-এর কোনো key পাওয়া যায়নি। API Settings-এ Azure key যোগ করুন, অথবা voice হিসেবে Gemini/Auto বাছুন।'
-      : 'ভয়েস বানানোর কোনো Gemini/Azure key পাওয়া যায়নি। API Settings-এ নিজের Gemini বা Azure key যোগ করুন (vault voice শুধু Pro/included plan-এ)।';
+      ? 'No Azure voice key found. Add an Azure key in API Settings, or choose a Gemini/Auto voice. (Azure key পাওয়া যায়নি।)'
+      : 'No Gemini/Azure voice key found. Add your own Gemini or Azure key in API Settings (vault voice is Pro/included only).';
   }
   if (code === 'pool-plan-required' || /pool-plan-required/.test(msg)) {
-    return 'Vault voice শুধু Pro/included plan-এর জন্য (403 pool-plan-required)। নিজের Gemini/Azure key যোগ করলে Free plan-এও ভয়েস হবে।';
+    return 'Vault voice is for Pro/included plans only (403 pool-plan-required). Add your own Gemini/Azure key and voice works on Free too.';
   }
   if (code === 'QUOTA_ALL' || /quota/i.test(msg)) {
-    return 'সব voice key-র quota শেষ। কিছুক্ষণ পরে আবার চেষ্টা করুন, অথবা API Settings-এ আরও Gemini/Azure key যোগ করুন — key বেশি হলে switch করে চলতে থাকবে।';
+    return 'All voice keys are out of quota. Try again later, or add more Gemini/Azure keys in API Settings — more keys means it keeps switching. (সব key-র quota শেষ।)';
   }
   if (code === 'AUTH_ALL' || /rejected|401|403/.test(msg)) {
-    return 'Voice key rejected হয়েছে। API Settings-এ Gemini/Azure key (Azure হলে region-সহ) ঠিক আছে কিনা দেখুন।';
+    return 'Voice key rejected. Check the Gemini/Azure key in API Settings (with its region for Azure).';
   }
-  if (code === 'ABORTED') return 'ভয়েস বানানো থামানো হয়েছে।';
-  return `ভয়েস হয়নি: ${msg.slice(0, 180)}`;
+  if (code === 'ABORTED') return 'Voice generation stopped. (থামানো হয়েছে।)';
+  return `Voice failed: ${msg.slice(0, 180)}`;
 }

@@ -275,9 +275,9 @@ function drawFace(c, ch, R, st, skin) {
 // characters stay on the ground plane. All scatter is seeded/deterministic,
 // so preview and export frames match. Light comes from the upper left.
 export const BGS = {
-  living: 'ঘর (বসার ঘর)', bedroom: 'শোবার ঘর', kitchen: 'রান্নাঘর', dining: 'খাবার টেবিল', yard: 'গ্রামের উঠান', hut: 'খড়ের ঘর', road: 'গ্রামের রাস্তা + রিকশা', field: 'ধানক্ষেত / নদী',
-  pond: 'পুকুরঘাট', shop: 'মুদি দোকান', market: 'বাজার', school: 'স্কুলের ক্লাস', hospital: 'হাসপাতাল', office: 'অফিস', city: 'শহরের রাস্তা', graveyard: 'কবরস্থান',
-  mosque: 'মসজিদ', madrasa: 'মাদ্রাসা', teastall: 'চায়ের দোকান', ghat: 'নদীর ঘাট + নৌকা', palace: 'প্রাসাদ / রাজবাড়ি', haat: 'হাট', station: 'রেলস্টেশন', wedding: 'বিয়েবাড়ি', rooftop: 'ছাদ', playground: 'খেলার মাঠ', oldage: 'বৃদ্ধাশ্রম', blank: 'ফাঁকা (রঙ)',
+  living: 'Living room (ঘর)', bedroom: 'Bedroom (শোবার ঘর)', kitchen: 'Kitchen (রান্নাঘর)', dining: 'Dining table (খাবার টেবিল)', yard: 'Village yard (উঠান)', hut: 'Straw hut (খড়ের ঘর)', road: 'Village road + rickshaw (রাস্তা)', field: 'Paddy field / river (ধানক্ষেত)',
+  pond: 'Pond steps (পুকুরঘাট)', shop: 'Grocery shop (মুদি দোকান)', market: 'Market (বাজার)', school: 'School class (স্কুল)', hospital: 'Hospital (হাসপাতাল)', office: 'Office (অফিস)', city: 'City street (শহর)', graveyard: 'Graveyard (কবরস্থান)',
+  mosque: 'Mosque (মসজিদ)', madrasa: 'Madrasa (মাদ্রাসা)', teastall: 'Tea stall (চায়ের দোকান)', ghat: 'River ghat + boat (নদীর ঘাট)', palace: 'Palace (প্রাসাদ)', haat: 'Village haat (হাট)', station: 'Rail station (রেলস্টেশন)', wedding: 'Wedding house (বিয়েবাড়ি)', rooftop: 'Rooftop (ছাদ)', playground: 'Playground (খেলার মাঠ)', oldage: 'Old-age home (বৃদ্ধাশ্রম)', blank: 'Blank (colour · ফাঁকা)',
 };
 const OUTDOOR = ['yard', 'hut', 'road', 'field', 'pond', 'market', 'city', 'graveyard', 'mosque', 'madrasa', 'teastall', 'ghat', 'palace', 'haat', 'station', 'wedding', 'rooftop', 'playground', 'oldage'];
 // Every scene has ambient motion now (clouds, water, steam, flags, lights…),
@@ -2689,7 +2689,7 @@ export function drawIcon(c, name, x, y, s) {
 }
 
 // ─────────────────────────── ambient particles (screen space) ───────────────────────────
-export const PARTICLES = { none: '—', dust: 'ধুলোকণা (ঘরের আলো)', fireflies: 'জোনাকি', rain: 'বৃষ্টি', fog: 'ভাসমান কুয়াশা', snow: 'শীতের কুয়াশা-বিন্দু', leaves: 'ঝরা পাতা', sparkle: 'ঝিকিমিকি (খুশি)' };
+export const PARTICLES = { none: '—', dust: 'Dust motes (ধুলোকণা)', fireflies: 'Fireflies (জোনাকি)', rain: 'Rain (বৃষ্টি)', fog: 'Drifting fog (কুয়াশা)', snow: 'Winter mist specks (কুয়াশা-বিন্দু)', leaves: 'Falling leaves (ঝরা পাতা)', sparkle: 'Sparkle (ঝিকিমিকি)' };
 const hash = (i) => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); };
 export function drawParticles(c, W, H, kind, t, u = 1) {
   if (!kind || kind === 'none') return;

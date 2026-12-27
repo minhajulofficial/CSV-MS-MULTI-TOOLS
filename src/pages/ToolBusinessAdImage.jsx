@@ -11,7 +11,7 @@ export default function ToolBusinessAdImage() {
       title="Business Ads Image Maker"
       Icon={ImagePlus}
       load={load}
-      description="বাংলা বিজনেস পোস্টার বানান মিনিটেই — খাবার, মধু/অর্গানিক, কম্বো ডিল, ঈদ অফার, ডেলিভারি, পোশাক ও গ্যাজেটের ১৬টি টেমপ্লেট (প্রকৃতির ব্যাকগ্রাউন্ডসহ nature পোস্টারও)। প্রোডাক্টের ছবি (AI ব্যাকগ্রাউন্ড রিমুভসহ), দাম ও ছাড়ের ব্যাজ, লোগো, ফোন/WhatsApp CTA বার আর AI হেডলাইন অপশনসহ PNG/JPG এক্সপোর্ট (1080×1080, 1080×1350, 1080×1920, 1920×1080) — সব আপনার ব্রাউজারেই।"
+      description="Make Bangla business posters in minutes — 16 templates for food, honey/organic, combo deals, Eid offers, delivery, clothing and gadgets (including nature-background posters). Product photo with AI background removal, price and discount badges, logo, phone/WhatsApp CTA bar and AI headline options, exported as PNG/JPG (1080×1080, 1080×1350, 1080×1920, 1920×1080) — all in your browser. (বাংলা বিজনেস পোস্টার মিনিটেই।)"
     />
   );
 }
