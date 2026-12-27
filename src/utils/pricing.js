@@ -180,6 +180,41 @@ export function eyebrowFor(tier) {
   return 'One-time credits';
 }
 
+// Align credit-count mentions in admin-authored plan copy (description /
+// features) with the credits the plan actually grants. The headline
+// number and the payment grant both read settings `prices[plan].credits`
+// (PaymentModal planCredits), but description/features are free text
+// seeded once — when the admin later edits credits (live 2026-12-26:
+// Starter 2,000 → 2,500, price ৳60 → ৳90) the text goes stale and the
+// card contradicts itself. Rewriting at display time fixes live copy
+// without touching settings and can never drift again.
+//
+// Conservative on purpose: only a "<number> credits" / "<number> free
+// credits" mention that opens the string or follows an em-dash / hyphen /
+// colon is rewritten — that is the grant claim in every seeded plan
+// ("2,000 credits for 1 month", "— 2,000 credits to get going",
+// "50 free credits to start"). Mid-sentence mentions (a bonus, a per-run
+// cost) are left exactly as the admin wrote them.
+export function alignCreditCopy(text, credits) {
+  const n = Number(credits);
+  if (typeof text !== 'string' || !text || !Number.isFinite(n) || n <= 0) return text;
+  const formatted = n.toLocaleString('en-US');
+  return text.replace(
+    /(^|[—–\-:]\s*)\d[\d,]*(\s+(?:free\s+)?credits\b)/gi,
+    (m, prefix, suffix) => `${prefix}${formatted}${suffix}`,
+  );
+}
+
+// The credit number a tier card headlines (mirrors PricingSection):
+// monthly-reset plans headline the monthly allowance, everything else
+// headlines the one-time grant. Copy aligns to this same number.
+export function headlineCreditsFor(plan, isFree = false) {
+  if (!isFree && plan?.creditResetEnabled && Number(plan?.creditResetAmount) > 0) {
+    return Number(plan.creditResetAmount);
+  }
+  return Number(plan?.credits || 0);
+}
+
 // Shared tier-list builder (PLAN13 §4.1): Free first (from
 // `normalizeFreePlan`), then the paid tiers the viewer may buy, in admin
 // order. `cta` reproduces the old Pricing.jsx `labelFor` semantics:
@@ -209,8 +244,8 @@ export function buildPricingTiers({ prices, freePlan, isStudent = false, isAdmin
       highlight: false,
       includedApi: free.includedApi,
       icon: free.icon,
-      blurb: free.description,
-      features: free.features,
+      blurb: alignCreditCopy(free.description, headlineCreditsFor(free, true)),
+      features: free.features.map((f) => alignCreditCopy(f, headlineCreditsFor(free, true))),
       cta: labelFor('free', loggedIn ? 'Switch to Free' : 'Get started'),
     },
   ];
@@ -233,8 +268,8 @@ export function buildPricingTiers({ prices, freePlan, isStudent = false, isAdmin
       highlight: plan.highlight,
       includedApi: plan.includedApi,
       icon: plan.icon,
-      blurb: plan.description,
-      features: plan.features,
+      blurb: alignCreditCopy(plan.description, headlineCreditsFor(plan)),
+      features: plan.features.map((f) => alignCreditCopy(f, headlineCreditsFor(plan))),
       cta: labelFor(id, plan.cta || `Choose ${plan.name}`),
     });
   }

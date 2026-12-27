@@ -65,17 +65,29 @@ export const SHOWCASE_TOOLS = [
 export const FEATURED_SLIDES = [
   { key: 'generator', tag: '⭐ Most used', mock: 'meta', gradient: 'linear-gradient(135deg,#065f46,#10B981)', desc: 'Drop a batch of images, get upload-ready titles, 49 keywords and descriptions for Adobe Stock, Shutterstock, Freepik and five more platforms.' },
   { key: 'cartoonStory', tag: '🎙 Bangla AI voice', mock: 'voice', gradient: 'linear-gradient(135deg,#92400e,#f59e0b)', desc: 'One idea becomes a full 2D cartoon: AI writes the story, designs characters and voices every line in Bangla — export MP4 for YouTube & Shorts.' },
-  { key: 'stockBuilder', tag: '🎨 33 studios', mock: 'swatches', gradient: 'linear-gradient(135deg,#4c1d95,#8b5cf6)', desc: 'Neon, patterns, posters, textures, occasions — procedural studios where every Generate is a brand-new, sellable image.' },
+  // The tag carries no studio count here: buildFeatured injects the live
+  // enabled-studio count, so the claim can never drift from settings
+  // (the registry holds more studios than may be enabled live).
+  { key: 'stockBuilder', tag: '🎨 Stock studios', mock: 'swatches', gradient: 'linear-gradient(135deg,#4c1d95,#8b5cf6)', desc: 'Neon, patterns, posters, textures, occasions — procedural studios where every Generate is a brand-new, sellable image.' },
   { key: 'bgRemover', tag: '✂️ One click', mock: 'checker', gradient: 'linear-gradient(135deg,#9a3412,#f97316)', desc: 'Clean cutouts for product shots and stock elements, right in your browser — no uploads to a stranger’s server.' },
   { key: 'upscaler', tag: '🔍 Free upscale', mock: 'ba', gradient: 'linear-gradient(135deg,#075985,#0ea5e9)', desc: '2×–6× enlargement, free of charge: instant Fast mode or AI Real-ESRGAN for print-ready detail.' },
   { key: 'videoMaker', tag: '🎬 22 templates', mock: 'frames', gradient: 'linear-gradient(135deg,#881337,#e11d48)', desc: 'Reels, Shorts, stories and ads from animated templates — rendered to MP4 entirely in your browser.' },
 ];
 
-export const MARQUEE_WORDS = [
-  'Metadata', 'BG Remover', 'Upscaler', 'Cartoon Voice', 'Stock Builder',
-  'Vectorizer', 'Icon Sets', 'Prompt AI', 'Adobe Tracker', 'Video Maker',
-  '33 Studios', 'Batch CSV',
-];
+// Marquee words; the studio count is the live enabled-studio count from
+// settings, never a hardcoded number (copy-fix 2026-12-26: static "33"
+// drifted from the 32 studios actually enabled live).
+export function marqueeWords(studioCount) {
+  const n = Number(studioCount) || 0;
+  return [
+    'Metadata', 'BG Remover', 'Upscaler', 'Cartoon Voice', 'Stock Builder',
+    'Vectorizer', 'Icon Sets', 'Prompt AI', 'Adobe Tracker', 'Video Maker',
+    n > 0 ? `${n} Studios` : 'Stock Studios', 'Batch CSV',
+  ];
+}
+
+// Back-compat export (numberless); HeroSection uses marqueeWords(count).
+export const MARQUEE_WORDS = marqueeWords();
 
 export const STOCK_SWATCH_HUES = [
   '#f59e0b,#ef4444', '#0ea5e9,#6366f1', '#10B981,#84cc16', '#db2777,#f472b6',
@@ -133,13 +145,17 @@ export function buildShowcase(settings, { meta, defaults, orderOf, loggedIn = fa
     .sort((a, b) => (a.order - b.order) || (a.i - b.i));
 }
 
-export function buildFeatured(settings, { meta, defaults }) {
+export function buildFeatured(settings, { meta, defaults, studioCount }) {
+  const n = Number(studioCount) || 0;
   return FEATURED_SLIDES
     .map((slide) => {
       const cfg = toolCfg(settings, defaults, slide.key);
       const m = meta?.[slide.key] || {};
       return {
         ...slide,
+        // Live enabled-studio count, same number the hero pill, counter
+        // and stock rail show — one source, no drift.
+        tag: slide.key === 'stockBuilder' && n > 0 ? `🎨 ${n} studios` : slide.tag,
         cfg,
         label: m.label || slide.key,
         route: m.route || '/',
@@ -150,9 +166,11 @@ export function buildFeatured(settings, { meta, defaults }) {
 
 // Corrected FAQ copy (demo): right providers, no "always free" overclaim,
 // redeem mentioned, trial never promised (it ships OFF).
-export function homepageFaqs(freeCredits = 50) {
+export function homepageFaqs(freeCredits = 50, studioCount) {
+  const n = Number(studioCount) || 0;
+  const studioPhrase = n > 0 ? `a ${n}-studio` : 'a multi-studio';
   return [
-    { q: 'What is CSV Tree?', a: 'An all-in-one toolkit for microstock contributors: AI metadata, background removal, upscaling, a 33-studio Stock Image Builder, vector and icon tools, Bangla cartoon video, converters and research tools — one workspace, mostly running in your browser.' },
+    { q: 'What is CSV Tree?', a: `An all-in-one toolkit for microstock contributors: AI metadata, background removal, upscaling, ${studioPhrase} Stock Image Builder, vector and icon tools, Bangla cartoon video, converters and research tools — one workspace, mostly running in your browser.` },
     { q: 'Is CSV Tree free?', a: `Signing up is free and includes ${freeCredits} credits. Many tools (upscaler, converter, palette, ASCII, Stock Builder and more) run free of charge after sign-in; AI generation tools cost credits per successful run. A few tools open without an account.` },
     { q: 'Which AI providers power it?', a: 'You connect your own free API keys through a short guided quest: Cloudflare, Groq, Gemini and OpenRouter for text/vision, plus Azure Speech for Bangla neural voice. Your keys, your quota — verified before they are ever shared with the community vault.' },
     { q: 'Which stock platforms are supported?', a: 'Metadata is optimized for Adobe Stock, Shutterstock, Magnific (Freepik), Vecteezy, Depositphotos, 123RF, Dreamstime and a generic format for everywhere else.' },

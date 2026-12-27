@@ -27,7 +27,7 @@ import {
 
 // Homepage upgrade (demo approved 2026-12-26): floating-card hero with
 // counters + marquee, featured carousel, filterable all-tools grid with
-// mini interface previews, 33-studio stock rail, demo how-it-works / FAQ /
+// mini interface previews, settings-driven stock rail, demo how-it-works / FAQ /
 // CTA. Existing systems are preserved: glass Topbar (same nav/auth/theme,
 // Tools dropdown still governed by its admin setting), AnnouncementBanner,
 // BannerSlider, AiVideoShowcase, AdSlot positions, shared PricingSection,
@@ -104,15 +104,24 @@ export default function Landing() {
     }),
     [settings, loggedIn],
   );
-  const featured = useMemo(
-    () => buildFeatured(settings, { meta: TOOL_META, defaults: DEFAULT_TOOLS }),
-    [settings],
-  );
+  // Enabled Stock Builder studios — the ONE studio count every homepage
+  // claim uses (hero pill/counter, marquee, carousel tag, stock rail,
+  // gallery, FAQ, meta description), so copy can never drift from the
+  // admin's live settings (copy-fix 2026-12-26: static "33" vs 32 live).
   const studios = useMemo(
     () => getStockBuilderSubTools(settings).filter((s) => s.enabled),
     [settings],
   );
-  const faqs = useMemo(() => homepageFaqs(freePlan.credits), [freePlan.credits]);
+  const featured = useMemo(
+    () => buildFeatured(settings, {
+      meta: TOOL_META, defaults: DEFAULT_TOOLS, studioCount: studios.length,
+    }),
+    [settings, studios.length],
+  );
+  const faqs = useMemo(
+    () => homepageFaqs(freePlan.credits, studios.length),
+    [freePlan.credits, studios.length],
+  );
 
   const seoKeywords = [
     'AI metadata generator', 'image to prompt', 'reverse prompt from image',
@@ -128,7 +137,7 @@ export default function Landing() {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://csvtree.pro.bd';
   const siteName = brand.name || 'CSV Tree';
   const siteDesc = brand.description ||
-    'AI-powered toolkit for microstock contributors. Generate metadata, build stock art in 33 studios, vectorize images, create icon sets, upscale, remove backgrounds, craft AI prompts, convert files and make Bangla cartoon videos — every step of the stock workflow in one workspace.';
+    `AI-powered toolkit for microstock contributors. Generate metadata, build stock art in ${studios.length > 0 ? `${studios.length} studios` : 'dozens of studios'}, vectorize images, create icon sets, upscale, remove backgrounds, craft AI prompts, convert files and make Bangla cartoon videos — every step of the stock workflow in one workspace.`;
   // JSON-LD mirrors the visible showcase: admin-disabled tools (and Magic
   // dropped SVG tool) never appear in structured data either.
   const toolList = showcase.map((t) => ({ name: t.label, path: t.route }));
@@ -207,7 +216,7 @@ export default function Landing() {
           <AiVideoShowcase />
           <ToolShowcaseGrid tools={showcase} />
           <StockStrip studios={studios} />
-          <LiveGallery />
+          <LiveGallery studioCount={studios.length} />
           <PlatformStrip />
           <ExtensionsPanel />
           <HowItWorks freeCredits={freePlan.credits} />
@@ -247,7 +256,7 @@ export default function Landing() {
    Eight real Stock Builder images, generated in the visitor's browser. */
 const GALLERY_ART = ['occasion', 'texture', 'pattern', 'scene', 'elements', 'mesh', 'neon', 'lowpoly'];
 
-function LiveGallery() {
+function LiveGallery({ studioCount }) {
   const { tiles, busy, make } = useLiveArt(GALLERY_ART, 600);
   return (
     <section className="my-12 rounded-3xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 p-5 md:p-7">
@@ -258,7 +267,7 @@ function LiveGallery() {
           </div>
           <h2 className="text-2xl md:text-[28px] font-extrabold tracking-tight">Made just now, in your browser.</h2>
           <p className="text-[13px] text-gray-500 dark:text-gray-400 mt-1.5 max-w-xl leading-relaxed">
-            Every image below was generated the moment this page opened — 33 studios, unique on every click, exported at 4MP+ with SVG.
+            Every image below was generated the moment this page opened — {studioCount > 0 ? `${studioCount} studios` : 'procedural studios'}, unique on every click, exported at 4MP+ with SVG.
           </p>
         </div>
         <div className="flex gap-2 shrink-0">

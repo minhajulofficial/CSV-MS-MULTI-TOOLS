@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Play } from 'lucide-react';
 import Reveal, { CountUp, prefersReducedMotion } from './Reveal';
 import { Wave } from './MiniMock';
-import { MARQUEE_WORDS } from './homepageData';
+import { marqueeWords } from './homepageData';
 
 // Demo hero: gradient headline + Bangla sub-line, dual CTA, honest trust
 // notes, 4 floating mini-interface cards (float + pointer parallax-lite),
@@ -141,7 +141,7 @@ export default function HeroSection({ loggedIn, freeCredits, toolCount, studioCo
         <div className="lp-marquee-track">
           {[0, 1].map((copy) => (
             <React.Fragment key={copy}>
-              {MARQUEE_WORDS.map((w) => (
+              {marqueeWords(studioCount).map((w) => (
                 <span key={`${copy}-${w}`}>{w} <b>✦</b></span>
               ))}
             </React.Fragment>
