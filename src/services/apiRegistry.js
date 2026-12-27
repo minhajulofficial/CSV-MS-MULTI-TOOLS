@@ -35,9 +35,11 @@ export const API_SERVICES = [
 // tracker's own BYO rule exactly (ToolAdobeTracker.jsx):
 // BYO must be enabled by the admin, AND the user's plan must allow it —
 // paid plans unless byoPro is off, free plans only when byoFree is on.
-// When BYO is not allowed for the plan the step is hidden and excluded
-// from the denominator: requiring a token the user cannot add would
-// deadlock the task.
+// When BYO is not allowed for the plan the step is OPTIONAL: still
+// always visible (so the token can always be added from API Hub) but
+// excluded from quest progress/completion — requiring it would
+// deadlock the task. User decision 2026-12-27: Apify step always
+// visible, Optional badge when not required.
 export function isApifyStepRequired(settings, userPlan) {
   const adCfg = (settings && settings.adTracker) || {};
   if (adCfg.byoEnabled === false) return false;
@@ -89,9 +91,14 @@ export function buildTaskSteps({ providers, counts, unverifiedCounts, requiredKe
       have,
       done: have >= req,
       hasUnverified,
+      optional: false,
     };
   });
-  if (apifyRequired) {
+  // Apify step is ALWAYS visible (admin included) so the token add
+  // section never disappears from API Hub. It only counts toward
+  // quest progress/completion when apifyRequired is true; otherwise
+  // it is optional and taskProgress excludes it.
+  {
     const svc = API_SERVICES[0];
     steps.push({
       kind: 'service',
@@ -105,11 +112,14 @@ export function buildTaskSteps({ providers, counts, unverifiedCounts, requiredKe
       required: svc.requiredKeys,
       have: apifyHave ? 1 : 0,
       done: !!apifyHave,
+      optional: !apifyRequired,
     });
   }
   let currentAssigned = false;
   for (const step of steps) {
-    if (step.done) {
+    if (step.optional && !step.done) {
+      step.state = 'optional';
+    } else if (step.done) {
       step.state = 'done';
     } else if (!currentAssigned) {
       step.state = 'current';
@@ -121,9 +131,11 @@ export function buildTaskSteps({ providers, counts, unverifiedCounts, requiredKe
   return steps;
 }
 
-// Overall progress across all steps (providers + services).
+// Overall progress across REQUIRED steps only. Optional steps (the
+// Apify step when BYO is not required for the plan) are visible but
+// never block quest completion.
 export function taskProgress(steps) {
-  const list = Array.isArray(steps) ? steps : [];
+  const list = (Array.isArray(steps) ? steps : []).filter((s) => !s.optional);
   const total = list.reduce((sum, s) => sum + (Number(s.required) || 1), 0);
   const added = list.reduce(
     (sum, s) => sum + Math.min(Number(s.have) || 0, Number(s.required) || 1),

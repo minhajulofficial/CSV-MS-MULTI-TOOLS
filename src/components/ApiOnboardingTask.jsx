@@ -110,7 +110,7 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   const [trackerStatus, setTrackerStatus] = useState({ loading: false, status: null });
 
   const apifyRequired = isApifyStepRequired(settings, userPlan);
-  const apifyHave = apifyRequired && (hasApifyToken(userDoc) || apifySaved);
+  const apifyHave = hasApifyToken(userDoc) || apifySaved; // always visible; required-ness only affects quest progress
 
   const refresh = useCallback(() => {
     const next = {};
@@ -638,11 +638,14 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                     ) : (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider">Paid</span>
                     )}
+                    {step.optional && (
+                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">Optional (ঐচ্ছিক)</span>
+                    )}
                     {done ? (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-500 text-white font-bold uppercase tracking-wider">Done</span>
                     ) : step.state === 'current' ? (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 font-bold uppercase tracking-wider">In progress</span>
-                    ) : (
+                    ) : step.optional ? null : (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 font-bold uppercase tracking-wider">Up next</span>
                     )}
                     {!done && step.hasUnverified && (
@@ -671,7 +674,7 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                     </div>
                     <span className="text-[11px] font-bold text-gray-600 dark:text-gray-300 whitespace-nowrap">
                       {isService
-                        ? (step.have >= 1 ? 'token saved' : '1 token needed')
+                        ? (step.have >= 1 ? 'token saved' : step.optional ? 'optional token (ঐচ্ছিক টোকেন)' : '1 token needed')
                         : `${step.have} / ${step.required} ${step.have === 1 ? 'key' : 'keys'}`}
                     </span>
                   </div>
