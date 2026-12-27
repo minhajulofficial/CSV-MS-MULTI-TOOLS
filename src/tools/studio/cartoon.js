@@ -2,7 +2,7 @@
 // Steps: ① style model ② AI story (or own script/SRT) ③ characters ④ AI voice (or own voice) ⑤ scene editor ⑥ export.
 import { U } from './core';
 import {
-  WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES,
+  WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES, PROPS,
   newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
 } from './cartoon_art';
 import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, hasVoiceSource, voiceKeyInfo } from './cartoon_ai';
@@ -10,16 +10,17 @@ import { runVoiceBatch } from './cartoon_tts';
 
 const FONT = 'Hind Siliguri';
 const LIGHTS = { day: 'দিন', evening: 'বিকেল / সন্ধ্যা', night: 'রাত', lantern: 'রাত + হারিকেন', horror: 'হরর (অন্ধকার)', flashback: 'ফ্ল্যাশব্যাক (সেপিয়া)' };
-const CAMS = { auto: 'অটো', static: 'স্থির (হালকা ড্রিফট)', zoomIn: 'ধীরে জুম ইন', zoomOut: 'জুম আউট', speaker: 'বক্তার ক্লোজআপ', panLR: 'প্যান →', panRL: 'প্যান ←', shake: 'ঝাঁকুনি (হরর)' };
+const CAMS = { auto: 'অটো', calm: 'শান্ত ধীর জুম (গ্রামের গল্প)', static: 'স্থির (হালকা ড্রিফট)', zoomIn: 'ধীরে জুম ইন', zoomOut: 'জুম আউট', speaker: 'বক্তার ক্লোজআপ', panLR: 'প্যান →', panRL: 'প্যান ←', shake: 'ঝাঁকুনি (হরর)' };
 const TRANS = { cut: 'কাট', fade: 'কালো ফেড', flash: 'সাদা ফ্ল্যাশ', slide: 'স্লাইড', zoom: 'জুম' };
 const SFX = { none: '—', knock: 'দরজায় টোকা', thunder: 'বজ্রপাত', heartbeat: 'হার্টবিট', whoosh: 'হুশ', pop: 'পপ', ding: 'টুং', rain: 'বৃষ্টি (পুরো দৃশ্য)', wind: 'বাতাস (পুরো দৃশ্য)' };
 const LAYOUTS = { icons: 'আইকন সারি', bullets: 'পয়েন্ট লিস্ট', counter: 'সংখ্যা গোনা', compare: 'তুলনা বার', table: 'হিসাব টেবিল' };
-const TYPES = { story: 'গল্পের দৃশ্য', info: 'ইনফো / হিসাব', title: 'টাইটেল কার্ড', outro: 'শেষ (সাবস্ক্রাইব)' };
+const TYPES = { story: 'গল্পের দৃশ্য', chat: 'ফোন চ্যাট', info: 'ইনফো / হিসাব', title: 'টাইটেল কার্ড', outro: 'শেষ (সাবস্ক্রাইব)' };
 const SUBS = { auto: 'মডেল অনুযায়ী (অটো)', bubble: 'স্পিচ বাবল', bottom: 'নিচে সাবটাইটেল', karaoke: 'বড় ক্যাপশন (শব্দ হাইলাইট)', none: 'কিছু না' };
 const EXPR_BN = { neutral: 'স্বাভাবিক', happy: 'হাসি', laugh: 'অট্টহাসি', sad: 'দুঃখ', cry: 'কান্না', angry: 'রাগ', surprised: 'অবাক', scared: 'ভয়', worried: 'চিন্তিত', thinking: 'ভাবনা', sleepy: 'ঘুম ঘুম', creepy: 'ভৌতিক হাসি' };
 const POSE_BN = { idle: 'দাঁড়িয়ে', talk: 'কথা বলার ভঙ্গি', point: 'আঙুল দেখানো', wave: 'হাত নাড়া', think: 'চিন্তা', hips: 'কোমরে হাত', handsUp: 'দুই হাত উপরে', shrug: 'কাঁধ ঝাঁকানো', pray: 'দোয়া/মিনতি', phone: 'ফোনে', cry: 'চোখ মোছা', arms: 'হাত ভাঁজ', run: 'দৌড়', sit: 'বসা', lie: 'শোয়া', bag: 'কাঁধে ব্যাগ', umbrella: 'ছাতা ধরা' };
 const PRESETS = {
-  'বাবা': { age: 'adult', hair: 'short', outfit: 'panjabi', top: '#f1ece0', bottom: 'lungi', bottomColor: '#3f6a8f', beard: 'mustache' },
+  'বাবা': { age: 'old', hair: 'bald', hairColor: '#e6e6e6', outfit: 'panjabi', top: '#f1ece0', bottom: 'lungi', bottomColor: '#3f6a8f', beard: 'white', glasses: true },
+  'শিক্ষক': { age: 'adult', hair: 'side', outfit: 'panjabi', top: '#e8dfc8', bottom: 'pajama', bottomColor: '#ffffff', beard: 'mustache', glasses: true, prop: 'redpen' },
   'মা': { age: 'adult', female: true, hair: 'bun', outfit: 'sari', top: '#3f8a7a' },
   'দাদা': { age: 'old', hair: 'bald', hairColor: '#e6e6e6', outfit: 'vest', top: '#eee4cc', bottom: 'lungi', bottomColor: '#5a7a4a', beard: 'white', gamcha: 'shoulder', glasses: true },
   'দাদি': { age: 'old', female: true, hair: 'bun', hairColor: '#d6d6d6', outfit: 'sari', top: '#f1f1ea' },
@@ -41,7 +42,7 @@ const PRESETS = {
   'বউ': { age: 'adult', female: true, hair: 'bun', outfit: 'sari', top: '#c0172a', bindi: true },
   'বর': { age: 'adult', hair: 'side', outfit: 'panjabi', top: '#f3e5c0', bottom: 'pajama', bottomColor: '#ffffff' },
 };
-const KEY_BG = [[/মসজিদ/, 'mosque'], [/মাদ্রাসা/, 'madrasa'], [/চায়ের দোকান|চা স্টল|চায়ের স্টল/, 'teastall'], [/নদীর ঘাট|নৌকা|ঘাট/, 'ghat'], [/প্রাসাদ|রাজবাড়ি/, 'palace'], [/রেলস্টেশন|স্টেশন|ট্রেন/, 'station'], [/বিয়েবাড়ি|বিয়ে বাড়ি/, 'wedding'], [/ছাদ/, 'rooftop'], [/খেলার মাঠ/, 'playground'], [/হাট/, 'haat'], [/রান্না|চুলা/, 'kitchen'], [/খাবার টেবিল|খাইতে বস|খেতে বস/, 'dining'], [/শোবার|বিছানা/, 'bedroom'], [/উঠান|উঠোন/, 'yard'], [/দোকান/, 'shop'], [/বাজার/, 'market'], [/স্কুল|ক্লাস/, 'school'], [/হাসপাতাল|ডাক্তার/, 'hospital'], [/অফিস/, 'office'], [/শহর|ঢাকা/, 'city'], [/রাস্তা|রিকশা/, 'road'], [/কবর|গোরস্থান|শ্মশান/, 'graveyard'], [/পুকুর/, 'pond'], [/ক্ষেত|মাঠ|নদী/, 'field'], [/ঘরে|টিভি/, 'living']];
+const KEY_BG = [[/বৃদ্ধাশ্রম/, 'oldage'], [/মসজিদ/, 'mosque'], [/মাদ্রাসা/, 'madrasa'], [/চায়ের দোকান|চা স্টল|চায়ের স্টল/, 'teastall'], [/নদীর ঘাট|নৌকা|ঘাট/, 'ghat'], [/প্রাসাদ|রাজবাড়ি/, 'palace'], [/রেলস্টেশন|স্টেশন|ট্রেন/, 'station'], [/বিয়েবাড়ি|বিয়ে বাড়ি/, 'wedding'], [/ছাদ/, 'rooftop'], [/খেলার মাঠ/, 'playground'], [/হাট/, 'haat'], [/রান্না|চুলা/, 'kitchen'], [/খাবার টেবিল|খাইতে বস|খেতে বস/, 'dining'], [/শোবার|বিছানা/, 'bedroom'], [/উঠান|উঠোন/, 'yard'], [/দোকান/, 'shop'], [/বাজার/, 'market'], [/স্কুল|ক্লাস/, 'school'], [/হাসপাতাল|ডাক্তার/, 'hospital'], [/অফিস/, 'office'], [/শহর|ঢাকা/, 'city'], [/রাস্তা|রিকশা/, 'road'], [/কবর|গোরস্থান|শ্মশান/, 'graveyard'], [/পুকুর/, 'pond'], [/ক্ষেত|মাঠ|নদী/, 'field'], [/ঘরে|টিভি/, 'living']];
 const KEY_LIGHT = [[/ভূত|জ্বিন|অশরীরী|নিশি|পেত্নী/, 'horror'], [/হারিকেন|কুপি|লন্ঠন/, 'lantern'], [/রাত|রাইত|মাঝরাত/, 'night'], [/সন্ধ্যা|বিকাল|বিকেল/, 'evening'], [/ছোটবেলা|মনে পড়|নব্বই/, 'flashback']];
 const KEY_EXPR = [[/কান্দ|কাঁদ|চোখে পানি/, 'cry'], [/হাহা|হাসতে হাসতে/, 'laugh'], [/হাস|খুশি|আনন্দ/, 'happy'], [/রাগ|চিল্লা|ধমক/, 'angry'], [/ভয়|আতঙ্ক/, 'scared'], [/অবাক/, 'surprised'], [/চিন্তা/, 'worried'], [/দুঃখ|কষ্ট|মন খারাপ/, 'sad']];
 const KEY_SFX = [[/দরজায়|টোকা|ঠক ঠক/, 'knock'], [/বজ্র|ঠাডা/, 'thunder'], [/বৃষ্টি/, 'rain'], [/বাতাস|ঝড়/, 'wind'], [/বুক ধড়ফড়/, 'heartbeat']];
@@ -53,9 +54,11 @@ const back = (x) => { const c1 = 1.7; return 1 + (c1 + 1) * (x - 1) ** 3 + c1 * 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const layoutX = (n) => ([[0.5], [0.36, 0.64], [0.26, 0.5, 0.74], [0.2, 0.4, 0.6, 0.8]][Math.min(n, 4) - 1] || [0.5]);
 const estDur = (txt) => Math.max(1.8, String(txt || '').length * 0.075 + 0.6);
-const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', particles: 'auto', type: 'story', info: { title: '', layout: 'icons', lines: '' }, ...o });
+const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', particles: 'auto', type: 'story', frame: 'auto', info: { title: '', layout: 'icons', lines: '' }, chat: { kind: 'group', title: '', members: '', messages: [] }, ...o });
+const bnNum = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
 
 function demoProject(model = 'family') {
+  if (model === 'village') return villageDemoProject();
   const chars = DEMO_CHARS().map((c, i) => ({ ...c, voice: c.female ? VOICES.female[i % 5] : VOICES.male[i % 5], voiceStyle: '' }));
   const cast = (ids, ex = {}) => ids.map((cid, i) => ({ cid, x: layoutX(ids.length)[i], expr: ex[cid] || 'neutral', pose: 'idle', dir: layoutX(ids.length)[i] < 0.5 ? 1 : -1, enter: 'none' }));
   const list = [
@@ -69,7 +72,48 @@ function demoProject(model = 'family') {
     baseScene({ type: 'outro', text: '', end: 4 }),
   ];
   let acc = 0; list.forEach((s) => { const d = s.type === 'title' ? 3 : s.type === 'outro' ? 4 : s.type === 'info' ? 5 : estDur(s.text); s.start = acc; s.end = acc + d; acc += d; });
-  return { model, genre: 'family', chars, scenes: list, story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'জানালার ওপাশের টিভি', seo: null, thumb: { title: 'জানালার ওপাশের টিভি', sub: 'পুরা গল্প' } }, settings: { subs: 'auto', subSize: 1, watermark: '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'warm storyteller, calm', autoLook: true, gestures: true } };
+  return { model, genre: 'family', chars, scenes: list, story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'জানালার ওপাশের টিভি', seo: null, thumb: { title: 'জানালার ওপাশের টিভি', sub: 'পুরা গল্প' } }, settings: { subs: 'auto', subSize: 1, watermark: '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'warm storyteller, calm', autoLook: true, gestures: true, episode: 1, episodeBadge: true } };
+}
+
+// গ্রামের গল্প demo: narration-only, waist-up, chat moment, পর্ব badge —
+// the exact shape AI ingest produces for this model, so the model preview
+// card and a fresh project both show the real look.
+function villageDemoProject() {
+  const base = DEMO_CHARS();
+  const chars = [
+    { ...base[0], name: 'আব্বা', outfit: 'panjabi', top: '#f1ece0', beard: 'white', gamcha: 'none', prop: 'envelope', voice: VOICES.male[0], voiceStyle: '' },
+    { ...base[1], voice: VOICES.female[0], voiceStyle: '' },
+    { ...base[2], name: 'আমি', voice: VOICES.male[1], voiceStyle: '' },
+    { id: 'sir', name: 'স্যার', rig: 'round', age: 'adult', female: false, skin: '#eec39a', hair: 'side', hairColor: '#1b1410', outfit: 'panjabi', top: '#e8dfc8', bottom: 'pajama', bottomColor: '#ffffff', glasses: true, beard: 'mustache', gamcha: 'none', bindi: false, ghost: false, prop: 'redpen', voice: VOICES.male[2], voiceStyle: '' },
+    { id: 'chatro', name: 'ছাত্র', rig: 'round', age: 'teen', female: false, skin: '#e0ac7e', hair: 'short', hairColor: '#1b1410', outfit: 'school', top: '#ffffff', bottom: 'pants', bottomColor: '#25344f', glasses: false, beard: 'none', gamcha: 'none', bindi: false, ghost: false, prop: 'book', voice: VOICES.male[3], voiceStyle: '' },
+  ];
+  const cast = (ids, ex = {}, poses = {}) => ids.map((cid, i) => ({ cid, x: layoutX(ids.length)[i], expr: ex[cid] || 'neutral', pose: poses[cid] || 'idle', dir: layoutX(ids.length)[i] < 0.5 ? 1 : -1, enter: 'none' }));
+  const list = [
+    baseScene({ type: 'title', text: 'বাবার শেষ চিঠি', emotion: 'যে চিঠিটা আমি কোনোদিন খুলি নাই…', bg: 'yard', end: 3 }),
+    baseScene({ text: 'বাবা চুপচাপ উঠোনে বসে ছেলের ফোনের অপেক্ষায়…', bg: 'yard', cast: cast(['abba'], { abba: 'sad' }) }),
+    baseScene({ text: 'স্যার লাল কলমে খাতা দেখতেন, আর বলতেন — মানুষ হ আগে।', bg: 'school', cast: cast(['sir', 'chatro'], { sir: 'neutral', chatro: 'happy' }, { sir: 'point' }) }),
+    baseScene({ text: 'নদীর ঘাটে মা দাঁড়িয়ে থাকত, নৌকা আসলেই হাসত।', bg: 'ghat', light: 'evening', cast: cast(['amma', 'abba'], { amma: 'happy', abba: 'neutral' }) }),
+    baseScene({
+      type: 'chat', text: 'গ্রুপে সবাই আছে, শুধু আব্বাই নেই…', bg: 'yard', cast: cast(['rafi'], { rafi: 'sad' }, { rafi: 'phone' }),
+      chat: {
+        kind: 'group', title: 'আব্বার খরচ', members: '৪ জন সদস্য',
+        messages: [
+          { name: 'বড় ছেলে', text: 'আব্বার ওষুধের টাকা পাঠালাম।', mine: false },
+          { name: 'আমি', text: 'আলহামদুলিল্লাহ। আমি বাজার করব।', mine: true },
+          { name: 'মেয়ে', text: 'আব্বা খেয়েছেন তো ঠিকমতো?', mine: false },
+          { name: 'মা', text: 'তোরা চিন্তা করিস না, আমি আছি।', mine: false },
+        ],
+      },
+    }),
+    baseScene({ text: 'বৃদ্ধাশ্রমের বারান্দায় বাবা একা বসে ছিলেন, হাতে সেই চিঠি।', bg: 'oldage', light: 'evening', cast: cast(['abba'], { abba: 'cry' }, { abba: 'sit' }) }),
+    baseScene({ type: 'outro', text: '', end: 4 }),
+  ];
+  let acc = 0; list.forEach((sc) => { const d = sc.type === 'title' ? 3 : sc.type === 'outro' ? 4 : Math.max(estDur(sc.text), sc.type === 'chat' ? 5 : 0); sc.start = acc; sc.end = acc + d; acc += d; });
+  return {
+    model: 'village', genre: 'village', chars, scenes: list,
+    story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'বাবার শেষ চিঠি', hook: 'যে চিঠিটা আমি কোনোদিন খুলি নাই…', seo: null, thumb: { title: 'বাবার শেষ চিঠি!', sub: 'পর্ব ১' } },
+    settings: { subs: 'auto', subSize: 1, watermark: '', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'emotional first-person storyteller, slow, voice breaking', autoLook: true, gestures: false, episode: 1, episodeBadge: true },
+  };
 }
 
 // ── audio helpers ──
@@ -117,8 +161,14 @@ export function mount(root) {
   const aspect = () => { const el = $('[data-x="aspect"]'); return el ? el.value : '16:9'; };
   const dims = (h) => { const a = aspect(); if (a === '9:16') return [h, Math.round((h * 16) / 9) & ~1]; if (a === '1:1') return [h, h]; return [Math.round((h * 16) / 9) & ~1, h]; };
   const bgImg = (id, night) => { const k = `${id}|${night}|${P.model}`; if (!bgCache.has(k)) { const c = U.canvas(WW, WH); drawBg(c.getContext('2d'), id, night, { style: P.model }); bgCache.set(k, c); } return bgCache.get(k); };
-  const subsMode = () => (P.settings.subs === 'auto' ? { family: 'bubble', horror: 'bubble', explainer: 'karaoke' }[P.model] : P.settings.subs);
-  const autoParticles = (sc) => { if (sc.particles && sc.particles !== 'auto') return sc.particles; if (sc.sfx === 'rain') return 'rain'; if (sc.light === 'horror') return 'fog'; if ((sc.light === 'night' || sc.light === 'lantern') && isOutdoor(sc.bg)) return 'fireflies'; if (P.model === 'explainer') return 'none'; if (sc.light === 'flashback' || (!isOutdoor(sc.bg) && sc.light === 'day')) return 'dust'; return 'none'; };
+  // গ্রামের গল্প fake depth of field: the background is painted once at
+  // third resolution and upscaled with smoothing when drawn, so it sits
+  // soft behind the sharp characters. Deterministic (no ctx.filter), so
+  // preview, export and thumbnails match frame for frame; ambient bg
+  // motion is intentionally frozen — the calm preset.
+  const bgImgSoft = (id, night) => { const k = `soft|${id}|${night}|${P.model}`; if (!bgCache.has(k)) { const c = U.canvas(Math.round(WW / 3), Math.round(WH / 3)); const x = c.getContext('2d'); x.scale(1 / 3, 1 / 3); drawBg(x, id, night, { style: P.model }); bgCache.set(k, c); } return bgCache.get(k); };
+  const subsMode = () => (P.settings.subs === 'auto' ? { family: 'bubble', village: 'karaoke', horror: 'bubble', explainer: 'karaoke' }[P.model] : P.settings.subs);
+  const autoParticles = (sc) => { if (sc.particles && sc.particles !== 'auto') return sc.particles; if (sc.sfx === 'rain') return 'rain'; if (sc.light === 'horror') return 'fog'; if ((sc.light === 'night' || sc.light === 'lantern') && isOutdoor(sc.bg)) return 'fireflies'; if (P.model === 'explainer') return 'none'; if (P.model === 'village' && (sc.light === 'day' || sc.light === 'evening')) return 'none'; if (sc.light === 'flashback' || (!isOutdoor(sc.bg) && sc.light === 'day')) return 'dust'; return 'none'; };
 
   // ── text helpers ──
   const stripName = (txt) => { const m = String(txt || '').match(/^\s*([^:：\n]{1,24})[:：]\s*(.*)$/s); if (m && P.chars.some((c) => c.name === m[1].trim())) return m[2]; return txt || ''; };
@@ -128,10 +178,11 @@ export function mount(root) {
   // ── camera ──
   function camRect(sc, idx, local, dur, W, H, focus) {
     const A = W / H; let bw; let bh; if (A >= WW / WH) { bw = WW; bh = WW / A; } else { bh = WH; bw = WH * A; }
-    let mode = sc.cam; if (mode === 'auto') mode = sc.cast.length <= 1 ? ['zoomIn', 'static', 'speaker'][idx % 3] : ['static', 'speaker', 'zoomIn', 'static', 'panLR', 'speaker'][idx % 6];
+    let mode = sc.cam; if (mode === 'auto') mode = P.model === 'village' ? 'calm' : sc.cast.length <= 1 ? ['zoomIn', 'static', 'speaker'][idx % 3] : ['static', 'speaker', 'zoomIn', 'static', 'panLR', 'speaker'][idx % 6];
     const p = ease(clamp(local / Math.max(0.1, dur), 0, 1)); let z = 1; let cx = WW / 2; let cy = WH / 2;
     const fx = focus ? focus[0] : WW / 2; const fy = focus ? focus[1] : WH / 2;
     if (A < 1) cx = fx;
+    if (mode === 'calm') { z = 1 + 0.07 * p; cx += (fx - cx) * p * 0.25; }
     if (mode === 'static') { z = 1.02 + 0.04 * p; cx += (idx % 2 ? 1 : -1) * 30 * p; }
     if (mode === 'zoomIn') { z = 1 + 0.18 * p; cx += (fx - cx) * p * 0.6; }
     if (mode === 'zoomOut') { z = 1.18 - 0.16 * p; cx = fx + (cx - fx) * p; }
@@ -164,8 +215,10 @@ export function mount(root) {
     if (sc.type === 'info') drawInfo(c, W, H, sc, local, u);
     else if (sc.type === 'title') drawTitle(c, W, H, sc, local, u, idx);
     else if (sc.type === 'outro') drawOutro(c, W, H, sc, local, u, tt);
+    else if (sc.type === 'chat') drawChat(c, W, H, sc, idx, local, dur, u, tt);
     else drawStory(c, W, H, sc, idx, local, dur, u, tt);
     c.restore();
+    if (P.model === 'village' && S.episodeBadge && sc.type !== 'outro') drawEpisodeBadge(c, W, H, u);
     if (S.watermark) { c.font = `700 ${18 * u}px "${FONT}", sans-serif`; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, H - 44 * u, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, H - 23 * u); }
     if ((tr === 'fade' || tr === 'flash') && local < 0.35) { c.fillStyle = tr === 'flash' ? `rgba(255,255,255,${1 - local / 0.35})` : `rgba(0,0,0,${1 - local / 0.35})`; c.fillRect(0, 0, W, H); }
     const nx = sc0[idx + 1]; if (nx && nx.trans === 'fade' && dur - local < 0.3) { c.fillStyle = `rgba(0,0,0,${1 - (dur - local) / 0.3})`; c.fillRect(0, 0, W, H); }
@@ -176,18 +229,32 @@ export function mount(root) {
     const pos = sc.cast.map((k) => { let x = k.x * WW; let walk = null; const ent = k.enter || 'none'; if ((ent === 'left' || ent === 'right') && local < 1.6) { const p = ease(local / 1.6); const from = ent === 'left' ? -160 : WW + 160; x = from + (x - from) * p; walk = local * 1.6; } if (ent === 'exitL' || ent === 'exitR') { const ts = dur - 1.6; if (local > ts) { const p = ease((local - ts) / 1.6); const to = ent === 'exitL' ? -200 : WW + 200; x += (to - x) * p; walk = local * 1.6; } } return { k, x, walk, dir: walk != null ? (ent === 'left' || ent === 'exitR' ? 1 : -1) : k.dir || 1 }; });
     const spk = pos.find((q) => q.k.cid === sc.speaker);
     if (S.autoLook && spk) pos.forEach((q) => { if (q !== spk && q.walk == null) q.dir = spk.x >= q.x ? 1 : -1; });
-    const focus = spk ? [spk.x, GROUND - 330] : pos.length ? [pos.reduce((a, q) => a + q.x, 0) / pos.length, GROUND - 300] : null;
+    // গ্রামের গল্প framing: centred waist-up (one character) / two-shot
+    // (two), full-body only for wide scenes (3+ cast, run/lie/sit, or the
+    // editor's frame:'full'). Positions are overridden visually; the
+    // stored cast x is untouched, so switching model restores the layout.
+    const village = P.model === 'village';
+    const waist = village && sc.frame !== 'full' && pos.length >= 1 && pos.length <= 2
+      && pos.every((q) => q.walk == null && !['run', 'lie', 'sit'].includes(q.k.pose));
+    if (waist) pos.forEach((q, i) => { q.x = WW / 2 + (pos.length === 2 ? (i === 0 ? -1 : 1) * (W < H ? 140 : 285) : 0); });
+    const focus = spk ? [spk.x, GROUND - (waist ? 260 : 330)] : pos.length ? [pos.reduce((a, q) => a + q.x, 0) / pos.length, GROUND - (waist ? 260 : 300)] : null;
     const cr = camRect(sc, idx, local, dur, W, H, focus); const sx = W / cr.w; const sy = H / cr.h;
     // background with light parallax (moves ~12% less than the characters)
     const par = (cr.x + cr.w / 2 - WW / 2) * 0.12;
-    c.save(); c.transform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy); if (ANIMATED_BGS.includes(sc.bg)) drawBg(c, sc.bg, night && isOutdoor(sc.bg), { style: P.model, t: tt, par }); else c.drawImage(bgImg(sc.bg, night && isOutdoor(sc.bg)), par - 24, -12, WW + 48, WH + 24);
+    c.save(); c.transform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy);
+    if (village) { c.imageSmoothingEnabled = true; c.drawImage(bgImgSoft(sc.bg, night && isOutdoor(sc.bg)), par - 24, -12, WW + 48, WH + 24); }
+    else if (ANIMATED_BGS.includes(sc.bg)) drawBg(c, sc.bg, night && isOutdoor(sc.bg), { style: P.model, t: tt, par });
+    else c.drawImage(bgImg(sc.bg, night && isOutdoor(sc.bg)), par - 24, -12, WW + 48, WH + 24);
     const heads = {}; const talking = talkAt(sc, tt);
+    // waist-up crop: legs/feet are clipped where the karaoke backing sits
+    if (waist) { c.save(); c.beginPath(); c.rect(-200, -200, WW + 400, 916); c.clip(); }
     pos.forEach((q) => {
       const ch = charById(q.k.cid); if (!ch) return; const seed = (ch.id.charCodeAt(1) || 3) * 0.37; const blink = ((tt + seed) % 3.6) < 0.13; const isSp = sc.speaker === ch.id;
       let pose = q.walk != null ? 'idle' : q.k.pose; if (S.gestures && isSp && pose === 'idle' && talking > 0.05) pose = Math.floor((local + seed) / 1.7) % 3 === 1 ? 'talk' : 'idle';
       const mouth = isSp && talking > 0.08 ? mouthShapeFor(talking, tt, seed) : undefined;
-      const r = drawChar(c, ch, q.x, GROUND, 1.45, { expr: q.k.expr, pose, talk: isSp ? talking : 0, mouth, blink, dir: q.dir, t: tt, walk: q.walk, nod: isSp }); heads[ch.id] = r;
+      const r = drawChar(c, ch, q.x, waist ? GROUND + 48 : GROUND, waist ? (pos.length === 2 ? 1.62 : 2.05) : 1.45, { expr: q.k.expr, pose, talk: isSp ? talking : 0, mouth, blink, dir: q.dir, t: tt, walk: q.walk, nod: isSp, cel: village }); heads[ch.id] = r;
     });
+    if (waist) c.restore();
     c.restore();
     const toScreen = (x, y) => [(x - cr.x) * sx, (y - cr.y) * sy];
     const glow = spk && heads[spk.k.cid] ? toScreen(heads[spk.k.cid].headX, heads[spk.k.cid].headY) : null;
@@ -205,14 +272,147 @@ export function mount(root) {
       const tx = clamp(hx, bx + 24 * u, bx + bw - 24 * u); c.beginPath(); c.moveTo(tx - 12 * u, by + bh - 2); c.lineTo(clamp(hx, tx - 30 * u, tx + 30 * u), by + bh + 24 * u); c.lineTo(tx + 12 * u, by + bh - 2); c.fill(); c.stroke(); c.fillRect(tx - 10 * u, by + bh - 6 * u, 20 * u, 8 * u);
       c.fillStyle = dark ? '#f3f3f3' : '#1b1410'; c.textAlign = 'center'; lines.forEach((l, i) => c.fillText(l, bx + bw / 2, by + pad * 0.7 + fs * 0.68 + i * fs * 1.35)); c.restore();
     } else if (mode === 'karaoke') {
-      const kfs = fs * 1.25; c.font = `800 ${kfs}px "${FONT}", sans-serif`; const maxW = W * 0.84; const pg = pageAt(txt, local, dur, c, maxW, 2); const prog = clamp((local / dur - pg.a) / Math.max(0.01, pg.b - pg.a), 0, 1);
-      const words = pg.lines.join(' ').split(/\s+/); const cur = Math.min(words.length - 1, Math.floor(prog * words.length)); let wi = 0; const baseY = H - (W < H ? H * 0.26 : 92 * u) - (pg.lines.length - 1) * kfs * 1.25;
-      pg.lines.forEach((ln, li) => { const ws = ln.split(/\s+/); const widths = ws.map((w) => c.measureText(`${w} `).width); const tw = widths.reduce((a, b) => a + b, 0); let x = W / 2 - tw / 2; const y = baseY + li * kfs * 1.25; c.textAlign = 'left';
-        ws.forEach((w, k) => { const on = wi === cur; const done = wi < cur; c.lineWidth = 9 * u; c.strokeStyle = '#000'; c.lineJoin = 'round'; if (on) { c.fillStyle = '#e02a2a'; c.beginPath(); c.roundRect(x - 6 * u, y - kfs * 0.62, widths[k] - c.measureText(' ').width + 12 * u, kfs * 1.2, 8 * u); c.fill(); } c.strokeText(w, x, y); c.fillStyle = on ? '#ffffff' : done ? '#ffe14d' : '#ffffff'; c.fillText(w, x, y); x += widths[k]; wi += 1; }); });
+      drawKaraoke(c, W, H, txt, local, dur, u);
     } else {
       const maxW = W * 0.86; const pg = pageAt(txt, local, dur, c, maxW, 2); c.textAlign = 'center'; const base = H - (W < H ? H * 0.24 : 60 * u) - (pg.lines.length - 1) * fs * 1.3;
       pg.lines.forEach((l, i) => { const y = base + i * fs * 1.3; c.lineWidth = 7 * u; c.strokeStyle = 'rgba(0,0,0,.9)'; c.lineJoin = 'round'; c.strokeText(l, W / 2, y); c.fillStyle = spk ? '#ffe066' : P.model === 'horror' ? '#f1e6e6' : '#ffffff'; c.fillText(l, W / 2, y); });
     }
+  }
+
+  // Karaoke word-highlight captions. Timing is linear across the scene
+  // (equal slice per word — no TTS word-boundary data in this round).
+  // গ্রামের গল্প style: bold white, black outline, current word in a
+  // pink box with a white dashed border, done words stay white, on a
+  // dark backing pill in the lower third. Other models keep the solid
+  // red box + yellow done-words.
+  function drawKaraoke(c, W, H, txt, local, dur, u) {
+    const S = P.settings; const village = P.model === 'village';
+    const fs = 34 * u * (S.subSize || 1); const kfs = fs * 1.25;
+    c.font = `800 ${kfs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
+    const maxW = W * 0.84; const pg = pageAt(txt, local, dur, c, maxW, 2);
+    const prog = clamp((local / dur - pg.a) / Math.max(0.01, pg.b - pg.a), 0, 1);
+    const words = pg.lines.join(' ').split(/\s+/); const cur = Math.min(words.length - 1, Math.floor(prog * words.length));
+    let wi = 0; const baseY = H - (W < H ? H * 0.26 : 92 * u) - (pg.lines.length - 1) * kfs * 1.25;
+    if (village) {
+      const lw = Math.max(...pg.lines.map((ln) => c.measureText(ln).width));
+      const bw = Math.min(W * 0.94, lw + 56 * u); const bh = pg.lines.length * kfs * 1.25 + 30 * u;
+      c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W / 2 - bw / 2, baseY - kfs * 0.72, bw, bh, 22 * u); c.fill();
+    }
+    pg.lines.forEach((ln, li) => { const ws = ln.split(/\s+/); const widths = ws.map((w) => c.measureText(`${w} `).width); const tw = widths.reduce((a, b) => a + b, 0); let x = W / 2 - tw / 2; const y = baseY + li * kfs * 1.25; c.textAlign = 'left';
+      ws.forEach((w, k) => { const on = wi === cur; const done = wi < cur; c.lineWidth = 9 * u; c.strokeStyle = '#000'; c.lineJoin = 'round';
+        if (on) { const bx = x - 6 * u; const by = y - kfs * 0.68; const bw2 = widths[k] - c.measureText(' ').width + 12 * u; const bh2 = kfs * 1.32;
+          c.fillStyle = village ? '#e91e63' : '#e02a2a'; c.beginPath(); c.roundRect(bx, by, bw2, bh2, 8 * u); c.fill();
+          if (village) { c.strokeStyle = '#ffffff'; c.lineWidth = 3 * u; c.setLineDash([7 * u, 5 * u]); c.beginPath(); c.roundRect(bx, by, bw2, bh2, 8 * u); c.stroke(); c.setLineDash([]); c.lineWidth = 9 * u; c.strokeStyle = '#000'; } }
+        c.strokeText(w, x, y); c.fillStyle = on ? '#ffffff' : done && !village ? '#ffe14d' : '#ffffff'; c.fillText(w, x, y); x += widths[k]; wi += 1; }); });
+  }
+
+  // Red পর্ব badge (top-right) + series pill (top-left), গ্রামের গল্প only.
+  function drawEpisodeBadge(c, W, H, u) {
+    const ep = Math.max(1, Math.round(P.settings.episode) || 1);
+    const fs = 32 * u; c.font = `800 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
+    const label = `পর্ব ${bnNum(ep)}`; const tw = c.measureText(label).width;
+    const bw = tw + 44 * u; const bh = fs * 1.55; const bx = W - bw - 20 * u; const by = 20 * u;
+    c.save(); c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 8 * u; c.shadowOffsetY = 3 * u;
+    c.fillStyle = '#d6202a'; c.beginPath(); c.roundRect(bx, by, bw, bh, bh / 2); c.fill(); c.restore();
+    c.strokeStyle = '#ffffff'; c.lineWidth = 3.5 * u; c.beginPath(); c.roundRect(bx, by, bw, bh, bh / 2); c.stroke();
+    c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.fillText(label, bx + bw / 2, by + bh / 2 + 2 * u);
+    const sLabel = 'গ্রামের গল্প'; const sw = c.measureText(sLabel).width + 40 * u;
+    c.fillStyle = 'rgba(10,61,44,.92)'; c.beginPath(); c.roundRect(20 * u, by, sw, bh, bh / 2); c.fill();
+    c.strokeStyle = '#ffffff'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(20 * u, by, sw, bh, bh / 2); c.stroke();
+    c.fillStyle = '#ffd400'; c.fillText(sLabel, 20 * u + sw / 2, by + bh / 2 + 2 * u);
+  }
+
+  // Phone chat overlay scene (গ্রামের গল্প): big phone in hand over a
+  // blurred background, group or single chat, speaker-labelled bubbles
+  // appearing one by one in sync with the narration line.
+  function drawChat(c, W, H, sc, idx, local, dur, u, tt) {
+    const night = ['night', 'lantern', 'horror'].includes(sc.light);
+    const img = bgImgSoft(sc.bg, night && isOutdoor(sc.bg));
+    const cover = Math.max(W / WW, H / WH) * 1.04;
+    c.imageSmoothingEnabled = true;
+    c.drawImage(img, (W - WW * cover) / 2, (H - WH * cover) / 2, WW * cover, WH * cover);
+    c.fillStyle = 'rgba(0,0,0,.30)'; c.fillRect(0, 0, W, H);
+    drawLight(c, W, H, sc.light, tt, null);
+    const chat = sc.chat || { kind: 'group', title: '', members: '', messages: [] };
+    const msgs = (chat.messages || []).filter((m) => m && m.text);
+    const portrait = W < H;
+    const ph = portrait ? H * 0.68 : H * 0.86; const pw = portrait ? W * 0.84 : ph * 0.52;
+    const px = (W - pw) / 2; const py = portrait ? H * 0.045 : H * 0.03;
+    const skin = (sc.cast[0] && charById(sc.cast[0].cid) && charById(sc.cast[0].cid).skin) || '#c98e5f';
+    // fingers gripping the left edge + thumb on the right (phone in hand)
+    c.save();
+    for (let i = 0; i < 4; i += 1) {
+      const fy = py + ph * (0.30 + i * 0.155);
+      c.fillStyle = skin; c.strokeStyle = '#2a1d14'; c.lineWidth = 4 * u;
+      c.beginPath(); c.roundRect(px - 52 * u, fy, 92 * u, 52 * u, 26 * u); c.fill(); c.stroke();
+      c.fillStyle = 'rgba(255,235,220,.75)'; c.beginPath(); c.ellipse(px - 28 * u, fy + 26 * u, 15 * u, 11 * u, 0, 0, Math.PI * 2); c.fill();
+    }
+    c.fillStyle = skin; c.strokeStyle = '#2a1d14'; c.lineWidth = 4 * u;
+    c.beginPath(); c.roundRect(px + pw - 34 * u, py + ph * 0.42, 66 * u, ph * 0.30, 32 * u); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(255,235,220,.75)'; c.beginPath(); c.ellipse(px + pw - 4 * u, py + ph * 0.50, 14 * u, 20 * u, 0, 0, Math.PI * 2); c.fill();
+    c.restore();
+    // phone body + screen
+    c.save(); c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 24 * u; c.shadowOffsetY = 8 * u;
+    c.fillStyle = '#14181d'; c.beginPath(); c.roundRect(px, py, pw, ph, 44 * u); c.fill(); c.restore();
+    const sx = px + 12 * u; const sy = py + 12 * u; const sw = pw - 24 * u; const sh = ph - 24 * u;
+    c.save(); c.beginPath(); c.roundRect(sx, sy, sw, sh, 34 * u); c.clip();
+    c.fillStyle = '#ece5dd'; c.fillRect(sx, sy, sw, sh);
+    c.fillStyle = 'rgba(120,100,80,.10)';
+    for (let gx = 0; gx < 8; gx += 1) for (let gy = 0; gy < 14; gy += 1) { c.beginPath(); c.arc(sx + 30 * u + gx * (sw / 7.4), sy + 130 * u + gy * (sh / 13.5), 3 * u, 0, Math.PI * 2); c.fill(); }
+    // header
+    const hh = 104 * u;
+    c.fillStyle = '#075e54'; c.fillRect(sx, sy, sw, hh);
+    const title = chat.title || (chat.kind === 'single' ? 'আব্বা' : 'পরিবার');
+    c.fillStyle = '#f0b43c'; c.beginPath(); c.arc(sx + 56 * u, sy + hh / 2, 36 * u, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#ffffff'; c.lineWidth = 3 * u; c.stroke();
+    c.fillStyle = '#5a3a10'; c.font = `800 ${38 * u}px "${FONT}", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(title.slice(0, 1), sx + 56 * u, sy + hh / 2 + 2 * u);
+    c.textAlign = 'left'; c.fillStyle = '#ffffff'; c.font = `800 ${36 * u}px "${FONT}", sans-serif`;
+    c.fillText(title, sx + 108 * u, sy + hh / 2 - 20 * u);
+    c.fillStyle = 'rgba(255,255,255,.82)'; c.font = `600 ${26 * u}px "${FONT}", sans-serif`;
+    c.fillText(chat.members || (chat.kind === 'single' ? 'অনলাইন' : ''), sx + 108 * u, sy + hh / 2 + 24 * u);
+    c.fillStyle = '#ffffff';
+    [-1, 0, 1].forEach((i) => { c.beginPath(); c.arc(sx + sw - 34 * u, sy + hh / 2 + i * 22 * u, 5.5 * u, 0, Math.PI * 2); c.fill(); });
+    // messages, one by one with the narration
+    const labelCols = ['#d32f2f', '#7b1fa2', '#1565c0', '#ef6c00', '#00838f'];
+    const colOf = (name) => labelCols[[...String(name || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % labelCols.length];
+    const n = msgs.length;
+    const visible = n ? clamp(Math.floor((local / Math.max(0.1, dur)) * n) + 1, 1, n) : 0;
+    const mfs = 31 * u; let my = sy + hh + 20 * u;
+    msgs.slice(0, visible).forEach((m, i) => {
+      c.font = `600 ${mfs}px "${FONT}", sans-serif`;
+      const lines = wrap(c, m.text, sw * 0.62);
+      const lw = Math.max(...lines.map((l) => c.measureText(l).width));
+      const bw = Math.min(sw * 0.80, Math.max(lw, c.measureText(m.name || '').width) + 36 * u);
+      const bh = 34 * u + lines.length * mfs * 1.28 + 14 * u;
+      const bx = m.mine ? sx + sw - bw - 18 * u : sx + 18 * u;
+      const isNew = i === visible - 1;
+      const pop = isNew ? back(clamp((local - (i * dur) / Math.max(1, n)) / 0.28, 0, 1)) : 1;
+      c.save(); c.translate(bx + bw / 2, my + bh / 2); c.scale(Math.max(0.01, pop), Math.max(0.01, pop)); c.translate(-(bx + bw / 2), -(my + bh / 2));
+      c.shadowColor = 'rgba(0,0,0,.18)'; c.shadowBlur = 6 * u; c.shadowOffsetY = 2 * u;
+      c.fillStyle = m.mine ? '#dcf8c6' : '#ffffff';
+      c.beginPath(); c.roundRect(bx, my, bw, bh, 16 * u); c.fill(); c.shadowBlur = 0; c.shadowOffsetY = 0;
+      c.fillStyle = m.mine ? '#128c7e' : colOf(m.name); c.font = `800 ${25 * u}px "${FONT}", sans-serif`; c.textAlign = 'left';
+      c.fillText(m.mine ? 'আমি' : (m.name || ''), bx + 18 * u, my + 24 * u);
+      c.fillStyle = 'rgba(0,0,0,.42)'; c.font = `600 ${21 * u}px "${FONT}", sans-serif`; c.textAlign = 'right';
+      c.fillText('৯:০৫', bx + bw - 16 * u, my + 24 * u);
+      c.fillStyle = '#1b1410'; c.font = `600 ${mfs}px "${FONT}", sans-serif`; c.textAlign = 'left';
+      lines.forEach((l, li) => c.fillText(l, bx + 18 * u, my + 34 * u + mfs * 0.62 + li * mfs * 1.28));
+      if (m.mine) { c.fillStyle = '#34b7f1'; c.font = `800 ${24 * u}px "${FONT}", sans-serif`; c.textAlign = 'right'; c.fillText('✓✓', bx + bw - 16 * u, my + bh - 18 * u); }
+      c.restore();
+      my += bh + 16 * u;
+    });
+    // input bar
+    const iy = sy + sh - 76 * u;
+    c.fillStyle = '#ffffff'; c.beginPath(); c.roundRect(sx + 16 * u, iy, sw - 104 * u, 58 * u, 29 * u); c.fill();
+    c.fillStyle = 'rgba(0,0,0,.42)'; c.font = `600 ${27 * u}px "${FONT}", sans-serif`; c.textAlign = 'left';
+    c.fillText('বার্তা লিখুন…', sx + 40 * u, iy + 31 * u);
+    c.fillStyle = '#25d366'; c.beginPath(); c.arc(sx + sw - 52 * u, iy + 29 * u, 29 * u, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#ffffff'; c.beginPath();
+    c.moveTo(sx + sw - 62 * u, iy + 14 * u); c.lineTo(sx + sw - 38 * u, iy + 29 * u); c.lineTo(sx + sw - 62 * u, iy + 44 * u); c.closePath(); c.fill();
+    c.restore();
+    const txt = stripName(sc.text).trim();
+    if (txt && subsMode() !== 'none') drawKaraoke(c, W, H, txt, local, dur, u);
   }
 
   function bigText(c, txt, x, y, fs, fill, stroke, u, font = `"Baloo Da 2", "${FONT}"`) { c.font = `800 ${fs}px ${font}, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = fs * 0.16; c.strokeStyle = stroke; c.strokeText(txt, x, y); c.fillStyle = fill; c.fillText(txt, x, y); }
@@ -225,14 +425,15 @@ export function mount(root) {
     c.save(); c.translate(W / 2, H * 0.44); c.scale(p, p);
     if (P.model === 'explainer') { c.save(); c.rotate(local * 0.2); c.fillStyle = 'rgba(255,214,0,.18)'; for (let i = 0; i < 16; i += 1) { c.rotate(Math.PI / 8); c.beginPath(); c.moveTo(0, 0); c.lineTo(W, -60 * u); c.lineTo(W, 60 * u); c.fill(); } c.restore(); const tw = c.measureText(title).width + 80 * u; c.fillStyle = '#d6202a'; c.beginPath(); c.roundRect(-tw / 2, -fs * 0.7, tw, fs * 1.4, 18 * u); c.fill(); bigText(c, title, 0, 4 * u, fs, '#ffffff', '#000', u); }
     else if (P.model === 'horror') { const j = local < 1.5 ? Math.sin(local * 40) * 3 * u : 0; c.shadowColor = '#ff0000'; c.shadowBlur = 30 * u; bigText(c, title, j, 0, fs, '#e8e2dc', '#5a0008', u); c.shadowBlur = 0; c.fillStyle = '#9e0b12'; for (let i = 0; i < 6; i += 1) { const dx = (i - 2.5) * fs * 0.6; const len = clamp(local - 0.5 - i * 0.1, 0, 1) * 60 * u; c.fillRect(dx, fs * 0.4, 6 * u, len); c.beginPath(); c.arc(dx + 3 * u, fs * 0.4 + len, 5 * u, 0, Math.PI * 2); c.fill(); } }
+    else if (P.model === 'village') { bigText(c, title, 5 * u, 6 * u, fs, '#d6202a', '#000', u); bigText(c, title, 0, 0, fs, '#ffd400', '#000', u); }
     else bigText(c, title, 0, 0, fs, '#ffd400', '#000', u);
     c.restore();
     const sub = sc.emotion || P.story.hook || ''; if (sub) { const a = clamp((local - 0.6) / 0.5, 0, 1); c.globalAlpha = a; c.font = `700 ${34 * u}px "${FONT}", sans-serif`; const ls = wrap(c, sub, W * 0.8).slice(0, 2); ls.forEach((l, i) => bigText(c, l, W / 2, H * 0.66 + i * 46 * u, 34 * u, '#ffffff', 'rgba(0,0,0,.8)', u, `"${FONT}"`)); c.globalAlpha = 1; }
   }
   function drawOutro(c, W, H, sc, local, u, tt) {
-    const g = c.createLinearGradient(0, 0, 0, H); const pal = { family: ['#2d4b3a', '#13251c'], horror: ['#2a0a0d', '#0a0204'], explainer: ['#1f4a55', '#0f2a31'] }[P.model]; g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    const g = c.createLinearGradient(0, 0, 0, H); const pal = { family: ['#2d4b3a', '#13251c'], village: ['#14532d', '#052e16'], horror: ['#2a0a0d', '#0a0204'], explainer: ['#1f4a55', '#0f2a31'] }[P.model] || ['#2d4b3a', '#13251c']; g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
     drawParticles(c, W, H, P.model === 'horror' ? 'fog' : 'sparkle', tt, u);
-    const main = P.chars.find((ch) => !ch.ghost) || P.chars[0]; if (main) { c.save(); const sx = W >= H ? W * 0.22 : W * 0.5; const gy = W >= H ? H * 0.94 : H * 0.62; drawChar(c, main, sx, gy, (W >= H ? H : W * 1.2) / 620, { expr: 'happy', pose: 'wave', t: tt, dir: 1 }); c.restore(); }
+    const main = P.chars.find((ch) => !ch.ghost) || P.chars[0]; if (main) { c.save(); const sx = W >= H ? W * 0.22 : W * 0.5; const gy = W >= H ? H * 0.94 : H * 0.62; drawChar(c, main, sx, gy, (W >= H ? H : W * 1.2) / 620, { expr: 'happy', pose: 'wave', t: tt, dir: 1, cel: P.model === 'village' }); c.restore(); }
     const cx = W >= H ? W * 0.62 : W / 2; const p = back(clamp(local / 0.5, 0, 1));
     c.save(); c.translate(cx, H * (W >= H ? 0.3 : 0.12)); c.scale(p, p); bigText(c, 'গল্পটা ভালো লাগলে', 0, 0, 52 * u, '#ffffff', '#000', u, `"${FONT}"`); c.restore();
     const bp = back(clamp((local - 0.4) / 0.5, 0, 1)); const pulse = 1 + Math.sin(tt * 6) * 0.04; c.save(); c.translate(cx, H * (W >= H ? 0.5 : 0.22)); c.scale(bp * pulse, bp * pulse); c.fillStyle = '#e0141b'; c.beginPath(); c.roundRect(-190 * u, -48 * u, 380 * u, 96 * u, 18 * u); c.fill(); bigText(c, 'সাবস্ক্রাইব করুন', 0, 2 * u, 44 * u, '#ffffff', 'rgba(0,0,0,.3)', u, `"${FONT}"`); c.restore();
@@ -241,7 +442,7 @@ export function mount(root) {
   }
 
   function drawInfo(c, W, H, sc, local, u) {
-    const pal = P.model === 'horror' ? ['#4a2a2e', '#1a0c0e'] : P.model === 'explainer' ? ['#2f8f7f', '#123f48'] : ['#5f8f86', '#1f4a55'];
+    const pal = P.model === 'horror' ? ['#4a2a2e', '#1a0c0e'] : P.model === 'explainer' ? ['#2f8f7f', '#123f48'] : P.model === 'village' ? ['#2f7a5c', '#123f2e'] : ['#5f8f86', '#1f4a55'];
     const g = c.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.7); g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
     c.fillStyle = '#5a4630'; c.fillRect(0, H * 0.8, W, H * 0.2); c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(0, H * 0.8, W, 6 * u);
     const inf = sc.info || {}; const lines = String(inf.lines || '').split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((l) => l[0]);
@@ -260,7 +461,7 @@ export function mount(root) {
   // ── preview ──
   function sizePreview() { const [w, h] = dims(aspect() === '9:16' ? 360 : 540); if (pv.width !== w || pv.height !== h) { pv.width = w; pv.height = h; } pv.style.maxHeight = '70vh'; pv.style.width = aspect() === '16:9' ? '100%' : 'auto'; pv.style.margin = '0 auto'; }
   function draw() { sizePreview(); frame(pc, pv.width, pv.height, t); $('.tm').textContent = `${fmt(t)} / ${fmt(total())}`; $('.scrub').value = String(Math.round((t / total()) * 1000)); drawTimeline(); }
-  const typeColor = (s) => (s.type === 'info' ? '#8fb9b0' : s.type === 'title' ? '#d6a21e' : s.type === 'outro' ? '#d6202a' : { horror: '#5b6470', night: '#5468a0', lantern: '#c08a3e', evening: '#e7a06a', flashback: '#b59a6a' }[s.light] || '#7cb7e0');
+  const typeColor = (s) => (s.type === 'info' ? '#8fb9b0' : s.type === 'chat' ? '#128c7e' : s.type === 'title' ? '#d6a21e' : s.type === 'outro' ? '#d6202a' : { horror: '#5b6470', night: '#5468a0', lantern: '#c08a3e', evening: '#e7a06a', flashback: '#b59a6a' }[s.light] || '#7cb7e0');
   function drawTimeline() { const tl = $('.tl'); const T = total(); tl.innerHTML = vis().map((s, i) => `<div data-si="${i}" title="${U.esc(stripName(s.text).slice(0, 80))}" style="position:absolute;top:4px;bottom:4px;left:${(s.start / T) * 100}%;width:calc(${((s.end - s.start) / T) * 100}% - 2px);background:${typeColor(s)};border-radius:6px;${i === selScene ? 'outline:3px solid #111;' : ''}font-size:10px;color:#fff;overflow:hidden;padding:2px 4px;white-space:nowrap">${clips.has(s.id) ? '🔊' : ''}${i + 1}. ${U.esc(stripName(s.text).slice(0, 30))}</div>`).join('') + `<div style="position:absolute;top:0;bottom:0;width:2px;background:#e11d48;left:${(t / T) * 100}%"></div>`; }
   $('.tl').addEventListener('click', (e) => { const el = e.target.closest('[data-si]'); const T = total(); const r = $('.tl').getBoundingClientRect(); t = clamp(((e.clientX - r.left) / r.width) * T, 0, T); if (el) { selScene = +el.dataset.si; renderScenes(); } draw(); });
   $('.scrub').addEventListener('input', (e) => { t = (+e.target.value / 1000) * total(); const i = sceneAt(t); if (i !== selScene) { selScene = i; renderScenes(); } draw(); });
@@ -275,15 +476,30 @@ export function mount(root) {
   // ═══════════ ① MODEL ═══════════
   const mp = U.$('[data-p="model"]', root);
   function renderModel() {
-    mp.innerHTML = `<div class="card col"><h3>🎨 ভিডিওর মডেল বাছুন</h3><div class="small muted">তিনটা জনপ্রিয় ধরনের ভিডিও স্টাইল — চরিত্রের ধরন, আলো, ক্যাপশন, টাইটেল কার্ড সব বদলে যায়।</div>
-      ${Object.entries(MODELS).map(([k, m]) => `<button data-model="${k}" class="${P.model === k ? '' : 'sec'}" style="display:flex;gap:10px;align-items:center;text-align:left;padding:8px"><canvas data-mprev="${k}" width="320" height="180" style="width:160px;height:90px;border-radius:8px;flex:none"></canvas><span><b>${m.bn}</b><br><span class="small">${m.desc}</span></span></button>`).join('')}</div>
+    mp.innerHTML = `<div class="card col"><h3>🎨 ভিডিওর মডেল বাছুন</h3><div class="small muted">চারটা জনপ্রিয় ধরনের ভিডিও স্টাইল — চরিত্রের ধরন, আলো, ক্যাপশন, টাইটেল কার্ড সব বদলে যায়।</div>
+      ${Object.entries(MODELS).map(([k, m]) => `<button data-model="${k}" class="${P.model === k ? '' : 'sec'}" style="display:flex;gap:10px;align-items:center;text-align:left;padding:8px"><canvas data-mprev="${k}" width="${k === 'village' ? 180 : 320}" height="${k === 'village' ? 320 : 180}" style="width:${k === 'village' ? 72 : 160}px;height:${k === 'village' ? 128 : 90}px;border-radius:8px;flex:none"></canvas><span><b>${m.bn}</b><br><span class="small">${m.desc}</span></span></button>`).join('')}</div>
       <div class="card col"><h3>📚 আরও ভিডিওর ধরন (জনরা)</h3><div class="small muted">জনরা বাছলে AI সেই ধরনের গল্প লিখবে, মডেলও নিজে থেকে মিলিয়ে নেবে।</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.entries(GENRES).map(([k, g]) => `<button class="${P.genre === k ? '' : 'sec'} small" data-genre="${k}">${g.bn}</button>`).join('')}</div><button data-a="goStory">পরের ধাপ: গল্প লিখুন →</button></div>`;
-    U.$$('[data-mprev]', mp).forEach((cv) => { const keep = P.model; P.model = cv.dataset.mprev; const sample = demoProject(P.model); const keepP = P; P = { ...sample, model: cv.dataset.mprev, settings: { ...sample.settings, watermark: '' } }; if (P.model === 'explainer') P.chars = P.chars.map((ch) => ({ ...ch, rig: 'stick' })); const si = P.model === 'horror' ? 4 : 3; if (P.model === 'horror') { P.scenes[si].light = 'horror'; P.scenes[si].cast[0].expr = 'scared'; } frame(cv.getContext('2d'), 320, 180, P.scenes[si].start + 1.2); P = keepP; P.model = keep; bgCache.clear(); });
+    U.$$('[data-mprev]', mp).forEach((cv) => { const keep = P.model; P.model = cv.dataset.mprev; const sample = demoProject(P.model); const keepP = P; P = { ...sample, model: cv.dataset.mprev, settings: { ...sample.settings, watermark: '' } }; if (P.model === 'explainer') P.chars = P.chars.map((ch) => ({ ...ch, rig: 'stick' })); const si = P.model === 'horror' ? 4 : P.model === 'village' ? 1 : 3; if (P.model === 'horror') { P.scenes[si].light = 'horror'; P.scenes[si].cast[0].expr = 'scared'; } frame(cv.getContext('2d'), cv.width, cv.height, P.scenes[si].start + 1.2); P = keepP; P.model = keep; bgCache.clear(); });
     U.$$('[data-model]', mp).forEach((b) => { b.onclick = () => { setModel(b.dataset.model); renderModel(); }; });
     U.$$('[data-genre]', mp).forEach((b) => { b.onclick = () => { P.genre = b.dataset.genre; setModel(GENRES[P.genre].model); renderModel(); renderStory(); }; });
     B('goStory').onclick = () => showTab('story');
   }
-  function setModel(m) { P.model = m; bgCache.clear(); if (m === 'explainer') P.chars.forEach((ch) => { if (!ch.ghost && ch.rigAuto !== false) ch.rig = 'stick'; }); else P.chars.forEach((ch) => { if (ch.rig === 'stick' && ch.rigAuto !== false) ch.rig = 'round'; }); renderChars(); draw(); }
+  function setAspect(v) { const el = $('[data-x="aspect"]'); if (el) el.value = v; }
+  function setModel(m) {
+    P.model = m; bgCache.clear();
+    if (m === 'explainer') P.chars.forEach((ch) => { if (!ch.ghost && ch.rigAuto !== false) ch.rig = 'stick'; });
+    else P.chars.forEach((ch) => { if (ch.rig === 'stick' && ch.rigAuto !== false) ch.rig = 'round'; });
+    if (m === 'village') {
+      // গ্রামের গল্প preset: vertical reel, ~3 min, karaoke captions,
+      // hard cuts, calm camera (auto), narration-only, no watermark.
+      setAspect('9:16'); P.story.minutes = 3; P.settings.subs = 'auto'; P.settings.gestures = false;
+      if (P.settings.watermark === '@yourpage') P.settings.watermark = '';
+      if (P.settings.narratorStyle === 'warm storyteller, calm') P.settings.narratorStyle = 'emotional first-person storyteller, slow, voice breaking';
+      P.scenes.forEach((sc) => { if (sc.trans === 'fade') sc.trans = 'cut'; });
+      renderStory(); syncExport();
+    }
+    renderChars(); draw();
+  }
 
   // ═══════════ ② STORY (AI) ═══════════
   const sp2 = U.$('[data-p="story"]', root);
@@ -306,8 +522,8 @@ export function mount(root) {
     const cs = B('copySeo'); if (cs) cs.onclick = () => { U.copy(`${S.title}\n\n${S.seo.description}\n\n${(S.seo.tags || []).join(', ')}`); U.toast('কপি হয়েছে'); };
     B('loadScript').onclick = () => loadScript(Q('.scTxt').value);
     B('saveP').onclick = () => U.text(JSON.stringify({ version: 2, ...P }, null, 1), 'cartoon-story.json', 'application/json');
-    Q('.pIn').onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('এটা এই টুলের প্রজেক্ট না'); const d = demoProject(); P = { ...d, ...j, story: { ...d.story, ...(j.story || {}) }, settings: { ...d.settings, ...(j.settings || {}) }, scenes: j.scenes.map((s) => baseScene(s)) }; clips.clear(); voiceMode = 'none'; selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; refreshAll(); } catch (err) { st.textContent = err.message; } };
-    B('demoP').onclick = () => { P = demoProject(P.model); clips.clear(); voiceMode = 'none'; selChar = P.chars[0].id; selScene = 1; t = 0; refreshAll(); };
+    Q('.pIn').onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('এটা এই টুলের প্রজেক্ট না'); const d = demoProject(); P = { ...d, ...j, story: { ...d.story, ...(j.story || {}) }, settings: { ...d.settings, ...(j.settings || {}) }, scenes: j.scenes.map((s) => baseScene(s)) }; clips.clear(); voiceMode = 'none'; selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; if (P.model === 'village') setAspect('9:16'); refreshAll(); } catch (err) { st.textContent = err.message; } };
+    B('demoP').onclick = () => { P = demoProject(P.model); clips.clear(); voiceMode = 'none'; selChar = P.chars[0].id; selScene = 1; t = 0; if (P.model === 'village') setAspect('9:16'); refreshAll(); };
     B('newP').onclick = () => { const d = demoProject(P.model); P = { ...d, chars: [newChar({ name: 'ন্যারেটর', hair: 'side', voice: 'Charon' })], scenes: [baseScene({ start: 0, end: 4 })] }; clips.clear(); selChar = P.chars[0].id; selScene = 0; t = 0; refreshAll(); };
   }
   const log = (m) => { const el = U.$('.ailog', sp2); if (el) el.textContent = m; st.textContent = m; };
@@ -316,7 +532,7 @@ export function mount(root) {
     const S = P.story; const bar = U.$('.aibar', sp2); aiAbort = { stop: false }; const me = aiAbort;
     try {
       log('AI গল্পের প্ল্যান লিখছে…'); bar.style.width = '8%';
-      const outline = await aiOutline({ idea: S.idea, genre: P.genre, minutes: S.minutes, lang: S.lang, nChars: S.nChars }, (n) => log(`গল্পের প্ল্যান… (${n})`));
+      const outline = await aiOutline({ idea: S.idea, genre: P.genre, minutes: S.minutes, lang: S.lang, nChars: S.nChars, model: P.model, episode: P.settings.episode }, (n) => log(`গল্পের প্ল্যান… (${n})`));
       if (!outline.characters || !outline.parts) throw new Error('AI-র উত্তর অসম্পূর্ণ — আবার চেষ্টা করুন।');
       const chars = []; P.chars = []; outline.characters.slice(0, 6).forEach((c, i) => { const ch = charFromAi(c, i); P.chars.push(ch); chars.push(ch); });
       const byName = (nm) => { const n = String(nm || '').trim(); if (!n || /narrator|ন্যারেটর|বর্ণনা/i.test(n)) return null; let ch = P.chars.find((c) => c.name === n) || P.chars.find((c) => n.includes(c.name) || c.name.includes(n)); if (!ch) { ch = newChar({ name: n, rig: P.model === 'explainer' ? 'stick' : 'round', voice: VOICES.male[P.chars.length % VOICES.male.length] }); P.chars.push(ch); } return ch; };
@@ -326,7 +542,7 @@ export function mount(root) {
         if (me.stop) throw new Error('থামানো হয়েছে');
         log(`AI পর্ব ${pi + 1}/${outline.parts.length} লিখছে…`); bar.style.width = `${10 + (pi / outline.parts.length) * 85}%`;
         // eslint-disable-next-line no-await-in-loop
-        const part = await aiPart({ outline, index: pi, genre: P.genre, lang: S.lang, linesPerPart: linesPer, prevTail: stt.prevTail }, (n) => log(`পর্ব ${pi + 1}… (${n})`));
+        const part = await aiPart({ outline, index: pi, genre: P.genre, lang: S.lang, linesPerPart: linesPer, prevTail: stt.prevTail, model: P.model, episode: P.settings.episode }, (n) => log(`পর্ব ${pi + 1}… (${n})`));
         ingestPart(part, out, stt, byName, chars);
       }
       out.push(baseScene({ type: 'outro' }));
@@ -336,8 +552,23 @@ export function mount(root) {
     setTimeout(() => { bar.style.width = '0'; }, 1500); aiAbort = null;
   }
   function ingestPart(part, out, stt, byName, chars) {
+  const village = P.model === 'village';
   (part.scenes || []).forEach((scn) => {
           const lines = (scn.lines || []).filter((l) => l && l.text);
+          if (scn.type === 'chat' && scn.chat) {
+            const bg = BGS[scn.bg] ? scn.bg : stt.lastBg || 'yard'; const light = LIGHTS[scn.light] ? scn.light : 'day';
+            const castIn = (scn.cast || []).map((k) => byName(k.name)).filter(Boolean);
+            const cast = (castIn.length ? castIn : chars.slice(0, 1)).map((ch) => ({ cid: ch.id, x: 0.5, expr: 'sad', pose: 'phone', dir: 1, enter: 'none' }));
+            const messages = (Array.isArray(scn.chat.messages) ? scn.chat.messages : []).filter((m) => m && m.text).slice(0, 6)
+              .map((m) => ({ name: String(m.name || 'আমি'), text: String(m.text), mine: !!m.mine || m.name === 'আমি' }));
+            const text = lines.map((l) => l.text).join(' ');
+            out.push(baseScene({
+              type: 'chat', text, speaker: '', emotion: (lines[0] && lines[0].emotion) || '', bg, light, cast, trans: 'cut',
+              chat: { kind: scn.chat.kind === 'single' ? 'single' : 'group', title: String(scn.chat.title || ''), members: String(scn.chat.members || ''), messages },
+            }));
+            stt.lastBg = bg; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
+            return;
+          }
           if (scn.type === 'info' && scn.info) { const il = Array.isArray(scn.info.lines) ? scn.info.lines.join('\n') : String(scn.info.lines || ''); const text = lines.map((l) => l.text).join(' '); out.push(baseScene({ type: 'info', text, emotion: (lines[0] && lines[0].emotion) || '', info: { title: scn.info.title || '', layout: LAYOUTS[scn.info.layout] ? scn.info.layout : 'icons', lines: il } })); return; }
           const bg = BGS[scn.bg] ? scn.bg : stt.lastBg || 'yard'; const light = LIGHTS[scn.light] ? scn.light : 'day';
           const castIn = (scn.cast || []).map((k) => ({ ch: byName(k.name), expr: EXPR.includes(k.expr) ? k.expr : 'neutral', pose: POSES.includes(k.pose) ? k.pose : 'idle' })).filter((k) => k.ch);
@@ -346,18 +577,30 @@ export function mount(root) {
             if (spk && !cast.some((k) => k.cid === spk.id)) cast.push({ cid: spk.id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' });
             if (!cast.length && chars[0]) cast = [{ cid: chars[0].id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }];
             cast = cast.slice(0, 3);
-            const s = baseScene({ text: l.text, speaker: spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: li === 0 && bg !== stt.lastBg ? 'fade' : 'cut' });
+            const s = baseScene({ text: l.text, speaker: village ? '' : spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: village ? 'cut' : li === 0 && bg !== stt.lastBg ? 'fade' : 'cut' });
             relayout(s); out.push(s);
           });
           stt.lastBg = bg; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
         });
   }
   function loadScript(text) { const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; list.forEach((s, i) => { if (s.type === 'story') autoDirect(i); }); clips.clear(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length}টা দৃশ্য তৈরি — ধাপ ৫-এ প্রতিটা ঠিক করে নিন।`; }
-  const applyInfoTag = (s) => { const m = s.text.match(/^\s*\[info\]\s*(.*)$/i); if (!m) return; const parts = m[1].split('|'); const title = parts.shift().trim(); const lines = parts.join('|').split(';').map((x) => x.trim()).filter(Boolean).join('\n'); s.type = 'info'; s.info = { title, layout: 'icons', lines }; s.text = ''; };
+  const applyInfoTag = (s) => {
+    const cm = s.text.match(/^\s*\[chat\]\s*(.*)$/i);
+    if (cm) {
+      const parts = cm[1].split('|'); const title = (parts.shift() || '').trim();
+      const messages = parts.join('|').split(';').map((x) => x.trim()).filter(Boolean).map((x) => {
+        const mm = x.match(/^([^:：]{1,24})[:：]\s*(.*)$/);
+        return mm ? { name: mm[1].trim(), text: mm[2].trim(), mine: mm[1].trim() === 'আমি' } : { name: 'আমি', text: x, mine: true };
+      });
+      s.type = 'chat'; s.chat = { kind: messages.some((m) => !m.mine) && new Set(messages.filter((m) => !m.mine).map((m) => m.name)).size > 1 ? 'group' : 'single', title, members: '', messages };
+      s.text = ''; return;
+    }
+    const m = s.text.match(/^\s*\[info\]\s*(.*)$/i); if (!m) return; const parts = m[1].split('|'); const title = parts.shift().trim(); const lines = parts.join('|').split(';').map((x) => x.trim()).filter(Boolean).join('\n'); s.type = 'info'; s.info = { title, layout: 'icons', lines }; s.text = '';
+  };
 
   // ═══════════ ③ CHARACTERS ═══════════
   const cp = U.$('[data-p="chars"]', root);
-  function avatar(ch, w = 64, h = 84, expr = 'neutral') { const c = U.canvas(w * 2, h * 2); const x = c.getContext('2d'); x.scale(2, 2); drawChar(x, ch, w / 2, h - 2, h / 360, { expr, pose: 'idle', t: 0 }); return c.toDataURL(); }
+  function avatar(ch, w = 64, h = 84, expr = 'neutral') { const c = U.canvas(w * 2, h * 2); const x = c.getContext('2d'); x.scale(2, 2); drawChar(x, ch, w / 2, h - 2, h / 360, { expr, pose: 'idle', t: 0, cel: P.model === 'village' }); return c.toDataURL(); }
   function renderChars() {
     const ch = charById(selChar) || P.chars[0]; if (ch) selChar = ch.id;
     cp.innerHTML = `<div class="card col"><h3>🎭 চরিত্র (${P.chars.length})</h3>
@@ -372,11 +615,11 @@ export function mount(root) {
       <div class="row"><label style="flex:1">পোশাক<select data-f="outfit">${opt(OUTFITS, ch.outfit, { shirt: 'শার্ট', tshirt: 'টি-শার্ট', panjabi: 'পাঞ্জাবি', vest: 'স্যান্ডো গেঞ্জি', suit: 'স্যুট', sari: 'শাড়ি', kameez: 'সালোয়ার-কামিজ', burka: 'বোরকা', frock: 'ফ্রক', school: 'স্কুল ড্রেস' })}</select></label><label>রং<input type="color" data-f="top" value="${ch.top}"></label></div>
       <div class="row"><label style="flex:1">নিচে<select data-f="bottom">${opt(BOTTOMS, ch.bottom, { lungi: 'লুঙ্গি', pants: 'প্যান্ট', shorts: 'হাফপ্যান্ট', pajama: 'পায়জামা' })}</select></label><label>রং<input type="color" data-f="bottomColor" value="${ch.bottomColor}"></label></div>
       <div class="row"><label style="flex:1">দাড়ি-গোঁফ<select data-f="beard">${opt(['none', 'mustache', 'beard', 'white'], ch.beard, { none: 'নেই', mustache: 'গোঁফ', beard: 'দাড়ি', white: 'সাদা দাড়ি' })}</select></label><label style="flex:1">গামছা<select data-f="gamcha">${opt(['none', 'head', 'shoulder'], ch.gamcha, { none: 'নেই', head: 'মাথায়', shoulder: 'কাঁধে' })}</select></label></div>
-      <div class="row"><label class="chk"><input type="checkbox" data-f="glasses" ${ch.glasses ? 'checked' : ''}> চশমা</label><label class="chk"><input type="checkbox" data-f="bindi" ${ch.bindi ? 'checked' : ''}> টিপ</label><label class="chk"><input type="checkbox" data-f="ghost" ${ch.ghost ? 'checked' : ''}> ভূত</label></div>
+      <div class="row"><label class="chk"><input type="checkbox" data-f="glasses" ${ch.glasses ? 'checked' : ''}> চশমা</label><label class="chk"><input type="checkbox" data-f="bindi" ${ch.bindi ? 'checked' : ''}> টিপ</label><label class="chk"><input type="checkbox" data-f="ghost" ${ch.ghost ? 'checked' : ''}> ভূত</label><label style="flex:1">হাতে<select data-f="prop">${opt(PROPS, ch.prop || 'none', { none: 'কিছু না', redpen: 'লাল কলম', book: 'বই', envelope: 'চিঠির খাম' })}</select></label></div>
       <div class="row"><label style="flex:1">🎙 AI ভয়েস<select data-f="voice"><optgroup label="পুরুষ">${opt(VOICES.male, ch.voice)}</optgroup><optgroup label="নারী">${opt(VOICES.female, ch.voice)}</optgroup></select></label><button class="sec small" data-a="hear" style="align-self:flex-end">▶ শুনুন</button></div>
       <label>কণ্ঠের ধরন<input data-f="voiceStyle" value="${U.esc(ch.voiceStyle || '')}" placeholder="যেমন: বয়স্ক, ভারী, রাগী"></label>
       <div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="dupChar">⧉ কপি</button><button class="sec small" data-a="libSave">💾 লাইব্রেরিতে রাখুন</button><button class="sec small" data-a="libLoad">📂 লাইব্রেরি থেকে</button><button class="sec small" data-a="delChar">✕ মুছুন</button></div></div>` : ''}`;
-    const big = U.$('.bigav', cp); const paintBig = () => { if (!big || !ch) return; const x = big.getContext('2d'); x.clearRect(0, 0, 300, 420); drawChar(x, ch, 150, 405, 1.12, { expr: U.$('.tryE', cp).value, pose: 'idle', t: 0.4 }); }; paintBig();
+    const big = U.$('.bigav', cp); const paintBig = () => { if (!big || !ch) return; const x = big.getContext('2d'); x.clearRect(0, 0, 300, 420); drawChar(x, ch, 150, 405, 1.12, { expr: U.$('.tryE', cp).value, pose: 'idle', t: 0.4, cel: P.model === 'village' }); }; paintBig();
     U.$$('[data-ch]', cp).forEach((b) => { b.onclick = () => { selChar = b.dataset.ch; renderChars(); }; });
     U.$$('[data-pre]', cp).forEach((b) => { b.onclick = () => { const pr = PRESETS[b.dataset.pre]; const c2 = newChar({ rig: P.model === 'explainer' ? 'stick' : 'round', ...pr, name: b.dataset.pre, voice: pr.female ? VOICES.female[P.chars.length % 14] : VOICES.male[P.chars.length % 15] }); P.chars.push(c2); selChar = c2.id; renderChars(); renderScenes(); }; });
     U.$$('[data-skin]', cp).forEach((b) => { b.onclick = () => { ch.skin = b.dataset.skin; renderChars(); draw(); }; });
@@ -400,7 +643,7 @@ export function mount(root) {
   async function makeClip(sc, signal, onNote) { const v = voiceFor(sc); const ab = await tts(stripName(sc.text), v.voice, v.style, signal, onNote); const ac = new (window.AudioContext || window.webkitAudioContext)(); try { const buf = await ac.decodeAudioData(ab); clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc) }); } finally { ac.close(); } }
   async function previewVoice(vname, style, text) { try { st.textContent = 'ভয়েস বানানো হচ্ছে…'; const ab = await tts(text, vname, style); const ac = new AudioContext(); const buf = await ac.decodeAudioData(ab); const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start(); s.onended = () => ac.close(); st.textContent = `▶ ${vname}`; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'AI ভয়েসের জন্য Gemini বা Azure Speech key লাগবে — API Settings (/api) পেজে key যোগ করুন (Pro/included plan-এ vault voice-ও চলবে)।' : `সমস্যা: ${err.message}`; } }
   function renderVoice() {
-    const hasKey = hasVoiceSource(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info') && stripName(s.text).trim()); const done = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
+    const hasKey = hasVoiceSource(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info' || s.type === 'chat') && stripName(s.text).trim()); const done = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
     // Honest key picture: own + admin from the browser, vault healthy
     // count from the server (counts only). Refreshed at most every 30s;
     // until it lands the banner says "যাচাই হচ্ছে", never a made-up number.
@@ -472,19 +715,22 @@ export function mount(root) {
   const sp = U.$('[data-p="scenes"]', root);
   function renderScenes() {
     const sc = vis()[selScene]; const n = vis().length;
+    if (sc && !sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] };
     sp.innerHTML = `<div class="card col"><div class="row" style="align-items:center"><h3 style="flex:1">🎬 দৃশ্য ${n ? selScene + 1 : 0} / ${n}</h3><button class="sec small" data-a="prevS">◀</button><button class="sec small" data-a="nextS">▶</button></div>
       <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ নতুন</button><button class="sec small" data-a="dupS">⧉ কপি</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕</button><button class="sec small" data-a="auto1">🪄 অটো সাজাও</button></div></div>
     ${sc ? `<div class="card col sed">
       <div class="row"><label style="flex:1">ধরন<select data-s="type">${opt(Object.keys(TYPES), sc.type, TYPES)}</select></label><label>সময়<input type="number" step="0.1" data-s="dur" value="${(sc.end - sc.start).toFixed(1)}" style="width:70px" title="সেকেন্ড"></label></div>
       <label>${sc.type === 'title' ? 'টাইটেল' : sc.type === 'outro' ? 'লেখা (ঐচ্ছিক)' : 'ডায়লগ / ন্যারেশন'}<textarea data-s="text" rows="3">${U.esc(sc.text)}</textarea></label>
       ${sc.type !== 'outro' ? `<div class="row"><label style="flex:1">${sc.type === 'title' ? 'সাবটাইটেল / হুক' : 'বলার আবেগ (AI ভয়েসের জন্য)'}<input data-s="emotion" value="${U.esc(sc.emotion || '')}" placeholder="যেমন: দুঃখী, ধীরে"></label></div>` : ''}
-      ${sc.type === 'story' || sc.type === 'info' ? `<div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="regen">🎙 এই লাইনের ভয়েস</button><button class="sec small" data-imp="আরও আবেগী ও নাটকীয় করো">✨ আরও আবেগী</button><button class="sec small" data-imp="ছোট ও শক্তিশালী করো">✨ ছোট করো</button><button class="sec small" data-imp="মজার করো">✨ মজার</button></div>` : ''}
-      ${sc.type === 'story' ? `<div class="row"><label style="flex:1">কে বলছে<select data-s="speaker"><option value="">— ন্যারেটর —</option>${P.chars.map((c) => `<option value="${c.id}" ${c.id === sc.speaker ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select></label><label style="flex:1">ব্যাকগ্রাউন্ড<select data-s="bg">${opt(Object.keys(BGS), sc.bg, BGS)}</select></label></div>
+      ${sc.type === 'story' || sc.type === 'info' || sc.type === 'chat' ? `<div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="regen">🎙 এই লাইনের ভয়েস</button><button class="sec small" data-imp="আরও আবেগী ও নাটকীয় করো">✨ আরও আবেগী</button><button class="sec small" data-imp="ছোট ও শক্তিশালী করো">✨ ছোট করো</button><button class="sec small" data-imp="মজার করো">✨ মজার</button></div>` : ''}
+      ${sc.type === 'story' || sc.type === 'chat' ? `<div class="row"><label style="flex:1">কে বলছে<select data-s="speaker"><option value="">— ন্যারেটর —</option>${P.chars.map((c) => `<option value="${c.id}" ${c.id === sc.speaker ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select></label><label style="flex:1">ব্যাকগ্রাউন্ড<select data-s="bg">${opt(Object.keys(BGS), sc.bg, BGS)}</select></label></div>
       <div class="row"><label style="flex:1">আলো<select data-s="light">${opt(Object.keys(LIGHTS), sc.light, LIGHTS)}</select></label><label style="flex:1">ক্যামেরা<select data-s="cam">${opt(Object.keys(CAMS), sc.cam, CAMS)}</select></label></div>
-      <div class="row"><label style="flex:1">পরিবেশ<select data-s="particles"><option value="auto" ${sc.particles === 'auto' ? 'selected' : ''}>অটো</option>${opt(Object.keys(PARTICLES), sc.particles, PARTICLES)}</select></label></div>` : ''}
+      <div class="row"><label style="flex:1">পরিবেশ<select data-s="particles"><option value="auto" ${sc.particles === 'auto' ? 'selected' : ''}>অটো</option>${opt(Object.keys(PARTICLES), sc.particles, PARTICLES)}</select></label>${sc.type === 'story' ? `<label style="flex:1">ফ্রেমিং<select data-s="frame">${opt(['auto', 'waist', 'full'], sc.frame || 'auto', { auto: 'অটো (মডেল অনুযায়ী)', waist: 'কোমর থেকে (waist-up)', full: 'পুরো শরীর (wide)' })}</select></label>` : ''}</div>` : ''}
+      ${sc.type === 'chat' ? `<div class="row"><label style="flex:1">চ্যাটের ধরন<select data-c="kind">${opt(['group', 'single'], sc.chat.kind, { group: 'গ্রুপ চ্যাট', single: 'একক চ্যাট' })}</select></label><label style="flex:1">নাম / গ্রুপের নাম<input data-c="title" value="${U.esc(sc.chat.title || '')}" placeholder="যেমন: আব্বার খরচ"></label><label style="flex:1">সদস্য / অবস্থা<input data-c="members" value="${U.esc(sc.chat.members || '')}" placeholder="৪ জন সদস্য / অনলাইন"></label></div>
+      <label>বার্তা <span class="small muted">(প্রতি লাইনে নাম: বার্তা — নিজের বার্তায় "আমি:")</span><textarea data-c="messages" rows="5">${U.esc((sc.chat.messages || []).map((m) => `${m.name}: ${m.text}`).join('\n'))}</textarea></label>` : ''}
       ${sc.type === 'info' ? `<div class="row"><label style="flex:1">শিরোনাম<input data-i="title" value="${U.esc(sc.info.title)}"></label><label>লেআউট<select data-i="layout">${opt(Object.keys(LAYOUTS), sc.info.layout, LAYOUTS)}</select></label></div><label>লাইন <span class="small muted">(আইকন|লেখা অথবা লেখা|মান — আইকন: ${ICONS.join(', ')})</span><textarea data-i="lines" rows="5">${U.esc(sc.info.lines)}</textarea></label>` : ''}
       <div class="row"><label style="flex:1">ট্রানজিশন<select data-s="trans">${opt(Object.keys(TRANS), sc.trans, TRANS)}</select></label><label style="flex:1">সাউন্ড<select data-s="sfx">${opt(Object.keys(SFX), sc.sfx, SFX)}</select></label></div></div>
-    ${sc.type === 'story' ? `<div class="card col"><h3>👥 এই দৃশ্যে কারা</h3>${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px" alt=""><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b></label>${k ? `<select data-k="dir" title="মুখ কোন দিকে"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
+    ${sc.type === 'story' || sc.type === 'chat' ? `<div class="card col"><h3>👥 এই দৃশ্যে কারা</h3>${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px" alt=""><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b></label>${k ? `<select data-k="dir" title="মুখ কোন দিকে"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
         ${k ? `<div class="row" style="margin-top:4px"><label style="flex:1">অবস্থান<input type="range" data-k="x" min="0.05" max="0.95" step="0.01" value="${k.x}"></label></div><div class="row"><label style="flex:1">মুখ<select data-k="expr">${opt(EXPR, k.expr, EXPR_BN)}</select></label><label style="flex:1">ভঙ্গি<select data-k="pose">${opt(POSES, k.pose, POSE_BN)}</select></label><label style="flex:1">ঢোকা/বের<select data-k="enter">${opt(['none', 'left', 'right', 'exitL', 'exitR'], k.enter, { none: '—', left: 'বাম থেকে ঢুকবে', right: 'ডান থেকে ঢুকবে', exitL: 'বামে বের', exitR: 'ডানে বের' })}</select></label></div>` : ''}</div>`; }).join('')}
       <button class="sec small" data-a="relayout">↔ সমান দূরত্বে সাজান</button></div>` : ''}` : '<div class="card small muted">কোনো দৃশ্য নেই।</div>'}`;
     const go = (i) => { selScene = clamp(i, 0, n - 1); t = vis()[selScene] ? vis()[selScene].start + 0.6 : 0; renderScenes(); draw(); };
@@ -499,7 +745,7 @@ export function mount(root) {
     const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { rg.disabled = true; st.textContent = 'ভয়েস বানানো হচ্ছে…'; try { await makeClip(sc); voiceMode = 'ai'; retimeAll(); refreshAll(); st.textContent = '✓ এই লাইনের ভয়েস তৈরি'; } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'Gemini/Azure voice key লাগবে (API Settings; Pro/included plan-এ vault voice-ও চলবে)।' : `সমস্যা: ${err.message}`; } rg.disabled = false; };
     U.$$('[data-imp]', sp).forEach((b) => { b.onclick = async () => { b.disabled = true; st.textContent = 'AI লাইন উন্নত করছে…'; try { sc.text = await aiImproveLine(stripName(sc.text), b.dataset.imp, P.story.lang); clips.delete(sc.id); renderScenes(); draw(); st.textContent = '✓ লাইন বদলানো হয়েছে (ভয়েস আবার বানাতে হবে)'; } catch (err) { st.textContent = `সমস্যা: ${err.message}`; } b.disabled = false; }; });
     const sed = U.$('.sed', sp);
-    sed.addEventListener('input', (e) => { const k = e.target.dataset.s; const ik = e.target.dataset.i; if (k === 'dur') { const d = Math.max(0.5, +e.target.value || 1); sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = e.target.value; draw(); } if (ik) { sc.info[ik] = e.target.value; draw(); } });
+    sed.addEventListener('input', (e) => { const k = e.target.dataset.s; const ik = e.target.dataset.i; const ck = e.target.dataset.c; if (k === 'dur') { const d = Math.max(0.5, +e.target.value || 1); sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = e.target.value; draw(); } if (ik) { sc.info[ik] = e.target.value; draw(); } if (ck) { if (!sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] }; if (ck === 'messages') sc.chat.messages = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const mm = x.match(/^([^:：]{1,24})[:：]\s*(.*)$/); return mm ? { name: mm[1].trim(), text: mm[2].trim(), mine: mm[1].trim() === 'আমি' } : { name: 'আমি', text: x, mine: true }; }); else sc.chat[ck] = e.target.value; draw(); } });
     sed.addEventListener('change', (e) => { const k = e.target.dataset.s; if (k === 'type' || k === 'speaker') { if (k === 'speaker' && sc.speaker && !sc.cast.some((q) => q.cid === sc.speaker)) { sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } renderScenes(); draw(); } if (k === 'text') drawTimeline(); });
     U.$$('[data-cc]', sp).forEach((row) => { const cid = row.dataset.cc; row.addEventListener('input', (e) => { const kk = e.target.dataset.k; if (!kk) return; if (kk === 'in') { if (e.target.checked) sc.cast.push({ cid, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); else sc.cast = sc.cast.filter((q) => q.cid !== cid); relayout(sc); renderScenes(); draw(); return; } const k = sc.cast.find((q) => q.cid === cid); if (!k) return; k[kk] = kk === 'x' || kk === 'dir' ? +e.target.value : e.target.value; draw(); }); });
     const rl = U.$('[data-a="relayout"]', sp); if (rl) rl.onclick = () => { relayout(sc); renderScenes(); draw(); };
@@ -509,7 +755,7 @@ export function mount(root) {
   function autoDirect(i) {
     const sc = vis()[i]; const prev = vis().slice(0, i).reverse().find((s) => s.type === 'story'); const txt = String(sc.text || '');
     const m = txt.match(/^\s*([^:：\n]{1,24})[:：]/); let spk = ''; if (m) { const nm = m[1].trim(); let ch = P.chars.find((c) => c.name === nm); if (!ch && nm.length <= 14) { const pre = Object.keys(PRESETS).find((k) => nm.includes(k)); ch = newChar({ ...(pre ? PRESETS[pre] : {}), name: nm, voice: VOICES.male[P.chars.length % 15] }); P.chars.push(ch); } if (ch) { spk = ch.id; sc.text = txt.replace(/^\s*[^:：\n]{1,24}[:：]\s*/, ''); } }
-    sc.speaker = spk; const found = (list) => { const hit = list.find(([re]) => re.test(txt)); return hit ? hit[1] : null; };
+    sc.speaker = P.model === 'village' ? '' : spk; const found = (list) => { const hit = list.find(([re]) => re.test(txt)); return hit ? hit[1] : null; };
     sc.bg = found(KEY_BG) || (prev ? prev.bg : sc.bg || 'yard'); sc.light = found(KEY_LIGHT) || (prev && prev.bg === sc.bg ? prev.light : P.model === 'horror' ? 'night' : 'day'); sc.sfx = found(KEY_SFX) || 'none';
     let cast = prev && prev.bg === sc.bg ? prev.cast.map((k) => ({ ...k, expr: 'neutral', pose: 'idle', enter: 'none' })) : [];
     if (spk && !cast.some((k) => k.cid === spk)) cast.push({ cid: spk, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' });
@@ -517,7 +763,7 @@ export function mount(root) {
     if (cast.length > 3) cast = cast.filter((k) => k.cid === spk).concat(cast.filter((k) => k.cid !== spk)).slice(0, 3);
     sc.cast = cast; relayout(sc); const ex = found(KEY_EXPR);
     cast.forEach((k) => { if (k.cid === spk || cast.length === 1) { if (ex) k.expr = ex; if (/!/.test(txt) && !ex) k.expr = 'surprised'; if (/সালাম/.test(txt)) k.pose = 'wave'; if (/দেখ|ওই যে|ঐ যে/.test(txt)) k.pose = 'point'; if (/ফোন/.test(txt)) k.pose = 'phone'; if (/আল্লাহ|দোয়া|মাফ/.test(txt)) k.pose = 'pray'; if (ex === 'cry') k.pose = 'cry'; } else if (ex === 'cry' || ex === 'sad') k.expr = 'sad'; });
-    sc.cam = sc.light === 'horror' && /হঠাৎ|চিৎকার/.test(txt) ? 'shake' : 'auto'; sc.trans = prev && prev.bg !== sc.bg ? 'fade' : 'cut';
+    sc.cam = sc.light === 'horror' && /হঠাৎ|চিৎকার/.test(txt) ? 'shake' : 'auto'; sc.trans = P.model === 'village' ? 'cut' : prev && prev.bg !== sc.bg ? 'fade' : 'cut';
   }
 
   // ═══════════ ⑥ EXPORT ═══════════
@@ -527,14 +773,15 @@ export function mount(root) {
       <div class="row"><label>ফাইল<select data-x="format"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><label>কোয়ালিটি<select data-x="quality"><option value="medium">মাঝারি (ছোট ফাইল)</option><option value="high">ভালো</option></select></label></div></div>
     <div class="card col"><h3>💬 ক্যাপশন ও ব্র্যান্ড</h3><label>ডায়লগ দেখানো<select data-x="subs">${opt(Object.keys(SUBS), P.settings.subs, SUBS)}</select></label><label>সাইজ<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label>
       <div class="row"><label style="flex:1">ওয়াটারমার্ক<input data-x="watermark" value="${U.esc(P.settings.watermark)}"></label><label style="flex:1">চ্যানেলের নাম (শেষ স্ক্রিন)<input data-x="channel" value="${U.esc(P.settings.channel)}"></label></div>
-      <div class="row"><label class="chk"><input type="checkbox" data-x="autoLook" ${P.settings.autoLook ? 'checked' : ''}> অন্যরা বক্তার দিকে তাকাবে</label><label class="chk"><input type="checkbox" data-x="gestures" ${P.settings.gestures ? 'checked' : ''}> কথা বলার সময় হাত নড়বে</label></div></div>
+      <div class="row"><label class="chk"><input type="checkbox" data-x="autoLook" ${P.settings.autoLook ? 'checked' : ''}> অন্যরা বক্তার দিকে তাকাবে</label><label class="chk"><input type="checkbox" data-x="gestures" ${P.settings.gestures ? 'checked' : ''}> কথা বলার সময় হাত নড়বে</label></div>
+      <div class="row"><label>পর্ব নম্বর (গ্রামের গল্প)<input type="number" data-x="episode" min="1" step="1" value="${P.settings.episode || 1}" style="width:80px"></label><label class="chk"><input type="checkbox" data-x="episodeBadge" ${P.settings.episodeBadge ? 'checked' : ''}> লাল পর্ব ব্যাজ দেখাবে</label></div></div>
     <div class="card col"><h3>🎬 ভিডিও এক্সপোর্ট</h3><div class="row"><label>দৃশ্য থেকে<input type="number" data-x="from" min="1" value="1" style="width:70px"></label><label>পর্যন্ত<input type="number" data-x="to" min="1" value="999" style="width:70px"></label></div>
       <div class="small muted">লম্বা গল্প কয়েক ভাগে এক্সপোর্ট করলে দ্রুত হয়। 720p / 24fps / মাঝারি সবচেয়ে দ্রুত।</div>
       <div class="row"><button data-a="export">● ভিডিও এক্সপোর্ট</button><button class="sec" data-a="cancel">বাতিল</button></div><div class="progress"><div class="ebar"></div></div><div class="small muted est"></div></div>
-    <div class="card col"><h3>🖼 থাম্বনেইল</h3><label>বড় লেখা<input class="thT" value=""></label><label>ছোট লেখা<input class="thS" value=""></label><div class="row"><label>রং<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">থাম্বনেইল PNG (1280×720)</button><button class="sec" data-a="frame">এই ফ্রেম PNG</button></div></div>
+    <div class="card col"><h3>🖼 থাম্বনেইল</h3><label>বড় লেখা<input class="thT" value=""></label><label>ছোট লেখা<input class="thS" value=""></label><div class="row"><label>রং<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">থাম্বনেইল PNG (1280×720)</button><button class="sec" data-a="thumb9">হুক থাম্বনেইল PNG (720×1280)</button><button class="sec" data-a="frame">এই ফ্রেম PNG</button></div></div>
     <div class="card col"><h3>📄 অন্যান্য</h3><div class="row"><button class="sec small" data-a="srtOut">SRT ডাউনলোড</button><button class="sec small" data-a="scriptOut">স্ক্রিপ্ট (.txt)</button></div></div>`;
-  function syncExport() { const set = (k, v) => { const el = U.$(`[data-x="${k}"]`, ep); if (el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } }; set('watermark', P.settings.watermark || ''); set('channel', P.settings.channel || ''); set('subs', P.settings.subs || 'auto'); set('autoLook', P.settings.autoLook); set('gestures', P.settings.gestures); U.$('.thT', ep).value = (P.story.thumb && P.story.thumb.title) || P.story.title || ''; U.$('.thS', ep).value = (P.story.thumb && P.story.thumb.sub) || ''; }
-  ep.addEventListener('input', (e) => { const k = e.target.dataset.x; if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures') P.settings[k] = e.target.checked; draw(); });
+  function syncExport() { const set = (k, v) => { const el = U.$(`[data-x="${k}"]`, ep); if (el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } }; set('watermark', P.settings.watermark || ''); set('channel', P.settings.channel || ''); set('subs', P.settings.subs || 'auto'); set('autoLook', P.settings.autoLook); set('gestures', P.settings.gestures); set('episode', P.settings.episode || 1); set('episodeBadge', P.settings.episodeBadge); U.$('.thT', ep).value = (P.story.thumb && P.story.thumb.title) || P.story.title || ''; U.$('.thS', ep).value = (P.story.thumb && P.story.thumb.sub) || ''; }
+  ep.addEventListener('input', (e) => { const k = e.target.dataset.x; if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures' || k === 'episodeBadge') P.settings[k] = e.target.checked; if (k === 'episode') P.settings.episode = Math.max(1, Math.round(+e.target.value) || 1); draw(); });
   const XV = () => Object.fromEntries(U.$$('[data-x]', ep).map((el) => [el.dataset.x, el.value]));
   const bar = U.$('.ebar', ep);
   async function mixAudio(a, b) { const sr = 44100; const len = Math.max(1, Math.round((b - a) * sr)); const oc = new OfflineAudioContext(2, len, sr); const mix = oc.createGain(); mix.connect(oc.destination); let any = voiceMode !== 'none'; scheduleVoice(oc, mix, a, 0); if (music) { const s = oc.createBufferSource(); s.buffer = music; s.loop = true; const g = oc.createGain(); const mv = P.settings.musicVol; g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(mv, 1.2); g.gain.setValueAtTime(mv, Math.max(1.2, b - a - 1.5)); g.gain.linearRampToValueAtTime(0, b - a); s.connect(g); g.connect(mix); s.start(0, a % music.duration); any = true; } vis().forEach((s) => { if (s.sfx && s.sfx !== 'none' && s.start >= a && s.start < b) { playSfx(oc, mix, s.sfx, s.start - a, Math.min(s.end, b) - s.start); any = true; } }); return any ? oc.startRendering() : null; }
@@ -546,19 +793,34 @@ export function mount(root) {
   };
   B('cancel').onclick = () => { if (abort) abort.abort(); };
   B('frame').onclick = async () => { const [W, H] = dims(+XV().res); const c = U.canvas(W, H); frame(c.getContext('2d'), W, H, t); U.download(await U.canvasBlob(c), `frame_${W}x${H}.png`); };
-  B('thumb').onclick = async () => {
-    const W = 1280; const H = 720; const c = U.canvas(W, H); const x = c.getContext('2d'); const keep = { subs: P.settings.subs, wm: P.settings.watermark }; P.settings.subs = 'none'; P.settings.watermark = ''; const asp = U.$('[data-x="aspect"]', ep); const keepA = asp.value; asp.value = '16:9';
-    const si = vis()[sceneAt(t)].type === 'story' ? t : (vis().find((s) => s.type === 'story') || { start: 0 }).start + 1; frame(x, W, H, si); P.settings.subs = keep.subs; P.settings.watermark = keep.wm; asp.value = keepA;
-    const g = x.createLinearGradient(0, 0, 0, H * 0.45); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.45);
-    const T = U.$('.thT', ep).value; const Sx = U.$('.thS', ep).value; x.textAlign = 'center'; x.textBaseline = 'middle'; let fs = 112; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; while (x.measureText(T).width > W * 0.92 && fs > 50) { fs -= 4; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; }
-    x.lineJoin = 'round'; x.lineWidth = fs * 0.16; x.strokeStyle = '#000'; x.strokeText(T, W / 2, 105); x.fillStyle = P.model === 'horror' ? '#ff2b2b' : U.$('.thC', ep).value; x.fillText(T, W / 2, 105);
-    if (Sx) { x.font = `800 44px "${FONT}", sans-serif`; const tw = x.measureText(Sx).width + 40; x.fillStyle = '#d6202a'; x.beginPath(); x.roundRect(W - tw - 40, H - 100, tw, 62, 10); x.fill(); x.fillStyle = '#fff'; x.fillText(Sx, W - tw / 2 - 40, H - 68); }
-    U.download(await U.canvasBlob(c), 'thumbnail_1280x720.png');
-  };
+  async function makeThumb(portrait) {
+    const W = portrait ? 720 : 1280; const H = portrait ? 1280 : 720;
+    const c = U.canvas(W, H); const x = c.getContext('2d'); const keep = { subs: P.settings.subs, wm: P.settings.watermark }; P.settings.subs = 'none'; P.settings.watermark = ''; const asp = U.$('[data-x="aspect"]', ep); const keepA = asp.value; asp.value = portrait ? '9:16' : '16:9';
+    const cur = vis()[sceneAt(t)]; const si = cur && (cur.type === 'story' || cur.type === 'chat') ? t : (vis().find((sc) => sc.type === 'story') || { start: 0 }).start + 1;
+    frame(x, W, H, si); P.settings.subs = keep.subs; P.settings.watermark = keep.wm; asp.value = keepA;
+    const g = x.createLinearGradient(0, 0, 0, H * (portrait ? 0.34 : 0.45)); g.addColorStop(0, 'rgba(0,0,0,.78)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * (portrait ? 0.34 : 0.45));
+    const T = U.$('.thT', ep).value; const Sx = U.$('.thS', ep).value; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    const fill = P.model === 'horror' ? '#ff2b2b' : U.$('.thC', ep).value;
+    if (portrait) {
+      // 9:16 hook thumbnail: big wrapped hook text under the পর্ব badge
+      let fs = 104; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`;
+      let lines = wrap(x, T, W * 0.9);
+      while ((lines.length > 3 || Math.max(...lines.map((l) => x.measureText(l).width)) > W * 0.92) && fs > 48) { fs -= 4; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; lines = wrap(x, T, W * 0.9); }
+      lines.forEach((l, i) => { const y = 176 + i * fs * 1.12; x.lineWidth = fs * 0.16; x.strokeStyle = '#000'; x.strokeText(l, W / 2, y); x.fillStyle = fill; x.fillText(l, W / 2, y); });
+      if (P.model === 'village' && P.settings.episodeBadge) drawEpisodeBadge(x, W, H, 1);
+    } else {
+      let fs = 112; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; while (x.measureText(T).width > W * 0.92 && fs > 50) { fs -= 4; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; }
+      x.lineWidth = fs * 0.16; x.strokeStyle = '#000'; x.strokeText(T, W / 2, 105); x.fillStyle = fill; x.fillText(T, W / 2, 105);
+    }
+    if (Sx && !(portrait && P.model === 'village' && P.settings.episodeBadge)) { x.font = `800 44px "${FONT}", sans-serif`; const tw = x.measureText(Sx).width + 40; x.fillStyle = '#d6202a'; x.beginPath(); x.roundRect(W - tw - 40, H - 100, tw, 62, 10); x.fill(); x.fillStyle = '#fff'; x.fillText(Sx, W - tw / 2 - 40, H - 68); }
+    U.download(await U.canvasBlob(c), portrait ? 'hook_thumbnail_720x1280.png' : 'thumbnail_1280x720.png');
+  }
+  B('thumb').onclick = () => makeThumb(false);
+  B('thumb9').onclick = () => makeThumb(true);
   const ts = (s) => { const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const sec = Math.floor(s % 60); const ms = Math.round((s % 1) * 1000); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')},${String(ms).padStart(3, '0')}`; };
   const who = (s) => { const ch = charById(s.speaker); return ch ? `${ch.name}: ` : ''; };
   B('srtOut').onclick = () => U.text(vis().filter((s) => stripName(s.text)).map((s, i) => `${i + 1}\n${ts(s.start)} --> ${ts(s.end)}\n${stripName(s.text)}\n`).join('\n'), 'story.srt');
-  B('scriptOut').onclick = () => U.text(`${P.story.title || ''}\n\n${vis().filter((s) => s.type === 'story' || s.type === 'info').map((s) => `${who(s)}${stripName(s.text)}`).join('\n')}`, 'story-script.txt');
+  B('scriptOut').onclick = () => U.text(`${P.story.title || ''}\n\n${vis().filter((s) => s.type === 'story' || s.type === 'info' || s.type === 'chat').map((s) => `${who(s)}${stripName(s.text)}`).join('\n')}`, 'story-script.txt');
 
   function refreshAll() { renderModel(); renderStory(); renderChars(); renderScenes(); syncExport(); draw(); }
   refreshAll();

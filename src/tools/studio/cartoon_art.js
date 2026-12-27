@@ -29,10 +29,12 @@ export function mouthShapeFor(level, t, seed = 0) {
   return h < 0.45 ? 'open' : h < 0.72 ? 'round' : 'wide';
 }
 export const AGES = ['child', 'teen', 'adult', 'old'];
+// Hand props (গ্রামের গল্প archetypes: শিক্ষকের লাল কলম, বই, চিঠির খাম).
+export const PROPS = ['none', 'redpen', 'book', 'envelope'];
 
 export const newChar = (o = {}) => ({
   rig: 'round', id: `c${Math.random().toString(36).slice(2, 8)}`, name: 'Character', age: 'adult', female: false, skin: SKINS[1], hair: 'short', hairColor: '#1b1410',
-  outfit: 'shirt', top: '#e9e4d8', bottom: 'lungi', bottomColor: '#3e5c8a', glasses: false, beard: 'none', gamcha: 'none', bindi: false, ghost: false, ...o,
+  outfit: 'shirt', top: '#e9e4d8', bottom: 'lungi', bottomColor: '#3e5c8a', glasses: false, beard: 'none', gamcha: 'none', bindi: false, ghost: false, prop: 'none', ...o,
 });
 
 export const DEMO_CHARS = () => [
@@ -43,12 +45,18 @@ export const DEMO_CHARS = () => [
 ];
 
 const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
-const fillStroke = (c, fill, lw = LW) => { c.fillStyle = fill; c.fill(); c.lineWidth = lw; c.strokeStyle = INK; c.stroke(); };
+// গ্রামের গল্প look: thick ink outlines + flat cel shading. CEL is set by
+// drawChar from st.cel (same module-flag pattern as STICK below), so every
+// fillStroke/limb inside that call picks up the heavier outline while the
+// other models keep the softer LW=4 illustrated look byte-for-byte.
+let CEL = false;
+const inkW = () => (CEL ? 6.5 : LW);
+const fillStroke = (c, fill, lw = null) => { c.fillStyle = fill; c.fill(); const w = lw == null ? inkW() : lw; c.lineWidth = CEL ? w * 1.55 : w; c.strokeStyle = INK; c.stroke(); };
 const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16); let r = (n >> 16) & 255; let g = (n >> 8) & 255; let b = n & 255; r = Math.max(0, Math.min(255, Math.round(r * k))); g = Math.max(0, Math.min(255, Math.round(g * k))); b = Math.max(0, Math.min(255, Math.round(b * k))); return `rgb(${r},${g},${b})`; };
 const seedOf = (s) => { let h = 7; for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) % 9973; return h / 9973; };
 
 let STICK = false;
-function limb(c, x1, y1, x2, y2, color, w) { if (STICK) { c.lineCap = 'round'; c.strokeStyle = INK; c.lineWidth = 7; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); return; } c.lineCap = 'round'; c.strokeStyle = INK; c.lineWidth = w + LW * 2; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.strokeStyle = color; c.lineWidth = w; c.stroke(); }
+function limb(c, x1, y1, x2, y2, color, w) { if (STICK) { c.lineCap = 'round'; c.strokeStyle = INK; c.lineWidth = 7; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); return; } c.lineCap = 'round'; c.strokeStyle = INK; c.lineWidth = w + inkW() * 2; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.strokeStyle = color; c.lineWidth = w; c.stroke(); }
 function arm(c, S0, E, H, sleeve, skin, len) {
   if (STICK) len = 0;
   if (E) { limb(c, S0[0], S0[1], E[0], E[1], skin, 9); limb(c, E[0], E[1], H[0], H[1], skin, 9); if (len > 0) { limb(c, S0[0], S0[1], E[0], E[1], sleeve, 13); if (len > 0.55) { const k = Math.min(1, (len - 0.5) * 2); limb(c, E[0], E[1], E[0] + (H[0] - E[0]) * k, E[1] + (H[1] - E[1]) * k, sleeve, 13); } } }
@@ -59,9 +67,9 @@ function arm(c, S0, E, H, sleeve, skin, len) {
 // Draws one character. st = { expr, pose, talk(0..1), blink(bool), dir(1|-1), t, walk(0..1 phase or null), bob }
 export function drawChar(c, ch, x, y, scale, st) {
   const age = ch.age; const kAge = age === 'child' ? 0.7 : age === 'teen' ? 0.88 : age === 'old' ? 0.96 : 1;
-  const s = scale * kAge; const t = st.t || 0; const dir = st.dir || 1; STICK = ch.rig === 'stick';
+  const s = scale * kAge; const t = st.t || 0; const dir = st.dir || 1; STICK = ch.rig === 'stick'; CEL = !!st.cel && !STICK;
   c.save(); c.translate(x, y); c.scale(s, s);
-  const skin = ch.ghost ? '#d9dde0' : STICK ? '#fbfaf3' : ch.skin; const R = age === 'child' ? 66 : 62; const female = ch.female;
+  const skin = ch.ghost ? '#d9dde0' : STICK ? '#fbfaf3' : ch.skin; const R = (age === 'child' ? 66 : 62) * (CEL ? 1.09 : 1); const female = ch.female;
   const breathe = Math.sin(t * 2.1 + seedOf(ch.id) * 6) * 1.4;
   const ps0 = st.pose || 'idle'; const sit = ps0 === 'sit'; const lie = ps0 === 'lie'; const run = ps0 === 'run';
   const longDress = ['sari', 'kameez', 'burka', 'frock'].includes(ch.outfit); const legH = 92; const hipY = sit ? -54 : -legH; const torsoH = age === 'child' ? 78 : 98; const topY = hipY - torsoH + breathe;
@@ -103,7 +111,7 @@ export function drawChar(c, ch, x, y, scale, st) {
   } else {
     const bodyBottom = ch.outfit === 'panjabi' ? hipY + 44 : hipY + 6;
     c.beginPath(); c.moveTo(-sh, topY + 10); c.quadraticCurveTo(-sh, topY, -sh + 10, topY); c.lineTo(sh - 10, topY); c.quadraticCurveTo(sh, topY, sh, topY + 10); c.lineTo(sh - 2, bodyBottom); c.lineTo(-sh + 2, bodyBottom); c.closePath(); fillStroke(c, top);
-    c.save(); c.clip(); c.fillStyle = 'rgba(0,0,0,.10)'; c.fillRect(sh * 0.35 * dir - (dir < 0 ? sh : 0), topY, sh, bodyBottom - topY);
+    c.save(); c.clip(); c.fillStyle = CEL ? 'rgba(0,0,0,.20)' : 'rgba(0,0,0,.10)'; c.fillRect(sh * 0.35 * dir - (dir < 0 ? sh : 0), topY, sh, bodyBottom - topY);
     if (ch.outfit === 'shirt' || ch.outfit === 'school') { c.strokeStyle = shade(top, 0.75); c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, topY + 8); c.lineTo(0, bodyBottom); c.stroke(); c.fillStyle = shade(top, 0.75); for (let i = 0; i < 4; i += 1) { c.beginPath(); c.arc(4, topY + 22 + i * 18, 2.2, 0, Math.PI * 2); c.fill(); } c.fillStyle = shade(top, 0.9); c.beginPath(); c.moveTo(-12, topY); c.lineTo(0, topY + 14); c.lineTo(12, topY); c.closePath(); c.fill(); }
     if (ch.outfit === 'panjabi') { c.strokeStyle = shade(top, 0.75); c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, topY + 4); c.lineTo(0, topY + 40); c.stroke(); }
     if (ch.outfit === 'vest') { c.fillStyle = skin; c.beginPath(); c.moveTo(-14, topY - 2); c.quadraticCurveTo(0, topY + 22, 14, topY - 2); c.fill(); }
@@ -150,7 +158,7 @@ export function drawChar(c, ch, x, y, scale, st) {
   // ears + head
   [-1, 1].forEach((e) => { c.beginPath(); c.ellipse(e * (R - 2), 8, 10, 14, 0, 0, Math.PI * 2); fillStroke(c, skin, 3); });
   c.beginPath(); c.ellipse(0, 0, R, R * 0.98, 0, 0, Math.PI * 2); fillStroke(c, skin);
-  c.save(); c.beginPath(); c.ellipse(0, 0, R - 2, R * 0.98 - 2, 0, 0, Math.PI * 2); c.clip(); c.fillStyle = 'rgba(120,60,20,.10)'; c.beginPath(); c.ellipse(-dir * R * 0.55, R * 0.25, R * 0.9, R * 1.1, 0, 0, Math.PI * 2); c.rect(-R * 2, -R * 2, R * 4, R * 4); c.fill('evenodd'); c.fillStyle = 'rgba(255,255,255,.18)'; c.beginPath(); c.ellipse(-dir * R * 0.35, -R * 0.45, R * 0.35, R * 0.2, -0.4 * dir, 0, Math.PI * 2); c.fill(); c.restore();
+  c.save(); c.beginPath(); c.ellipse(0, 0, R - 2, R * 0.98 - 2, 0, 0, Math.PI * 2); c.clip(); c.fillStyle = CEL ? 'rgba(120,60,20,.18)' : 'rgba(120,60,20,.10)'; c.beginPath(); c.ellipse(-dir * R * 0.55, R * 0.25, R * 0.9, R * 1.1, 0, 0, Math.PI * 2); c.rect(-R * 2, -R * 2, R * 4, R * 4); c.fill('evenodd'); c.fillStyle = 'rgba(255,255,255,.18)'; c.beginPath(); c.ellipse(-dir * R * 0.35, -R * 0.45, R * 0.35, R * 0.2, -0.4 * dir, 0, Math.PI * 2); c.fill(); c.restore();
   if (age === 'old' && !ch.ghost) { c.strokeStyle = shade(skin, 0.72); c.lineWidth = 2.2; [[-14, -30], [-10, -22]].forEach(([dx, dy]) => { c.beginPath(); c.moveTo(dx, dy); c.quadraticCurveTo(0, dy - 4, -dx, dy); c.stroke(); }); [-1, 1].forEach((e) => { c.beginPath(); c.moveTo(e * R * 0.5, R * 0.28); c.quadraticCurveTo(e * R * 0.58, R * 0.42, e * R * 0.5, R * 0.55); c.stroke(); }); }
   // hair front
   c.save(); c.beginPath(); c.ellipse(0, 0, R + 1, R * 0.98 + 1, 0, 0, Math.PI * 2); c.clip();
@@ -168,6 +176,34 @@ export function drawChar(c, ch, x, y, scale, st) {
   drawFace(c, ch, R, st, skin);
   c.restore();
   if (front === 'both') { drawArm('l'); drawArm('r'); } else if (front === 'r') drawArm('r');
+  // hand props: red pen / book / envelope held in the active (r) hand,
+  // book cradled at the chest so it reads at waist-up framing too
+  if (ch.prop && ch.prop !== 'none' && !lie) {
+    const Hh = m(A.r) || [sh + 8, hipY + 6];
+    c.save();
+    if (ch.prop === 'redpen') {
+      c.translate(Hh[0], Hh[1]); c.rotate(dir * -0.7);
+      rr(c, -5, -34, 10, 46, 4); fillStroke(c, '#d6202a', 2.5);
+      c.fillStyle = '#f4f1ea'; c.fillRect(-5, -34, 10, 9);
+      c.beginPath(); c.moveTo(-5, 12); c.lineTo(5, 12); c.lineTo(0, 24); c.closePath(); fillStroke(c, '#f0b43c', 2.5);
+      c.fillStyle = '#1b1410'; c.beginPath(); c.arc(0, 22, 2.4, 0, Math.PI * 2); c.fill();
+    } else if (ch.prop === 'envelope') {
+      c.translate(Hh[0] + dir * 16, Hh[1] - 6); c.rotate(dir * -0.12);
+      rr(c, -34, -22, 68, 44, 4); fillStroke(c, '#fbf3dd', 3);
+      c.strokeStyle = '#b39b6d'; c.lineWidth = 2.6; c.beginPath();
+      c.moveTo(-34, -22); c.lineTo(0, 4); c.lineTo(34, -22); c.stroke();
+      c.fillStyle = '#c8323a'; c.fillRect(18, -18, 12, 14);
+      c.strokeStyle = '#8a6d3b'; c.lineWidth = 2; c.strokeRect(18, -18, 12, 14);
+    } else if (ch.prop === 'book') {
+      c.translate(dir * 6, sy + 52); c.rotate(dir * 0.06);
+      rr(c, -40, -30, 80, 60, 5); fillStroke(c, '#17694e', 3);
+      rr(c, -34, -24, 68, 48, 3); fillStroke(c, '#fbf7ec', 2.5);
+      c.strokeStyle = '#9aa5ad'; c.lineWidth = 2.4;
+      [-14, -4, 6, 16].forEach((dy) => { c.beginPath(); c.moveTo(-26, dy); c.lineTo(26, dy); c.stroke(); });
+      c.fillStyle = '#c8323a'; c.fillRect(-40, -30, 9, 60);
+    }
+    c.restore();
+  }
   if (ps0 === 'umbrella') { const hx = dir * (sh + 36); const hyy = sy - 34; const tx = dir * (sh + 44); const ty = topY - R - 52; c.strokeStyle = INK; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.moveTo(hx, hyy + 16); c.lineTo(tx, ty); c.stroke(); c.beginPath(); c.arc(hx - dir * 8, hyy + 16, 8, 0, Math.PI); c.stroke(); for (let i = 0; i < 6; i += 1) { const a0 = Math.PI + (i / 6) * Math.PI; const a1 = Math.PI + ((i + 1) / 6) * Math.PI; c.beginPath(); c.moveTo(tx, ty); c.arc(tx, ty, 108, a0, a1); c.closePath(); fillStroke(c, i % 2 ? '#f4f1ea' : '#d23b3f', 3); } c.strokeStyle = INK; c.lineWidth = 4; c.beginPath(); c.moveTo(tx, ty); c.lineTo(tx, ty - 112); c.stroke(); }
   c.restore();
   if (lie) { const th = 1.38; const hd = -(hy + nod); return { headX: x + dir * Math.sin(th) * hd * s, headY: y - Math.cos(th) * hd * s, top: y - Math.cos(th) * (hd + R) * s, R: R * s }; }
@@ -183,7 +219,7 @@ function drawFace(c, ch, R, st, skin) {
     if (st.blink || e === 'sleepy' || e === 'laugh') { c.strokeStyle = INK; c.lineWidth = 3.5; c.beginPath(); if (e === 'laugh') { c.moveTo(cx - 11, ey + 4); c.quadraticCurveTo(cx, ey - 8, cx + 11, ey + 4); } else { c.moveTo(cx - 11, ey); c.quadraticCurveTo(cx, ey + 6, cx + 11, ey); } c.stroke(); c.restore(); return; }
     const big = e === 'surprised' || e === 'scared' ? 1.22 : creepy ? 1.3 : 1;
     if (creepy) { c.fillStyle = 'rgba(40,20,30,.45)'; c.beginPath(); c.ellipse(cx, ey, 19, 21, 0, 0, Math.PI * 2); c.fill(); }
-    c.beginPath(); c.ellipse(cx, ey, 12 * big, 14 * big, 0, 0, Math.PI * 2); fillStroke(c, '#ffffff', 3);
+    c.beginPath(); c.ellipse(cx, ey, 12 * big * (CEL ? 1.18 : 1), 14 * big * (CEL ? 1.18 : 1), 0, 0, Math.PI * 2); fillStroke(c, '#ffffff', 3);
     c.fillStyle = creepy ? '#7a0d12' : '#1d1410'; c.beginPath(); c.arc(cx + look, ey + 2, (e === 'scared' ? 4 : 6) * (creepy ? 0.8 : 1), 0, Math.PI * 2); c.fill();
     c.fillStyle = '#fff'; c.beginPath(); c.arc(cx + look + 2, ey - 1, 1.8, 0, Math.PI * 2); c.fill();
     // lids
@@ -198,7 +234,7 @@ function drawFace(c, ch, R, st, skin) {
   const bY = ey - 24; const bA = { angry: 7, sad: -6, cry: -6, worried: -7, surprised: 0, scared: -4, thinking: 3, creepy: 6 }[e] || 0; const lift = e === 'surprised' || e === 'scared' ? -7 : 0;
   // outer end of each brow at bY - bA/2, inner end at bY + bA/2 (positive bA = angry V shape)
   [-1, 1].forEach((side) => { c.beginPath(); c.moveTo(side * (ex + 11), bY + lift - bA * 0.5); c.lineTo(side * (ex - 11), bY + lift + bA * 0.5); c.stroke(); });
-  if (ch.glasses) { c.strokeStyle = INK; c.lineWidth = 3; [-1, 1].forEach((side) => { c.beginPath(); c.arc(side * ex, ey, 17, 0, Math.PI * 2); c.stroke(); }); c.beginPath(); c.moveTo(-ex + 17, ey - 2); c.quadraticCurveTo(0, ey - 8, ex - 17, ey - 2); c.stroke(); }
+  if (ch.glasses) { const gr = CEL ? 19.5 : 17; c.strokeStyle = INK; c.lineWidth = CEL ? 4 : 3; [-1, 1].forEach((side) => { c.beginPath(); c.arc(side * ex, ey, gr, 0, Math.PI * 2); c.stroke(); }); c.beginPath(); c.moveTo(-ex + gr, ey - 2); c.quadraticCurveTo(0, ey - 8, ex - gr, ey - 2); c.stroke(); }
   // nose
   c.strokeStyle = shade(skin, 0.62); c.lineWidth = 3; c.beginPath(); c.moveTo(dir * 3, ey + 16); c.quadraticCurveTo(dir * 9, ey + 26, dir * 1, ey + 28); c.stroke();
   if (ch.female || ch.age === 'child') { c.fillStyle = 'rgba(235,110,110,.25)'; [-1, 1].forEach((side) => { c.beginPath(); c.ellipse(side * R * 0.55, ey + 26, 9, 5, 0, 0, Math.PI * 2); c.fill(); }); }
@@ -241,9 +277,9 @@ function drawFace(c, ch, R, st, skin) {
 export const BGS = {
   living: 'ঘর (বসার ঘর)', bedroom: 'শোবার ঘর', kitchen: 'রান্নাঘর', dining: 'খাবার টেবিল', yard: 'গ্রামের উঠান', hut: 'খড়ের ঘর', road: 'গ্রামের রাস্তা + রিকশা', field: 'ধানক্ষেত / নদী',
   pond: 'পুকুরঘাট', shop: 'মুদি দোকান', market: 'বাজার', school: 'স্কুলের ক্লাস', hospital: 'হাসপাতাল', office: 'অফিস', city: 'শহরের রাস্তা', graveyard: 'কবরস্থান',
-  mosque: 'মসজিদ', madrasa: 'মাদ্রাসা', teastall: 'চায়ের দোকান', ghat: 'নদীর ঘাট + নৌকা', palace: 'প্রাসাদ / রাজবাড়ি', haat: 'হাট', station: 'রেলস্টেশন', wedding: 'বিয়েবাড়ি', rooftop: 'ছাদ', playground: 'খেলার মাঠ', blank: 'ফাঁকা (রঙ)',
+  mosque: 'মসজিদ', madrasa: 'মাদ্রাসা', teastall: 'চায়ের দোকান', ghat: 'নদীর ঘাট + নৌকা', palace: 'প্রাসাদ / রাজবাড়ি', haat: 'হাট', station: 'রেলস্টেশন', wedding: 'বিয়েবাড়ি', rooftop: 'ছাদ', playground: 'খেলার মাঠ', oldage: 'বৃদ্ধাশ্রম', blank: 'ফাঁকা (রঙ)',
 };
-const OUTDOOR = ['yard', 'hut', 'road', 'field', 'pond', 'market', 'city', 'graveyard', 'mosque', 'madrasa', 'teastall', 'ghat', 'palace', 'haat', 'station', 'wedding', 'rooftop', 'playground'];
+const OUTDOOR = ['yard', 'hut', 'road', 'field', 'pond', 'market', 'city', 'graveyard', 'mosque', 'madrasa', 'teastall', 'ghat', 'palace', 'haat', 'station', 'wedding', 'rooftop', 'playground', 'oldage'];
 // Every scene has ambient motion now (clouds, water, steam, flags, lights…),
 // so all are drawn live with opts.t + opts.par instead of a cached still.
 // Gradient creation is cached and scatter is batched to keep frames cheap.
@@ -2528,6 +2564,49 @@ function sceneCity(c, N, t, warm) {
   });
   foreL(c, () => foreFrame(c, N, 103, false));
 }
+// বৃদ্ধাশ্রম — one-storey home with a pillared veranda, ramp, benches and a
+// sign board; the গ্রামের গল্প model's signature payoff location.
+function sceneOldAge(c, N, t, warm) {
+  farL(c, () => { sky(c, N, warm, t); farTreeline(c, 566, N, 31, 96); });
+  gndL(c, () => groundRich(c, N, 626, '#b9cf9a', '#4c5a44', { pathX: 800, pathW: 150, grass: true, seed: 31 }));
+  midL(c, () => {
+    treeRich(c, 150, 656, 124, N, 33, { flowers: '#e87aa8' });
+    palmRich(c, 1466, 660, 380, N, 35, -1);
+    // main building
+    wallBox(c, 420, 330, 760, 318, pick(N, '#f0e2c4', '#7a6a52'), N);
+    roofTin(c, 420, 330, 760, 104, pick(N, '#b5523c', '#6e3a2e'), N);
+    signRich(c, 800 - 170, 238, 340, 66, 'বৃদ্ধাশ্রম', '#17694e', '#ffffff', 46);
+    flagWave(c, 452, 330, t, '#1f8a4c', 66);
+    // windows with warm light at night
+    [492, 640, 880, 1028].forEach((wx, i) => winRich(c, wx, 396, 96, 104, N, { bars: i % 2 === 0 }));
+    // veranda: slab roof on pillars across the front
+    c.fillStyle = pick(N, '#8a5a36', '#4d3a28'); c.fillRect(448, 528, 704, 18); outline(c, 3);
+    [478, 640, 940, 1102].forEach((px) => {
+      rr(c, px, 546, 26, 118, 6); c.fillStyle = pick(N, '#fbf7ec', '#9a8a72'); c.fill(); outline(c, 3);
+    });
+    doorRich(c, 744, 452, 112, 196, '#5a3a24', true);
+    // wheelchair ramp + steps to the veranda
+    c.beginPath(); c.moveTo(716, 664); c.lineTo(884, 664); c.lineTo(940, 726); c.lineTo(660, 726); c.closePath();
+    c.fillStyle = pick(N, '#c9b18c', '#6b5f4c'); c.fill(); outline(c, 3);
+    c.strokeStyle = pick(N, '#7a6a52', '#453a2e'); c.lineWidth = 5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(692, 640); c.lineTo(648, 716); c.moveTo(908, 640); c.lineTo(952, 716); c.stroke();
+    // benches + flower beds + pots
+    [[300, 692], [1180, 692]].forEach(([bx, by]) => {
+      softShadow(c, bx + 90, by + 34, 110, 0.2);
+      rr(c, bx, by - 34, 180, 16, 6); c.fillStyle = '#8a5a36'; c.fill(); outline(c, 3);
+      rr(c, bx, by, 180, 15, 6); c.fillStyle = '#a8763e'; c.fill(); outline(c, 3);
+      c.fillStyle = '#5a3a24'; c.fillRect(bx + 14, by + 15, 13, 30); c.fillRect(bx + 153, by + 15, 13, 30);
+      c.fillRect(bx + 14, by - 34, 11, 34); c.fillRect(bx + 155, by - 34, 11, 34);
+    });
+    flowerBed(c, 430, 700, 240, N, 37); flowerBed(c, 950, 700, 240, N, 39);
+    plantPot(c, 660, 664, 66, N); plantPot(c, 900, 664, 66, N);
+    bushRich(c, 356, 668, 66, N, 41, '#f2b13c'); bushRich(c, 1268, 668, 70, N, 43, null);
+    fence(c, 60, 700, 260, N, 'bamboo'); fence(c, 1280, 700, 260, N, 'bamboo');
+    if (N) { lampRich(c, 800, 726, true, 210); fireflies(c, t, 31); }
+    fallingLeaves(c, t, N, 31);
+  });
+  foreL(c, () => foreFrame(c, N, 31));
+}
 function sceneBlank(c, N, t, opts) {
   const col = opts.color || '#e9e1cf';
   c.fillStyle = LG(c, 0, 0, 0, WH, [shade(col, 1.1), col, shade(col, 0.88)]);
@@ -2547,7 +2626,7 @@ const PAINTERS = {
   market: sceneMarket, haat: sceneHaat, graveyard: sceneGraveyard, mosque: sceneMosque,
   madrasa: sceneMadrasa, teastall: sceneTeastall, ghat: sceneGhat, palace: scenePalace,
   station: sceneStation, wedding: sceneWedding, rooftop: sceneRooftop,
-  playground: scenePlayground, city: sceneCity,
+  playground: scenePlayground, city: sceneCity, oldage: sceneOldAge,
 };
 export function drawBg(c, id, night, opts = {}) {
   PAR = Math.max(-34, Math.min(34, opts.par || 0));
@@ -2557,6 +2636,10 @@ export function drawBg(c, id, night, opts = {}) {
   PAR = 0;
   if (opts.style === 'horror') { c.save(); c.globalCompositeOperation = 'saturation'; c.fillStyle = 'rgba(128,128,128,.55)'; c.fillRect(0, 0, WW, WH); c.globalCompositeOperation = 'multiply'; c.fillStyle = 'rgb(200,212,214)'; c.fillRect(0, 0, WW, WH); c.restore(); }
   if (opts.style === 'explainer') { c.save(); c.globalCompositeOperation = 'saturation'; c.fillStyle = 'rgba(255,0,0,.12)'; c.fillRect(0, 0, WW, WH); c.restore(); }
+  // গ্রামের গল্প: background sits slightly desaturated + warm behind the
+  // sharp characters (the soft-focus blur itself is done by the caller
+  // drawing a downscaled copy — see bgImgSoft in cartoon.js).
+  if (opts.style === 'village') { c.save(); c.globalCompositeOperation = 'saturation'; c.fillStyle = 'rgba(128,128,128,.20)'; c.fillRect(0, 0, WW, WH); c.globalCompositeOperation = 'multiply'; c.fillStyle = 'rgb(255,246,228)'; c.fillRect(0, 0, WW, WH); c.restore(); }
   // gentle top light + floor falloff for depth (kept subtle over rich art)
   const g = LG(c, 0, 730, 0, WH, ['rgba(0,0,0,0)', 'rgba(0,0,0,.14)']);
   c.fillStyle = g; c.fillRect(0, 730, WW, WH - 730);
