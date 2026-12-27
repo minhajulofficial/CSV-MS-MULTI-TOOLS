@@ -158,15 +158,14 @@ function countVerifiedKeysPerProvider(apiKeys) {
 // stale toggle for a removed provider must never reach this list.
 // `keyCounts` = { [providerId]: n } from countKeysPerProvider()
 // `alreadyComplete` / `bonusGranted` = the user's stored flags.
-function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alreadyComplete, bonusGranted, apifyRequired, apifyHave, included }) {
+function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alreadyComplete, bonusGranted, apifyRequired, apifyHave }) {
   const onboarding = (settings && settings.apiOnboarding) || {};
   const enabled = onboarding.enabled !== false && settings.apiMode !== 3;
-  // Per-plan Included API: the user's plan promises AI without keys,
-  // so the quest is complete by definition — no keys demanded, no
-  // bonus granted (the completion bonus is for the key-adding quest).
-  if (included === true) {
-    return { complete: true, missing: {}, bonus: 0, alreadyComplete: true, bonusGranted: true, included: true };
-  }
+  // NO Included-API bypass (user decision 2026-12-27: every non-admin
+  // must complete the API Hub task). Included API only governs pool
+  // access AFTER completion; it never completes the quest by itself.
+  // The old special case returned complete without writing the flag,
+  // permanently locking Included-API users behind the tool gate.
   if (!enabled) {
     return { complete: false, reason: 'disabled', missing: {}, bonus: 0 };
   }
@@ -189,6 +188,19 @@ function computeOnboardingStatus({ settings, enabledProviders, keyCounts, alread
   if (apifyRequired && !apifyHave) missing.apify = 1;
   const complete = Object.keys(missing).length === 0;
   return { complete, missing, bonus, alreadyComplete: !!alreadyComplete, bonusGranted: !!bonusGranted };
+}
+// Pure + unit-tested: what a completion claim must write, given the
+// stored user doc. 'grant' = first completion (flag + bonus once).
+// 'repair' = bonus already granted but completion flag missing (the
+// old included-API bug / partial writes) — write the flag only, never
+// grant the bonus twice. 'already' = flag + bonus both present.
+function planCompletionWrite(data, bonus) {
+  const d = data || {};
+  const complete = d.apiOnboardingComplete === true;
+  const granted = d.apiOnboardingBonusGranted === true;
+  if (granted && complete) return { action: 'already', amount: 0, already: true };
+  if (granted && !complete) return { action: 'repair', amount: 0, already: true, repaired: true };
+  return { action: 'grant', amount: Math.max(0, Number(bonus) || 0), already: false };
 }
 const UPSTREAM_TIMEOUT_MS = 55_000; // just under the Vercel Hobby 60s cap
 const MAX_POOL_KEYS_PER_REQUEST = 2;
@@ -995,7 +1007,7 @@ async function executeHandler(req, res, deps) {
         sendJson(res, 403, { ok: false, error: 'This provider is disabled by the admin.', code: 'provider-disabled' });
         return;
       }
-      if (!opts.direct && settings.api && settings.api.poolEnabled === false) {
+      if (settings.api && settings.api.poolEnabled === false) {
         sendJson(res, 503, { ok: false, error: 'Shared pool is disabled by the admin.', code: 'pool-disabled' });
         return;
       }
@@ -1898,12 +1910,8 @@ async function completeHandler(req, res, deps) {
     (userPlan !== 'free' ? adCfg.byoPro !== false : adCfg.byoFree === true);
   const apifyToken = String((user.trackerKeys && (user.trackerKeys.apifyEnc || user.trackerKeys.apify)) || '').trim();
   const apifyHave = apifyToken.length >= 10;
-  // Per-plan Included API (settings/app freePlan/prices[].includedApi):
-  // users on such a plan never owe keys, so the quest is complete
-  // without a bonus. Read raw settings — same rule as the client gate.
-  const includedApi = userPlan === 'free'
-    ? settings?.freePlan?.includedApi === true
-    : settings?.prices?.[userPlan]?.includedApi === true;
+  // No Included-API bypass: completion is plan-independent — every
+  // non-admin completes the same quest and gets the same flag + bonus.
   const status = computeOnboardingStatus({
     settings,
     enabledProviders,
@@ -1912,13 +1920,7 @@ async function completeHandler(req, res, deps) {
     bonusGranted: user.apiOnboardingBonusGranted === true,
     apifyRequired,
     apifyHave,
-    included: includedApi,
   });
-
-  if (status.included === true) {
-    sendJson(res, 200, { ok: true, complete: true, bonusGranted: 0, already: true, included: true });
-    return;
-  }
   if (!status.complete && status.reason === 'disabled') {
     sendJson(res, 200, { ok: true, complete: false, reason: 'disabled' });
     return;
@@ -1929,33 +1931,39 @@ async function completeHandler(req, res, deps) {
   }
 
   // Complete. Grant the bonus exactly once, in a transaction with the
-  // completion flag — a racing double-submit can only win once.
-  if (status.bonusGranted) {
-    sendJson(res, 200, { ok: true, complete: true, bonusGranted: 0, already: true });
-    return;
-  }
+  // completion flag — a racing double-submit can only win once. A
+  // bonus-granted account missing the flag is repaired in the same
+  // transaction (flag only, no second bonus).
   const bonus = status.bonus;
   const userRef = db.collection('users').doc(uid);
   try {
     const result = await db.runTransaction(async (tx) => {
       const snap = await tx.get(userRef);
       const data = snap.exists ? snap.data() || {} : {};
-      if (data.apiOnboardingBonusGranted === true) return { amount: 0, already: true }; // lost the race
+      const plan = planCompletionWrite(data, bonus);
+      if (plan.action === 'already') return plan;
+      if (plan.action === 'repair') {
+        tx.set(userRef, {
+          apiOnboardingComplete: true,
+          apiOnboardingCompletedAt: FieldValue.serverTimestamp(),
+        }, { merge: true });
+        return plan;
+      }
       tx.set(
         userRef,
         {
           apiOnboardingComplete: true,
           apiOnboardingCompletedAt: FieldValue.serverTimestamp(),
           apiOnboardingBonusGranted: true,
-          apiOnboardingBonusCredits: bonus,
-          credits: FieldValue.increment(bonus),
-          creditsLifetime: FieldValue.increment(Math.max(0, bonus)),
+          apiOnboardingBonusCredits: plan.amount,
+          credits: FieldValue.increment(plan.amount),
+          creditsLifetime: FieldValue.increment(Math.max(0, plan.amount)),
         },
         { merge: true }
       );
-      return { amount: bonus, already: false };
+      return plan;
     });
-    sendJson(res, 200, { ok: true, complete: true, bonusGranted: result.amount, already: result.already });
+    sendJson(res, 200, { ok: true, complete: true, bonusGranted: result.amount, already: result.already, repaired: result.repaired === true });
     return;
   } catch (e) {
     sendJson(res, 503, { ok: false, error: 'Could not record completion. Try again shortly.', code: 'unavailable' });
@@ -2155,6 +2163,7 @@ module.exports.poolDocId = poolDocId;
 module.exports.countKeysPerProvider = countKeysPerProvider;
 module.exports.countVerifiedKeysPerProvider = countVerifiedKeysPerProvider;
 module.exports.computeOnboardingStatus = computeOnboardingStatus;
+module.exports.planCompletionWrite = planCompletionWrite;
 module.exports.deobfuscateMirrorValue = deobfuscateMirrorValue;
 module.exports.obfuscateMirrorValue = obfuscateMirrorValue;
 module.exports.upsertPoolKey = upsertPoolKey;
