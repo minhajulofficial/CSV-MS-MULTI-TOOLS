@@ -13,12 +13,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { isAdmin } from '../services/userService';
 import { getToolSeo } from '../data/toolSeo';
+import { useToolGate } from '../hooks/useToolGate';
+import ToolGateBanner from '../components/ToolGateBanner';
 
 export default function Dashboard() {
   const { currentUser } = useAuth();
   const { settings: siteSettings } = useSiteSettings();
 
   const generatorMeta = getToolSeo('generator') || {};
+  const gate = useToolGate('generator');
 
   // Logged-out users see the public marketing landing page.
   if (!currentUser) {
@@ -50,7 +53,13 @@ export default function Dashboard() {
         <div className="max-w-[1400px] mx-auto px-3 md:px-5 py-5 page-enter">
           <AnnouncementBanner />
           <BannerSlider />
-          <GeneratorWorkbench />
+          {gate.reason === 'api-onboarding-required' ? (
+            <div className="max-w-[720px] mx-auto py-10">
+              <ToolGateBanner gate={gate} toolLabel="Metadata Generator" />
+            </div>
+          ) : (
+            <GeneratorWorkbench />
+          )}
           <AdSlot slotId="dashboard-mid" />
         </div>
         <AdSlot slotId="tools-bottom" />

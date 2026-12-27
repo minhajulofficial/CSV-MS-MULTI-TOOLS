@@ -81,17 +81,720 @@ const BG_GUIDE = 'Pick the bg that matches the place: home = living/bedroom/kitc
 const POSE_GUIDE = 'Pose matches the action: idle/talk (speaking), point/wave/handsUp/shrug/hips/arms (folded arms), think/pray/phone/cry (wiping tears), run (running/chasing), sit/lie (sitting/lying down), bag (shoulder bag, going out), umbrella (rain/sun).';
 const LOOK_SCHEMA = '{"age":"child|teen|adult|old","female":true|false,"skin":"#hex (South Asian tones)","hair":"short|side|curly|spiky|bald|long|bun|braid|hijab|ghost","hairColor":"#hex","outfit":"shirt|tshirt|panjabi|vest|suit|sari|kameez|burka|frock|school","top":"#hex","bottom":"lungi|pants|shorts|pajama","bottomColor":"#hex","beard":"none|mustache|beard|white","gamcha":"none|head|shoulder","glasses":true|false,"bindi":true|false,"ghost":true|false,"prop":"none|redpen|book|envelope"}';
 
-export function parseJson(text) {
-  const s = String(text || '').replace(/```json|```/g, '');
-  const a = s.indexOf('{'); const b = s.lastIndexOf('}');
-  if (a < 0 || b < a) throw new Error('AI did not return JSON. Try again.');
-  const body = s.slice(a, b + 1);
-  try { return JSON.parse(body); } catch { return JSON.parse(body.replace(/,\s*([}\]])/g, '$1').replace(/[\u201c\u201d]/g, '"')); }
+// ── QA hardening (2026-12-27): pure helpers, all exported for tests ──
+// Live QA showed: malformed JSON with unquoted Bangla values, required
+// scenes/genre/character-count ignored, all-narrator dialogue, মা aged
+// "old", 3-4 min targets landing at 2:15-2:59, and Arabic-script
+// intrusions inside Bengali words. The prompt now states every
+// constraint explicitly AND the code post-validates/repairs the reply,
+// so a model that ignores the prompt still yields a usable story.
+
+export const AI_JSON_ERROR_BN = 'AI ঠিকমতো গল্পের ডেটা দিতে পারেনি — আবার চেষ্টা করুন।';
+
+// Foreign-script ranges that must never appear INSIDE a Bengali word
+// (Arabic first — the QA corruption — plus Hebrew/Devanagari/Cyrillic/
+// Greek/Thai/CJK/Hangul/Armenian/Georgian). A standalone foreign word
+// separated by spaces is left alone (e.g. a quoted Arabic phrase in an
+// Islamic story); only intrusions glued to Bengali letters are stripped.
+// Devanagari range excludes U+0964/U+0965 (।/॥ danda — Bengali punctuation).
+const FOREIGN_SCRIPT = '\\u0590-\\u05FF\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF\\u0900-\\u0963\\u0966-\\u097F\\u0400-\\u04FF\\u0370-\\u03FF\\u0E00-\\u0E7F\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\u0530-\\u058F\\u10A0-\\u10FF';
+const BENGALI = '\\u0980-\\u09FF';
+const ARABIC_DIGITS = { '٠': '০', '١': '১', '٢': '২', '٣': '৩', '٤': '৪', '٥': '৫', '٦': '৬', '٧': '৭', '٨': '৮', '٩': '৯' };
+
+export function sanitizeBanglaText(text) {
+  let s = String(text == null ? '' : text);
+  // Arabic-Indic digits / punctuation have honest Bengali equivalents.
+  s = s.replace(/[٠-٩]/g, (d) => ARABIC_DIGITS[d] || d).replace(/؟/g, '?').replace(/،/g, ',');
+  // Control chars + bidi overrides (keep ZWJ/ZWNJ: Bengali conjuncts need them).
+  // eslint-disable-next-line no-control-regex
+  s = s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ');
+  // Foreign-script run glued to a Bengali letter on either side = intrusion.
+  s = s.replace(new RegExp(`([${BENGALI}])[${FOREIGN_SCRIPT}]+`, 'g'), '$1');
+  s = s.replace(new RegExp(`[${FOREIGN_SCRIPT}]+([${BENGALI}])`, 'g'), '$1');
+  // A foreign run sandwiched between Bengali words with no space left.
+  s = s.replace(new RegExp(`[${FOREIGN_SCRIPT}]+`, 'g'), (m, off, whole) => {
+    const before = whole.slice(0, off).trimEnd(); const after = whole.slice(off + m.length).trimStart();
+    const bnBefore = new RegExp(`[${BENGALI}]$`).test(before);
+    const bnAfter = new RegExp(`^[${BENGALI}]`).test(after);
+    // Short standalone foreign token inside an otherwise Bengali sentence
+    // is corruption, not a quotation (a real quote is a longer phrase).
+    return bnBefore && bnAfter && m.length <= 3 ? '' : m;
+  });
+  return s.replace(/[ \t]+/g, ' ').replace(/ +([,।?!;:])/g, '$1').trim();
 }
-async function ask(prompt, maxTokens = 6000, onNote) {
-  const { text, provider } = await runVisionAi(prompt, PNG1, 'image/png', { maxTokens, onFallback: (f) => onNote && onNote(`${f.from} → ${f.to}`) });
-  if (onNote) onNote(`AI: ${provider}`);
-  return parseJson(text);
+
+export function validateBanglaText(text) {
+  const s = String(text || ''); const issues = [];
+  if (new RegExp(`[${BENGALI}][${FOREIGN_SCRIPT}]|[${FOREIGN_SCRIPT}][${BENGALI}]`).test(s)) issues.push('mixed-script');
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F]/.test(s)) issues.push('control-chars');
+  return issues;
+}
+
+const bnDigitsToAscii = (s) => String(s || '').replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+
+// Bangla TTS pacing estimate. QA calibration: 29 lines rendered 2:59
+// (~6.2s/line) and 17 longer lines 2:15 (~7.9s/line). At ~60 chars per
+// line that is ~11 chars/sec of speech plus ~0.6s pause/scene hold.
+export const BANGLA_CHARS_PER_SEC = 11;
+export const LINE_PAUSE_SEC = 0.6;
+export const TARGET_CHARS_PER_LINE = 60;
+
+export function estimateDurationSeconds(lines) {
+  const texts = (Array.isArray(lines) ? lines : [lines])
+    .map((l) => (typeof l === 'string' ? l : (l && l.text) || ''))
+    .filter((t) => String(t).trim());
+  const chars = texts.reduce((n, t) => n + String(t).replace(/\s/g, '').length, 0);
+  return Math.round((chars / BANGLA_CHARS_PER_SEC + texts.length * LINE_PAUSE_SEC) * 10) / 10;
+}
+export const estimateSpeechSeconds = estimateDurationSeconds;
+
+export function extractExplicitLineRange(idea) {
+  const s = bnDigitsToAscii(idea);
+  const range = s.match(/(\d{1,3})\s*[-–—]\s*(\d{1,3})\s*(?:টা\s*)?(?:ডায়লগ|ডায়লগ|লাইন|dialogues?|lines?)/i)
+    || s.match(/(?:ডায়লগ|ডায়লগ|লাইন|dialogues?|lines?)[^\d]{0,12}(\d{1,3})\s*[-–—]\s*(\d{1,3})/i);
+  if (range) {
+    const a = +range[1]; const b = +range[2];
+    if (a > 0 && b >= a && b <= 300) return { min: a, max: b };
+  }
+  const single = s.match(/(\d{1,3})\s*(?:টা\s*)?(?:ডায়লগ|ডায়লগ|লাইন|dialogues?|lines?)/i);
+  if (single && +single[1] > 0 && +single[1] <= 300) return { min: +single[1], max: +single[1] };
+  return null;
+}
+
+// Dialogue count derived from the duration target (not a flat
+// minutes*11 guess): one ~60-char line ≈ 6.05s of finished video.
+// An explicit count in the user's prompt wins, and the per-line length
+// instruction then stretches/shrinks so both targets can hold.
+export function targetLineCount(minutes, idea) {
+  const mins = Math.max(0.5, Number(minutes) || 3);
+  const targetSeconds = mins * 60;
+  const explicit = extractExplicitLineRange(idea);
+  if (explicit) {
+    const target = Math.round((explicit.min + explicit.max) / 2);
+    const charsPerLine = Math.round((targetSeconds / target - LINE_PAUSE_SEC) * BANGLA_CHARS_PER_SEC);
+    return {
+      target, min: explicit.min, max: explicit.max, explicit: true, targetSeconds,
+      charsPerLine: Math.max(35, Math.min(95, charsPerLine)),
+      warning: charsPerLine > 95 ? 'explicit-count-too-few-for-duration' : charsPerLine < 35 ? 'explicit-count-too-many-for-duration' : null,
+    };
+  }
+  const perLine = TARGET_CHARS_PER_LINE / BANGLA_CHARS_PER_SEC + LINE_PAUSE_SEC;
+  const target = Math.max(6, Math.round(targetSeconds / perLine));
+  return {
+    target, min: Math.max(4, Math.ceil(target * 0.85)), max: Math.floor(target * 1.15),
+    explicit: false, targetSeconds, charsPerLine: TARGET_CHARS_PER_LINE, warning: null,
+  };
+}
+
+// Places the user names in their prompt are REQUIRED scenes, mapped to
+// editor bg ids. Longest/most-specific phrases first (খেলার মাঠ before
+// মাঠ, রেলস্টেশন before স্টেশন, চায়ের দোকান before দোকান).
+export const REQUIRED_SCENE_KEYWORDS = [
+  ['station', ['রেলস্টেশন', 'রেল স্টেশন', 'railway station', 'train station', 'স্টেশন']],
+  ['teastall', ['চায়ের দোকান', 'চা-এর দোকান', 'চায়ের স্টল', 'tea stall', 'teastall']],
+  ['ghat', ['নদীর ঘাট', 'নদীঘাট', 'river ghat', 'boat ghat', 'ঘাট']],
+  ['mosque', ['মসজিদ', 'mosque']],
+  ['madrasa', ['মাদ্রাসা', 'madrasa']],
+  ['oldage', ['বৃদ্ধাশ্রম', 'old-age home', 'old age home']],
+  ['graveyard', ['কবরস্থান', 'graveyard', 'cemetery']],
+  ['playground', ['খেলার মাঠ', 'playground']],
+  ['hospital', ['হাসপাতাল', 'hospital']],
+  ['school', ['স্কুল', 'বিদ্যালয়', 'school']],
+  ['wedding', ['বিয়েবাড়ি', 'বিয়ের বাড়ি', 'wedding house']],
+  ['palace', ['রাজবাড়ি', 'প্রাসাদ', 'palace']],
+  ['kitchen', ['রান্নাঘর', 'kitchen']],
+  ['bedroom', ['শোবার ঘর', 'bedroom']],
+  ['living', ['বসার ঘর', 'living room']],
+  ['rooftop', ['ছাদ', 'rooftop']],
+  ['market', ['বাজার', 'market']],
+  ['haat', ['হাট', 'haat']],
+  ['pond', ['পুকুরঘাট', 'পুকুর', 'pond']],
+  ['field', ['ধানক্ষেত', 'ক্ষেত', 'field']],
+  ['office', ['অফিস', 'office']],
+  ['shop', ['মুদি দোকান', 'দোকান', 'shop']],
+  ['hut', ['খড়ের ঘর', 'কুঁড়েঘর', 'hut']],
+  ['yard', ['উঠান', 'উঠোন', 'yard']],
+  ['city', ['শহরের রাস্তা', 'city street']],
+  ['road', ['গ্রামের রাস্তা', 'village road']],
+];
+
+export function detectRequiredScenes(idea) {
+  // Mask each matched phrase so a shorter keyword inside it cannot
+  // double-match (চায়ের দোকান must not also yield shop, রেলস্টেশন
+  // must not also yield a second station, খেলার মাঠ not field).
+  let s = String(idea || '').toLowerCase(); const found = [];
+  for (const [bg, words] of REQUIRED_SCENE_KEYWORDS) {
+    if (!BGS[bg]) continue;
+    for (const w of words) {
+      const word = w.toLowerCase(); let at = s.indexOf(word);
+      while (at >= 0) {
+        if (!found.includes(bg)) found.push(bg);
+        s = s.slice(0, at) + ' '.repeat(word.length) + s.slice(at + word.length);
+        at = s.indexOf(word);
+      }
+    }
+  }
+  return found;
+}
+
+// Genre words inside the user's own prompt are mandatory tone, even
+// when the selected genre key says something else (QA: শিক্ষামূলক/
+// নৈতিক asked, plain family drama delivered).
+export function detectGenreHints(idea) {
+  const s = String(idea || ''); const hints = [];
+  if (/শিক্ষামূলক|শিক্ষা|educational|explainer/i.test(s)) hints.push('EDUCATIONAL: the story must clearly teach something step by step through the events/dialogue, not just entertain');
+  if (/নৈতিক|নীতিকথা|moral/i.test(s)) hints.push('MORAL: end with one clear moral lesson spoken/shown in the final lines');
+  if (/ইসলামিক|islamic/i.test(s)) hints.push('ISLAMIC/MORAL: respectful story about honesty, kindness, patience and family values; no rulings or fatwas');
+  if (/কমেডি|হাসির|comedy|funny/i.test(s)) hints.push('COMEDY: light everyday humour with a punchline');
+  if (/ভূত|হরর|horror|ghost/i.test(s)) hints.push('HORROR: suspense build-up and a twist, never gore');
+  if (/মোটিভেশন|motivational/i.test(s)) hints.push('MOTIVATIONAL: struggle-to-success arc ending with a hopeful lesson');
+  return hints;
+}
+
+// Tolerant JSON parser for model output. Strict JSON.parse runs first;
+// this repairs what QA actually saw — unquoted Bangla values
+// ("text":দেহি জুতোট" / "text": রফিক সারা"), single quotes, unquoted
+// keys, trailing/missing commas, smart quotes, control chars inside
+// strings, unescaped quotes inside dialogue, missing closing quotes,
+// code fences/prose around the payload, and truncated output (complete
+// objects are salvaged, the incomplete tail pair/element is dropped).
+const INCOMPLETE = { incompleteJson: true };
+// Objects cut off by truncation: kept at the top level / as a value
+// (their complete pairs are salvage), but dropped as array elements
+// so an incomplete dialogue object never reaches the story.
+const incompleteObjects = new WeakSet();
+
+export function looseParseJson(text) {
+  const s = String(text || '').replace(/```(?:json)?/gi, '');
+  const start = s.search(/[{[]/);
+  if (start < 0) throw new Error(AI_JSON_ERROR_BN);
+  let i = start; const n = s.length;
+  const skip = () => {
+    for (;;) {
+      while (i < n && /\s/.test(s[i])) i += 1;
+      if (s.startsWith('//', i)) { while (i < n && s[i] !== '\n') i += 1; continue; }
+      if (s.startsWith('/*', i)) { const e = s.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
+      return;
+    }
+  };
+  const nextNonWs = (from) => { let j = from; while (j < n && /\s/.test(s[j])) j += 1; return j; };
+  function parseString() {
+    const quote = s[i]; const close = quote === '“' ? '”' : quote === '‘' ? '’' : quote;
+    i += 1; let out = '';
+    while (i < n) {
+      const c = s[i];
+      if (c === '\\') {
+        const e = s[i + 1];
+        if (e == null) break;
+        if (e === 'u' && /^[0-9a-fA-F]{4}$/.test(s.slice(i + 2, i + 6))) { out += String.fromCharCode(parseInt(s.slice(i + 2, i + 6), 16)); i += 6; continue; }
+        out += { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' }[e] || e; i += 2; continue;
+      }
+      if (c === close) {
+        const j = nextNonWs(i + 1);
+        // A quote followed by , } ] : or EOF ends the string; any other
+        // quote is an unescaped quote inside the dialogue — keep it.
+        if (j >= n || ',}]:'.includes(s[j])) { i += 1; return out; }
+        out += '"'; i += 1; continue;
+      }
+      // Missing closing quote: ,"nextKey": inside a string ends it.
+      if (c === ',' && /^\s*,\s*["'][A-Za-z_][\w]*["']\s*:/.test(s.slice(i, i + 60))) return out;
+      if (c === '\n') {
+        const rest = s.slice(i + 1, i + 80);
+        if (/^\s*["'][A-Za-z_][\w]*["']\s*:/.test(rest) || /^\s*[}\]]/.test(rest)) return out;
+        out += ' '; i += 1; continue;
+      }
+      // eslint-disable-next-line no-control-regex
+      out += /[\u0000-\u001F\u007F]/.test(c) ? ' ' : c; i += 1;
+    }
+    throw INCOMPLETE;
+  }
+  function parseUnquoted(context) {
+    const from = i;
+    while (i < n) {
+      const c = s[i];
+      if (c === '}' || c === ']') break;
+      if (c === '"' || c === '”') {
+        const j = nextNonWs(i + 1);
+        if (j >= n || ',}]'.includes(s[j])) { const v = s.slice(from, i); i += 1; return finishUnquoted(v); }
+      }
+      if (c === ',') {
+        if (context === 'array') break;
+        if (/^\s*,\s*(?:["'][A-Za-z_][\w]*["']\s*:|[}\]{[])/.test(s.slice(i, i + 60))) break;
+      }
+      if (c === '\n' && /^\s*["'][A-Za-z_][\w]*["']\s*:/.test(s.slice(i + 1, i + 80))) break;
+      i += 1;
+    }
+    if (i >= n && context !== 'root') {
+      // Truncated unquoted tail: keep it only if it looks complete
+      // (ends with sentence punctuation); otherwise salvage drops it.
+      const v = s.slice(from, i).trim();
+      if (!/[।?!.…]$/.test(v)) throw INCOMPLETE;
+      return finishUnquoted(v);
+    }
+    return finishUnquoted(s.slice(from, i));
+  }
+  function finishUnquoted(raw) {
+    const v = String(raw).trim().replace(/^["'“‘]|["'”’]$/g, '').trim();
+    if (v === '') return undefined;
+    if (/^(true|false)$/i.test(v)) return v.toLowerCase() === 'true';
+    if (/^(null|none|undefined)$/i.test(v)) return null;
+    if (/^-?\d+(?:\.\d+)?$/.test(v)) return Number(v);
+    return v;
+  }
+  function parseValue(context) {
+    skip();
+    if (i >= n) throw INCOMPLETE;
+    const c = s[i];
+    if (c === '{') return parseObject();
+    if (c === '[') return parseArray();
+    if (c === '"' || c === "'" || c === '“' || c === '‘') return parseString();
+    return parseUnquoted(context);
+  }
+  function parseObject() {
+    i += 1; const obj = {};
+    for (;;) {
+      skip();
+      if (i >= n) return obj;
+      if (s[i] === '}') { i += 1; return obj; }
+      if (s[i] === ',') { i += 1; continue; }
+      let key;
+      try {
+        if (s[i] === '"' || s[i] === "'" || s[i] === '“' || s[i] === '‘') key = parseString();
+        else { const m = s.slice(i).match(/^[^:,}]+/); if (!m) { i += 1; continue; } key = m[0].trim().replace(/^["']|["']$/g, ''); i += m[0].length; }
+      } catch (e) { if (e === INCOMPLETE) { incompleteObjects.add(obj); return obj; } throw e; }
+      skip();
+      if (s[i] === ':') i += 1;
+      let value;
+      try { value = parseValue('object'); } catch (e) { if (e === INCOMPLETE) { incompleteObjects.add(obj); return obj; } throw e; }
+      if (key && value !== undefined) obj[key] = value;
+    }
+  }
+  function parseArray() {
+    i += 1; const arr = [];
+    for (;;) {
+      skip();
+      if (i >= n) return arr;
+      if (s[i] === ']') { i += 1; return arr; }
+      if (s[i] === ',') { i += 1; continue; }
+      let value;
+      try { value = parseValue('array'); } catch (e) { if (e === INCOMPLETE) return arr; throw e; }
+      if (value && typeof value === 'object' && incompleteObjects.has(value)) return arr;
+      if (value !== undefined) arr.push(value);
+    }
+  }
+  const result = parseValue('root');
+  if (!result || typeof result !== 'object' || (Array.isArray(result) ? !result.length : !Object.keys(result).length)) {
+    throw new Error(AI_JSON_ERROR_BN);
+  }
+  return result;
+}
+
+export function parseJson(text) {
+  if (text && typeof text === 'object') return text;
+  const s = String(text || '').replace(/```(?:json)?/gi, '');
+  const a = s.search(/[{[]/);
+  if (a >= 0) {
+    const b = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
+    if (b > a) {
+      const body = s.slice(a, b + 1);
+      try { return JSON.parse(body); } catch { /* fall through to repair */ }
+      try {
+        return JSON.parse(body
+          .replace(/[“”]/g, '"').replace(/[‘’]/g, "'")
+          // eslint-disable-next-line no-control-regex
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+          .replace(/,\s*([}\]])/g, '$1'));
+      } catch { /* fall through to loose parser */ }
+    }
+  }
+  return looseParseJson(s);
+}
+
+// One repair retry: a parse/shape failure is sent back to the provider
+// (the router may land on the next provider/key) with the broken text
+// and, for shape failures, the original task. Only after that fails
+// does the user see an honest Bangla error — never a raw SyntaxError.
+export async function parseWithRepairRetry(text, repairFn, validate) {
+  let firstError = null;
+  try {
+    const parsed = parseJson(text);
+    const problem = validate ? validate(parsed) : null;
+    if (!problem) return parsed;
+    firstError = new Error(problem);
+  } catch (e) { firstError = e; }
+  if (!repairFn) throw new Error(AI_JSON_ERROR_BN);
+  const fixedText = await repairFn(firstError);
+  try {
+    const parsed = parseJson(fixedText);
+    const problem = validate ? validate(parsed) : null;
+    if (problem) throw new Error(problem);
+    return parsed;
+  } catch { throw new Error(AI_JSON_ERROR_BN); }
+}
+
+async function ask(prompt, maxTokens = 6000, onNote, validate) {
+  const call = async (p, tokens) => {
+    const { text, provider } = await runVisionAi(p, PNG1, 'image/png', { maxTokens: tokens, onFallback: (f) => onNote && onNote(`${f.from} → ${f.to}`) });
+    if (onNote) onNote(`AI: ${provider}`);
+    return text;
+  };
+  const text = await call(prompt, maxTokens);
+  return parseWithRepairRetry(text, async (err) => {
+    if (onNote) onNote('AI-র উত্তর ঠিক করা হচ্ছে…');
+    const shapeProblem = err && err.message && err.message !== AI_JSON_ERROR_BN;
+    const repairPrompt = shapeProblem
+      ? `Your previous answer was incomplete or wrong: ${err.message}. Redo the task below and return ONLY one valid JSON object. Every string value MUST be wrapped in double quotes (including Bangla text), no trailing commas, no code fences, no explanation.\n\nTASK:\n${prompt}\n\nPREVIOUS ANSWER:\n${String(text).slice(0, 6000)}`
+      : `Fix the following broken JSON and return ONLY the corrected valid JSON, preserving all content exactly. Every string value MUST be wrapped in double quotes (including Bangla text, e.g. "text":"দেহি জুতোট"), escape inner quotes, no trailing commas, no code fences, no explanation.\n\n${String(text).slice(0, 12000)}`;
+    return call(repairPrompt, maxTokens);
+  }, validate);
+}
+
+// ── Post-validation / repair of model output ──
+const AGE_VALUES = ['child', 'teen', 'adult', 'old'];
+
+// Age from role/name wins over the model's look.age (QA: মা came back
+// "old"/বৃদ্ধ). Only grandparents / explicitly elderly roles are old;
+// parents and other adult relations are adult.
+export function inferCharacterAge(name, role, lookAge) {
+  const who = `${name || ''} ${role || ''}`;
+  if (/দাদি|দাদা|নানা|নানি|বৃদ্ধ|বুড়ো|বুড়ি|grandmother|grandfather|grandma|grandpa|elderly|old man|old woman/i.test(who)) return 'old';
+  if (/শিশু|বাচ্চা|ছোট্ট|toddler|baby|child/i.test(who)) return 'child';
+  if (/কিশোর|কিশোরী|স্কুলছাত্র|স্কুলছাত্রী|teen|schoolboy|schoolgirl/i.test(who)) return 'teen';
+  if (/মা|আম্মা|আম্মু|বাবা|আব্বা|আব্বু|মামা|মামি|খালা|খালু|চাচা|চাচি|ফুপু|ফুপা|শিক্ষক|শিক্ষিকা|স্যার|ম্যাডাম|mother|father|uncle|aunt|teacher/i.test(who)) return 'adult';
+  return AGE_VALUES.includes(lookAge) ? lookAge : 'adult';
+}
+
+const PAD_CHARACTERS = [
+  { name: 'বন্ধু', role: 'প্রধান চরিত্রের কাছের বন্ধু', gender: 'male', voiceStyle: 'warm friendly young man', look: { age: 'adult', female: false, hair: 'side', outfit: 'shirt', beard: 'none' } },
+  { name: 'প্রতিবেশী', role: 'পাশের বাড়ির প্রতিবেশী', gender: 'female', voiceStyle: 'kind middle-aged woman', look: { age: 'adult', female: true, hair: 'bun', outfit: 'sari', beard: 'none' } },
+  { name: 'শিক্ষক', role: 'স্কুলের শিক্ষক', gender: 'male', voiceStyle: 'calm clear teacher', look: { age: 'adult', female: false, hair: 'short', outfit: 'panjabi', beard: 'mustache', glasses: true } },
+  { name: 'ছোট বোন', role: 'পরিবারের ছোট মেয়ে', gender: 'female', voiceStyle: 'bright young girl', look: { age: 'teen', female: true, hair: 'braid', outfit: 'kameez', beard: 'none' } },
+  { name: 'দোকানদার', role: 'মুদি দোকানের মালিক', gender: 'male', voiceStyle: 'cheerful shopkeeper', look: { age: 'adult', female: false, hair: 'short', outfit: 'shirt', beard: 'beard' } },
+  { name: 'দাদি', role: 'পরিবারের বয়স্ক দাদি', gender: 'female', voiceStyle: 'soft elderly grandmother', look: { age: 'old', female: true, hair: 'bun', outfit: 'sari', beard: 'none', glasses: true } },
+];
+
+// Exactly the requested character count: pad with sensible defaults or
+// trim the excess, fix ages/gender-look mismatches, sanitise text.
+export function normalizeCharacters(rawChars, nChars) {
+  const list = (Array.isArray(rawChars) ? rawChars : [])
+    .filter((c) => c && String(c.name || '').trim())
+    .map((c) => {
+      const look = { ...(c.look || {}) };
+      const name = sanitizeBanglaText(c.name);
+      const role = sanitizeBanglaText(c.role || '');
+      const female = look.female != null ? !!look.female
+        : c.gender === 'female' || /মা|আম্মা|দাদি|নানি|খালা|ফুপু|চাচি|মামি|বোন|মেয়ে|mother|grandmother|sister/i.test(`${name} ${role}`);
+      look.female = female;
+      look.age = inferCharacterAge(name, role, look.age);
+      if (female) { look.beard = 'none'; if (look.age === 'old' && (!look.hair || look.hair === 'bald')) look.hair = 'bun'; }
+      if (look.age === 'old' && !female && look.beard && look.beard !== 'none' && look.beard !== 'white') look.beard = 'white';
+      return { ...c, name, role, gender: female ? 'female' : 'male', look, voiceStyle: sanitizeBanglaText(c.voiceStyle || '') };
+    });
+  const wanted = Math.max(1, Math.min(6, Math.round(nChars) || list.length || 3));
+  const trimmed = list.slice(0, wanted);
+  const used = new Set(trimmed.map((c) => c.name));
+  for (const pad of PAD_CHARACTERS) {
+    if (trimmed.length >= wanted) break;
+    if (used.has(pad.name)) continue;
+    used.add(pad.name);
+    trimmed.push({ ...pad, look: { ...pad.look } });
+  }
+  let extra = 2;
+  while (trimmed.length < wanted) {
+    const name = `চরিত্র ${extra}`; extra += 1;
+    if (used.has(name)) continue;
+    used.add(name);
+    trimmed.push({ name, role: 'গল্পের চরিত্র', gender: 'male', voiceStyle: 'natural voice', look: { age: 'adult', female: false, hair: 'short', outfit: 'shirt', beard: 'none' } });
+  }
+  return trimmed;
+}
+
+// SEO is generated with the outline but is PROVISIONAL until every
+// story part has succeeded — QA showed SEO on screen for a failed
+// story. UI contract: apply seo only via seoForCompletedStory() after
+// all parts ingest OK (or check outline.storyComplete), never straight
+// from the outline. Extra fields are ignored by older UI code.
+export function seoForCompletedStory(outline, storyOk) {
+  if (!storyOk || !outline || !outline.seo) return null;
+  const { description, tags } = outline.seo;
+  if (!description && !(tags && tags.length)) return null;
+  return { description: description || '', tags: Array.isArray(tags) ? tags : [] };
+}
+export const finalizeOutlineSeo = seoForCompletedStory;
+
+export function normalizeOutline(raw, args = {}) {
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const genre = GENRES[args.genre] ? args.genre : (GENRES[o.genre] ? o.genre : 'family');
+  const minutes = Number(args.minutes) || Number(o.minutes) || 3;
+  const idea = args.idea != null ? String(args.idea) : String(o.idea || '');
+  const requiredScenes = detectRequiredScenes(idea);
+  const genreHints = detectGenreHints(idea);
+  const lines = targetLineCount(minutes, idea);
+  const warnings = [];
+  if (lines.warning) warnings.push(lines.warning);
+  const characters = normalizeCharacters(o.characters, args.nChars);
+  let parts = (Array.isArray(o.parts) ? o.parts : []).filter((p) => p && (p.summary || p.bg));
+  if (!parts.length) parts = [{ summary: sanitizeBanglaText(idea) || 'গল্পের শুরু থেকে শেষ পর্যন্ত।', bg: requiredScenes[0] || 'yard', light: 'day' }];
+  parts = parts.map((p, idx) => {
+    const mine = requiredScenes.filter((_, k) => k % parts.length === idx);
+    let summary = sanitizeBanglaText(p.summary || '');
+    for (const bg of mine) {
+      if (!summary.includes(bg)) summary += ` [অবশ্যই এই পর্বে "${BGS[bg]}" দৃশ্য থাকবে, bg: "${bg}"]`;
+    }
+    return {
+      ...p, summary, requiredBgs: mine,
+      bg: mine[0] || (BGS[p.bg] ? p.bg : 'yard'),
+      light: ['day', 'evening', 'night', 'lantern', 'horror', 'flashback'].includes(p.light) ? p.light : 'day',
+    };
+  });
+  const title = sanitizeBanglaText(o.title || '');
+  const seoRaw = o.seo && typeof o.seo === 'object' ? o.seo : null;
+  const seo = title && seoRaw ? {
+    description: sanitizeBanglaText(seoRaw.description || ''),
+    tags: (Array.isArray(seoRaw.tags) ? seoRaw.tags : []).map((t) => sanitizeBanglaText(t)).filter(Boolean).slice(0, 12),
+  } : null;
+  return {
+    ...o,
+    title,
+    hook: sanitizeBanglaText(o.hook || ''),
+    characters,
+    parts,
+    thumbnail: o.thumbnail ? { title: sanitizeBanglaText(o.thumbnail.title || ''), sub: sanitizeBanglaText(o.thumbnail.sub || '') } : o.thumbnail,
+    seo,
+    seoProvisional: true,
+    storyComplete: false,
+    genre,
+    genreBn: GENRES[genre].bn,
+    genreHints,
+    model: args.model || o.model || GENRES[genre].model,
+    minutes,
+    nChars: characters.length,
+    idea,
+    requiredScenes,
+    targetLines: lines,
+    requirements: { genre, genreBn: GENRES[genre].bn, genreHints, minutes, nChars: characters.length, requiredScenes, targetLines: lines },
+    warnings,
+  };
+}
+
+const isNarratorName = (speaker) => !speaker || /^(narrator|ন্যারেটর|বর্ণনাকারী|বর্ণনা)$/i.test(String(speaker).trim());
+
+// Dialogue-like = spoken TO someone, not told ABOUT events: quotes,
+// second-person address, questions/imperatives, vocatives. Pure
+// narration (time transitions, third-person description) stays narrator.
+export function isDialogueLike(text, charNames = []) {
+  const t = String(text || '').trim();
+  if (!t) return false;
+  if (/["“”]/.test(t)) return true;
+  if (charNames.some((nm) => nm && (t.startsWith(`${nm},`) || t.startsWith(`${nm}，`) || t.includes(`ও ${nm}`) || t.includes(`${nm} শোনো`) || t.includes(`${nm} দেখো`)))) return true;
+  if (/(তুমি|তুই|আপনি|তোমার|তোর|আপনার|তোমাকে|তোকে|আপনাকে)/.test(t) && /[?!।]$/.test(t)) return true;
+  if (/^(শোনো|দেখো|এসো|আসো|যাও|দাও|বলো|বল|থামো|দাঁড়াও|চলো|খাও|নাও|করো|হও|আয়|দে|নে)\b/.test(t)) return true;
+  if (/(কোথায়|কেন|কীভাবে|কেমন আছো|কী করছো|কি করছো|যাবা|যাবে|আসবা|খাইছো|খেয়েছো)\s*\?/.test(t)) return true;
+  if (/আমি\s+(তোমাকে|তোকে|আপনাকে|তোমার|তোর)/.test(t)) return true;
+  return false;
+}
+
+const isNarrationLike = (text) => /^(একদিন|একদা|তারপর|এরপর|সেদিন|সেইদিন|হঠাৎ|শেষে|অবশেষে|কয়েকদিন|পরদিন|সকালে|রাতে|সন্ধ্যায়|তখন|এদিকে|ওদিকে|বছর|মাস)/.test(String(text || '').trim());
+
+// Non-village stories must not come back all-narrator single-voice
+// (QA). Dialogue-like narrator lines go to a character; if the model
+// still left >70% narrator, alternating middle lines are reassigned
+// to the scene cast (hook + narration transitions stay narrator).
+// Village model is narration-only by design and is exempt.
+export function reassignNarratorLines(scenes, characters, opts = {}) {
+  if (opts.village) return scenes;
+  const names = (characters || []).map((c) => c.name).filter(Boolean);
+  if (!names.length) return scenes;
+  let total = 0; let narrator = 0; let turn = 0;
+  const pickSpeaker = (scene, line) => {
+    const castNames = (scene.cast || []).map((k) => k.name).filter((nm) => names.includes(nm));
+    const pool = castNames.length ? castNames : names;
+    // Vocative: "রফিক, তুমি কোথায়?" is spoken BY someone else.
+    const addressed = names.find((nm) => line.text.startsWith(`${nm},`) || line.text.includes(`ও ${nm}`));
+    const choices = addressed ? pool.filter((nm) => nm !== addressed) : pool;
+    const use = choices.length ? choices : pool;
+    const chosen = use[turn % use.length]; turn += 1;
+    return chosen;
+  };
+  for (const scene of scenes) {
+    if (scene.type === 'chat' || scene.type === 'info') continue;
+    for (const line of scene.lines || []) {
+      total += 1;
+      if (isNarratorName(line.speaker)) {
+        narrator += 1;
+        if (isDialogueLike(line.text, names)) { line.speaker = pickSpeaker(scene, line); narrator -= 1; }
+      }
+    }
+  }
+  if (total >= 4 && narrator / total > 0.7) {
+    let seen = 0;
+    for (const scene of scenes) {
+      if (scene.type === 'chat' || scene.type === 'info') continue;
+      for (const line of scene.lines || []) {
+        seen += 1;
+        if (narrator / total <= 0.5) break;
+        if (!isNarratorName(line.speaker) || seen === 1 || isNarrationLike(line.text)) continue;
+        line.speaker = pickSpeaker(scene, line); narrator -= 1;
+      }
+    }
+  }
+  return scenes;
+}
+
+// Remap scene backgrounds so every required bg appears at least once.
+// Missing bgs take over spread-out story scenes (never a chat/info
+// scene); a lone multi-line scene is split so places can differ.
+export function ensureRequiredScenes(scenes, requiredBgs) {
+  const required = [...new Set((requiredBgs || []).filter((bg) => BGS[bg]))];
+  if (!required.length || !scenes.length) return scenes;
+  const present = new Set(scenes.map((s) => s.bg).filter(Boolean));
+  const missing = required.filter((bg) => !present.has(bg));
+  if (!missing.length) return scenes;
+  const storyIndexes = () => scenes.map((s, idx) => (s.type === 'chat' || s.type === 'info' ? -1 : idx)).filter((idx) => idx >= 0);
+  if (!storyIndexes().length) return scenes;
+  // Split the longest scene while there are fewer story scenes than
+  // required places, so each required place gets its own scene.
+  // Indexes are recomputed after every splice (they shift).
+  while (storyIndexes().length < required.length) {
+    const idxs = storyIndexes();
+    const longest = idxs.reduce((best, idx) => ((scenes[idx].lines || []).length > (scenes[best].lines || []).length ? idx : best), idxs[0]);
+    const scene = scenes[longest];
+    if (!scene.lines || scene.lines.length < 2) break;
+    const half = Math.ceil(scene.lines.length / 2);
+    const tail = { ...scene, cast: [...(scene.cast || [])], lines: scene.lines.slice(half) };
+    scene.lines = scene.lines.slice(0, half);
+    scenes.splice(longest + 1, 0, tail);
+  }
+  const storyIdx = storyIndexes();
+  const usedIdx = new Set(scenes.map((s, idx) => (required.includes(s.bg) ? idx : -1)).filter((idx) => idx >= 0));
+  missing.forEach((bg, k) => {
+    const spread = storyIdx[Math.min(storyIdx.length - 1, Math.floor(((k + 1) * storyIdx.length) / (missing.length + 1)))];
+    let idx = spread;
+    if (usedIdx.has(idx)) idx = storyIdx.find((x) => !usedIdx.has(x));
+    if (idx == null) idx = storyIdx[storyIdx.length - 1];
+    scenes[idx] = { ...scenes[idx], bg };
+    usedIdx.add(idx);
+  });
+  return scenes;
+}
+
+export function countDialogueLines(scenes) {
+  return (scenes || []).reduce((n, s) => n + ((s.lines || []).filter((l) => l && String(l.text || '').trim()).length), 0);
+}
+
+export function partLineTexts(scenes) {
+  return (scenes || []).flatMap((s) => (s.lines || []).map((l) => l.text).filter(Boolean));
+}
+
+// Trim an over-long part from the middle (narrator lines first, then
+// the longest lines), always keeping the hook and the ending.
+export function trimPartLines(scenes, maxLines) {
+  let count = countDialogueLines(scenes);
+  if (count <= maxLines) return scenes;
+  const flat = [];
+  scenes.forEach((scene, si) => (scene.lines || []).forEach((line, li) => flat.push({ scene, si, li, line })));
+  const removable = flat.slice(1, -1).sort((a, b) => {
+    const an = isNarratorName(a.line.speaker) ? 0 : 1; const bn = isNarratorName(b.line.speaker) ? 0 : 1;
+    return an - bn || String(b.line.text).length - String(a.line.text).length;
+  });
+  const drop = new Set();
+  for (const item of removable) {
+    if (count <= maxLines) break;
+    drop.add(item.line); count -= 1;
+  }
+  for (const scene of scenes) scene.lines = (scene.lines || []).filter((l) => !drop.has(l));
+  return scenes.filter((s) => (s.lines || []).length || s.type === 'chat' || s.type === 'info');
+}
+
+export function normalizePart(raw, ctx = {}) {
+  const outline = ctx.outline || {};
+  const characters = outline.characters || ctx.characters || [];
+  const names = characters.map((c) => c.name).filter(Boolean);
+  const village = isVillage(ctx.genre || outline.genre, ctx.model || outline.model);
+  let scenes = [];
+  if (Array.isArray(raw)) scenes = raw;
+  else if (raw && Array.isArray(raw.scenes)) scenes = raw.scenes;
+  else if (raw && Array.isArray(raw.lines)) scenes = [{ type: 'story', bg: 'yard', lines: raw.lines }];
+  scenes = scenes.filter((s) => s && typeof s === 'object').map((scene) => {
+    const type = ['story', 'info', 'chat'].includes(scene.type) ? scene.type : 'story';
+    const lines = (Array.isArray(scene.lines) ? scene.lines : [])
+      .filter((l) => l && String(l.text || '').trim())
+      .map((l) => {
+        let speaker = sanitizeBanglaText(l.speaker || 'narrator');
+        if (village) speaker = 'narrator';
+        else if (!isNarratorName(speaker) && names.length && !names.includes(speaker)) {
+          // Unknown speaker would make the UI invent a new character
+          // past the requested count — map to the closest known name.
+          speaker = names.find((nm) => speaker.includes(nm) || nm.includes(speaker)) || names[0];
+        }
+        return { ...l, speaker, text: sanitizeBanglaText(l.text), emotion: sanitizeBanglaText(l.emotion || '') };
+      })
+      .filter((l) => l.text);
+    const cast = (Array.isArray(scene.cast) ? scene.cast : [])
+      .filter((k) => k && names.includes(sanitizeBanglaText(k.name)))
+      .map((k) => ({ ...k, name: sanitizeBanglaText(k.name) }));
+    const out = { ...scene, type, bg: BGS[scene.bg] ? scene.bg : undefined, lines, cast };
+    if (type === 'chat' && scene.chat) {
+      out.chat = {
+        ...scene.chat,
+        title: sanitizeBanglaText(scene.chat.title || ''),
+        members: sanitizeBanglaText(scene.chat.members || ''),
+        messages: (Array.isArray(scene.chat.messages) ? scene.chat.messages : [])
+          .filter((m) => m && String(m.text || '').trim())
+          .map((m) => ({ ...m, name: sanitizeBanglaText(m.name || 'আমি'), text: sanitizeBanglaText(m.text) })),
+      };
+    }
+    if (type === 'info' && scene.info) {
+      out.info = {
+        ...scene.info,
+        title: sanitizeBanglaText(scene.info.title || ''),
+        lines: (Array.isArray(scene.info.lines) ? scene.info.lines : [scene.info.lines]).map((x) => sanitizeBanglaText(x)).filter(Boolean),
+      };
+    }
+    return out;
+  }).filter((s) => s.lines.length || s.type === 'chat' || s.type === 'info');
+
+  reassignNarratorLines(scenes, characters, { village });
+
+  // Speaker must be on screen (UI keeps max 3 cast and would drop a
+  // 4th speaker): put the first speaker first in cast.
+  for (const scene of scenes) {
+    if (scene.type !== 'story') continue;
+    const speakers = [...new Set(scene.lines.map((l) => l.speaker).filter((sp) => names.includes(sp)))];
+    for (const sp of speakers) {
+      if (!scene.cast.some((k) => k.name === sp)) scene.cast.unshift({ name: sp, expr: 'neutral', pose: 'talk' });
+    }
+    scene.cast = scene.cast.slice(0, 3);
+    if (!scene.cast.length && names.length) scene.cast = [{ name: names[0], expr: 'neutral', pose: 'idle' }];
+    if (!scene.bg) scene.bg = 'yard';
+  }
+
+  const index = ctx.index || 0;
+  const partReq = outline.parts && outline.parts[index] && outline.parts[index].requiredBgs;
+  let requiredBgs = ctx.requiredBgs || partReq;
+  if (!requiredBgs) {
+    const all = outline.requiredScenes || detectRequiredScenes(ctx.idea || outline.idea || '');
+    const partCount = (outline.parts && outline.parts.length) || 1;
+    requiredBgs = all.filter((_, k) => k % partCount === index);
+  }
+  ensureRequiredScenes(scenes, requiredBgs);
+
+  const lineCount = countDialogueLines(scenes);
+  const estimatedSeconds = estimateDurationSeconds(partLineTexts(scenes));
+  const target = ctx.targetLines || null;
+  const warnings = [];
+  if (target && lineCount < target.min) warnings.push('too-few-lines');
+  if (target && lineCount > target.max) warnings.push('too-many-lines');
+  const narratorLines = scenes.reduce((n, s) => n + s.lines.filter((l) => isNarratorName(l.speaker)).length, 0);
+  return {
+    ...(raw && !Array.isArray(raw) ? raw : {}),
+    scenes,
+    genre: ctx.genre || outline.genre || 'family',
+    genreBn: GENRES[ctx.genre || outline.genre] ? GENRES[ctx.genre || outline.genre].bn : undefined,
+    requiredBgs,
+    _qa: { lineCount, narratorLines, estimatedSeconds, targetLines: target, warnings },
+  };
 }
 
 const langRule = (lang) => (lang === 'dhaka' ? 'Write ALL dialogue and narration in colloquial Bangladeshi Bangla (Dhaka/village spoken style: "করতাছি", "যামু", "আছিলো"), in Bangla script.' : lang === 'en' ? 'Write all dialogue and narration in simple English.' : 'Write ALL dialogue and narration in natural standard Bangla (Bangla script).');
@@ -99,34 +802,78 @@ const langRule = (lang) => (lang === 'dhaka' ? 'Write ALL dialogue and narration
 // Stage 1: outline (title, cast, parts). Prompt building is a pure
 // exported function so tests can pin the village formula without AI.
 export function outlinePrompt({ idea, genre, minutes, lang, nChars, model, episode }) {
-  const g = GENRES[genre] || GENRES.family; const lines = Math.round(minutes * 11); const parts = Math.max(1, Math.ceil(lines / 22));
+  const g = GENRES[genre] || GENRES.family;
+  const target = targetLineCount(minutes, idea);
+  const parts = Math.max(1, Math.ceil(target.target / 22));
   const vil = isVillage(genre, model); const ep = Math.max(1, Math.round(episode) || 1);
+  const required = detectRequiredScenes(idea);
+  const hints = detectGenreHints(idea);
+  const exactChars = Math.max(1, Math.min(6, Math.round(nChars) || 3));
   const villageRules = vil ? `
 ${VILLAGE_FORMULA}
 ${VILLAGE_NARRATION}
 ${VILLAGE_CAST}
 ${VILLAGE_CHAT}
 This is EPISODE ${ep} (পর্ব ${ep}) of an episodic series: the hook line must work as an episode opening${ep > 1 ? ' and briefly remind viewers of the previous episode’s pain in the first two lines (no long recap)' : ''}; thumbnail.sub must be exactly "পর্ব ${ep}"; thumbnail.title is a 2-4 word emotional hook (e.g. "বাবার শেষ চিঠি!"). Prefer bg yard/hut/school/ghat/field/pond/teastall/mosque/oldage. Vertical 9:16 reel, about 3 minutes: keep scenes simple, 1-2 characters on screen.` : '';
+  const requiredRule = required.length
+    ? `\nREQUIRED SCENES (mandatory, from the user's prompt): the story MUST actually take place in each of these places at least once — ${required.map((bg) => `${BGS[bg]} (bg "${bg}")`).join(', ')}. Plan them into the part summaries and set each part's "bg" accordingly; do not merely mention a place in passing.`
+    : '';
+  const hintRule = hints.length ? `\nUSER'S GENRE REQUIREMENTS (mandatory): ${hints.join('; ')}.` : '';
+  const speakerRule = vil ? '' : `\nSPEAKERS: this is a dialogue cartoon, NOT single-voice narration. In the parts, at most 30% of lines may be "narrator"; every character must speak their own dialogue lines.`;
   return `You are an expert YouTube story scriptwriter for animated Bangla cartoon channels (2D flat characters, voice-over + dialogue).
-Genre: ${g.hint}.
+GENRE (mandatory): "${genre || 'family'}" — ${g.bn}: ${g.hint}. The whole story, tone and ending must match this genre.${hintRule}
 User's idea: """${idea || 'Surprise me with a strong original idea for this genre.'}"""
-Target length: about ${minutes} minutes (~${lines} spoken lines), split into exactly ${parts} part(s).
-${langRule(lang)}${villageRules}
-Rules: original story; no real celebrities or brands; no gore or sexual content; strong hook in the first line; emotional payoff or twist at the end; keep 2-${Math.max(2, nChars)} recurring characters plus a narrator ("narrator" is the storyteller, usually first person "আমি").
+Target length: ${minutes} minutes of finished video = EXACTLY ${target.min}-${target.max} spoken lines in total (aim ${target.target}), each line about ${target.charsPerLine} Bangla characters, split into exactly ${parts} part(s). Fewer lines makes the video too short — count them.
+${langRule(lang)}${villageRules}${requiredRule}${speakerRule}
+Rules: original story; no real celebrities or brands; no gore or sexual content; strong hook in the first line; emotional payoff or twist at the end.
+CHARACTERS: exactly ${exactChars} recurring characters (not fewer, not more), plus a narrator. Ages must be realistic: a mother/father (মা/বাবা) is "adult", never "old" — only দাদি/দাদা/নানা/নানি or an explicitly elderly person is "old".
+JSON RULES: return ONLY one valid JSON object, no code fences, no explanation. Every string value MUST be wrapped in double quotes, including Bangla text ("text":"দেহি জুতোট"), no trailing commas, no single quotes. Write Bangla in Bangla script only — never mix Arabic or other-script letters inside Bengali words.
 Return ONLY JSON:
 {"title":"catchy Bangla title","hook":"one-line hook","characters":[{"name":"short Bangla name or relation like আব্বা","role":"who they are","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"e.g. deep warm old man, soft caring mother"}],
 "parts":[{"summary":"what happens in this part (3-4 sentences)","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback"}],
 "thumbnail":{"title":"2-4 word punchy Bangla thumbnail text","sub":"short label"},"seo":{"description":"2 sentence YouTube description","tags":["8 tags"]}}`;
 }
 export async function aiOutline(args, onNote) {
-  return ask(outlinePrompt(args), 3500, onNote);
+  const raw = await ask(outlinePrompt(args), 3500, onNote, (j) => {
+    if (!j || typeof j !== 'object') return 'answer is not a JSON object';
+    if (!Array.isArray(j.characters) || !j.characters.length) return 'missing "characters" array';
+    if (!Array.isArray(j.parts) || !j.parts.length) return 'missing "parts" array';
+    if (!j.title) return 'missing "title"';
+    return null;
+  });
+  return normalizeOutline(raw, args);
 }
 
 // Stage 2: one part's scenes (pure prompt builder, like outlinePrompt)
-export function partPrompt({ outline, index, genre, lang, linesPerPart, prevTail, model, episode }) {
-  const g = GENRES[genre] || GENRES.family; const part = outline.parts[index]; const names = outline.characters.map((c) => c.name).join(', ');
-  const vil = isVillage(genre, model); const ep = Math.max(1, Math.round(episode) || 1);
-  const infoRule = GENRES[genre] && GENRES[genre].model === 'explainer' ? 'Include 1-3 info scenes in this part for numbers, costs, steps or key points (type "info").' : 'Use an info scene only if numbers really matter (usually none).';
+export function partTargetLines({ outline, index, linesPerPart, minutes, idea }) {
+  const total = outline && outline.targetLines;
+  const partCount = (outline && outline.parts && outline.parts.length) || 1;
+  if (total && total.target) {
+    const base = Math.floor(total.target / partCount);
+    const target = base + (index < total.target % partCount ? 1 : 0);
+    const ratioMin = total.min / total.target; const ratioMax = total.max / total.target;
+    return {
+      target, min: Math.max(3, Math.ceil(target * ratioMin)), max: Math.max(target, Math.floor(target * ratioMax)),
+      charsPerLine: total.charsPerLine || TARGET_CHARS_PER_LINE, explicit: !!total.explicit,
+    };
+  }
+  if (minutes) {
+    const t = targetLineCount(minutes, idea || (outline && outline.idea));
+    const target = Math.max(3, Math.round(t.target / partCount));
+    return { target, min: Math.ceil(target * 0.85), max: Math.floor(target * 1.15), charsPerLine: t.charsPerLine, explicit: t.explicit };
+  }
+  const target = Math.max(3, Math.round(linesPerPart) || 22);
+  return { target, min: Math.ceil(target * 0.85), max: Math.max(target, Math.floor(target * 1.15)), charsPerLine: TARGET_CHARS_PER_LINE, explicit: false };
+}
+
+export function partPrompt({ outline, index, genre, lang, linesPerPart, prevTail, model, episode, minutes, idea }) {
+  const genreKey = genre || outline.genre || 'family';
+  const g = GENRES[genreKey] || GENRES.family; const part = outline.parts[index]; const names = outline.characters.map((c) => c.name).join(', ');
+  const vil = isVillage(genreKey, model || outline.model); const ep = Math.max(1, Math.round(episode) || 1);
+  const target = partTargetLines({ outline, index, linesPerPart, minutes, idea });
+  const requiredBgs = (part && part.requiredBgs) || [];
+  const hints = outline.genreHints || detectGenreHints(idea || outline.idea || '');
+  const infoRule = GENRES[genreKey] && GENRES[genreKey].model === 'explainer' ? 'Include 1-3 info scenes in this part for numbers, costs, steps or key points (type "info").' : 'Use an info scene only if numbers really matter (usually none).';
   const villageRules = vil ? `
 ${VILLAGE_FORMULA}
 ${VILLAGE_NARRATION}
@@ -135,35 +882,85 @@ Episode ${ep}: ${index === 0 ? 'open with the hook moment, then step back into t
   const chatSchema = vil ? `,
 {"type":"chat","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","chat":{"kind":"group|single","title":"group or person name","members":"৪ জন সদস্য or অনলাইন","messages":[{"name":"sender name or আমি","text":"short message","mine":true|false}]},"cast":[{"name":"character name","expr":"sad","pose":"phone"}],"lines":[{"speaker":"narrator","text":"one emotional narration line about these messages","emotion":"sad and slow"}]}` : '';
   const lineRule = vil
-    ? `About ${linesPerPart} lines. Each line is ONE short spoken sentence (max ~18 words), all narration by the single narrator.`
-    : `About ${linesPerPart} lines. Each line is ONE short spoken sentence or two (max ~22 words) — mix narration with character dialogue so it feels like a cartoon, not an audiobook.`;
-  return `Continue writing an animated Bangla story video script. Title: "${outline.title}". Genre: ${g.hint}.
+    ? `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; fewer lines makes the video too short. Each line is ONE short spoken sentence of about ${target.charsPerLine} Bangla characters, all narration by the single narrator.`
+    : `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; fewer lines makes the video too short. Each line is about ${target.charsPerLine} Bangla characters (one sentence, or two short ones).
+SPEAKERS (mandatory): at most 30% of lines may have speaker "narrator" (only scene-setting narration). Every character (${names}) must speak their own dialogue; anything spoken TO another person, a question, an order or a quote MUST use that character's exact name as speaker, never "narrator". Do not invent new characters.`;
+  const requiredRule = requiredBgs.length
+    ? `\nREQUIRED SCENES in this part (mandatory): at least one scene with each of these bg values — ${requiredBgs.map((bg) => `"${bg}" (${BGS[bg]})`).join(', ')}. The action must really happen there.`
+    : '';
+  const hintRule = hints.length ? `\nUSER'S GENRE REQUIREMENTS (mandatory): ${hints.join('; ')}.` : '';
+  return `Continue writing an animated Bangla story video script. Title: "${outline.title}".
+GENRE (mandatory): "${genreKey}" — ${g.bn}: ${g.hint}.${hintRule}
 Characters (use these exact names as speaker): ${names}, and "narrator".
 Full plan: ${outline.parts.map((p, i) => `Part ${i + 1}: ${p.summary}`).join(' | ')}
 Now write PART ${index + 1} of ${outline.parts.length} only: ${part.summary}
 ${prevTail ? `The previous part ended with: "${prevTail}"` : 'This is the opening — start with a powerful hook line.'}
-${lineRule}
+${lineRule}${requiredRule}
 ${langRule(lang)} ${vil ? '' : infoRule}${villageRules}
+JSON RULES: return ONLY one valid JSON object, no code fences, no explanation. Every string value MUST be wrapped in double quotes, including Bangla text ("text":"দেহি জুতোট"), no trailing commas, no single quotes. Write Bangla in Bangla script only — never mix Arabic or other-script letters inside Bengali words.
 Return ONLY JSON:
 {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral|happy|laugh|sad|cry|angry|surprised|scared|worried|thinking|sleepy|creepy","pose":"${POSE_IDS}"}],"sfx":"none|knock|thunder|heartbeat|whoosh|pop|ding|rain|wind","lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it, e.g. sad and slow"}]},
 {"type":"info","info":{"title":"short title","layout":"icons|bullets|counter|compare|table","lines":["for icons: icon|label  (icons: warning, money, coin, up, down, house, phone, clock, check, cross, bulb, shop, person, tree, factory, heart, star)","for table/compare: label|value","for counter: number|label|৳"]},"lines":[{"speaker":"narrator","text":"narration while the screen shows","emotion":"clear"}]}${chatSchema}]}
 A story scene keeps the same background/cast for 1-6 lines; change scene when place, time or mood changes. Max 3 characters on screen. ${BG_GUIDE} ${POSE_GUIDE}`;
 }
+
+const partShapeProblem = (j) => {
+  const scenes = Array.isArray(j) ? j : j && j.scenes;
+  if (!Array.isArray(scenes) || !scenes.length) return 'missing "scenes" array';
+  const lines = scenes.reduce((n, sc) => n + ((sc && sc.lines) || []).filter((l) => l && String(l.text || '').trim()).length, 0);
+  return lines ? null : 'scenes contain no dialogue lines with "text"';
+};
+
 export async function aiPart(args, onNote) {
-  return ask(partPrompt(args), 7000, onNote);
+  const target = partTargetLines(args);
+  const ctx = { ...args, targetLines: target };
+  const raw = await ask(partPrompt(args), 7000, onNote, partShapeProblem);
+  let part = normalizePart(raw, ctx);
+  // Duration post-check: far too few lines -> ONE continuation request
+  // for the missing lines only; far too many -> trim the middle.
+  if (part._qa.lineCount < Math.ceil(target.min * 0.8)) {
+    const need = target.target - part._qa.lineCount;
+    const tail = partLineTexts(part.scenes).slice(-1)[0] || args.prevTail || '';
+    const names = (args.outline.characters || []).map((c) => c.name).join(', ');
+    const vil = isVillage(args.genre || args.outline.genre, args.model || args.outline.model);
+    try {
+      const extraRaw = await ask(`Continue this animated Bangla story part. Title: "${args.outline.title}". Genre: "${args.genre || args.outline.genre || 'family'}".
+Characters (exact speaker names): ${names}, and "narrator". ${vil ? 'Every line is single-narrator narration.' : 'At most 30% narrator lines; characters speak their own dialogue.'}
+The part so far ends with: "${tail}"
+Write EXACTLY ${need} MORE lines (aim ${need}, ${Math.max(2, need - 2)}-${need + 2} acceptable) as new scenes that continue and complete this part: ${args.outline.parts[args.index].summary}
+Each line about ${target.charsPerLine} Bangla characters. ${langRule(args.lang)}
+JSON RULES: ONLY one valid JSON object, every string double-quoted including Bangla, no trailing commas, no code fences, Bangla script only.
+Return ONLY JSON: {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral","pose":"talk"}],"lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it"}]}]}`, 5000, onNote, partShapeProblem);
+      const extra = normalizePart(extraRaw, { ...ctx, requiredBgs: [] });
+      part = normalizePart({ scenes: [...part.scenes, ...extra.scenes] }, ctx);
+      part._qa.continuationAdded = extra._qa.lineCount;
+    } catch {
+      part._qa.warnings.push('continuation-failed');
+    }
+  }
+  if (part._qa.lineCount > Math.max(target.max + 4, Math.round(target.max * 1.3))) {
+    part.scenes = trimPartLines(part.scenes, target.max);
+    part._qa.lineCount = countDialogueLines(part.scenes);
+    part._qa.narratorLines = part.scenes.reduce((n, s) => n + s.lines.filter((l) => isNarratorName(l.speaker)).length, 0);
+    part._qa.estimatedSeconds = estimateDurationSeconds(partLineTexts(part.scenes));
+    part._qa.trimmed = true;
+  }
+  return part;
 }
 
 export async function aiCharacter(desc, onNote) {
   const prompt = `Design a flat 2D cartoon character for a Bangla story video from this description: """${desc}""".
 Choose colours that look good together and suit the role. Return ONLY JSON: {"name":"short Bangla name","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"how the voice should sound"}`;
-  return ask(prompt, 800, onNote);
+  const raw = await ask(prompt, 800, onNote, (j) => (j && j.name ? null : 'missing character "name"'));
+  const [character] = normalizeCharacters([raw], 1);
+  return character;
 }
 
 export async function aiImproveLine(text, instruction, lang, onNote) {
   const prompt = `Rewrite this line from a Bangla cartoon story video. Instruction: ${instruction}. ${langRule(lang)} Keep it short (max 25 words).
 Line: """${text}"""
 Return ONLY JSON: {"text":"..."}`;
-  const j = await ask(prompt, 400, onNote); return j.text || text;
+  const j = await ask(prompt, 400, onNote, (v) => (v && v.text ? null : "missing text")); return sanitizeBanglaText(j.text) || sanitizeBanglaText(text);
 }
 
 // ── Voice TTS: Gemini + Azure Speech (rotation + pacing, cartoon_tts.js) ──

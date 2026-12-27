@@ -6,9 +6,8 @@ import {
   recordHistory,
   DEFAULT_TOOLS,
 } from '../services/userService';
-import { getApiMode } from '../services/aiApi';
-import { shouldGateTool } from '../services/apiOnboarding';
-import { planHasIncludedApi } from '../utils/pricing';
+import { getApiMode, listEnabledProviders, listKeys } from '../services/aiApi';
+import { shouldGateTool, getOnboardingConfig, verifiedKeyCounts, onboardingProgress } from '../services/apiOnboarding';
 import { getCurrentSubscription, getSubscriptionStatus } from '../services/subscriptionService';
 
 /**
@@ -69,18 +68,39 @@ export function useToolGate(toolKey) {
       else if (blocked) reason = 'blocked';
       else if (accessLevel === 'disabled') reason = 'disabled';
       else if (requireLogin && !currentUser) reason = 'sign-in-required';
+      else if (cost > 0 && !currentUser) reason = 'sign-in-required';
+      // API onboarding lock: backend-AI tools only, admins bypass,
+      // apiMode 3 (admin-only) voids it, and it lifts entirely when
+      // the admin turns onboarding off. NO Included-API/Pro bypass
+      // (user decision 2026-12-27: every non-admin must complete the
+      // API Hub task). Order: login -> API Hub task -> plan/credits,
+      // so the setup task is shown before any premium/credit lock.
+      else if (shouldGateTool({ toolKey, settings, userDoc, isAdmin: admin, apiMode: getApiMode() })) reason = 'api-onboarding-required';
       else if (accessLevel === 'premium' && !isPremium && !hasActiveSub) reason = 'premium-required';
       else if (accessLevel === 'premium' && subStatus === 'expired') reason = 'subscription-expired';
-      else if (cost > 0 && !currentUser) reason = 'sign-in-required';
-      // API onboarding lock (PLAN §4.6): API-keyed tools only, admins
-      // bypass, apiMode 3 (admin-only) voids it, and it lifts entirely
-      // when the admin turns onboarding off. A per-plan Included API
-      // flag voids it for that plan's users. Placed after sign-in /
-      // premium checks so the user sees the setup task, not a credit error.
-      else if (shouldGateTool({ toolKey, settings, userDoc, isAdmin: admin, apiMode: getApiMode(), includedApi: planHasIncludedApi(settings, plan) })) reason = 'api-onboarding-required';
       else if (cost > 0 && credits < cost) reason = 'out-of-credits';
     }
     const allowed = reason === null;
+
+    // API Hub quest progress for the lock screen (x/y verified keys).
+    // Counts are verified-only, same contract as the quest page.
+    let onboarding = null;
+    if (reason === 'api-onboarding-required') {
+      try {
+        const cfg = getOnboardingConfig(settings);
+        const providers = listEnabledProviders();
+        const entries = {};
+        for (const p of providers) {
+          try { entries[p.id] = listKeys(p.id); } catch { entries[p.id] = []; }
+        }
+        const { counts } = verifiedKeyCounts(entries);
+        onboarding = {
+          ...onboardingProgress(counts, cfg.requiredKeysPerProvider, providers),
+          requiredKeysPerProvider: cfg.requiredKeysPerProvider,
+          completionBonusCredits: cfg.completionBonusCredits,
+        };
+      } catch { onboarding = null; }
+    }
 
     return {
       enabled,
@@ -95,6 +115,7 @@ export function useToolGate(toolKey) {
       isSignedIn: !!currentUser,
       isAdmin: admin,
       meta: toolConfig,
+      onboarding,
       /**
        * Pre-flight check. Tools should call this before kicking off work.
        * Returns the same shape as `useToolGate` so callers can read

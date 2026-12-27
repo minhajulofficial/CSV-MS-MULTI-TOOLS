@@ -12,18 +12,17 @@ import { getProviderTutorial } from '../data/providerTutorials';
 import ApiTutorialPanel from './ApiTutorialPanel';
 import KeyHealthBadge from './KeyHealthBadge';
 import {
-  describeMissing, getOnboardingConfig, interpretClaimResponse, toYouTubeEmbedUrl,
-  verifiedKeyCounts,
+  API_KEYED_TOOLS, describeMissing, getOnboardingConfig, interpretClaimResponse,
+  toYouTubeEmbedUrl, verifiedKeyCounts,
 } from '../services/apiOnboarding';
 import {
-  APIFY_TOKEN_MIN_LENGTH, GATED_TOOL_LABELS, buildTaskSteps,
+  APIFY_TOKEN_MIN_LENGTH, buildTaskSteps,
   hasApifyToken, isApifyStepRequired, taskProgress,
 } from '../services/apiRegistry';
 import { getTrackerApiStatus, saveTrackerKey, removeTrackerKey } from '../services/adobeTrackerService';
-import { planHasIncludedApi } from '../utils/pricing';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { isAdmin } from '../services/userService';
+import { isAdmin, TOOL_META } from '../services/userService';
 
 // API quest (PLAN2 §§8–9): the API Hub page IS this task. One numbered
 // step per registry entry (AI providers + the Apify service step), each
@@ -49,22 +48,17 @@ import { isAdmin } from '../services/userService';
 // (add/remove keys any time). When onboarding is disabled by the admin,
 // or for admins (who bypass the task), the component renders in
 // "manage" mode instead: same steps, no mission framing, no claim.
-// Plans with Included API render the same manage mode, with an
-// "included" banner instead of the mission header — keys stay optional
-// there, and the Apify step is tracker-only (optional, never required
-// for AI access).
+// NO Included-API/Pro bypass (user decision 2026-12-27: every
+// non-admin must complete the API Hub task) — Included-API members
+// see the same quest as everyone else, otherwise their gated tools
+// could never unlock. Included API still governs pool access after
+// the quest; it no longer skips the task itself.
 export default function ApiOnboardingTask({ settings, enabledProviders, onComplete }) {
   const { currentUser, userDoc, refreshUserDoc } = useAuth();
   const toast = useToast();
   const config = getOnboardingConfig(settings);
   const isAdminUser = isAdmin(currentUser);
   const userPlan = userDoc?.plan || 'free';
-  // Included API (per-plan): members on a plan with includedApi use AI
-  // without adding their own keys — the quest does not apply to them.
-  const includedApi = planHasIncludedApi(settings, userPlan);
-  const planName = userPlan === 'free'
-    ? (settings?.freePlan?.name || 'Free')
-    : (settings?.prices?.[userPlan]?.name || userPlan);
   // Memoised so the reference is stable across renders: a fresh `[]`
   // literal here would make the useCallback/useMemo deps below change
   // on every render (react-hooks/exhaustive-deps, fatal under CI).
@@ -75,9 +69,9 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   const required = config.requiredKeysPerProvider;
   const bonus = config.completionBonusCredits;
 
-  // Quest mode only for non-admins while onboarding is enabled — and
-  // never for plans with Included API (their AI access needs no keys).
-  const isQuest = config.enabled && !isAdminUser && !includedApi;
+  // Quest mode for every non-admin while onboarding is enabled —
+  // Included-API/Pro plans included (no bypass, 2026-12-27).
+  const isQuest = config.enabled && !isAdminUser;
 
   // Per-provider masked key entries only: { id, masked, status, health,
   // lastFailedAt }. The raw value is stripped here on purpose — this
@@ -213,7 +207,11 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
   const complete = progress.complete;
   const alreadyDone = userDoc?.apiOnboardingComplete === true || claimed !== null;
   const embedUrl = toYouTubeEmbedUrl(config.tutorialVideoUrl);
-  const gatedToolsText = GATED_TOOL_LABELS.join(', ');
+  // Derived from the gate list itself so the quest page can never
+  // drift from the tools actually locked (2026-12-27 expansion).
+  const gatedToolsText = API_KEYED_TOOLS
+    .map((k) => TOOL_META[k]?.label || k)
+    .join(', ');
 
   // Live tracker connection check once the Apify token is saved.
   // Best-effort: on any failure the step degrades to "Saved".
@@ -461,19 +459,8 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
 
   return (
     <section className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 overflow-hidden">
-      {/* ── Mission header (quest) / included banner / manage header ── */}
-      {includedApi ? (
-        <div className="p-5 sm:p-6 bg-gradient-to-br from-green-50 via-white to-emerald-50 dark:from-green-900/20 dark:via-gray-900 dark:to-emerald-900/10 border-b border-green-100 dark:border-green-900/40">
-          <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-green-600 dark:text-green-400">
-            <ShieldCheck size={12} /> API included
-          </p>
-          <h2 className="text-xl font-bold mt-1">AI access included</h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-lg leading-relaxed">
-            AI access is included with your {planName} plan — generations use the shared pool. No keys needed.
-            You can still add your own keys below — they&apos;ll be tried first.
-          </p>
-        </div>
-      ) : isQuest && !alreadyDone ? (
+      {/* ── Mission header (quest) / manage header ── */}
+      {isQuest && !alreadyDone ? (
         <div className="p-5 sm:p-6 bg-gradient-to-br from-amber-50 via-white to-emerald-50 dark:from-amber-900/20 dark:via-gray-900 dark:to-emerald-900/10 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div className="flex-1 min-w-[220px]">
@@ -650,9 +637,6 @@ export default function ApiOnboardingTask({ settings, enabledProviders, onComple
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold uppercase tracking-wider">Free</span>
                     ) : (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider">Paid</span>
-                    )}
-                    {isService && includedApi && (
-                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 font-bold uppercase tracking-wider">Optional · tracker only</span>
                     )}
                     {done ? (
                       <span className="text-[9px] px-2 py-0.5 rounded-full bg-green-500 text-white font-bold uppercase tracking-wider">Done</span>

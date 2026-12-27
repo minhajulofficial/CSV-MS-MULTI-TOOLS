@@ -89,16 +89,31 @@ export default function ToolGateBanner({ gate, onSignIn, toolLabel }) {
         </Link>
       );
       break;
-    case 'api-onboarding-required':
-      icon = <Sparkles size={16} />;
-      title = 'Complete your API setup';
-      body = `${toolLabel || 'This tool'} is locked until you finish the API setup task — add your API keys on the API Hub and claim your bonus credits. It only takes a minute.`;
+    case 'api-onboarding-required': {
+      icon = <Lock size={16} />;
+      title = 'API Hub task complete korte hobe';
+      const ob = gate.onboarding;
+      body = `${toolLabel || 'This tool'} backend AI use kore, tai API Hub task complete na korle use kora jabe na. API Hub-e giye API key add kore task-ta shesh korun — bonus credits-o paben. (${toolLabel || 'This tool'} uses backend AI and stays locked until you finish the API Hub task.)`;
       actions = (
-        <Link to="/api" className="px-3 py-1.5 rounded-full bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1">
-          <Sparkles size={12} /> Go to API Hub
-        </Link>
+        <div>
+          {ob && ob.total > 0 && (
+            <div className="mb-3">
+              <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                <span>API key progress</span>
+                <span>{ob.added}/{ob.total} keys · {ob.percent}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-green-200/70 dark:bg-green-900/50 overflow-hidden">
+                <div className="h-full rounded-full bg-green-500 transition-all" style={{ width: `${ob.percent}%` }} />
+              </div>
+            </div>
+          )}
+          <Link to="/api" className="px-4 py-2 rounded-full bg-green-500 hover:bg-green-600 text-white text-[11px] font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1">
+            <Sparkles size={12} /> API Hub-e jan — task complete korun
+          </Link>
+        </div>
       );
       break;
+    }
     case 'blocked':
       icon = <Ban size={16} />;
       title = 'Account paused';

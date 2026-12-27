@@ -2,13 +2,28 @@
 // No React, no browser APIs, no key material — safe to unit-test in Node.
 // Callers pass only counts / masked status, never key values.
 
-// Tools whose work calls generateMetadata / runVisionAi / the Apify
-// tracker API and therefore need the user to have completed API
-// onboarding. Non-AI tools (bgRemover, converter, stockBuilder, …) are
-// deliberately NOT here — they do their work locally and must stay
-// unlocked. The chatbot is also NOT here: it runs on the admin's key
-// (settings.chatbot.apiKey), so no user key is ever needed for it.
-export const API_KEYED_TOOLS = ['generator', 'promptGenerator', 'adobeTracker'];
+// Tools that use backend AI / backend APIs and therefore need the user
+// to have completed API onboarding (user decision 2026-12-27: "jei
+// tools gulo use korte backend e AI ase ta use korte parbe na" until
+// the API Hub task is complete). Audited 2026-12-27:
+//   generator       generateMetadata/generateBulk (aiApi -> /api/ai-pool)
+//   promptGenerator runVisionAi polish + AutoEngine
+//   adobeTracker    /api/adobe-tracker (Apify) + server-AI prompt button
+//   svgVectorizer   Magic Layer Pro runVisionAi redraw
+//   iconBuilder     runVisionAi AI icon drawing
+//   cartoonStory    runVisionAi story + Gemini/Azure TTS (/api/ai-pool)
+//   videoMaker      runVisionAi ad copy + AI voice (TTS chain)
+//   businessAdImage runVisionAi AI headline
+//   upscaler        Server AI Real-ESRGAN via /api/upscale (HF Space)
+// Purely client-side tools (bgRemover, converter, stockBuilder,
+// palette, bento, pdfTools, …) are deliberately NOT here — they do
+// their work locally and must stay unlocked. The chatbot is also NOT
+// here: it runs on the admin's key (settings.chatbot.apiKey).
+export const API_KEYED_TOOLS = [
+  'generator', 'promptGenerator', 'adobeTracker', 'svgVectorizer',
+  'iconBuilder', 'cartoonStory', 'videoMaker', 'businessAdImage',
+  'upscaler',
+];
 
 // Default English notice for the API section (PLAN.md §7). The admin can
 // override it via settings.apiOnboarding.notice (canonical key; the older
@@ -116,10 +131,14 @@ export function verifiedKeyCounts(entriesByProvider) {
 }
 
 // The gate decision used by useToolGate and by tool pages.
-// `apiMode` 3 (admin-only) voids onboarding entirely; a per-plan
-// Included API flag (`includedApi`) voids it for that plan's users;
-// a missing completion flag means incomplete (PLAN §3.4 — no
-// grandfathering).
+// User decision 2026-12-27: "shobaike API Hub task kortei hobe,
+// bypass noy" — EVERY non-admin user must complete the quest for
+// backend-AI tools, including Pro / Included-API plans (no plan
+// bypass; `includedApi` is accepted for call-site compatibility and
+// deliberately ignored). Admins are never gated. `apiMode` 3
+// (admin-only) and admin-disabled onboarding still void the quest
+// (admin configuration, not a user bypass); a missing completion
+// flag means incomplete (PLAN §3.4 — no grandfathering).
 // Counts are NOT consulted here: the live userDoc flag is the source of
 // truth for the lock, because key counts live in per-device localStorage
 // and only the flag is server-verified (see api/onboarding-complete.js).
@@ -127,7 +146,7 @@ export function shouldGateTool({ toolKey, settings, userDoc, isAdmin, apiMode, i
   if (!API_KEYED_TOOLS.includes(toolKey)) return false;
   if (isAdmin) return false;
   if (Number(apiMode) === 3) return false;
-  if (includedApi === true) return false;
+  void includedApi; // no Included-API/Pro bypass (2026-12-27)
   const cfg = getOnboardingConfig(settings);
   if (!cfg.enabled) return false;
   if (userDoc?.apiOnboardingComplete === true) return false;

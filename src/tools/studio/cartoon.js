@@ -5,7 +5,7 @@ import {
   WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES, PROPS,
   newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
 } from './cartoon_art';
-import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, hasVoiceSource, voiceKeyInfo } from './cartoon_ai';
+import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateDurationSeconds } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
 
 const FONT = 'Hind Siliguri';
@@ -57,6 +57,202 @@ const estDur = (txt) => Math.max(1.8, String(txt || '').length * 0.075 + 0.6);
 const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', particles: 'auto', type: 'story', frame: 'auto', info: { title: '', layout: 'icons', lines: '' }, chat: { kind: 'group', title: '', members: '', messages: [] }, ...o });
 const bnNum = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
 
+// __PURE_HELPERS_START__
+// Pure UI helpers (no DOM / no imports) — unit-tested by extracting this
+// block in tests/ui.test.mjs. Keep everything between the markers
+// self-contained: only reference names defined inside the block.
+export const bnDigits = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+
+// Preview sizing: fit the aspect box inside (availW × maxH) in CSS px,
+// then size the canvas backing store at devicePixelRatio (capped at 2×
+// and a 1920px long edge) so the preview is never upscaled/blurry and
+// never distorted by a max-height clamp. Backing ≥ CSS size whenever
+// the CSS box itself fits under the cap.
+export function previewBox(aspect, availW, maxH, dpr) {
+  const ratio = aspect === '9:16' ? 9 / 16 : aspect === '1:1' ? 1 : 16 / 9;
+  const aw = Math.max(200, Number(availW) || 640);
+  const mh = Math.max(200, Number(maxH) || 560);
+  let cssW = Math.min(aw, mh * ratio);
+  let cssH = cssW / ratio;
+  if (cssH > mh) { cssH = mh; cssW = cssH * ratio; }
+  const want = Math.min(2, Math.max(1, Number(dpr) || 1));
+  const cap = 1920 / Math.max(cssW, cssH);
+  const scale = Math.max(Math.min(want, cap), Math.min(1, cap));
+  const even = (v) => Math.max(2, Math.round(v) & ~1);
+  return { cssW: Math.round(cssW), cssH: Math.round(cssH), w: even(cssW * scale), h: even(cssH * scale), scale };
+}
+
+// Timeline layout: every scene gets at least minW px so labels stay
+// readable at 31+ scenes; the track grows past the container and the
+// container scrolls horizontally instead of truncating labels.
+export function timelineLayout(scenes, containerW, minW = 76, gap = 2) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  const durs = list.map((s) => Math.max(0.1, (Number(s.end) || 0) - (Number(s.start) || 0)));
+  const totalDur = durs.reduce((a, b) => a + b, 0) || 1;
+  const base = Math.max(Number(containerW) || 0, list.length * (minW + gap));
+  const inner = Math.max(0, base - gap * Math.max(0, list.length - 1));
+  const items = [];
+  let x = 0;
+  list.forEach((s, i) => {
+    const width = Math.max(minW, (durs[i] / totalDur) * inner);
+    items.push({ left: x, width });
+    x += width + gap;
+  });
+  return { trackW: Math.max(base, list.length ? x - gap : 0), items };
+}
+
+export function timelinePlayheadX(scenes, layout, t) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  if (!list.length || !layout || !layout.items.length) return 0;
+  const tt = Number(t) || 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const s = list[i];
+    if (tt < s.end || i === list.length - 1) {
+      const dur = Math.max(0.1, s.end - s.start);
+      const f = Math.max(0, Math.min(1, (tt - s.start) / dur));
+      return layout.items[i].left + f * layout.items[i].width;
+    }
+  }
+  return layout.trackW;
+}
+
+export function formatBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${Math.round(v)} B`;
+  if (v < 1048576) return `${(v / 1024).toFixed(1)} KB`;
+  if (v < 1073741824) return `${(v / 1048576).toFixed(1)} MB`;
+  return `${(v / 1073741824).toFixed(2)} GB`;
+}
+
+export function sanitizeFileBase(name, fallback = 'cartoon-story') {
+  const clean = String(name || '')
+    .split('').filter((ch) => ch.charCodeAt(0) >= 32).join('')
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/g, '');
+  return clean || fallback;
+}
+
+export function exportFileName({ projectName, title, from, to, w, h, ext } = {}) {
+  const base = sanitizeFileBase(projectName || title || 'cartoon-story');
+  const range = from && to ? `_${from}-${to}` : '';
+  const size = w && h ? `_${w}x${h}` : '';
+  return `${base}${range}${size}.${String(ext || 'mp4').replace(/^\./, '')}`;
+}
+
+// Chars-based duration estimate shown before voice generation. Same
+// per-line model as the scene retiming estimate (0.075s/char + 0.6s,
+// min 1.8s) plus fixed title/outro cards, so the number the user sees
+// before voice matches the timeline they already have.
+export function estimateSpokenDuration(scenes, estimateFn) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  let seconds = 0;
+  let lines = 0;
+  let chars = 0;
+  const texts = [];
+  list.forEach((s) => {
+    if (s.type === 'title') { seconds += 3.2; return; }
+    if (s.type === 'outro') { seconds += 4.5; return; }
+    const txt = String(s.text || '').trim();
+    if (!txt) return;
+    lines += 1;
+    chars += txt.length;
+    texts.push(txt);
+    if (!estimateFn) seconds += Math.max(1.8, txt.length * 0.075 + 0.6);
+  });
+  // UI passes cartoon_ai's estimateDurationSeconds (Bangla TTS pacing:
+  // ~11 chars/sec + 0.6s/line) so the pre-voice estimate matches the
+  // AI story target instead of the old flat minutes*11 guess.
+  if (estimateFn) seconds += Number(estimateFn(texts)) || 0;
+  return { seconds, lines, chars };
+}
+
+// One readable line per scene: scene no. + type + speaker + cast poses.
+export function sceneSummary(scenes, chars, poseBn = {}, typeBn = {}) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  const byId = new Map((Array.isArray(chars) ? chars : []).map((c) => [c.id, c]));
+  return list.map((s, i) => {
+    const spk = s.speaker && byId.get(s.speaker) ? byId.get(s.speaker).name : 'ন্যারেটর';
+    const poses = (Array.isArray(s.cast) ? s.cast : [])
+      .map((k) => { const ch = byId.get(k.cid); return ch ? `${ch.name} (${poseBn[k.pose] || k.pose || 'idle'})` : null; })
+      .filter(Boolean)
+      .join(', ');
+    return {
+      index: i,
+      speaker: spk,
+      poses,
+      label: `${bnDigits(i + 1)}. ${typeBn[s.type] || s.type || 'গল্পের দৃশ্য'} · বক্তা: ${spk} · ভঙ্গি: ${poses || '—'}`,
+      text: String(s.text || '').trim(),
+    };
+  });
+}
+
+// Thumbnail text: a field the user typed in (dirty) is never overwritten
+// by an AI suggestion or a panel re-render; untouched fields follow AI.
+export function mergeThumb(current, suggestion, dirty) {
+  const cur = current || {};
+  const sug = suggestion || {};
+  const d = dirty || {};
+  return {
+    title: d.title ? (cur.title || '') : (sug.title != null ? sug.title : (cur.title || '')),
+    sub: d.sub ? (cur.sub || '') : (sug.sub != null ? sug.sub : (cur.sub || '')),
+  };
+}
+
+// Vault banner numbers, made internally consistent: own/admin are
+// recomputed from the per-provider split when present, the displayed
+// total is always exactly own + admin + vaultHealthy, and no total is
+// produced at all until every component is actually known (first load
+// must not show "নিজের 0 … মোট 25" from a half-loaded picture).
+// parked = vault keys that exist but are not currently healthy
+// (quota/auth cooldown) — they return on their own, so the healthy
+// count legitimately moves between checks (e.g. 24 → 21).
+export function vaultBannerModel(info, prevHealthy) {
+  const num = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  if (!info) {
+    return { ready: false, own: null, admin: null, direct: null, vaultHealthy: null, vaultTotal: null, parked: null, total: null, dropped: 0, vaultInPlan: false };
+  }
+  const by = info.byProvider || null;
+  const sumBy = (field) => {
+    if (!by) return null;
+    const vals = ['gemini', 'azure'].map((id) => (by[id] ? num(by[id][field]) : null));
+    return vals.every((v) => v !== null) ? vals[0] + vals[1] : null;
+  };
+  const own = sumBy('own') !== null ? sumBy('own') : num(info.own);
+  const admin = sumBy('admin') !== null ? sumBy('admin') : num(info.admin);
+  const direct = own !== null && admin !== null ? own + admin : num(info.direct);
+  const vaultInPlan = info.vaultInPlan !== undefined ? !!info.vaultInPlan
+    : !!(by && ['gemini', 'azure'].some((id) => by[id] && by[id].vaultInPlan));
+  let vaultHealthy = num(info.vaultHealthy);
+  if (vaultHealthy === null && by && vaultInPlan) {
+    const vals = ['gemini', 'azure'].filter((id) => by[id] && by[id].vaultInPlan).map((id) => num(by[id].vaultHealthy));
+    if (vals.length && vals.every((v) => v !== null)) vaultHealthy = vals.reduce((a, b) => a + b, 0);
+  }
+  let vaultTotal = num(info.vaultTotal);
+  if (vaultTotal === null && by && vaultInPlan) {
+    const vals = ['gemini', 'azure'].filter((id) => by[id] && by[id].vaultInPlan).map((id) => num(by[id].vaultTotal));
+    if (vals.length && vals.every((v) => v !== null)) vaultTotal = vals.reduce((a, b) => a + b, 0);
+  }
+  const parked = vaultHealthy !== null && vaultTotal !== null ? Math.max(0, vaultTotal - vaultHealthy) : null;
+  const total = direct === null ? null : (!vaultInPlan ? direct : (vaultHealthy === null ? null : direct + vaultHealthy));
+  const prev = num(prevHealthy);
+  const dropped = prev !== null && vaultHealthy !== null && vaultHealthy < prev ? prev - vaultHealthy : 0;
+  return { ready: true, own, admin, direct, vaultHealthy, vaultTotal, parked, total, dropped, vaultInPlan };
+}
+
+// Genre/model changes only ever *suggest* a format; applying it is an
+// explicit user click, never a silent side effect.
+export function suggestedAspectForModel(model) {
+  return model === 'village' ? '9:16' : '16:9';
+}
+
+export function isErrorStatus(msg) {
+  return /সমস্যা|✗|⚠|ব্যর্থ|পাওয়া যায়নি|লাগবে|যায়নি|error|failed/i.test(String(msg || ''));
+}
+// __PURE_HELPERS_END__
+
 function demoProject(model = 'family') {
   if (model === 'village') return villageDemoProject();
   const chars = DEMO_CHARS().map((c, i) => ({ ...c, voice: c.female ? VOICES.female[i % 5] : VOICES.male[i % 5], voiceStyle: '' }));
@@ -72,7 +268,7 @@ function demoProject(model = 'family') {
     baseScene({ type: 'outro', text: '', end: 4 }),
   ];
   let acc = 0; list.forEach((s) => { const d = s.type === 'title' ? 3 : s.type === 'outro' ? 4 : s.type === 'info' ? 5 : estDur(s.text); s.start = acc; s.end = acc + d; acc += d; });
-  return { model, genre: 'family', chars, scenes: list, story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'জানালার ওপাশের টিভি', seo: null, thumb: { title: 'জানালার ওপাশের টিভি', sub: 'পুরা গল্প' } }, settings: { subs: 'auto', subSize: 1, watermark: '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'warm storyteller, calm', autoLook: true, gestures: true, episode: 1, episodeBadge: true } };
+  return { name: 'জানালার ওপাশের টিভি', aspect: '16:9', model, genre: 'family', chars, scenes: list, story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'জানালার ওপাশের টিভি', seo: null, thumb: { title: 'জানালার ওপাশের টিভি', sub: 'পুরা গল্প' } }, settings: { subs: 'auto', subSize: 1, watermark: '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'warm storyteller, calm', autoLook: true, gestures: true, episode: 1, episodeBadge: true } };
 }
 
 // গ্রামের গল্প demo: narration-only, waist-up, chat moment, পর্ব badge —
@@ -110,7 +306,7 @@ function villageDemoProject() {
   ];
   let acc = 0; list.forEach((sc) => { const d = sc.type === 'title' ? 3 : sc.type === 'outro' ? 4 : Math.max(estDur(sc.text), sc.type === 'chat' ? 5 : 0); sc.start = acc; sc.end = acc + d; acc += d; });
   return {
-    model: 'village', genre: 'village', chars, scenes: list,
+    name: 'বাবার শেষ চিঠি', aspect: '9:16', model: 'village', genre: 'village', chars, scenes: list,
     story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'বাবার শেষ চিঠি', hook: 'যে চিঠিটা আমি কোনোদিন খুলি নাই…', seo: null, thumb: { title: 'বাবার শেষ চিঠি!', sub: 'পর্ব ১' } },
     settings: { subs: 'auto', subSize: 1, watermark: '', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'emotional first-person storyteller, slow, voice breaking', autoLook: true, gestures: false, episode: 1, episodeBadge: true },
   };
@@ -136,8 +332,16 @@ function playSfx(ac, dest, name, when, dur) {
 export function mount(root) {
   let P = demoProject(); let selChar = P.chars[0].id; let selScene = 1; let voice = null; let music = null; let env = null; let voiceMode = 'none';
   const clips = new Map(); // scene id → { buf, env, key }
-  let vaultKeyInfo = null; let vaultKeyInfoAt = 0; let vaultKeyInfoLoading = false;
+  let vaultKeyInfo = null; let vaultKeyInfoAt = 0; let vaultKeyInfoLoading = false; let prevVaultHealthy = null; let lastVaultHealthySeen = null;
   let playing = false; let t = 1.6; let raf = 0; let liveAc = null; let t0 = 0; let abort = null; let aiAbort = null;
+  // User-edited thumbnail fields are dirty-flagged and never overwritten
+  // by AI suggestions or panel re-renders (voice gen used to revert them).
+  const thumbDirty = { title: false, sub: false };
+  let userSetFormat = false; // aspect select touched by the user
+  let lastExport = null; // { url, name, size, meta } — kept for re-download
+  let lastTlSel = -1;
+  try { const savedName = localStorage.getItem('cartoonProjectName'); if (savedName) P.name = savedName; } catch { /* storage unavailable */ }
+  const saveProjectName = () => { try { localStorage.setItem('cartoonProjectName', P.name || ''); } catch { /* storage unavailable */ } };
   const bgCache = new Map();
   const vis = () => P.scenes;
   const STEPS = [['model', '১ মডেল'], ['story', '২ গল্প (AI)'], ['chars', '৩ চরিত্র'], ['voice', '৪ ভয়েস'], ['scenes', '৫ দৃশ্য এডিট'], ['export', '৬ এক্সপোর্ট']];
@@ -145,12 +349,44 @@ export function mount(root) {
     <div class="card" style="padding:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${STEPS.map(([k, n], i) => `<button class="${i ? 'sec' : ''} small" data-tab="${k}">${n}</button>`).join('')}</div>
     ${STEPS.map(([k], i) => `<div class="tabp" data-p="${k}" ${i ? 'hidden' : ''}></div>`).join('')}
   </div><div style="position:sticky;top:70px">
-    <div class="card" style="padding:10px"><canvas class="pv" style="width:100%;border-radius:12px;display:block;background:#111"></canvas>
+    <div class="card" style="padding:10px"><canvas class="pv" style="border-radius:12px;display:block;background:#111;margin:0 auto"></canvas>
+      <div class="fmtNotice small" hidden style="margin-top:8px;padding:8px;border-radius:8px;background:#fff7e0;color:#5a4300"></div>
       <div class="row" style="align-items:center;margin-top:8px"><button data-a="play">▶ চালান</button><input type="range" class="scrub" min="0" max="1000" value="0" style="flex:1"><span class="small tm" style="min-width:110px;text-align:right">0:00</span></div>
-      <div class="tl" style="position:relative;height:46px;margin-top:8px;background:var(--sf-soft,#f1f5f9);border-radius:10px;overflow:hidden;cursor:pointer"></div>
-      <div class="small muted st" style="margin-top:6px">ধাপ ১: মডেল বাছুন → ধাপ ২: গল্পের আইডিয়া লিখে AI দিয়ে পুরো গল্প বানান।</div></div>
+      <div class="tl" style="height:58px;margin-top:8px;background:var(--sf-soft,#f1f5f9);border-radius:10px;overflow-x:auto;overflow-y:hidden;cursor:pointer" title="টাইমলাইন — পাশে স্ক্রল করে সব দৃশ্য দেখুন"></div>
+      <div class="small muted st" style="margin-top:6px;word-break:break-word">ধাপ ১: মডেল বাছুন → ধাপ ২: গল্পের আইডিয়া লিখে AI দিয়ে পুরো গল্প বানান।</div></div>
   </div></div>`;
   const $ = (s) => U.$(s, root); const st = $('.st'); const pv = $('.pv'); const pc = pv.getContext('2d');
+  // Fixed error bar: status errors used to render only inside the sticky
+  // preview card and got clipped at the viewport bottom. Mirror any
+  // error-like status text into a fixed, scrollable bar that is always
+  // fully visible; success/progress statuses dismiss it.
+  const errBar = document.createElement('div');
+  errBar.setAttribute('role', 'alert');
+  errBar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:9999;max-height:40vh;overflow-y:auto;background:#7f1d1d;color:#fff;padding:12px 44px 12px 14px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.35);font-size:14px;line-height:1.5;word-break:break-word;white-space:pre-wrap;display:none';
+  const errText = document.createElement('span');
+  const errClose = document.createElement('button');
+  errClose.textContent = '✕'; errClose.title = 'বন্ধ করুন';
+  errClose.style.cssText = 'position:absolute;top:6px;right:8px;background:transparent;border:0;color:#fff;font-size:16px;cursor:pointer;padding:4px 8px';
+  errClose.onclick = () => { errBar.style.display = 'none'; };
+  errBar.append(errText, errClose);
+  document.body.append(errBar);
+  const mirrorStatus = () => {
+    const msg = st.textContent || '';
+    if (isErrorStatus(msg)) { errText.textContent = msg; errBar.style.display = 'block'; errBar.scrollTop = 0; }
+    else errBar.style.display = 'none';
+  };
+  const stObserver = new MutationObserver(mirrorStatus);
+  stObserver.observe(st, { childList: true, characterData: true, subtree: true });
+  // Format suggestion notice (genre/model change never switches the
+  // user's aspect silently — it offers the switch as an explicit click).
+  function showFormatNotice(suggested) {
+    const box = $('.fmtNotice'); if (!box) return;
+    if (!suggested || suggested === aspect()) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = `এই মডেলের জন্য সাধারণত <b>${suggested}</b> ফরম্যাট ভালো হয় — ${userSetFormat ? 'আপনার বাছাই করা' : 'বর্তমান'} ফরম্যাট <b>${aspect()}</b> অপরিবর্তিত রাখা হয়েছে। <button class="sec small" data-a="applyFmt" style="margin-left:6px">${suggested} করুন</button> <button class="sec small" data-a="keepFmt">এভাবেই থাক</button>`;
+    U.$('[data-a="applyFmt"]', box).onclick = () => { setAspect(suggested); userSetFormat = true; P.aspect = suggested; box.hidden = true; st.textContent = `ফরম্যাট ${suggested} করা হয়েছে।`; draw(); };
+    U.$('[data-a="keepFmt"]', box).onclick = () => { box.hidden = true; };
+  }
   const showTab = (k) => { U.$$('[data-tab]', root).forEach((x) => x.classList.toggle('sec', x.dataset.tab !== k)); U.$$('.tabp', root).forEach((p) => { p.hidden = p.dataset.p !== k; }); if (k === 'voice') renderVoice(); };
   U.$$('[data-tab]', root).forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
   (async () => { if (!document.getElementById('sfcs-font')) { const l = document.createElement('link'); l.id = 'sfcs-font'; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(FONT)}:wght@500;700&family=Baloo+Da+2:wght@700;800&display=swap`; document.head.append(l); } try { await Promise.race([document.fonts.load(`700 40px "${FONT}"`, 'অআ'), U.sleep(3000)]); } catch { /* offline */ } bgCache.clear(); draw(); renderModel(); })();
@@ -218,6 +454,16 @@ export function mount(root) {
     else if (sc.type === 'chat') drawChat(c, W, H, sc, idx, local, dur, u, tt);
     else drawStory(c, W, H, sc, idx, local, dur, u, tt);
     c.restore();
+    // Weather/particles for EVERY scene type (title/info/chat used to
+    // silently drop them — "weather on but invisible"), drawn in the
+    // shared frame() so preview and export match. Slightly larger +
+    // a second offset pass for rain/snow/leaves so the effect is
+    // actually visible at preview size, not just in the export.
+    const pk = autoParticles(sc);
+    if (pk !== 'none' && sc.type !== 'outro') {
+      drawParticles(c, W, H, pk, tt, u * 1.5);
+      if (pk === 'rain' || pk === 'snow' || pk === 'leaves') drawParticles(c, W, H, pk, tt + 0.37, u * 1.5);
+    }
     if (P.model === 'village' && S.episodeBadge && sc.type !== 'outro') drawEpisodeBadge(c, W, H, u);
     if (S.watermark) { c.font = `700 ${18 * u}px "${FONT}", sans-serif`; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, H - 44 * u, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, H - 23 * u); }
     if ((tr === 'fade' || tr === 'flash') && local < 0.35) { c.fillStyle = tr === 'flash' ? `rgba(255,255,255,${1 - local / 0.35})` : `rgba(0,0,0,${1 - local / 0.35})`; c.fillRect(0, 0, W, H); }
@@ -237,6 +483,11 @@ export function mount(root) {
     const waist = village && sc.frame !== 'full' && pos.length >= 1 && pos.length <= 2
       && pos.every((q) => q.walk == null && !['run', 'lie', 'sit'].includes(q.k.pose));
     if (waist) pos.forEach((q, i) => { q.x = WW / 2 + (pos.length === 2 ? (i === 0 ? -1 : 1) * (W < H ? 140 : 285) : 0); });
+    // Portrait crop: the camera window is ~1/3 of the world width, so
+    // wide cast layouts lost the edge characters entirely in 9:16.
+    // Compress positions toward the centre (visual only, stored x is
+    // untouched) so everyone stays in frame in preview and export.
+    if (!waist && W < H && pos.length > 1) pos.forEach((q) => { if (q.walk == null) q.x = WW / 2 + (q.x - WW / 2) * 0.5; });
     const focus = spk ? [spk.x, GROUND - (waist ? 260 : 330)] : pos.length ? [pos.reduce((a, q) => a + q.x, 0) / pos.length, GROUND - (waist ? 260 : 300)] : null;
     const cr = camRect(sc, idx, local, dur, W, H, focus); const sx = W / cr.w; const sy = H / cr.h;
     // background with light parallax (moves ~12% less than the characters)
@@ -259,7 +510,7 @@ export function mount(root) {
     const toScreen = (x, y) => [(x - cr.x) * sx, (y - cr.y) * sy];
     const glow = spk && heads[spk.k.cid] ? toScreen(heads[spk.k.cid].headX, heads[spk.k.cid].headY) : null;
     drawLight(c, W, H, sc.light, tt, glow);
-    drawParticles(c, W, H, autoParticles(sc), tt, u);
+    // particles are drawn centrally in frame() for all scene types
     const txt = stripName(sc.text).trim(); const mode = subsMode();
     if (!txt || mode === 'none') return;
     const fs = 34 * u * (S.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
@@ -267,7 +518,7 @@ export function mount(root) {
     if (mode === 'bubble' && h) {
       const dark = P.model === 'horror'; const maxW = Math.min(W * 0.62, 560 * u); const pg = pageAt(txt, local, dur, c, maxW, 3); const lines = pg.lines; const lw = Math.max(...lines.map((l) => c.measureText(l).width)); const pad = 18 * u; const bw = lw + pad * 2; const bh = lines.length * fs * 1.35 + pad * 1.4;
       const [hx, hy] = toScreen(h.headX, h.top); const bx = clamp(hx - bw / 2, 12 * u, W - bw - 12 * u); const by = clamp(hy - bh - 34 * u, 12 * u, H - bh - 12 * u);
-      const pop = back(clamp(local / 0.25, 0, 1)); c.save(); c.translate(hx, by + bh); c.scale(pop, pop); c.translate(-hx, -(by + bh));
+      const pop = Math.max(0.4, back(clamp(local / 0.25, 0, 1))); c.save(); c.translate(hx, by + bh); c.scale(pop, pop); c.translate(-hx, -(by + bh));
       c.fillStyle = dark ? 'rgba(20,18,22,.92)' : '#fff'; c.strokeStyle = dark ? '#b11d2a' : '#1b1410'; c.lineWidth = 3.5 * u; c.beginPath(); c.roundRect(bx, by, bw, bh, 18 * u); c.fill(); c.stroke();
       const tx = clamp(hx, bx + 24 * u, bx + bw - 24 * u); c.beginPath(); c.moveTo(tx - 12 * u, by + bh - 2); c.lineTo(clamp(hx, tx - 30 * u, tx + 30 * u), by + bh + 24 * u); c.lineTo(tx + 12 * u, by + bh - 2); c.fill(); c.stroke(); c.fillRect(tx - 10 * u, by + bh - 6 * u, 20 * u, 8 * u);
       c.fillStyle = dark ? '#f3f3f3' : '#1b1410'; c.textAlign = 'center'; lines.forEach((l, i) => c.fillText(l, bx + bw / 2, by + pad * 0.7 + fs * 0.68 + i * fs * 1.35)); c.restore();
@@ -387,7 +638,7 @@ export function mount(root) {
       const bh = 34 * u + lines.length * mfs * 1.28 + 14 * u;
       const bx = m.mine ? sx + sw - bw - 18 * u : sx + 18 * u;
       const isNew = i === visible - 1;
-      const pop = isNew ? back(clamp((local - (i * dur) / Math.max(1, n)) / 0.28, 0, 1)) : 1;
+      const pop = isNew ? Math.max(0.4, back(clamp((local - (i * dur) / Math.max(1, n)) / 0.28, 0, 1))) : 1;
       c.save(); c.translate(bx + bw / 2, my + bh / 2); c.scale(Math.max(0.01, pop), Math.max(0.01, pop)); c.translate(-(bx + bw / 2), -(my + bh / 2));
       c.shadowColor = 'rgba(0,0,0,.18)'; c.shadowBlur = 6 * u; c.shadowOffsetY = 2 * u;
       c.fillStyle = m.mine ? '#dcf8c6' : '#ffffff';
@@ -420,7 +671,7 @@ export function mount(root) {
     const nxt = vis().slice(idx + 1).find((s) => s.type === 'story'); const night = P.model === 'horror';
     c.save(); c.filter = 'blur(6px)'; const A = W / H; const bw = A >= 16 / 9 ? WW : WH * A; const bh = bw / A; c.drawImage(bgImg(nxt ? nxt.bg : 'yard', night && nxt && isOutdoor(nxt.bg)), (WW - bw) / 2, (WH - bh) / 2, bw, bh, 0, 0, W, H); c.restore();
     c.fillStyle = P.model === 'horror' ? 'rgba(10,0,0,.72)' : 'rgba(0,0,0,.45)'; c.fillRect(0, 0, W, H);
-    const p = back(clamp(local / 0.6, 0, 1)); const title = sc.text || P.story.title || 'গল্প';
+    const p = Math.max(0.35, back(clamp(local / 0.6, 0, 1))); const title = sc.text || P.story.title || 'গল্প';
     let fs = 120 * u; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; while (c.measureText(title).width > W * 0.88 && fs > 40 * u) { fs -= 4 * u; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; }
     c.save(); c.translate(W / 2, H * 0.44); c.scale(p, p);
     if (P.model === 'explainer') { c.save(); c.rotate(local * 0.2); c.fillStyle = 'rgba(255,214,0,.18)'; for (let i = 0; i < 16; i += 1) { c.rotate(Math.PI / 8); c.beginPath(); c.moveTo(0, 0); c.lineTo(W, -60 * u); c.lineTo(W, 60 * u); c.fill(); } c.restore(); const tw = c.measureText(title).width + 80 * u; c.fillStyle = '#d6202a'; c.beginPath(); c.roundRect(-tw / 2, -fs * 0.7, tw, fs * 1.4, 18 * u); c.fill(); bigText(c, title, 0, 4 * u, fs, '#ffffff', '#000', u); }
@@ -434,9 +685,9 @@ export function mount(root) {
     const g = c.createLinearGradient(0, 0, 0, H); const pal = { family: ['#2d4b3a', '#13251c'], village: ['#14532d', '#052e16'], horror: ['#2a0a0d', '#0a0204'], explainer: ['#1f4a55', '#0f2a31'] }[P.model] || ['#2d4b3a', '#13251c']; g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
     drawParticles(c, W, H, P.model === 'horror' ? 'fog' : 'sparkle', tt, u);
     const main = P.chars.find((ch) => !ch.ghost) || P.chars[0]; if (main) { c.save(); const sx = W >= H ? W * 0.22 : W * 0.5; const gy = W >= H ? H * 0.94 : H * 0.62; drawChar(c, main, sx, gy, (W >= H ? H : W * 1.2) / 620, { expr: 'happy', pose: 'wave', t: tt, dir: 1, cel: P.model === 'village' }); c.restore(); }
-    const cx = W >= H ? W * 0.62 : W / 2; const p = back(clamp(local / 0.5, 0, 1));
+    const cx = W >= H ? W * 0.62 : W / 2; const p = Math.max(0.35, back(clamp(local / 0.5, 0, 1)));
     c.save(); c.translate(cx, H * (W >= H ? 0.3 : 0.12)); c.scale(p, p); bigText(c, 'গল্পটা ভালো লাগলে', 0, 0, 52 * u, '#ffffff', '#000', u, `"${FONT}"`); c.restore();
-    const bp = back(clamp((local - 0.4) / 0.5, 0, 1)); const pulse = 1 + Math.sin(tt * 6) * 0.04; c.save(); c.translate(cx, H * (W >= H ? 0.5 : 0.22)); c.scale(bp * pulse, bp * pulse); c.fillStyle = '#e0141b'; c.beginPath(); c.roundRect(-190 * u, -48 * u, 380 * u, 96 * u, 18 * u); c.fill(); bigText(c, 'সাবস্ক্রাইব করুন', 0, 2 * u, 44 * u, '#ffffff', 'rgba(0,0,0,.3)', u, `"${FONT}"`); c.restore();
+    const bp = Math.max(0.35, back(clamp((local - 0.4) / 0.5, 0, 1))); const pulse = 1 + Math.sin(tt * 6) * 0.04; c.save(); c.translate(cx, H * (W >= H ? 0.5 : 0.22)); c.scale(bp * pulse, bp * pulse); c.fillStyle = '#e0141b'; c.beginPath(); c.roundRect(-190 * u, -48 * u, 380 * u, 96 * u, 18 * u); c.fill(); bigText(c, 'সাবস্ক্রাইব করুন', 0, 2 * u, 44 * u, '#ffffff', 'rgba(0,0,0,.3)', u, `"${FONT}"`); c.restore();
     const bell = clamp((local - 0.9) / 0.4, 0, 1); if (bell > 0) { c.save(); c.translate(cx + 240 * u, H * (W >= H ? 0.5 : 0.22)); c.rotate(Math.sin(tt * 12) * 0.25 * bell); c.scale(bell, bell); c.fillStyle = '#ffd34d'; c.strokeStyle = '#000'; c.lineWidth = 4 * u; c.beginPath(); c.moveTo(-24 * u, 18 * u); c.quadraticCurveTo(-24 * u, -30 * u, 0, -30 * u); c.quadraticCurveTo(24 * u, -30 * u, 24 * u, 18 * u); c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.arc(0, 24 * u, 7 * u, 0, Math.PI * 2); c.fill(); c.stroke(); c.restore(); }
     const ch = P.settings.channel; if (ch) { c.globalAlpha = clamp((local - 0.8) / 0.5, 0, 1); bigText(c, ch, cx, H * (W >= H ? 0.68 : 0.32), 36 * u, '#ffd400', '#000', u, `"${FONT}"`); c.globalAlpha = 1; }
   }
@@ -446,10 +697,10 @@ export function mount(root) {
     const g = c.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.7); g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
     c.fillStyle = '#5a4630'; c.fillRect(0, H * 0.8, W, H * 0.2); c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(0, H * 0.8, W, 6 * u);
     const inf = sc.info || {}; const lines = String(inf.lines || '').split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((l) => l[0]);
-    const tp = back(clamp(local / 0.45, 0, 1)); c.textAlign = 'center'; c.textBaseline = 'middle';
+    const tp = Math.max(0.35, back(clamp(local / 0.45, 0, 1))); c.textAlign = 'center'; c.textBaseline = 'middle';
     if (inf.title) { c.font = `800 ${44 * u}px "${FONT}", sans-serif`; const tw = c.measureText(inf.title).width + 60 * u; c.save(); c.translate(W / 2, H * 0.14); c.scale(tp, tp); c.fillStyle = '#f08a6a'; c.strokeStyle = '#1b1410'; c.lineWidth = 4 * u; c.beginPath(); c.roundRect(-tw / 2, -36 * u, tw, 72 * u, 36 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.fillText(inf.title, 0, 3 * u); c.restore(); }
     const L = inf.layout || 'icons'; const gap = Math.min(0.6, Math.max(0.2, (Math.max(1, sc.end - sc.start) - 1.2) / Math.max(1, lines.length)));
-    const appear = (i) => back(clamp((local - 0.35 - i * gap) / 0.4, 0, 1));
+    const appear = (i) => Math.max(0.3, back(clamp((local - 0.35 - i * gap) / 0.4, 0, 1)));
     const bn = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
     if (L === 'icons') { const n = lines.length; const perRow = W < H ? 2 : Math.min(n, 4); const rows = Math.ceil(n / perRow); const cellW = Math.min(W / (perRow + 0.4), 330 * u); lines.forEach((l, i) => { const r = Math.floor(i / perRow); const cIn = i % perRow; const rowN = Math.min(perRow, n - r * perRow); const x = W / 2 + (cIn - (rowN - 1) / 2) * cellW; const y = H * (rows > 1 ? 0.36 + r * 0.26 : 0.46); const a = appear(i); if (a <= 0) return; c.save(); c.globalAlpha = clamp(a, 0, 1); c.translate(x, y + Math.sin(local * 2 + i) * 4 * u); c.scale(a, a); drawIcon(c, ICONS.includes(l[0]) ? l[0] : 'question', 0, 0, 120 * u); c.fillStyle = '#d23b3f'; c.beginPath(); c.arc(0, 92 * u, 20 * u, 0, Math.PI * 2); c.fill(); c.fillStyle = '#fff'; c.font = `800 ${22 * u}px "${FONT}", sans-serif`; c.fillText(bn(i + 1), 0, 93 * u); if (l[1]) { c.font = `700 ${28 * u}px "${FONT}", sans-serif`; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.55)'; c.strokeText(l[1], 0, 140 * u); c.fillStyle = '#fff'; c.fillText(l[1], 0, 140 * u); } c.restore(); }); }
     if (L === 'bullets' || L === 'table') { const top = H * 0.27; const rowH = Math.min(78 * u, (H * 0.48) / Math.max(1, lines.length)); const boxW = Math.min(W * 0.84, 980 * u); lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); if (a <= 0) return; const y = top + i * rowH; const isTotal = L === 'table' && i === lines.length - 1 && /মোট|total/i.test(l[0]); c.save(); c.globalAlpha = a; c.translate((1 - a) * -40 * u, 0); c.fillStyle = isTotal ? '#ffe066' : 'rgba(255,255,255,.92)'; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(W / 2 - boxW / 2, y, boxW, rowH * 0.82, 14 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.font = `700 ${Math.min(32 * u, rowH * 0.42)}px "${FONT}", sans-serif`; c.textAlign = 'left'; if (L === 'bullets') { drawIcon(c, 'check', W / 2 - boxW / 2 + 36 * u, y + rowH * 0.41, rowH * 0.55); c.fillText(l[0], W / 2 - boxW / 2 + 72 * u, y + rowH * 0.43); } else { c.fillText(l[0], W / 2 - boxW / 2 + 24 * u, y + rowH * 0.43); c.textAlign = 'right'; c.fillText(l[1] || '', W / 2 + boxW / 2 - 24 * u, y + rowH * 0.43); } c.restore(); }); }
@@ -459,11 +710,70 @@ export function mount(root) {
   }
 
   // ── preview ──
-  function sizePreview() { const [w, h] = dims(aspect() === '9:16' ? 360 : 540); if (pv.width !== w || pv.height !== h) { pv.width = w; pv.height = h; } pv.style.maxHeight = '70vh'; pv.style.width = aspect() === '16:9' ? '100%' : 'auto'; pv.style.margin = '0 auto'; }
-  function draw() { sizePreview(); frame(pc, pv.width, pv.height, t); $('.tm').textContent = `${fmt(t)} / ${fmt(total())}`; $('.scrub').value = String(Math.round((t / total()) * 1000)); drawTimeline(); }
+  // Crisp preview: CSS box fits the card (explicit width AND height, so
+  // no max-height distortion/clipping) and the backing store is sized
+  // at devicePixelRatio via previewBox() — the old fixed 960×540 /
+  // 360×640 canvas was upscaled (blurry) on wide/high-DPI screens.
+  // frame() is shared with export, so character/title/weather render
+  // identically in both.
+  function sizePreview() {
+    const card = pv.parentElement;
+    const availW = Math.max(240, (card ? card.clientWidth : 640) - 20);
+    const maxH = Math.max(240, Math.round((window.innerHeight || 800) * 0.7));
+    const box = previewBox(aspect(), availW, maxH, window.devicePixelRatio || 1);
+    if (pv.width !== box.w || pv.height !== box.h) { pv.width = box.w; pv.height = box.h; }
+    pv.style.width = `${box.cssW}px`;
+    pv.style.height = `${box.cssH}px`;
+    pv.style.maxWidth = '100%';
+    pv.style.maxHeight = 'none';
+    pv.style.margin = '0 auto';
+  }
+  function draw() { sizePreview(); pc.imageSmoothingEnabled = true; pc.imageSmoothingQuality = 'high'; frame(pc, pv.width, pv.height, t); $('.tm').textContent = `${fmt(t)} / ${fmt(total())}`; $('.scrub').value = String(Math.round((t / total()) * 1000)); drawTimeline(); }
   const typeColor = (s) => (s.type === 'info' ? '#8fb9b0' : s.type === 'chat' ? '#128c7e' : s.type === 'title' ? '#d6a21e' : s.type === 'outro' ? '#d6202a' : { horror: '#5b6470', night: '#5468a0', lantern: '#c08a3e', evening: '#e7a06a', flashback: '#b59a6a' }[s.light] || '#7cb7e0');
-  function drawTimeline() { const tl = $('.tl'); const T = total(); tl.innerHTML = vis().map((s, i) => `<div data-si="${i}" title="${U.esc(stripName(s.text).slice(0, 80))}" style="position:absolute;top:4px;bottom:4px;left:${(s.start / T) * 100}%;width:calc(${((s.end - s.start) / T) * 100}% - 2px);background:${typeColor(s)};border-radius:6px;${i === selScene ? 'outline:3px solid #111;' : ''}font-size:10px;color:#fff;overflow:hidden;padding:2px 4px;white-space:nowrap">${clips.has(s.id) ? '🔊' : ''}${i + 1}. ${U.esc(stripName(s.text).slice(0, 30))}</div>`).join('') + `<div style="position:absolute;top:0;bottom:0;width:2px;background:#e11d48;left:${(t / T) * 100}%"></div>`; }
-  $('.tl').addEventListener('click', (e) => { const el = e.target.closest('[data-si]'); const T = total(); const r = $('.tl').getBoundingClientRect(); t = clamp(((e.clientX - r.left) / r.width) * T, 0, T); if (el) { selScene = +el.dataset.si; renderScenes(); } draw(); });
+  // Scrollable timeline: each scene keeps a readable minimum width
+  // (timelineLayout) and the track scrolls horizontally instead of
+  // overlapping/truncating labels at 31 scenes. Two-line label:
+  // "১২ · বক্তা" + dialogue snippet; full text in the tooltip.
+  function drawTimeline() {
+    const tl = $('.tl'); const sc = vis();
+    const layout = timelineLayout(sc, tl.clientWidth || 600);
+    const keepScroll = tl.scrollLeft;
+    const blocks = sc.map((s, i) => {
+      const it = layout.items[i];
+      const spk = charById(s.speaker);
+      const head = `${bnNum(i + 1)} · ${s.type === 'story' || s.type === 'chat' ? (spk ? spk.name : 'ন্যারেটর') : (TYPES[s.type] || s.type)}`;
+      const snippet = stripName(s.text).trim().slice(0, 42);
+      const tip = `${i + 1}. ${TYPES[s.type] || s.type} · ${spk ? spk.name : 'ন্যারেটর'} — ${stripName(s.text).slice(0, 120)}`;
+      return `<div data-si="${i}" title="${U.esc(tip)}" style="position:absolute;top:4px;bottom:4px;left:${it.left}px;width:${Math.max(10, it.width - 2)}px;background:${typeColor(s)};border-radius:6px;${i === selScene ? 'outline:3px solid #111;outline-offset:-1px;' : ''}font-size:11px;line-height:1.35;color:#fff;overflow:hidden;padding:3px 6px;box-sizing:border-box"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${clips.has(s.id) ? '🔊 ' : ''}${U.esc(head)}</div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.92">${U.esc(snippet)}</div></div>`;
+    }).join('');
+    const px = timelinePlayheadX(sc, layout, t);
+    tl.innerHTML = `<div class="tlTrack" style="position:relative;height:100%;width:${layout.trackW}px;min-width:100%">${blocks}<div style="position:absolute;top:0;bottom:0;width:2px;background:#e11d48;left:${px}px;pointer-events:none"></div></div>`;
+    tl.scrollLeft = keepScroll;
+    if (selScene !== lastTlSel) {
+      lastTlSel = selScene;
+      const it = layout.items[selScene];
+      if (it && (it.left < tl.scrollLeft || it.left + it.width > tl.scrollLeft + tl.clientWidth)) {
+        tl.scrollLeft = Math.max(0, it.left - 24);
+      }
+    }
+  }
+  $('.tl').addEventListener('click', (e) => {
+    const el = e.target.closest('[data-si]');
+    const track = $('.tlTrack');
+    if (el) {
+      const i = +el.dataset.si; const s = vis()[i];
+      if (s) {
+        const r = el.getBoundingClientRect();
+        const f = clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 1);
+        t = s.start + f * Math.max(0.1, s.end - s.start);
+        selScene = i; renderScenes();
+      }
+    } else if (track) {
+      const r = track.getBoundingClientRect();
+      t = clamp(((e.clientX - r.left) / Math.max(1, r.width)) * total(), 0, total());
+    }
+    draw();
+  });
   $('.scrub').addEventListener('input', (e) => { t = (+e.target.value / 1000) * total(); const i = sceneAt(t); if (i !== selScene) { selScene = i; renderScenes(); } draw(); });
   function stopAudio() { if (liveAc) { liveAc.close(); liveAc = null; } }
   function scheduleVoice(ac, dest, from, offsetAt) { if (voiceMode === 'upload' && voice) { const s = ac.createBufferSource(); s.buffer = voice; s.connect(dest); s.start(offsetAt, Math.min(from, voice.duration)); } if (voiceMode === 'ai') vis().forEach((sc) => { const cl = clips.get(sc.id); if (!cl || sc.end <= from) return; const s = ac.createBufferSource(); s.buffer = cl.buf; s.connect(dest); const into = Math.max(0, from - sc.start); if (into >= cl.buf.duration) return; s.start(offsetAt + Math.max(0, sc.start - from), into); }); }
@@ -478,10 +788,10 @@ export function mount(root) {
   function renderModel() {
     mp.innerHTML = `<div class="card col"><h3>🎨 ভিডিওর মডেল বাছুন</h3><div class="small muted">চারটা জনপ্রিয় ধরনের ভিডিও স্টাইল — চরিত্রের ধরন, আলো, ক্যাপশন, টাইটেল কার্ড সব বদলে যায়।</div>
       ${Object.entries(MODELS).map(([k, m]) => `<button data-model="${k}" class="${P.model === k ? '' : 'sec'}" style="display:flex;gap:10px;align-items:center;text-align:left;padding:8px"><canvas data-mprev="${k}" width="${k === 'village' ? 180 : 320}" height="${k === 'village' ? 320 : 180}" style="width:${k === 'village' ? 72 : 160}px;height:${k === 'village' ? 128 : 90}px;border-radius:8px;flex:none"></canvas><span><b>${m.bn}</b><br><span class="small">${m.desc}</span></span></button>`).join('')}</div>
-      <div class="card col"><h3>📚 আরও ভিডিওর ধরন (জনরা)</h3><div class="small muted">জনরা বাছলে AI সেই ধরনের গল্প লিখবে, মডেলও নিজে থেকে মিলিয়ে নেবে।</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.entries(GENRES).map(([k, g]) => `<button class="${P.genre === k ? '' : 'sec'} small" data-genre="${k}">${g.bn}</button>`).join('')}</div><button data-a="goStory">পরের ধাপ: গল্প লিখুন →</button></div>`;
-    U.$$('[data-mprev]', mp).forEach((cv) => { const keep = P.model; P.model = cv.dataset.mprev; const sample = demoProject(P.model); const keepP = P; P = { ...sample, model: cv.dataset.mprev, settings: { ...sample.settings, watermark: '' } }; if (P.model === 'explainer') P.chars = P.chars.map((ch) => ({ ...ch, rig: 'stick' })); const si = P.model === 'horror' ? 4 : P.model === 'village' ? 1 : 3; if (P.model === 'horror') { P.scenes[si].light = 'horror'; P.scenes[si].cast[0].expr = 'scared'; } frame(cv.getContext('2d'), cv.width, cv.height, P.scenes[si].start + 1.2); P = keepP; P.model = keep; bgCache.clear(); });
-    U.$$('[data-model]', mp).forEach((b) => { b.onclick = () => { setModel(b.dataset.model); renderModel(); }; });
-    U.$$('[data-genre]', mp).forEach((b) => { b.onclick = () => { P.genre = b.dataset.genre; setModel(GENRES[P.genre].model); renderModel(); renderStory(); }; });
+      <div class="card col"><h3>📚 আরও ভিডিওর ধরন (জনরা)</h3><div class="small muted">জনরা বাছলে AI সেই ধরনের গল্প লিখবে, মডেলও মিলিয়ে নেবে — তবে আপনার বাছাই করা ফরম্যাট (16:9 / 9:16) নিজে থেকে বদলাবে না; দরকার হলে নোটিশ থেকে বদলাতে পারবেন।</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.entries(GENRES).map(([k, g]) => `<button class="${P.genre === k ? '' : 'sec'} small" data-genre="${k}">${g.bn}</button>`).join('')}</div><button data-a="goStory">পরের ধাপ: গল্প লিখুন →</button></div>`;
+    U.$$('[data-mprev]', mp).forEach((cv) => { const keepP = P; try { const sample = demoProject(cv.dataset.mprev); P = { ...sample, model: cv.dataset.mprev, settings: { ...sample.settings, watermark: '' } }; if (P.model === 'explainer') P.chars = P.chars.map((ch) => ({ ...ch, rig: 'stick' })); const si = P.model === 'horror' ? 4 : P.model === 'village' ? 1 : 3; if (P.model === 'horror') { P.scenes[si].light = 'horror'; P.scenes[si].cast[0].expr = 'scared'; } frame(cv.getContext('2d'), cv.width, cv.height, P.scenes[si].start + 1.2); } catch { /* preview card only */ } finally { P = keepP; bgCache.clear(); } });
+    U.$$('[data-model]', mp).forEach((b) => { b.onclick = () => applyModel(b.dataset.model); });
+    U.$$('[data-genre]', mp).forEach((b) => { b.onclick = () => applyGenre(b.dataset.genre); });
     B('goStory').onclick = () => showTab('story');
   }
   function setAspect(v) { const el = $('[data-x="aspect"]'); if (el) el.value = v; }
@@ -490,15 +800,31 @@ export function mount(root) {
     if (m === 'explainer') P.chars.forEach((ch) => { if (!ch.ghost && ch.rigAuto !== false) ch.rig = 'stick'; });
     else P.chars.forEach((ch) => { if (ch.rig === 'stick' && ch.rigAuto !== false) ch.rig = 'round'; });
     if (m === 'village') {
-      // গ্রামের গল্প preset: vertical reel, ~3 min, karaoke captions,
-      // hard cuts, calm camera (auto), narration-only, no watermark.
-      setAspect('9:16'); P.story.minutes = 3; P.settings.subs = 'auto'; P.settings.gestures = false;
+      // গ্রামের গল্প preset: karaoke captions, hard cuts, calm camera
+      // (auto), narration-only, no watermark. The 9:16 reel format is
+      // only *suggested* via showFormatNotice() — never applied
+      // silently over the user's chosen aspect.
+      P.story.minutes = 3; P.settings.subs = 'auto'; P.settings.gestures = false;
       if (P.settings.watermark === '@yourpage') P.settings.watermark = '';
       if (P.settings.narratorStyle === 'warm storyteller, calm') P.settings.narratorStyle = 'emotional first-person storyteller, slow, voice breaking';
       P.scenes.forEach((sc) => { if (sc.trans === 'fade') sc.trans = 'cut'; });
       renderStory(); syncExport();
     }
     renderChars(); draw();
+  }
+
+  // One sync path for model/genre changes so highlights, the story
+  // genre select and the export panel can never go stale, and the
+  // format is only suggested (notice + explicit click), never switched
+  // silently — whether or not the user already picked a format.
+  function applyModel(m) {
+    setModel(m);
+    renderModel(); renderStory(); syncExport(); draw();
+    showFormatNotice(suggestedAspectForModel(m));
+  }
+  function applyGenre(g) {
+    P.genre = g;
+    applyModel(GENRES[g] ? GENRES[g].model : P.model);
   }
 
   // ═══════════ ② STORY (AI) ═══════════
@@ -509,22 +835,26 @@ export function mount(root) {
       <label>গল্পের আইডিয়া / প্রম্পট<textarea class="idea" rows="4" placeholder="যেমন: বাবা মুদি দোকান চালায়, এমএ পাস ছেলে চাকরি না পেয়ে দোকানে বসে, বাজারের সবাই হাসে, শেষে ছেলেই দোকানকে বড় ব্যবসা বানায়।">${U.esc(S.idea)}</textarea></label>
       <div class="row"><label style="flex:1">জনরা<select class="genre">${Object.entries(GENRES).map(([k, g]) => `<option value="${k}" ${P.genre === k ? 'selected' : ''}>${g.bn}</option>`).join('')}</select></label><label>দৈর্ঘ্য<select class="mins">${[1, 2, 3, 5, 8, 10, 15].map((m) => `<option value="${m}" ${S.minutes === m ? 'selected' : ''}>~${m} মিনিট</option>`).join('')}</select></label></div>
       <div class="row"><label style="flex:1">ভাষা<select class="lang"><option value="dhaka" ${S.lang === 'dhaka' ? 'selected' : ''}>কথ্য বাংলা (আছিলো, যামু)</option><option value="bn" ${S.lang === 'bn' ? 'selected' : ''}>শুদ্ধ বাংলা</option><option value="en" ${S.lang === 'en' ? 'selected' : ''}>English</option></select></label><label>চরিত্র<select class="nch">${[2, 3, 4, 5].map((n) => `<option ${S.nChars === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <div class="small muted targetInfo"></div>
       <div class="row"><button data-a="aiStory">✨ AI দিয়ে গল্প + দৃশ্য বানান</button><button class="sec" data-a="aiStop">থামান</button></div>
       <div class="progress"><div class="aibar"></div></div><div class="small muted ailog">গল্প লেখার জন্য সাইটের AI কানেকশন (Gemini / Groq / OpenRouter …) ব্যবহার হবে।</div></div>
       ${S.seo ? `<div class="card col"><h3>📈 YouTube SEO (AI)</h3><label>টাইটেল<input value="${U.esc(S.title)}" readonly></label><label>ডেসক্রিপশন<textarea rows="3" readonly>${U.esc(S.seo.description || '')}</textarea></label><label>ট্যাগ<input value="${U.esc((S.seo.tags || []).join(', '))}" readonly></label><button class="sec small" data-a="copySeo">কপি করুন</button></div>` : ''}
       <div class="card col"><h3>📝 নিজের স্ক্রিপ্ট দিন (AI ছাড়া)</h3><textarea class="scTxt" rows="5" placeholder="প্রতি লাইন = একটা দৃশ্য\nনব্বইয়ের দশকের কথা...\nআব্বা: পড়ালেখা শেষ কর!\nআম্মা: থাক, একটু দেখুক।\n[info] তখনকার হিসাব | money|দাম ৬০০০ টাকা ; person|৪০ জন দর্শক"></textarea><button class="sec" data-a="loadScript">স্ক্রিপ্ট থেকে দৃশ্য বানান</button></div>
-      <div class="card col"><h3>💾 প্রজেক্ট</h3><div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="saveP">সেভ (.json)</button><label class="sec small" style="cursor:pointer;padding:6px 10px;border-radius:8px">খুলুন<input type="file" accept=".json" class="pIn" hidden></label><button class="sec small" data-a="demoP">উদাহরণ</button><button class="sec small" data-a="newP">খালি</button></div></div>`;
+      <div class="card col"><h3>💾 প্রজেক্ট</h3><label>প্রজেক্টের নাম<input class="pName" value="${U.esc(P.name || '')}" placeholder="যেমন: বাবার শেষ চিঠি — পর্ব ১"></label><div class="small muted">নামটা .json সেভে, ভিডিওর ফাইলের নামে আর এই ব্রাউজারে (localStorage) থাকবে।</div><div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="saveP">সেভ (.json)</button><label class="sec small" style="cursor:pointer;padding:6px 10px;border-radius:8px">খুলুন<input type="file" accept=".json" class="pIn" hidden></label><button class="sec small" data-a="demoP">উদাহরণ</button><button class="sec small" data-a="newP">খালি</button></div></div>`;
     const Q = (s) => U.$(s, sp2);
-    Q('.idea').oninput = (e) => { S.idea = e.target.value; };
-    Q('.genre').onchange = (e) => { P.genre = e.target.value; setModel(GENRES[P.genre].model); renderModel(); };
-    Q('.mins').onchange = (e) => { S.minutes = +e.target.value; }; Q('.lang').onchange = (e) => { S.lang = e.target.value; }; Q('.nch').onchange = (e) => { S.nChars = +e.target.value; };
+    const showTarget = () => { const el = Q('.targetInfo'); if (!el) return; const tg = targetLineCount(S.minutes, S.idea); el.textContent = `লক্ষ্য: ~${bnNum(tg.target)} লাইন (${bnNum(tg.min)}–${bnNum(tg.max)}), আনুমানিক দৈর্ঘ্য ~${fmt(tg.targetSeconds)}${tg.explicit ? ' — আপনার লেখা লাইন-সংখ্যা অনুযায়ী' : ''}।`; };
+    showTarget();
+    Q('.idea').oninput = (e) => { S.idea = e.target.value; showTarget(); };
+    Q('.genre').onchange = (e) => applyGenre(e.target.value);
+    Q('.pName').oninput = (e) => { P.name = e.target.value; saveProjectName(); };
+    Q('.mins').onchange = (e) => { S.minutes = +e.target.value; showTarget(); }; Q('.lang').onchange = (e) => { S.lang = e.target.value; }; Q('.nch').onchange = (e) => { S.nChars = +e.target.value; };
     B('aiStory').onclick = runAiStory; B('aiStop').onclick = () => { if (aiAbort) aiAbort.stop = true; };
     const cs = B('copySeo'); if (cs) cs.onclick = () => { U.copy(`${S.title}\n\n${S.seo.description}\n\n${(S.seo.tags || []).join(', ')}`); U.toast('কপি হয়েছে'); };
     B('loadScript').onclick = () => loadScript(Q('.scTxt').value);
-    B('saveP').onclick = () => U.text(JSON.stringify({ version: 2, ...P }, null, 1), 'cartoon-story.json', 'application/json');
-    Q('.pIn').onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('এটা এই টুলের প্রজেক্ট না'); const d = demoProject(); P = { ...d, ...j, story: { ...d.story, ...(j.story || {}) }, settings: { ...d.settings, ...(j.settings || {}) }, scenes: j.scenes.map((s) => baseScene(s)) }; clips.clear(); voiceMode = 'none'; selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; if (P.model === 'village') setAspect('9:16'); refreshAll(); } catch (err) { st.textContent = err.message; } };
-    B('demoP').onclick = () => { P = demoProject(P.model); clips.clear(); voiceMode = 'none'; selChar = P.chars[0].id; selScene = 1; t = 0; if (P.model === 'village') setAspect('9:16'); refreshAll(); };
-    B('newP').onclick = () => { const d = demoProject(P.model); P = { ...d, chars: [newChar({ name: 'ন্যারেটর', hair: 'side', voice: 'Charon' })], scenes: [baseScene({ start: 0, end: 4 })] }; clips.clear(); selChar = P.chars[0].id; selScene = 0; t = 0; refreshAll(); };
+    B('saveP').onclick = () => { P.aspect = aspect(); saveProjectName(); U.text(JSON.stringify({ version: 2, ...P }, null, 1), `${sanitizeFileBase(P.name || P.story.title)}.json`, 'application/json'); };
+    Q('.pIn').onchange = async (e) => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.chars) || !Array.isArray(j.scenes)) throw new Error('এটা এই টুলের প্রজেক্ট না'); const d = demoProject(); P = { ...d, ...j, name: j.name || (j.story && j.story.title) || '', story: { ...d.story, ...(j.story || {}) }, settings: { ...d.settings, ...(j.settings || {}) }, scenes: j.scenes.map((s) => baseScene(s)) }; clips.clear(); voiceMode = 'none'; selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); if (j.aspect && ['16:9', '9:16', '1:1'].includes(j.aspect)) { setAspect(j.aspect); userSetFormat = true; st.textContent = `✓ প্রজেক্ট খোলা হয়েছে — সেভ করা ফরম্যাট ${j.aspect} প্রয়োগ করা হয়েছে।`; draw(); } else showFormatNotice(suggestedAspectForModel(P.model)); } catch (err) { st.textContent = err.message; } };
+    B('demoP').onclick = () => { P = demoProject(P.model); clips.clear(); voiceMode = 'none'; selChar = P.chars[0].id; selScene = 1; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); showFormatNotice(suggestedAspectForModel(P.model)); };
+    B('newP').onclick = () => { const d = demoProject(P.model); P = { ...d, name: 'নতুন প্রজেক্ট', chars: [newChar({ name: 'ন্যারেটর', hair: 'side', voice: 'Charon' })], scenes: [baseScene({ start: 0, end: 4 })] }; clips.clear(); selChar = P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); };
   }
   const log = (m) => { const el = U.$('.ailog', sp2); if (el) el.textContent = m; st.textContent = m; };
   function charFromAi(c, i) { const look = c.look || {}; const female = look.female != null ? !!look.female : c.gender === 'female'; const used = new Set(P.chars.map((x) => x.voice)); const pool = female ? VOICES.female : VOICES.male; const v = pool.find((x) => !used.has(x)) || pool[i % pool.length]; return newChar({ ...look, female, name: c.name, rig: P.model === 'explainer' && !look.ghost ? 'stick' : 'round', voice: v, voiceStyle: c.voiceStyle || '', role: c.role || '' }); }
@@ -536,19 +866,34 @@ export function mount(root) {
       if (!outline.characters || !outline.parts) throw new Error('AI-র উত্তর অসম্পূর্ণ — আবার চেষ্টা করুন।');
       const chars = []; P.chars = []; outline.characters.slice(0, 6).forEach((c, i) => { const ch = charFromAi(c, i); P.chars.push(ch); chars.push(ch); });
       const byName = (nm) => { const n = String(nm || '').trim(); if (!n || /narrator|ন্যারেটর|বর্ণনা/i.test(n)) return null; let ch = P.chars.find((c) => c.name === n) || P.chars.find((c) => n.includes(c.name) || c.name.includes(n)); if (!ch) { ch = newChar({ name: n, rig: P.model === 'explainer' ? 'stick' : 'round', voice: VOICES.male[P.chars.length % VOICES.male.length] }); P.chars.push(ch); } return ch; };
-      const out = [baseScene({ type: 'title', text: outline.title || 'গল্প', emotion: outline.hook || '' })]; S.title = outline.title || ''; S.hook = outline.hook || ''; S.seo = outline.seo || null; S.thumb = outline.thumbnail || S.thumb;
-      const linesPer = Math.round((S.minutes * 11) / outline.parts.length); const stt = { prevTail: '', lastBg: '' };
+      const out = [baseScene({ type: 'title', text: outline.title || 'গল্প', emotion: outline.hook || '' })]; S.title = outline.title || ''; S.hook = outline.hook || '';
+      // SEO gating (cartoon_ai contract): outline SEO is provisional —
+      // never assign it here. It is applied only after ALL parts ingest
+      // OK via seoForCompletedStory(); on any part failure it stays null.
+      S.seo = null;
+      S.thumb = mergeThumb(S.thumb, outline.thumbnail || null, thumbDirty); if (!P.name) { P.name = S.title; saveProjectName(); }
+      const stt = { prevTail: '', lastBg: '' };
+      const qaParts = [];
       for (let pi = 0; pi < outline.parts.length; pi += 1) {
         if (me.stop) throw new Error('থামানো হয়েছে');
-        log(`AI পর্ব ${pi + 1}/${outline.parts.length} লিখছে…`); bar.style.width = `${10 + (pi / outline.parts.length) * 85}%`;
+        const target = partTargetLines({ outline, index: pi, minutes: S.minutes, idea: S.idea });
+        log(`AI পর্ব ${pi + 1}/${outline.parts.length} লিখছে… (লক্ষ্য ~${bnNum(target.target)} লাইন)`); bar.style.width = `${10 + (pi / outline.parts.length) * 85}%`;
         // eslint-disable-next-line no-await-in-loop
-        const part = await aiPart({ outline, index: pi, genre: P.genre, lang: S.lang, linesPerPart: linesPer, prevTail: stt.prevTail, model: P.model, episode: P.settings.episode }, (n) => log(`পর্ব ${pi + 1}… (${n})`));
+        const part = await aiPart({ outline, index: pi, genre: P.genre, lang: S.lang, linesPerPart: target.target, minutes: S.minutes, idea: S.idea, prevTail: stt.prevTail, model: P.model, episode: P.settings.episode }, (n) => log(`পর্ব ${pi + 1}… (${n})`));
+        if (part && part._qa) qaParts.push(part._qa);
         ingestPart(part, out, stt, byName, chars);
       }
       out.push(baseScene({ type: 'outro' }));
+      // All parts ingested OK — only now may SEO appear.
+      S.seo = seoForCompletedStory(outline, true);
       P.scenes = out; clips.clear(); voiceMode = 'none'; retimeAll(); selScene = 1; selChar = P.chars[0] ? P.chars[0].id : null; t = 0; bar.style.width = '100%';
-      refreshAll(); log(`✓ "${S.title}" — ${out.length}টা দৃশ্য, ${P.chars.length}টা চরিত্র তৈরি। এখন ধাপ ৪-এ AI ভয়েস বানান।`);
-    } catch (err) { log(`সমস্যা: ${err.message}`); }
+      const qaLines = qaParts.reduce((n, q) => n + (q.lineCount || 0), 0);
+      const qaNarrator = qaParts.reduce((n, q) => n + (q.narratorLines || 0), 0);
+      const qaSeconds = qaParts.reduce((n, q) => n + (q.estimatedSeconds || 0), 0);
+      const warnBn = { 'too-few-lines': 'কোনো পর্বে লাইন লক্ষ্যের চেয়ে কম', 'too-many-lines': 'কোনো পর্বে লাইন লক্ষ্যের চেয়ে বেশি', 'continuation-failed': 'এক পর্বে বাড়তি লাইন আনা যায়নি', 'explicit-count-too-few-for-duration': 'লাইন-সংখ্যা দৈর্ঘ্যের তুলনায় কম', 'explicit-count-too-many-for-duration': 'লাইন-সংখ্যা দৈর্ঘ্যের তুলনায় বেশি' };
+      const qaWarnings = [...new Set(qaParts.flatMap((q) => q.warnings || []))].map((w) => warnBn[w] || w);
+      refreshAll(); log(`✓ "${S.title}" — ${out.length}টা দৃশ্য, ${P.chars.length}টা চরিত্র তৈরি${qaParts.length ? ` · ${bnNum(qaLines)} লাইন (ন্যারেটর ${bnNum(qaNarrator)}), আনুমানিক দৈর্ঘ্য ~${fmt(qaSeconds)}` : ''}${qaWarnings.length ? ` · ⚠ ${qaWarnings.join('; ')}` : ''}। এখন ধাপ ৪-এ AI ভয়েস বানান।`);
+    } catch (err) { S.seo = null; log(`সমস্যা: ${err.message}`); }
     setTimeout(() => { bar.style.width = '0'; }, 1500); aiAbort = null;
   }
   function ingestPart(part, out, stt, byName, chars) {
@@ -649,26 +994,36 @@ export function mount(root) {
     // until it lands the banner says "যাচাই হচ্ছে", never a made-up number.
     if (hasKey && !vaultKeyInfoLoading && Date.now() - vaultKeyInfoAt > 30000) {
       vaultKeyInfoLoading = true;
-      voiceKeyInfo().then((info) => { vaultKeyInfo = info; vaultKeyInfoAt = Date.now(); vaultKeyInfoLoading = false; if (!vp.hidden) renderVoice(); }).catch(() => { vaultKeyInfoLoading = false; });
+      voiceKeyInfo().then((info) => { vaultKeyInfo = info; vaultKeyInfoAt = Date.now(); vaultKeyInfoLoading = false; const m = vaultBannerModel(info, null); if (m.vaultHealthy !== null) { if (lastVaultHealthySeen !== null && m.vaultHealthy !== lastVaultHealthySeen) prevVaultHealthy = lastVaultHealthySeen; lastVaultHealthySeen = m.vaultHealthy; } if (!vp.hidden) renderVoice(); }).catch(() => { vaultKeyInfoLoading = false; });
     }
     const info = vaultKeyInfo;
     const bp = info && info.byProvider ? info.byProvider : null;
-    const directText = bp
-      ? `Gemini নিজের ${bp.gemini.own}টা + admin ${bp.gemini.admin}টা; Azure নিজের ${bp.azure.own}টা + admin ${bp.azure.admin}টা`
-      : 'নিজের/admin key যাচাই হচ্ছে…';
-    // Vault voice is Pro/included-plan only: free users see own+admin
-    // only (vault never counted in their total) with a short Pro note.
-    // Vault counts are split by provider and never invented: a count
-    // that could not be read says so.
-    const vaultPart = (label, part) => (!part || !part.vaultInPlan ? `${label} vault এই mode-এ নেই` : part.vaultHealthy === null ? `${label} vault আছে (সংখ্যা যাচাই করা যায়নি)` : `${label} vault-এ ${part.vaultHealthy}টা healthy key`);
-    const vaultText = !info ? 'vault যাচাই হচ্ছে…' : info.vaultAllowed === false ? 'vault voice শুধু Pro/included plan-এ' : `${vaultPart('Gemini', bp && bp.gemini)}, ${vaultPart('Azure', bp && bp.azure)}`;
-    const totalText = info && info.vaultHealthy !== null && info.vaultHealthy !== undefined ? ` — মোট ${info.direct + info.vaultHealthy}টা` : '';
+    // Consistent counts via vaultBannerModel(): the displayed total is
+    // always exactly own + admin + vaultHealthy, and no total is shown
+    // until every part is known (first load used to show নিজের 0 yet
+    // মোট 25 from a half-loaded picture). Parked vault keys (quota /
+    // auth cooldown) are explained, so a healthy-count drop such as
+    // 24 → 21 reads as temporary parking, not lost keys.
+    const vm = vaultBannerModel(info, prevVaultHealthy);
+    const splitText = bp && bp.gemini && bp.azure
+      ? ` (Gemini: নিজের ${bp.gemini.own} + admin ${bp.gemini.admin}; Azure: নিজের ${bp.azure.own} + admin ${bp.azure.admin})`
+      : '';
+    const vaultNote = !vm.ready ? ''
+      : info.vaultAllowed === false ? ' vault voice শুধু Pro/included plan-এ — তাই vault মোটে ধরা হয়নি।'
+      : !vm.vaultInPlan ? ' এই mode-এ vault নেই।'
+      : vm.vaultHealthy === null ? ' vault আছে, কিন্তু healthy সংখ্যা যাচাই করা যায়নি — তাই মোট দেখানো হচ্ছে না।'
+      : `${vm.parked ? ` vault-এ আরও ${vm.parked}টা key এখন parked/অসুস্থ (quota বা auth cooldown) — healthy হলেই নিজে থেকে ফিরবে, তাই healthy সংখ্যা যাচাইভেদে ওঠানামা করতে পারে; key হারায়নি।` : ''}${vm.dropped ? ` আগের যাচাইয়ের চেয়ে healthy ${vm.dropped}টা কম — ওই keyগুলো সাময়িকভাবে parked, ফিরলে সংখ্যা আবার বাড়বে।` : ''}`;
+    const keyText = !vm.ready
+      ? 'key সংখ্যা যাচাই হচ্ছে… (সব অংশ যাচাই শেষ না হওয়া পর্যন্ত মোট দেখানো হচ্ছে না)'
+      : `নিজের ${vm.own}টা + admin ${vm.admin}টা${vm.vaultInPlan && vm.vaultHealthy !== null ? ` + vault healthy ${vm.vaultHealthy}টা` : ''}${vm.total !== null ? ` = মোট ${vm.total}টা` : ''}${splitText}।${vaultNote}`;
     const orderText = info && info.vaultInPlan ? '(নিজের Gemini/Azure → vault Gemini/Azure → admin)' : '(নিজের Gemini/Azure → admin)';
+    const est = estimateSpokenDuration(vis(), estimateDurationSeconds);
     vp.innerHTML = `<div class="card col"><h3>🎙 AI ভয়েস (Gemini + Azure বাংলা)</h3>
-      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? `✓ Voice source: ${directText}; ${vaultText}${totalText}। প্রতিটা চরিত্র নিজের কণ্ঠে কথা বলবে (Azure-এ নাবনিতা/প্রদীপ/তানিশা/বাস্কার)। একটা key/provider-এর quota শেষ হলে নিজে থেকে পরের key/source-এ switch হবে ${orderText}; key বেশি হলে ভয়েস তাড়াতাড়ি হবে।` : '✗ Voice key পাওয়া যায়নি। <a href="/api">API Settings</a> পেজে Gemini key (Google AI Studio থেকে ফ্রি) অথবা Azure Speech key + region যোগ করুন। Pro/included plan-এ vault voice-ও চলবে। অথবা নিচে নিজের রেকর্ড করা ভয়েস দিন।'}</div>
+      <div class="small" style="padding:8px;border-radius:8px;background:${hasKey ? '#e7f7ec' : '#fdecec'}">${hasKey ? `✓ Voice source: ${keyText} প্রতিটা চরিত্র নিজের কণ্ঠে কথা বলবে (Azure-এ নাবনিতা/প্রদীপ/তানিশা/বাস্কার)। একটা key/provider-এর quota শেষ হলে নিজে থেকে পরের key/source-এ switch হবে ${orderText}; key বেশি হলে ভয়েস তাড়াতাড়ি হবে।` : '✗ Voice key পাওয়া যায়নি। <a href="/api">API Settings</a> পেজে Gemini key (Google AI Studio থেকে ফ্রি) অথবা Azure Speech key + region যোগ করুন। Pro/included plan-এ vault voice-ও চলবে। অথবা নিচে নিজের রেকর্ড করা ভয়েস দিন।'}</div>
       <div class="row"><label style="flex:1">ন্যারেটরের কণ্ঠ<select class="nv"><optgroup label="পুরুষ">${opt(VOICES.male, P.settings.narratorVoice)}</optgroup><optgroup label="নারী">${opt(VOICES.female, P.settings.narratorVoice)}</optgroup></select></label><button class="sec small" data-a="hearN" style="align-self:flex-end">▶ শুনুন</button></div>
       <label>ন্যারেশনের ধরন<input class="ns" value="${U.esc(P.settings.narratorStyle)}" placeholder="যেমন: শান্ত গল্পকথক, আবেগী"></label>
       <div class="small muted">চরিত্রদের কণ্ঠ ধাপ ৩-এ প্রতিটা চরিত্রে বাছাই করা যায়। প্রতিটা লাইনের "আবেগ" (emotion) অনুযায়ী বলার ধরন বদলায়।</div>
+      <div class="small" style="padding:8px;border-radius:8px;background:var(--sf-soft,#f1f5f9)">⏱ ভয়েসের আগে আনুমানিক দৈর্ঘ্য: <b>~${fmt(est.seconds)}</b> (${bnNum(est.lines)} লাইন, ${bnNum(est.chars)} অক্ষর হিসেবে হিসাব) — আসল ভয়েস তৈরি হলে টাইমলাইন সেই দৈর্ঘ্য অনুযায়ী মিলবে।</div>
       <div class="row"><button data-a="genVoice" ${hasKey ? '' : 'disabled'}>🎙 সব লাইনের ভয়েস বানান (${done}/${need.length})</button><button class="sec" data-a="stopVoice">থামান</button></div>
       <div class="progress"><div class="vbar"></div></div><div class="small muted vlog">ভয়েস তৈরি হলে প্রতিটা দৃশ্যের সময় ভয়েসের দৈর্ঘ্য অনুযায়ী নিজে থেকে মিলে যাবে।</div></div>
     <div class="card col"><h3>🎤 নিজের ভয়েস দিন</h3><input type="file" accept="audio/*" class="vIn"><div class="small muted">পুরো গল্পের রেকর্ড করা ভয়েস (MP3/WAV)। সাথে SRT দিলে দৃশ্য ঠিক সময়ে মিলবে।</div>
@@ -693,7 +1048,7 @@ export function mount(root) {
           note(`ভয়েস তৈরি ${already + done}/${need.length} · ব্যর্থ ${failed} · বাকি ${pending}`);
         },
       });
-      voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); refreshAll(); renderVoice();
+      voiceMode = clips.size ? 'ai' : voiceMode; retimeAll(); vaultKeyInfoAt = 0; refreshAll(); renderVoice();
       const doneTotal = need.filter((s) => clips.has(s.id) && clips.get(s.id).key === clipKey(s)).length;
       if (result.noKey) st.textContent = '✗ Voice key নেই — API Settings (/api) পেজে Gemini বা Azure Speech key যোগ করুন (Pro/included plan-এ vault voice-ও চলবে)।';
       else if (doneTotal >= need.length) st.textContent = `✓ সব ভয়েস তৈরি (${doneTotal}/${need.length}) — টাইমলাইন ভয়েসের সাথে মেলানো হয়েছে (${fmt(total())})।`;
@@ -716,8 +1071,12 @@ export function mount(root) {
   function renderScenes() {
     const sc = vis()[selScene]; const n = vis().length;
     if (sc && !sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] };
+    const summary = sceneSummary(vis(), P.chars, POSE_BN, TYPES);
+    const est = estimateSpokenDuration(vis(), estimateDurationSeconds);
     sp.innerHTML = `<div class="card col"><div class="row" style="align-items:center"><h3 style="flex:1">🎬 দৃশ্য ${n ? selScene + 1 : 0} / ${n}</h3><button class="sec small" data-a="prevS">◀</button><button class="sec small" data-a="nextS">▶</button></div>
-      <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ নতুন</button><button class="sec small" data-a="dupS">⧉ কপি</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕</button><button class="sec small" data-a="auto1">🪄 অটো সাজাও</button></div></div>
+      <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ নতুন</button><button class="sec small" data-a="dupS">⧉ কপি</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕</button><button class="sec small" data-a="auto1">🪄 অটো সাজাও</button></div>
+      <div class="small muted">⏱ আনুমানিক দৈর্ঘ্য ~${fmt(est.seconds)} (${bnNum(est.lines)} লাইন) · নিচের তালিকায় প্রতি লাইনে দৃশ্য + বক্তা + ভঙ্গি — ক্লিক করলে সেই দৃশ্য খুলবে।</div>
+      <div class="sceneSummary" style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${summary.map((r) => `<button class="${r.index === selScene ? '' : 'sec'} small" data-sum="${r.index}" title="${U.esc(r.text.slice(0, 160))}" style="text-align:left;white-space:normal;line-height:1.4;padding:5px 8px">${U.esc(r.label)}${r.text ? `<br><span style="opacity:.85">${U.esc(r.text.slice(0, 90))}</span>` : ''}</button>`).join('') || '<div class="small muted">কোনো দৃশ্য নেই।</div>'}</div></div>
     ${sc ? `<div class="card col sed">
       <div class="row"><label style="flex:1">ধরন<select data-s="type">${opt(Object.keys(TYPES), sc.type, TYPES)}</select></label><label>সময়<input type="number" step="0.1" data-s="dur" value="${(sc.end - sc.start).toFixed(1)}" style="width:70px" title="সেকেন্ড"></label></div>
       <label>${sc.type === 'title' ? 'টাইটেল' : sc.type === 'outro' ? 'লেখা (ঐচ্ছিক)' : 'ডায়লগ / ন্যারেশন'}<textarea data-s="text" rows="3">${U.esc(sc.text)}</textarea></label>
@@ -733,7 +1092,8 @@ export function mount(root) {
     ${sc.type === 'story' || sc.type === 'chat' ? `<div class="card col"><h3>👥 এই দৃশ্যে কারা</h3>${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px" alt=""><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b></label>${k ? `<select data-k="dir" title="মুখ কোন দিকে"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
         ${k ? `<div class="row" style="margin-top:4px"><label style="flex:1">অবস্থান<input type="range" data-k="x" min="0.05" max="0.95" step="0.01" value="${k.x}"></label></div><div class="row"><label style="flex:1">মুখ<select data-k="expr">${opt(EXPR, k.expr, EXPR_BN)}</select></label><label style="flex:1">ভঙ্গি<select data-k="pose">${opt(POSES, k.pose, POSE_BN)}</select></label><label style="flex:1">ঢোকা/বের<select data-k="enter">${opt(['none', 'left', 'right', 'exitL', 'exitR'], k.enter, { none: '—', left: 'বাম থেকে ঢুকবে', right: 'ডান থেকে ঢুকবে', exitL: 'বামে বের', exitR: 'ডানে বের' })}</select></label></div>` : ''}</div>`; }).join('')}
       <button class="sec small" data-a="relayout">↔ সমান দূরত্বে সাজান</button></div>` : ''}` : '<div class="card small muted">কোনো দৃশ্য নেই।</div>'}`;
-    const go = (i) => { selScene = clamp(i, 0, n - 1); t = vis()[selScene] ? vis()[selScene].start + 0.6 : 0; renderScenes(); draw(); };
+    const go = (i) => { selScene = clamp(i, 0, n - 1); const s2 = vis()[selScene]; t = s2 ? s2.start + Math.min(0.9, Math.max(0.1, s2.end - s2.start) * 0.4) : 0; renderScenes(); draw(); };
+    U.$$('[data-sum]', sp).forEach((b) => { b.onclick = () => go(+b.dataset.sum); });
     U.$('[data-a="prevS"]', sp).onclick = () => go(selScene - 1); U.$('[data-a="nextS"]', sp).onclick = () => go(selScene + 1);
     U.$('[data-a="addS"]', sp).onclick = () => { const prev = vis()[selScene]; const ns = prev ? { ...JSON.parse(JSON.stringify(prev)), id: sid(), text: '', type: prev.type === 'title' || prev.type === 'outro' ? 'story' : prev.type } : baseScene({}); vis().splice(selScene + 1, 0, baseScene(ns)); retimeAll(); go(selScene + 1); };
     U.$('[data-a="dupS"]', sp).onclick = () => { if (!sc) return; const d = JSON.parse(JSON.stringify(sc)); d.id = sid(); vis().splice(selScene + 1, 0, d); retimeAll(); go(selScene + 1); };
@@ -777,18 +1137,33 @@ export function mount(root) {
       <div class="row"><label>পর্ব নম্বর (গ্রামের গল্প)<input type="number" data-x="episode" min="1" step="1" value="${P.settings.episode || 1}" style="width:80px"></label><label class="chk"><input type="checkbox" data-x="episodeBadge" ${P.settings.episodeBadge ? 'checked' : ''}> লাল পর্ব ব্যাজ দেখাবে</label></div></div>
     <div class="card col"><h3>🎬 ভিডিও এক্সপোর্ট</h3><div class="row"><label>দৃশ্য থেকে<input type="number" data-x="from" min="1" value="1" style="width:70px"></label><label>পর্যন্ত<input type="number" data-x="to" min="1" value="999" style="width:70px"></label></div>
       <div class="small muted">লম্বা গল্প কয়েক ভাগে এক্সপোর্ট করলে দ্রুত হয়। 720p / 24fps / মাঝারি সবচেয়ে দ্রুত।</div>
-      <div class="row"><button data-a="export">● ভিডিও এক্সপোর্ট</button><button class="sec" data-a="cancel">বাতিল</button></div><div class="progress"><div class="ebar"></div></div><div class="small muted est"></div></div>
-    <div class="card col"><h3>🖼 থাম্বনেইল</h3><label>বড় লেখা<input class="thT" value=""></label><label>ছোট লেখা<input class="thS" value=""></label><div class="row"><label>রং<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">থাম্বনেইল PNG (1280×720)</button><button class="sec" data-a="thumb9">হুক থাম্বনেইল PNG (720×1280)</button><button class="sec" data-a="frame">এই ফ্রেম PNG</button></div></div>
+      <div class="row"><button data-a="export">● ভিডিও এক্সপোর্ট</button><button class="sec" data-a="cancel">বাতিল</button></div><div class="progress"><div class="ebar"></div></div><div class="small muted est"></div>
+      <div class="exportDone" hidden style="padding:10px;border-radius:10px;background:#e7f7ec;color:#14532d"></div></div>
+    <div class="card col"><h3>🖼 থাম্বনেইল</h3><label>বড় লেখা<input class="thT" value=""></label><label>ছোট লেখা<input class="thS" value=""></label><div class="small muted">নিজে লিখলে সেই লেখাই থাকবে — AI গল্প/ভয়েস তৈরি হলেও আপনার লেখা বদলাবে না।</div><div class="row"><label>রং<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">থাম্বনেইল PNG (1280×720)</button><button class="sec" data-a="thumb9">হুক থাম্বনেইল PNG (720×1280)</button><button class="sec" data-a="frame">এই ফ্রেম PNG</button></div></div>
     <div class="card col"><h3>📄 অন্যান্য</h3><div class="row"><button class="sec small" data-a="srtOut">SRT ডাউনলোড</button><button class="sec small" data-a="scriptOut">স্ক্রিপ্ট (.txt)</button></div></div>`;
-  function syncExport() { const set = (k, v) => { const el = U.$(`[data-x="${k}"]`, ep); if (el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } }; set('watermark', P.settings.watermark || ''); set('channel', P.settings.channel || ''); set('subs', P.settings.subs || 'auto'); set('autoLook', P.settings.autoLook); set('gestures', P.settings.gestures); set('episode', P.settings.episode || 1); set('episodeBadge', P.settings.episodeBadge); U.$('.thT', ep).value = (P.story.thumb && P.story.thumb.title) || P.story.title || ''; U.$('.thS', ep).value = (P.story.thumb && P.story.thumb.sub) || ''; }
-  ep.addEventListener('input', (e) => { const k = e.target.dataset.x; if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures' || k === 'episodeBadge') P.settings[k] = e.target.checked; if (k === 'episode') P.settings.episode = Math.max(1, Math.round(+e.target.value) || 1); draw(); });
+  function syncExport() { const set = (k, v) => { const el = U.$(`[data-x="${k}"]`, ep); if (el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } }; set('watermark', P.settings.watermark || ''); set('channel', P.settings.channel || ''); set('subs', P.settings.subs || 'auto'); set('autoLook', P.settings.autoLook); set('gestures', P.settings.gestures); set('episode', P.settings.episode || 1); set('episodeBadge', P.settings.episodeBadge); if (!thumbDirty.title) U.$('.thT', ep).value = (P.story.thumb && P.story.thumb.title) || P.story.title || ''; if (!thumbDirty.sub) U.$('.thS', ep).value = (P.story.thumb && P.story.thumb.sub) || ''; }
+  ep.addEventListener('input', (e) => { const k = e.target.dataset.x; if (e.target.classList.contains('thT')) { thumbDirty.title = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.title = e.target.value; return; } if (e.target.classList.contains('thS')) { thumbDirty.sub = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.sub = e.target.value; return; } if (k === 'aspect') { userSetFormat = true; P.aspect = e.target.value; const nb = $('.fmtNotice'); if (nb) nb.hidden = true; } if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures' || k === 'episodeBadge') P.settings[k] = e.target.checked; if (k === 'episode') P.settings.episode = Math.max(1, Math.round(+e.target.value) || 1); draw(); });
   const XV = () => Object.fromEntries(U.$$('[data-x]', ep).map((el) => [el.dataset.x, el.value]));
   const bar = U.$('.ebar', ep);
   async function mixAudio(a, b) { const sr = 44100; const len = Math.max(1, Math.round((b - a) * sr)); const oc = new OfflineAudioContext(2, len, sr); const mix = oc.createGain(); mix.connect(oc.destination); let any = voiceMode !== 'none'; scheduleVoice(oc, mix, a, 0); if (music) { const s = oc.createBufferSource(); s.buffer = music; s.loop = true; const g = oc.createGain(); const mv = P.settings.musicVol; g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(mv, 1.2); g.gain.setValueAtTime(mv, Math.max(1.2, b - a - 1.5)); g.gain.linearRampToValueAtTime(0, b - a); s.connect(g); g.connect(mix); s.start(0, a % music.duration); any = true; } vis().forEach((s) => { if (s.sfx && s.sfx !== 'none' && s.start >= a && s.start < b) { playSfx(oc, mix, s.sfx, s.start - a, Math.min(s.end, b) - s.start); any = true; } }); return any ? oc.startRendering() : null; }
+  // Export result: NO silent auto-download. The blob URL is kept so
+  // the explicit download button can be used (and re-used) until the
+  // next export replaces it or the tool unmounts.
+  function showExportDone(blob, name, meta) {
+    if (lastExport && lastExport.url) URL.revokeObjectURL(lastExport.url);
+    const url = URL.createObjectURL(blob);
+    lastExport = { url, name, size: blob.size, meta };
+    const box = U.$('.exportDone', ep);
+    box.hidden = false;
+    box.innerHTML = `<div><b>✓ ভিডিও তৈরি</b></div><div class="small" style="word-break:break-all;margin:4px 0">${U.esc(name)} · ${formatBytes(blob.size)}${meta ? ` · ${U.esc(meta)}` : ''}</div><a href="${url}" download="${U.esc(name)}" style="display:inline-block;padding:9px 16px;border-radius:9px;background:#16a34a;color:#fff;font-weight:700;text-decoration:none">⬇ ভিডিও ডাউনলোড করুন</a><div class="small" style="margin-top:5px">ডাউনলোড না হলে এই বাটনেই আবার চাপুন — ফাইলটা এখানেই রাখা আছে, আবার এক্সপোর্ট লাগবে না।</div>`;
+    U.$('.est', ep).textContent = '';
+    st.textContent = `✓ ভিডিও তৈরি: ${name} (${formatBytes(blob.size)}) — এক্সপোর্ট প্যানেলের ডাউনলোড বাটন চাপুন।`;
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
   B('export').onclick = async (e) => {
     const v = XV(); const sc = vis(); if (!sc.length) return; const i0 = clamp((+v.from || 1) - 1, 0, sc.length - 1); const i1 = clamp((+v.to || sc.length) - 1, i0, sc.length - 1); const a = sc[i0].start; const b2 = sc[i1].end; const [W, H] = dims(+v.res); const fps = +v.fps;
     const cv = U.canvas(W, H); const cx = cv.getContext('2d'); e.target.disabled = true; abort = new AbortController(); playing = false; stopAudio(); const t1 = performance.now();
-    try { st.textContent = 'অডিও মিক্স হচ্ছে…'; const audio = await mixAudio(a, b2); const r = await U.encodeVideo(cv, { fps, duration: b2 - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (p) => { bar.style.width = `${p * 100}%`; const el = (performance.now() - t1) / 1000; U.$('.est', ep).textContent = p > 0.02 ? `${Math.round(p * 100)}% — বাকি আনুমানিক ${fmt((el / p) * (1 - p))}` : 'শুরু হচ্ছে…'; } }); U.download(r.blob, `cartoon_story_${i0 + 1}-${i1 + 1}_${W}x${H}.${r.ext}`); st.textContent = `✓ ভিডিও তৈরি (${(r.blob.size / 1048576).toFixed(1)} MB)`; } catch (err) { st.textContent = err.message === 'Cancelled' ? 'বাতিল করা হয়েছে' : `সমস্যা: ${err.message}`; }
+    try { st.textContent = 'অডিও মিক্স হচ্ছে…'; const audio = await mixAudio(a, b2); const r = await U.encodeVideo(cv, { fps, duration: b2 - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (p) => { bar.style.width = `${p * 100}%`; const el = (performance.now() - t1) / 1000; U.$('.est', ep).textContent = p > 0.02 ? `${Math.round(p * 100)}% — বাকি আনুমানিক ${fmt((el / p) * (1 - p))}` : 'শুরু হচ্ছে…'; } }); showExportDone(r.blob, exportFileName({ projectName: P.name, title: P.story.title, from: i0 + 1, to: i1 + 1, w: W, h: H, ext: r.ext }), `${W}×${H} · ${fps}fps · দৈর্ঘ্য ${fmt(b2 - a)} · দৃশ্য ${i0 + 1}–${i1 + 1}`); } catch (err) { st.textContent = err.message === 'Cancelled' ? 'বাতিল করা হয়েছে' : `সমস্যা: ${err.message}`; }
     e.target.disabled = false; bar.style.width = '0'; abort = null;
   };
   B('cancel').onclick = () => { if (abort) abort.abort(); };
@@ -825,5 +1200,5 @@ export function mount(root) {
   function refreshAll() { renderModel(); renderStory(); renderChars(); renderScenes(); syncExport(); draw(); }
   refreshAll();
   const ro = new ResizeObserver(() => draw()); ro.observe(pv.parentElement);
-  return () => { playing = false; cancelAnimationFrame(raf); stopAudio(); ro.disconnect(); if (abort) abort.abort(); if (aiAbort) aiAbort.stop = true; };
+  return () => { playing = false; cancelAnimationFrame(raf); stopAudio(); ro.disconnect(); stObserver.disconnect(); errBar.remove(); if (lastExport && lastExport.url) URL.revokeObjectURL(lastExport.url); if (abort) abort.abort(); if (aiAbort) aiAbort.stop = true; };
 }
