@@ -198,7 +198,14 @@ const bnDigitsToAscii = (s) => String(s || '').replace(/[০-৯]/g, (d) => Stri
 // 0.3s hold per line. Solving chars/CPS + 0.3*lines + 7.7 = 178.3
 // gives CPS ≈ 9.1 for any plausible line count (24–30), i.e. real
 // Bangla TTS pacing is ~9.1 non-space chars/sec, not 11.
-export const BANGLA_CHARS_PER_SEC = 9.1;
+// Live A-Z 2026-12-28: 27 scenes / 25 voiced lines estimated 1:59
+// but voiced to 2:17.5 (~13% low; short ~38-char lines, so fixed
+// per-clip TTS overhead — lead/trail silence + sentence pauses —
+// dominates). Refit as chars/8.6 + 0.3s overhead per line: that
+// story estimates ~2:13 (within ~4%); the older long-line QA story
+// would now read ~9% high, accepted over a 13% underestimate.
+export const BANGLA_CHARS_PER_SEC = 8.6;
+export const TTS_LINE_OVERHEAD_SEC = 0.3; // per generated clip, estimate only
 // English TTS pacing is faster per character (~150 wpm): non-space
 // chars/sec for Latin text, used when lang='en' or a line is mostly
 // Latin letters, so English stories are not timed with the Bangla model.
@@ -226,7 +233,7 @@ export function charsPerSecForText(text) {
 }
 
 export function estimateLineSeconds(text) {
-  return Math.max(MIN_LINE_SEC, spokenChars(text) / charsPerSecForText(text) + SCENE_HOLD_SEC);
+  return Math.max(MIN_LINE_SEC, spokenChars(text) / charsPerSecForText(text) + TTS_LINE_OVERHEAD_SEC + SCENE_HOLD_SEC);
 }
 
 export function estimateDurationSeconds(lines) {
@@ -289,7 +296,7 @@ export function extractExplicitLineRange(idea) {
 }
 
 // Dialogue count derived from the duration target (not a flat
-// minutes*11 guess): one ~60-char line ≈ 6.9s of finished video.
+// minutes*11 guess): one ~60-char line ≈ 7.6s of finished video.
 // An explicit count in the user's prompt wins, and the per-line length
 // instruction then stretches/shrinks so both targets can hold.
 export function targetLineCount(minutes, idea, lang) {
@@ -304,14 +311,14 @@ export function targetLineCount(minutes, idea, lang) {
   const explicit = extractExplicitLineRange(idea);
   if (explicit) {
     const target = Math.round((explicit.min + explicit.max) / 2);
-    const charsPerLine = Math.round((speechSeconds / target - LINE_PAUSE_SEC) * cps);
+    const charsPerLine = Math.round((speechSeconds / target - LINE_PAUSE_SEC - TTS_LINE_OVERHEAD_SEC) * cps);
     return {
       target, min: explicit.min, max: explicit.max, explicit: true, targetSeconds,
       charsPerLine: Math.max(35, Math.min(95, charsPerLine)),
       warning: charsPerLine > 95 ? 'explicit-count-too-few-for-duration' : charsPerLine < 35 ? 'explicit-count-too-many-for-duration' : null,
     };
   }
-  const perLine = lineChars / cps + LINE_PAUSE_SEC;
+  const perLine = lineChars / cps + TTS_LINE_OVERHEAD_SEC + LINE_PAUSE_SEC;
   const target = Math.max(6, Math.round(speechSeconds / perLine));
   return {
     target, min: Math.max(4, Math.ceil(target * 0.85)), max: Math.floor(target * 1.15),
@@ -684,8 +691,11 @@ export const toBnDigits = (n) => String(n).replace(/\d/g, (d) => BN_DIGITS[Numbe
 // and the result is always free among existingNames (BUG-A16).
 export function uniqueCharName(name, existingNames) {
   const used = new Set((existingNames || []).map((n) => String(n || '').trim()));
-  const base = String(name || 'Character').trim().replace(/\s+[০-৯0-9]+$/, '') || 'Character';
-  if (!used.has(base) && String(name || '').trim() === base) return base;
+  // B13: ':' in a name breaks stripName/script speaker parsing, and an
+  // empty name must become plain 'Character', not 'Character ২'.
+  const cleaned = String(name || '').replace(/[:：]/g, ' ').replace(/\s+/g, ' ').trim();
+  const base = cleaned.replace(/\s+[০-৯0-9]+$/, '') || 'Character';
+  if (!used.has(base) && (cleaned === base || !cleaned)) return base;
   for (let i = 2; i < 100; i += 1) {
     const candidate = `${base} ${toBnDigits(i)}`;
     if (!used.has(candidate)) return candidate;
@@ -731,7 +741,13 @@ export function normalizeCharacters(rawChars, nChars) {
       if (look.age === 'old' && !female && look.beard && look.beard !== 'none' && look.beard !== 'white') look.beard = 'white';
       return { ...c, name, role, gender: female ? 'female' : 'male', look, voiceStyle: sanitizeBanglaText(c.voiceStyle || '') };
     });
-  const wanted = Math.max(1, Math.min(6, Math.round(nChars) || list.length || 3));
+  // B3: Auto ('auto'/missing) is clamped to the promised 2-5 in code,
+  // not just in the prompt; an explicit count keeps the 1-6 contract
+  // (single AI character passes 1).
+  const reqChars = Number(nChars);
+  const wanted = Number.isFinite(reqChars) && reqChars > 0
+    ? Math.max(1, Math.min(6, Math.round(reqChars)))
+    : Math.max(2, Math.min(5, list.length || 2));
   const trimmed = list.slice(0, wanted);
   // Duplicate names make speaker matching first-match-only: uniquify.
   const seenNames = [];
@@ -969,20 +985,24 @@ export function ensureRequiredScenes(scenes, requiredBgs) {
 // pool rotation, never 3+ identical bgs in a row), and only the
 // characters who speak / are mentioned / listen in THAT beat are on
 // screen. Camera, pose, light and transition vary with the beat.
+// B12: rotation pools hold only generic places a narration beat could
+// plausibly be passing through. Specific places (school, ghat, mosque,
+// wedding, graveyard, station, palace...) are used ONLY when the text
+// itself names them (inferSceneBg), never invented by rotation.
 export const GENRE_BG_POOLS = {
-  family: ['yard', 'living', 'dining', 'road', 'rooftop', 'kitchen', 'field', 'pond'],
-  village: ['yard', 'hut', 'school', 'ghat', 'field', 'road', 'pond', 'oldage'],
-  love: ['yard', 'living', 'dining', 'rooftop', 'wedding', 'pond', 'road'],
-  comedy: ['haat', 'market', 'road', 'teastall', 'yard', 'shop'],
-  moral: ['yard', 'field', 'pond', 'road', 'school', 'rooftop'],
-  islamic: ['mosque', 'road', 'shop', 'madrasa', 'yard', 'market'],
-  motivation: ['road', 'hut', 'teastall', 'market', 'shop', 'yard'],
-  horror: ['road', 'graveyard', 'hut', 'yard', 'pond', 'field'],
-  mystery: ['shop', 'market', 'road', 'office', 'city', 'station'],
-  business: ['teastall', 'market', 'shop', 'office', 'road', 'city'],
-  finance: ['living', 'office', 'market', 'rooftop', 'shop', 'city'],
-  explainer: ['field', 'pond', 'school', 'road', 'rooftop', 'playground'],
-  history: ['school', 'city', 'road', 'field', 'office', 'palace'],
+  family: ['yard', 'living', 'road', 'rooftop', 'field', 'pond'],
+  village: ['yard', 'hut', 'field', 'road', 'pond'],
+  love: ['yard', 'living', 'rooftop', 'pond', 'road'],
+  comedy: ['haat', 'market', 'road', 'yard', 'shop'],
+  moral: ['yard', 'field', 'pond', 'road', 'rooftop'],
+  islamic: ['road', 'shop', 'yard', 'market'],
+  motivation: ['road', 'hut', 'market', 'shop', 'yard'],
+  horror: ['road', 'hut', 'yard', 'pond', 'field'],
+  mystery: ['shop', 'market', 'road', 'yard'],
+  business: ['market', 'shop', 'road', 'yard'],
+  finance: ['living', 'market', 'rooftop', 'shop'],
+  explainer: ['field', 'pond', 'road', 'rooftop', 'yard'],
+  history: ['yard', 'road', 'field'],
 };
 const LOCATION_KEYWORDS = [
   ['oldage', /বৃদ্ধাশ্রম|old-age|old age home/i], ['mosque', /মসজিদ|নামাজ|আজান|mosque|prayer/i],
@@ -1604,7 +1624,9 @@ export async function voiceKeyInfo() {
 }
 export async function geminiVoiceKeyInfo() { return voiceKeyInfo(); }
 
+const ttsSharedState = { parkedUntil: new Map(), nextStartAt: new Map() };
 const ttsEngine = createTtsEngine({
+  sharedState: ttsSharedState,
   getKeys: voiceKeys,
   callPool: callPoolTts,
   callDirectAzure: callDirectAzureTts,
@@ -1626,6 +1648,7 @@ export function ttsWithProvider(providerId, text, voice, style, signal, onNote) 
   if (!providerId) return tts(text, voice, style, signal, onNote);
   if (!providerEngines[providerId]) {
     providerEngines[providerId] = createTtsEngine({
+      sharedState: ttsSharedState,
       getKeys: () => voiceKeys().filter((e) => e.providerId === providerId),
       callPool: callPoolTts,
       callDirectAzure: callDirectAzureTts,
@@ -1642,10 +1665,33 @@ export function ttsWithProvider(providerId, text, voice, style, signal, onNote) 
 // when that provider is fully exhausted — never line-by-line alternation
 // between Gemini and Azure voices.
 const narratorPins = new Map();
+const narratorPinLocks = new Map(); // voice -> promise establishing the pin
 export function narratorPinFor(voice) { return narratorPins.get(voice) || null; }
+export function resetNarratorPins() { narratorPins.clear(); }
 export async function ttsPinnedNarrator(text, voice, style, signal, onNote) {
   const available = [...new Set(voiceKeys().map((e) => e.providerId || 'gemini'))];
   if (available.length <= 1) return tts(text, voice, style, signal, onNote);
+  // Batch concurrency 2: the first two lines used to both start
+  // unpinned and could land on different providers (audit-2 #9).
+  // While one line establishes the pin, others wait for it, then use
+  // the pinned order. If establishment fails, a waiter retries.
+  if (!narratorPins.has(voice) && narratorPinLocks.has(voice)) {
+    try { await narratorPinLocks.get(voice); } catch { /* establisher failed; fall through */ }
+    if (signal && signal.aborted) { const e = new Error('Aborted'); e.name = 'AbortError'; e.code = 'ABORTED'; throw e; }
+    return ttsPinnedNarrator(text, voice, style, signal, onNote);
+  }
+  const establishing = !narratorPins.has(voice);
+  let releaseLock = null;
+  if (establishing) {
+    narratorPinLocks.set(voice, new Promise((resolve) => { releaseLock = resolve; }));
+  }
+  try {
+    return await ttsPinnedNarratorInner(text, voice, style, signal, onNote, available);
+  } finally {
+    if (establishing) { narratorPinLocks.delete(voice); if (releaseLock) releaseLock(); }
+  }
+}
+async function ttsPinnedNarratorInner(text, voice, style, signal, onNote, available) {
   const pinned = narratorPins.get(voice);
   const order = pinned && available.includes(pinned) ? [pinned, ...available.filter((x) => x !== pinned)] : available;
   let lastErr = null;
@@ -1679,6 +1725,24 @@ export function parseSrtTime(raw) {
   const mins = a != null && b != null ? Number(b) : a != null ? Number(a) : 0;
   return hours * 3600 + mins * 60 + Number(sec) + Number((ms || '0').padEnd(3, '0')) / 1000;
 }
+// A colon prefix is only a speaker when it looks like a person name
+// (audit-2 #8): "আমি বললাম: যাও" and "hello: world" are sentences, not
+// characters. Bracketed labels go through the same check.
+export const SRT_NON_NAMES = ['সময়', 'স্থান', 'তারিখ', 'নোট', 'দৃশ্য', 'অধ্যায়', 'চ্যাপ্টার', 'পর্ব', 'scene', 'time', 'place', 'note', 'chapter', 'episode', 'location', 'date'];
+export function isSrtSpeakerName(raw) {
+  const name = String(raw || '').trim();
+  if (!name || name.length > 14 || /\d/.test(name)) return false;
+  if (SRT_NON_NAMES.includes(name.toLowerCase())) return false;
+  if (/[।.!?,;]$/.test(name)) return false;
+  const words = name.split(/\s+/);
+  if (words.length > 3) return false;
+  // Pronoun-led phrases and verb endings are narration, not names.
+  if (words.length > 1 && /^(আমি|তুমি|আপনি|সে|তিনি|এটা|ওটা|এই|সেই)$/.test(words[0])) return false;
+  if (/(বললাম|বলল|বললেন|বলেন|বলি|কইলাম|কইল|করলাম|করল|গেলাম|গেল|আসলাম|আসল|দেখলাম|শুনলাম)$/.test(words[words.length - 1])) return false;
+  // Latin names are capitalised; a lowercase latin word is a sentence.
+  if (/^[a-z]/.test(name)) return false;
+  return true;
+}
 export function parseSrtCues(text) {
   const clean = String(text || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
   const blocks = clean.split(/\n\s*\n/);
@@ -1697,7 +1761,7 @@ export function parseSrtCues(text) {
     if (start == null || end == null || !body) { skipped += 1; return; }
     let speakerName = ''; let cueText = body;
     const sp = body.match(/^\[([^\]]{1,24})\]\s*(.+)$/) || body.match(/^-?\s*([^:：]{1,24})[:：]\s*(.+)$/);
-    if (sp && !/^\d+$/.test(sp[1].trim()) && !/^(সময়|স্থান|তারিখ|নোট|দৃশ্য|scene|time|place|note)$/i.test(sp[1].trim())) {
+    if (sp && isSrtSpeakerName(sp[1])) {
       speakerName = sp[1].trim(); cueText = sp[2].trim();
     }
     cues.push({ start, end: Math.max(end, start + 0.4), text: cueText, speakerName });
@@ -1714,17 +1778,33 @@ export function buildSrtScenePlan(cues) {
   const list = (Array.isArray(cues) ? cues : []).filter((c) => c && c.text);
   if (!list.length) return [];
   const plan = [];
-  if (list[0].start > 0.3) plan.push({ start: 0, end: list[0].start, text: '', speakerName: '', intro: true });
+  // Any leading offset becomes an intro scene (was: <=0.3s dropped, so
+  // every scene ran early against the uploaded voice — audit-2 #7).
+  if (list[0].start > 0.001) plan.push({ start: 0, end: list[0].start, text: '', speakerName: '', intro: true });
   list.forEach((cue, i) => {
     const next = list[i + 1];
-    let end = next ? Math.max(cue.start + 0.6, Math.min(Math.max(cue.end, cue.start + 0.6), next.start > cue.start + 0.6 ? next.start : cue.start + 0.6)) : Math.max(cue.end, cue.start + 1.2);
-    if (next && next.start > end) end = next.start; // gap: hold this scene
+    let end;
+    if (!next) end = Math.max(cue.end, cue.start + 1.2);
+    else if (next.start > cue.end + 1.5) {
+      // Long silence: caption ends with the cue, a silent gap scene
+      // holds the timing instead of stretching the caption.
+      end = Math.max(cue.end, cue.start + 0.4);
+      plan.push({ start: cue.start, end, text: cue.text, speakerName: cue.speakerName || '', intro: false });
+      plan.push({ start: end, end: next.start, text: '', speakerName: '', intro: true });
+      return;
+    } else {
+      // Short gap holds this scene; overlap clamps to the next cue's
+      // start. Starts stay absolute — no cumulative drift from a
+      // minimum-duration push (dense cues get short scenes).
+      end = next.start > cue.start ? next.start : cue.start + 0.1;
+    }
     plan.push({ start: cue.start, end, text: cue.text, speakerName: cue.speakerName || '', intro: false });
   });
-  // Enforce contiguity even after overlap clamping.
+  // Only duplicate/degenerate timestamps may shift a start, by the
+  // smallest amount that keeps scenes ordered and positive.
   for (let i = 1; i < plan.length; i += 1) {
     if (plan[i].start < plan[i - 1].end) plan[i].start = plan[i - 1].end;
-    if (plan[i].end <= plan[i].start) plan[i].end = plan[i].start + 0.6;
+    if (plan[i].end <= plan[i].start) plan[i].end = plan[i].start + 0.1;
   }
   return plan;
 }

@@ -389,10 +389,12 @@ function drawFace(c, ch, R, st, skin) {
     c.restore();
   });
   // brows
-  c.strokeStyle = ch.age === 'old' ? '#9a9a9a' : INK; c.lineWidth = ch.brows === 'thick' ? 7 : ch.brows === 'thin' ? 2.2 : 4; c.lineCap = 'round';
+  c.strokeStyle = ch.age === 'old' ? '#9a9a9a' : INK; c.lineWidth = ch.brows === 'thick' ? 7 : ch.brows === 'thin' ? 2.2 : ch.brows === 'straight' ? 3.2 : 4; c.lineCap = 'round';
   const bY = ey - 24; const bA = { angry: 7, sad: -6, cry: -6, worried: -7, surprised: 0, scared: -4, thinking: 3, creepy: 6 }[e] || 0; const lift = e === 'surprised' || e === 'scared' ? -7 : 0;
   // outer end of each brow at bY - bA/2, inner end at bY + bA/2 (positive bA = angry V shape)
-  [-1, 1].forEach((side) => { c.beginPath(); c.moveTo(side * (ex + 11), bY + lift - bA * 0.5); if (ch.brows === 'arched') c.quadraticCurveTo(side * ex, bY + lift - 11, side * (ex - 11), bY + lift + bA * 0.5); else if (ch.brows === 'straight') c.lineTo(side * (ex - 11), bY + lift - bA * 0.5); else c.lineTo(side * (ex - 11), bY + lift + bA * 0.5); c.stroke(); });
+  // B8: 'straight' is longer, flatter and sits 2px higher than 'normal'
+  // even at neutral (bA=0), so the editor change is visible at once.
+  [-1, 1].forEach((side) => { c.beginPath(); if (ch.brows === 'straight') { c.moveTo(side * (ex + 13), bY + lift - 2 - bA * 0.5); c.lineTo(side * (ex - 13), bY + lift - 2 - bA * 0.5); } else { c.moveTo(side * (ex + 11), bY + lift - bA * 0.5); if (ch.brows === 'arched') c.quadraticCurveTo(side * ex, bY + lift - 11, side * (ex - 11), bY + lift + bA * 0.5); else c.lineTo(side * (ex - 11), bY + lift + bA * 0.5); } c.stroke(); });
   if (ch.glasses) { const gr = CEL ? 19.5 : 17; const gs = ch.glassesStyle || 'round'; c.strokeStyle = INK; c.lineWidth = CEL ? 4 : 3;
     if (gs === 'sunglasses') { [-1, 1].forEach((side) => { rr(c, side * ex - 19, ey - 13, 38, 26, 8); fillStroke(c, '#1c2430', 3); c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 4; c.beginPath(); c.moveTo(side * ex - 12, ey + 7); c.lineTo(side * ex + 2, ey - 9); c.stroke(); c.strokeStyle = INK; c.lineWidth = 3; }); c.beginPath(); c.moveTo(-ex + 19, ey - 6); c.lineTo(ex - 19, ey - 6); c.stroke(); }
     else if (gs === 'square') { [-1, 1].forEach((side) => { rr(c, side * ex - 18, ey - 15, 36, 30, 5); c.stroke(); }); c.beginPath(); c.moveTo(-ex + 18, ey - 4); c.lineTo(ex - 18, ey - 4); c.stroke(); }

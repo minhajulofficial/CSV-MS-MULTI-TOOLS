@@ -122,9 +122,12 @@ export function createTtsEngine({
   poolMinIntervalMs = POOL_TTS_MIN_INTERVAL_MS,
   maxWaitMs = MAX_WAIT_MS,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  sharedState = null,
 } = {}) {
-  const parkedUntil = new Map(); // key -> epoch ms
-  const nextStartAt = new Map(); // key -> epoch ms (pacing)
+  // Main + per-provider engines over the same physical keys share
+  // parked/pacing state (audit-2 #10) instead of pacing independently.
+  const parkedUntil = (sharedState && sharedState.parkedUntil) || new Map(); // key -> epoch ms
+  const nextStartAt = (sharedState && sharedState.nextStartAt) || new Map(); // key -> epoch ms (pacing)
   let workingModel = null;
   let workingFormat = 'new';
   let rrCursor = 0;
@@ -168,7 +171,16 @@ export function createTtsEngine({
       }
       if (!best) return null;
       const wait = best.readyAt - now;
-      if (wait <= 0) { rrCursor = (best.idx + 1) % entries.length; return best; }
+      if (wait <= 0) {
+        rrCursor = (best.idx + 1) % entries.length;
+        // Reserve the pacing slot synchronously at pick time: two
+        // workers in the same tick must not both take the same single
+        // entry before callOnce sets nextStartAt (audit-2 #10).
+        const interval = isPool(best.entry) ? poolMinIntervalMs
+          : providerOf(best.entry) === 'azure' ? azureMinIntervalMs : minIntervalMs;
+        nextStartAt.set(entryId(best.entry), now + interval);
+        return best;
+      }
       if (wait > maxWaitMs) return null; // all remaining keys parked long
       if (onNote) onNote(`Voice rate limit — retrying in ${Math.ceil(wait / 1000)}s…`);
       // eslint-disable-next-line no-await-in-loop
@@ -283,7 +295,9 @@ export function createTtsEngine({
 
   // tts(text, voice, style, signal, onNote) -> ArrayBuffer (WAV)
   async function tts(text, voice, style, signal, onNote) {
-    const entries = (getKeys() || []).filter((e) => e && (e.key || isPool(e)));
+    const seenEntry = new Set();
+    const entries = (getKeys() || []).filter((e) => e && (e.key || isPool(e)))
+      .filter((e) => { const id = entryId(e); if (seenEntry.has(id)) return false; seenEntry.add(id); return true; });
     if (!entries.length) { const e = new Error('NO_KEY'); e.code = 'NO_KEY'; throw e; }
     const tried = new Set();
     let lastErr = null;
@@ -410,6 +424,16 @@ export function createTtsEngine({
         if (keyDone) break;
         for (const fmt of workingFormat === 'new' ? ['new', 'old'] : ['old', 'new']) {
           if (totalAttempts >= 4) { keyDone = true; break; }
+          if (totalAttempts > 0) {
+            // Format/model retries on the same key obey pacing too —
+            // they used to fire immediately (audit-2 #10).
+            const paceWait = (nextStartAt.get(entryId(entry)) || 0) - nowImpl();
+            if (paceWait > 0 && paceWait <= maxWaitMs) {
+              if (onNote) onNote(`Voice rate limit — retrying in ${Math.ceil(paceWait / 1000)}s…`);
+              // eslint-disable-next-line no-await-in-loop
+              await sleepAbortable(paceWait, signal);
+            }
+          }
           totalAttempts += 1;
           let res;
           try {

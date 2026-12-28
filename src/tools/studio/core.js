@@ -130,30 +130,74 @@ export const U = {
     if(o.init) o.init(root,run);
   },
 
-  /* record a canvas into MP4 (if the browser supports it) or WebM. draw(t) is called with seconds. */
-  async record(canvas,{fps=30,dur=5,draw,bitrate,audio,onProgress,onStart}){
-    const types=['video/mp4;codecs=avc1.640033','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'];
-    const type=types.find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t)); if(!type) throw new Error('This browser cannot record video — please use Chrome or Edge');
+  /* Record a canvas with MediaRecorder (fallback when WebCodecs is
+     missing). draw(t) is called with seconds. The requested format is
+     tried first; if this browser cannot record it, the other container
+     is used and reported via `warning` + the real `ext` (never silently
+     mislabelled). Quality maps to bitrate. `signal` aborts promptly:
+     recording stops and the partial file is discarded (audit E-1). */
+  async record(canvas,{fps=30,dur=5,draw,bitrate,audio,onProgress,onStart,format,quality,signal}){
+    const cancelled=()=>{ const e=new Error('Cancelled'); e.name='AbortError'; return e; };
+    if(signal&&signal.aborted) throw cancelled();
+    const mp4Types=['video/mp4;codecs=avc1.640033','video/mp4;codecs=avc1','video/mp4'];
+    const webmTypes=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+    const want=format==='webm'?'webm':format==='mp4'?'mp4':null;
+    const ordered=want==='webm'?[...webmTypes,...mp4Types]:[...mp4Types,...webmTypes];
+    const type=ordered.find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t)); if(!type) throw new Error('This browser cannot record video — please use Chrome or Edge');
+    const ext=type.includes('mp4')?'mp4':'webm';
+    const warnings=[];
+    if(want&&ext!==want) warnings.push(`This browser cannot record ${want.toUpperCase()} — the file is ${ext.toUpperCase()} instead.`);
+    const qFactor={low:0.04,medium:0.07,high:0.12,very:0.18}[quality]||0.12;
     const stream=canvas.captureStream(fps); if(audio) audio.getAudioTracks().forEach(t=>stream.addTrack(t));
-    const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:bitrate||Math.min(40e6,canvas.width*canvas.height*fps*0.12)});
+    const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:bitrate||Math.min(40e6,Math.max(1e6,canvas.width*canvas.height*fps*qFactor))});
     const chunks=[]; rec.ondataavailable=e=>{ if(e.data.size) chunks.push(e.data); };
     const stopped=new Promise(r=>rec.onstop=r);
     draw(0); rec.start(250); if(onStart) onStart(); const t0=performance.now();
-    await new Promise(res=>{ const step=()=>{ const t=(performance.now()-t0)/1000; if(t>=dur){ draw(dur); res(); return; } draw(t); onProgress&&onProgress(t/dur); requestAnimationFrame(step); }; step(); });
-    rec.stop(); await stopped;
-    return {blob:new Blob(chunks,{type:type.split(';')[0]}),ext:type.includes('mp4')?'mp4':'webm'};
+    let aborted=false;
+    await new Promise(res=>{
+      let done=false;
+      const finish=()=>{ if(!done){ done=true; res(); } };
+      const onAbort=()=>{ aborted=true; finish(); };
+      if(signal) signal.addEventListener('abort',onAbort,{once:true});
+      const step=()=>{
+        if(done) return;
+        if(signal&&signal.aborted){ aborted=true; finish(); return; }
+        const t=(performance.now()-t0)/1000;
+        if(t>=dur){ draw(dur); finish(); return; }
+        draw(t); onProgress&&onProgress(t/dur);
+        requestAnimationFrame(step);
+        // rAF is throttled in a background tab; a timer poll still
+        // honours Cancel and the end time there (audit E-1 desync).
+        setTimeout(()=>{ if(!done&&(signal&&signal.aborted||(performance.now()-t0)/1000>=dur)){ if(signal&&signal.aborted) aborted=true; finish(); } },300);
+      };
+      step();
+    });
+    try{ if(rec.state!=='inactive') rec.stop(); }catch{ /* already stopped */ }
+    await stopped;
+    stream.getTracks().forEach(t=>{ try{ t.stop(); }catch{ /* already ended */ } });
+    if(aborted||(signal&&signal.aborted)) throw cancelled();
+    return {blob:new Blob(chunks,{type:type.split(';')[0]}),ext,warning:warnings.join(' ')||undefined};
   },
   /* Frame-accurate video export with WebCodecs (Mediabunny). Renders faster
      than real time, exact fps, optional audio (AudioBuffer). Falls back to
      real-time MediaRecorder when WebCodecs is missing.
-     draw(t) may be async; it must paint `canvas` for time t (seconds). */
+     draw(t) may be async; it must paint `canvas` for time t (seconds).
+     Cancel is honoured on BOTH paths, including during start/finalize;
+     a dropped audio track or a container substitution is returned as
+     `warning` so the caller can say so instead of shipping silent or
+     mislabelled files (audit E-1/E-4). */
   async encodeVideo(canvas,{fps=30,duration=5,draw,audio=null,format='mp4',quality='high',onProgress,signal}){
+    const cancelled=()=>{ const e=new Error('Cancelled'); e.name='AbortError'; return e; };
+    const checkAbort=()=>{ if(signal&&signal.aborted) throw cancelled(); };
+    checkAbort();
     const W=canvas.width&~1, H=canvas.height&~1;
     if(W!==canvas.width||H!==canvas.height){ canvas.width=W; canvas.height=H; }
     if(typeof window.VideoEncoder==='undefined'){
       // Real-time fallback must still carry the audio mix (voice/music):
       // play the buffer into a MediaStreamDestination and hand its tracks
       // to the recorder, starting in sync with the first recorded frame.
+      // If that graph cannot be built, fail loudly — never export a
+      // silently voiceless file (audit E-1).
       let actx=null, srcNode=null, audioStream=null;
       if(audio){
         try{
@@ -161,39 +205,59 @@ export const U = {
           const dest=actx.createMediaStreamDestination();
           srcNode=actx.createBufferSource(); srcNode.buffer=audio; srcNode.connect(dest);
           audioStream=dest.stream;
-        }catch{ audioStream=null; }
+          if(!audioStream.getAudioTracks().length) throw new Error('no audio track');
+        }catch{
+          if(actx) actx.close();
+          throw new Error('This browser could not attach the audio mix to the recording — export stopped instead of making a silent video. Try Chrome or Edge.');
+        }
       }
       try{
-        return await U.record(canvas,{fps,dur:duration,draw:(t)=>{ draw(t); },audio:audioStream,onProgress,
+        const r=await U.record(canvas,{fps,dur:duration,draw:(t)=>{ draw(t); },audio:audioStream,onProgress,format,quality,signal,
           onStart:()=>{ if(srcNode){ if(actx.state==='suspended') actx.resume(); srcNode.start(0); } }});
+        const realtime='Recorded in real time (this browser has no WebCodecs) — keep the tab visible while exporting.';
+        return { ...r, warning:[r.warning,realtime].filter(Boolean).join(' ') };
       }finally{
         try{ srcNode&&srcNode.stop(); }catch{ /* already ended */ }
         if(actx) actx.close();
       }
     }
     const mb=await import('mediabunny');
+    checkAbort();
     const fmt=format==='webm'?new mb.WebMOutputFormat():format==='mov'?new mb.MovOutputFormat():new mb.Mp4OutputFormat();
     const q={low:mb.QUALITY_LOW,medium:mb.QUALITY_MEDIUM,high:mb.QUALITY_HIGH,very:mb.QUALITY_VERY_HIGH}[quality]||mb.QUALITY_HIGH;
     const vCodecs=format==='webm'?['vp9','av1','vp8']:['avc','vp9','av1','hevc'];
     const codec=await mb.getFirstEncodableVideoCodec(fmt.getSupportedVideoCodecs().filter(c=>vCodecs.includes(c)),{width:W,height:H});
     if(!codec) throw new Error('This browser cannot encode video at this size — try a smaller size.');
+    checkAbort();
     const target=new mb.BufferTarget(); const out=new mb.Output({format:fmt,target});
     const src=new mb.CanvasSource(canvas,{codec,quality:q}); out.addVideoTrack(src,{frameRate:fps});
-    let aSrc=null;
+    let aSrc=null; let warning;
     if(audio){ const ac=await mb.getFirstEncodableAudioCodec(fmt.getSupportedAudioCodecs(),{numberOfChannels:audio.numberOfChannels,sampleRate:audio.sampleRate});
-      if(ac){ aSrc=new mb.AudioBufferSource({codec:ac,quality:mb.QUALITY_HIGH}); out.addAudioTrack(aSrc); } }
-    await out.start();
-    const N=Math.max(1,Math.round(duration*fps));
-    for(let f=0;f<N;f+=1){
-      if(signal&&signal.aborted){ await out.cancel(); throw new Error('Cancelled'); }
-      const t=f/fps; await draw(t); await src.add(t,1/fps);
-      if(onProgress&&f%3===0) onProgress(f/N);
+      if(ac){ aSrc=new mb.AudioBufferSource({codec:ac,quality:mb.QUALITY_HIGH}); out.addAudioTrack(aSrc); }
+      else warning=`This browser has no encodable audio codec for ${String(format).toUpperCase()} — the video was written WITHOUT sound. Try the other file format for audio.`; }
+    try{
+      checkAbort();
+      await out.start();
+      const N=Math.max(1,Math.round(duration*fps));
+      for(let f=0;f<N;f+=1){
+        checkAbort();
+        const t=f/fps; await draw(t); await src.add(t,1/fps);
+        if(onProgress&&f%3===0) onProgress(f/N);
+      }
+      checkAbort();
+      if(aSrc){ const sr=audio.sampleRate, len=Math.min(audio.length,Math.round(duration*sr));
+        const ctx=new OfflineAudioContext(audio.numberOfChannels,Math.max(1,len),sr); const b=ctx.createBufferSource(); b.buffer=audio; b.connect(ctx.destination); b.start(); await aSrc.add(await ctx.startRendering()); }
+      checkAbort();
+      await out.finalize();
+      // Cancel during finalize still discards the file (audit E-4).
+      checkAbort();
+    }catch(err){
+      if(signal&&signal.aborted){ try{ await out.cancel(); }catch{ /* already finalized/cancelled */ } throw cancelled(); }
+      throw err;
     }
-    if(aSrc){ const sr=audio.sampleRate, len=Math.min(audio.length,Math.round(duration*sr));
-      const ctx=new OfflineAudioContext(audio.numberOfChannels,Math.max(1,len),sr); const b=ctx.createBufferSource(); b.buffer=audio; b.connect(ctx.destination); b.start(); await aSrc.add(await ctx.startRendering()); }
-    await out.finalize(); onProgress&&onProgress(1);
+    onProgress&&onProgress(1);
     const ext=format==='webm'?'webm':format==='mov'?'mov':'mp4';
-    return {blob:new Blob([target.buffer],{type:format==='webm'?'video/webm':format==='mov'?'video/quicktime':'video/mp4'}),ext};
+    return {blob:new Blob([target.buffer],{type:format==='webm'?'video/webm':format==='mov'?'video/quicktime':'video/mp4'}),ext,warning};
   },
   async decodeAudio(file){ const ac=new (window.AudioContext||window.webkitAudioContext)(); try{ return await ac.decodeAudioData(await file.arrayBuffer()); } finally{ ac.close(); } },
 

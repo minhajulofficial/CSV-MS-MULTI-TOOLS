@@ -112,3 +112,14 @@ export function demoVoiceAsset(demoKey, sceneIndex, speaker, text) {
   const h = demoVoiceHash(speaker, text);
   return list.find((a) => a.i === sceneIndex && a.h === h) || null;
 }
+// Identity matcher (audit-2 #4): a pre-made clip belongs to its line
+// (speaker+text hash), not to a fixed scene index — deleting/reordering
+// scenes before attaching must not detach every unedited line. Exact
+// index is preferred; `used` (Set of file names) keeps duplicate
+// identical lines on distinct clips.
+export function demoVoiceAssetForLine(demoKey, sceneIndex, speaker, text, used) {
+  const list = DEMO_VOICE_ASSETS[demoKey] || [];
+  const h = demoVoiceHash(speaker, text);
+  const free = list.filter((a) => a.h === h && !(used && used.has(a.f)));
+  return free.find((a) => a.i === sceneIndex) || free[0] || null;
+}
