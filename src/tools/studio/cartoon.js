@@ -345,6 +345,32 @@ export function coverRect(srcW, srcH, dstW, dstH) {
   const w = srcW * scale; const h = srcH * scale;
   return { x: (dstW - w) / 2, y: (dstH - h) / 2, w, h, scale };
 }
+// Title/intro background: cover the WHOLE frame from the soft bg
+// canvas's own pixel size. bgImgSoft() is half resolution (800x450),
+// so a source rect in 1600x900 world coordinates sampled outside the
+// canvas and left only the top-left quadrant painted, rest black
+// (live QA 2026-12-28, 16:9 and 9:16, Village blurred bg missing).
+export function titleBgRect(imgW, imgH, W, H) {
+  return coverRect(Math.max(1, Number(imgW) || 1), Math.max(1, Number(imgH) || 1), Math.max(1, Number(W) || 1), Math.max(1, Number(H) || 1));
+}
+export function isNarratorLabel(name) {
+  return /^(narrator|voice ?over|vo|ন্যারেটর|বর্ণনা|কথক)$/i.test(String(name || '').trim());
+}
+// Cleanup guard: an empty narrator story scene after the outro is
+// never intentional content (it appeared as a blank scene after the
+// end card). Drop only those; non-empty scenes and scenes before the
+// outro are untouched, and a project is never emptied.
+export function pruneEmptyAfterOutro(scenes) {
+  const list = Array.isArray(scenes) ? scenes : [];
+  let seenOutro = false;
+  const kept = list.filter((sc) => {
+    if (!sc) return false;
+    if (sc.type === 'outro') { seenOutro = true; return true; }
+    if (seenOutro && (sc.type || 'story') === 'story' && !String(sc.text || '').trim() && !sc.speaker) return false;
+    return true;
+  });
+  return kept.length ? kept : list;
+}
 // Reflow a cast into the aspect's safe area: relative order and manual
 // spacing are preserved (compressed toward centre), scale shrinks only
 // as much as containment needs, and every character's body box
@@ -662,7 +688,8 @@ export function sanitizeLoadedProject(j, validVoices) {
       },
     };
   });
-  if (!scenes.length) throw new Error('This project has no scenes (দৃশ্য নেই)');
+  const prunedScenes = pruneEmptyAfterOutro(scenes);
+  if (!prunedScenes.length) throw new Error('This project has no scenes (দৃশ্য নেই)');
   const storyIn = j.story && typeof j.story === 'object' ? j.story : {};
   let seo = null;
   if (storyIn.seo && typeof storyIn.seo === 'object') {
@@ -693,8 +720,8 @@ export function sanitizeLoadedProject(j, validVoices) {
     aspect: ASPECT_OPTIONS.some((o) => o.value === j.aspect) ? j.aspect : (j.exportSettings && ASPECT_OPTIONS.some((o) => o.value === j.exportSettings.aspect) ? j.exportSettings.aspect : undefined),
     aspectLocked: typeof j.aspectLocked === 'boolean' ? j.aspectLocked : undefined,
     ...coherentModelGenre(j.model, j.genre),
-    chars, scenes, settings,
-    story: { ...storyIn, idea: str(storyIn.idea), title: str(storyIn.title), seo, thumb: { title: str(thumbIn.title), sub: str(thumbIn.sub) } },
+    chars, scenes: prunedScenes, settings,
+    story: { ...storyIn, idea: str(storyIn.idea), title: str(storyIn.title), genreMode: storyIn.genreMode === 'auto' ? 'auto' : 'manual', seo, thumb: { title: str(thumbIn.title), sub: str(thumbIn.sub) } },
   };
 }
 // Autosave payload: project + export-panel choices only. Audio buffers
@@ -754,7 +781,7 @@ function demoProject(typeKey = 'family') {
   const village = type.model === 'village';
   return {
     name: demo.title, aspect: type.aspect, aspectLocked: false, model: type.model, genre: key, chars, scenes: list,
-    story: { idea: '', minutes: 'auto', lang: 'dhaka', nChars: 'auto', genreMode: 'auto', withVoice: false, title: demo.title, hook: demo.hook, seo: null, thumb: { title: demo.title, sub: demo.sub } },
+    story: { idea: '', minutes: 'auto', lang: 'dhaka', nChars: 'auto', genreMode: 'manual', withVoice: false, title: demo.title, hook: demo.hook, seo: null, thumb: { title: demo.title, sub: demo.sub } },
     settings: {
       subs: 'auto', subtitlesOn: true, speechOn: true, karaokeOn: true, subSize: 1, watermark: village ? '' : '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15,
       narratorVoice: 'Charon', narratorStyle: village ? 'emotional first-person storyteller, slow, voice breaking' : 'warm storyteller, calm',
@@ -1134,9 +1161,9 @@ export function mount(root) {
   function drawChat(c, W, H, sc, idx, local, dur, u, tt) {
     const night = ['night', 'lantern', 'horror'].includes(sc.light);
     const img = bgImgSoft(sc.bg, night && isOutdoor(sc.bg), sc.light === 'evening', sc.bgColor);
-    const cover = Math.max(W / WW, H / WH) * 1.04;
+    const cr2 = titleBgRect(img.width, img.height, W * 1.04, H * 1.04);
     c.imageSmoothingEnabled = true;
-    c.drawImage(img, (W - WW * cover) / 2, (H - WH * cover) / 2, WW * cover, WH * cover);
+    c.drawImage(img, cr2.x - W * 0.02, cr2.y - H * 0.02, cr2.w, cr2.h);
     c.fillStyle = 'rgba(0,0,0,.30)'; c.fillRect(0, 0, W, H);
     drawLight(c, W, H, sc.light, tt, null);
     const chat = sc.chat || { kind: 'group', title: '', members: '', messages: [] };
@@ -1254,7 +1281,7 @@ export function mount(root) {
     const nxt = vis().slice(idx + 1).find((s) => s.type === 'story');
     const bgId = sc.bg || (nxt ? nxt.bg : 'yard');
     const night = P.model === 'horror' || ['night', 'lantern', 'horror'].includes(sc.light);
-    c.save(); const A = W / H; const bw = A >= 16 / 9 ? WW : WH * A; const bh = bw / A; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(bgImgSoft(bgId, night && isOutdoor(bgId), sc.light === 'evening', sc.bgColor), (WW - bw) / 2, (WH - bh) / 2, bw, bh, 0, 0, W, H); c.restore();
+    c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; const tImg = bgImgSoft(bgId, night && isOutdoor(bgId), sc.light === 'evening', sc.bgColor); const tr2 = titleBgRect(tImg.width, tImg.height, W, H); c.drawImage(tImg, tr2.x, tr2.y, tr2.w, tr2.h); c.restore();
     drawLight(c, W, H, sc.light, local, null);
     c.fillStyle = P.model === 'horror' ? 'rgba(10,0,0,.72)' : 'rgba(0,0,0,.45)'; c.fillRect(0, 0, W, H);
     const p = Math.max(0.35, back(clamp(local / 0.6, 0, 1))); const title = sc.text || P.story.title || 'গল্প';
@@ -1518,7 +1545,12 @@ export function mount(root) {
     if (!hasUserWork()) { if (kind === 'demo') loadDemoProject(key || P.genre); else loadBlankProject(); return; }
     pendingReplace = { kind, key: key || P.genre };
     renderModel(); renderStory();
-    st.textContent = '⚠ This will replace your current project and clear voice/music. Confirm in the panel, or cancel. (বর্তমান প্রজেক্ট বদলে যাবে)';
+    st.textContent = '⚠ This will replace your current project and clear voice/music. Confirm in the dialog, or cancel. (বর্তমান প্রজেক্ট বদলে যাবে)';
+    // Modal is fixed/centred; focus Cancel (safe default) so it is
+    // visible and keyboard-reachable wherever the user clicked.
+    const dlg = [...root.querySelectorAll('[data-replace-dialog]')].find((el) => el.offsetParent !== null) || root.querySelector('[data-replace-dialog]');
+    const cancelBtn = dlg && dlg.querySelector('[data-a="cancelReplace"]');
+    if (cancelBtn) cancelBtn.focus({ preventScroll: true });
   }
   function loadBlankProject() {
     const d = demoProject(P.genre);
@@ -1528,7 +1560,9 @@ export function mount(root) {
     thumbDirty.title = false; thumbDirty.sub = false;
     saveProjectName(); refreshAll(); syncExport(); draw(); markClean(); saveAutosave(true);
   }
-  const replaceConfirmHtml = () => pendingReplace ? `<div class="card col" role="alertdialog" style="border:2px solid #d97706"><b>Replace current project? (বর্তমান প্রজেক্ট বদলাবেন?)</b><div class="small">Loading the ${pendingReplace.kind === 'demo' ? `“${DEMO_STORIES[pendingReplace.key].title}” demo` : 'blank project'} clears your scenes, voice clips and music. Save (.json) first if you need them. (সেভ না করলে কাজ হারাবে)</div><div class="row"><button data-a="confirmReplace">Yes, replace (হ্যাঁ, বদলান)</button><button class="sec" data-a="cancelReplace">Cancel (বাতিল)</button></div></div>` : '';
+  // Fixed centred modal — the old inline bar rendered below the long
+  // model list, off-screen, so users never saw the confirmation.
+  const replaceConfirmHtml = () => pendingReplace ? `<div data-replace-dialog role="alertdialog" aria-modal="true" aria-label="Replace current project" style="position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)"><div class="card col" style="max-width:460px;width:100%;border:2px solid #d97706"><b>Replace current project? (বর্তমান প্রজেক্ট বদলাবেন?)</b><div class="small">Loading the ${pendingReplace.kind === 'demo' ? `“${DEMO_STORIES[pendingReplace.key].title}” demo` : 'blank project'} clears your scenes, voice clips and music. Save (.json) first if you need them. (সেভ না করলে কাজ হারাবে)</div><div class="row"><button data-a="confirmReplace">Yes, replace (হ্যাঁ, বদলান)</button><button class="sec" data-a="cancelReplace">Cancel (বাতিল)</button></div></div></div>` : '';
   const wireReplaceConfirm = (rootEl) => {
     const yes = U.$('[data-a="confirmReplace"]', rootEl); const no = U.$('[data-a="cancelReplace"]', rootEl);
     if (yes) yes.onclick = () => { const r = pendingReplace; pendingReplace = null; if (!r) return; if (r.kind === 'demo') loadDemoProject(r.key); else loadBlankProject(); };
@@ -1604,6 +1638,10 @@ export function mount(root) {
     if (busyGuard('changing model type')) { renderModel(); renderStory(); return; }
     const tp = MODEL_TYPES[key] || MODEL_TYPES.family;
     P.genre = tp.key;
+    // Step 1 choice carries visibly to Step 2: Auto only when the
+    // user explicitly picks Auto there (live QA: Family/demo in
+    // Step 1 but Step 2 still showed Auto).
+    if (P.story) P.story.genreMode = 'manual';
     setModel(tp.model);
     // Format follows the type coherently (Village 9:16, others 16:9)
     // instead of leaving a stale 9:16 behind after switching back.
@@ -1621,7 +1659,7 @@ export function mount(root) {
   // cast/info/chat objects, unique ids, known enum values (B-1/B-17).
   function sanitizeScenes(list, chars) {
     const seen = new Set();
-    return (Array.isArray(list) ? list : []).map((raw) => {
+    const cleaned = (Array.isArray(list) ? list : []).map((raw) => {
       const sc = baseScene(raw && typeof raw === 'object' ? raw : {});
       if (!sc.id || seen.has(sc.id)) sc.id = sid();
       seen.add(sc.id);
@@ -1659,6 +1697,7 @@ export function mount(root) {
       if (!Number.isFinite(sc.end) || sc.end - sc.start < 0.5) sc.end = sc.start + Math.max(0.5, estimateSceneSeconds(sc, stripName));
       return sc;
     });
+    return pruneEmptyAfterOutro(cleaned);
   }
 
   // ═══════════ ② STORY (AI) ═══════════
@@ -1757,6 +1796,7 @@ export function mount(root) {
     const pv = pendingStories[pendingStoryIdx]; if (!pv) return;
     const S = P.story; const { outline } = pv;
     // Apply the chosen model type coherently (Auto genre included).
+    S.genreMode = 'manual';
     if (MODEL_TYPES[outline.genre]) { P.genre = outline.genre; P.model = MODEL_TYPES[outline.genre].model; const rz = resolveModelAspect({ current: P.aspect, locked: !!P.aspectLocked, modelDefault: MODEL_TYPES[outline.genre].aspect }); P.aspect = rz.aspect; P.aspectLocked = rz.locked; bgCache.clear(); }
     S.title = outline.title || ''; S.hook = outline.hook || '';
     S.seo = seoForCompletedStory(outline, true);
@@ -2091,12 +2131,18 @@ export function mount(root) {
       if (!cues.length) { st.textContent = 'No valid SRT cues found — check the timestamps (example: 00:00:01,000 --> 00:00:04,000). (সঠিক SRT পাওয়া যায়নি)'; return; }
       const plan = buildSrtScenePlan(cues);
       const list = plan.map((item) => {
-        const sc = baseScene({ start: item.start, end: item.end, durManual: true, text: item.intro ? '' : (item.speakerName ? `${item.speakerName}: ${item.text}` : item.text) });
+        const narrator = !item.speakerName || isNarratorLabel(item.speakerName);
+        const sc = baseScene({ start: item.start, end: item.end, durManual: true, text: item.intro ? '' : (narrator ? item.text : `${item.speakerName}: ${item.text}`) });
+        sc._srtNarrator = narrator;
         if (!item.intro) applyInfoTag(sc);
         return sc;
       });
       P.scenes = list; clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport();
       if (Q('.autoD').checked) list.forEach((sc, i) => { if (sc.type === 'story' && sc.text) autoDirect(i, true); });
+      // Narrator SRT lines show no character unless the user adds one
+      // in step 5 — auto-direct used to inherit the previous cast /
+      // first character (the old man) onto narration (live QA).
+      list.forEach((sc) => { if (sc._srtNarrator) { sc.speaker = ''; if (sc.type === 'story') sc.cast = []; } delete sc._srtNarrator; });
       // durManual keeps SRT durations through retimeAll; starts are
       // re-sequenced contiguously, matching preview + export timing.
       retimeAll(); selScene = 0; t = 0; refreshAll(); saveAutosave(true);
@@ -2149,7 +2195,7 @@ export function mount(root) {
     U.$$('[data-sum]', sp).forEach((b) => { b.onclick = () => go(+b.dataset.sum); });
     const searchEl = U.$('.sceneSearch', sp); if (searchEl) searchEl.oninput = (e) => { sceneSearch = e.target.value; const pos = e.target.selectionStart; renderScenes(); const el2 = U.$('.sceneSearch', sp); if (el2) { el2.focus({ preventScroll: true }); el2.setSelectionRange(pos, pos); } };
     U.$('[data-a="prevS"]', sp).onclick = () => go(selScene - 1); U.$('[data-a="nextS"]', sp).onclick = () => go(selScene + 1);
-    U.$('[data-a="addS"]', sp).onclick = () => { const prev = vis()[selScene]; const ns = prev ? { ...JSON.parse(JSON.stringify(prev)), id: sid(), text: '', durManual: false, type: prev.type === 'title' || prev.type === 'outro' ? 'story' : prev.type } : baseScene({}); const at = vis().length ? selScene + 1 : 0; vis().splice(at, 0, baseScene(ns)); retimeAll(); go(at); };
+    U.$('[data-a="addS"]', sp).onclick = () => { const prev = vis()[selScene]; const ns = prev ? { ...JSON.parse(JSON.stringify(prev)), id: sid(), text: '', speaker: prev.type === 'outro' ? '' : prev.speaker, cast: prev.type === 'outro' ? [] : prev.cast, durManual: false, type: prev.type === 'title' || prev.type === 'outro' ? 'story' : prev.type } : baseScene({}); const at = prev && prev.type === 'outro' ? selScene : vis().length ? selScene + 1 : 0; vis().splice(at, 0, baseScene(ns)); retimeAll(); go(at); };
     U.$('[data-a="dupS"]', sp).onclick = () => { if (!sc) return; const d = JSON.parse(JSON.stringify(sc)); d.id = sid(); vis().splice(selScene + 1, 0, d); const cl = currentClip(sc); if (cl) clips.set(d.id, { ...cl }); retimeAll(); go(selScene + 1); };
     // In-page persistent confirmation — native window.confirm proved
     // unreliable live (bar vanished / later clicks did nothing,
