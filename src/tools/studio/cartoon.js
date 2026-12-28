@@ -3,10 +3,12 @@
 import { U } from './core';
 import {
   WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES, PROPS,
-  newChar, DEMO_CHARS, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
+  BODIES, HEIGHTS, FACE_SHAPES, EYE_STYLES, BROW_STYLES, NOSE_STYLES, HATS, GLASSES_STYLES, EARRINGS, NECKLACES, SHOES, SPECIES, BEARDS,
+  newChar, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
 } from './cartoon_art';
-import { GENRES, MODELS, VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, genreForModel, detectGenreKey, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError } from './cartoon_ai';
+import { VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, ttsPinnedNarrator, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, coherentModelGenre, MODEL_TYPES, MODEL_TYPE_GROUPS, detectGenreKey, parseSrtCues, buildSrtScenePlan, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
+import { DEMO_STORIES } from './cartoon_demos';
 
 const FONT = 'Hind Siliguri';
 const LIGHTS = { day: 'Day (দিন)', evening: 'Afternoon / evening (বিকেল)', night: 'Night (রাত)', lantern: 'Night + hurricane lamp (হারিকেন)', horror: 'Horror (dark · অন্ধকার)', flashback: 'Flashback (sepia · ফ্ল্যাশব্যাক)' };
@@ -41,6 +43,45 @@ const PRESETS = {
   'জেলে': { age: 'adult', skin: '#c98e5f', hair: 'curly', outfit: 'tshirt', top: '#d9603b', bottom: 'lungi', bottomColor: '#38548a', gamcha: 'head' },
   'বউ': { age: 'adult', female: true, hair: 'bun', outfit: 'sari', top: '#c0172a', bindi: true },
   'বর': { age: 'adult', hair: 'side', outfit: 'panjabi', top: '#f3e5c0', bottom: 'pajama', bottomColor: '#ffffff' },
+  'নার্স': { age: 'adult', female: true, hair: 'bun', outfit: 'doctorcoat', top: '#ffffff', bottom: 'salwar', bottomColor: '#dfe9f2', prop: 'stethoscope' },
+  'ইঞ্জিনিয়ার': { age: 'adult', hair: 'side', outfit: 'shirt', top: '#f0b43c', bottom: 'jeans', bottomColor: '#2f4a7a', hat: 'helmet', hatColor: '#f0b43c' },
+  'উকিল': { age: 'adult', hair: 'side', outfit: 'blazer', top: '#1c2430', bottom: 'pants', bottomColor: '#1c2430', glasses: true, glassesStyle: 'square', prop: 'book' },
+  'বিচারক': { age: 'old', hair: 'bald', hairColor: '#e6e6e6', outfit: 'coat', top: '#2c2438', glasses: true, beard: 'white' },
+  'সাংবাদিক': { age: 'adult', female: true, hair: 'bob', outfit: 'jacket', top: '#7a4a8f', bottom: 'jeans', bottomColor: '#2f3e57', prop: 'mic' },
+  'ক্রিকেটার': { age: 'teen', hair: 'spiky', outfit: 'jersey', top: '#17694e', bottom: 'pants', bottomColor: '#ffffff', prop: 'bat', shoes: 'sneaker', shoeColor: '#ffffff' },
+  'ফুটবলার': { age: 'teen', hair: 'mohawk', outfit: 'jersey', top: '#c8323a', bottom: 'shorts', bottomColor: '#ffffff', shoes: 'sneaker', shoeColor: '#e83b3b' },
+  'গায়ক': { age: 'adult', hair: 'wavy', outfit: 'hoodie', top: '#2a7a8c', bottom: 'jeans', bottomColor: '#24344f', glasses: true, glassesStyle: 'sunglasses', prop: 'guitar' },
+  'রাঁধুনি': { age: 'adult', hair: 'short', outfit: 'apron', top: '#f4f1ea', bottom: 'cargo', bottomColor: '#5a5a5a', hat: 'chef', beard: 'mustache' },
+  'তাঁতি': { age: 'old', hair: 'bald', hairColor: '#e6e6e6', outfit: 'vest', top: '#e8e0cc', bottom: 'dhoti', bottomColor: '#f1ece0', glasses: true, beard: 'stubble' },
+  'কুমার': { age: 'adult', skin: '#a8713f', hair: 'curly', outfit: 'tshirt', top: '#c98a4b', bottom: 'lungi', bottomColor: '#7a4a26', gamcha: 'head' },
+  'নাপিত': { age: 'adult', hair: 'undercut', outfit: 'shirt', top: '#9fd8ef', bottom: 'pants', bottomColor: '#2f3e57', beard: 'goatee' },
+  'ড্রাইভার': { age: 'adult', hair: 'short', outfit: 'shirt', top: '#3f8a7a', bottom: 'cargo', bottomColor: '#4a4a4a', hat: 'cap', hatColor: '#17694e' },
+  'ব্যাংকার': { age: 'adult', female: true, hair: 'ponytail', outfit: 'blazer', top: '#2f3e57', bottom: 'leggings', bottomColor: '#1c2430', earrings: 'stud', necklace: 'pendant', shoes: 'heel', shoeColor: '#1c2430' },
+  'প্রবাসী': { age: 'adult', hair: 'side', outfit: 'jacket', top: '#37414f', bottom: 'jeans', bottomColor: '#2f4a7a', glasses: true, glassesStyle: 'sunglasses', prop: 'phone', shoes: 'sneaker', shoeColor: '#ffffff' },
+  'মুক্তিযোদ্ধা': { age: 'old', hair: 'bald', hairColor: '#e6e6e6', outfit: 'panjabi', top: '#e8dfc8', bottom: 'pajama', bottomColor: '#ffffff', beard: 'white', prop: 'lathi' },
+  'সৈনিক': { age: 'adult', body: 'strong', hair: 'short', outfit: 'army', top: '#4a6a3a', bottom: 'cargo', bottomColor: '#3e5c32', hat: 'helmet', hatColor: '#3e5c32', shoes: 'boot', shoeColor: '#2c2c2c' },
+  'দমকলকর্মী': { age: 'adult', body: 'strong', hair: 'short', outfit: 'coat', top: '#c8323a', bottom: 'cargo', bottomColor: '#37414f', hat: 'helmet', hatColor: '#f0b43c', shoes: 'boot', shoeColor: '#1c2430' },
+  'চা-ওয়ালা': { age: 'adult', skin: '#c98e5f', hair: 'short', outfit: 'vest', top: '#e8e0cc', bottom: 'lungi', bottomColor: '#38548a', gamcha: 'shoulder', prop: 'cup' },
+  'ফেরিওয়ালা': { age: 'adult', hair: 'curly', outfit: 'shirt', top: '#d9603b', bottom: 'lungi', bottomColor: '#3e7a3a', hat: 'straw', prop: 'basket' },
+  'নাবিক': { age: 'adult', hair: 'short', outfit: 'sweater', top: '#2f4a7a', bottom: 'pants', bottomColor: '#f4f1ea', hat: 'cap', hatColor: '#ffffff', beard: 'beard' },
+  'পাইলট': { age: 'adult', hair: 'side', outfit: 'blazer', top: '#1c2f4a', bottom: 'pants', bottomColor: '#1c2f4a', hat: 'cap', hatColor: '#1c2f4a', glasses: true, glassesStyle: 'sunglasses' },
+  'ছাত্রী': { age: 'teen', female: true, hair: 'twintails', outfit: 'school', top: '#ffffff', bottom: 'skirt', bottomColor: '#25344f', prop: 'book', shoes: 'sneaker', shoeColor: '#ffffff' },
+  'কিশোরী': { age: 'teen', female: true, hair: 'ponytail', outfit: 'kurti', top: '#e86aa8', bottom: 'salwar', bottomColor: '#f4f1ea', earrings: 'hoop' },
+  'গৃহিণী': { age: 'adult', female: true, hair: 'bun', outfit: 'sari', top: '#7a4a8f', earrings: 'jhumka', necklace: 'chain', bindi: true },
+  'বেবি': { age: 'baby', hair: 'curly', outfit: 'frock', top: '#9fd8ef', shoes: 'bare' },
+  'রাজা': { age: 'adult', body: 'round', hair: 'side', outfit: 'coat', top: '#7a1f2b', hat: 'crown', beard: 'beard', prop: 'sword', necklace: 'chain' },
+  'রানি': { age: 'adult', female: true, hair: 'long', outfit: 'gown', top: '#7a4a8f', hat: 'crown', earrings: 'jhumka', necklace: 'pearl', shoes: 'heel', shoeColor: '#d8b44a' },
+  'জাদুকর': { age: 'old', hair: 'long', hairColor: '#e6e6e6', outfit: 'coat', top: '#2c4a7a', hat: 'witch', beard: 'longbeard', prop: 'wand' },
+  'পরী': { age: 'teen', female: true, hair: 'long', hairColor: '#e86aa8', outfit: 'gown', top: '#f2c4dd', hat: 'flower', prop: 'wand' },
+  'ডাইনি': { age: 'old', female: true, skin: '#a8c69a', hair: 'ghost', outfit: 'gown', top: '#2c2438', hat: 'witch', eyes: 'big' },
+  'সুপারহিরো': { age: 'adult', body: 'strong', hair: 'spiky', outfit: 'jersey', top: '#2456a8', bottom: 'leggings', bottomColor: '#c8323a', shoes: 'boot', shoeColor: '#c8323a' },
+  'বিড়াল': { age: 'child', species: 'cat', skin: '#e8a13c', hair: 'bald', outfit: 'tshirt', top: '#f4f1ea', bottom: 'shorts', bottomColor: '#c2557a', shoes: 'bare' },
+  'কুকুর': { age: 'child', species: 'dog', skin: '#c98a4b', hair: 'bald', outfit: 'tshirt', top: '#3f8a7a', bottom: 'shorts', bottomColor: '#2f3e57', shoes: 'bare' },
+  'গরু': { age: 'adult', species: 'cow', skin: '#f1ece0', hair: 'bald', outfit: 'vest', top: '#e8e0cc', bottom: 'lungi', bottomColor: '#3e7a3a', shoes: 'bare' },
+  'ছাগল': { age: 'teen', species: 'goat', skin: '#d8cfc0', hair: 'bald', outfit: 'tshirt', top: '#f0b43c', bottom: 'shorts', bottomColor: '#7a4a26', beard: 'goatee', shoes: 'bare' },
+  'পাখি': { age: 'child', species: 'bird', skin: '#7ac7e8', hair: 'bald', outfit: 'tshirt', top: '#e86a2a', bottom: 'shorts', bottomColor: '#2a7a8c', shoes: 'bare' },
+  'রোবট': { age: 'adult', species: 'robot', skin: '#c7d2dc', hair: 'bald', outfit: 'jacket', top: '#7a8794', bottom: 'cargo', bottomColor: '#4a5566', eyes: 'dot', shoes: 'boot', shoeColor: '#37414f' },
+  'এলিয়েন': { age: 'teen', species: 'alien', skin: '#a8dd8a', hair: 'bald', outfit: 'hoodie', top: '#2c4a3a', bottom: 'leggings', bottomColor: '#1c2f24', eyes: 'big', shoes: 'sneaker', shoeColor: '#7ac74f' },
 };
 const KEY_BG = [[/বৃদ্ধাশ্রম/, 'oldage'], [/মসজিদ/, 'mosque'], [/মাদ্রাসা/, 'madrasa'], [/চায়ের দোকান|চা স্টল|চায়ের স্টল/, 'teastall'], [/নদীর ঘাট|ঘাটে|নৌকা/, 'ghat'], [/প্রাসাদ|রাজবাড়ি/, 'palace'], [/রেলস্টেশন|স্টেশন|ট্রেন/, 'station'], [/বিয়েবাড়ি|বিয়ে বাড়ি/, 'wedding'], [/ছাদ/, 'rooftop'], [/খেলার মাঠ/, 'playground'], [/হাটে|হাটবার|সাপ্তাহিক হাট/, 'haat'], [/রান্না|চুলা/, 'kitchen'], [/খাবার টেবিল|খাইতে বস|খেতে বস/, 'dining'], [/শোবার|বিছানা/, 'bedroom'], [/উঠান|উঠোন/, 'yard'], [/দোকান/, 'shop'], [/বাজার/, 'market'], [/স্কুল|ক্লাস/, 'school'], [/হাসপাতাল|ডাক্তার/, 'hospital'], [/অফিস/, 'office'], [/শহর|ঢাকা/, 'city'], [/রাস্তা|রিকশা/, 'road'], [/কবর|গোরস্থান|শ্মশান/, 'graveyard'], [/পুকুর/, 'pond'], [/ক্ষেত|ধানক্ষেত|মাঠে|নদী/, 'field'], [/ঘরে|টিভি দেখ|টিভির সামনে/, 'living']];
 const KEY_LIGHT = [[/ভূত|জ্বিন|অশরীরী|নিশি|পেত্নী/, 'horror'], [/হারিকেন|কুপি|লন্ঠন/, 'lantern'], [/রাত|রাইত|মাঝরাত/, 'night'], [/সন্ধ্যা|বিকাল|বিকেল/, 'evening'], [/ছোটবেলা|মনে পড়|নব্বই/, 'flashback']];
@@ -93,7 +134,7 @@ export const bnDigits = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪�
 // never distorted by a max-height clamp. Backing ≥ CSS size whenever
 // the CSS box itself fits under the cap.
 export function previewBox(aspect, availW, maxH, dpr) {
-  const ratio = aspect === '9:16' ? 9 / 16 : aspect === '1:1' ? 1 : 16 / 9;
+  const ratio = aspectRatioValue(aspect);
   const aw = Math.max(200, Number(availW) || 640);
   const mh = Math.max(200, Number(maxH) || 560);
   let cssW = Math.min(aw, mh * ratio);
@@ -245,6 +286,171 @@ export function vaultBannerModel(info, prevHealthy) {
 // explicit user click, never a silent side effect.
 export function suggestedAspectForModel(model) {
   return model === 'village' ? '9:16' : '16:9';
+}
+
+// ── Aspect ratio: ONE source of truth (requirement #6) ──
+// P.aspect (+ P.aspectLocked) drives preview, scene layout, subtitles,
+// title/chat/info, thumbnail and export. The selectors in step 1, step 2
+// and Export are views of that state, never separate state. A manual
+// choice locks: changing model type then keeps it (with a notice);
+// without a lock, selecting a model applies its default (Village 9:16,
+// others 16:9). "Use model default" unlocks.
+export const ASPECT_OPTIONS = [
+  { value: '16:9', label: '16:9 — YouTube / wide (চওড়া)' },
+  { value: '9:16', label: '9:16 — Shorts / Reels (খাড়া)' },
+  { value: '1:1', label: '1:1 — Square (বর্গ)' },
+  { value: '4:5', label: '4:5 — Feed portrait (ফিড)' },
+];
+export function aspectRatioValue(aspect) {
+  const m = String(aspect || '').match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+  if (!m) return 16 / 9;
+  const r = Number(m[1]) / Number(m[2]);
+  return Number.isFinite(r) && r > 0 ? r : 16 / 9;
+}
+export function normalizeAspect(aspect, fallback = '16:9') {
+  return ASPECT_OPTIONS.some((o) => o.value === aspect) ? aspect : fallback;
+}
+export function resolveModelAspect({ current, locked, modelDefault } = {}) {
+  const def = normalizeAspect(modelDefault);
+  if (locked) return { aspect: normalizeAspect(current, def), locked: true, kept: normalizeAspect(current, def) !== def };
+  return { aspect: def, locked: false, kept: false };
+}
+// Exact export pixels for a resolution tier (720 / 1080 = short side for
+// portrait/square, height for 16:9) — labels always show real W×H.
+export function exportDims(aspect, tier) {
+  const a = normalizeAspect(aspect);
+  const t = [720, 1080].includes(Number(tier)) ? Number(tier) : 720;
+  const even = (v) => Math.max(2, Math.round(v) & ~1);
+  if (a === '16:9') return [even((t * 16) / 9), t];
+  if (a === '9:16') return [t, even((t * 16) / 9)];
+  if (a === '4:5') return [t, even((t * 5) / 4)];
+  return [t, t];
+}
+export function resolutionOptions(aspect) {
+  return [720, 1080].map((t) => { const [w, h] = exportDims(aspect, t); return { value: String(t), label: `${t}p · ${w}×${h}`, w, h }; });
+}
+export function thumbDims(aspect) {
+  const a = normalizeAspect(aspect);
+  return exportDims(a, a === '16:9' || a === '9:16' ? 720 : 1080);
+}
+// Visible slice of the 1600×900 world for a frame aspect (bg cover-crop,
+// never stretch): portrait/square see the full height, narrower width.
+export function visibleWorld(aspect) {
+  const r = aspectRatioValue(normalizeAspect(aspect));
+  if (r >= 16 / 9) return { bw: 1600, bh: 1600 / r };
+  return { bw: 900 * r, bh: 900 };
+}
+export function coverRect(srcW, srcH, dstW, dstH) {
+  const scale = Math.max(dstW / Math.max(1, srcW), dstH / Math.max(1, srcH));
+  const w = srcW * scale; const h = srcH * scale;
+  return { x: (dstW - w) / 2, y: (dstH - h) / 2, w, h, scale };
+}
+// Reflow a cast into the aspect's safe area: relative order and manual
+// spacing are preserved (compressed toward centre), scale shrinks only
+// as much as containment needs, and every character's body box
+// (halfWidth at the returned scale) stays inside the visible world.
+export function castLayoutForAspect(xs, aspect, opts = {}) {
+  const list = (Array.isArray(xs) && xs.length ? xs : [0.5]).map((x) => (Number.isFinite(Number(x)) ? Math.max(0.02, Math.min(0.98, Number(x))) : 0.5));
+  const n = list.length;
+  const { bw, bh } = visibleWorld(aspect);
+  const margin = 36;
+  const halfAt1 = Number(opts.halfAt1) > 0 ? Number(opts.halfAt1) : 88;
+  const maxSize = Math.max(0.6, Math.min(1.5, Number(opts.maxSize) || 1));
+  let scale = Number(opts.baseScale) > 0 ? Number(opts.baseScale) : (n <= 2 ? 1.45 : n === 3 ? 1.35 : n === 4 ? 1.2 : Math.max(0.55, 5.6 / n));
+  const avail = Math.max(80, bw - margin * 2);
+  // shrink until the row (with slight arm overlap allowed) fits
+  for (let i = 0; i < 60; i += 1) {
+    const half = halfAt1 * scale * maxSize;
+    const need = n === 1 ? half * 2 : (n - 1) * half * 2 * 0.68 + half * 2;
+    if (need <= avail || scale <= 0.32) break;
+    scale *= 0.96;
+  }
+  const half = halfAt1 * scale * maxSize;
+  const lo = 800 - bw / 2 + margin + half;
+  const hi = 800 + bw / 2 - margin - half;
+  const order = list.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]);
+  let pos;
+  if (n === 1) {
+    pos = [Math.max(lo, Math.min(hi, 800 + (list[0] - 0.5) * Math.min(avail, 700)))];
+  } else {
+    const span = Math.max(0, hi - lo);
+    const raw = order.map(([x]) => x);
+    const rawSpan = raw[n - 1] - raw[0];
+    // manual spread mapped onto the safe span; identical x → even slots
+    pos = rawSpan > 0.01
+      ? raw.map((x) => lo + ((x - raw[0]) / rawSpan) * Math.min(span, Math.max(span * 0.55, rawSpan * 1600 * (bw / 1600))))
+      : raw.map((_, i) => lo + (span * i) / (n - 1));
+    const minGap = half * 2 * 0.68;
+    for (let i = 1; i < n; i += 1) pos[i] = Math.max(pos[i], pos[i - 1] + minGap);
+    if (pos[n - 1] > hi) { pos[n - 1] = hi; for (let i = n - 2; i >= 0; i -= 1) pos[i] = Math.min(pos[i], pos[i + 1] - minGap); }
+    pos = pos.map((x) => Math.max(lo, Math.min(hi, x)));
+    // centre the row when it does not fill the safe span
+    const shift = (lo + hi) / 2 - (pos[0] + pos[n - 1]) / 2;
+    if (pos[0] + shift >= lo - 0.5 && pos[n - 1] + shift <= hi + 0.5) pos = pos.map((x) => x + shift);
+  }
+  const positions = new Array(n);
+  order.forEach(([, orig], rank) => { positions[orig] = n === 1 ? pos[0] : pos[rank]; });
+  return { positions, scale, halfWidth: half, visible: { bw, bh }, safe: { left: 800 - bw / 2 + margin, right: 800 + bw / 2 - margin } };
+}
+// Subtitle/karaoke metrics for any frame size: safe side margins and a
+// font that cannot overflow the width; bottom lift keeps captions above
+// the lower safe edge (portrait gets extra room for platform UI).
+export function subtitleLayout(W, H, mode, subSize = 1) {
+  const w = Math.max(160, Number(W) || 1280); const h = Math.max(160, Number(H) || 720);
+  const u = w >= h ? h / 900 : w / 720;
+  const safe = Math.max(20 * u, w * 0.07);
+  const ss = Math.max(0.7, Math.min(1.5, Number(subSize) || 1));
+  const fontSize = Math.min(34 * u * ss, w * 0.062);
+  return {
+    u, safe, fontSize,
+    karaokeFontSize: fontSize * 1.25,
+    maxWidth: Math.max(80, w - safe * 2),
+    bubbleMaxWidth: Math.min(w - safe * 2, 560 * u),
+    bottomLift: w < h ? h * (mode === 'karaoke' ? 0.19 : 0.17) : (mode === 'karaoke' ? 92 * u : 60 * u),
+    maxLines: mode === 'bubble' ? 3 : 2,
+  };
+}
+// Word wrap with long-word breaking (a single very long word used to
+// overflow the frame). measure(text) → px width at the current font.
+export function wrapTextLines(text, maxWidth, measure) {
+  const maxW = Math.max(20, Number(maxWidth) || 200);
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = []; let line = '';
+  const pushLong = (word) => {
+    let rest = word;
+    while (rest && measure(rest) > maxW) {
+      let cut = rest.length;
+      while (cut > 1 && measure(rest.slice(0, cut)) > maxW) cut -= 1;
+      lines.push(rest.slice(0, cut)); rest = rest.slice(cut);
+    }
+    return rest;
+  };
+  words.forEach((word) => {
+    const tst = line ? `${line} ${word}` : word;
+    if (measure(tst) <= maxW) { line = tst; return; }
+    if (line) lines.push(line);
+    line = measure(word) > maxW ? pushLong(word) : word;
+  });
+  if (line) lines.push(line);
+  return lines;
+}
+// One validation path for every export choice (persisted, restored or
+// typed): unknown values fall back, range decimals floor/clamp.
+export function validateExportSettings(input, sceneCount) {
+  const v = input && typeof input === 'object' ? input : {};
+  const aspect = normalizeAspect(v.aspect);
+  const res = [720, 1080].includes(Number(v.res)) ? String(Number(v.res)) : '720';
+  const fps = [24, 30, 60].includes(Number(v.fps)) ? Number(v.fps) : 24;
+  const format = ['mp4', 'webm'].includes(v.format) ? v.format : 'mp4';
+  const quality = ['medium', 'high'].includes(v.quality) ? v.quality : 'medium';
+  const range = sanitizeExportRange(v.from, v.to, sceneCount);
+  const [w, h] = exportDims(aspect, res);
+  return { aspect, res, fps, format, quality, from: range.i0 + 1, to: range.i1 + 1, i0: range.i0, i1: range.i1, adjusted: range.adjusted, w, h };
+}
+export function countSilentLines(scenes, voicedFlags, voiceMode) {
+  if (voiceMode === 'upload') return 0;
+  const list = Array.isArray(scenes) ? scenes : [];
+  return list.filter((sc, i) => sc && ['story', 'info', 'chat'].includes(sc.type) && String(sc.text || '').replace(/^\s*[^:：\n]{1,24}[:：]\s*/, '').trim() && !(voicedFlags && voicedFlags[i])).length;
 }
 
 // Voice "থামান" (stop) button: visible ONLY while a voice batch is
@@ -424,9 +630,9 @@ export function sanitizeLoadedProject(j, validVoices) {
   return {
     ...j,
     name: str(j.name, str(storyIn.title)),
-    aspect: ['16:9', '9:16', '1:1'].includes(j.aspect) ? j.aspect : undefined,
-    model: ['family', 'village', 'horror', 'explainer'].includes(j.model) ? j.model : 'family',
-    genre: ['family', 'village', 'love', 'comedy', 'moral', 'islamic', 'motivation', 'horror', 'mystery', 'business', 'finance', 'explainer', 'history'].includes(j.genre) ? j.genre : 'family',
+    aspect: ASPECT_OPTIONS.some((o) => o.value === j.aspect) ? j.aspect : (j.exportSettings && ASPECT_OPTIONS.some((o) => o.value === j.exportSettings.aspect) ? j.exportSettings.aspect : undefined),
+    aspectLocked: typeof j.aspectLocked === 'boolean' ? j.aspectLocked : undefined,
+    ...coherentModelGenre(j.model, j.genre),
     chars, scenes, settings,
     story: { ...storyIn, idea: str(storyIn.idea), title: str(storyIn.title), seo, thumb: { title: str(thumbIn.title), sub: str(thumbIn.sub) } },
   };
@@ -454,62 +660,46 @@ export function estimateSpokenDuration(scenes, textOf) {
   return estimateScenesDuration(scenes, textOf);
 }
 
-function demoProject(model = 'family') {
-  if (model === 'village') return villageDemoProject();
-  const chars = DEMO_CHARS().map((c, i) => ({ ...c, voice: c.female ? VOICES.female[i % 5] : VOICES.male[i % 5], voiceStyle: '' }));
-  const cast = (ids, ex = {}) => ids.map((cid, i) => ({ cid, x: layoutX(ids.length)[i], expr: ex[cid] || 'neutral', pose: 'idle', dir: layoutX(ids.length)[i] < 0.5 ? 1 : -1, enter: 'none' }));
-  const list = [
-    baseScene({ type: 'title', text: 'জানালার ওপাশের টিভি', emotion: 'নব্বইয়ের দশকের এক টিভির গল্প', bg: 'yard', end: 3 }),
-    baseScene({ text: 'নব্বইয়ের দশকের কথা। আমাগো গ্রামে তখন একটাই টিভি আছিলো।', bg: 'yard', cast: cast(['rafi']), trans: 'fade' }),
-    baseScene({ text: 'পড়ালেখা শেষ কর, তারপর টিভি!', speaker: 'abba', bg: 'living', cast: cast(['abba', 'rafi'], { abba: 'angry', rafi: 'sad' }) }),
-    baseScene({ text: 'থাক, পোলাপান মানুষ, একটু দেখুক।', speaker: 'amma', bg: 'living', cast: cast(['abba', 'amma', 'rafi'], { amma: 'happy', rafi: 'happy' }) }),
-    baseScene({ text: 'সেই রাইতে হারিকেনের আলোয় পড়তে বসলাম, কিন্তু মন পইড়া আছিলো টিভির দিকে।', bg: 'hut', light: 'lantern', cast: cast(['rafi'], { rafi: 'worried' }), cam: 'zoomIn' }),
-    baseScene({ type: 'info', text: 'তখনকার একটা সাদাকালো টিভির দাম আছিলো অনেক।', info: { title: 'তখনকার হিসাব', layout: 'icons', lines: 'house|গ্রামে ১টা টিভি\nmoney|দাম ৬,০০০ টাকা\nperson|৪০ জন দর্শক\nclock|সপ্তাহে ১টা সিনেমা' } }),
-    baseScene({ text: 'ভাইয়া, আইজ রাইতে সিনেমা আছে!', speaker: 'mitu', bg: 'yard', light: 'evening', cast: cast(['mitu', 'rafi'], { mitu: 'happy', rafi: 'surprised' }), trans: 'fade' }),
-    baseScene({ type: 'outro', text: '', end: 4 }),
-  ];
-  let acc = 0; list.forEach((s) => { const d = estimateSceneSeconds(s); s.start = acc; s.end = acc + d; acc += d; });
-  return { name: 'জানালার ওপাশের টিভি', aspect: '16:9', model, genre: 'family', chars, scenes: list, story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'জানালার ওপাশের টিভি', seo: null, thumb: { title: 'জানালার ওপাশের টিভি', sub: 'পুরা গল্প' } }, settings: { subs: 'auto', subSize: 1, watermark: '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'warm storyteller, calm', autoLook: true, gestures: true, episode: 1, episodeBadge: true } };
-}
-
-// গ্রামের গল্প demo: narration-only, waist-up, chat moment, পর্ব badge —
-// the exact shape AI ingest produces for this model, so the model preview
-// card and a fresh project both show the real look.
-function villageDemoProject() {
-  const base = DEMO_CHARS();
-  const chars = [
-    { ...base[0], name: 'আব্বা', outfit: 'panjabi', top: '#f1ece0', beard: 'white', gamcha: 'none', prop: 'envelope', voice: VOICES.male[0], voiceStyle: '' },
-    { ...base[1], voice: VOICES.female[0], voiceStyle: '' },
-    { ...base[2], name: 'আমি', voice: VOICES.male[1], voiceStyle: '' },
-    { id: 'sir', name: 'স্যার', rig: 'round', age: 'adult', female: false, skin: '#eec39a', hair: 'side', hairColor: '#1b1410', outfit: 'panjabi', top: '#e8dfc8', bottom: 'pajama', bottomColor: '#ffffff', glasses: true, beard: 'mustache', gamcha: 'none', bindi: false, ghost: false, prop: 'redpen', voice: VOICES.male[2], voiceStyle: '' },
-    { id: 'chatro', name: 'ছাত্র', rig: 'round', age: 'teen', female: false, skin: '#e0ac7e', hair: 'short', hairColor: '#1b1410', outfit: 'school', top: '#ffffff', bottom: 'pants', bottomColor: '#25344f', glasses: false, beard: 'none', gamcha: 'none', bindi: false, ghost: false, prop: 'book', voice: VOICES.male[3], voiceStyle: '' },
-  ];
-  const cast = (ids, ex = {}, poses = {}) => ids.map((cid, i) => ({ cid, x: layoutX(ids.length)[i], expr: ex[cid] || 'neutral', pose: poses[cid] || 'idle', dir: layoutX(ids.length)[i] < 0.5 ? 1 : -1, enter: 'none' }));
-  const list = [
-    baseScene({ type: 'title', text: 'বাবার শেষ চিঠি', emotion: 'যে চিঠিটা আমি কোনোদিন খুলি নাই…', bg: 'yard', end: 3 }),
-    baseScene({ text: 'বাবা চুপচাপ উঠোনে বসে ছেলের ফোনের অপেক্ষায়…', bg: 'yard', cast: cast(['abba'], { abba: 'sad' }) }),
-    baseScene({ text: 'স্যার লাল কলমে খাতা দেখতেন, আর বলতেন — মানুষ হ আগে।', bg: 'school', cast: cast(['sir', 'chatro'], { sir: 'neutral', chatro: 'happy' }, { sir: 'point' }) }),
-    baseScene({ text: 'নদীর ঘাটে মা দাঁড়িয়ে থাকত, নৌকা আসলেই হাসত।', bg: 'ghat', light: 'evening', cast: cast(['amma', 'abba'], { amma: 'happy', abba: 'neutral' }) }),
-    baseScene({
-      type: 'chat', text: 'গ্রুপে সবাই আছে, শুধু আব্বাই নেই…', bg: 'yard', cast: cast(['rafi'], { rafi: 'sad' }, { rafi: 'phone' }),
-      chat: {
-        kind: 'group', title: 'আব্বার খরচ', members: '৪ জন সদস্য',
-        messages: [
-          { name: 'বড় ছেলে', text: 'আব্বার ওষুধের টাকা পাঠালাম।', mine: false },
-          { name: 'আমি', text: 'আলহামদুলিল্লাহ। আমি বাজার করব।', mine: true },
-          { name: 'মেয়ে', text: 'আব্বা খেয়েছেন তো ঠিকমতো?', mine: false },
-          { name: 'মা', text: 'তোরা চিন্তা করিস না, আমি আছি।', mine: false },
-        ],
-      },
-    }),
-    baseScene({ text: 'বৃদ্ধাশ্রমের বারান্দায় বাবা একা বসে ছিলেন, হাতে সেই চিঠি।', bg: 'oldage', light: 'evening', cast: cast(['abba'], { abba: 'cry' }, { abba: 'sit' }) }),
-    baseScene({ type: 'outro', text: '', end: 4 }),
-  ];
+// Demo project for ONE unified model type (genre key). Legacy calls
+// with a render-model name map to that model's default type. Every
+// type has its own original demo story (cartoon_demos.js) with
+// coherent genre/model/aspect/settings — horror/explainer no longer
+// load the family story in a different skin.
+function demoProject(typeKey = 'family') {
+  const key = DEMO_STORIES[typeKey] ? typeKey : (MODEL_TYPES[typeKey] ? typeKey : ({ village: 'village', horror: 'horror', explainer: 'explainer' }[typeKey] || 'family'));
+  const demo = DEMO_STORIES[key] || DEMO_STORIES.family;
+  const type = MODEL_TYPES[key] || MODEL_TYPES.family;
+  const chars = demo.chars.map(([id, name, preset], i) => {
+    const base = { ...(PRESETS[preset] || {}), id, name };
+    const ch = newChar(base);
+    ch.voice = ch.female ? VOICES.female[i % VOICES.female.length] : VOICES.male[i % VOICES.male.length];
+    ch.voiceStyle = '';
+    if (type.model === 'explainer' && !ch.ghost) ch.rig = 'stick';
+    if (key === 'village' && id === 'abba') ch.prop = 'envelope';
+    if (key === 'village' && id === 'sir') ch.prop = 'redpen';
+    if (key === 'village' && id === 'chatro') ch.prop = 'book';
+    return ch;
+  });
+  const castOf = (ids, opts = {}) => (ids || []).map((cid, i) => ({ cid, x: layoutX(ids.length)[i], expr: (opts.expr || {})[cid] || 'neutral', pose: (opts.pose || {})[cid] || 'idle', dir: layoutX(ids.length)[i] < 0.5 ? 1 : -1, enter: 'none' }));
+  const list = demo.scenes.map(([text, speaker, bg, castIds, opts = {}]) => baseScene({
+    type: opts.type || 'story', text, speaker: type.model === 'village' ? '' : (speaker || ''),
+    emotion: opts.type === 'title' ? demo.hook : '', bg, light: opts.light || (type.model === 'horror' && opts.type === 'story' ? 'horror' : 'day'),
+    cast: castOf(castIds, opts), cam: opts.cam || 'auto', trans: opts.trans || (type.model === 'village' ? 'cut' : 'cut'),
+    sfx: opts.sfx || 'none', particles: opts.particles || 'auto',
+    info: opts.info || { title: '', layout: 'icons', lines: '' },
+    chat: opts.chat || { kind: 'group', title: '', members: '', messages: [] },
+    end: opts.type === 'title' ? 3 : opts.type === 'outro' ? 4 : 3,
+  }));
   let acc = 0; list.forEach((sc) => { const d = estimateSceneSeconds(sc); sc.start = acc; sc.end = acc + d; acc += d; });
+  const village = type.model === 'village';
   return {
-    name: 'বাবার শেষ চিঠি', aspect: '9:16', model: 'village', genre: 'village', chars, scenes: list,
-    story: { idea: '', minutes: 3, lang: 'dhaka', nChars: 3, title: 'বাবার শেষ চিঠি', hook: 'যে চিঠিটা আমি কোনোদিন খুলি নাই…', seo: null, thumb: { title: 'বাবার শেষ চিঠি!', sub: 'পর্ব ১' } },
-    settings: { subs: 'auto', subSize: 1, watermark: '', channel: 'আপনার চ্যানেল', musicVol: 0.15, narratorVoice: 'Charon', narratorStyle: 'emotional first-person storyteller, slow, voice breaking', autoLook: true, gestures: false, episode: 1, episodeBadge: true },
+    name: demo.title, aspect: type.aspect, aspectLocked: false, model: type.model, genre: key, chars, scenes: list,
+    story: { idea: '', minutes: 'auto', lang: 'dhaka', nChars: 'auto', genreMode: 'auto', withVoice: false, title: demo.title, hook: demo.hook, seo: null, thumb: { title: demo.title, sub: demo.sub } },
+    settings: {
+      subs: 'auto', subSize: 1, watermark: village ? '' : '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15,
+      narratorVoice: 'Charon', narratorStyle: village ? 'emotional first-person storyteller, slow, voice breaking' : 'warm storyteller, calm',
+      autoLook: true, gestures: !village, episode: 1, episodeBadge: true,
+    },
   };
 }
 
@@ -538,17 +728,24 @@ export function mount(root) {
   let playing = false; let t = 1.6; let raf = 0; let liveAc = null; let t0 = 0; let abort = null; let aiAbort = null; let voiceAbort = null; let regenCtl = null; let previewAc = null;
   let aiRunning = false; // one AI story build at a time (double-click race)
   let preVillage = null; // settings snapshot restored when leaving village
+  const busyReason = () => (abort ? 'export' : aiRunning ? 'story generation' : voiceState === 'running' ? 'voice generation' : null);
+  const busyGuard = (what) => { const b = busyReason(); if (!b) return false; st.textContent = `⚠ ${b} is running — stop/finish it before ${what}. (আগে চলমান কাজ থামান)`; return true; };
+  const persistPreVillage = () => { P.preVillage = preVillage ? { subs: preVillage.subs, gestures: preVillage.gestures, watermark: preVillage.watermark, narratorStyle: preVillage.narratorStyle, trans: Object.fromEntries(preVillage.trans || []) } : null; };
+  const restorePreVillage = () => { const pv = P.preVillage; preVillage = pv && typeof pv === 'object' ? { subs: pv.subs, gestures: pv.gestures, watermark: pv.watermark, narratorStyle: pv.narratorStyle, trans: new Map(Object.entries(pv.trans || {})) } : null; };
   let aiCharDesc = ''; let previewExpr = 'neutral'; // survive panel re-renders
   let liveMusicGain = null; let scrubActive = false; let seekTimer = 0; let thumbColor = '#ffd400'; let vaultKeyInfoFailed = false; let restoredAutosave = false;
   let voiceState = 'idle'; // idle | running | complete | error | cancelled — drives the থামান button
   // User-edited thumbnail fields are dirty-flagged and never overwritten
   // by AI suggestions or panel re-renders (voice gen used to revert them).
   const thumbDirty = { title: false, sub: false };
-  let userSetFormat = false; // aspect select touched by the user
   let lastExport = null; // { url, name, size, meta } — kept for re-download
   let lastTlSel = -1;
   const undoStack = []; // scene-structure undo (delete / auto-arrange)
   let pendingDeleteId = null; // scene awaiting in-page delete confirmation
+  let pendingReplace = null; // {kind:'demo'|'blank', key} awaiting replace confirmation
+  let sceneSearch = ''; // scene list filter text
+  let pendingStories = []; let pendingStoryIdx = -1; // AI story previews awaiting Confirm (project untouched until then)
+  let cleanSnapshot = ''; // scenes/chars/story hash at last load/demo/blank
   // Autosave restore (audit C-2): scenes/chars/story/settings/export
   // choices come back after a refresh. Audio buffers do not (see
   // serializeAutosave) — the restore notice below says so plainly.
@@ -565,10 +762,10 @@ export function mount(root) {
   try { const savedName = localStorage.getItem('cartoonProjectName'); if (savedName && !restoredAutosave) P.name = savedName; } catch { /* storage unavailable */ }
   const saveProjectName = () => { try { localStorage.setItem('cartoonProjectName', P.name || ''); } catch { /* storage unavailable */ } };
   let lastAutosaveJson = ''; let autosaveWarned = false;
-  const currentExportSettings = () => { const el = (k) => { const x = root.querySelector(`[data-x="${k}"]`); return x ? x.value : undefined; }; return { aspect: P.aspect || el('aspect'), res: el('res'), fps: el('fps'), format: el('format'), quality: el('quality'), from: el('from'), to: el('to'), thumbColor: P.settings.thumbColor || thumbColor }; };
+  const currentExportSettings = () => { const el = (k) => { const x = root.querySelector(`[data-x="${k}"]`); return x ? x.value : undefined; }; return { aspect: normalizeAspect(P.aspect), aspectLocked: !!P.aspectLocked, res: el('res'), fps: el('fps'), format: el('format'), quality: el('quality'), from: el('from'), to: el('to'), thumbColor: P.settings.thumbColor || thumbColor }; };
   const saveAutosave = (force) => {
     try {
-      const payload = serializeAutosave({ version: 2, ...P, aspect: P.aspect || (root.querySelector('[data-x="aspect"]') || {}).value }, currentExportSettings(), Date.now());
+      const payload = serializeAutosave({ version: 2, ...P, aspect: normalizeAspect(P.aspect), aspectLocked: !!P.aspectLocked }, currentExportSettings(), Date.now());
       if (!force && payload.replace(/"savedAt":\d+/, '') === lastAutosaveJson) return;
       localStorage.setItem('cartoonAutosave', payload);
       lastAutosaveJson = payload.replace(/"savedAt":\d+/, '');
@@ -578,15 +775,15 @@ export function mount(root) {
   };
   const applyExportSettings = (x) => {
     if (!x || typeof x !== 'object') return;
-    ['aspect', 'res', 'fps', 'format', 'quality', 'from', 'to'].forEach((k) => { const el = root.querySelector(`[data-x="${k}"]`); if (el && x[k] != null && [...el.options || []].some((o) => o.value === String(x[k]))) el.value = String(x[k]); else if (el && (k === 'from' || k === 'to') && x[k] != null) el.value = x[k]; });
-    if (x.aspect && ['16:9', '9:16', '1:1'].includes(x.aspect)) { P.aspect = x.aspect; userSetFormat = true; }
-    P.settings.export = { ...(P.settings.export || {}), ...Object.fromEntries(['res', 'fps', 'format', 'quality', 'from', 'to'].filter((k) => x[k] != null).map((k) => [k, x[k]])) };
+    const v = validateExportSettings({ aspect: x.aspect || P.aspect, res: x.res, fps: x.fps, format: x.format, quality: x.quality, from: x.from, to: x.to }, Math.max(1, P.scenes.length));
+    if (x.aspect) { P.aspect = v.aspect; if (typeof x.aspectLocked === 'boolean') P.aspectLocked = x.aspectLocked; }
+    P.settings.export = { ...(P.settings.export || {}), res: v.res, fps: String(v.fps), format: v.format, quality: v.quality, from: String(v.from), to: String(v.to) };
     if (typeof x.thumbColor === 'string' && /^#[0-9a-f]{6}$/i.test(x.thumbColor)) { thumbColor = x.thumbColor; P.settings.thumbColor = x.thumbColor; }
     const thC = root.querySelector('.thC'); if (thC) thC.value = thumbColor;
   };
-  const bgCache = new Map();
+  const bgCache = new Map(); const bgCacheSet = (k, v) => { bgCache.set(k, v); while (bgCache.size > 48) bgCache.delete(bgCache.keys().next().value); };
   const vis = () => P.scenes;
-  const STEPS = [['model', '1 Model (মডেল)'], ['story', '2 Story AI (গল্প)'], ['chars', '3 Characters (চরিত্র)'], ['voice', '4 Voice (ভয়েস)'], ['scenes', '5 Edit scenes (দৃশ্য)'], ['export', '6 Export (এক্সপোর্ট)']];
+  const STEPS = [['model', '1 Model type (মডেল টাইপ)'], ['story', '2 Story AI (গল্প)'], ['chars', '3 Characters (চরিত্র)'], ['voice', '4 Voice (ভয়েস)'], ['scenes', '5 Edit scenes (দৃশ্য)'], ['export', '6 Export (এক্সপোর্ট)']];
   root.innerHTML = `<div class="split" style="grid-template-columns:400px minmax(0,1fr)"><div>
     <div class="card" style="padding:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${STEPS.map(([k, n], i) => `<button class="${i ? 'sec' : ''} small" data-tab="${k}">${n}</button>`).join('')}</div>
     ${STEPS.map(([k], i) => `<div class="tabp" data-p="${k}" ${i ? 'hidden' : ''}></div>`).join('')}
@@ -595,7 +792,7 @@ export function mount(root) {
       <div class="fmtNotice small" hidden style="margin-top:8px;padding:8px;border-radius:8px;background:#fff7e0;color:#5a4300"></div>
       <div class="row" style="align-items:center;margin-top:8px"><button data-a="play">▶ Play (চালান)</button><input type="range" class="scrub" min="0" max="1000" value="0" style="flex:1"><span class="small tm" style="min-width:110px;text-align:right">0:00</span></div>
       <div class="tl" style="height:58px;margin-top:8px;background:var(--sf-soft,#f1f5f9);border-radius:10px;overflow-x:auto;overflow-y:hidden;cursor:pointer" title="Timeline — scroll sideways to see all scenes (টাইমলাইন)"></div>
-      <div class="small muted st" style="margin-top:6px;word-break:break-word">Step 1: pick a model → Step 2: write a story idea and let AI build the full story. (ধাপ ১: মডেল বাছুন।)</div></div>
+      <div class="small muted st" style="margin-top:6px;word-break:break-word">Step 1: pick a model type → Step 2: write a story idea and let AI build the full story. (ধাপ ১: মডেল টাইপ বাছুন।)</div></div>
   </div></div>`;
   const $ = (s) => U.$(s, root); const st = $('.st'); const pv = $('.pv'); const pc = pv.getContext('2d');
   // Fixed error bar: status errors used to render only inside the sticky
@@ -625,27 +822,52 @@ export function mount(root) {
     const box = $('.fmtNotice'); if (!box) return;
     if (!suggested || suggested === aspect()) { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
-    box.innerHTML = `The <b>${suggested}</b> format usually suits this model — your ${userSetFormat ? 'chosen' : 'current'} format <b>${aspect()}</b> was left unchanged. <button class="sec small" data-a="applyFmt" style="margin-left:6px">Use ${suggested}</button> <button class="sec small" data-a="keepFmt">Keep as is (এভাবেই থাক)</button>`;
-    U.$('[data-a="applyFmt"]', box).onclick = () => { setAspect(suggested); userSetFormat = true; P.aspect = suggested; box.hidden = true; st.textContent = `Format set to ${suggested}.`; draw(); };
+    box.innerHTML = `The <b>${suggested}</b> format usually suits this model — your ${P.aspectLocked ? 'chosen' : 'current'} format <b>${aspect()}</b> was left unchanged. <button class="sec small" data-a="applyFmt" style="margin-left:6px">Use ${suggested}</button> <button class="sec small" data-a="keepFmt">Keep as is (এভাবেই থাক)</button>`;
+    U.$('[data-a="applyFmt"]', box).onclick = () => { setAspect(suggested, { locked: true, notice: true }); box.hidden = true; };
     U.$('[data-a="keepFmt"]', box).onclick = () => { box.hidden = true; };
   }
   const showTab = (k) => { U.$$('[data-tab]', root).forEach((x) => x.classList.toggle('sec', x.dataset.tab !== k)); U.$$('.tabp', root).forEach((p) => { p.hidden = p.dataset.p !== k; }); if (k === 'voice') renderVoice(); };
   U.$$('[data-tab]', root).forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
   (async () => { if (!document.getElementById('sfcs-font')) { const l = document.createElement('link'); l.id = 'sfcs-font'; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(FONT)}:wght@500;700&family=Baloo+Da+2:wght@700;800&display=swap`; document.head.append(l); } try { await Promise.race([document.fonts.load(`700 40px "${FONT}"`, 'অআ'), U.sleep(3000)]); } catch { /* offline */ } bgCache.clear(); draw(); renderModel(); })();
 
+  root.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('[data-aspect-select]')) setAspect(e.target.value, { locked: true, notice: true, rerender: true }); });
+  root.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-a="aspectDefault"]'); if (b) setAspect(suggestedAspectForModel(P.model), { locked: false, notice: true, rerender: true }); });
   const charById = (id) => P.chars.find((c) => c.id === id);
   const total = () => (vis().length ? Math.max(...vis().map((s) => s.end)) : 1);
   const sceneAt = (tt) => { const sc = vis(); for (let i = 0; i < sc.length; i += 1) if (tt < sc[i].end) return i; return sc.length - 1; };
-  const aspect = () => { const el = $('[data-x="aspect"]'); return el ? el.value : '16:9'; };
-  const dims = (h) => { const a = aspect(); if (a === '9:16') return [h, Math.round((h * 16) / 9) & ~1]; if (a === '1:1') return [h, h]; return [Math.round((h * 16) / 9) & ~1, h]; };
-  const bgImg = (id, night, warm = false, color = '') => { const k = `${id}|${night}|${warm}|${color}|${P.model}`; if (!bgCache.has(k)) { const c = U.canvas(WW, WH); drawBg(c.getContext('2d'), id, night, { style: P.model, warm, color: color || undefined }); bgCache.set(k, c); } return bgCache.get(k); };
+  const aspect = () => normalizeAspect(P.aspect);
+  const dims = (tier) => exportDims(aspect(), tier);
+  const aspectSelectorHtml = (where) => `<div class="card col" style="padding:8px"><label>📐 Aspect ratio — choose first, before the story (আগে অনুপাত বাছুন)<select data-aspect-select="${where}" ${where === 'export' ? 'data-x="aspect"' : ''}>${ASPECT_OPTIONS.map((o) => `<option value="${o.value}" ${aspect() === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}</select></label><div class="small muted">${P.aspectLocked ? '🔒 Your choice is locked — changing the model type will not change it.' : `Model default: ${suggestedAspectForModel(P.model)} — picking a ratio here locks your choice.`} Preview, characters, subtitles, thumbnail and export all use this ratio. (সব জায়গায় একই অনুপাত)</div>${P.aspectLocked && aspect() !== suggestedAspectForModel(P.model) ? `<button class="sec small" data-a="aspectDefault">Use model default ${suggestedAspectForModel(P.model)} (মডেলের ডিফল্ট)</button>` : ''}</div>`;
+  function syncAspectUi() {
+    U.$$('[data-aspect-select]', root).forEach((el) => { el.value = aspect(); });
+    const resEl = root.querySelector('[data-x="res"]');
+    if (resEl) { const keep = resEl.value || '720'; resEl.innerHTML = resolutionOptions(aspect()).map((o) => `<option value="${o.value}">${o.label}</option>`).join(''); resEl.value = ['720', '1080'].includes(keep) ? keep : '720'; }
+    const th = root.querySelector('[data-a="thumb"]'); if (th) { const [tw, thh] = thumbDims(aspect()); th.textContent = `Thumbnail PNG ${aspect()} (${tw}×${thh})`; }
+  }
+  function setAspect(v, opts = {}) {
+    if (abort && !opts.force) { st.textContent = '⚠ Export is running — cancel/finish it before changing aspect ratio. (এক্সপোর্ট চলছে)'; syncAspectUi(); return; }
+    const next = normalizeAspect(v, aspect());
+    const changed = next !== aspect();
+    P.aspect = next;
+    if (typeof opts.locked === 'boolean') P.aspectLocked = opts.locked;
+    syncAspectUi();
+    if (changed) {
+      invalidateExport();
+      if (opts.notice) st.textContent = `⚠ Aspect ratio changed to ${next} — characters, subtitles and background reflowed inside the safe area. Check the preview before exporting. (অনুপাত বদলেছে, প্রিভিউ দেখে নিন)`;
+      const nb = $('.fmtNotice'); if (nb) nb.hidden = true;
+    }
+    draw();
+    if (opts.rerender) { renderModel(); renderStory(); syncExport(); }
+  }
+  const bgImg = (id, night, warm = false, color = '') => { const k = `${id}|${night}|${warm}|${color}|${P.model}`; if (!bgCache.has(k)) { const c = U.canvas(WW, WH); drawBg(c.getContext('2d'), id, night, { style: P.model, warm, color: color || undefined }); bgCacheSet(k, c); } return bgCache.get(k); };
   // গ্রামের গল্প fake depth of field: the background is painted once at
   // third resolution and upscaled with smoothing when drawn, so it sits
   // soft behind the sharp characters. Deterministic (no ctx.filter), so
   // preview, export and thumbnails match frame for frame; ambient bg
   // motion is intentionally frozen — the calm preset.
-  const bgImgSoft = (id, night, warm = false, color = '') => { const k = `soft|${id}|${night}|${warm}|${color}|${P.model}`; if (!bgCache.has(k)) { const c = U.canvas(Math.round(WW / 3), Math.round(WH / 3)); const x = c.getContext('2d'); x.scale(1 / 3, 1 / 3); drawBg(x, id, night, { style: P.model, warm, color: color || undefined }); bgCache.set(k, c); } return bgCache.get(k); };
-  const subsMode = () => (P.settings.subs === 'auto' ? { family: 'bubble', village: 'karaoke', horror: 'bubble', explainer: 'karaoke' }[P.model] : P.settings.subs);
+  const bgImgSoft = (id, night, warm = false, color = '') => { const k = `soft|${id}|${night}|${warm}|${color}|${P.model}`; if (!bgCache.has(k)) { const c = U.canvas(Math.round(WW / 2), Math.round(WH / 2)); const x = c.getContext('2d'); x.scale(1 / 2, 1 / 2); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; drawBg(x, id, night, { style: P.model, warm, color: color || undefined }); bgCacheSet(k, c); } return bgCache.get(k); };
+  const subsMode = (sc) => (sc && sc.subs && sc.subs !== 'auto' ? sc.subs : P.settings.subs === 'auto' ? { family: 'bubble', village: 'karaoke', horror: 'bubble', explainer: 'karaoke' }[P.model] : P.settings.subs);
+  const sceneSubText = (sc) => (sc && sc.subText && sc.subText.trim() ? sc.subText.trim() : stripName(sc ? sc.text : '').trim());
   const autoParticles = (sc) => { if (sc.particles && sc.particles !== 'auto') return sc.particles; if (sc.sfx === 'rain') return 'rain'; if (sc.light === 'horror') return 'fog'; if ((sc.light === 'night' || sc.light === 'lantern') && isOutdoor(sc.bg)) return 'fireflies'; if (P.model === 'explainer') return 'none'; if (P.model === 'village' && (sc.light === 'day' || sc.light === 'evening')) return 'none'; if (sc.light === 'flashback' || (!isOutdoor(sc.bg) && sc.light === 'day')) return 'dust'; return 'none'; };
 
   // ── text helpers ──
@@ -653,10 +875,10 @@ export function mount(root) {
   // Single stale-clip rule (audit C-1): every consumer goes through
   // currentClip(), so editing dialogue/speaker/emotion/voice/style
   // immediately stops the old clip previewing/retiming/exporting.
-  const voiceFor = (sc) => { const ch = charById(sc.speaker); if (ch) return { voice: ch.voice || 'Puck', style: [ch.voiceStyle, sc.emotion].filter(Boolean).join(', ') }; return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; };
+  const voiceFor = (sc) => { if (P.model === 'village') return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; const ch = charById(sc.speaker); if (ch) return { voice: ch.voice || 'Puck', style: [ch.voiceStyle, sc.emotion].filter(Boolean).join(', ') }; return { voice: P.settings.narratorVoice, style: [P.settings.narratorStyle, sc.emotion].filter(Boolean).join(', ') }; };
   const clipKey = (sc) => { const v = voiceFor(sc); return `${sc.speaker || ''}|${stripName(sc.text)}|${v.voice}|${v.style}`; };
   const currentClip = (sc) => { const cl = clips.get(sc.id); return clipIsCurrent(cl, clipKey(sc)) ? cl : null; };
-  const wrap = (c, txt, maxW) => { const words = String(txt).split(/\s+/).filter(Boolean); const lines = []; let line = ''; words.forEach((w) => { const tst = line ? `${line} ${w}` : w; if (c.measureText(tst).width > maxW && line) { lines.push(line); line = w; } else line = tst; }); if (line) lines.push(line); return lines; };
+  const wrap = (c, txt, maxW) => wrapTextLines(txt, maxW, (x) => c.measureText(x).width);
   const pageAt = (txt, local, dur, c, maxW, maxLines) => { const lines = wrap(c, txt, maxW); if (lines.length <= maxLines) return { lines, a: 0, b: 1 }; const pages = []; for (let i = 0; i < lines.length; i += maxLines) pages.push(lines.slice(i, i + maxLines)); const lens = pages.map((p) => p.join(' ').length); const sum = lens.reduce((x, y) => x + y, 0); let acc = 0; const f = clamp(local / dur, 0, 0.999) * sum; for (let i = 0; i < pages.length; i += 1) { const a = acc / sum; acc += lens[i]; if (f < acc) return { lines: pages[i], a, b: acc / sum }; } return { lines: pages[pages.length - 1], a: 1 - lens[lens.length - 1] / sum, b: 1 }; };
 
   // ── camera ──
@@ -666,7 +888,7 @@ export function mount(root) {
     const p = ease(clamp(local / Math.max(0.1, dur), 0, 1)); let z = 1; let cx = WW / 2; let cy = WH / 2;
     const fx = focus ? focus[0] : WW / 2; const fy = focus ? focus[1] : WH / 2;
     if (A < 1) cx = fx;
-    if (mode === 'calm') { z = 1 + 0.07 * p; cx += (fx - cx) * p * 0.25; }
+    if (mode === 'calm') { const pp = idx % 2 ? 1 - p : p; z = 1 + 0.07 * pp; cx += (fx - cx) * pp * 0.25; } // alternate in/out: no size pulse on cuts
     if (mode === 'static') { z = 1.02 + 0.04 * p; cx += (idx % 2 ? 1 : -1) * 30 * p; }
     if (mode === 'zoomIn') { z = 1 + 0.18 * p; cx += (fx - cx) * p * 0.6; }
     if (mode === 'zoomOut') { z = 1.18 - 0.16 * p; cx = fx + (cx - fx) * p; }
@@ -722,8 +944,9 @@ export function mount(root) {
       drawParticles(c, W, H, pk, tt, u * 1.5);
       if (pk === 'rain' || pk === 'snow' || pk === 'leaves') drawParticles(c, W, H, pk, tt + 0.37, u * 1.5);
     }
-    if (P.model === 'village' && S.episodeBadge && sc.type !== 'outro') drawEpisodeBadge(c, W, H, u);
-    if (S.watermark) { const lift = (sc.type === 'story' || sc.type === 'chat' || sc.type === 'info') && ['bottom', 'karaoke'].includes(subsMode()) ? (W < H ? H * 0.3 : 128 * u) : 44 * u; c.font = `700 ${18 * u}px "${FONT}", sans-serif`; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, H - lift, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, H - lift + 21 * u); }
+    if (P.model === 'village' && S.episodeBadge && sc.type !== 'outro' && sc.type !== 'chat') drawEpisodeBadge(c, W, H, u);
+    if (S.watermark) { const lift = (sc.type === 'story' || sc.type === 'chat' || sc.type === 'info') && ['bottom', 'karaoke'].includes(subsMode(sc)) ? (W < H ? H * 0.3 : 128 * u) : 44 * u; let wfs = 18 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; while (c.measureText(S.watermark).width > W * 0.6 && wfs > 10 * u) { wfs -= 1 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; } c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, H - lift, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, H - lift + 21 * u); }
+    if (sc.overlay && sc.overlay.trim()) { let ofs = 30 * u; c.font = `800 ${ofs}px "${FONT}", sans-serif`; while (c.measureText(sc.overlay.trim()).width > W * 0.82 && ofs > 16 * u) { ofs -= 2 * u; c.font = `800 ${ofs}px "${FONT}", sans-serif`; } c.textAlign = 'center'; const ow = c.measureText(sc.overlay.trim()).width; c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.roundRect(W / 2 - ow / 2 - 22 * u, 26 * u, ow + 44 * u, 52 * u, 26 * u); c.fill(); c.fillStyle = '#ffe066'; c.fillText(sc.overlay.trim(), W / 2, 62 * u); }
     if ((tr === 'fade' || tr === 'flash') && local < 0.35) { c.fillStyle = tr === 'flash' ? `rgba(255,255,255,${1 - local / 0.35})` : `rgba(0,0,0,${1 - local / 0.35})`; c.fillRect(0, 0, W, H); }
     const nx = sc0[idx + 1]; if (nx && nx.trans === 'fade' && dur - local < 0.3) { c.fillStyle = `rgba(0,0,0,${1 - (dur - local) / 0.3})`; c.fillRect(0, 0, W, H); }
   }
@@ -740,14 +963,17 @@ export function mount(root) {
     const village = P.model === 'village';
     const waist = (sc.frame === 'waist' || (village && sc.frame !== 'full')) && pos.length >= 1 && pos.length <= 2
       && pos.every((q) => q.walk == null && !['run', 'lie', 'sit'].includes(q.k.pose));
-    if (waist) pos.forEach((q, i) => { q.x = WW / 2 + (pos.length === 2 ? (i === 0 ? -1 : 1) * (W < H ? 140 : 285) : 0); });
+    const frameAspect = W >= H && Math.abs(W / H - 16 / 9) < 0.01 ? '16:9' : W < H && Math.abs(W / H - 9 / 16) < 0.01 ? '9:16' : Math.abs(W / H - 1) < 0.01 ? '1:1' : Math.abs(W / H - 4 / 5) < 0.01 ? '4:5' : aspect();
+    const maxCastSize = Math.max(1, ...pos.map((q) => clamp(Number(q.k.size) || 1, 0.6, 1.5)));
+    const layout = castLayoutForAspect(pos.map((q) => q.x / WW), frameAspect, waist ? { baseScale: pos.length === 2 ? 1.62 : 2.05, halfAt1: 82, maxSize: maxCastSize } : { maxSize: maxCastSize });
+    if (waist) pos.forEach((q, i) => { if (q.walk == null) q.x = layout.positions[i]; });
     // Portrait crop: the camera window is ~1/3 of the world width, so
     // wide cast layouts lost the edge characters entirely in 9:16.
     // Compress positions toward the centre (visual only, stored x is
     // untouched) so everyone stays in frame in preview and export.
-    if (!waist && W < H && pos.length > 1) pos.forEach((q) => { if (q.walk == null) q.x = WW / 2 + (q.x - WW / 2) * portraitCompress(pos.length); });
+    if (!waist) pos.forEach((q, i) => { if (q.walk == null) q.x = layout.positions[i]; });
     const focus = spk ? [spk.x, GROUND - (waist ? 260 : 330)] : pos.length ? [pos.reduce((a, q) => a + q.x, 0) / pos.length, GROUND - (waist ? 260 : 300)] : null;
-    const still = pos.filter((q) => q.walk == null); const castBounds = still.length > 1 ? [Math.min(...still.map((q) => q.x)) - 100, Math.max(...still.map((q) => q.x)) + 100] : null;
+    const still = pos.filter((q) => q.walk == null); const castBounds = still.length ? [Math.min(...still.map((q) => q.x)) - layout.halfWidth, Math.max(...still.map((q) => q.x)) + layout.halfWidth] : null;
     const cr = camRect(sc, idx, local, dur, W, H, focus, castBounds); const sx = W / cr.w; const sy = H / cr.h;
     // background with light parallax (moves ~12% less than the characters)
     const par = (cr.x + cr.w / 2 - WW / 2) * 0.12;
@@ -763,21 +989,21 @@ export function mount(root) {
       const ch = charById(q.k.cid); if (!ch) return; const seed = (ch.id.charCodeAt(1) || 3) * 0.37; const blink = ((tt + seed) % 3.6) < 0.13; const isSp = sc.speaker === ch.id;
       let pose = q.walk != null ? 'idle' : q.k.pose; if (S.gestures && isSp && pose === 'idle' && talking > 0.05) pose = Math.floor((local + seed) / 1.7) % 3 === 1 ? 'talk' : 'idle';
       const mouth = isSp && talking > 0.08 ? mouthShapeFor(talking, tt, seed) : undefined;
-      const r = drawChar(c, ch, q.x, (waist ? GROUND + 48 : GROUND) + (Number(q.k.y) || 0), (waist ? (pos.length === 2 ? 1.62 : 2.05) : castDrawScale(pos.length, W < H)) * clamp(Number(q.k.size) || 1, 0.6, 1.5), { expr: q.k.expr, pose, talk: isSp ? talking : 0, mouth, blink, dir: q.dir, t: tt, walk: q.walk, nod: isSp, cel: village }); heads[ch.id] = r;
+      const r = drawChar(c, ch, q.x, (waist ? GROUND + 48 : GROUND) + (Number(q.k.y) || 0), layout.scale * clamp(Number(q.k.size) || 1, 0.6, 1.5), { expr: q.k.expr, pose, talk: isSp ? talking : 0, mouth, blink, dir: q.dir, t: tt, walk: q.walk, nod: isSp, cel: village }); heads[ch.id] = r;
     });
-    if (waist) c.restore();
+    if (waist) { c.restore(); const wg = c.createLinearGradient(0, 800, 0, 916); wg.addColorStop(0, 'rgba(0,0,0,0)'); wg.addColorStop(1, 'rgba(0,0,0,0.38)'); c.fillStyle = wg; c.fillRect(-200, 800, WW + 400, 116); }
     c.restore();
     const toScreen = (x, y) => [(x - cr.x) * sx, (y - cr.y) * sy];
     const glow = spk && heads[spk.k.cid] ? toScreen(heads[spk.k.cid].headX, heads[spk.k.cid].headY) : null;
     drawLight(c, W, H, sc.light, tt, glow);
     // particles are drawn centrally in frame() for all scene types
-    const txt = stripName(sc.text).trim(); const mode = subsMode();
+    const txt = sceneSubText(sc); const mode = subsMode(sc);
     if (!txt || mode === 'none') return;
-    const fs = 34 * u * (S.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
+    const subL = subtitleLayout(W, H, mode, S.subSize || 1); const fs = subL.fontSize; c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
     const h = spk && heads[spk.k.cid];
     if (mode === 'bubble' && h) {
-      const dark = P.model === 'horror'; const maxW = Math.min(W * 0.62, 560 * u); const pg = pageAt(txt, local, dur, c, maxW, 3); const lines = pg.lines; const lw = Math.max(...lines.map((l) => c.measureText(l).width)); const pad = 18 * u; const bw = lw + pad * 2; const bh = lines.length * fs * 1.35 + pad * 1.4;
-      const [hx, hy] = toScreen(h.headX, h.top); const bx = clamp(hx - bw / 2, 12 * u, W - bw - 12 * u); const by = clamp(hy - bh - 34 * u, 12 * u, H - bh - 12 * u);
+      const dark = P.model === 'horror'; const maxW = subL.bubbleMaxWidth; const pg = pageAt(txt, local, dur, c, maxW, 3); const lines = pg.lines; const lw = Math.max(...lines.map((l) => c.measureText(l).width)); const pad = 18 * u; const bw = lw + pad * 2; const bh = lines.length * fs * 1.35 + pad * 1.4;
+      const [hx, hy] = toScreen(h.headX, h.top); const bx = clamp(hx - bw / 2, subL.safe / 2, Math.max(subL.safe / 2, W - bw - subL.safe / 2)); const by = clamp(hy - bh - 34 * u, 12 * u, Math.max(12 * u, H - bh - 12 * u));
       const pop = Math.max(0.4, back(clamp(local / 0.25, 0, 1))); c.save(); c.translate(hx, by + bh); c.scale(pop, pop); c.translate(-hx, -(by + bh));
       c.fillStyle = dark ? 'rgba(20,18,22,.92)' : '#fff'; c.strokeStyle = dark ? '#b11d2a' : '#1b1410'; c.lineWidth = 3.5 * u; c.beginPath(); c.roundRect(bx, by, bw, bh, 18 * u); c.fill(); c.stroke();
       const tx = clamp(hx, bx + 24 * u, bx + bw - 24 * u); c.beginPath(); c.moveTo(tx - 12 * u, by + bh - 2); c.lineTo(clamp(hx, tx - 30 * u, tx + 30 * u), by + bh + 24 * u); c.lineTo(tx + 12 * u, by + bh - 2); c.fill(); c.stroke(); c.fillRect(tx - 10 * u, by + bh - 6 * u, 20 * u, 8 * u);
@@ -785,7 +1011,7 @@ export function mount(root) {
     } else if (mode === 'karaoke') {
       drawKaraoke(c, W, H, txt, local, dur, u);
     } else {
-      const maxW = W * 0.86; const pg = pageAt(txt, local, dur, c, maxW, 2); c.textAlign = 'center'; const base = H - (W < H ? H * 0.24 : 60 * u) - (pg.lines.length - 1) * fs * 1.3;
+      const pg = pageAt(txt, local, dur, c, subL.maxWidth, 2); c.textAlign = 'center'; const base = H - subL.bottomLift - (pg.lines.length - 1) * fs * 1.3;
       pg.lines.forEach((l, i) => { const y = base + i * fs * 1.3; c.lineWidth = 7 * u; c.strokeStyle = 'rgba(0,0,0,.9)'; c.lineJoin = 'round'; c.strokeText(l, W / 2, y); c.fillStyle = spk ? '#ffe066' : P.model === 'horror' ? '#f1e6e6' : '#ffffff'; c.fillText(l, W / 2, y); });
     }
   }
@@ -798,15 +1024,15 @@ export function mount(root) {
   // red box + yellow done-words.
   function drawKaraoke(c, W, H, txt, local, dur, u) {
     const S = P.settings; const village = P.model === 'village';
-    const fs = 34 * u * (S.subSize || 1); const kfs = fs * 1.25;
+    const subL = subtitleLayout(W, H, 'karaoke', S.subSize || 1); const kfs = subL.karaokeFontSize;
     c.font = `800 ${kfs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
-    const maxW = W * 0.84; const pg = pageAt(txt, local, dur, c, maxW, 2);
+    const pg = pageAt(txt, local, dur, c, subL.maxWidth, 2);
     const prog = clamp((local / dur - pg.a) / Math.max(0.01, pg.b - pg.a), 0, 1);
-    const words = pg.lines.join(' ').split(/\s+/); const cur = Math.min(words.length - 1, Math.floor(prog * words.length));
-    let wi = 0; const baseY = H - (W < H ? H * 0.26 : 92 * u) - (pg.lines.length - 1) * kfs * 1.25;
+    const words = pg.lines.join(' ').split(/\s+/); const weights = words.map((w) => Math.max(2, [...w].length + 1)); const wTotal = weights.reduce((a, b) => a + b, 0) || 1; let wAcc = 0; let cur = words.length - 1; for (let wi2 = 0; wi2 < words.length; wi2 += 1) { wAcc += weights[wi2] / wTotal; if (prog < wAcc) { cur = wi2; break; } }
+    let wi = 0; const baseY = H - subL.bottomLift - (pg.lines.length - 1) * kfs * 1.25;
     if (village) {
       const lw = Math.max(...pg.lines.map((ln) => c.measureText(ln).width));
-      const bw = Math.min(W * 0.94, lw + 56 * u); const bh = pg.lines.length * kfs * 1.25 + 30 * u;
+      const bw = Math.min(W - subL.safe, lw + 56 * u); const bh = pg.lines.length * kfs * 1.25 + 30 * u;
       c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W / 2 - bw / 2, baseY - kfs * 0.72, bw, bh, 22 * u); c.fill();
     }
     pg.lines.forEach((ln, li) => { const ws = ln.split(/\s+/); const widths = ws.map((w) => c.measureText(`${w} `).width); const tw = widths.reduce((a, b) => a + b, 0); let x = W / 2 - tw / 2; const y = baseY + li * kfs * 1.25; c.textAlign = 'left';
@@ -821,13 +1047,16 @@ export function mount(root) {
   function drawEpisodeBadge(c, W, H, u) {
     const ep = Math.max(1, Math.round(P.settings.episode) || 1);
     const fs = 32 * u; c.font = `800 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
-    const label = `পর্ব ${bnNum(ep)}`; const tw = c.measureText(label).width;
+    const label = P.story.lang === 'en' ? `Episode ${ep}` : `পর্ব ${bnNum(ep)}`;
+    const sLabel0 = P.story.lang === 'en' ? 'Village Story' : 'গ্রামের গল্প';
+    if (c.measureText(label).width + c.measureText(sLabel0).width + 124 * u > W) { const nfs = Math.max(18 * u, fs * (W - 60 * u) / (c.measureText(label).width + c.measureText(sLabel0).width + 124 * u)); c.font = `800 ${nfs}px "${FONT}", sans-serif`; }
+    const tw = c.measureText(label).width;
     const bw = tw + 44 * u; const bh = fs * 1.55; const bx = W - bw - 20 * u; const by = 20 * u;
     c.save(); c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 8 * u; c.shadowOffsetY = 3 * u;
     c.fillStyle = '#d6202a'; c.beginPath(); c.roundRect(bx, by, bw, bh, bh / 2); c.fill(); c.restore();
     c.strokeStyle = '#ffffff'; c.lineWidth = 3.5 * u; c.beginPath(); c.roundRect(bx, by, bw, bh, bh / 2); c.stroke();
     c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.fillText(label, bx + bw / 2, by + bh / 2 + 2 * u);
-    const sLabel = 'গ্রামের গল্প'; const sw = c.measureText(sLabel).width + 40 * u;
+    const sLabel = P.story.lang === 'en' ? 'Village Story' : 'গ্রামের গল্প'; const sw = c.measureText(sLabel).width + 40 * u;
     c.fillStyle = 'rgba(10,61,44,.92)'; c.beginPath(); c.roundRect(20 * u, by, sw, bh, bh / 2); c.fill();
     c.strokeStyle = '#ffffff'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(20 * u, by, sw, bh, bh / 2); c.stroke();
     c.fillStyle = '#ffd400'; c.fillText(sLabel, 20 * u + sw / 2, by + bh / 2 + 2 * u);
@@ -879,9 +1108,9 @@ export function mount(root) {
     c.fillStyle = '#5a3a10'; c.font = `800 ${38 * u}px "${FONT}", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(title.slice(0, 1), sx + 56 * u, sy + hh / 2 + 2 * u);
     c.textAlign = 'left'; c.fillStyle = '#ffffff'; c.font = `800 ${36 * u}px "${FONT}", sans-serif`;
-    c.fillText(title, sx + 108 * u, sy + hh / 2 - 20 * u);
+    { let tt2 = title; while (tt2.length > 1 && c.measureText(tt2).width > sw - 190 * u) tt2 = tt2.slice(0, -1); c.fillText(tt2 === title ? title : `${tt2}…`, sx + 108 * u, sy + hh / 2 - 20 * u); }
     c.fillStyle = 'rgba(255,255,255,.82)'; c.font = `600 ${26 * u}px "${FONT}", sans-serif`;
-    c.fillText(chat.members || (chat.kind === 'single' ? 'অনলাইন' : ''), sx + 108 * u, sy + hh / 2 + 24 * u);
+    { let mm = chat.members || (chat.kind === 'single' ? 'অনলাইন' : ''); const mm0 = mm; while (mm.length > 1 && c.measureText(mm).width > sw - 190 * u) mm = mm.slice(0, -1); c.fillText(mm === mm0 ? mm : `${mm}…`, sx + 108 * u, sy + hh / 2 + 24 * u); }
     c.fillStyle = '#ffffff';
     [-1, 0, 1].forEach((i) => { c.beginPath(); c.arc(sx + sw - 34 * u, sy + hh / 2 + i * 22 * u, 5.5 * u, 0, Math.PI * 2); c.fill(); });
     // messages, one by one with the narration; when they no longer fit,
@@ -890,7 +1119,7 @@ export function mount(root) {
     const labelCols = ['#d32f2f', '#7b1fa2', '#1565c0', '#ef6c00', '#00838f'];
     const colOf = (name) => labelCols[[...String(name || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % labelCols.length];
     const n = msgs.length;
-    const visible = n ? clamp(Math.floor((local / Math.max(0.1, dur)) * n) + 1, 1, n) : 0;
+    const visible = n ? clamp(Math.floor((local / Math.max(0.1, dur * 0.7)) * n) + 1, 1, n) : 0; // all messages shown by 70%, last one readable
     const mfs = 31 * u;
     const showName = chat.kind !== 'single';
     const measured = msgs.slice(0, visible).map((m, i) => {
@@ -937,8 +1166,8 @@ export function mount(root) {
     c.fillStyle = '#ffffff'; c.beginPath();
     c.moveTo(sx + sw - 62 * u, iy + 14 * u); c.lineTo(sx + sw - 38 * u, iy + 29 * u); c.lineTo(sx + sw - 62 * u, iy + 44 * u); c.closePath(); c.fill();
     c.restore();
-    const txt = stripName(sc.text).trim();
-    if (txt && subsMode() !== 'none') drawKaraoke(c, W, H, txt, local, dur, u);
+    const txt = sceneSubText(sc);
+    if (txt && subsMode(sc) !== 'none') drawKaraoke(c, W, H, txt, local, dur, u);
   }
 
   function bigText(c, txt, x, y, fs, fill, stroke, u, font = `"Baloo Da 2", "${FONT}"`) { c.font = `800 ${fs}px ${font}, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = fs * 0.16; c.strokeStyle = stroke; c.strokeText(txt, x, y); c.fillStyle = fill; c.fillText(txt, x, y); }
@@ -946,7 +1175,7 @@ export function mount(root) {
     const nxt = vis().slice(idx + 1).find((s) => s.type === 'story');
     const bgId = sc.bg || (nxt ? nxt.bg : 'yard');
     const night = P.model === 'horror' || ['night', 'lantern', 'horror'].includes(sc.light);
-    c.save(); c.filter = 'blur(6px)'; const A = W / H; const bw = A >= 16 / 9 ? WW : WH * A; const bh = bw / A; c.drawImage(bgImg(bgId, night && isOutdoor(bgId), sc.light === 'evening', sc.bgColor), (WW - bw) / 2, (WH - bh) / 2, bw, bh, 0, 0, W, H); c.restore();
+    c.save(); const A = W / H; const bw = A >= 16 / 9 ? WW : WH * A; const bh = bw / A; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(bgImgSoft(bgId, night && isOutdoor(bgId), sc.light === 'evening', sc.bgColor), (WW - bw) / 2, (WH - bh) / 2, bw, bh, 0, 0, W, H); c.restore();
     drawLight(c, W, H, sc.light, local, null);
     c.fillStyle = P.model === 'horror' ? 'rgba(10,0,0,.72)' : 'rgba(0,0,0,.45)'; c.fillRect(0, 0, W, H);
     const p = Math.max(0.35, back(clamp(local / 0.6, 0, 1))); const title = sc.text || P.story.title || 'গল্প';
@@ -980,16 +1209,16 @@ export function mount(root) {
     c.fillStyle = '#5a4630'; c.fillRect(0, H * 0.8, W, H * 0.2); c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(0, H * 0.8, W, 6 * u);
     const inf = sc.info || {}; const lines = String(inf.lines || '').split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((l) => l[0]);
     const tp = Math.max(0.35, back(clamp(local / 0.45, 0, 1))); c.textAlign = 'center'; c.textBaseline = 'middle';
-    if (inf.title) { c.font = `800 ${44 * u}px "${FONT}", sans-serif`; const tw = c.measureText(inf.title).width + 60 * u; c.save(); c.translate(W / 2, H * 0.14); c.scale(tp, tp); c.fillStyle = '#f08a6a'; c.strokeStyle = '#1b1410'; c.lineWidth = 4 * u; c.beginPath(); c.roundRect(-tw / 2, -36 * u, tw, 72 * u, 36 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.fillText(inf.title, 0, 3 * u); c.restore(); }
+    if (inf.title) { let ifs = 44 * u; c.font = `800 ${ifs}px "${FONT}", sans-serif`; while (c.measureText(inf.title).width > W * 0.84 && ifs > 20 * u) { ifs -= 2 * u; c.font = `800 ${ifs}px "${FONT}", sans-serif`; } const tw = Math.min(W * 0.92, c.measureText(inf.title).width + 60 * u); c.save(); c.translate(W / 2, H * 0.14); c.scale(tp, tp); c.fillStyle = '#f08a6a'; c.strokeStyle = '#1b1410'; c.lineWidth = 4 * u; c.beginPath(); c.roundRect(-tw / 2, -36 * u, tw, 72 * u, 36 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.fillText(inf.title, 0, 3 * u); c.restore(); }
     const L = inf.layout || 'icons'; const gap = Math.min(0.6, Math.max(0.2, (Math.max(1, sc.end - sc.start) - 1.2) / Math.max(1, lines.length)));
     const appear = (i) => Math.max(0.3, back(clamp((local - 0.35 - i * gap) / 0.4, 0, 1)));
     const bn = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
     const fit = (txt, maxW) => { let t2 = String(txt || ''); if (c.measureText(t2).width <= maxW) return t2; while (t2.length > 1 && c.measureText(`${t2}…`).width > maxW) t2 = t2.slice(0, -1); return `${t2}…`; };
     if (L === 'icons') { const n = lines.length; const perRow = W < H ? 2 : Math.min(n, 4); const rows = Math.ceil(n / perRow); const cellW = Math.min(W / (perRow + 0.4), 330 * u); lines.forEach((l, i) => { const r = Math.floor(i / perRow); const cIn = i % perRow; const rowN = Math.min(perRow, n - r * perRow); const x = W / 2 + (cIn - (rowN - 1) / 2) * cellW; const y = rows > 1 ? H * 0.3 + r * Math.min(H * 0.26, (H * 0.52) / Math.max(1, rows - 1)) : H * 0.46; const a = appear(i); if (a <= 0) return; c.save(); c.globalAlpha = clamp(a, 0, 1); c.translate(x, y + Math.sin(local * 2 + i) * 4 * u); c.scale(a, a); drawIcon(c, ICONS.includes(l[0]) ? l[0] : 'question', 0, 0, 120 * u); c.fillStyle = '#d23b3f'; c.beginPath(); c.arc(0, 92 * u, 20 * u, 0, Math.PI * 2); c.fill(); c.fillStyle = '#fff'; c.font = `800 ${22 * u}px "${FONT}", sans-serif`; c.fillText(bn(i + 1), 0, 93 * u); if (l[1]) { c.font = `700 ${28 * u}px "${FONT}", sans-serif`; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.55)'; const lab = fit(l[1], cellW * 0.94); c.strokeText(lab, 0, 140 * u); c.fillStyle = '#fff'; c.fillText(lab, 0, 140 * u); } c.restore(); }); }
     if (L === 'bullets' || L === 'table') { const top = H * 0.27; const rowH = Math.min(78 * u, (H * 0.48) / Math.max(1, lines.length)); const boxW = Math.min(W * 0.84, 980 * u); lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); if (a <= 0) return; const y = top + i * rowH; const isTotal = L === 'table' && i === lines.length - 1 && /মোট|total/i.test(l[0]); c.save(); c.globalAlpha = a; c.translate((1 - a) * -40 * u, 0); c.fillStyle = isTotal ? '#ffe066' : 'rgba(255,255,255,.92)'; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(W / 2 - boxW / 2, y, boxW, rowH * 0.82, 14 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.font = `700 ${Math.min(32 * u, rowH * 0.42)}px "${FONT}", sans-serif`; c.textAlign = 'left'; if (L === 'bullets') { drawIcon(c, 'check', W / 2 - boxW / 2 + 36 * u, y + rowH * 0.41, rowH * 0.55); c.fillText(fit(l[0], boxW - 110 * u), W / 2 - boxW / 2 + 72 * u, y + rowH * 0.43); } else { c.fillText(fit(l[0], boxW * 0.62), W / 2 - boxW / 2 + 24 * u, y + rowH * 0.43); c.textAlign = 'right'; c.fillText(fit(l[1] || '', boxW * 0.3), W / 2 + boxW / 2 - 24 * u, y + rowH * 0.43); } c.restore(); }); }
-    if (L === 'counter') { const l = lines[0] || ['100000', '']; const target = parseFloat(String(l[0]).replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const p = ease(clamp((local - 0.4) / 1.6, 0, 1)); const v = Math.round(target * p).toLocaleString('bn-BD'); c.font = `800 ${120 * u}px "${FONT}", sans-serif`; c.lineWidth = 10 * u; c.strokeStyle = '#1b1410'; const txt = `${l[2] || ''}${v}`; c.strokeText(txt, W / 2, H * 0.45); c.fillStyle = '#ffe066'; c.fillText(txt, W / 2, H * 0.45); if (l[1]) { c.font = `700 ${40 * u}px "${FONT}", sans-serif`; c.fillStyle = '#fff'; c.fillText(fit(l[1], W * 0.84), W / 2, H * 0.62); } drawIcon(c, 'coin', W / 2 - Math.min(W * 0.36, 520 * u), H * 0.45 + Math.sin(local * 3) * 6 * u, 110 * u); }
+    if (L === 'counter') { const l = lines[0] || ['100000', '']; const target = parseFloat(String(l[0]).replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const p = ease(clamp((local - 0.4) / 1.6, 0, 1)); const v = Math.round(target * p).toLocaleString('bn-BD'); let cfs = 120 * u; c.font = `800 ${cfs}px "${FONT}", sans-serif`; const txt = `${l[2] || ''}${v}`; while (c.measureText(txt).width > W * 0.72 && cfs > 36 * u) { cfs -= 6 * u; c.font = `800 ${cfs}px "${FONT}", sans-serif`; } c.lineWidth = 10 * u; c.strokeStyle = '#1b1410'; c.strokeText(txt, W / 2, H * 0.45); c.fillStyle = '#ffe066'; c.fillText(txt, W / 2, H * 0.45); if (l[1]) { c.font = `700 ${40 * u}px "${FONT}", sans-serif`; c.fillStyle = '#fff'; c.fillText(fit(l[1], W * 0.84), W / 2, H * 0.62); } drawIcon(c, 'coin', W / 2 - Math.min(W * 0.36, 520 * u), H * 0.45 + Math.sin(local * 3) * 6 * u, 110 * u); }
     if (L === 'compare') { const num = (s) => parseFloat(String(s || '0').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const vals = lines.map((l) => num(l[1])); const max = Math.max(1, ...vals); const n = lines.length; const bwid = Math.min(180 * u, (W * 0.7) / Math.max(1, n)); const baseY = H * 0.76; const maxH = H * 0.42; lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); const x = W / 2 + (i - (n - 1) / 2) * Math.min(bwid * 1.5, (W * 0.84) / Math.max(1, n)); const hh = maxH * (vals[i] / max) * a; c.fillStyle = ['#ffd34d', '#7cc576', '#f08a6a', '#6fa8dc', '#c27bd8'][i % 5]; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(x - bwid / 2, baseY - hh, bwid, hh, 10 * u); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.font = `800 ${30 * u}px "${FONT}", sans-serif`; if (a > 0.5) c.fillText(l[1] || '', x, baseY - hh - 26 * u); c.font = `700 ${26 * u}px "${FONT}", sans-serif`; c.fillText(fit(l[0], Math.min(bwid * 1.5, (W * 0.84) / Math.max(1, n))), x, baseY + 34 * u); }); }
-    const txt = String(sc.text || '').trim(); if (txt && subsMode() !== 'none') { const fs = 30 * u * (P.settings.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; const pg = pageAt(txt, local, sc.end - sc.start, c, W * 0.86, 2); pg.lines.forEach((l, i) => { const y = H * 0.9 + (i - (pg.lines.length - 1) / 2) * fs * 1.25; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(l, W / 2, y); c.fillStyle = '#fff'; c.fillText(l, W / 2, y); }); }
+    const txt = sceneSubText(sc); if (txt && subsMode(sc) !== 'none') { const fs = 30 * u * (P.settings.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; const pg = pageAt(txt, local, sc.end - sc.start, c, subtitleLayout(W, H, 'bottom', P.settings.subSize || 1).maxWidth, 2); pg.lines.forEach((l, i) => { const y = H * 0.9 + (i - (pg.lines.length - 1) / 2) * fs * 1.25; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(l, W / 2, y); c.fillStyle = '#fff'; c.fillText(l, W / 2, y); }); }
   }
 
   // ── preview ──
@@ -1017,8 +1246,16 @@ export function mount(root) {
   // (timelineLayout) and the track scrolls horizontally instead of
   // overlapping/truncating labels at 31 scenes. Two-line label:
   // "১২ · বক্তা" + dialogue snippet; full text in the tooltip.
+  let tlCacheKey = '';
   function drawTimeline() {
     const tl = $('.tl'); const sc = vis();
+    const cacheKey = `${tl.clientWidth}|${selScene}|${sc.map((x) => `${x.id}:${x.start.toFixed(2)}-${x.end.toFixed(2)}:${x.type}:${x.speaker}:${currentClip(x) ? 1 : clips.has(x.id) ? 2 : 0}:${stripName(x.text).slice(0, 42)}`).join('|')}`;
+    if (cacheKey === tlCacheKey && tl.querySelector('.tlPlay')) {
+      const layout0 = timelineLayout(sc, tl.clientWidth || 600);
+      tl.querySelector('.tlPlay').style.left = `${timelinePlayheadX(sc, layout0, t)}px`;
+      return;
+    }
+    tlCacheKey = cacheKey;
     const layout = timelineLayout(sc, tl.clientWidth || 600);
     const keepScroll = tl.scrollLeft;
     const blocks = sc.map((s, i) => {
@@ -1030,7 +1267,7 @@ export function mount(root) {
       return `<div data-si="${i}" title="${U.esc(tip)}" style="position:absolute;top:4px;bottom:4px;left:${it.left}px;width:${Math.max(10, it.width - 2)}px;background:${typeColor(s)};border-radius:6px;${i === selScene ? 'outline:3px solid #111;outline-offset:-1px;' : ''}font-size:11px;line-height:1.35;color:#fff;overflow:hidden;padding:3px 6px;box-sizing:border-box"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${currentClip(s) ? '🔊 ' : clips.has(s.id) ? '↻ ' : ''}${U.esc(head)}</div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.92">${U.esc(snippet)}</div></div>`;
     }).join('');
     const px = timelinePlayheadX(sc, layout, t);
-    tl.innerHTML = `<div class="tlTrack" style="position:relative;height:100%;width:${layout.trackW}px;min-width:100%">${blocks}<div style="position:absolute;top:0;bottom:0;width:2px;background:#e11d48;left:${px}px;pointer-events:none"></div></div>`;
+    tl.innerHTML = `<div class="tlTrack" style="position:relative;height:100%;width:${layout.trackW}px;min-width:100%">${blocks}<div class="tlPlay" style="position:absolute;top:0;bottom:0;width:2px;background:#e11d48;left:${px}px;pointer-events:none"></div></div>`;
     tl.scrollLeft = keepScroll;
     if (selScene !== lastTlSel) {
       lastTlSel = selScene;
@@ -1045,7 +1282,7 @@ export function mount(root) {
   // immediately overwrote it from the running AudioContext (snap-back).
   function seekTo(newT, selectScene) {
     t = clamp(Number(newT) || 0, 0, total());
-    if (selectScene) { const i = sceneAt(t); if (i !== selScene) { selScene = i; renderScenes(); } }
+    if (selectScene) { const i = sceneAt(t); if (liveMusicGain && liveAc) { const mv = clampMusicVol(P.settings.musicVol) * clamp(vis()[i] && Number.isFinite(Number(vis()[i].musicVol)) ? Number(vis()[i].musicVol) : 1, 0, 1.5); liveMusicGain.gain.setTargetAtTime(mv, liveAc.currentTime, 0.08); } if (i !== selScene) { selScene = i; renderScenes(); } }
     if (playing) startAudio();
     draw();
   }
@@ -1187,16 +1424,60 @@ export function mount(root) {
 
   // ═══════════ ① MODEL ═══════════
   const mp = U.$('[data-p="model"]', root);
+  const projectWorkSnapshot = () => { try { return JSON.stringify({ name: P.name, chars: P.chars, scenes: P.scenes, story: P.story }); } catch { return ''; } };
+  const markClean = () => { cleanSnapshot = projectWorkSnapshot(); };
+  const hasUserWork = () => cleanSnapshot !== '' && projectWorkSnapshot() !== cleanSnapshot;
+  function loadDemoProject(key) {
+    P = demoProject(key); preVillage = null; persistPreVillage(); pendingReplace = null;
+    restorePreVillage(); clearProjectAudio(false); selChar = P.chars[0] ? P.chars[0].id : selChar; selScene = Math.min(1, Math.max(0, P.scenes.length - 1)); t = 0;
+    thumbDirty.title = false; thumbDirty.sub = false;
+    saveProjectName(); refreshAll(); syncExport(); draw(); markClean(); saveAutosave(true);
+    st.textContent = `✓ Demo loaded: ${MODEL_TYPES[P.genre].bn} — “${P.story.title}”. Your previous project was replaced. (ডেমো লোড হয়েছে)`;
+  }
+  function requestReplace(kind, key) {
+    if (busyGuard('loading another project')) return;
+    if (!hasUserWork()) { if (kind === 'demo') loadDemoProject(key || P.genre); else loadBlankProject(); return; }
+    pendingReplace = { kind, key: key || P.genre };
+    renderModel(); renderStory();
+    st.textContent = '⚠ This will replace your current project and clear voice/music. Confirm in the panel, or cancel. (বর্তমান প্রজেক্ট বদলে যাবে)';
+  }
+  function loadBlankProject() {
+    const d = demoProject(P.genre);
+    P = { ...d, name: 'নতুন প্রজেক্ট', chars: [newChar({ name: 'ন্যারেটর', hair: 'side', voice: 'Charon' })], scenes: [baseScene({ start: 0, end: 4 })] };
+    preVillage = null; pendingReplace = null;
+    clearProjectAudio(false); selChar = P.chars[0].id; selScene = 0; t = 0;
+    thumbDirty.title = false; thumbDirty.sub = false;
+    saveProjectName(); refreshAll(); syncExport(); draw(); markClean(); saveAutosave(true);
+  }
+  const replaceConfirmHtml = () => pendingReplace ? `<div class="card col" role="alertdialog" style="border:2px solid #d97706"><b>Replace current project? (বর্তমান প্রজেক্ট বদলাবেন?)</b><div class="small">Loading the ${pendingReplace.kind === 'demo' ? `“${DEMO_STORIES[pendingReplace.key].title}” demo` : 'blank project'} clears your scenes, voice clips and music. Save (.json) first if you need them. (সেভ না করলে কাজ হারাবে)</div><div class="row"><button data-a="confirmReplace">Yes, replace (হ্যাঁ, বদলান)</button><button class="sec" data-a="cancelReplace">Cancel (বাতিল)</button></div></div>` : '';
+  const wireReplaceConfirm = (rootEl) => {
+    const yes = U.$('[data-a="confirmReplace"]', rootEl); const no = U.$('[data-a="cancelReplace"]', rootEl);
+    if (yes) yes.onclick = () => { const r = pendingReplace; pendingReplace = null; if (!r) return; if (r.kind === 'demo') loadDemoProject(r.key); else loadBlankProject(); };
+    if (no) no.onclick = () => { pendingReplace = null; renderModel(); renderStory(); st.textContent = 'Cancelled — your project is unchanged. (বাতিল হয়েছে)'; };
+  };
   function renderModel() {
-    mp.innerHTML = `<div class="card col"><h3>🎨 Choose a video model (মডেল বাছুন)</h3><div class="small muted">Four popular video styles — character type, captions and title cards change with the model; new AI stories follow it fully, existing scenes keep their light and camera. (নতুন গল্পে মডেল পুরোপুরি কাজ করবে)</div>
-      ${Object.entries(MODELS).map(([k, m]) => `<button data-model="${k}" class="${P.model === k ? '' : 'sec'}" style="display:flex;gap:10px;align-items:center;text-align:left;padding:8px"><canvas data-mprev="${k}" width="${k === 'village' ? 180 : 320}" height="${k === 'village' ? 320 : 180}" style="width:${k === 'village' ? 72 : 160}px;height:${k === 'village' ? 128 : 90}px;border-radius:8px;flex:none"></canvas><span><b>${m.bn}</b><br><span class="small">${m.desc}</span></span></button>`).join('')}</div>
-      <div class="card col"><h3>📚 More video types — genres (জনরা)</h3><div class="small muted">Picking a genre makes AI write that kind of story and match the model — but your chosen format (16:9 / 9:16) never changes on its own; change it from the notice if needed.</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.entries(GENRES).map(([k, g]) => `<button class="${P.genre === k ? '' : 'sec'} small" data-genre="${k}">${g.bn}</button>`).join('')}</div><button data-a="goStory">Next step: write the story (গল্প লিখুন) →</button></div>`;
-    U.$$('[data-mprev]', mp).forEach((cv) => { const keepP = P; try { const sample = demoProject(cv.dataset.mprev); P = { ...sample, model: cv.dataset.mprev, settings: { ...sample.settings, watermark: '' } }; if (P.model === 'explainer') P.chars = P.chars.map((ch) => ({ ...ch, rig: 'stick' })); const si = P.model === 'horror' ? 4 : P.model === 'village' ? 1 : 3; if (P.model === 'horror') { P.scenes[si].light = 'horror'; P.scenes[si].cast[0].expr = 'scared'; } frame(cv.getContext('2d'), cv.width, cv.height, P.scenes[si].start + 1.2); } catch { /* preview card only */ } finally { P = keepP; bgCache.clear(); } });
-    U.$$('[data-model]', mp).forEach((b) => { b.onclick = () => applyModel(b.dataset.model); });
-    U.$$('[data-genre]', mp).forEach((b) => { b.onclick = () => applyGenre(b.dataset.genre); });
+    const groups = MODEL_TYPE_GROUPS.map(([model, label]) => {
+      const cards = Object.values(MODEL_TYPES).filter((tp) => tp.model === model).map((tp) => `
+        <div class="card col" style="padding:8px;${P.genre === tp.key ? 'outline:2px solid var(--ac,#10b981)' : ''}">
+          <button data-mtype="${tp.key}" class="${P.genre === tp.key ? '' : 'sec'}" style="display:flex;gap:10px;align-items:center;text-align:left;padding:6px;width:100%">
+            <canvas data-mprev="${tp.key}" width="${tp.aspect === '9:16' ? 144 : 256}" height="${tp.aspect === '9:16' ? 256 : 144}" style="width:${tp.aspect === '9:16' ? 54 : 112}px;height:${tp.aspect === '9:16' ? 96 : 63}px;border-radius:8px;flex:none"></canvas>
+            <span><b>${tp.bn}</b><br><span class="small">${tp.desc}</span><br><span class="small muted">${tp.aspect} · demo: ${DEMO_STORIES[tp.key].title}</span></span>
+          </button>
+          <button class="sec small" data-demo="${tp.key}">▶ Load demo story (ডেমো গল্প)</button>
+        </div>`).join('');
+      return `<div class="small muted" style="margin-top:6px"><b>${label}</b></div>${cards}`;
+    }).join('');
+    mp.innerHTML = `${aspectSelectorHtml('model')}<div class="card col"><h3>🎨 Choose a model type (মডেল টাইপ বাছুন)</h3>
+      <div class="small muted">One choice sets the story type, look, captions and format together. Selecting a type never replaces your scenes — load its demo story only with the demo button. (টাইপ বাছলে গল্প বদলায় না)</div>
+      ${groups}
+      ${replaceConfirmHtml()}
+      <button data-a="goStory">Next step: write the story (গল্প লিখুন) →</button></div>`;
+    U.$$('[data-mprev]', mp).forEach((cv) => { const keepP = P; try { const sample = demoProject(cv.dataset.mprev); P = { ...sample, settings: { ...sample.settings, watermark: '' } }; const si = Math.min(2, P.scenes.length - 1); frame(cv.getContext('2d'), cv.width, cv.height, P.scenes[si].start + 1.2); } catch { /* preview card only */ } finally { P = keepP; bgCache.clear(); } });
+    U.$$('[data-mtype]', mp).forEach((b) => { b.onclick = () => applyModelType(b.dataset.mtype); });
+    U.$$('[data-demo]', mp).forEach((b) => { b.onclick = () => requestReplace('demo', b.dataset.demo); });
+    wireReplaceConfirm(mp);
     B('goStory').onclick = () => showTab('story');
   }
-  function setAspect(v) { const el = $('[data-x="aspect"]'); if (el) el.value = v; }
   function setModel(m) {
     const prevModel = P.model;
     P.model = m; bgCache.clear();
@@ -1216,6 +1497,7 @@ export function mount(root) {
         watermark: P.settings.watermark, narratorStyle: P.settings.narratorStyle,
         trans: new Map(P.scenes.map((sc) => [sc.id, sc.trans])),
       };
+      persistPreVillage();
       P.settings.subs = 'auto'; P.settings.gestures = false;
       if (P.settings.watermark === '@yourpage') P.settings.watermark = '';
       if (P.settings.narratorStyle === 'warm storyteller, calm') P.settings.narratorStyle = 'emotional first-person storyteller, slow, voice breaking';
@@ -1229,7 +1511,7 @@ export function mount(root) {
       if (P.settings.watermark === '' && preVillage.watermark === '@yourpage') P.settings.watermark = preVillage.watermark;
       if (P.settings.narratorStyle === 'emotional first-person storyteller, slow, voice breaking') P.settings.narratorStyle = preVillage.narratorStyle;
       P.scenes.forEach((sc) => { if (sc.trans === 'cut' && preVillage.trans.get(sc.id) === 'fade') sc.trans = 'fade'; });
-      preVillage = null;
+      preVillage = null; persistPreVillage();
       renderStory(); syncExport();
     }
     renderChars(); draw();
@@ -1239,18 +1521,22 @@ export function mount(root) {
   // genre select and the export panel can never go stale, and the
   // format is only suggested (notice + explicit click), never switched
   // silently — whether or not the user already picked a format.
-  function applyModel(m) {
-    // Genre follows the model unless it already belongs to it, so the
-    // AI prompt, ingest and drawing can never disagree (BUG-A1).
-    P.genre = genreForModel(m, P.genre);
-    setModel(m);
+  function applyModelType(key) {
+    if (busyGuard('changing model type')) { renderModel(); renderStory(); return; }
+    const tp = MODEL_TYPES[key] || MODEL_TYPES.family;
+    P.genre = tp.key;
+    setModel(tp.model);
+    // Format follows the type coherently (Village 9:16, others 16:9)
+    // instead of leaving a stale 9:16 behind after switching back.
+    // This changes only the frame, never scenes/chars/story; the user
+    // can still change format afterwards in Export.
+    const resolved = resolveModelAspect({ current: P.aspect, locked: !!P.aspectLocked, modelDefault: tp.aspect });
+    P.aspect = resolved.aspect; P.aspectLocked = resolved.locked;
     renderModel(); renderStory(); syncExport(); draw();
-    showFormatNotice(suggestedAspectForModel(m));
+    if (resolved.kept) showFormatNotice(tp.aspect); else { const nb = $('.fmtNotice'); if (nb) nb.hidden = true; }
+    st.textContent = `Model type: ${tp.bn} · ${resolved.aspect} format${resolved.kept ? ` (your locked choice kept; model default is ${tp.aspect})` : ''}. Your scenes are unchanged — load the demo from its card if you want it. (মডেল টাইপ বাছা হয়েছে)`;
   }
-  function applyGenre(g) {
-    P.genre = g;
-    applyModel(GENRES[g] ? GENRES[g].model : P.model);
-  }
+  function applyGenre(g) { applyModelType(MODEL_TYPES[g] ? g : P.genre); }
 
   // Repair loaded scenes: valid cast x (never null/NaN in saved JSON),
   // cast/info/chat objects, unique ids, known enum values (B-1/B-17).
@@ -1288,6 +1574,7 @@ export function mount(root) {
       if (!LAYOUTS[sc.info.layout]) sc.info.layout = 'icons';
       sc.chat = { kind: 'group', title: '', members: '', messages: [], ...(sc.chat && typeof sc.chat === 'object' ? sc.chat : {}) };
       if (!Array.isArray(sc.chat.messages)) sc.chat.messages = [];
+      sc.chat.messages = sc.chat.messages.filter((m) => m && m.text).slice(0, 5);
       if (!Number.isFinite(sc.start)) sc.start = 0;
       if (!Number.isFinite(sc.end) || sc.end - sc.start < 0.5) sc.end = sc.start + Math.max(0.5, estimateSceneSeconds(sc, stripName));
       return sc;
@@ -1298,39 +1585,48 @@ export function mount(root) {
   const sp2 = U.$('[data-p="story"]', root);
   function renderStory() {
     const S = P.story;
-    sp2.innerHTML = `<div class="card col"><h3>✨ Full story with AI (AI দিয়ে গল্প)</h3>
+    sp2.innerHTML = `${aspectSelectorHtml('story')}<div class="card col"><h3>✨ Full story with AI (AI দিয়ে গল্প)</h3>
       <label>Story idea / prompt (গল্পের আইডিয়া)<textarea class="idea" rows="4" placeholder="Example: বাবা মুদি দোকান চালায়, এমএ পাস ছেলে চাকরি না পেয়ে দোকানে বসে, বাজারের সবাই হাসে, শেষে ছেলেই দোকানকে বড় ব্যবসা বানায়।">${U.esc(S.idea)}</textarea></label>
-      <div class="row"><label style="flex:1">Genre (জনরা)<select class="genre">${Object.entries(GENRES).map(([k, g]) => `<option value="${k}" ${P.genre === k ? 'selected' : ''}>${g.bn}</option>`).join('')}</select></label><label>Length (দৈর্ঘ্য)<select class="mins">${[1, 2, 3, 5, 8, 10, 15].map((m) => `<option value="${m}" ${S.minutes === m ? 'selected' : ''}>~${m} min (মিনিট)</option>`).join('')}</select></label></div>
-      <div class="row"><label style="flex:1">Language (ভাষা)<select class="lang"><option value="dhaka" ${S.lang === 'dhaka' ? 'selected' : ''}>Colloquial Bangla — কথ্য বাংলা (আছিলো, যামু)</option><option value="bn" ${S.lang === 'bn' ? 'selected' : ''}>Standard Bangla (শুদ্ধ বাংলা)</option><option value="en" ${S.lang === 'en' ? 'selected' : ''}>English</option></select></label><label>Characters (চরিত্র)<select class="nch">${[2, 3, 4, 5].map((n) => `<option ${S.nChars === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <div class="row"><label style="flex:1">Model type (মডেল টাইপ)<select class="genre"><option value="auto" ${S.genreMode === 'auto' ? 'selected' : ''}>✨ Auto — AI decides (AI ঠিক করবে)</option>${Object.values(MODEL_TYPES).map((tp) => `<option value="${tp.key}" ${S.genreMode !== 'auto' && P.genre === tp.key ? 'selected' : ''}>${tp.bn}</option>`).join('')}</select></label><label>Length (দৈর্ঘ্য)<select class="mins"><option value="auto" ${S.minutes === 'auto' ? 'selected' : ''}>✨ Auto (AI ঠিক করবে)</option>${[1, 2, 3, 5, 8, 10, 15].map((m) => `<option value="${m}" ${S.minutes === m ? 'selected' : ''}>~${m} min (মিনিট)</option>`).join('')}</select></label></div>
+      <div class="row"><label style="flex:1">Language (ভাষা)<select class="lang"><option value="dhaka" ${S.lang === 'dhaka' ? 'selected' : ''}>Colloquial Bangla — কথ্য বাংলা (আছিলো, যামু)</option><option value="bn" ${S.lang === 'bn' ? 'selected' : ''}>Standard Bangla (শুদ্ধ বাংলা)</option><option value="en" ${S.lang === 'en' ? 'selected' : ''}>English</option></select></label><label>Characters (চরিত্র)<select class="nch"><option value="auto" ${S.nChars === 'auto' ? 'selected' : ''}>✨ Auto (AI ঠিক করবে)</option>${[2, 3, 4, 5].map((n) => `<option ${S.nChars === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="small muted targetInfo"></div>
-      <div class="row"><button data-a="aiStory" ${aiRunning ? 'disabled' : ''}>✨ Build story + scenes with AI (গল্প বানান)</button><button class="sec" data-a="aiStop" ${aiRunning ? '' : 'disabled'}>Stop (থামান)</button></div>
+      <label class="chk"><input type="checkbox" class="withVoice" ${S.withVoice ? 'checked' : ''}> With voice — confirming also voices every line (ভয়েসসহ)</label>
+      <div class="row"><button data-a="aiStory" ${aiRunning ? 'disabled' : ''}>✨ Generate story preview (গল্প বানান)</button><button class="sec" data-a="aiStop" ${aiRunning ? '' : 'disabled'}>Stop (থামান)</button></div>
+      ${storyPreviewHtml()}
       <div class="progress"><div class="aibar"></div></div><div class="small muted ailog">Story writing uses the site AI connection (Gemini / Groq / OpenRouter …).</div></div>
       ${S.seo ? `<div class="card col"><h3>📈 YouTube SEO (AI)</h3><label>Title (টাইটেল)<input class="seoTitle" value="${U.esc(S.title)}"></label><label>Description (ডেসক্রিপশন)<textarea class="seoDesc" rows="3">${U.esc(S.seo.description || '')}</textarea></label><label>Tags (ট্যাগ)<input class="seoTags" value="${U.esc((S.seo.tags || []).join(', '))}"></label><button class="sec small" data-a="copySeo">Copy (কপি করুন)</button></div>` : ''}
       <div class="card col"><h3>📝 Use your own script — no AI (নিজের স্ক্রিপ্ট)</h3><textarea class="scTxt" rows="5" placeholder="One line = one scene (প্রতি লাইন = একটা দৃশ্য)\nনব্বইয়ের দশকের কথা...\nআব্বা: পড়ালেখা শেষ কর!\nআম্মা: থাক, একটু দেখুক।\n[info] তখনকার হিসাব | money|দাম ৬০০০ টাকা ; person|৪০ জন দর্শক"></textarea><button class="sec" data-a="loadScript">Build scenes from script (দৃশ্য বানান)</button></div>
-      <div class="card col"><h3>💾 Project (প্রজেক্ট)</h3><label>Project name (নাম)<input class="pName" value="${U.esc(P.name || '')}" placeholder="Example: বাবার শেষ চিঠি — পর্ব ১"></label><div class="small muted">The name is kept in the .json save, the video file name and this browser (localStorage). Scenes/settings also autosave in this browser and restore after a refresh — voice clips, uploaded voice and music files do not, so re-voice/re-add those. (অটোসেভ হয়; ভয়েস/মিউজিক ফাইল হয় না।)</div><div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="saveP">Save (.json · সেভ)</button><label class="sec small" style="cursor:pointer;padding:6px 10px;border-radius:8px">Open (খুলুন)<input type="file" accept=".json" class="pIn" hidden></label><button class="sec small" data-a="demoP">Example (উদাহরণ)</button><button class="sec small" data-a="newP">Blank (খালি)</button></div></div>`;
+      <div class="card col"><h3>💾 Project (প্রজেক্ট)</h3><label>Project name (নাম)<input class="pName" value="${U.esc(P.name || '')}" placeholder="Example: বাবার শেষ চিঠি — পর্ব ১"></label><div class="small muted">The name is kept in the .json save, the video file name and this browser (localStorage). Scenes/settings also autosave in this browser and restore after a refresh — voice clips, uploaded voice and music files do not, so re-voice/re-add those. (অটোসেভ হয়; ভয়েস/মিউজিক ফাইল হয় না।)</div><div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="saveP">Save (.json · সেভ)</button><label class="sec small" style="cursor:pointer;padding:6px 10px;border-radius:8px">Open (খুলুন)<input type="file" accept=".json" class="pIn" hidden></label><button class="sec small" data-a="demoP">Load demo story (ডেমো গল্প)</button><button class="sec small" data-a="newP">Blank (খালি)</button></div>${replaceConfirmHtml()}</div>`;
     const Q = (s) => U.$(s, sp2);
     const showTarget = () => {
       const el = Q('.targetInfo'); if (!el) return;
-      const tg = targetLineCount(S.minutes, S.idea, S.lang);
-      let msg = `Target: ~${tg.target} lines (${tg.min}–${tg.max}), estimated length ~${fmt(tg.targetSeconds)}${tg.explicit ? ' — from your written line count' : ''}. (লক্ষ্য লাইন)`;
+      const tg = targetLineCount(S.minutes === 'auto' ? 3 : S.minutes, S.idea, S.lang);
+      let msg = S.minutes === 'auto' ? 'Length: Auto — AI picks 1–5 min to fit your idea. (দৈর্ঘ্য AI ঠিক করবে)' : `Target: ~${tg.target} lines (${tg.min}–${tg.max}), estimated length ~${fmt(tg.targetSeconds)}${tg.explicit ? ' — from your written line count' : ''}. (লক্ষ্য লাইন)`;
+      if (S.genreMode === 'auto') msg += ' Model type: Auto — AI decides from your idea.';
+      if (S.nChars === 'auto') msg += ' Characters: Auto — AI decides (2–5).';
       if (tg.warning === 'explicit-count-too-few-for-duration') msg += ' ⚠ That line count is low for this length — lines will be very long, or pick a shorter length.';
       if (tg.warning === 'explicit-count-too-many-for-duration') msg += ' ⚠ That line count is high for this length — lines will be very short, or pick a longer length.';
-      if (P.chars.length !== S.nChars) msg += ` AI build creates exactly ${S.nChars} characters (replacing the current ${P.chars.length}).`;
+      if (S.nChars !== 'auto' && P.chars.length !== S.nChars) msg += ` AI build creates exactly ${S.nChars} characters (replacing the current ${P.chars.length}).`;
       const detected = detectGenreKey(S.idea);
       el.textContent = msg;
-      if (detected && detected !== P.genre) {
+      if (detected && S.genreMode !== 'auto' && detected !== P.genre) {
         const btn = document.createElement('button');
         btn.className = 'sec small'; btn.style.marginLeft = '6px';
-        btn.textContent = `Idea sounds like ${GENRES[detected].bn} — switch genre + model (জনরা বদলান)`;
+        btn.textContent = `Idea sounds like ${MODEL_TYPES[detected].bn} — switch model type (মডেল টাইপ বদলান)`;
         btn.onclick = () => applyGenre(detected);
         el.appendChild(btn);
       }
     };
     showTarget();
     Q('.idea').oninput = (e) => { S.idea = e.target.value; showTarget(); };
-    Q('.genre').onchange = (e) => applyGenre(e.target.value);
+    Q('.genre').onchange = (e) => { if (e.target.value === 'auto') { S.genreMode = 'auto'; renderStory(); } else { S.genreMode = 'manual'; applyGenre(e.target.value); } };
     Q('.pName').oninput = (e) => { P.name = e.target.value; saveProjectName(); };
-    Q('.mins').onchange = (e) => { S.minutes = +e.target.value; showTarget(); }; Q('.lang').onchange = (e) => { S.lang = e.target.value; showTarget(); }; Q('.nch').onchange = (e) => { S.nChars = +e.target.value; showTarget(); };
+    Q('.mins').onchange = (e) => { S.minutes = e.target.value === 'auto' ? 'auto' : +e.target.value; showTarget(); }; Q('.lang').onchange = (e) => { S.lang = e.target.value; showTarget(); }; Q('.nch').onchange = (e) => { S.nChars = e.target.value === 'auto' ? 'auto' : +e.target.value; showTarget(); };
+    const wv = Q('.withVoice'); if (wv) wv.onchange = (e) => { S.withVoice = e.target.checked; };
+    pendingStories.forEach((_, i) => { const b = B(`storyVer${i}`); if (b) b.onclick = () => { pendingStoryIdx = i; renderStory(); }; });
+    const cf = B('storyConfirm'); if (cf) cf.onclick = confirmPendingStory;
+    const rg = B('storyRegen'); if (rg) rg.onclick = runAiStory;
+    const dc = B('storyDiscard'); if (dc) dc.onclick = () => { pendingStories = []; pendingStoryIdx = -1; renderStory(); st.textContent = 'Story preview discarded — your current project is unchanged. (প্রিভিউ বাতিল, প্রজেক্ট আগের মতোই)'; };
     B('aiStory').onclick = runAiStory; B('aiStop').onclick = () => { if (aiAbort) aiAbort.abort(); };
     const cs = B('copySeo'); if (cs) cs.onclick = async () => { try { await U.copy(`${S.title}\n\n${S.seo.description}\n\n${(S.seo.tags || []).join(', ')}`); U.toast('Copied ✓ (কপি হয়েছে)'); } catch { st.textContent = 'Problem: copy failed — select the SEO text and copy manually. (কপি হয়নি)'; } };
     const seoT = Q('.seoTitle'); if (seoT) seoT.oninput = (e) => { S.title = e.target.value; };
@@ -1338,9 +1634,10 @@ export function mount(root) {
     const seoG = Q('.seoTags'); if (seoG) seoG.oninput = (e) => { S.seo.tags = e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12); };
     B('loadScript').onclick = () => loadScript(Q('.scTxt').value);
     B('saveP').onclick = () => { try { P.aspect = aspect(); P.scenes = sanitizeScenes(P.scenes, P.chars); saveProjectName(); saveAutosave(true); U.text(JSON.stringify({ version: 2, ...P, exportSettings: currentExportSettings() }, null, 1), `${sanitizeFileBase(P.name || P.story.title)}.json`, 'application/json'); st.textContent = '✓ Project saved (.json) — note: voice clips/music are not inside the file; re-voice after opening. (সেভ হয়েছে)'; } catch (err) { st.textContent = `Problem: could not save — ${err.message}`; } };
-    Q('.pIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (f.size > 10 * 1024 * 1024) throw new Error('Project file is too large (10MB+) — this is not a project from this tool'); const j = sanitizeLoadedProject(JSON.parse(await f.text()), [...VOICES.male, ...VOICES.female]); const d = demoProject(j.model); P = { ...d, ...j, name: j.name || (j.story && j.story.title) || '', story: { ...d.story, ...j.story }, settings: { ...d.settings, ...j.settings }, scenes: sanitizeScenes(j.scenes, j.chars) }; clearProjectAudio(false); selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); applyExportSettings(j.exportSettings); if (j.aspect) { setAspect(j.aspect); userSetFormat = true; P.aspect = j.aspect; draw(); } else showFormatNotice(suggestedAspectForModel(P.model)); st.textContent = '✓ Project opened — voice clips/music are not stored in the file, so voice the lines again in step 4. (প্রজেক্ট খুলেছে; ভয়েস আবার বানান।)'; saveAutosave(true); } catch (err) { st.textContent = `Problem: ${err.message}`; } };
-    B('demoP').onclick = () => { P = demoProject(P.model); clearProjectAudio(false); selChar = P.chars[0].id; selScene = 1; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); showFormatNotice(suggestedAspectForModel(P.model)); saveAutosave(true); };
-    B('newP').onclick = () => { const d = demoProject(P.model); P = { ...d, name: 'নতুন প্রজেক্ট', chars: [newChar({ name: 'ন্যারেটর', hair: 'side', voice: 'Charon' })], scenes: [baseScene({ start: 0, end: 4 })] }; clearProjectAudio(false); selChar = P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); saveAutosave(true); };
+    Q('.pIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (f.size > 10 * 1024 * 1024) throw new Error('Project file is too large (10MB+) — this is not a project from this tool'); const j = sanitizeLoadedProject(JSON.parse(await f.text()), [...VOICES.male, ...VOICES.female]); const d = demoProject(j.genre); pendingReplace = null; P = { ...d, ...j, name: j.name || (j.story && j.story.title) || '', story: { ...d.story, ...j.story }, settings: { ...d.settings, ...j.settings }, scenes: sanitizeScenes(j.scenes, j.chars) }; clearProjectAudio(false); selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); applyExportSettings(j.exportSettings); if (j.aspect) { P.aspect = normalizeAspect(j.aspect); if (typeof j.aspectLocked === 'boolean') P.aspectLocked = j.aspectLocked; syncAspectUi(); draw(); } else showFormatNotice(suggestedAspectForModel(P.model)); st.textContent = '✓ Project opened — voice clips/music are not stored in the file, so voice the lines again in step 4. (প্রজেক্ট খুলেছে; ভয়েস আবার বানান।)'; markClean(); saveAutosave(true); } catch (err) { st.textContent = `Problem: ${err.message}`; } };
+    B('demoP').onclick = () => requestReplace('demo', P.genre);
+    B('newP').onclick = () => requestReplace('blank', P.genre);
+    wireReplaceConfirm(sp2);
   }
   const log = (m) => { const el = U.$('.ailog', sp2); if (el) el.textContent = m; st.textContent = m; };
   // Build a character from AI output against an explicit existing list
@@ -1361,6 +1658,42 @@ export function mount(root) {
       voiceStyle: c.voiceStyle || '', role: c.role || '',
     });
   }
+  function storyPreviewHtml() {
+    const pv = pendingStories[pendingStoryIdx]; if (!pv) return '';
+    const est = estimateSpokenDuration(pv.scenes, stripName);
+    const lines = pv.scenes.filter((sc) => stripName(sc.text).trim()).map((sc) => {
+      const ch = pv.chars.find((c) => c.id === sc.speaker);
+      return `<div class="small" style="padding:3px 0;border-bottom:1px solid var(--sf-soft,#e2e8f0)"><b>${U.esc(ch ? ch.name : 'Narrator (বর্ণনা)')}</b>: ${U.esc(stripName(sc.text))}</div>`;
+    }).join('');
+    return `<div class="card col" style="border:2px solid #10B981"><h3>📖 Story preview (গল্পের প্রিভিউ) — version ${pendingStoryIdx + 1}/${pendingStories.length}</h3>
+      <div><b>${U.esc(pv.outline.title || '')}</b>${pv.outline.hook ? ` — ${U.esc(pv.outline.hook)}` : ''}</div>
+      <div class="small muted">${U.esc(MODEL_TYPES[pv.outline.genre] ? MODEL_TYPES[pv.outline.genre].bn : pv.outline.genre)} · ~${pv.outline.minutes} min · ${pv.chars.length} characters (${pv.chars.map((c) => U.esc(c.name)).join(', ')}) · ${pv.scenes.length} scenes · estimated length ~${fmt(est.seconds)}</div>
+      <div style="max-height:260px;overflow-y:auto">${lines}</div>
+      <div class="small muted">Your current project is unchanged until you confirm. Regenerate keeps your idea and adds a new version — earlier versions stay selectable above. (Confirm না করা পর্যন্ত প্রজেক্ট বদলাবে না।)</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px">${pendingStories.map((_, i) => `<button class="${i === pendingStoryIdx ? '' : 'sec'} small" data-a="storyVer${i}">Version ${i + 1}</button>`).join('')}</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px"><button data-a="storyConfirm">✓ Confirm — use this story (এই গল্পটা নিন)</button><button class="sec" data-a="storyRegen" ${aiRunning ? 'disabled' : ''}>↻ Regenerate (আবার বানান)</button><button class="sec" data-a="storyDiscard">Discard (বাতিল)</button></div></div>`;
+  }
+  async function confirmPendingStory() {
+    const pv = pendingStories[pendingStoryIdx]; if (!pv) return;
+    const S = P.story; const { outline } = pv;
+    // Apply the chosen model type coherently (Auto genre included).
+    if (MODEL_TYPES[outline.genre]) { P.genre = outline.genre; P.model = MODEL_TYPES[outline.genre].model; const rz = resolveModelAspect({ current: P.aspect, locked: !!P.aspectLocked, modelDefault: MODEL_TYPES[outline.genre].aspect }); P.aspect = rz.aspect; P.aspectLocked = rz.locked; bgCache.clear(); }
+    S.title = outline.title || ''; S.hook = outline.hook || '';
+    S.seo = seoForCompletedStory(outline, true);
+    S.thumb = mergeThumb(S.thumb, outline.thumbnail || null, thumbDirty);
+    if (!P.name) { P.name = S.title; saveProjectName(); }
+    P.chars = pv.chars; P.scenes = pv.scenes; clearProjectAudio(true); retimeAll(); selScene = 1; selChar = P.chars[0] ? P.chars[0].id : null; t = 0;
+    pendingStories = []; pendingStoryIdx = -1;
+    refreshAll(); saveAutosave(true); markClean();
+    const est = estimateSpokenDuration(P.scenes, stripName);
+    log(`✓ "${S.title}" applied — ${P.scenes.length} scenes, ${P.chars.length} characters, estimated length ~${fmt(est.seconds)}${pv.duplicatesRemoved ? ` · ${pv.duplicatesRemoved} repeated line(s) removed` : ''}${pv.qaWarnings.length ? ` · ⚠ ${pv.qaWarnings.join('; ')}` : ''}. (গল্প বসানো হয়েছে)`);
+    if (S.withVoice) {
+      log('Story applied ✓ — now voicing every line… (এখন ভয়েস হচ্ছে)');
+      try { await voiceAllLines(); } catch (err) { log(`Story applied ✓ but voice failed: ${err.message} — the story is safe; voice again in step 4. (গল্প ঠিক আছে, ভয়েস আবার করুন)`); }
+    } else {
+      log(`✓ "${S.title}" applied — now build the AI voice in step 4. (এখন ধাপ ৪-এ ভয়েস বানান।)`);
+    }
+  }
   async function runAiStory() {
     if (aiRunning) return; // double-click: one build at a time
     const S = P.story; const bar = U.$('.aibar', sp2);
@@ -1373,7 +1706,8 @@ export function mount(root) {
     // project exactly as it was — no dangling speaker/cast ids.
     try {
       log('AI is writing the story plan… (গল্পের প্ল্যান)'); bar.style.width = '8%';
-      const outline = await aiOutline({ idea: S.idea, genre: P.genre, minutes: S.minutes, lang: S.lang, nChars: S.nChars, model: P.model, episode: P.settings.episode, signal: me.signal }, (n) => log(`Story plan… (${n})`));
+      const genreArg = S.genreMode === 'auto' ? (detectGenreKey(S.idea) || 'auto') : P.genre;
+      const outline = await aiOutline({ idea: S.idea, genre: genreArg, minutes: S.minutes, lang: S.lang, nChars: S.nChars, model: genreArg === 'auto' ? undefined : P.model, episode: P.settings.episode, signal: me.signal }, (n) => log(`Story plan… (${n})`));
       if (me.signal.aborted) throw new Error('Stopped (থামানো হয়েছে)');
       if (!outline.characters || !outline.parts) throw new Error('The AI reply was incomplete — please try again.');
       const chars = [];
@@ -1390,13 +1724,13 @@ export function mount(root) {
       const qaParts = [];
       for (let pi = 0; pi < outline.parts.length; pi += 1) {
         if (me.signal.aborted) throw new Error('Stopped (থামানো হয়েছে)');
-        const target = partTargetLines({ outline, index: pi, minutes: S.minutes, idea: S.idea });
+        const target = partTargetLines({ outline, index: pi, minutes: outline.minutes, idea: S.idea });
         log(`AI writing part ${pi + 1}/${outline.parts.length}… (target ~${target.target} lines)`); bar.style.width = `${10 + (pi / outline.parts.length) * 85}%`;
         // eslint-disable-next-line no-await-in-loop
-        const part = await aiPart({ outline, index: pi, genre: P.genre, lang: S.lang, linesPerPart: target.target, minutes: S.minutes, idea: S.idea, prevTail: stt.prevTail, model: P.model, episode: P.settings.episode, signal: me.signal }, (n) => log(`Part ${pi + 1}… (${n})`));
+        const part = await aiPart({ outline, index: pi, genre: outline.genre, lang: S.lang, linesPerPart: target.target, minutes: outline.minutes, idea: S.idea, prevTail: stt.prevTail, model: outline.model, episode: P.settings.episode, signal: me.signal }, (n) => log(`Part ${pi + 1}… (${n})`));
         if (me.signal.aborted) throw new Error('Stopped (থামানো হয়েছে)');
         if (part && part._qa) qaParts.push(part._qa);
-        ingestPart(part, out, stt, byName, chars);
+        ingestPart(part, out, stt, byName, chars, outline.model);
       }
       out.push(baseScene({ type: 'outro' }));
       // Cross-part near-duplicate repair: each part was deduped in
@@ -1412,21 +1746,18 @@ export function mount(root) {
       });
       const finalScenes = crossDedupe.kept;
       const duplicatesRemoved = qaParts.reduce((n, q) => n + (q.duplicatesRemoved || 0), 0) + crossDedupe.removed.length;
-      // ── commit point: all parts ingested OK ──
-      // SEO gating (cartoon_ai contract): outline SEO is provisional and
-      // is applied only here, after the whole story succeeded.
-      S.title = outline.title || ''; S.hook = outline.hook || '';
-      S.seo = seoForCompletedStory(outline, true);
-      S.thumb = mergeThumb(S.thumb, outline.thumbnail || null, thumbDirty);
-      if (!P.name) { P.name = S.title; saveProjectName(); }
-      P.chars = chars; P.scenes = finalScenes; clearProjectAudio(true); retimeAll(); selScene = 1; selChar = P.chars[0] ? P.chars[0].id : null; t = 0; bar.style.width = '100%';
+      // ── preview point: story staged, project NOT touched yet ──
+      // Confirm applies it; Regenerate adds another version; Discard
+      // drops previews. Failure/Stop above also leaves project intact.
       const qaNarrator = qaParts.reduce((n, q) => n + (q.narratorLines || 0), 0);
-      // Same canonical estimate the voice/scene panels and timeline
-      // show (title + outro included) — never a speech-only sum.
-      const storyEst = estimateSpokenDuration(finalScenes, stripName);
       const warnBn = { 'too-few-lines': 'a part has fewer lines than the target', 'too-many-lines': 'a part has more lines than the target', 'continuation-failed': 'extra lines could not be fetched for a part', 'explicit-count-too-few-for-duration': 'line count is low for the duration', 'explicit-count-too-many-for-duration': 'line count is high for the duration' };
       const qaWarnings = [...new Set(qaParts.flatMap((q) => q.warnings || []))].map((w) => warnBn[w] || w);
-      refreshAll(); saveAutosave(true); log(`✓ "${S.title}" — ${finalScenes.length} scenes, ${P.chars.length} characters built · ${storyEst.lines} lines (narrator ${qaNarrator}), estimated length ~${fmt(storyEst.seconds)}${duplicatesRemoved ? ` · ${duplicatesRemoved} repeated line(s) removed` : ''}${qaWarnings.length ? ` · ⚠ ${qaWarnings.join('; ')}` : ''}. Now build the AI voice in step 4. (এখন ধাপ ৪-এ ভয়েস বানান।)`);
+      pendingStories.push({ outline, chars, scenes: finalScenes, duplicatesRemoved, qaWarnings, qaNarrator });
+      pendingStoryIdx = pendingStories.length - 1;
+      bar.style.width = '100%';
+      const storyEst = estimateSpokenDuration(finalScenes, stripName);
+      renderStory();
+      log(`📖 Preview ready: "${outline.title || ''}" — ${MODEL_TYPES[outline.genre] ? MODEL_TYPES[outline.genre].bn : outline.genre}, ~${outline.minutes} min, ${chars.length} characters, ${finalScenes.length} scenes, estimated length ~${fmt(storyEst.seconds)}. Confirm to use it, or Regenerate for another version. Your current project is unchanged. (প্রিভিউ তৈরি — Confirm করলে বসবে)`);
     } catch (err) {
       // Nothing was committed: the previous project is untouched,
       // including its SEO (a failed re-run keeps the good SEO).
@@ -1440,8 +1771,8 @@ export function mount(root) {
       setTimeout(() => { const b = U.$('.aibar', sp2); if (b) b.style.width = '0'; }, 1500);
     }
   }
-  function ingestPart(part, out, stt, byName, chars) {
-  const village = P.model === 'village';
+  function ingestPart(part, out, stt, byName, chars, model) {
+  const village = (model || P.model) === 'village';
   (part.scenes || []).forEach((scn) => {
           const lines = (scn.lines || []).filter((l) => l && l.text);
           if (scn.type === 'chat' && scn.chat) {
@@ -1449,7 +1780,7 @@ export function mount(root) {
             const castSeen = new Set();
             const castIn = (scn.cast || []).map((k) => byName(k.name)).filter((ch) => ch && !castSeen.has(ch.id) && castSeen.add(ch.id)).slice(0, 3);
             const cast = (castIn.length ? castIn : chars.slice(0, 1)).map((ch) => ({ cid: ch.id, x: 0.5, expr: 'sad', pose: 'phone', dir: 1, enter: 'none' }));
-            const messages = (Array.isArray(scn.chat.messages) ? scn.chat.messages : []).filter((m) => m && m.text).slice(0, 6)
+            const messages = (Array.isArray(scn.chat.messages) ? scn.chat.messages : []).filter((m) => m && m.text).slice(0, 5)
               .map((m) => ({ name: String(m.name || 'আমি'), text: String(m.text), mine: !!m.mine || m.name === 'আমি' }));
             const text = lines.map((l) => l.text).join(' ');
             out.push(baseScene({
@@ -1473,7 +1804,7 @@ export function mount(root) {
             if (spk) { const own = castIn.find((k) => k.ch.id === spk.id); pushCast(spk.id, own ? own.expr : 'neutral', own ? own.pose : 'talk'); }
             castIn.forEach((k) => pushCast(k.ch.id, k.expr, k.pose));
             if (!cast.length && chars[0]) pushCast(chars[0].id, 'neutral', 'idle');
-            cast = cast.slice(0, 3);
+            cast = cast.slice(0, village ? 2 : 3);
             const s = baseScene({ text: l.text, speaker: village ? '' : spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: village ? 'cut' : li === 0 && bg !== stt.lastBg ? 'fade' : 'cut' });
             relayout(s); out.push(s);
           });
@@ -1500,7 +1831,7 @@ export function mount(root) {
   function avatar(ch, w = 64, h = 84, expr = 'neutral') { const c = U.canvas(w * 2, h * 2); const x = c.getContext('2d'); x.scale(2, 2); drawChar(x, ch, w / 2, h - 2, h / 360, { expr, pose: 'idle', t: 0, cel: P.model === 'village' }); return c.toDataURL(); }
   function renderChars() {
     const ch = charById(selChar) || P.chars[0]; if (ch) selChar = ch.id;
-    const longDress = ch && ['sari', 'kameez', 'burka', 'frock'].includes(ch.outfit);
+    const longDress = ch && ['sari', 'kameez', 'burka', 'frock', 'lehenga', 'gown', 'kurti', 'coat', 'raincoat'].includes(ch.outfit);
     const hints = [];
     if (ch && ch.ghost) hints.push('Ghost: skin, hair colour and outfit colour are overridden by the ghost look. (ভূতের লুকে এই রংগুলো বদলাবে না।)');
     if (ch && ch.rig === 'stick') hints.push('Mascot: the head stays white, so skin colour has no effect. (মাসকটের মাথা সাদাই থাকবে।)');
@@ -1513,14 +1844,18 @@ export function mount(root) {
       <div class="small muted">Or from a preset (প্রিসেট):</div><div class="row" style="flex-wrap:wrap;gap:4px">${Object.keys(PRESETS).map((k) => `<button class="sec small" data-pre="${k}">+ ${k}</button>`).join('')}</div></div>
     ${ch ? `<div class="card col ced"><h3>✏ ${U.esc(ch.name)}</h3>
       <div class="row" style="align-items:flex-start;gap:10px"><canvas class="bigav" width="300" height="420" style="width:150px;height:210px;background:#f3efe6;border-radius:12px"></canvas>
-      <div class="col" style="flex:1;gap:6px"><label>Name (নাম)<input data-f="name" value="${U.esc(ch.name)}"></label><label>Type (ধরন)<select data-f="rig"><option value="round" ${ch.rig !== 'stick' ? 'selected' : ''}>Round-head cartoon (গোল-মাথা)</option><option value="stick" ${ch.rig === 'stick' ? 'selected' : ''}>Mascot (white head, stick body · মাসকট)</option></select></label><label>Age (বয়স)<select data-f="age">${opt(AGES, ch.age, { child: 'Child (শিশু)', teen: 'Teen (কিশোর)', adult: 'Adult (প্রাপ্তবয়স্ক)', old: 'Old (বৃদ্ধ)' })}</select></label>${ch.rigAuto === false ? `<div class="small muted">Type is fixed by you — model switches will not change this character. <button class="sec small" data-a="rigAuto">Follow model again (মডেল অনুযায়ী)</button></div>` : ''}<label class="chk"><input type="checkbox" data-f="female" ${ch.female ? 'checked' : ''}> Female (নারী — blush + female voice)</label><label>Preview expression (এক্সপ্রেশন)<select class="tryE">${opt(EXPR, previewExpr, EXPR_BN)}</select></label></div></div>
+      <div class="col" style="flex:1;gap:6px"><label>Name (নাম)<input data-f="name" value="${U.esc(ch.name)}"></label><label>Type (ধরন)<select data-f="rig"><option value="round" ${ch.rig !== 'stick' ? 'selected' : ''}>Round-head cartoon (গোল-মাথা)</option><option value="stick" ${ch.rig === 'stick' ? 'selected' : ''}>Mascot (white head, stick body · মাসকট)</option></select></label><label>Age (বয়স)<select data-f="age">${opt(AGES, ch.age, { baby: 'Baby (বেবি)', child: 'Child (শিশু)', teen: 'Teen (কিশোর)', adult: 'Adult (প্রাপ্তবয়স্ক)', old: 'Old (বৃদ্ধ)' })}</select></label>${ch.rigAuto === false ? `<div class="small muted">Type is fixed by you — model switches will not change this character. <button class="sec small" data-a="rigAuto">Follow model again (মডেল অনুযায়ী)</button></div>` : ''}<label class="chk"><input type="checkbox" data-f="female" ${ch.female ? 'checked' : ''}> Female (নারী — blush + female voice)</label><label>Preview expression (এক্সপ্রেশন)<select class="tryE">${opt(EXPR, previewExpr, EXPR_BN)}</select></label></div></div>
       <div class="small muted">Skin colour (গায়ের রং)${ch.ghost ? ' — hidden while Ghost is on (ভূত থাকলে দেখা যাবে না)' : ch.rig === 'stick' ? ' — mascot head is always white (মাসকটের মাথা সাদা)' : ''}</div><div class="row" style="gap:4px">${SKINS.map((s) => `<button data-skin="${s}" ${ch.ghost || ch.rig === 'stick' ? 'disabled' : ''} style="width:30px;height:30px;padding:0;border-radius:50%;background:${s};border:${s === ch.skin ? '3px solid #111' : '1px solid #999'}"></button>`).join('')}<input type="color" data-f="skin" value="${ch.skin}" ${ch.ghost || ch.rig === 'stick' ? 'disabled' : ''}></div>
-      <div class="row"><label style="flex:1">Hair (চুল)<select data-f="hair">${opt(HAIR, ch.hair, { short: 'Short (ছোট)', side: 'Side part (সিঁথি)', curly: 'Curly (কোঁকড়া)', spiky: 'Spiky (খাড়া)', bald: 'Bald (টাক)', long: 'Long (লম্বা)', bun: 'Bun (খোঁপা)', braid: 'Braid (বেণী)', hijab: 'Hijab (হিজাব)', ghost: 'Ghost loose hair (ভূতের চুল)' })}</select></label><label>Colour (রং)<input type="color" data-f="hairColor" value="${ch.hairColor}" ${ch.ghost || ch.hair === 'hijab' ? 'disabled' : ''}></label></div>
-      <div class="row"><label style="flex:1">Outfit (পোশাক)<select data-f="outfit">${opt(OUTFITS, ch.outfit, { shirt: 'Shirt (শার্ট)', tshirt: 'T-shirt (টি-শার্ট)', panjabi: 'Panjabi (পাঞ্জাবি)', vest: 'Vest (স্যান্ডো গেঞ্জি)', suit: 'Suit (স্যুট)', sari: 'Sari (শাড়ি)', kameez: 'Salwar-kameez (কামিজ)', burka: 'Burka (বোরকা)', frock: 'Frock (ফ্রক)', school: 'School dress (স্কুল ড্রেস)' })}</select></label><label>Colour (রং)<input type="color" data-f="top" value="${ch.top}" ${ch.ghost ? 'disabled' : ''}></label></div>
-      <div class="row"><label style="flex:1">Bottom (নিচে)<select data-f="bottom" ${longDress ? 'disabled' : ''}>${opt(BOTTOMS, ch.bottom, { lungi: 'Lungi (লুঙ্গি)', pants: 'Pants (প্যান্ট)', shorts: 'Shorts (হাফপ্যান্ট)', pajama: 'Pajama (পায়জামা)' })}</select></label><label>Colour (রং)<input type="color" data-f="bottomColor" value="${ch.bottomColor}" ${longDress ? 'disabled' : ''}></label></div>
+      <div class="row"><label style="flex:1">Hair (চুল)<select data-f="hair">${opt(HAIR, ch.hair, { short: 'Short (ছোট)', side: 'Side part (সিঁথি)', curly: 'Curly (কোঁকড়া)', spiky: 'Spiky (খাড়া)', bald: 'Bald (টাক)', long: 'Long (লম্বা)', bun: 'Bun (খোঁপা)', braid: 'Braid (বেণী)', hijab: 'Hijab (হিজাব)', ghost: 'Ghost loose hair (ভূতের চুল)', mohawk: 'Mohawk (মোহক)', ponytail: 'Ponytail (ঝুঁটি)', twintails: 'Twin tails (দুই ঝুঁটি)', bob: 'Bob cut (বব কাট)', afro: 'Afro (আফ্রো)', wavy: 'Wavy (ঢেউ খেলানো)', undercut: 'Undercut (আন্ডারকাট)', topknot: 'Top knot (উপরে খোঁপা)' })}</select></label><label>Colour (রং)<input type="color" data-f="hairColor" value="${ch.hairColor}" ${ch.ghost || ch.hair === 'hijab' ? 'disabled' : ''}></label></div>
+      <div class="row"><label style="flex:1">Outfit (পোশাক)<select data-f="outfit">${opt(OUTFITS, ch.outfit, { shirt: 'Shirt (শার্ট)', tshirt: 'T-shirt (টি-শার্ট)', panjabi: 'Panjabi (পাঞ্জাবি)', vest: 'Vest (স্যান্ডো গেঞ্জি)', suit: 'Suit (স্যুট)', sari: 'Sari (শাড়ি)', kameez: 'Salwar-kameez (কামিজ)', burka: 'Burka (বোরকা)', frock: 'Frock (ফ্রক)', school: 'School dress (স্কুল ড্রেস)', hoodie: 'Hoodie (হুডি)', jacket: 'Jacket (জ্যাকেট)', coat: 'Long coat (লম্বা কোট)', sweater: 'Sweater (সোয়েটার)', jersey: 'Jersey (জার্সি)', apron: 'Apron (অ্যাপ্রন)', doctorcoat: 'Doctor coat (ডাক্তারের কোট)', police: 'Police uniform (পুলিশের পোশাক)', army: 'Army uniform (সৈনিকের পোশাক)', raincoat: 'Raincoat (রেইনকোট)', lehenga: 'Lehenga (লেহেঙ্গা)', gown: 'Gown (গাউন)', kurti: 'Kurti (কুর্তি)', blazer: 'Blazer (ব্লেজার)', sareeBlouse: 'Sari drape (শাড়ির আঁচল)' })}</select></label><label>Colour (রং)<input type="color" data-f="top" value="${ch.top}" ${ch.ghost ? 'disabled' : ''}></label></div>
+      <div class="row"><label style="flex:1">Bottom (নিচে)<select data-f="bottom" ${longDress ? 'disabled' : ''}>${opt(BOTTOMS, ch.bottom, { lungi: 'Lungi (লুঙ্গি)', pants: 'Pants (প্যান্ট)', shorts: 'Shorts (হাফপ্যান্ট)', pajama: 'Pajama (পায়জামা)', jeans: 'Jeans (জিন্স)', cargo: 'Cargo pants (কার্গো)', skirt: 'Skirt (স্কার্ট)', salwar: 'Salwar (সালোয়ার)', dhoti: 'Dhoti (ধুতি)', leggings: 'Leggings (লেগিংস)' })}</select></label><label>Colour (রং)<input type="color" data-f="bottomColor" value="${ch.bottomColor}" ${longDress ? 'disabled' : ''}></label></div>
       <div class="small muted">${hints.join('<br>')}</div>
-      <div class="row"><label style="flex:1">Beard/moustache (দাড়ি-গোঁফ)<select data-f="beard">${opt(['none', 'mustache', 'beard', 'white'], ch.beard, { none: 'None (নেই)', mustache: 'Moustache (গোঁফ)', beard: 'Beard (দাড়ি)', white: 'White beard (সাদা দাড়ি)' })}</select></label><label style="flex:1">Gamcha (গামছা)<select data-f="gamcha">${opt(['none', 'head', 'shoulder'], ch.gamcha, { none: 'None (নেই)', head: 'On head (মাথায়)', shoulder: 'On shoulder (কাঁধে)' })}</select></label></div>
-      <div class="row"><label class="chk"><input type="checkbox" data-f="glasses" ${ch.glasses ? 'checked' : ''}> Glasses (চশমা)</label><label class="chk"><input type="checkbox" data-f="bindi" ${ch.bindi ? 'checked' : ''}> Bindi (টিপ)</label><label class="chk"><input type="checkbox" data-f="ghost" ${ch.ghost ? 'checked' : ''}> Ghost (ভূত)</label><label style="flex:1">In hand (হাতে)<select data-f="prop">${opt(PROPS, ch.prop || 'none', { none: 'Nothing (কিছু না)', redpen: 'Red pen (লাল কলম)', book: 'Book (বই)', envelope: 'Letter envelope (চিঠির খাম)' })}</select></label></div>
+      <div class="row"><label style="flex:1">Beard/moustache (দাড়ি-গোঁফ)<select data-f="beard">${opt(BEARDS, ch.beard, { none: 'None (নেই)', mustache: 'Moustache (গোঁফ)', beard: 'Beard (দাড়ি)', white: 'White beard (সাদা দাড়ি)', goatee: 'Goatee (ছাগল দাড়ি)', longbeard: 'Long beard (লম্বা দাড়ি)', stubble: 'Stubble (খোঁচা দাড়ি)' })}</select></label><label style="flex:1">Gamcha (গামছা)<select data-f="gamcha">${opt(['none', 'head', 'shoulder'], ch.gamcha, { none: 'None (নেই)', head: 'On head (মাথায়)', shoulder: 'On shoulder (কাঁধে)' })}</select></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" data-f="glasses" ${ch.glasses ? 'checked' : ''}> Glasses (চশমা)</label><label class="chk"><input type="checkbox" data-f="bindi" ${ch.bindi ? 'checked' : ''}> Bindi (টিপ)</label><label class="chk"><input type="checkbox" data-f="ghost" ${ch.ghost ? 'checked' : ''}> Ghost (ভূত)</label><label style="flex:1">In hand (হাতে)<select data-f="prop">${opt(PROPS, ch.prop || 'none', { none: 'Nothing (কিছু না)', redpen: 'Red pen (লাল কলম)', book: 'Book (বই)', envelope: 'Letter envelope (চিঠির খাম)', phone: 'Phone (ফোন)', basket: 'Basket (ঝুড়ি)', lathi: 'Walking stick (লাঠি)', torch: 'Torch (টর্চ)', mic: 'Microphone (মাইক)', bat: 'Cricket bat (ব্যাট)', cup: 'Tea cup (চায়ের কাপ)', money: 'Money (টাকা)', flower: 'Flower (ফুল)', sword: 'Sword (তরবারি)', wand: 'Magic wand (জাদুর কাঠি)', stethoscope: 'Stethoscope (স্টেথোস্কোপ)', camera: 'Camera (ক্যামেরা)', guitar: 'Guitar (গিটার)' })}</select></label></div>
+      <div class="row"><label style="flex:1">Body (শরীর)<select data-f="body">${opt(BODIES, ch.body || 'normal', { slim: 'Slim (চিকন)', normal: 'Normal (সাধারণ)', strong: 'Strong (শক্তপোক্ত)', round: 'Round (মোটা)' })}</select></label><label style="flex:1">Height (উচ্চতা)<select data-f="height">${opt(HEIGHTS, ch.height || 'normal', { short: 'Short (খাটো)', normal: 'Normal (সাধারণ)', tall: 'Tall (লম্বা)' })}</select></label><label style="flex:1">Species (প্রজাতি)<select data-f="species">${opt(SPECIES, ch.species || 'human', { human: 'Human (মানুষ)', cat: 'Cat (বিড়াল)', dog: 'Dog (কুকুর)', cow: 'Cow (গরু)', goat: 'Goat (ছাগল)', bird: 'Bird (পাখি)', robot: 'Robot (রোবট)', alien: 'Alien (এলিয়েন)' })}</select></label></div>
+      <div class="row"><label style="flex:1">Face shape (মুখের গড়ন)<select data-f="faceShape">${opt(FACE_SHAPES, ch.faceShape || 'round', { round: 'Round (গোল)', oval: 'Oval (ডিম্বাকার)', square: 'Square (চারকোণা)', long: 'Long (লম্বা)' })}</select></label><label style="flex:1">Eyes (চোখ)<select data-f="eyes">${opt(EYE_STYLES, ch.eyes || 'round', { round: 'Round (গোল)', almond: 'Almond (টানা)', big: 'Big (বড়)', small: 'Small (ছোট)', dot: 'Dot (বিন্দু)' })}</select></label><label style="flex:1">Brows (ভ্রু)<select data-f="brows">${opt(BROW_STYLES, ch.brows || 'normal', { normal: 'Normal (সাধারণ)', thick: 'Thick (মোটা)', thin: 'Thin (চিকন)', arched: 'Arched (বাঁকা)', straight: 'Straight (সোজা)' })}</select></label><label style="flex:1">Nose (নাক)<select data-f="nose">${opt(NOSE_STYLES, ch.nose || 'small', { small: 'Small (ছোট)', pointed: 'Pointed (খাড়া)', broad: 'Broad (চওড়া)', button: 'Button (গোল)' })}</select></label></div>
+      <div class="row"><label style="flex:1">Hat (টুপি/মাথার সাজ)<select data-f="hat">${opt(HATS, ch.hat || 'none', { none: 'None (নেই)', cap: 'Cap (ক্যাপ)', tupi: 'Tupi (টুপি)', straw: 'Straw hat (খড়ের টুপি)', crown: 'Crown (মুকুট)', helmet: 'Helmet (হেলমেট)', headband: 'Headband (হেডব্যান্ড)', flower: 'Flower (ফুল)', turban: 'Turban (পাগড়ি)', chef: 'Chef hat (রাঁধুনির টুপি)', witch: 'Witch hat (ডাইনির টুপি)' })}</label><label>Hat colour (রং)<input type="color" data-f="hatColor" value="${ch.hatColor || '#2a7a8c'}" ${!ch.hat || ch.hat === 'none' ? 'disabled' : ''}></label><label style="flex:1">Glasses style (চশমার ধরন)<select data-f="glassesStyle" ${ch.glasses ? '' : 'disabled'}>${opt(GLASSES_STYLES, ch.glassesStyle || 'round', { round: 'Round (গোল)', square: 'Square (চারকোণা)', sunglasses: 'Sunglasses (রোদ চশমা)', star: 'Star (তারা)' })}</select></label></div>
+      <div class="row"><label style="flex:1">Earrings (কানের দুল)<select data-f="earrings">${opt(EARRINGS, ch.earrings || 'none', { none: 'None (নেই)', stud: 'Stud (ছোট)', hoop: 'Hoop (রিং)', jhumka: 'Jhumka (ঝুমকা)' })}</select></label><label style="flex:1">Necklace (গলার হার)<select data-f="necklace">${opt(NECKLACES, ch.necklace || 'none', { none: 'None (নেই)', chain: 'Gold chain (সোনার চেইন)', pendant: 'Pendant (লকেট)', pearl: 'Pearl (মুক্তা)' })}</select></label><label style="flex:1">Shoes (জুতা)<select data-f="shoes">${opt(SHOES, ch.shoes || 'shoe', { shoe: 'Shoe (জুতা)', bare: 'Barefoot (খালি পা)', sandal: 'Sandal (স্যান্ডেল)', sneaker: 'Sneaker (স্নিকার)', boot: 'Boot (বুট)', heel: 'Heel (হিল)' })}</select></label><label>Shoe colour (রং)<input type="color" data-f="shoeColor" value="${ch.shoeColor || '#3b2a20'}"></label></div>
       <div class="row"><label style="flex:1">🎙 AI voice (ভয়েস)<select data-f="voice"><optgroup label="Male (পুরুষ)">${opt(VOICES.male, ch.voice)}</optgroup><optgroup label="Female (নারী)">${opt(VOICES.female, ch.voice)}</optgroup></select></label><button class="sec small" data-a="hear" style="align-self:flex-end">▶ Listen (শুনুন)</button></div>
       <label>Voice style (কণ্ঠের ধরন)<input data-f="voiceStyle" value="${U.esc(ch.voiceStyle || '')}" placeholder="Example: বয়স্ক, ভারী, রাগী"></label>
       <div class="row" style="flex-wrap:wrap"><button class="sec small" data-a="dupChar">⧉ Copy (কপি)</button><button class="sec small" data-a="libSave">💾 Save to library (লাইব্রেরি)</button><button class="sec small" data-a="libLoad">📂 From library (লাইব্রেরি থেকে)</button><button class="sec small" data-a="delChar">✕ Delete (মুছুন)</button></div></div>` : ''}`;
@@ -1560,7 +1895,7 @@ export function mount(root) {
 
   // ═══════════ ④ VOICE ═══════════
   const vp = U.$('[data-p="voice"]', root);
-  async function makeClip(sc, signal, onNote) { const v = voiceFor(sc); const ab = await tts(stripName(sc.text), v.voice, v.style, signal, onNote); const ac = new (window.AudioContext || window.webkitAudioContext)(); try { const buf = await ac.decodeAudioData(ab); clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc) }); } finally { ac.close(); } }
+  async function makeClip(sc, signal, onNote) { const v = voiceFor(sc); const ab = P.model === 'village' ? await ttsPinnedNarrator(stripName(sc.text), v.voice, v.style, signal, onNote) : await tts(stripName(sc.text), v.voice, v.style, signal, onNote); const ac = new (window.AudioContext || window.webkitAudioContext)(); try { const buf = await ac.decodeAudioData(ab); clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc) }); } finally { ac.close(); } }
   async function previewVoice(vname, style, text) { if (!hasVoiceSource()) { st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans).'; return; } try { st.textContent = 'Generating voice… (ভয়েস হচ্ছে)'; const ab = await tts(text, vname, style); if (previewAc) { previewAc.close(); previewAc = null; } const ac = new (window.AudioContext || window.webkitAudioContext)(); previewAc = ac; try { if (ac.state === 'suspended' && ac.resume) await ac.resume(); const buf = await ac.decodeAudioData(ab); const src = ac.createBufferSource(); src.buffer = buf; const { mix } = makeMix(ac); src.connect(mix); src.onended = () => { if (previewAc === ac) previewAc = null; ac.close(); }; src.start(); st.textContent = `▶ ${vname}`; } catch (err) { if (previewAc === ac) previewAc = null; ac.close(); throw err; } } catch (err) { st.textContent = err.message === 'NO_KEY' ? 'AI voice needs a Gemini or Azure Speech key — add one on the API Settings (/api) page (vault voice also works on Pro/included plans).' : `Problem: ${err.message}`; } }
   function renderVoice() {
     const hasKey = hasVoiceSource(); const need = vis().filter((s) => (s.type === 'story' || s.type === 'info' || s.type === 'chat') && stripName(s.text).trim()); const done = need.filter((s) => currentClip(s)).length; const stale = need.filter((s) => clips.has(s.id) && !currentClip(s)).length;
@@ -1610,11 +1945,18 @@ export function mount(root) {
     const Q = (s) => U.$(s, vp);
     Q('.nv').onchange = (e) => { P.settings.narratorVoice = e.target.value; draw(); }; Q('.ns').oninput = (e) => { P.settings.narratorStyle = e.target.value; draw(); };
     B('hearN').onclick = () => previewVoice(P.settings.narratorVoice, P.settings.narratorStyle, 'সেই দিনের কথা আমি আজও ভুলতে পারি নাই।');
-    B('genVoice').onclick = async () => {
+    B('genVoice').onclick = () => voiceAllLines();
+    wireVoiceTail(Q);
+  }
+  async function voiceAllLines() {
+    const need = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
+    const Q = (sel) => U.$(sel, vp);
+    {
       if (voiceState === 'running') return; // re-render must not double-start
+      if (!hasVoiceSource()) { st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans). The story itself is safe.'; return; }
       if (regenCtl) { st.textContent = '⚠ A single line is voicing — wait for it or stop it first. (একটা লাইন চলছে)'; return; }
       const todo = need.filter((s) => !currentClip(s));
-      if (!todo.length) { voiceState = 'complete'; retimeAll(); if (voiceMode === 'none' && done) voiceMode = 'ai'; renderVoice(); draw(); st.textContent = voiceMode === 'upload' ? '✓ All AI lines are already voiced — your uploaded voice is still the active track.' : '✓ All lines are already voiced.'; return; }
+      if (!todo.length) { voiceState = 'complete'; retimeAll(); if (voiceMode === 'none' && need.length) voiceMode = 'ai'; renderVoice(); draw(); st.textContent = voiceMode === 'upload' ? '✓ All AI lines are already voiced — your uploaded voice is still the active track.' : '✓ All lines are already voiced.'; return; }
       voiceAbort = { stop: false }; const me = voiceAbort; const ctl = new AbortController(); me.ctl = ctl;
       voiceState = 'running';
       const stopBtn = B('stopVoice'); if (stopBtn) { stopBtn.hidden = !voiceStopVisible(voiceState); stopBtn.disabled = false; stopBtn.textContent = 'থামান'; }
@@ -1649,22 +1991,39 @@ export function mount(root) {
       else if (me.stop) st.textContent = `⏸ Stopped — voice ${doneTotal}/${need.length} done. Press the button again and only the rest will run.`;
       else st.textContent = `⚠ Voice ${doneTotal}/${need.length} done, ${result ? result.failed : 0} failed — the rest did not stop; everything was tried.${failDetail} Press again and only failed/remaining lines retry (they succeed when quota returns or a new key is added).`;
       voiceAbort = null; saveAutosave(true);
-    };
+    }
+  }
+  function wireVoiceTail(Q) {
     B('stopVoice').onclick = () => {
       if (voiceState !== 'running' || !voiceAbort) return;
       voiceAbort.stop = true; if (voiceAbort.ctl) voiceAbort.ctl.abort();
       const stopBtn = B('stopVoice'); if (stopBtn) { stopBtn.disabled = true; stopBtn.textContent = 'Stopping… (থামানো হচ্ছে)'; }
     };
     Q('.vIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; st.textContent = 'Reading voice…'; try { voice = await U.decodeAudio(f); env = envelope(voice); voiceMode = 'upload'; invalidateExport(); st.textContent = `✓ ${f.name} — ${fmt(voice.duration)}. Now add the SRT.`; draw(); } catch (err) { st.textContent = `Could not read the voice: ${err.message}`; } };
-    Q('.sIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { Q('.srtTxt').value = await f.text(); } catch (err) { st.textContent = `Problem: could not read the SRT file — ${err.message}`; } };
+    Q('.sIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { Q('.srtTxt').value = await f.text(); st.textContent = `✓ ${f.name} loaded — building scenes…`; B('loadSrt').click(); } catch (err) { st.textContent = `Problem: could not read the SRT file — ${err.message}`; } };
     Q('.mIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { music = await U.decodeAudio(f); invalidateExport(); st.textContent = `Music: ${f.name}`; if (playing) startAudio(); } catch (err) { st.textContent = `Problem: could not read the music — ${err.message}`; } };
     Q('.mVol').oninput = (e) => { P.settings.musicVol = clampMusicVol(e.target.value); if (liveMusicGain && liveAc) liveMusicGain.gain.setTargetAtTime(P.settings.musicVol, liveAc.currentTime, 0.03); };
     B('clrMusic').onclick = () => { music = null; invalidateExport(); if (playing) startAudio(); st.textContent = 'Music removed. (মিউজিক সরানো হয়েছে)'; };
     B('clrUpload').onclick = () => { voice = null; env = null; if (voiceMode === 'upload') voiceMode = clips.size ? 'ai' : 'none'; invalidateExport(); draw(); st.textContent = 'Uploaded voice removed. (আপলোড ভয়েস সরানো হয়েছে)'; };
     B('clrAudio').onclick = () => { voice = null; music = null; env = null; clips.clear(); voiceMode = 'none'; invalidateExport(); retimeAll(); refreshAll(); renderVoice(); };
-    B('loadSrt').onclick = () => { const txt = Q('.srtTxt').value.replace(/\r/g, ''); const list = []; txt.split(/\n\s*\n/).forEach((b) => { const lines = b.split('\n').filter((l) => l.trim() && !/^WEBVTT/.test(l)); const ti = lines.findIndex((l) => l.includes('-->')); if (ti < 0) return; const [a, z] = lines[ti].split('-->'); const s = baseScene({ start: parseTime(a), end: parseTime(z), text: lines.slice(ti + 1).join(' ').replace(/<[^>]+>/g, '').trim() }); applyInfoTag(s); list.push(s); }); if (!list.length) { st.textContent = 'No lines found in the SRT.'; return; } list.sort((x, y) => x.start - y.start); for (let i = 0; i < list.length - 1; i += 1) if (list[i + 1].start - list[i].end < 0.6) list[i].end = list[i + 1].start; list.forEach((sc) => { if (!(sc.end > sc.start)) sc.end = sc.start + 2; }); P.scenes = list; clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport(); if (Q('.autoD').checked) list.forEach((s, i) => { if (s.type === 'story') autoDirect(i, true); }); selScene = 0; t = 0; refreshAll(); st.textContent = `✓ ${list.length} scenes — on the voice timing.`; };
+    B('loadSrt').onclick = () => {
+      const { cues, skipped } = parseSrtCues(Q('.srtTxt').value);
+      if (!cues.length) { st.textContent = 'No valid SRT cues found — check the timestamps (example: 00:00:01,000 --> 00:00:04,000). (সঠিক SRT পাওয়া যায়নি)'; return; }
+      const plan = buildSrtScenePlan(cues);
+      const list = plan.map((item) => {
+        const sc = baseScene({ start: item.start, end: item.end, durManual: true, text: item.intro ? '' : (item.speakerName ? `${item.speakerName}: ${item.text}` : item.text) });
+        if (!item.intro) applyInfoTag(sc);
+        return sc;
+      });
+      P.scenes = list; clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport();
+      if (Q('.autoD').checked) list.forEach((sc, i) => { if (sc.type === 'story' && sc.text) autoDirect(i, true); });
+      // durManual keeps SRT durations through retimeAll; starts are
+      // re-sequenced contiguously, matching preview + export timing.
+      retimeAll(); selScene = 0; t = 0; refreshAll(); saveAutosave(true);
+      const totalSec = list.length ? list[list.length - 1].end : 0;
+      st.textContent = `✓ ${cues.length} SRT cues → ${list.length} scenes on the SRT timing (${fmt(totalSec)} total)${skipped ? ` · ${skipped} malformed block(s) skipped` : ''}. Press play — scenes advance cue by cue. (SRT থেকে দৃশ্য তৈরি)`;
+    };
   }
-  const parseTime = (s) => { const m = s.trim().match(/(?:(\d+):)?(\d+):(\d+)[,.](\d+)/); if (!m) return 0; return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 10 ** m[4].length; };
 
   // ═══════════ ⑤ SCENES ═══════════
   const sp = U.$('[data-p="scenes"]', root);
@@ -1679,27 +2038,35 @@ export function mount(root) {
       <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ New (নতুন)</button><button class="sec small" data-a="dupS">⧉ Copy (কপি)</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕ Delete (মুছুন)</button><button class="sec small" data-a="auto1" ${!sc || sc.type !== 'story' ? 'disabled title="Story scenes only (শুধু গল্পের দৃশ্যে)"' : ''}>🪄 Auto-arrange (অটো সাজাও)</button><button class="sec small" data-a="undoS" ${undoStack.length ? '' : 'disabled'}>↩ Undo${undoStack.length ? ` (${U.esc(undoStack[undoStack.length - 1].label)})` : ''}</button></div>
       ${pendingDeleteId && sc && pendingDeleteId === sc.id ? `<div role="alertdialog" aria-label="Confirm scene delete" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border:1px solid #d97706;border-radius:10px;background:#fff7e6;color:#7c2d12"><span style="flex:1;min-width:180px">Delete scene ${selScene + 1} of ${n}? You can undo after. (দৃশ্যটা মুছবেন?)</span><button class="small" data-a="delYes" style="background:#dc2626;color:#fff">Yes, delete (হ্যাঁ, মুছুন)</button><button class="sec small" data-a="delNo">Cancel (বাতিল)</button></div>` : ''}
       <div class="small muted">⏱ Timeline ${fmt(total())} · spoken estimate ~${fmt(est.seconds)} (${est.lines} lines) · click a row to open that scene. (টাইমলাইন)</div>
-      <div class="sceneSummary" style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${summary.map((r) => `<button class="${r.index === selScene ? '' : 'sec'} small" data-sum="${r.index}" title="${U.esc(r.text.slice(0, 160))}" style="text-align:left;white-space:normal;line-height:1.4;padding:5px 8px;flex:none">${U.esc(r.label)}${r.text ? `<br><span style="opacity:.85">${U.esc(r.text.slice(0, 90))}</span>` : ''}</button>`).join('') || '<div class="small muted">No scenes. (কোনো দৃশ্য নেই।)</div>'}</div></div>
+      <input class="sceneSearch" placeholder="Search scenes… (দৃশ্য খুঁজুন)" value="${U.esc(sceneSearch)}">
+      <div class="sceneSummary" style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${summary.filter((r) => !sceneSearch || `${r.label} ${r.text}`.toLowerCase().includes(sceneSearch.toLowerCase())).map((r) => `<button class="${r.index === selScene ? '' : 'sec'} small" data-sum="${r.index}" title="${U.esc(r.text.slice(0, 160))}" style="text-align:left;white-space:normal;line-height:1.4;padding:5px 8px;flex:none">${U.esc(r.label)}${r.text ? `<br><span style="opacity:.85">${U.esc(r.text.slice(0, 90))}</span>` : ''}</button>`).join('') || '<div class="small muted">No scenes. (কোনো দৃশ্য নেই।)</div>'}</div></div>
     ${sc ? `<div class="card col sed">
       <div class="row"><label style="flex:1">Type (ধরন)<select data-s="type">${opt(Object.keys(TYPES), sc.type, TYPES)}</select></label><label>Time ${sc.durManual ? '(manual · নিজে ঠিক করা)' : '(auto · অটো)'} (সময়)<input type="number" step="0.1" min="0.5" data-s="dur" value="${(sc.end - sc.start).toFixed(1)}" style="width:70px" title="seconds — editing locks this duration (সেকেন্ড)"></label>${sc.durManual ? '<button class="sec small" data-a="durAuto" style="align-self:flex-end">Auto time (অটো সময়)</button>' : ''}</div>
       <label>${sc.type === 'title' ? 'Title (টাইটেল)' : sc.type === 'outro' ? 'Text (optional · লেখা)' : 'Dialogue / narration (ডায়লগ)'}<textarea data-s="text" rows="3">${U.esc(sc.text)}</textarea></label>
       <div class="row"><label style="flex:1">${sc.type === 'title' ? 'Subtitle / hook (সাবটাইটেল)' : sc.type === 'outro' ? 'Sub-line (optional · ছোট লেখা)' : 'Speaking emotion — for AI voice (আবেগ)'}<input data-s="emotion" value="${U.esc(sc.emotion || '')}" placeholder="Example: দুঃখী, ধীরে"></label></div>
       ${sc.type === 'info' || sc.type === 'outro' ? '<div class="small muted">Background / light / camera / cast from a story scene are kept for when you switch back, but are not used on this card. Ambience below still applies. (আগের সেটিং রাখা আছে, এই কার্ডে ব্যবহার হয় না।)</div>' : ''}${sc.type === 'title' ? '<div class="small muted">Speaker / cast / camera are kept for when you switch back, but are not used on the title card. (আগের সেটিং রাখা আছে।)</div>' : ''}
       ${sc.type === 'story' || sc.type === 'info' || sc.type === 'chat' ? `<div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="regen">🎙 Voice this line (এই লাইনের ভয়েস)</button><button class="sec small" data-imp="আরও আবেগী ও নাটকীয় করো">✨ More emotional (আরও আবেগী)</button><button class="sec small" data-imp="ছোট ও শক্তিশালী করো">✨ Shorter (ছোট করো)</button><button class="sec small" data-imp="মজার করো">✨ Funnier (মজার)</button></div>` : ''}
-      ${sc.type === 'story' || sc.type === 'chat' || sc.type === 'title' ? `<div class="row">${sc.type !== 'title' ? `<label style="flex:1">Who speaks (কে বলছে)<select data-s="speaker"><option value="">— Narrator (ন্যারেটর) —</option>${P.chars.map((c) => `<option value="${c.id}" ${c.id === sc.speaker ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select></label>` : ''}<label style="flex:1">Background (ব্যাকগ্রাউন্ড)<select data-s="bg">${opt(Object.keys(BGS), sc.bg, BGS)}</select></label>${sc.bg === 'blank' ? `<label>Blank colour (রং)<input type="color" data-s="bgColor" value="${sc.bgColor || '#e9e1cf'}"></label>` : ''}</div>
+      ${sc.type === 'story' || sc.type === 'chat' || sc.type === 'title' ? `<div class="row">${sc.type !== 'title' ? (P.model === 'village' ? '<div class="small muted" style="flex:1">Village Story: one emotional narrator speaks every line. (একজন ন্যারেটরই বলবেন)</div>' : `<label style="flex:1">Who speaks (কে বলছে)<select data-s="speaker"><option value="">— Narrator (ন্যারেটর) —</option>${P.chars.map((c) => `<option value="${c.id}" ${c.id === sc.speaker ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select></label>`) : ''}<label style="flex:1">Background (ব্যাকগ্রাউন্ড)<select data-s="bg">${opt(Object.keys(BGS), sc.bg, BGS)}</select></label>${sc.bg === 'blank' ? `<label>Blank colour (রং)<input type="color" data-s="bgColor" value="${sc.bgColor || '#e9e1cf'}"></label>` : ''}</div>
       <div class="row"><label style="flex:1">Light (আলো)<select data-s="light">${opt(Object.keys(LIGHTS), sc.light, LIGHTS)}</select></label>${sc.type === 'story' ? `<label style="flex:1">Camera (ক্যামেরা)<select data-s="cam">${opt(Object.keys(CAMS), sc.cam, CAMS)}</select></label>` : ''}</div>` : ''}
       <div class="row"><label style="flex:1">Ambience / weather (পরিবেশ)<select data-s="particles"><option value="auto" ${sc.particles === 'auto' ? 'selected' : ''}>Auto (অটো)</option>${opt(Object.keys(PARTICLES), sc.particles, PARTICLES)}</select></label>${sc.type === 'story' ? `<label style="flex:1">Framing (ফ্রেমিং)<select data-s="frame">${opt(['auto', 'waist', 'full'], sc.frame || 'auto', { auto: 'Auto (Village: waist-up, others full · অটো)', waist: 'Waist-up (কোমর থেকে)', full: 'Full body, wide (পুরো শরীর)' })}</select></label>` : ''}</div>
       ${sc.type === 'story' && sc.frame === 'waist' && (sc.cast.length > 2 || sc.cast.some((k) => ['run', 'lie', 'sit'].includes(k.pose) || (k.enter && k.enter !== 'none'))) ? '<div class="small muted">Waist-up needs 1–2 standing characters without enter/exit — this scene stays full-body. (কোমর-ফ্রেমের শর্ত পূরণ হয়নি।)</div>' : ''}
-      ${sc.type === 'story' && subsMode() === 'bubble' && sc.speaker && !sc.cast.some((k) => k.cid === sc.speaker) ? '<div class="small muted">⚠ Speaker is not in this scene, so the speech bubble falls back to bottom subtitles. Tick the speaker below. (বক্তাকে দৃশ্যে যোগ করুন।)</div>' : ''}
+      ${sc.type === 'story' && subsMode(sc) === 'bubble' && sc.speaker && !sc.cast.some((k) => k.cid === sc.speaker) ? '<div class="small muted">⚠ Speaker is not in this scene, so the speech bubble falls back to bottom subtitles. Tick the speaker below. (বক্তাকে দৃশ্যে যোগ করুন।)</div>' : ''}
       ${sc.type === 'chat' ? `<div class="row"><label style="flex:1">Chat type (চ্যাটের ধরন)<select data-c="kind">${opt(['group', 'single'], sc.chat.kind, { group: 'Group chat (গ্রুপ চ্যাট)', single: 'Single chat (একক চ্যাট)' })}</select></label><label style="flex:1">Name / group name (নাম)<input data-c="title" value="${U.esc(sc.chat.title || '')}" placeholder="Example: আব্বার খরচ"></label><label style="flex:1">Members / status (সদস্য)<input data-c="members" value="${U.esc(sc.chat.members || '')}" placeholder="৪ জন সদস্য / অনলাইন (members / online)"></label></div>
-      <label>Messages (বার্তা) <span class="small muted">(one per line: name: message — your own as "আমি:")</span><textarea data-c="messages" rows="5">${U.esc((sc.chat.messages || []).map((m) => `${m.name}: ${m.text}`).join('\n'))}</textarea></label>` : ''}
+      <label>Messages (বার্তা) <span class="small muted">(3–5 messages, one per line: name: message — your own as "আমি:" · ৩–৫টি বার্তা)</span><textarea data-c="messages" rows="5">${U.esc((sc.chat.messages || []).map((m) => `${m.name}: ${m.text}`).join('\n'))}</textarea></label>` : ''}
       ${sc.type === 'info' ? `<div class="row"><label style="flex:1">Heading (শিরোনাম)<input data-i="title" value="${U.esc(sc.info.title)}"></label><label>Layout (লেআউট)<select data-i="layout">${opt(Object.keys(LAYOUTS), sc.info.layout, LAYOUTS)}</select></label></div><label>Lines (লাইন) <span class="small muted">(icon|text or text|value — icons: ${ICONS.join(', ')})</span><textarea data-i="lines" rows="5">${U.esc(sc.info.lines)}</textarea></label>` : ''}
+      <div class="small muted" style="font-weight:700">💬 Captions & overlay (ক্যাপশন ও লেখা)</div>
+      <div class="row"><label style="flex:1">Caption style — this scene (এই দৃশ্যের ক্যাপশন)<select data-s="subs">${opt(['auto', 'bubble', 'bottom', 'karaoke', 'none'], sc.subs || 'auto', { auto: 'By model / global (অটো)', bubble: 'Speech bubble (বাবল)', bottom: 'Bottom subtitles (সাবটাইটেল)', karaoke: 'Karaoke captions (ক্যাপশন)', none: 'None (নেই)' })}</select></label><label style="flex:1">Music in this scene (এই দৃশ্যে মিউজিক)<input type="range" data-s="musicVol" min="0" max="1.5" step="0.05" value="${sc.musicVol == null ? 1 : sc.musicVol}"></label></div>
+      <label>Caption text if different from dialogue (আলাদা ক্যাপশন লেখা)<input data-s="subText" value="${U.esc(sc.subText || '')}" placeholder="Empty = same as dialogue (খালি = ডায়লগই)"></label>
+      <label>Top overlay text (উপরে বড় লেখা)<input data-s="overlay" value="${U.esc(sc.overlay || '')}" placeholder="Example: ৩ বছর পর… (3 years later…)"></label>
+      <div class="small muted">Scene time: ${fmt(sc.start)} → ${fmt(sc.end)} (${(sc.end - sc.start).toFixed(1)}s) — edit duration above; start follows the previous scene. (দৃশ্যের সময়)</div>
+      <div class="small muted" style="font-weight:700">🎬 Transition & sound (ট্রানজিশন ও সাউন্ড)</div>
       <div class="row"><label style="flex:1">Transition (ট্রানজিশন)<select data-s="trans">${opt(Object.keys(TRANS), sc.trans, TRANS)}</select></label><label style="flex:1">Sound (সাউন্ড)<select data-s="sfx">${opt(Object.keys(SFX), sc.sfx, SFX)}</select></label><label>Volume (ভলিউম)<input type="range" data-s="sfxVol" min="0" max="1" step="0.05" value="${sc.sfxVol == null ? 1 : sc.sfxVol}" style="width:80px"></label><button class="sec small" data-a="sfxPrev" style="align-self:flex-end">▶ Hear (শুনুন)</button></div></div>
     ${sc.type === 'story' || sc.type === 'chat' ? `<div class="card col"><h3>${sc.type === 'chat' ? '✋ Hand holding the phone (ফোন ধরা হাত)' : '👥 Who is in this scene (এই দৃশ্যে কারা)'}</h3>${sc.type === 'chat' ? '<div class="small muted">Only the first ticked character\'s skin colour is used for the hand. Pose/position do not apply to phone chat. (প্রথম জনের গায়ের রং হাতে ব্যবহার হবে।)</div>' : ''}${P.settings.autoLook && sc.speaker ? '<div class="small muted">Auto-look is on: others face the speaker, overriding face direction. Turn it off in Export → Captions. (অটো-লুক চালু আছে।)</div>' : ''}${P.settings.gestures ? '<div class="small muted">Gestures on: the speaker\'s hands move while talking. (হাত নড়বে।)</div>' : ''}${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); const isHand = sc.type === 'chat' && sc.cast[0] && sc.cast[0].cid === c.id; return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px" alt=""><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b>${isHand ? ' <span class="small">✋ hand (হাত)</span>' : ''}</label>${k && sc.type === 'story' ? `<select data-k="dir" title="Which way the face points (মুখ কোন দিকে)"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
         ${k && sc.type === 'story' ? `<div class="row" style="margin-top:4px"><label style="flex:1">Position (অবস্থান)<input type="range" data-k="x" min="0.05" max="0.95" step="0.01" value="${Number.isFinite(Number(k.x)) ? k.x : 0.5}"></label><label style="flex:1">Size (আকার)<input type="range" data-k="size" min="0.6" max="1.5" step="0.05" value="${k.size || 1}"></label><label style="flex:1">Height (উচ্চতা)<input type="range" data-k="y" min="-80" max="80" step="4" value="${k.y || 0}"></label></div><div class="row"><label style="flex:1">Face (মুখ)<select data-k="expr">${opt(EXPR, k.expr, EXPR_BN)}</select></label><label style="flex:1">Pose (ভঙ্গি)<select data-k="pose">${opt(POSES, k.pose, POSE_BN)}</select></label><label style="flex:1">Enter/exit (ঢোকা/বের)<select data-k="enter">${opt(['none', 'left', 'right', 'exitL', 'exitR'], k.enter, { none: '—', left: 'Enter from left (বাম থেকে)', right: 'Enter from right (ডান থেকে)', exitL: 'Exit left (বামে বের)', exitR: 'Exit right (ডানে বের)' })}</select></label></div>` : ''}</div>`; }).join('')}
       ${sc.type === 'story' ? '<button class="sec small" data-a="relayout">↔ Space evenly (সমান দূরত্বে সাজান)</button>' : ''}</div>` : ''}` : '<div class="card small muted">No scenes. Press + New. (কোনো দৃশ্য নেই।)</div>'}`;
     const go = (i) => { pendingDeleteId = null; selScene = clamp(i, 0, Math.max(0, vis().length - 1)); const s2 = vis()[selScene]; const nt = s2 ? s2.start + Math.min(0.9, Math.max(0.1, s2.end - s2.start) * 0.4) : 0; renderScenes(); seekTo(nt, false); };
     U.$$('[data-sum]', sp).forEach((b) => { b.onclick = () => go(+b.dataset.sum); });
+    const searchEl = U.$('.sceneSearch', sp); if (searchEl) searchEl.oninput = (e) => { sceneSearch = e.target.value; const pos = e.target.selectionStart; renderScenes(); const el2 = U.$('.sceneSearch', sp); if (el2) { el2.focus({ preventScroll: true }); el2.setSelectionRange(pos, pos); } };
     U.$('[data-a="prevS"]', sp).onclick = () => go(selScene - 1); U.$('[data-a="nextS"]', sp).onclick = () => go(selScene + 1);
     U.$('[data-a="addS"]', sp).onclick = () => { const prev = vis()[selScene]; const ns = prev ? { ...JSON.parse(JSON.stringify(prev)), id: sid(), text: '', durManual: false, type: prev.type === 'title' || prev.type === 'outro' ? 'story' : prev.type } : baseScene({}); const at = vis().length ? selScene + 1 : 0; vis().splice(at, 0, baseScene(ns)); retimeAll(); go(at); };
     U.$('[data-a="dupS"]', sp).onclick = () => { if (!sc) return; const d = JSON.parse(JSON.stringify(sc)); d.id = sid(); vis().splice(selScene + 1, 0, d); const cl = currentClip(sc); if (cl) clips.set(d.id, { ...cl }); retimeAll(); go(selScene + 1); };
@@ -1720,9 +2087,9 @@ export function mount(root) {
     const sed = U.$('.sed', sp);
     const durAutoBtn = U.$('[data-a="durAuto"]', sp); if (durAutoBtn) durAutoBtn.onclick = () => { sc.durManual = false; retimeAll(); renderScenes(); draw(); };
     const sfxPrevBtn = U.$('[data-a="sfxPrev"]', sp); if (sfxPrevBtn) sfxPrevBtn.onclick = () => { if (!sc.sfx || sc.sfx === 'none') { st.textContent = 'Pick a sound first. (আগে সাউন্ড বাছুন।)'; return; } const ac = new AudioContext(); ac.resume(); playSfx(ac, ac.destination, sc.sfx, ac.currentTime + 0.03, Math.max(1, sc.end - sc.start), sc.sfxVol); setTimeout(() => ac.close(), 4500); };
-    sed.addEventListener('input', (e) => { const k = e.target.dataset.s; const ik = e.target.dataset.i; const ck = e.target.dataset.c; if (k === 'dur') { const d = +e.target.value; if (!Number.isFinite(d) || d < 0.5) return; sc.durManual = true; sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = k === 'sfxVol' ? +e.target.value : e.target.value; draw(); /* text/emotion/speaker edits make the clip stale via currentClip, editing back revives it (C-1) */ } if (ik) { sc.info[ik] = e.target.value; draw(); } if (ck) { if (!sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] }; if (ck === 'messages') sc.chat.messages = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const mm = x.match(/^([^:：]{1,24})[:：]\s*(.*)$/); return mm ? { name: mm[1].trim(), text: mm[2].trim(), mine: mm[1].trim() === 'আমি' } : { name: 'আমি', text: x, mine: true }; }); else sc.chat[ck] = e.target.value; draw(); } });
-    sed.addEventListener('change', (e) => { const k = e.target.dataset.s; if (k === 'dur') { renderScenes(); draw(); return; } if (k === 'type' || k === 'speaker' || k === 'bg' || k === 'frame' || k === 'sfx') { if (k === 'speaker' && sc.speaker && sc.type === 'story' && !sc.cast.some((q) => q.cid === sc.speaker)) { sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } if (k === 'sfx' && sfxPrevBtn && sc.sfx !== 'none') sfxPrevBtn.onclick(); renderScenes(); draw(); } if (k === 'text' || k === 'emotion') { renderScenes(); draw(); } });
-    U.$$('[data-cc]', sp).forEach((row) => { const cid = row.dataset.cc; row.addEventListener('input', (e) => { const kk = e.target.dataset.k; if (!kk) return; if (kk === 'in') { if (e.target.checked) sc.cast.push({ cid, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); else sc.cast = sc.cast.filter((q) => q.cid !== cid); if (sc.type === 'story') relayout(sc); renderScenes(); draw(); return; } const k = sc.cast.find((q) => q.cid === cid); if (!k) return; k[kk] = ['x', 'dir', 'size', 'y'].includes(kk) ? +e.target.value : e.target.value; draw(); }); });
+    sed.addEventListener('input', (e) => { invalidateExport(); const k = e.target.dataset.s; const ik = e.target.dataset.i; const ck = e.target.dataset.c; if (k === 'dur') { const d = +e.target.value; if (!Number.isFinite(d) || d < 0.5) return; sc.durManual = true; sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = k === 'sfxVol' || k === 'musicVol' ? +e.target.value : e.target.value; draw(); /* text/emotion/speaker edits make the clip stale via currentClip, editing back revives it (C-1) */ } if (ik) { sc.info[ik] = e.target.value; draw(); } if (ck) { if (!sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] }; if (ck === 'messages') sc.chat.messages = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const mm = x.match(/^([^:：]{1,24})[:：]\s*(.*)$/); return mm ? { name: mm[1].trim(), text: mm[2].trim(), mine: mm[1].trim() === 'আমি' } : { name: 'আমি', text: x, mine: true }; }); else sc.chat[ck] = e.target.value; draw(); } });
+    sed.addEventListener('change', (e) => { const k = e.target.dataset.s; if (k === 'dur') { renderScenes(); draw(); return; } if (k === 'type' || k === 'speaker' || k === 'bg' || k === 'frame' || k === 'sfx') { if (k === 'speaker' && sc.speaker && sc.type === 'story' && !sc.cast.some((q) => q.cid === sc.speaker)) { if (P.model === 'village' && sc.cast.length >= 2) sc.cast = sc.cast.slice(0, 1); sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } if (k === 'sfx' && sfxPrevBtn && sc.sfx !== 'none') sfxPrevBtn.onclick(); renderScenes(); draw(); } if (k === 'text' || k === 'emotion') { renderScenes(); draw(); } });
+    U.$$('[data-cc]', sp).forEach((row) => { const cid = row.dataset.cc; row.addEventListener('input', (e) => { const kk = e.target.dataset.k; if (!kk) return; if (kk === 'in') { if (e.target.checked && P.model === 'village' && sc.type === 'story' && sc.cast.length >= 2 && !sc.cast.some((q) => q.cid === cid)) { e.target.checked = false; st.textContent = '⚠ Village Story scenes show at most 2 characters (waist-up framing) — untick one first. (গ্রামের গল্পে সর্বোচ্চ ২ জন)'; return; } if (e.target.checked) sc.cast.push({ cid, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); else sc.cast = sc.cast.filter((q) => q.cid !== cid); if (sc.type === 'story') relayout(sc); renderScenes(); draw(); return; } const k = sc.cast.find((q) => q.cid === cid); if (!k) return; k[kk] = ['x', 'dir', 'size', 'y'].includes(kk) ? +e.target.value : e.target.value; draw(); }); });
     const rl = U.$('[data-a="relayout"]', sp); if (rl) rl.onclick = () => { relayout(sc); renderScenes(); draw(); st.textContent = `↔ Cast spaced evenly (${sc.cast.length} in scene). (সমান দূরত্বে সাজানো হলো।)`; };
   }
   function retimeFrom(i) { const sc = vis(); for (let k = i + 1; k < sc.length; k += 1) { const len = sc[k].end - sc[k].start; sc[k].start = sc[k - 1].end; sc[k].end = sc[k].start + len; } }
@@ -1755,7 +2122,7 @@ export function mount(root) {
     let cast = !fresh && sc.cast && sc.cast.length ? sc.cast.map((k) => ({ ...k })) : prev && prev.bg === sc.bg ? prev.cast.map((k) => ({ ...k, expr: 'neutral', pose: 'idle', enter: 'none' })) : [];
     if (spk && !cast.some((k) => k.cid === spk)) cast.push({ cid: spk, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' });
     if (!cast.length && P.chars[0]) cast = [{ cid: P.chars[0].id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }];
-    if (cast.length > 3) cast = cast.filter((k) => k.cid === spk).concat(cast.filter((k) => k.cid !== spk)).slice(0, 3);
+    const castCap = P.model === 'village' ? 2 : 3; if (cast.length > castCap) cast = cast.filter((k) => k.cid === spk).concat(cast.filter((k) => k.cid !== spk)).slice(0, castCap);
     sc.cast = cast; if (!sc.cast.length || spk) relayout(sc); const ex = found(KEY_EXPR);
     cast.forEach((k) => { if (k.cid === spk || cast.length === 1) { if (ex) k.expr = ex; if (/!/.test(txt) && !ex) k.expr = 'surprised'; if (/সালাম/.test(txt)) k.pose = 'wave'; if (/দেখ|ওই যে|ঐ যে/.test(txt)) k.pose = 'point'; if (/ফোন/.test(txt)) k.pose = 'phone'; if (/আল্লাহ|দোয়া|মাফ/.test(txt)) k.pose = 'pray'; if (ex === 'cry') k.pose = 'cry'; } else if (ex === 'cry' || ex === 'sad') k.expr = 'sad'; });
     if (sc.light === 'horror' && /হঠাৎ|চিৎকার/.test(txt)) sc.cam = 'shake'; else if (fresh) sc.cam = 'auto';
@@ -1764,24 +2131,24 @@ export function mount(root) {
 
   // ═══════════ ⑥ EXPORT ═══════════
   const ep = U.$('[data-p="export"]', root);
-  ep.innerHTML = `<div class="card col"><h3>📐 Format (ফরম্যাট)</h3><div class="row"><label>Aspect (অনুপাত)<select data-x="aspect"><option value="16:9">16:9 (YouTube)</option><option value="9:16">9:16 (Shorts/Reels)</option><option value="1:1">1:1</option></select></label><label>Resolution (রেজোলিউশন)<select data-x="res"><option value="720">720p</option><option value="1080">1080p</option></select></label><label>FPS<select data-x="fps"><option>24</option><option>30</option><option>60</option></select></label></div>
+  ep.innerHTML = `${aspectSelectorHtml('export')}<div class="card col"><h3>📐 Export format (এক্সপোর্ট ফরম্যাট)</h3><div class="row"><label>Resolution (রেজোলিউশন)<select data-x="res">${resolutionOptions(aspect()).map((o) => `<option value="${o.value}">${o.label}</option>`).join('')}</select></label><label>FPS<select data-x="fps"><option>24</option><option>30</option><option>60</option></select></label></div>
       <div class="small muted">⚠ 60fps renders much slower (about twice the frames of 30fps) — fine for short videos; keep 24/30fps for long stories.</div>
       <div class="row"><label>File (ফাইল)<select data-x="format"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><label>Quality (কোয়ালিটি)<select data-x="quality"><option value="medium">Medium (small file · মাঝারি)</option><option value="high">Good (ভালো)</option></select></label></div></div>
     <div class="card col"><h3>💬 Captions & brand (ক্যাপশন ও ব্র্যান্ড)</h3><label>Show dialogue (ডায়লগ দেখানো)<select data-x="subs">${opt(Object.keys(SUBS), P.settings.subs, SUBS)}</select></label><div class="small muted">Speech bubble needs the speaker in the scene, otherwise bottom subtitles show. Phone chat always uses big captions and info scenes bottom subtitles (unless None). (বাবলের জন্য বক্তা দৃশ্যে থাকতে হবে।)</div><label>Size (সাইজ)<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label>
       <div class="row"><label style="flex:1">Watermark (ওয়াটারমার্ক)<input data-x="watermark" value="${U.esc(P.settings.watermark)}"></label><label style="flex:1">Channel name — end screen (চ্যানেলের নাম)<input data-x="channel" value="${U.esc(P.settings.channel)}"></label></div>
       <div class="row"><label class="chk"><input type="checkbox" data-x="autoLook" ${P.settings.autoLook ? 'checked' : ''}> Others look at the speaker (বক্তার দিকে তাকাবে)</label><label class="chk"><input type="checkbox" data-x="gestures" ${P.settings.gestures ? 'checked' : ''}> Hands move while talking (হাত নড়বে)</label></div>
       <div class="row"><label>Episode number — Village Story only (পর্ব নম্বর)<input type="number" data-x="episode" min="1" step="1" value="${P.settings.episode || 1}" style="width:80px"></label><label class="chk"><input type="checkbox" data-x="episodeBadge" ${P.settings.episodeBadge ? 'checked' : ''}> Show the red episode badge — Village Story only (পর্ব ব্যাজ, শুধু গ্রামের গল্পে)</label></div></div>
-    <div class="card col"><h3>🎬 Export video (ভিডিও এক্সপোর্ট)</h3><div class="row"><label>From scene (দৃশ্য থেকে)<input type="number" data-x="from" min="1" value="1" style="width:70px"></label><label>To (পর্যন্ত)<input type="number" data-x="to" min="1" value="999" style="width:70px"></label></div>
-      <div class="small muted">Exporting a long story in parts is faster. 720p / 24fps / Medium is fastest.</div>
-      <div class="row"><button data-a="export">● Export video (এক্সপোর্ট)</button><button class="sec" data-a="cancel">Cancel (বাতিল)</button></div><div class="progress"><div class="ebar"></div></div><div class="small muted est"></div>
+    <div class="card col"><h3>🎬 Export video (ভিডিও এক্সপোর্ট)</h3><div class="row"><label>From scene (দৃশ্য থেকে)<input type="number" data-x="from" min="1" step="1" value="1" style="width:70px"></label><label>To (পর্যন্ত)<input type="number" data-x="to" min="1" step="1" value="999" style="width:70px"></label></div>
+      <div class="small muted">Exporting a long story in parts is faster. 720p / 24fps / Medium is fastest. Quality changes encoder bitrate (Good = larger file). (ভালো কোয়ালিটি = বড় ফাইল)</div>
+      <div class="row"><button data-a="export">● Export video (এক্সপোর্ট)</button><button class="sec" data-a="cancel" disabled>Cancel export (বাতিল)</button></div><div class="progress"><div class="ebar"></div></div><div class="small muted est"></div>
       <div class="exportDone" hidden style="padding:10px;border-radius:10px;background:#e7f7ec;color:#14532d"></div></div>
-    <div class="card col"><h3>🖼 Thumbnail (থাম্বনেইল)</h3><label>Big text (বড় লেখা)<input class="thT" value=""></label><label>Small text (ছোট লেখা)<input class="thS" value=""></label><div class="small muted">Text you type stays — AI story/voice generation never overwrites it.</div><div class="row"><label>Colour (রং)<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">Thumbnail PNG (1280×720)</button><button class="sec" data-a="thumb9">Hook thumbnail PNG (720×1280)</button><button class="sec" data-a="frame">This frame PNG (ফ্রেম)</button></div></div>
+    <div class="card col"><h3>🖼 Thumbnail (থাম্বনেইল)</h3><label>Big text (বড় লেখা)<input class="thT" value=""></label><label>Small text (ছোট লেখা)<input class="thS" value=""></label><div class="small muted">Text you type stays — AI story/voice generation never overwrites it.</div><div class="row"><label>Colour (রং)<input type="color" class="thC" value="#ffd400"></label><button class="sec" data-a="thumb">Thumbnail PNG</button><button class="sec" data-a="thumb9">Hook thumbnail PNG 9:16 (720×1280)</button><button class="sec" data-a="frame">This frame PNG (ফ্রেম)</button></div></div>
     <div class="card col"><h3>📄 Other (অন্যান্য)</h3><div class="row"><button class="sec small" data-a="srtOut">Download SRT (ডাউনলোড)</button><button class="sec small" data-a="scriptOut">Script (.txt · স্ক্রিপ্ট)</button></div></div>`;
   function syncExport() {
-    if (P.aspect && ['16:9', '9:16', '1:1'].includes(P.aspect)) setAspect(P.aspect);
+    P.aspect = normalizeAspect(P.aspect); syncAspectUi();
     const set = (k, v) => { const el = U.$(`[data-x="${k}"]`, ep); if (el) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } };
     const ex = P.settings.export || {};
-    set('aspect', P.aspect || '16:9'); set('res', ex.res || '720'); set('fps', ex.fps || '24');
+    set('aspect', aspect()); set('res', ['720', '1080'].includes(String(ex.res)) ? String(ex.res) : '720'); set('fps', ex.fps || '24');
     set('format', ex.format || 'mp4'); set('quality', ex.quality || 'medium');
     set('from', ex.from || 1); set('to', ex.to || 999);
     set('watermark', P.settings.watermark || ''); set('channel', P.settings.channel || '');
@@ -1794,10 +2161,10 @@ export function mount(root) {
     if (!thumbDirty.title) U.$('.thT', ep).value = (P.story.thumb && P.story.thumb.title) || P.story.title || '';
     if (!thumbDirty.sub) U.$('.thS', ep).value = (P.story.thumb && P.story.thumb.sub) || '';
   }
-  ep.addEventListener('input', (e) => { const k = e.target.dataset.x; if (e.target.classList.contains('thC')) { P.settings.thumbColor = e.target.value; thumbColor = e.target.value; return; } if (['res', 'fps', 'format', 'quality', 'from', 'to'].includes(k)) { P.settings.export = { ...(P.settings.export || {}), [k]: e.target.value }; } if (e.target.classList.contains('thT')) { thumbDirty.title = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.title = e.target.value; return; } if (e.target.classList.contains('thS')) { thumbDirty.sub = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.sub = e.target.value; return; } if (k === 'aspect') { userSetFormat = true; P.aspect = e.target.value; const nb = $('.fmtNotice'); if (nb) nb.hidden = true; } if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures' || k === 'episodeBadge') P.settings[k] = e.target.checked; if (k === 'episode') P.settings.episode = Math.max(1, Math.round(+e.target.value) || 1); draw(); });
+  ep.addEventListener('input', (e) => { if (!e.target.classList.contains('thT') && !e.target.classList.contains('thS') && !e.target.classList.contains('thC')) invalidateExport(); const k = e.target.dataset.x; if (e.target.classList.contains('thC')) { P.settings.thumbColor = e.target.value; thumbColor = e.target.value; return; } if (['res', 'fps', 'format', 'quality', 'from', 'to'].includes(k)) { P.settings.export = { ...(P.settings.export || {}), [k]: e.target.value }; const eb = B('export'); if (eb) { delete eb.dataset.silentOk; eb.textContent = '● Export video (এক্সপোর্ট)'; } saveAutosave(true); } if (e.target.classList.contains('thT')) { thumbDirty.title = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.title = e.target.value; return; } if (e.target.classList.contains('thS')) { thumbDirty.sub = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.sub = e.target.value; return; } if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures' || k === 'episodeBadge') P.settings[k] = e.target.checked; if (k === 'episode') P.settings.episode = Math.max(1, Math.round(+e.target.value) || 1); draw(); });
   const XV = () => Object.fromEntries(U.$$('[data-x]', ep).map((el) => [el.dataset.x, el.value]));
   const bar = U.$('.ebar', ep);
-  async function mixAudio(a, b, signal) { const sr = 44100; const len = Math.max(1, Math.round((b - a) * sr)); const oc = new OfflineAudioContext(2, len, sr); const { mix, sfxGain } = makeMix(oc); let any = (voiceMode === 'upload' && !!voice) || (voiceMode === 'ai' && vis().some((sc) => currentClip(sc) && sc.end > a && sc.start < b)); scheduleVoice(oc, mix, a, 0); if (music) { const src = oc.createBufferSource(); src.buffer = music; src.loop = true; const g = oc.createGain(); const mv = clampMusicVol(P.settings.musicVol); g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(mv, Math.min(1.2, b - a)); g.gain.setValueAtTime(mv, Math.max(Math.min(1.2, b - a), b - a - 1.5)); g.gain.linearRampToValueAtTime(0, b - a); const duck = oc.createGain(); scheduleDucking(oc, duck, a, 0, b); src.connect(g); g.connect(duck); duck.connect(mix); src.start(0, a % music.duration); any = true; } const beforeSfx = any; scheduleSfx(oc, sfxGain, a, b, 0); if (!beforeSfx && vis().some((sc) => sc.sfx && sc.sfx !== 'none' && sc.end > a && sc.start < b)) any = true; if (!any) return null; if (signal && signal.aborted) { const e = new Error('Cancelled'); e.name = 'AbortError'; throw e; } const rendered = oc.startRendering(); if (!signal) return rendered; return Promise.race([rendered, new Promise((_, reject) => { signal.addEventListener('abort', () => { const e = new Error('Cancelled'); e.name = 'AbortError'; reject(e); }, { once: true }); })]); }
+  async function mixAudio(a, b, signal) { const sr = 44100; const len = Math.max(1, Math.round((b - a) * sr)); const oc = new OfflineAudioContext(2, len, sr); const { mix, sfxGain } = makeMix(oc); let any = (voiceMode === 'upload' && !!voice) || (voiceMode === 'ai' && vis().some((sc) => currentClip(sc) && sc.end > a && sc.start < b)); scheduleVoice(oc, mix, a, 0); if (music) { const src = oc.createBufferSource(); src.buffer = music; src.loop = true; const g = oc.createGain(); const mv = clampMusicVol(P.settings.musicVol); g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(mv, Math.min(1.2, b - a)); vis().forEach((sc) => { if (sc.end > a && sc.start < b) g.gain.setValueAtTime(mv * clamp(Number.isFinite(Number(sc.musicVol)) ? Number(sc.musicVol) : 1, 0, 1.5), Math.max(0, sc.start - a)); }); g.gain.setValueAtTime(mv, Math.max(Math.min(1.2, b - a), b - a - 1.5)); g.gain.linearRampToValueAtTime(0, b - a); const duck = oc.createGain(); scheduleDucking(oc, duck, a, 0, b); src.connect(g); g.connect(duck); duck.connect(mix); src.start(0, a % music.duration); any = true; } const beforeSfx = any; scheduleSfx(oc, sfxGain, a, b, 0); if (!beforeSfx && vis().some((sc) => sc.sfx && sc.sfx !== 'none' && sc.end > a && sc.start < b)) any = true; if (!any) return null; if (signal && signal.aborted) { const e = new Error('Cancelled'); e.name = 'AbortError'; throw e; } const rendered = oc.startRendering(); if (!signal) return rendered; return Promise.race([rendered, new Promise((_, reject) => { signal.addEventListener('abort', () => { const e = new Error('Cancelled'); e.name = 'AbortError'; reject(e); }, { once: true }); })]); }
   // Export result: NO silent auto-download. The blob URL is kept so
   // the explicit download button can be used (and re-used) until the
   // next export replaces it or the tool unmounts.
@@ -1813,53 +2180,61 @@ export function mount(root) {
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   B('export').onclick = async (e) => {
-    const v = XV(); const sc = vis();
+    if (abort) { st.textContent = '⚠ Export is already running — cancel it first. (এক্সপোর্ট চলছে)'; return; }
+    const sc = vis();
     if (!sc.length) { st.textContent = '⚠ No scenes to export. (দৃশ্য নেই)'; return; }
-    const { i0, i1, adjusted } = sanitizeExportRange(v.from, v.to, sc.length);
+    const v = validateExportSettings({ ...XV(), aspect: aspect() }, sc.length);
+    const { i0, i1, adjusted } = v;
     const fromEl = U.$('[data-x="from"]', ep); const toEl = U.$('[data-x="to"]', ep);
     if (fromEl) fromEl.value = String(i0 + 1); if (toEl) toEl.value = String(i1 + 1);
-    const a = sc[i0].start; const b2 = sc[i1].end; const [W, H] = dims(+v.res); const fps = +v.fps;
-    const staleN = voiceMode !== 'upload' ? sc.slice(i0, i1 + 1).filter((x) => (x.type === 'story' || x.type === 'info' || x.type === 'chat') && stripName(x.text).trim() && !currentClip(x)).length : 0;
-    const cv = U.canvas(W, H); const cx = cv.getContext('2d'); e.target.disabled = true; abort = new AbortController(); setPlaying(false); const t1 = performance.now();
+    P.settings.export = { res: v.res, fps: String(v.fps), format: v.format, quality: v.quality, from: String(v.from), to: String(v.to) };
+    const a = sc[i0].start; const b2 = sc[i1].end; const W = v.w; const H = v.h; const fps = v.fps;
+    const staleN = countSilentLines(sc.slice(i0, i1 + 1).map((x) => ({ ...x, text: stripName(x.text) })), sc.slice(i0, i1 + 1).map((x) => !!currentClip(x)), voiceMode);
+    if (staleN && e.target.dataset.silentOk !== '1') {
+      e.target.dataset.silentOk = '1'; e.target.textContent = `⚠ Export anyway — ${staleN} silent line(s) (তবু এক্সপোর্ট)`;
+      st.textContent = `⚠ ${staleN} line(s) have no current voice and will be SILENT in the video. Voice them in step 4, or press Export again to export anyway. (ভয়েস ছাড়া লাইন নীরব থাকবে)`;
+      return;
+    }
+    delete e.target.dataset.silentOk; e.target.textContent = '● Export video (এক্সপোর্ট)';
+    const cv = U.canvas(W, H); const cx = cv.getContext('2d'); e.target.disabled = true; const cancelBtn = B('cancel'); if (cancelBtn) cancelBtn.disabled = false; abort = new AbortController(); setPlaying(false); const t1 = performance.now();
     try {
-      st.textContent = `${adjusted ? `Export range adjusted to scenes ${i0 + 1}–${i1 + 1}. ` : ''}Mixing audio… (অডিও মিক্স হচ্ছে)`;
+      st.textContent = `${adjusted ? `Export range adjusted to scenes ${i0 + 1}–${i1 + 1}. ` : ''}Exporting ${W}×${H} (${aspect()}) · ${fps}fps — mixing audio… (অডিও মিক্স হচ্ছে)`;
       const audio = await mixAudio(a, b2, abort.signal);
       if (abort.signal.aborted) { const er = new Error('Cancelled'); er.name = 'AbortError'; throw er; }
-      const r = await U.encodeVideo(cv, { fps, duration: b2 - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (pr) => { bar.style.width = `${pr * 100}%`; const el = (performance.now() - t1) / 1000; U.$('.est', ep).textContent = pr > 0.02 ? `${Math.round(pr * 100)}% — about ${fmt((el / pr) * (1 - pr))} left` : 'Starting…'; } });
-      showExportDone(r.blob, exportFileName({ projectName: P.name, title: P.story.title, from: i0 + 1, to: i1 + 1, w: W, h: H, ext: r.ext }), `${W}×${H} · ${fps}fps · length ${fmt(b2 - a)} · scenes ${i0 + 1}–${i1 + 1}${staleN ? ` · ⚠ ${staleN} line(s) had stale/missing voice and are silent — re-voice in step 4` : ''}`);
+      const r = await U.encodeVideo(cv, { fps, duration: b2 - a, format: v.format, quality: v.quality, audio, signal: abort.signal, draw: (tt) => frame(cx, W, H, a + tt), onProgress: (pr) => { const pct = Math.max(0, Math.min(100, Math.round((Number(pr) || 0) * 100))); bar.style.width = `${pct}%`; const el = (performance.now() - t1) / 1000; U.$('.est', ep).textContent = pr > 0.02 ? `${pct}% · ${W}×${H} · elapsed ${fmt(el)} · about ${fmt((el / pr) * (1 - pr))} left — Cancel stops it` : `Starting… ${W}×${H}`; } });
+      showExportDone(r.blob, exportFileName({ projectName: P.story.title || P.name, title: P.story.title, from: i0 + 1, to: i1 + 1, w: W, h: H, ext: r.ext }), `${W}×${H} · ${fps}fps · length ${fmt(b2 - a)} · scenes ${i0 + 1}–${i1 + 1}${staleN ? ` · ⚠ ${staleN} line(s) had stale/missing voice and are silent — re-voice in step 4` : ''}`);
       if (staleN) st.textContent = `⚠ Video ready, but ${staleN} line(s) had stale/missing voice and are silent in it — re-voice in step 4, then export again. (পুরনো ভয়েস ব্যবহার হয়নি)`;
     } catch (err) { st.textContent = (err.message === 'Cancelled' || err.name === 'AbortError') ? 'Cancelled (বাতিল করা হয়েছে)' : `Problem: ${err.message}`; }
-    e.target.disabled = false; bar.style.width = '0'; abort = null; saveAutosave(true);
+    e.target.disabled = false; const cb2 = B('cancel'); if (cb2) cb2.disabled = true; bar.style.width = '0'; abort = null; saveAutosave(true);
   };
-  B('cancel').onclick = () => { if (abort) { abort.abort(); st.textContent = 'Cancelling… (বাতিল হচ্ছে)'; } };
+  B('cancel').onclick = () => { if (abort) { abort.abort(); st.textContent = 'Cancelling export… (বাতিল হচ্ছে)'; } else st.textContent = 'No export is running. (এক্সপোর্ট চলছে না)'; };
   B('frame').onclick = async () => { try { const [W, H] = dims(+XV().res); const c = U.canvas(W, H); frame(c.getContext('2d'), W, H, t); U.download(await U.canvasBlob(c), `frame_${W}x${H}.png`); st.textContent = '✓ Frame PNG downloaded.'; } catch (err) { st.textContent = `Problem: frame PNG failed — ${err.message}`; } };
-  async function makeThumb(portrait) {
-    const W = portrait ? 720 : 1280; const H = portrait ? 1280 : 720;
+  async function makeThumb(hook) {
+    const thumbAspect = hook ? '9:16' : aspect();
+    const [W, H] = thumbDims(thumbAspect);
+    const portrait = H > W;
     const c = U.canvas(W, H); const x = c.getContext('2d');
     const keep = { subs: P.settings.subs, wm: P.settings.watermark };
-    const asp = U.$('[data-x="aspect"]', ep); const keepA = asp.value;
-    const cur = vis()[sceneAt(t)];
     try {
       P.settings.subs = 'none'; P.settings.watermark = '';
-      asp.value = portrait ? '9:16' : '16:9';
       // Current frame for every scene type — title/info/outro framing is
       // honoured instead of jumping to the first story scene (B-11).
       frame(x, W, H, t);
     } finally {
-      P.settings.subs = keep.subs; P.settings.watermark = keep.wm; asp.value = keepA;
+      P.settings.subs = keep.subs; P.settings.watermark = keep.wm;
     }
     const g = x.createLinearGradient(0, 0, 0, H * (portrait ? 0.34 : 0.45)); g.addColorStop(0, 'rgba(0,0,0,.78)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * (portrait ? 0.34 : 0.45));
     const T = U.$('.thT', ep).value; const Sx = U.$('.thS', ep).value; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
     // The picked colour is honoured in every model, horror included.
     const fill = U.$('.thC', ep).value || '#ffd400';
-    let fs = portrait ? 104 : 112; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`;
+    let fs = Math.round(W * 0.088); x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`;
     let lines = wrap(x, T, W * 0.9);
     while (lines.length && (lines.length > 3 || Math.max(...lines.map((l) => x.measureText(l).width)) > W * 0.92) && fs > 44) { fs -= 4; x.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; lines = wrap(x, T, W * 0.9); }
-    const topY = portrait ? 176 : 105;
+    const topY = Math.round(H * (portrait ? 0.14 : 0.15));
     lines.forEach((l, i) => { const y = topY + i * fs * 1.12; x.lineWidth = fs * 0.16; x.strokeStyle = '#000'; x.strokeText(l, W / 2, y); x.fillStyle = fill; x.fillText(l, W / 2, y); });
     // frame() already drew the village badge (except on outro) — draw it
     // here only when frame() did not, never twice.
-    if (P.model === 'village' && P.settings.episodeBadge && cur && cur.type === 'outro') drawEpisodeBadge(x, W, H, portrait ? 1 : H / 900);
+    // Outro thumbnail matches outro video: no episode badge on either.
     if (Sx) {
       let sfs = 44; x.font = `800 ${sfs}px "${FONT}", sans-serif`;
       while (x.measureText(Sx).width > W - 120 && sfs > 22) { sfs -= 2; x.font = `800 ${sfs}px "${FONT}", sans-serif`; }
@@ -1867,7 +2242,7 @@ export function mount(root) {
       x.fillStyle = '#d6202a'; x.beginPath(); x.roundRect(W - tw - 40, H - 100, tw, 62, 10); x.fill();
       x.fillStyle = '#fff'; x.fillText(Sx, W - tw / 2 - 40, H - 68);
     }
-    U.download(await U.canvasBlob(c), portrait ? 'hook_thumbnail_720x1280.png' : 'thumbnail_1280x720.png'); st.textContent = '✓ Thumbnail PNG downloaded.';
+    U.download(await U.canvasBlob(c), `${hook ? 'hook_thumbnail' : 'thumbnail'}_${W}x${H}.png`); st.textContent = `✓ Thumbnail PNG downloaded (${thumbAspect} · ${W}×${H}).`;
   }
   B('thumb').onclick = () => { makeThumb(false).catch((err) => { st.textContent = `Problem: thumbnail failed — ${err.message}`; }); };
   B('thumb9').onclick = () => { makeThumb(true).catch((err) => { st.textContent = `Problem: thumbnail failed — ${err.message}`; }); };
@@ -1877,10 +2252,10 @@ export function mount(root) {
   B('scriptOut').onclick = () => { try { U.text(`${P.story.title || ''}\n\n${vis().filter((s) => s.type === 'story' || s.type === 'info' || s.type === 'chat').map((s) => `${who(s)}${stripName(s.text)}`).join('\n')}`, 'story-script.txt'); st.textContent = '✓ Script downloaded.'; } catch (err) { st.textContent = `Problem: script download failed — ${err.message}`; } };
 
   function refreshAll() { renderModel(); renderStory(); renderChars(); renderScenes(); syncExport(); draw(); }
-  refreshAll();
+  restorePreVillage();
+  refreshAll(); if (!restoredAutosave) markClean();
   if (autosaveExport) applyExportSettings(autosaveExport);
-  if (P.aspect && ['16:9', '9:16', '1:1'].includes(P.aspect)) { setAspect(P.aspect); userSetFormat = true; }
-  draw();
+  P.aspect = normalizeAspect(P.aspect); syncExport(); draw();
   if (restoredAutosave) st.textContent = '✓ Autosaved project restored (scenes/settings) — voice clips, uploaded voice and music are not stored in the browser, so re-voice in step 4 and re-add music if needed. (অটোসেভ থেকে ফিরেছে; ভয়েস আবার বানান।)';
   // Autosave: cheap change-check every 3s catches every edit path
   // (typing, sliders, scene edits) without hooking each handler.

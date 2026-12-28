@@ -5,7 +5,7 @@
 // across ALL available voice keys/sources — see cartoon_tts.js.
 import { runVisionAi, getApiKeys, getAdminKeys, buildVoiceEntries, isProviderEnabled, callPoolTts, callDirectAzureTts, getPoolKeyCount, getCurrentUserPlan, isIncludedApiUser } from '../../services/aiApi';
 import { createTtsEngine, vaultVoiceAllowedForPlan, voiceEntriesForPlan } from './cartoon_tts';
-import { BGS, POSES, HAIR, OUTFITS, BOTTOMS, AGES, PROPS } from './cartoon_art';
+import { BGS, POSES, HAIR, OUTFITS, BOTTOMS, AGES, PROPS, BODIES, HEIGHTS, FACE_SHAPES, EYE_STYLES, BROW_STYLES, NOSE_STYLES, HATS, GLASSES_STYLES, EARRINGS, NECKLACES, SHOES, SPECIES, BEARDS } from './cartoon_art';
 
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -31,6 +31,48 @@ export const MODELS = {
   horror: { bn: 'Horror / Ghost Story (ভূতের গল্প)', desc: 'Dark light, fog, creepy faces, jump scares (অন্ধকার, কুয়াশা)', rig: 'round' },
   explainer: { bn: 'Explainer / Finance (এক্সপ্লেইনার)', desc: 'Mascot character, numbers screens, big captions (হিসাবের স্ক্রিন)', rig: 'stick' },
 };
+
+// Unified "Model type" selection (2026-12-28): the old two sections
+// (4 model cards + 13 genre chips) confused users, so the UI now has
+// ONE picker with 13 model types. Each type is a genre (AI writing
+// hint) bound to one of the 4 render models above (look/camera/
+// captions). Persisted projects keep P.genre + P.model, so old saves
+// stay valid; the type key IS the genre key.
+const TYPE_DESC = {
+  family: 'Warm home & yard, emotional dialogue (আবেগের ডায়লগ)',
+  village: '9:16 reel, blurred background, karaoke captions, one emotional narrator, episode badge (পর্ব ব্যাজ)',
+  love: 'Gentle romance / marriage, warm humour (মিষ্টি প্রেম)',
+  comedy: 'Everyday comedy skit, punchline ending (হাসির স্কিট)',
+  moral: 'Short lesson story for children (শিশুদের নীতিকথা)',
+  islamic: 'Honesty, kindness and patience lesson (সততা ও ধৈর্য)',
+  motivation: 'Struggle-to-success life story (সংগ্রামের গল্প)',
+  horror: 'Dark light, fog, ghost suspense (অন্ধকার, কুয়াশা)',
+  mystery: 'Clues and a reveal, no gore (রহস্য উদ্ঘাটন)',
+  business: 'Small business cost, income and risk (খরচ-লাভের হিসাব)',
+  finance: 'Saving and money basics with numbers (জমা ও হিসাব)',
+  explainer: 'Mascot explains step by step (ধাপে ধাপে বোঝানো)',
+  history: 'History / biography as a narrated story (সময়রেখা)',
+};
+export const MODEL_TYPES = Object.fromEntries(Object.entries(GENRES).map(([k, g]) => [k, {
+  key: k, genre: k, model: g.model, bn: g.bn, hint: g.hint,
+  desc: TYPE_DESC[k] || '', aspect: g.model === 'village' ? '9:16' : '16:9',
+  subs: g.model === 'village' || g.model === 'explainer' ? 'karaoke' : 'bubble',
+  style: MODELS[g.model] ? MODELS[g.model].bn : g.model,
+}]));
+export const MODEL_TYPE_GROUPS = [
+  ['family', 'Family style (পারিবারিক ধাঁচ)'],
+  ['village', 'Village Story style (গ্রামের গল্প ধাঁচ)'],
+  ['horror', 'Horror style (ভৌতিক ধাঁচ)'],
+  ['explainer', 'Explainer style (বোঝানোর ধাঁচ)'],
+];
+// Repair a loaded/autosaved model+genre pair: genre (the model type)
+// is authoritative, render model follows it. Unknown genre falls back
+// to the model's default genre. Never returns a desynced pair.
+export function coherentModelGenre(model, genre) {
+  if (GENRES[genre]) return { genre, model: GENRES[genre].model };
+  const g = DEFAULT_GENRE_FOR_MODEL[model] || 'family';
+  return { genre: g, model: GENRES[g].model };
+}
 
 // গ্রামের গল্প story formula (reference style): one emotional first-person
 // narrator, no character dialogue voices, hook → backstory → small
@@ -90,7 +132,7 @@ export const BG_IDS = Object.keys(BGS).join(', ');
 export const POSE_IDS = POSES.join('|');
 const BG_GUIDE = 'Pick the bg that matches the place: home = living/bedroom/kitchen/dining/yard/hut/rooftop; village = road/field/pond/ghat (river boat landing)/haat (weekly village market)/graveyard; town = shop/market/teastall (tea stall adda)/city/station (railway)/playground; public = school/madrasa/mosque/hospital/office/palace (royal house)/wedding (wedding house)/oldage (old-age home, বৃদ্ধাশ্রম); blank = plain colour, only for a title-like or explainer moment. Vary the bg when the place changes — do not keep one bg for the whole story.';
 const POSE_GUIDE = 'Pose matches the action: idle/talk (speaking), point/wave/handsUp/shrug/hips/arms (folded arms), think/pray/phone/cry (wiping tears), run (running/chasing), sit/lie (sitting/lying down), bag (shoulder bag, going out), umbrella (rain/sun).';
-const LOOK_SCHEMA = '{"age":"child|teen|adult|old","female":true|false,"skin":"#hex (South Asian tones)","hair":"short|side|curly|spiky|bald|long|bun|braid|hijab|ghost","hairColor":"#hex","outfit":"shirt|tshirt|panjabi|vest|suit|sari|kameez|burka|frock|school","top":"#hex","bottom":"lungi|pants|shorts|pajama","bottomColor":"#hex","beard":"none|mustache|beard|white","gamcha":"none|head|shoulder","glasses":true|false,"bindi":true|false,"ghost":true|false,"prop":"none|redpen|book|envelope"}';
+const LOOK_SCHEMA = '{"age":"baby|child|teen|adult|old","female":true|false,"skin":"#hex (South Asian tones)","hair":"short|side|curly|spiky|bald|long|bun|braid|hijab|ghost|mohawk|ponytail|twintails|bob|afro|wavy|undercut|topknot","hairColor":"#hex","outfit":"shirt|tshirt|panjabi|vest|suit|sari|kameez|burka|frock|school|hoodie|jacket|coat|sweater|jersey|apron|doctorcoat|police|army|raincoat|lehenga|gown|kurti|blazer|sareeBlouse","top":"#hex","bottom":"lungi|pants|shorts|pajama|jeans|cargo|skirt|salwar|dhoti|leggings","bottomColor":"#hex","beard":"none|mustache|beard|white|goatee|longbeard|stubble","gamcha":"none|head|shoulder","glasses":true|false,"glassesStyle":"round|square|sunglasses|star","bindi":true|false,"ghost":true|false,"prop":"none|redpen|book|envelope|phone|basket|lathi|torch|mic|bat|cup|money|flower|sword|wand|stethoscope|camera|guitar","body":"slim|normal|strong|round","height":"short|normal|tall","faceShape":"round|oval|square|long","eyes":"round|almond|big|small|dot","brows":"normal|thick|thin|arched|straight","nose":"small|pointed|broad|button","hat":"none|cap|tupi|straw|crown|helmet|headband|flower|turban|chef|witch","hatColor":"#hex","earrings":"none|stud|hoop|jhumka","necklace":"none|chain|pendant|pearl","shoes":"shoe|bare|sandal|sneaker|boot|heel","shoeColor":"#hex","species":"human|cat|dog|cow|goat|bird|robot|alien"}';
 
 // ── QA hardening (2026-12-27): pure helpers, all exported for tests ──
 // Live QA showed: malformed JSON with unquoted Bangla values, required
@@ -612,12 +654,26 @@ export function sanitizeLook(rawLook) {
     top: color(look.top, LOOK_COLOR_DEFAULTS.top),
     bottom: pick(look.bottom, BOTTOMS, 'lungi'),
     bottomColor: color(look.bottomColor, LOOK_COLOR_DEFAULTS.bottomColor),
-    beard: pick(look.beard, ['none', 'mustache', 'beard', 'white'], 'none'),
+    beard: pick(look.beard, BEARDS, 'none'),
     gamcha: pick(look.gamcha, ['none', 'head', 'shoulder'], 'none'),
     glasses: !!look.glasses,
     bindi: !!look.bindi,
     ghost: !!look.ghost,
     prop: pick(look.prop, PROPS, 'none'),
+    body: pick(look.body, BODIES, 'normal'),
+    height: pick(look.height, HEIGHTS, 'normal'),
+    faceShape: pick(look.faceShape, FACE_SHAPES, 'round'),
+    eyes: pick(look.eyes, EYE_STYLES, 'round'),
+    brows: pick(look.brows, BROW_STYLES, 'normal'),
+    nose: pick(look.nose, NOSE_STYLES, 'small'),
+    hat: pick(look.hat, HATS, 'none'),
+    hatColor: color(look.hatColor, '#2a7a8c'),
+    glassesStyle: pick(look.glassesStyle, GLASSES_STYLES, 'round'),
+    earrings: pick(look.earrings, EARRINGS, 'none'),
+    necklace: pick(look.necklace, NECKLACES, 'none'),
+    shoes: pick(look.shoes, SHOES, 'shoe'),
+    shoeColor: color(look.shoeColor, '#3b2a20'),
+    species: pick(look.species, SPECIES, 'human'),
   };
 }
 
@@ -744,8 +800,9 @@ export function enforcePartCount(parts, desired) {
 
 export function normalizeOutline(raw, args = {}) {
   const o = raw && typeof raw === 'object' ? raw : {};
-  const genre = GENRES[args.genre] ? args.genre : (GENRES[o.genre] ? o.genre : 'family');
-  const minutes = Number(args.minutes) || Number(o.minutes) || 3;
+  let genre = GENRES[args.genre] ? args.genre : (GENRES[o.genre] ? o.genre : 'family');
+  if (args.genre === 'auto' && genre === 'village') genre = 'family'; // AUTO never silently switches to the Village reel model
+  const minutes = Number(args.minutes) || Math.max(1, Math.min(5, Number(o.minutes) || 3));
   const idea = args.idea != null ? String(args.idea) : String(o.idea || '');
   const requiredScenes = detectRequiredScenes(idea);
   const genreHints = detectGenreHints(idea);
@@ -788,7 +845,7 @@ export function normalizeOutline(raw, args = {}) {
     lang: args.lang || o.lang || 'dhaka',
     genreBn: GENRES[genre].bn,
     genreHints,
-    model: args.model || o.model || GENRES[genre].model,
+    model: (args.genre === 'auto' ? null : args.model) || GENRES[genre].model,
     minutes,
     nChars: characters.length,
     idea,
@@ -1153,8 +1210,9 @@ const jsonScriptRule = (lang) => (lang === 'en'
 // Stage 1: outline (title, cast, parts). Prompt building is a pure
 // exported function so tests can pin the village formula without AI.
 export function outlinePrompt({ idea, genre, minutes, lang, nChars, model, episode }) {
+  const autoGenre = genre === 'auto'; const autoMinutes = minutes === 'auto'; const autoChars = nChars === 'auto';
   const g = GENRES[genre] || GENRES.family;
-  const target = targetLineCount(minutes, idea, lang);
+  const target = targetLineCount(autoMinutes ? 3 : minutes, idea, lang);
   const parts = Math.max(1, Math.ceil(target.target / 22));
   const en = lang === 'en';
   const charUnit = en ? 'English characters' : 'Bangla characters';
@@ -1162,27 +1220,30 @@ export function outlinePrompt({ idea, genre, minutes, lang, nChars, model, episo
   const required = detectRequiredScenes(idea);
   const hints = detectGenreHints(idea);
   const exactChars = Math.max(1, Math.min(6, Math.round(nChars) || 3));
+  const genreLine = autoGenre ? `GENRE: AUTO — choose the single best genre for the idea from: ${Object.keys(GENRES).filter((k) => k !== 'village').join(', ')}. Return it as "genre" in the JSON. The whole story, tone and ending must match the genre you choose.` : `GENRE (mandatory): "${genre || 'family'}" — ${g.bn}: ${g.hint}. The whole story, tone and ending must match this genre.`;
+  const lengthLine = autoMinutes ? `Target length: AUTO — choose 1, 2, 3 or 5 minutes to fit the idea (short simple idea = 1-2, rich emotional story = 3-5) and return it as "minutes" in the JSON. Plan about 10 spoken lines per chosen minute (aim ${target.target} lines for 3 minutes), each line about ${target.charsPerLine} ${charUnit}, split into exactly ${parts} part(s) for a 3-minute plan (fewer parts if you choose shorter).` : `Target length: ${minutes} minutes of finished video = EXACTLY ${target.min}-${target.max} spoken lines in total (aim ${target.target}), each line about ${target.charsPerLine} ${charUnit}, split into exactly ${parts} part(s). Fewer lines makes the video too short — count them.`;
+  const charsLine = autoChars ? 'CHARACTERS: AUTO — choose 2-5 recurring characters to fit the idea (only people the story truly needs), plus a narrator.' : `CHARACTERS: exactly ${exactChars} recurring characters (not fewer, not more), plus a narrator.`;
   const villageRules = vil ? `
 ${VILLAGE_FORMULA}
 ${VILLAGE_NARRATION}
 ${VILLAGE_CAST}
 ${VILLAGE_CHAT}
-This is EPISODE ${ep} (পর্ব ${ep}) of an episodic series: the hook line must work as an episode opening${ep > 1 ? ' and briefly remind viewers of the previous episode’s pain in the first two lines (no long recap)' : ''}; thumbnail.sub must be exactly "${en ? `Episode ${ep}` : `পর্ব ${ep}`}"; thumbnail.title is a 2-4 word emotional hook (e.g. "${en ? 'The Last Letter!' : 'বাবার শেষ চিঠি!'}"). Prefer bg yard/hut/school/ghat/field/pond/teastall/mosque/oldage. Vertical 9:16 reel, about 3 minutes: keep scenes simple, 1-2 characters on screen.${en ? ' LANGUAGE OVERRIDE: narration is in simple English first person ("I…"), not Bangla; reported speech stays in English quotes.' : ''}` : '';
+This is EPISODE ${ep} (পর্ব ${ep}) of an episodic series: the hook line must work as an episode opening${ep > 1 ? ' and briefly remind viewers of the previous episode’s pain in the first two lines (no long recap)' : ''}; thumbnail.sub must be exactly "${en ? `Episode ${ep}` : `পর্ব ${ep}`}"; thumbnail.title is a 2-4 word emotional hook (e.g. "${en ? 'The Last Letter!' : 'বাবার শেষ চিঠি!'}"). Prefer bg yard/hut/school/ghat/field/pond/teastall/mosque/oldage. Vertical 9:16 reel, about ${autoMinutes ? 3 : minutes} minutes: keep scenes simple, 1-2 characters on screen.${en ? ' LANGUAGE OVERRIDE: narration is in simple English first person ("I…"), not Bangla; reported speech stays in English quotes.' : ''}` : '';
   const requiredRule = required.length
     ? `\nREQUIRED SCENES (mandatory, from the user's prompt): the story MUST actually take place in each of these places at least once — ${required.map((bg) => `${BGS[bg]} (bg "${bg}")`).join(', ')}. Plan them into the part summaries and set each part's "bg" accordingly; do not merely mention a place in passing.`
     : '';
   const hintRule = hints.length ? `\nUSER'S GENRE REQUIREMENTS (mandatory): ${hints.join('; ')}.` : '';
   const speakerRule = vil ? '' : `\nSPEAKERS: this is a dialogue cartoon, NOT single-voice narration. In the parts, at most 30% of lines may be "narrator"; every character must speak their own dialogue lines.`;
   return `You are an expert YouTube story scriptwriter for animated Bangla cartoon channels (2D flat characters, voice-over + dialogue).
-GENRE (mandatory): "${genre || 'family'}" — ${g.bn}: ${g.hint}. The whole story, tone and ending must match this genre.${hintRule}
+${genreLine}${hintRule}
 User's idea: """${idea || 'Surprise me with a strong original idea for this genre.'}"""
-Target length: ${minutes} minutes of finished video = EXACTLY ${target.min}-${target.max} spoken lines in total (aim ${target.target}), each line about ${target.charsPerLine} ${charUnit}, split into exactly ${parts} part(s). Fewer lines makes the video too short — count them.
+${lengthLine}
 ${langRule(lang)}${villageRules}${requiredRule}${speakerRule}
 Rules: original story; no real celebrities or brands; no gore or sexual content; strong hook in the first line; emotional payoff or twist at the end.
-CHARACTERS: exactly ${exactChars} recurring characters (not fewer, not more), plus a narrator. Ages must be realistic: a mother/father (মা/বাবা) is "adult", never "old" — only দাদি/দাদা/নানা/নানি or an explicitly elderly person (বয়স্ক) is "old"${vil ? '; in this Village Story the elderly father IS "old"' : ''}.
+${charsLine} Ages must be realistic: a mother/father (মা/বাবা) is "adult", never "old" — only দাদি/দাদা/নানা/নানি or an explicitly elderly person (বয়স্ক) is "old"${vil ? '; in this Village Story the elderly father IS "old"' : ''}.
 ${jsonScriptRule(lang)}
 Return ONLY JSON:
-{"title":"catchy ${en ? 'English' : 'Bangla'} title","hook":"one-line hook","characters":[{"name":"${en ? 'short English name' : 'short Bangla name or relation like আব্বা'}","role":"who they are","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"e.g. deep warm old man, soft caring mother"}],
+{"genre":"chosen genre key","minutes":3,"title":"catchy ${en ? 'English' : 'Bangla'} title","hook":"one-line hook","characters":[{"name":"${en ? 'short English name' : 'short Bangla name or relation like আব্বা'}","role":"who they are","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"e.g. deep warm old man, soft caring mother"}],
 "parts":[{"summary":"what happens in this part (3-4 sentences)","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback"}],
 "thumbnail":{"title":"2-4 word punchy ${en ? 'English' : 'Bangla'} thumbnail text","sub":"short label"},"seo":{"description":"2 sentence YouTube description","tags":["8 tags"]}}`;
 }
@@ -1446,4 +1507,98 @@ export function ttsWithProvider(providerId, text, voice, style, signal, onNote) 
     });
   }
   return providerEngines[providerId].tts(text, voice, style, signal, onNote);
+}
+
+// Village narrator provider pinning (V13): one narrator must sound like
+// ONE person for the whole episode. The first provider that successfully
+// voices a narrator line is pinned for that narrator voice; later lines
+// try the pinned provider first and only switch (re-pinning + noting it)
+// when that provider is fully exhausted — never line-by-line alternation
+// between Gemini and Azure voices.
+const narratorPins = new Map();
+export function narratorPinFor(voice) { return narratorPins.get(voice) || null; }
+export async function ttsPinnedNarrator(text, voice, style, signal, onNote) {
+  const available = [...new Set(voiceKeys().map((e) => e.providerId || 'gemini'))];
+  if (available.length <= 1) return tts(text, voice, style, signal, onNote);
+  const pinned = narratorPins.get(voice);
+  const order = pinned && available.includes(pinned) ? [pinned, ...available.filter((x) => x !== pinned)] : available;
+  let lastErr = null;
+  for (const providerId of order) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const ab = await ttsWithProvider(providerId, text, voice, style, signal, onNote);
+      if (pinned && pinned !== providerId && onNote) onNote(`Narrator voice provider switched to ${providerId === 'azure' ? 'Azure' : 'Gemini'} (previous provider exhausted) — it stays pinned there now. (ভয়েসের উৎস বদলেছে)`);
+      narratorPins.set(voice, providerId);
+      return ab;
+    } catch (err) {
+      if (err && (err.name === 'AbortError' || err.code === 'ABORTED')) throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('NO_KEY');
+}
+
+// ── SRT / WebVTT parsing (pure, unit-tested) ──
+// Handles BOM/CRLF, VTT headers + NOTE/STYLE blocks, cue ids, settings
+// after the end time, multi-line cue text, HTML tags, speaker labels
+// ("নাম: …", "- নাম: …", "[নাম] …") and malformed blocks (skipped and
+// counted, never fatal). Timestamps may be h:mm:ss,mmm, mm:ss.mmm or
+// ss.mmm — the old parser required two colons, so mm:ss cues all
+// collapsed to 0–2s and playback stuck on the first scene.
+export function parseSrtTime(raw) {
+  const m = String(raw || '').trim().match(/^(?:(\d+):)?(?:(\d+):)?(\d+)(?:[,.](\d{1,3}))?$/);
+  if (!m) return null;
+  const [, a, b, sec, ms] = m;
+  const hours = a != null && b != null ? Number(a) : 0;
+  const mins = a != null && b != null ? Number(b) : a != null ? Number(a) : 0;
+  return hours * 3600 + mins * 60 + Number(sec) + Number((ms || '0').padEnd(3, '0')) / 1000;
+}
+export function parseSrtCues(text) {
+  const clean = String(text || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const blocks = clean.split(/\n\s*\n/);
+  const cues = []; let skipped = 0;
+  blocks.forEach((block) => {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) return;
+    if (/^WEBVTT/i.test(lines[0]) || /^(NOTE|STYLE|REGION)\b/i.test(lines[0])) return;
+    const ti = lines.findIndex((l) => l.includes('-->'));
+    if (ti < 0) { skipped += 1; return; }
+    const [rawStart, rawEnd] = lines[ti].split('-->');
+    const start = parseSrtTime(rawStart);
+    const end = parseSrtTime(String(rawEnd || '').trim().split(/\s+/)[0]);
+    const body = lines.slice(ti + 1).join(' ')
+      .replace(/<[^>]+>/g, '').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim();
+    if (start == null || end == null || !body) { skipped += 1; return; }
+    let speakerName = ''; let cueText = body;
+    const sp = body.match(/^\[([^\]]{1,24})\]\s*(.+)$/) || body.match(/^-?\s*([^:：]{1,24})[:：]\s*(.+)$/);
+    if (sp && !/^\d+$/.test(sp[1].trim()) && !/^(সময়|স্থান|তারিখ|নোট|দৃশ্য|scene|time|place|note)$/i.test(sp[1].trim())) {
+      speakerName = sp[1].trim(); cueText = sp[2].trim();
+    }
+    cues.push({ start, end: Math.max(end, start + 0.4), text: cueText, speakerName });
+  });
+  cues.sort((x, y) => x.start - y.start);
+  return { cues, skipped };
+}
+// Contiguous scene plan on the SRT timeline: absolute timing is kept
+// (uploaded-voice sync), a leading gap becomes a silent intro scene,
+// gaps between cues extend the previous scene, overlaps are clamped
+// to the next cue's start, and every scene is at least 0.6s so
+// playback/export always advance scene by scene.
+export function buildSrtScenePlan(cues) {
+  const list = (Array.isArray(cues) ? cues : []).filter((c) => c && c.text);
+  if (!list.length) return [];
+  const plan = [];
+  if (list[0].start > 0.3) plan.push({ start: 0, end: list[0].start, text: '', speakerName: '', intro: true });
+  list.forEach((cue, i) => {
+    const next = list[i + 1];
+    let end = next ? Math.max(cue.start + 0.6, Math.min(Math.max(cue.end, cue.start + 0.6), next.start > cue.start + 0.6 ? next.start : cue.start + 0.6)) : Math.max(cue.end, cue.start + 1.2);
+    if (next && next.start > end) end = next.start; // gap: hold this scene
+    plan.push({ start: cue.start, end, text: cue.text, speakerName: cue.speakerName || '', intro: false });
+  });
+  // Enforce contiguity even after overlap clamping.
+  for (let i = 1; i < plan.length; i += 1) {
+    if (plan[i].start < plan[i - 1].end) plan[i].start = plan[i - 1].end;
+    if (plan[i].end <= plan[i].start) plan[i].end = plan[i].start + 0.6;
+  }
+  return plan;
 }
