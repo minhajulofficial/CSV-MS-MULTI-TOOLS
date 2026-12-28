@@ -353,6 +353,39 @@ export function coverRect(srcW, srcH, dstW, dstH) {
 export function titleBgRect(imgW, imgH, W, H) {
   return coverRect(Math.max(1, Number(imgW) || 1), Math.max(1, Number(imgH) || 1), Math.max(1, Number(W) || 1), Math.max(1, Number(H) || 1));
 }
+// Replace protection: ANY non-empty current project needs the confirm
+// modal before a demo/blank load replaces it — including a just-loaded
+// demo and an autosave-restored project. The old dirty check compared
+// against a "clean" snapshot taken at demo/autosave load, so the next
+// demo click replaced the project immediately with only a toast (live
+// QA 2026-12-28: Village/Ghost/Family). Only a truly empty blank
+// (one empty story scene, no speaker/cast beyond the default) may be
+// replaced without asking, because there is nothing to lose.
+export function projectNeedsReplaceConfirm(project) {
+  const scenes = project && Array.isArray(project.scenes) ? project.scenes : [];
+  if (scenes.length > 1) return true;
+  const sc = scenes[0];
+  if (!sc) return false;
+  if (String(sc.text || '').trim()) return true;
+  if (sc.type && sc.type !== 'story') return true;
+  if (sc.speaker) return true;
+  if (Array.isArray(sc.cast) && sc.cast.length > 1) return true;
+  const chars = project && Array.isArray(project.chars) ? project.chars : [];
+  if (chars.length > 1) return true;
+  return false;
+}
+// Title-card layout: centred in every aspect. Portrait (Village 9:16)
+// gets a larger base size relative to frame width and the entrance
+// scale never starts tiny, so the title is large and centred from the
+// first frame instead of small/right-offset (live QA 2026-12-28).
+export function titleLayout(W, H, local) {
+  const w = Math.max(1, Number(W) || 1); const h = Math.max(1, Number(H) || 1);
+  const u = w >= h ? h / 900 : w / 720;
+  const portrait = h > w;
+  const baseFs = portrait ? Math.max(120 * u, w * 0.19) : 120 * u;
+  const p = Math.max(0.85, Math.min(1.08, 0.85 + 0.15 * Math.max(0, Math.min(1, (Number(local) || 0) / 0.6))));
+  return { cx: w / 2, cy: h * (portrait ? 0.42 : 0.44), baseFs, minFs: (portrait ? 56 : 40) * u, scale: p, subFs: (portrait ? 42 : 34) * u, subY: h * (portrait ? 0.62 : 0.66), u };
+}
 export function isNarratorLabel(name) {
   return /^(narrator|voice ?over|vo|ন্যারেটর|বর্ণনা|কথক)$/i.test(String(name || '').trim());
 }
@@ -832,7 +865,6 @@ export function mount(root) {
   let pendingReplace = null; // {kind:'demo'|'blank', key} awaiting replace confirmation
   let sceneSearch = ''; // scene list filter text
   let pendingStories = []; let pendingStoryIdx = -1; // AI story previews awaiting Confirm (project untouched until then)
-  let cleanSnapshot = ''; // scenes/chars/story hash at last load/demo/blank
   // Autosave restore (audit C-2): scenes/chars/story/settings/export
   // choices come back after a refresh. Audio buffers do not (see
   // serializeAutosave) — the restore notice below says so plainly.
@@ -1021,7 +1053,7 @@ export function mount(root) {
     if (tr === 'slide' && tp < 1 && idx > 0) { const pv2 = sc0[idx - 1]; drawOne(pv2, idx - 1, Math.max(0.1, pv2.end - pv2.start), Math.max(0.1, pv2.end - pv2.start)); }
     else if ((tr === 'slide' || tr === 'zoom') && tp < 1) { c.fillStyle = '#14181d'; c.fillRect(0, 0, W, H); }
     c.save();
-    if (tr === 'slide' && tp < 1) c.translate((1 - tp) * W, 0);
+    if (tr === 'slide' && tp < 1 && sc.type !== 'title') c.translate((1 - tp) * W, 0); // title stays centred, never slides in from the right
     if (tr === 'zoom' && tp < 1) { const k = 1.25 - 0.25 * tp; c.translate(W / 2, H / 2); c.scale(k, k); c.translate(-W / 2, -H / 2); }
     drawOne(sc, idx, local, dur);
     c.restore();
@@ -1284,18 +1316,18 @@ export function mount(root) {
     c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; const tImg = bgImgSoft(bgId, night && isOutdoor(bgId), sc.light === 'evening', sc.bgColor); const tr2 = titleBgRect(tImg.width, tImg.height, W, H); c.drawImage(tImg, tr2.x, tr2.y, tr2.w, tr2.h); c.restore();
     drawLight(c, W, H, sc.light, local, null);
     c.fillStyle = P.model === 'horror' ? 'rgba(10,0,0,.72)' : 'rgba(0,0,0,.45)'; c.fillRect(0, 0, W, H);
-    const p = Math.max(0.35, back(clamp(local / 0.6, 0, 1))); const title = sc.text || P.story.title || 'গল্প';
-    let fs = 120 * u; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`;
+    const tl = titleLayout(W, H, local); const p = tl.scale; const title = sc.text || P.story.title || 'গল্প';
+    let fs = tl.baseFs; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`;
     let tLines = wrap(c, title, W * 0.88);
-    while ((tLines.length > 3 || Math.max(...tLines.map((l) => c.measureText(l).width)) > W * 0.9) && fs > 40 * u) { fs -= 4 * u; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; tLines = wrap(c, title, W * 0.88); }
+    while ((tLines.length > 3 || Math.max(...tLines.map((l) => c.measureText(l).width)) > W * 0.9) && fs > tl.minFs) { fs -= 4 * u; c.font = `800 ${fs}px "Baloo Da 2", "${FONT}", sans-serif`; tLines = wrap(c, title, W * 0.88); }
     const lineY = (i) => (i - (tLines.length - 1) / 2) * fs * 1.12;
-    c.save(); c.translate(W / 2, H * 0.44); c.scale(p, p);
+    c.save(); c.translate(tl.cx, tl.cy); c.scale(p, p);
     if (P.model === 'explainer') { c.save(); c.rotate(local * 0.2); c.fillStyle = 'rgba(255,214,0,.18)'; for (let i = 0; i < 16; i += 1) { c.rotate(Math.PI / 8); c.beginPath(); c.moveTo(0, 0); c.lineTo(W, -60 * u); c.lineTo(W, 60 * u); c.fill(); } c.restore(); const tw = Math.max(...tLines.map((l) => c.measureText(l).width)) + 80 * u; const th = fs * 1.12 * tLines.length + fs * 0.5; c.fillStyle = '#d6202a'; c.beginPath(); c.roundRect(-tw / 2, -th / 2, tw, th, 18 * u); c.fill(); tLines.forEach((l, i) => bigText(c, l, 0, lineY(i) + 4 * u, fs, '#ffffff', '#000', u)); }
     else if (P.model === 'horror') { const j = local < 1.5 ? Math.sin(local * 40) * 3 * u : 0; c.shadowColor = '#ff0000'; c.shadowBlur = 30 * u; tLines.forEach((l, i) => bigText(c, l, j, lineY(i), fs, '#e8e2dc', '#5a0008', u)); c.shadowBlur = 0; c.fillStyle = '#9e0b12'; for (let i = 0; i < 6; i += 1) { const dx = (i - 2.5) * fs * 0.6; const len = clamp(local - 0.5 - i * 0.1, 0, 1) * 60 * u; const dy = lineY(tLines.length - 1) + fs * 0.4; c.fillRect(dx, dy, 6 * u, len); c.beginPath(); c.arc(dx + 3 * u, dy + len, 5 * u, 0, Math.PI * 2); c.fill(); } }
-    else if (P.model === 'village') { tLines.forEach((l, i) => { bigText(c, l, 5 * u, lineY(i) + 6 * u, fs, '#d6202a', '#000', u); bigText(c, l, 0, lineY(i), fs, '#ffd400', '#000', u); }); }
+    else if (P.model === 'village') { tLines.forEach((l, i) => { bigText(c, l, 3 * u, lineY(i) + 4 * u, fs, '#d6202a', '#000', u); bigText(c, l, 0, lineY(i), fs, '#ffd400', '#000', u); }); }
     else tLines.forEach((l, i) => bigText(c, l, 0, lineY(i), fs, '#ffd400', '#000', u));
     c.restore();
-    const sub = sc.emotion || P.story.hook || ''; if (sub) { const a = clamp((local - 0.6) / 0.5, 0, 1); c.globalAlpha = a; c.font = `700 ${34 * u}px "${FONT}", sans-serif`; const ls = wrap(c, sub, W * 0.8).slice(0, 2); ls.forEach((l, i) => bigText(c, l, W / 2, H * 0.66 + i * 46 * u, 34 * u, '#ffffff', 'rgba(0,0,0,.8)', u, `"${FONT}"`)); c.globalAlpha = 1; }
+    const sub = sc.emotion || P.story.hook || ''; if (sub) { const a = clamp((local - 0.6) / 0.5, 0, 1); c.globalAlpha = a; c.font = `700 ${tl.subFs}px "${FONT}", sans-serif`; const ls = wrap(c, sub, W * 0.84).slice(0, 2); ls.forEach((l, i) => bigText(c, l, tl.cx, tl.subY + i * tl.subFs * 1.35, tl.subFs, '#ffffff', 'rgba(0,0,0,.8)', u, `"${FONT}"`)); c.globalAlpha = 1; }
   }
   function drawOutro(c, W, H, sc, local, u, tt) {
     const g = c.createLinearGradient(0, 0, 0, H); const pal = { family: ['#2d4b3a', '#13251c'], village: ['#14532d', '#052e16'], horror: ['#2a0a0d', '#0a0204'], explainer: ['#1f4a55', '#0f2a31'] }[P.model] || ['#2d4b3a', '#13251c']; g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -1531,8 +1563,11 @@ export function mount(root) {
   // ═══════════ ① MODEL ═══════════
   const mp = U.$('[data-p="model"]', root);
   const projectWorkSnapshot = () => { try { return JSON.stringify({ name: P.name, chars: P.chars, scenes: P.scenes, story: P.story }); } catch { return ''; } };
-  const markClean = () => { cleanSnapshot = projectWorkSnapshot(); };
-  const hasUserWork = () => cleanSnapshot !== '' && projectWorkSnapshot() !== cleanSnapshot;
+  const markClean = () => { projectWorkSnapshot(); }; // kept for call sites; replace-confirm no longer uses a clean snapshot
+  // Confirm whenever the current project is non-empty (demo,
+  // autosave-restored, edited, or with voice/music) — never rely on
+  // the clean snapshot, which made demo->demo replace silently.
+  const hasUserWork = () => projectNeedsReplaceConfirm(P) || clips.size > 0 || !!music || !!voice;
   function loadDemoProject(key) {
     P = demoProject(key); preVillage = null; persistPreVillage(); pendingReplace = null;
     restorePreVillage(); clearProjectAudio(false); selChar = P.chars[0] ? P.chars[0].id : selChar; selScene = Math.min(1, Math.max(0, P.scenes.length - 1)); t = 0;
