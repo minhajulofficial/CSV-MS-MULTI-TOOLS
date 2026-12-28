@@ -6,7 +6,7 @@ import {
   BODIES, HEIGHTS, FACE_SHAPES, EYE_STYLES, BROW_STYLES, NOSE_STYLES, HATS, GLASSES_STYLES, EARRINGS, NECKLACES, SHOES, SPECIES, BEARDS,
   newChar, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
 } from './cartoon_art';
-import { VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, ttsPinnedNarrator, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, coherentModelGenre, MODEL_TYPES, MODEL_TYPE_GROUPS, detectGenreKey, parseSrtCues, buildSrtScenePlan, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError } from './cartoon_ai';
+import { VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, ttsPinnedNarrator, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, coherentModelGenre, MODEL_TYPES, MODEL_TYPE_GROUPS, detectGenreKey, inferSceneBg, rotatedBg, parseSrtCues, buildSrtScenePlan, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
 import { DEMO_STORIES } from './cartoon_demos';
 
@@ -2033,16 +2033,21 @@ export function mount(root) {
             const seenCid = new Set();
             const pushCast = (cid, expr, pose) => { if (!seenCid.has(cid)) { seenCid.add(cid); cast.push({ cid, x: 0.5, expr, pose, dir: 1, enter: 'none' }); } };
             if (spk) { const own = castIn.find((k) => k.ch.id === spk.id); pushCast(spk.id, own ? own.expr : 'neutral', own ? own.pose : 'talk'); }
-            castIn.forEach((k) => pushCast(k.ch.id, k.expr, k.pose));
+            // Only who is present in THIS line: mentioned characters,
+            // plus the other speaker of this beat as listener. The
+            // full scene cast no longer stands in every frame.
+            castIn.forEach((k) => { if (l.text.includes(k.ch.name)) pushCast(k.ch.id, k.expr, k.pose); });
+            if (spk) { const other = lines.map((x) => byName(x.speaker)).find((ch) => ch && ch.id !== spk.id); if (other && cast.length < 2) { const own = castIn.find((k) => k.ch.id === other.id); pushCast(other.id, own ? own.expr : 'neutral', own ? own.pose : 'idle'); } }
+            if (!cast.length && castIn[0]) pushCast(castIn[0].ch.id, castIn[0].expr, castIn[0].pose);
             if (!cast.length && chars[0]) pushCast(chars[0].id, 'neutral', 'idle');
             cast = cast.slice(0, village ? 2 : 3);
-            const s = baseScene({ text: l.text, speaker: village ? '' : spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: village ? 'cut' : li === 0 && bg !== stt.lastBg ? 'fade' : 'cut' });
+            const s = baseScene({ text: l.text, speaker: village ? '' : spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, cam: CAMS[scn.cam] ? scn.cam : 'auto', particles: scn.particles || 'auto', sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: village ? 'cut' : li === 0 && bg !== stt.lastBg ? 'fade' : 'cut' });
             relayout(s); out.push(s);
           });
           stt.lastBg = bg; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
         });
   }
-  function loadScript(text) { const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; lastDemoKey = null; list.forEach((s, i) => { if (s.type === 'story') autoDirect(i, true); }); clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length} scenes built — adjust each one in step 5.`; }
+  function loadScript(text) { const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; lastDemoKey = null; list.forEach((s, i) => { if (s.type === 'story') autoDirect(i, true); }); stageAllScenes({ narratorCast: 'auto' }); clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length} scenes built — adjust each one in step 5.`; }
   const applyInfoTag = (s) => {
     const cm = s.text.match(/^\s*\[chat\]\s*(.*)$/i);
     if (cm) {
@@ -2250,7 +2255,7 @@ export function mount(root) {
         return sc;
       });
       P.scenes = list; lastDemoKey = null; clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport();
-      if (Q('.autoD').checked) list.forEach((sc, i) => { if (sc.type === 'story' && sc.text) autoDirect(i, true); });
+      if (Q('.autoD').checked) { list.forEach((sc, i) => { if (sc.type === 'story' && sc.text) autoDirect(i, true); }); stageAllScenes({ narratorCast: 'none' }); }
       // Narrator SRT lines show no character unless the user adds one
       // in step 5 — auto-direct used to inherit the previous cast /
       // first character (the old man) onto narration (live QA).
@@ -2273,7 +2278,7 @@ export function mount(root) {
     const summary = sceneSummary(vis(), P.chars, POSE_BN, TYPES);
     const est = estimateSpokenDuration(vis(), stripName);
     sp.innerHTML = `<div class="card col"><div class="row" style="align-items:center"><h3 style="flex:1">🎬 Scene (দৃশ্য) ${n ? selScene + 1 : 0} / ${n}</h3><button class="sec small" data-a="prevS">◀</button><button class="sec small" data-a="nextS">▶</button></div>
-      <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ New (নতুন)</button><button class="sec small" data-a="dupS">⧉ Copy (কপি)</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕ Delete (মুছুন)</button><button class="sec small" data-a="auto1" ${!sc || sc.type !== 'story' ? 'disabled title="Story scenes only (শুধু গল্পের দৃশ্যে)"' : ''}>🪄 Auto-arrange (অটো সাজাও)</button><button class="sec small" data-a="undoS" ${undoStack.length ? '' : 'disabled'}>↩ Undo${undoStack.length ? ` (${U.esc(undoStack[undoStack.length - 1].label)})` : ''}</button></div>
+      <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ New (নতুন)</button><button class="sec small" data-a="dupS">⧉ Copy (কপি)</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕ Delete (মুছুন)</button><button class="sec small" data-a="autoAll" title="Vary background/cast/camera scene by scene; dialogue unchanged (সব দৃশ্য সাজান)">🎬 Auto-direct scenes (সব দৃশ্য সাজান)</button><button class="sec small" data-a="auto1" ${!sc || sc.type !== 'story' ? 'disabled title="Story scenes only (শুধু গল্পের দৃশ্যে)"' : ''}>🪄 Auto-arrange (অটো সাজাও)</button><button class="sec small" data-a="undoS" ${undoStack.length ? '' : 'disabled'}>↩ Undo${undoStack.length ? ` (${U.esc(undoStack[undoStack.length - 1].label)})` : ''}</button></div>
       ${pendingDeleteId && sc && pendingDeleteId === sc.id ? `<div role="alertdialog" aria-label="Confirm scene delete" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border:1px solid #d97706;border-radius:10px;background:#fff7e6;color:#7c2d12"><span style="flex:1;min-width:180px">Delete scene ${selScene + 1} of ${n}? You can undo after. (দৃশ্যটা মুছবেন?)</span><button class="small" data-a="delYes" style="background:#dc2626;color:#fff">Yes, delete (হ্যাঁ, মুছুন)</button><button class="sec small" data-a="delNo">Cancel (বাতিল)</button></div>` : ''}
       <div class="small muted">⏱ Timeline ${fmt(total())} · spoken estimate ~${fmt(est.seconds)} (${est.lines} lines) · click a row to open that scene. (টাইমলাইন)</div>
       <input class="sceneSearch" placeholder="Search scenes… (দৃশ্য খুঁজুন)" value="${U.esc(sceneSearch)}">
@@ -2320,6 +2325,7 @@ export function mount(root) {
     const move = (d) => { const j = selScene + d; if (!sc || j < 0 || j >= vis().length) return; const arr = vis(); [arr[selScene], arr[j]] = [arr[j], arr[selScene]]; retimeAll(); go(j); };
     U.$('[data-a="upS"]', sp).onclick = () => move(-1); U.$('[data-a="downS"]', sp).onclick = () => move(1);
     U.$('[data-a="auto1"]', sp).onclick = () => { if (!sc || sc.type !== 'story') return; pushUndo('auto-arrange'); autoDirect(selScene); renderChars(); renderScenes(); draw(); st.textContent = '🪄 Auto-arranged — Undo is in the scene panel. (অটো সাজানো হলো।)'; };
+    U.$('[data-a="autoAll"]', sp).onclick = () => { pushUndo('auto-direct scenes'); const r = stageAllScenes({ narratorCast: 'auto' }); invalidateExport(); renderChars(); renderScenes(); draw(); saveAutosave(true); st.textContent = `🎬 Auto-directed ${r.scenes} scenes — ${r.backgrounds} different backgrounds, cast changes scene by scene. Dialogue unchanged; Undo is in the scene panel. (সব দৃশ্য সাজানো হলো, Undo আছে।)`; };
     if (!sc) return;
     const rg = U.$('[data-a="regen"]', sp); if (rg) rg.onclick = async () => { if (regenCtl) { regenCtl.abort(); return; } if (voiceState === 'running') { st.textContent = '⚠ Voice-all is running — stop it first, then voice this line. (সব লাইনের ভয়েস চলছে)'; return; } if (!stripName(sc.text).trim()) { st.textContent = '⚠ This line is empty — write the dialogue first. (লাইন খালি)'; return; } if (!hasVoiceSource()) { st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans).'; return; } regenCtl = new AbortController(); const ctl = regenCtl; rg.textContent = '⏹ Stop this line (থামান)'; st.textContent = 'Generating voice… (ভয়েস হচ্ছে)'; try { await makeClip(sc, ctl.signal); const wasUpload = voiceMode === 'upload'; voiceMode = 'ai'; invalidateExport(); retimeAll(); refreshAll(); st.textContent = wasUpload ? '✓ This line is voiced — AI voice is now the active track (uploaded voice no longer plays).' : '✓ This line is voiced'; } catch (err) { st.textContent = ctl.signal.aborted ? '⏸ This line was stopped — press again to retry.' : err.message === 'NO_KEY' ? 'A Gemini/Azure voice key is needed (API Settings; vault voice also works on Pro/included plans).' : `Problem: ${err.message}`; } finally { if (regenCtl === ctl) regenCtl = null; } };
     U.$$('[data-imp]', sp).forEach((b) => { b.onclick = async () => { b.disabled = true; st.textContent = 'AI is improving the line…'; try { sc.text = await aiImproveLine(stripName(sc.text), b.dataset.imp, P.story.lang); clips.delete(sc.id); retimeAll(); renderScenes(); draw(); st.textContent = '✓ Line changed (voice it again)'; } catch (err) { st.textContent = `Problem: ${err.message}`; } b.disabled = false; }; });
@@ -2333,6 +2339,47 @@ export function mount(root) {
   }
   function retimeFrom(i) { const sc = vis(); for (let k = i + 1; k < sc.length; k += 1) { const len = sc[k].end - sc[k].start; sc[k].start = sc[k - 1].end; sc[k].end = sc[k].start + len; } }
   function relayout(sc) { const xs = layoutX(sc.cast.length); sc.cast.sort((a, b) => (Number.isFinite(Number(a.x)) ? Number(a.x) : 0.5) - (Number.isFinite(Number(b.x)) ? Number(b.x) : 0.5)).forEach((k, i) => { k.x = xs[i]; k.dir = xs[i] < 0.5 ? 1 : xs[i] > 0.5 ? -1 : 1; }); }
+
+  // Scene staging for flat project scenes (script / SRT / repair of
+  // existing projects): background from the line's place keywords,
+  // rotating through the genre pool when the same bg would run 3+
+  // scenes; cast = speaker + mentioned + previous speaker as
+  // listener (narrator: mentioned or one rotating character, or none
+  // for SRT). Dialogue/speaker/timing are never touched.
+  function stageAllScenes(opts = {}) {
+    const list = vis(); const cap = P.model === 'village' ? 2 : 3;
+    const cams = ['auto', 'calm', 'speaker', 'zoomIn', 'panLR', 'static', 'zoomOut', 'panRL'];
+    let beat = 0; let prevBg = ''; let run = 0; let prevSpeaker = ''; const bgs = new Set();
+    list.forEach((sc) => {
+      if (!sc || sc.type !== 'story') return;
+      const txt = String(sc.text || '');
+      const explicit = inferSceneBg(txt);
+      let bg = explicit || (BGS[sc.bg] ? sc.bg : prevBg || 'yard');
+      if (!explicit && bg === prevBg && run >= 2) bg = rotatedBg(P.genre, P.model, prevBg, beat);
+      if (!explicit && !sc.speaker && bg === prevBg && run >= 1 && beat > 0) bg = rotatedBg(P.genre, P.model, prevBg, beat);
+      run = bg === prevBg ? run + 1 : 1; prevBg = bg; sc.bg = bg; bgs.add(bg);
+      const mentioned = P.chars.filter((c) => c.id !== sc.speaker && txt.includes(c.name)).map((c) => c.id);
+      let present = sc.speaker ? [sc.speaker, ...mentioned] : [...mentioned];
+      if (sc.speaker && prevSpeaker && prevSpeaker !== sc.speaker && present.length < 2) present.push(prevSpeaker);
+      if (!present.length && opts.narratorCast !== 'none' && P.chars.length) {
+        present = [P.chars[beat % P.chars.length].id];
+        if (P.model === 'village' && P.chars.length > 1 && beat % 3 === 2) present.push(P.chars[(beat + 1) % P.chars.length].id);
+      }
+      present = [...new Set(present)].filter((cid) => P.chars.some((c) => c.id === cid)).slice(0, cap);
+      const before = new Map((sc.cast || []).map((k) => [k.cid, k]));
+      sc.cast = present.map((cid, ci) => {
+        const o = before.get(cid) || {};
+        return { cid, x: 0.5, expr: o.expr || 'neutral', pose: cid === sc.speaker ? (o.pose && o.pose !== 'idle' ? o.pose : ['talk', 'point', 'idle'][beat % 3]) : (o.pose || ['idle', 'think', 'arms', 'shrug'][(beat + ci) % 4]), dir: 1, enter: o.enter || (ci > 0 && beat > 0 ? (ci % 2 ? 'right' : 'left') : 'none'), size: o.size, y: o.y };
+      });
+      relayout(sc);
+      sc.cam = sc.speaker && beat % 3 === 1 ? 'speaker' : cams[beat % cams.length];
+      if (/বৃষ্টি|rain/i.test(txt)) sc.particles = 'rain'; else if (/কুয়াশা|fog/i.test(txt)) sc.particles = 'fog';
+      if (P.model !== 'village') sc.trans = beat > 0 && run === 1 ? 'fade' : 'cut';
+      if (sc.speaker) prevSpeaker = sc.speaker;
+      beat += 1;
+    });
+    return { scenes: beat, backgrounds: bgs.size };
+  }
   function autoDirect(i, fresh = false) {
     const sc = vis()[i]; const prev = vis().slice(0, i).reverse().find((s) => s.type === 'story'); const txt = String(sc.text || '');
     // Speaker prefix: exact existing character, or a plausible person

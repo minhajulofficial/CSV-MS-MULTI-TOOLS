@@ -957,6 +957,142 @@ export function ensureRequiredScenes(scenes, requiredBgs) {
   return scenes;
 }
 
+
+// ── Scene staging (2026-12-28 user report) ─────────────────────────
+// "Background doesn't change scene by scene, everything in the same
+// place, all characters in one frame." Root causes: the AI returns
+// one scene holding up to 6 lines with one bg + full cast, ingest
+// copied that cast/bg onto every line, and auto-direct inherited the
+// previous bg/cast when no keyword hit. Staging is now deterministic
+// code, not a prompt hope: multi-line scenes split into 1-2 line
+// beats, each beat gets a place (dialogue keyword > AI bg > genre
+// pool rotation, never 3+ identical bgs in a row), and only the
+// characters who speak / are mentioned / listen in THAT beat are on
+// screen. Camera, pose, light and transition vary with the beat.
+export const GENRE_BG_POOLS = {
+  family: ['yard', 'living', 'dining', 'road', 'rooftop', 'kitchen', 'field', 'pond'],
+  village: ['yard', 'hut', 'school', 'ghat', 'field', 'road', 'pond', 'oldage'],
+  love: ['yard', 'living', 'dining', 'rooftop', 'wedding', 'pond', 'road'],
+  comedy: ['haat', 'market', 'road', 'teastall', 'yard', 'shop'],
+  moral: ['yard', 'field', 'pond', 'road', 'school', 'rooftop'],
+  islamic: ['mosque', 'road', 'shop', 'madrasa', 'yard', 'market'],
+  motivation: ['road', 'hut', 'teastall', 'market', 'shop', 'yard'],
+  horror: ['road', 'graveyard', 'hut', 'yard', 'pond', 'field'],
+  mystery: ['shop', 'market', 'road', 'office', 'city', 'station'],
+  business: ['teastall', 'market', 'shop', 'office', 'road', 'city'],
+  finance: ['living', 'office', 'market', 'rooftop', 'shop', 'city'],
+  explainer: ['field', 'pond', 'school', 'road', 'rooftop', 'playground'],
+  history: ['school', 'city', 'road', 'field', 'office', 'palace'],
+};
+const LOCATION_KEYWORDS = [
+  ['oldage', /বৃদ্ধাশ্রম|old-age|old age home/i], ['mosque', /মসজিদ|নামাজ|আজান|mosque|prayer/i],
+  ['madrasa', /মাদ্রাসা|madrasa/i], ['teastall', /চায়ের দোকান|চা স্টল|tea stall/i],
+  ['ghat', /নদীর ঘাট|ঘাটে|নৌকা|boat|riverbank/i], ['station', /রেলস্টেশন|স্টেশন|ট্রেন|train|station/i],
+  ['wedding', /বিয়েবাড়ি|বিয়ে বাড়ি|গায়ে হলুদ|wedding/i], ['hospital', /হাসপাতাল|ডাক্তার|ওষুধ|অসুস্থ|hospital|doctor|medicine/i],
+  ['school', /স্কুল|ক্লাস|পরীক্ষা|খাতা|স্যার|school|class|exam/i], ['playground', /খেলার মাঠ|খেলতে|ক্রিকেট|ফুটবল|playground|cricket|football/i],
+  ['haat', /হাটে|হাটবার|সাপ্তাহিক হাট|village market/i], ['kitchen', /রান্নাঘর|রান্না|চুলা|kitchen|cooking/i],
+  ['dining', /খাবার টেবিল|খাইতে বস|খেতে বস|ভাত খা|dining|dinner table/i], ['bedroom', /শোবার|বিছানা|ঘুমাইতে|ঘুমাতে|bedroom|bed/i],
+  ['rooftop', /ছাদে|ছাদ|rooftop/i], ['graveyard', /কবর|গোরস্থান|শ্মশান|graveyard|cemetery/i],
+  ['pond', /পুকুর|pond/i], ['field', /ধানক্ষেত|ক্ষেতে|মাঠে|ফসল|নদী|field|paddy/i],
+  ['market', /বাজারে|বাজার|market/i], ['shop', /দোকানে|দোকান|কেনাকাটা|shop/i],
+  ['office', /অফিস|office/i], ['city', /শহরে|ঢাকা|city/i], ['palace', /প্রাসাদ|রাজবাড়ি|palace/i],
+  ['hut', /খড়ের ঘর|কুঁড়েঘর|হারিকেন|hut|lantern/i], ['yard', /উঠান|উঠোন|yard|courtyard/i],
+  ['road', /রাস্তা|রিকশা|হাঁটতে|হাঁটছ|চলতে|road|rickshaw|walking/i],
+  ['living', /ঘরে|টিভি|বসার ঘর|সোফা|living room|television|\btv\b/i],
+];
+export function inferSceneBg(text) {
+  const t = String(text || '');
+  const hit = LOCATION_KEYWORDS.find(([, re]) => re.test(t));
+  return hit ? hit[0] : null;
+}
+export function genreBgPool(genre, model) {
+  return (GENRE_BG_POOLS[genre] || GENRE_BG_POOLS[model] || GENRE_BG_POOLS.family).filter((bg) => BGS[bg]);
+}
+// Next pool place after `prevBg`, offset by beat index so rotation
+// walks the pool instead of ping-ponging between two backgrounds.
+export function rotatedBg(genre, model, prevBg, beat) {
+  const pool = genreBgPool(genre, model);
+  if (!pool.length) return 'yard';
+  const start = Math.max(0, pool.indexOf(prevBg));
+  for (let k = 1; k <= pool.length; k += 1) {
+    const cand = pool[(start + k + (beat % 2)) % pool.length];
+    if (cand !== prevBg) return cand;
+  }
+  return pool[0];
+}
+const STAGE_POSES = ['talk', 'point', 'idle', 'think', 'wave', 'hips', 'arms', 'shrug'];
+const STAGE_CAMS = ['auto', 'calm', 'speaker', 'zoomIn', 'panLR', 'static', 'zoomOut', 'panRL'];
+export function stagePartScenes(scenes, characters, opts = {}) {
+  const names = (characters || []).map((c) => c.name).filter(Boolean);
+  const genre = opts.genre || 'family'; const model = opts.model || (GENRES[genre] && GENRES[genre].model) || 'family';
+  const village = model === 'village'; const cap = village ? 2 : 3;
+  const out = []; let beat = 0; let prevBg = ''; let run = 0; let prevSpeakers = [];
+  for (const scene of scenes || []) {
+    if (!scene || scene.type === 'chat' || scene.type === 'info') { out.push(scene); continue; }
+    const lines = (scene.lines || []).filter((l) => l && String(l.text || '').trim());
+    if (!lines.length) { out.push(scene); continue; }
+    // Split into beats: a new beat when the place keyword changes or
+    // after 2 lines — one AI scene must not freeze bg/cast for 6 lines.
+    const beats = []; let cur = [];
+    lines.forEach((l) => {
+      const bg = inferSceneBg(l.text);
+      const curBg = cur.length ? inferSceneBg(cur.map((x) => x.text).join(' ')) : null;
+      if (cur.length && (cur.length >= 2 || (bg && curBg && bg !== curBg))) { beats.push(cur); cur = []; }
+      cur.push(l);
+    });
+    if (cur.length) beats.push(cur);
+    for (let bi = 0; bi < beats.length; bi += 1) { const beatLines = beats[bi];
+      const text = beatLines.map((l) => l.text).join(' ');
+      const explicit = inferSceneBg(text);
+      let bg = explicit || (bi === 0 && BGS[scene.bg] ? scene.bg : prevBg || genreBgPool(genre, model)[0] || 'yard');
+      // No place cue and the same bg would run a 3rd beat: move the
+      // story to the next pool place (time/place passes in narration).
+      if (!explicit && bg === prevBg && run >= 2) bg = rotatedBg(genre, model, prevBg, beat);
+      if (!explicit && bi > 0 && bg === prevBg && run >= 1 && beatLines.every((l) => isNarratorName(l.speaker))) bg = rotatedBg(genre, model, prevBg, beat);
+      run = bg === prevBg ? run + 1 : 1; prevBg = bg;
+      const speakers = [...new Set(beatLines.map((l) => l.speaker).filter((sp) => names.includes(sp)))];
+      const mentioned = names.filter((nm) => !speakers.includes(nm) && text.includes(nm));
+      let present = [...speakers, ...mentioned];
+      // Dialogue reply: the previous speaker listens (2-shot), nobody
+      // else from the full cast stands in frame.
+      if (speakers.length === 1 && prevSpeakers.length && !present.includes(prevSpeakers[0]) && present.length < 2) present.push(prevSpeakers[0]);
+      if (!present.length && names.length) {
+        // Narration beat: show who it is about (mentioned above) or one
+        // rotating character — never the whole cast, never nobody.
+        present = [names[beat % names.length]];
+        if (village && names.length > 1 && beat % 3 === 2) present.push(names[(beat + 1) % names.length]);
+      }
+      present = [...new Set(present)].slice(0, cap);
+      const orig = new Map((scene.cast || []).map((k) => [k.name, k]));
+      const cast = [];
+      for (let ci = 0; ci < present.length; ci += 1) {
+        const nm = present[ci]; const o = orig.get(nm) || {}; const speaking = speakers.includes(nm);
+        cast.push({
+          name: nm,
+          expr: ['neutral', 'happy', 'laugh', 'sad', 'cry', 'angry', 'surprised', 'scared', 'worried', 'thinking', 'sleepy', 'creepy'].includes(o.expr) ? o.expr : 'neutral',
+          pose: speaking ? (POSES.includes(o.pose) && o.pose !== 'idle' ? o.pose : STAGE_POSES[(beat + ci) % 3]) : (POSES.includes(o.pose) ? o.pose : STAGE_POSES[2 + ((beat + ci) % 4)]),
+          enter: ci > 0 && !prevSpeakers.includes(nm) && beat > 0 ? (ci % 2 ? 'right' : 'left') : 'none',
+        });
+      }
+      const light = /মাঝরাত|রাত|রাইত|midnight|night/i.test(text) ? (model === 'horror' ? 'horror' : 'night')
+        : /সন্ধ্যা|বিকাল|বিকেল|evening|sunset/i.test(text) ? 'evening'
+          : /হারিকেন|কুপি|লন্ঠন|lantern/i.test(text) ? 'lantern'
+            : /ছোটবেলা|নব্বই|flashback/i.test(text) ? 'flashback'
+              : (bi === 0 && scene.light) || (model === 'horror' ? 'horror' : 'day');
+      out.push({
+        ...scene, bg, light, cast, lines: beatLines,
+        cam: speakers.length === 1 && beat % 3 === 1 ? 'speaker' : STAGE_CAMS[beat % STAGE_CAMS.length],
+        trans: village ? 'cut' : (beat > 0 && run === 1 ? 'fade' : 'cut'),
+        particles: /বৃষ্টি|rain/i.test(text) ? 'rain' : /কুয়াশা|fog/i.test(text) ? 'fog' : (bi === 0 ? scene.particles : undefined),
+        sfx: bi === 0 ? scene.sfx : 'none',
+      });
+      prevSpeakers = speakers.length ? speakers : prevSpeakers;
+      beat += 1;
+    }
+  }
+  return out;
+}
+
 // ── Near-duplicate line repair ─────────────────────────────────────
 // AI parts sometimes repeat a line with tiny wording changes (QA
 // 2026-12-27: "পরের দিন আব্বা পল্টুকে বাজারে নিয়ে গেলেন" and variants
@@ -1160,20 +1296,10 @@ export function normalizePart(raw, ctx = {}) {
   const deduped = dedupePartLines(scenes, names);
   scenes = deduped.scenes;
 
-  // Speaker must be on screen: every speaker of this scene comes first
-  // in cast (in speaking order), then other cast members, capped at 3 —
-  // the old unshift+slice could still drop a speaker past the cap.
-  for (const scene of scenes) {
-    if (scene.type !== 'story') continue;
-    const speakers = [...new Set(scene.lines.map((l) => l.speaker).filter((sp) => names.includes(sp)))];
-    const byCastName = new Map(scene.cast.map((k) => [k.name, k]));
-    const ordered = [];
-    speakers.forEach((sp) => ordered.push(byCastName.get(sp) || { name: sp, expr: 'neutral', pose: 'talk' }));
-    scene.cast.forEach((k) => { if (!speakers.includes(k.name) && !ordered.some((q) => q.name === k.name)) ordered.push(k); });
-    scene.cast = ordered.slice(0, 3);
-    if (!scene.cast.length && names.length) scene.cast = [{ name: names[0], expr: 'neutral', pose: 'idle' }];
-    if (!scene.bg) scene.bg = 'yard';
-  }
+  // Scene staging: split multi-line AI scenes into beats with varied
+  // backgrounds and only the present characters on screen (speaker
+  // always included, capped village 2 / others 3).
+  scenes = stagePartScenes(scenes, characters, { genre: ctx.genre || outline.genre, model: ctx.model || outline.model });
 
   const index = ctx.index || 0;
   const partReq = outline.parts && outline.parts[index] && outline.parts[index].requiredBgs;
@@ -1319,7 +1445,7 @@ ${jsonScriptRule(lang)}
 Return ONLY JSON:
 {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral|happy|laugh|sad|cry|angry|surprised|scared|worried|thinking|sleepy|creepy","pose":"${POSE_IDS}"}],"sfx":"none|knock|thunder|heartbeat|whoosh|pop|ding|rain|wind","lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it, e.g. sad and slow"}]},
 {"type":"info","info":{"title":"short title","layout":"icons|bullets|counter|compare|table","lines":["for icons: icon|label  (icons: warning, money, coin, up, down, house, phone, clock, check, cross, bulb, shop, person, tree, factory, heart, star)","for table/compare: label|value","for counter: number|label|৳"]},"lines":[{"speaker":"narrator","text":"narration while the screen shows","emotion":"clear"}]}${chatSchema}]}
-A story scene keeps the same background/cast for 1-6 lines; change scene when place, time or mood changes. Max 3 characters on screen. ${BG_GUIDE} ${POSE_GUIDE}`;
+A story scene holds 1-3 lines ONLY; start a NEW scene (new bg + cast) whenever place, time or who-is-present changes, and vary bg across the story — never one bg/cast for the whole part. Cast lists ONLY characters physically present in that scene (speaker + listener, max 3, usually 1-2), never the full cast. ${BG_GUIDE} ${POSE_GUIDE}`;
 }
 
 const partShapeProblem = (j) => {
