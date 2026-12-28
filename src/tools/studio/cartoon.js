@@ -57,8 +57,24 @@ const layoutX = (n) => {
   const fixed = [[0.5], [0.36, 0.64], [0.26, 0.5, 0.74], [0.2, 0.4, 0.6, 0.8]][count - 1];
   if (fixed) return fixed.slice();
   // 5+ cast: even slots across the stage — never undefined/NaN (B-1).
-  return Array.from({ length: count }, (_, i) => 0.12 + (0.76 * i) / (count - 1));
+  return Array.from({ length: count }, (_, i) => 0.15 + (0.7 * i) / (count - 1));
 };
+// Cast-aware camera fit: cap zoom and clamp centre so the whole cast
+// stays inside the frame for calm/static/zoom moves. If the cast is
+// wider than the visible world width (portrait), centre on the cast
+// at zoom 1 instead of cropping further. Pure — unit-tested.
+const castFitCamera = (cx, z, bw, bounds) => {
+  if (!bounds) return { cx, z };
+  const lo = Math.min(bounds[0], bounds[1]); const hi = Math.max(bounds[0], bounds[1]);
+  const need = hi - lo; if (!(need > 0) || !(bw > 0)) return { cx, z };
+  const zz = Math.min(z, Math.max(1, bw / need)); const w = bw / zz;
+  const cc = need <= w ? clamp(cx, hi - w / 2, lo + w / 2) : (lo + hi) / 2;
+  return { cx: cc, z: zz };
+};
+// Selection after deleting index i from a list that will have
+// `remaining` scenes: same index, clamped to the new last scene;
+// 0 when none remain (editor shows 0/0 + "+ New", never "8/7").
+const selAfterDelete = (i, remaining) => (remaining <= 0 ? 0 : clamp(i, 0, remaining - 1));
 // Canonical duration model lives in cartoon_ai.js — every panel and
 // the timeline derive from it, so estimates can never disagree.
 const estDur = (txt) => estimateLineSeconds(txt);
@@ -260,7 +276,7 @@ export function castDrawScale(n, portrait) {
   const count = Math.max(1, Math.round(Number(n) || 1));
   if (portrait) {
     if (count <= 3) return 1.45;
-    const spacing = (count >= 5 ? 0.76 / (count - 1) : 0.2) * 1600 * portraitCompress(count);
+    const spacing = (count >= 5 ? 0.7 / (count - 1) : 0.2) * 1600 * portraitCompress(count);
     return Math.max(0.3, Math.min(1.45, spacing / 130));
   }
   return count <= 4 ? 1.45 : Math.max(0.6, 6.67 / count);
@@ -532,6 +548,7 @@ export function mount(root) {
   let lastExport = null; // { url, name, size, meta } — kept for re-download
   let lastTlSel = -1;
   const undoStack = []; // scene-structure undo (delete / auto-arrange)
+  let pendingDeleteId = null; // scene awaiting in-page delete confirmation
   // Autosave restore (audit C-2): scenes/chars/story/settings/export
   // choices come back after a refresh. Audio buffers do not (see
   // serializeAutosave) — the restore notice below says so plainly.
@@ -643,7 +660,7 @@ export function mount(root) {
   const pageAt = (txt, local, dur, c, maxW, maxLines) => { const lines = wrap(c, txt, maxW); if (lines.length <= maxLines) return { lines, a: 0, b: 1 }; const pages = []; for (let i = 0; i < lines.length; i += maxLines) pages.push(lines.slice(i, i + maxLines)); const lens = pages.map((p) => p.join(' ').length); const sum = lens.reduce((x, y) => x + y, 0); let acc = 0; const f = clamp(local / dur, 0, 0.999) * sum; for (let i = 0; i < pages.length; i += 1) { const a = acc / sum; acc += lens[i]; if (f < acc) return { lines: pages[i], a, b: acc / sum }; } return { lines: pages[pages.length - 1], a: 1 - lens[lens.length - 1] / sum, b: 1 }; };
 
   // ── camera ──
-  function camRect(sc, idx, local, dur, W, H, focus) {
+  function camRect(sc, idx, local, dur, W, H, focus, castBounds) {
     const A = W / H; let bw; let bh; if (A >= WW / WH) { bw = WW; bh = WW / A; } else { bh = WH; bw = WH * A; }
     let mode = sc.cam; if (mode === 'auto') mode = P.model === 'village' ? 'calm' : sc.cast.length <= 1 ? ['zoomIn', 'static', 'speaker'][idx % 3] : ['static', 'speaker', 'zoomIn', 'static', 'panLR', 'speaker'][idx % 6];
     const p = ease(clamp(local / Math.max(0.1, dur), 0, 1)); let z = 1; let cx = WW / 2; let cy = WH / 2;
@@ -656,6 +673,11 @@ export function mount(root) {
     if (mode === 'speaker') { z = 1.3 + 0.05 * p; cx = fx; cy = fy + 70; }
     if (mode === 'panLR' || mode === 'panRL') { z = 1.14; const span = WW - bw / z; const k = mode === 'panLR' ? p : 1 - p; cx = bw / z / 2 + span * k; }
     if (mode === 'shake') { z = 1.12 + (local < 0.6 ? 0.08 : 0); const amp = local < 0.8 ? 16 * (1 - local / 0.8) : 0; cx += Math.sin(local * 70) * amp; cy += Math.cos(local * 63) * amp; }
+    // Calm/static/zoom moves must never crop edge characters out of a
+    // wide cast (live caveat 2026-12-28: Auto calm zoom cut the edge
+    // characters of a 7-cast scene). Speaker close-up, pan and shake
+    // are intentional framings and stay exempt.
+    if (['calm', 'static', 'zoomIn', 'zoomOut'].includes(mode) && castBounds) { const fit = castFitCamera(cx, z, bw, castBounds); cx = fit.cx; z = fit.z; }
     const w = bw / z; const h = bh / z; cx = clamp(cx, w / 2, WW - w / 2); cy = clamp(A >= WW / WH ? Math.max(cy, GROUND + 30 - h * 0.55) : cy, h / 2, WH - h / 2);
     return { x: cx - w / 2, y: cy - h / 2, w, h };
   }
@@ -725,7 +747,8 @@ export function mount(root) {
     // untouched) so everyone stays in frame in preview and export.
     if (!waist && W < H && pos.length > 1) pos.forEach((q) => { if (q.walk == null) q.x = WW / 2 + (q.x - WW / 2) * portraitCompress(pos.length); });
     const focus = spk ? [spk.x, GROUND - (waist ? 260 : 330)] : pos.length ? [pos.reduce((a, q) => a + q.x, 0) / pos.length, GROUND - (waist ? 260 : 300)] : null;
-    const cr = camRect(sc, idx, local, dur, W, H, focus); const sx = W / cr.w; const sy = H / cr.h;
+    const still = pos.filter((q) => q.walk == null); const castBounds = still.length > 1 ? [Math.min(...still.map((q) => q.x)) - 100, Math.max(...still.map((q) => q.x)) + 100] : null;
+    const cr = camRect(sc, idx, local, dur, W, H, focus, castBounds); const sx = W / cr.w; const sy = H / cr.h;
     // background with light parallax (moves ~12% less than the characters)
     const par = (cr.x + cr.w / 2 - WW / 2) * 0.12;
     c.save(); c.transform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy);
@@ -1160,7 +1183,7 @@ export function mount(root) {
   const retimeAll = () => { let acc = 0; vis().forEach((s) => { const cl = currentClip(s); const manual = s.durManual && Number.isFinite(s.end - s.start) && s.end - s.start >= 0.5 ? s.end - s.start : null; const d = manual != null ? manual : estimateSceneSeconds(s, stripName, cl ? cl.buf.duration : null); s.start = acc; s.end = acc + d; acc += d; }); };
   // Snapshot for delete / auto-arrange undo (scenes + chars + clips).
   const pushUndo = (label) => { undoStack.push({ label, scenes: JSON.parse(JSON.stringify(vis())), chars: JSON.parse(JSON.stringify(P.chars)), clips: [...clips.entries()], selScene }); if (undoStack.length > 10) undoStack.shift(); };
-  const doUndo = () => { const u2 = undoStack.pop(); if (!u2) return; P.scenes = u2.scenes; P.chars = u2.chars; clips.clear(); u2.clips.forEach(([k, v]) => clips.set(k, v)); selScene = clamp(u2.selScene, 0, Math.max(0, vis().length - 1)); retimeAll(); invalidateExport(); renderChars(); renderScenes(); draw(); st.textContent = `↩ Undone: ${u2.label} (ফিরিয়ে আনা হলো)`; };
+  const doUndo = () => { const u2 = undoStack.pop(); if (!u2) return; pendingDeleteId = null; P.scenes = u2.scenes; P.chars = u2.chars; clips.clear(); u2.clips.forEach(([k, v]) => clips.set(k, v)); selScene = clamp(u2.selScene, 0, Math.max(0, vis().length - 1)); retimeAll(); invalidateExport(); renderChars(); renderScenes(); draw(); st.textContent = `↩ Undone: ${u2.label} (ফিরিয়ে আনা হলো)`; };
 
   // ═══════════ ① MODEL ═══════════
   const mp = U.$('[data-p="model"]', root);
@@ -1654,6 +1677,7 @@ export function mount(root) {
     const est = estimateSpokenDuration(vis(), stripName);
     sp.innerHTML = `<div class="card col"><div class="row" style="align-items:center"><h3 style="flex:1">🎬 Scene (দৃশ্য) ${n ? selScene + 1 : 0} / ${n}</h3><button class="sec small" data-a="prevS">◀</button><button class="sec small" data-a="nextS">▶</button></div>
       <div class="row" style="flex-wrap:wrap;gap:4px"><button class="sec small" data-a="addS">+ New (নতুন)</button><button class="sec small" data-a="dupS">⧉ Copy (কপি)</button><button class="sec small" data-a="upS">↑</button><button class="sec small" data-a="downS">↓</button><button class="sec small" data-a="delS">✕ Delete (মুছুন)</button><button class="sec small" data-a="auto1" ${!sc || sc.type !== 'story' ? 'disabled title="Story scenes only (শুধু গল্পের দৃশ্যে)"' : ''}>🪄 Auto-arrange (অটো সাজাও)</button><button class="sec small" data-a="undoS" ${undoStack.length ? '' : 'disabled'}>↩ Undo${undoStack.length ? ` (${U.esc(undoStack[undoStack.length - 1].label)})` : ''}</button></div>
+      ${pendingDeleteId && sc && pendingDeleteId === sc.id ? `<div role="alertdialog" aria-label="Confirm scene delete" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border:1px solid #d97706;border-radius:10px;background:#fff7e6;color:#7c2d12"><span style="flex:1;min-width:180px">Delete scene ${selScene + 1} of ${n}? You can undo after. (দৃশ্যটা মুছবেন?)</span><button class="small" data-a="delYes" style="background:#dc2626;color:#fff">Yes, delete (হ্যাঁ, মুছুন)</button><button class="sec small" data-a="delNo">Cancel (বাতিল)</button></div>` : ''}
       <div class="small muted">⏱ Timeline ${fmt(total())} · spoken estimate ~${fmt(est.seconds)} (${est.lines} lines) · click a row to open that scene. (টাইমলাইন)</div>
       <div class="sceneSummary" style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:3px">${summary.map((r) => `<button class="${r.index === selScene ? '' : 'sec'} small" data-sum="${r.index}" title="${U.esc(r.text.slice(0, 160))}" style="text-align:left;white-space:normal;line-height:1.4;padding:5px 8px;flex:none">${U.esc(r.label)}${r.text ? `<br><span style="opacity:.85">${U.esc(r.text.slice(0, 90))}</span>` : ''}</button>`).join('') || '<div class="small muted">No scenes. (কোনো দৃশ্য নেই।)</div>'}</div></div>
     ${sc ? `<div class="card col sed">
@@ -1674,12 +1698,18 @@ export function mount(root) {
     ${sc.type === 'story' || sc.type === 'chat' ? `<div class="card col"><h3>${sc.type === 'chat' ? '✋ Hand holding the phone (ফোন ধরা হাত)' : '👥 Who is in this scene (এই দৃশ্যে কারা)'}</h3>${sc.type === 'chat' ? '<div class="small muted">Only the first ticked character\'s skin colour is used for the hand. Pose/position do not apply to phone chat. (প্রথম জনের গায়ের রং হাতে ব্যবহার হবে।)</div>' : ''}${P.settings.autoLook && sc.speaker ? '<div class="small muted">Auto-look is on: others face the speaker, overriding face direction. Turn it off in Export → Captions. (অটো-লুক চালু আছে।)</div>' : ''}${P.settings.gestures ? '<div class="small muted">Gestures on: the speaker\'s hands move while talking. (হাত নড়বে।)</div>' : ''}${P.chars.map((c) => { const k = sc.cast.find((q) => q.cid === c.id); const isHand = sc.type === 'chat' && sc.cast[0] && sc.cast[0].cid === c.id; return `<div class="card" style="margin:0;padding:8px" data-cc="${c.id}"><div class="row" style="align-items:center;gap:8px"><img src="${avatar(c, 32, 42)}" style="width:32px;height:42px" alt=""><label class="chk" style="flex:1"><input type="checkbox" data-k="in" ${k ? 'checked' : ''}> <b>${U.esc(c.name)}</b>${isHand ? ' <span class="small">✋ hand (হাত)</span>' : ''}</label>${k && sc.type === 'story' ? `<select data-k="dir" title="Which way the face points (মুখ কোন দিকে)"><option value="1" ${k.dir === 1 ? 'selected' : ''}>→</option><option value="-1" ${k.dir === -1 ? 'selected' : ''}>←</option></select>` : ''}</div>
         ${k && sc.type === 'story' ? `<div class="row" style="margin-top:4px"><label style="flex:1">Position (অবস্থান)<input type="range" data-k="x" min="0.05" max="0.95" step="0.01" value="${Number.isFinite(Number(k.x)) ? k.x : 0.5}"></label><label style="flex:1">Size (আকার)<input type="range" data-k="size" min="0.6" max="1.5" step="0.05" value="${k.size || 1}"></label><label style="flex:1">Height (উচ্চতা)<input type="range" data-k="y" min="-80" max="80" step="4" value="${k.y || 0}"></label></div><div class="row"><label style="flex:1">Face (মুখ)<select data-k="expr">${opt(EXPR, k.expr, EXPR_BN)}</select></label><label style="flex:1">Pose (ভঙ্গি)<select data-k="pose">${opt(POSES, k.pose, POSE_BN)}</select></label><label style="flex:1">Enter/exit (ঢোকা/বের)<select data-k="enter">${opt(['none', 'left', 'right', 'exitL', 'exitR'], k.enter, { none: '—', left: 'Enter from left (বাম থেকে)', right: 'Enter from right (ডান থেকে)', exitL: 'Exit left (বামে বের)', exitR: 'Exit right (ডানে বের)' })}</select></label></div>` : ''}</div>`; }).join('')}
       ${sc.type === 'story' ? '<button class="sec small" data-a="relayout">↔ Space evenly (সমান দূরত্বে সাজান)</button>' : ''}</div>` : ''}` : '<div class="card small muted">No scenes. Press + New. (কোনো দৃশ্য নেই।)</div>'}`;
-    const go = (i) => { selScene = clamp(i, 0, Math.max(0, vis().length - 1)); const s2 = vis()[selScene]; const nt = s2 ? s2.start + Math.min(0.9, Math.max(0.1, s2.end - s2.start) * 0.4) : 0; renderScenes(); seekTo(nt, false); };
+    const go = (i) => { pendingDeleteId = null; selScene = clamp(i, 0, Math.max(0, vis().length - 1)); const s2 = vis()[selScene]; const nt = s2 ? s2.start + Math.min(0.9, Math.max(0.1, s2.end - s2.start) * 0.4) : 0; renderScenes(); seekTo(nt, false); };
     U.$$('[data-sum]', sp).forEach((b) => { b.onclick = () => go(+b.dataset.sum); });
     U.$('[data-a="prevS"]', sp).onclick = () => go(selScene - 1); U.$('[data-a="nextS"]', sp).onclick = () => go(selScene + 1);
     U.$('[data-a="addS"]', sp).onclick = () => { const prev = vis()[selScene]; const ns = prev ? { ...JSON.parse(JSON.stringify(prev)), id: sid(), text: '', durManual: false, type: prev.type === 'title' || prev.type === 'outro' ? 'story' : prev.type } : baseScene({}); const at = vis().length ? selScene + 1 : 0; vis().splice(at, 0, baseScene(ns)); retimeAll(); go(at); };
     U.$('[data-a="dupS"]', sp).onclick = () => { if (!sc) return; const d = JSON.parse(JSON.stringify(sc)); d.id = sid(); vis().splice(selScene + 1, 0, d); const cl = currentClip(sc); if (cl) clips.set(d.id, { ...cl }); retimeAll(); go(selScene + 1); };
-    U.$('[data-a="delS"]', sp).onclick = () => { if (!sc) return; if (!window.confirm(`Delete scene ${selScene + 1} of ${vis().length}? You can undo after. (দৃশ্যটা মুছবেন?)`)) return; pushUndo(`delete scene ${selScene + 1}`); vis().splice(selScene, 1); clips.delete(sc.id); retimeAll(); go(selScene); st.textContent = 'Scene deleted — Undo is in the scene panel. (মুছে ফেলা হলো, Undo আছে।)'; };
+    // In-page persistent confirmation — native window.confirm proved
+    // unreliable live (bar vanished / later clicks did nothing,
+    // 2026-12-28). The bar stays in the scene panel until the user
+    // confirms or cancels; re-clicking Delete just re-shows it.
+    U.$('[data-a="delS"]', sp).onclick = () => { if (!sc) return; pendingDeleteId = sc.id; renderScenes(); const yes = U.$('[data-a="delYes"]', sp); if (yes) yes.focus({ preventScroll: true }); };
+    const delNo = U.$('[data-a="delNo"]', sp); if (delNo) delNo.onclick = () => { pendingDeleteId = null; renderScenes(); };
+    const delYes = U.$('[data-a="delYes"]', sp); if (delYes) delYes.onclick = () => { const idx = vis().findIndex((x) => x.id === pendingDeleteId); pendingDeleteId = null; if (idx < 0) { renderScenes(); return; } const gone = vis()[idx]; pushUndo(`delete scene ${idx + 1}`); vis().splice(idx, 1); clips.delete(gone.id); retimeAll(); go(selAfterDelete(idx, vis().length)); st.textContent = 'Scene deleted — Undo is in the scene panel. (মুছে ফেলা হলো, Undo আছে।)'; };
     const undoBtn = U.$('[data-a="undoS"]', sp); if (undoBtn) undoBtn.onclick = doUndo;
     const move = (d) => { const j = selScene + d; if (!sc || j < 0 || j >= vis().length) return; const arr = vis(); [arr[selScene], arr[j]] = [arr[j], arr[selScene]]; retimeAll(); go(j); };
     U.$('[data-a="upS"]', sp).onclick = () => move(-1); U.$('[data-a="downS"]', sp).onclick = () => move(1);
@@ -1693,7 +1723,7 @@ export function mount(root) {
     sed.addEventListener('input', (e) => { const k = e.target.dataset.s; const ik = e.target.dataset.i; const ck = e.target.dataset.c; if (k === 'dur') { const d = +e.target.value; if (!Number.isFinite(d) || d < 0.5) return; sc.durManual = true; sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = k === 'sfxVol' ? +e.target.value : e.target.value; draw(); /* text/emotion/speaker edits make the clip stale via currentClip, editing back revives it (C-1) */ } if (ik) { sc.info[ik] = e.target.value; draw(); } if (ck) { if (!sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] }; if (ck === 'messages') sc.chat.messages = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const mm = x.match(/^([^:：]{1,24})[:：]\s*(.*)$/); return mm ? { name: mm[1].trim(), text: mm[2].trim(), mine: mm[1].trim() === 'আমি' } : { name: 'আমি', text: x, mine: true }; }); else sc.chat[ck] = e.target.value; draw(); } });
     sed.addEventListener('change', (e) => { const k = e.target.dataset.s; if (k === 'dur') { renderScenes(); draw(); return; } if (k === 'type' || k === 'speaker' || k === 'bg' || k === 'frame' || k === 'sfx') { if (k === 'speaker' && sc.speaker && sc.type === 'story' && !sc.cast.some((q) => q.cid === sc.speaker)) { sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } if (k === 'sfx' && sfxPrevBtn && sc.sfx !== 'none') sfxPrevBtn.onclick(); renderScenes(); draw(); } if (k === 'text' || k === 'emotion') { renderScenes(); draw(); } });
     U.$$('[data-cc]', sp).forEach((row) => { const cid = row.dataset.cc; row.addEventListener('input', (e) => { const kk = e.target.dataset.k; if (!kk) return; if (kk === 'in') { if (e.target.checked) sc.cast.push({ cid, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); else sc.cast = sc.cast.filter((q) => q.cid !== cid); if (sc.type === 'story') relayout(sc); renderScenes(); draw(); return; } const k = sc.cast.find((q) => q.cid === cid); if (!k) return; k[kk] = ['x', 'dir', 'size', 'y'].includes(kk) ? +e.target.value : e.target.value; draw(); }); });
-    const rl = U.$('[data-a="relayout"]', sp); if (rl) rl.onclick = () => { relayout(sc); renderScenes(); draw(); };
+    const rl = U.$('[data-a="relayout"]', sp); if (rl) rl.onclick = () => { relayout(sc); renderScenes(); draw(); st.textContent = `↔ Cast spaced evenly (${sc.cast.length} in scene). (সমান দূরত্বে সাজানো হলো।)`; };
   }
   function retimeFrom(i) { const sc = vis(); for (let k = i + 1; k < sc.length; k += 1) { const len = sc[k].end - sc[k].start; sc[k].start = sc[k - 1].end; sc[k].end = sc[k].start + len; } }
   function relayout(sc) { const xs = layoutX(sc.cast.length); sc.cast.sort((a, b) => (Number.isFinite(Number(a.x)) ? Number(a.x) : 0.5) - (Number.isFinite(Number(b.x)) ? Number(b.x) : 0.5)).forEach((k, i) => { k.x = xs[i]; k.dir = xs[i] < 0.5 ? 1 : xs[i] > 0.5 ? -1 : 1; }); }
