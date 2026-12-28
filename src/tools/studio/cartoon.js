@@ -9,6 +9,7 @@ import {
 import { VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, ttsPinnedNarrator, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, coherentModelGenre, MODEL_TYPES, MODEL_TYPE_GROUPS, detectGenreKey, inferSceneBg, rotatedBg, parseSrtCues, buildSrtScenePlan, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
 import { DEMO_STORIES } from './cartoon_demos';
+import { DEMO_VOICE_ASSETS, demoVoiceAsset } from './cartoon_demo_voice';
 
 const FONT = 'Hind Siliguri';
 const LIGHTS = { day: 'Day (দিন)', evening: 'Afternoon / evening (বিকেল)', night: 'Night (রাত)', lantern: 'Night + hurricane lamp (হারিকেন)', horror: 'Horror (dark · অন্ধকার)', flashback: 'Flashback (sepia · ফ্ল্যাশব্যাক)' };
@@ -1608,34 +1609,79 @@ export function mount(root) {
   // autosave-restored, edited, or with voice/music) — never rely on
   // the clean snapshot, which made demo->demo replace silently.
   const hasUserWork = () => projectNeedsReplaceConfirm(P) || clips.size > 0 || !!music || !!voice;
+  // Pre-generated demo voice: clips were made ONCE and ship injected as
+  // per-demo base64 data chunks (demo_voice_data/<key>.js, lazy-loaded,
+  // manifest cartoon_demo_voice.js) — binary mp3 cannot ride the text
+  // push path, and a chunk loads only for the demo being voiced. Demo
+  // load attaches them instantly with NO per-user TTS/API spend, so
+  // user limits never drain on demos. A line whose text/speaker was
+  // edited no longer hash-matches its asset and detaches (stale clip
+  // key), leaving only that line for the fallback generate button.
+  let demoVoiceToken = 0;
+  async function attachInjectedDemoVoice(key) {
+    const token = ++demoVoiceToken;
+    const assets = DEMO_VOICE_ASSETS[key] || [];
+    const scenes = vis();
+    const jobs = assets.map((a) => ({ a, sc: scenes[a.i] })).filter(({ a, sc }) => sc && demoVoiceAsset(key, a.i, sc.speaker, stripName(sc.text)));
+    if (!jobs.length) return { attached: 0, total: assets.length };
+    let data = null;
+    try { data = (await import(`./demo_voice_data/${key}.js`)).default; } catch { data = null; }
+    if (!data) return { attached: 0, total: assets.length };
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    let attached = 0;
+    try {
+      await Promise.all(jobs.map(async ({ a, sc }) => {
+        try {
+          const b64 = data[a.f];
+          if (!b64) return;
+          const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+          const buf = await ac.decodeAudioData(bytes.buffer);
+          if (token !== demoVoiceToken || lastDemoKey !== key) return; // project changed mid-load
+          clips.set(sc.id, { buf, env: envelope(buf), key: clipKey(sc), injected: true });
+          attached += 1;
+        } catch { /* missing asset -> fallback generate covers it */ }
+      }));
+    } finally { ac.close(); }
+    if (token === demoVoiceToken && attached) {
+      voiceMode = 'ai'; retimeAll(); invalidateExport(); refreshAll();
+      st.textContent = `✓ Demo voice ready — ${attached}/${assets.length} pre-made lines attached, no voice limit used. Press play or export. (ভয়েস তৈরি, লিমিট খরচ হয়নি)`;
+    }
+    return { attached, total: assets.length };
+  }
   function loadDemoProject(key, withVoice = false) {
+    demoVoiceToken += 1;
     P = demoProject(key); preVillage = null; persistPreVillage(); pendingReplace = null;
     P.story.withVoice = !!withVoice; lastDemoKey = P.genre;
     restorePreVillage(); clearProjectAudio(false); selChar = P.chars[0] ? P.chars[0].id : selChar; selScene = Math.min(1, Math.max(0, P.scenes.length - 1)); t = 0;
     thumbDirty.title = false; thumbDirty.sub = false;
     saveProjectName(); refreshAll(); syncExport(); draw(); markClean(); saveAutosave(true);
     const lines = demoStoryLineCount(P);
-    st.textContent = `✓ Demo loaded: ${MODEL_TYPES[P.genre].bn} — “${P.story.title}” (${lines} voiced lines). Your previous project was replaced.${withVoice ? ' Voicing every line now…' : ' Press “Generate demo voice” when ready.'} (ডেমো লোড হয়েছে)`;
-    if (withVoice) { showTab('voice'); generateDemoVoice(); }
+    st.textContent = `✓ Demo loaded: ${MODEL_TYPES[P.genre].bn} — “${P.story.title}” (${lines} dialogue lines${withVoice ? ', pre-made voice attaching' : ', voice not attached yet'}). Your previous project was replaced.${withVoice ? ' Attaching pre-made voice…' : ' Press “Attach pre-made demo voice” when ready.'} (ডেমো লোড হয়েছে)`;
+    if (withVoice) attachInjectedDemoVoice(P.genre);
   }
-  // Demo voice = the shared voice-all engine (same key rotation,
-  // vault plan rules and no credit change). Story stays loaded even
-  // if every line fails; the banner button retries only what's left.
+  // Fallback only: lines with no pre-made asset (edited demo lines or a
+  // missing file) can still be voiced with the shared engine. Unedited
+  // demo lines never reach TTS.
   async function generateDemoVoice() {
     if (voiceState === 'running') return;
+    const r = await attachInjectedDemoVoice(lastDemoKey || P.genre);
+    const need = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
+    if (need.every((sc) => currentClip(sc))) return;
     showTab('voice');
     try {
-      const r = await voiceAllLines();
-      if (r && r.done < r.total) st.textContent += ' Demo story is loaded and safe — press “Generate demo voice” again to retry only the remaining/failed lines. (ডেমো গল্প ঠিক আছে, আবার চেষ্টা করুন)';
+      const v = await voiceAllLines();
+      if (v && v.done < v.total) st.textContent += ' Demo story is loaded and safe — press the demo voice button again to retry only the remaining/failed lines. (ডেমো গল্প ঠিক আছে, আবার চেষ্টা করুন)';
       renderModel();
     } catch (err) {
-      st.textContent = `Demo story is loaded and safe, but voice failed: ${err.message} — press “Generate demo voice” to retry. (গল্প ঠিক আছে, ভয়েস আবার করুন)`;
+      st.textContent = `Demo story is loaded and safe, but voice failed: ${err.message} — press the demo voice button to retry. (গল্প ঠিক আছে, ভয়েস আবার করুন)`;
       renderModel();
     }
+    return r;
   }
   function requestReplace(kind, key) {
     if (busyGuard('loading another project')) return;
-    if (!hasUserWork()) { if (kind === 'demo') loadDemoProject(key || P.genre); else loadBlankProject(); return; }
+    if (!hasUserWork()) { if (kind === 'demo') loadDemoProject(key || P.genre, true); else loadBlankProject(); return; }
     pendingReplace = { kind, key: key || P.genre, withVoice: kind === 'demo' };
     renderModel(); renderStory();
     st.textContent = '⚠ This will replace your current project and clear voice/music. Confirm in the dialog, or cancel. (বর্তমান প্রজেক্ট বদলে যাবে)';
@@ -1655,7 +1701,7 @@ export function mount(root) {
   }
   // Fixed centred modal — the old inline bar rendered below the long
   // model list, off-screen, so users never saw the confirmation.
-  const replaceConfirmHtml = () => pendingReplace ? `<div data-replace-dialog role="alertdialog" aria-modal="true" aria-label="Replace current project" style="position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)"><div class="card col" style="max-width:460px;width:100%;border:2px solid #d97706"><b>Replace current project? (বর্তমান প্রজেক্ট বদলাবেন?)</b><div class="small">Loading the ${pendingReplace.kind === 'demo' ? `“${DEMO_STORIES[pendingReplace.key].title}” demo` : 'blank project'} clears your scenes, voice clips and music. Save (.json) first if you need them. (সেভ না করলে কাজ হারাবে)</div>${pendingReplace.kind === 'demo' ? `<label class="chk"><input type="checkbox" data-a="demoWithVoice" ${pendingReplace.withVoice !== false ? 'checked' : ''}> 🎙 With voice — voice all ${demoStoryLineCount(DEMO_STORIES[pendingReplace.key])} demo lines after loading (ভয়েসসহ ডেমো)</label><div class="small muted">Uses your normal voice keys/plan; if voicing fails the demo story stays loaded and you can retry. Voice clips are not autosaved. (ভয়েস না হলেও গল্প থাকবে)</div>` : ''}<div class="row"><button data-a="confirmReplace">Yes, replace (হ্যাঁ, বদলান)</button><button class="sec" data-a="cancelReplace">Cancel (বাতিল)</button></div></div></div>` : '';
+  const replaceConfirmHtml = () => pendingReplace ? `<div data-replace-dialog role="alertdialog" aria-modal="true" aria-label="Replace current project" style="position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)"><div class="card col" style="max-width:460px;width:100%;border:2px solid #d97706"><b>Replace current project? (বর্তমান প্রজেক্ট বদলাবেন?)</b><div class="small">Loading the ${pendingReplace.kind === 'demo' ? `“${DEMO_STORIES[pendingReplace.key].title}” demo` : 'blank project'} clears your scenes, voice clips and music. Save (.json) first if you need them. (সেভ না করলে কাজ হারাবে)</div>${pendingReplace.kind === 'demo' ? `<label class="chk"><input type="checkbox" data-a="demoWithVoice" ${pendingReplace.withVoice !== false ? 'checked' : ''}> 🎙 With voice — attach pre-made voice for all ${demoStoryLineCount(DEMO_STORIES[pendingReplace.key])} demo lines (ভয়েসসহ ডেমো)</label><div class="small muted">Demo voice is pre-made and built in — it uses no voice limit or API key. Editing a line detaches only that line. (লিমিট খরচ হবে না)</div>` : ''}<div class="row"><button data-a="confirmReplace">Yes, replace (হ্যাঁ, বদলান)</button><button class="sec" data-a="cancelReplace">Cancel (বাতিল)</button></div></div></div>` : '';
   const wireReplaceConfirm = (rootEl) => {
     const yes = U.$('[data-a="confirmReplace"]', rootEl); const no = U.$('[data-a="cancelReplace"]', rootEl);
     const withVoiceBox = U.$('[data-a="demoWithVoice"]', rootEl);
@@ -1677,7 +1723,8 @@ export function mount(root) {
     }).join('');
     const demoNeed = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
     const demoDone = demoNeed.filter((sc) => currentClip(sc)).length;
-    const demoBanner = lastDemoKey && P.genre === lastDemoKey ? `<div class="card col" style="border:2px solid #10B981"><b>🎙 Demo voice — “${U.esc(P.story.title || DEMO_STORIES[lastDemoKey].title)}” (${demoDone}/${demoNeed.length} lines voiced)</b><div class="small muted">${demoDone >= demoNeed.length && demoNeed.length ? 'All demo lines are voiced — press play, or export with voice. (সব লাইনের ভয়েস হয়েছে)' : voiceState === 'error' ? 'Some lines failed — the demo story is safe; retry voices only the remaining/failed lines. (কিছু লাইন হয়নি, আবার চেষ্টা করুন)' : 'Voice every demo line in its character/narrator voice. Progress shows per line in step 4; failures can be retried without reloading the demo. (প্রতিটা লাইনের ভয়েস হবে)'} Voice clips stay for preview/export in this session but are not autosaved — after a refresh, generate again. (ভয়েস অটোসেভ হয় না)</div><button data-a="demoVoice" ${voiceState === 'running' || (demoDone >= demoNeed.length && demoNeed.length) ? 'disabled' : ''}>${voiceState === 'running' ? 'Voicing demo… (ভয়েস হচ্ছে)' : demoDone ? '↻ Retry remaining demo voice (বাকি ভয়েস)' : '🎙 Generate demo voice (ডেমো ভয়েস বানান)'}</button></div>` : '';
+    const demoAssets = lastDemoKey ? (DEMO_VOICE_ASSETS[lastDemoKey] || []) : [];
+    const demoBanner = lastDemoKey && P.genre === lastDemoKey ? `<div class="card col" style="border:2px solid #10B981"><b>🎙 Demo voice — “${U.esc(P.story.title || DEMO_STORIES[lastDemoKey].title)}” (${demoDone}/${demoNeed.length} lines voiced)</b><div class="small muted">${demoDone >= demoNeed.length && demoNeed.length ? 'All demo lines are voiced with pre-made clips — press play, or export with voice. No voice limit was used. (সব লাইনের ভয়েস হয়েছে, লিমিট খরচ হয়নি)' : `Pre-made demo voice is built in (${demoAssets.length} clips) — attach it instantly, no voice limit or API key used. Only lines you edit need generating. (ভয়েস বানানোই আছে, লিমিট খরচ হবে না)`}</div><button data-a="demoVoice" ${voiceState === 'running' || (demoDone >= demoNeed.length && demoNeed.length) ? 'disabled' : ''}>${voiceState === 'running' ? 'Voicing… (ভয়েস হচ্ছে)' : demoDone ? '🎙 Attach remaining pre-made voice (বাকি ভয়েস)' : '🎙 Attach pre-made demo voice (ডেমো ভয়েস লাগান)'}</button></div>` : '';
     mp.innerHTML = `${aspectSelectorHtml('model')}${demoBanner}<div class="card col"><h3>🎨 Choose a model type (মডেল টাইপ বাছুন)</h3>
       <div class="small muted">One choice sets the story type, look, captions and format together. Selecting a type never replaces your scenes — load its demo story only with the demo button. Demo load asks first and can voice all lines (With voice, on by default). (টাইপ বাছলে গল্প বদলায় না)</div>
       ${groups}
@@ -1690,13 +1737,16 @@ export function mount(root) {
     // surprise key spend): one hook line in the demo's narrator or
     // first speaking character voice.
     U.$$('[data-demo-sample]', mp).forEach((b) => { b.onclick = () => {
-      if (voiceState === 'running') { st.textContent = '⚠ Voice generation is running — wait for it before a sample. (ভয়েস চলছে)'; return; }
-      const sample = demoProject(b.dataset.demoSample);
-      const first = sample.scenes.find((sc) => sc.speaker && stripName(sc.text).trim());
-      const ch = first ? sample.chars.find((c) => c.id === first.speaker) : null;
-      const voiceName = ch ? ch.voice : sample.settings.narratorVoice;
-      const style = ch ? ch.voiceStyle : sample.settings.narratorStyle;
-      previewVoice(voiceName, style, sample.story.hook || (first && stripName(first.text)) || sample.story.title);
+      const key = b.dataset.demoSample;
+      const asset = (DEMO_VOICE_ASSETS[key] || [])[0];
+      if (!asset) { st.textContent = '⚠ No pre-made sample for this demo yet. (স্যাম্পল নেই)'; return; }
+      import(`./demo_voice_data/${key}.js`).then((m) => {
+        const b64 = m.default && m.default[asset.f];
+        if (!b64) throw new Error('missing');
+        const audio = new Audio(`data:audio/mpeg;base64,${b64}`);
+        return audio.play();
+      }).catch(() => { st.textContent = '⚠ Sample could not play — load the demo instead. (স্যাম্পল চলল না)'; });
+      st.textContent = `🎙 Playing pre-made sample — “${DEMO_STORIES[key].title}” (no voice limit used). (স্যাম্পল চলছে)`;
     }; });
     const dvBtn = B('demoVoice'); if (dvBtn) dvBtn.onclick = () => generateDemoVoice();
     wireReplaceConfirm(mp);
@@ -2540,7 +2590,7 @@ export function mount(root) {
 
   function refreshAll() { renderModel(); renderStory(); renderChars(); renderScenes(); syncExport(); draw(); }
   restorePreVillage();
-  refreshAll(); if (!restoredAutosave) markClean();
+  refreshAll(); if (!restoredAutosave) { markClean(); attachInjectedDemoVoice(lastDemoKey || 'family'); }
   if (autosaveExport) applyExportSettings(autosaveExport);
   P.aspect = normalizeAspect(P.aspect); syncExport(); draw();
   if (restoredAutosave) st.textContent = '✓ Autosaved project restored (scenes/settings) — voice clips, uploaded voice and music are not stored in the browser, so re-voice in step 4 and re-add music if needed. (অটোসেভ থেকে ফিরেছে; ভয়েস আবার বানান।)';
