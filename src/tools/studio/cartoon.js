@@ -374,6 +374,45 @@ export function projectNeedsReplaceConfirm(project) {
   if (chars.length > 1) return true;
   return false;
 }
+// Demo voice casting: every demo character gets a distinct voice that
+// fits age/gender/role instead of pool[index] (which gave a child an
+// adult male voice and could collide with the narrator). Village is
+// narrator-only, but its cast is still cast sensibly for edits.
+// Pure — voices pools are passed in so tests need no imports.
+export function demoVoiceAssignments(chars, voices, model, narratorVoice) {
+  const male = voices && Array.isArray(voices.male) && voices.male.length ? voices.male : ['Charon'];
+  const female = voices && Array.isArray(voices.female) && voices.female.length ? voices.female : ['Kore'];
+  const used = new Set(narratorVoice ? [narratorVoice] : []);
+  const pick = (pool, offset) => {
+    for (let k = 0; k < pool.length; k += 1) {
+      const v = pool[(offset + k) % pool.length];
+      if (!used.has(v)) { used.add(v); return v; }
+    }
+    const v = pool[offset % pool.length]; used.add(v); return v;
+  };
+  return (Array.isArray(chars) ? chars : []).map((ch, i) => {
+    const age = ch && ch.age ? ch.age : 'adult';
+    const ghost = !!(ch && ch.ghost);
+    const mascot = !!(ch && (ch.rig === 'stick' || ch.species === 'robot'));
+    let pool; let offset; let voiceStyle;
+    if (ghost) { pool = female; offset = 3; voiceStyle = 'eerie whispering ghost, slow, unsettling'; }
+    else if (age === 'baby' || age === 'child') { pool = female; offset = 1; voiceStyle = 'young child, bright, playful, higher pitch'; }
+    else if (age === 'teen') { pool = ch && ch.female ? female : male; offset = 2; voiceStyle = 'young teen, energetic, natural'; }
+    else if (age === 'old') { pool = ch && ch.female ? female : male; offset = 4; voiceStyle = ch && ch.female ? 'elderly woman, warm, slow, gentle' : 'elderly man, deep, slow, gentle'; }
+    else if (mascot) { pool = male; offset = 1; voiceStyle = 'friendly explainer, clear, energetic'; }
+    else { pool = ch && ch.female ? female : male; offset = 0; voiceStyle = ch && ch.female ? 'warm adult woman, natural' : 'warm adult man, natural'; }
+    if (model === 'horror' && !ghost && age === 'adult') voiceStyle = 'tense, hushed, fearful';
+    return { id: ch && ch.id, voice: pick(pool, offset + i), voiceStyle };
+  });
+}
+// Lines a demo load would voice (title/outro cards are silent).
+export function demoStoryLineCount(demo) {
+  const scenes = demo && Array.isArray(demo.scenes) ? demo.scenes : [];
+  return scenes.filter((sc) => {
+    if (Array.isArray(sc)) { const opts = sc[4] || {}; return ['story', 'info', 'chat'].includes(opts.type || 'story') && String(sc[0] || '').trim(); }
+    return sc && ['story', 'info', 'chat'].includes(sc.type || 'story') && String(sc.text || '').trim();
+  }).length;
+}
 // Title-card layout: centred in every aspect. Portrait (Village 9:16)
 // gets a larger base size relative to frame width and the entrance
 // scale never starts tiny, so the title is large and centred from the
@@ -789,17 +828,17 @@ function demoProject(typeKey = 'family') {
   const key = DEMO_STORIES[typeKey] ? typeKey : (MODEL_TYPES[typeKey] ? typeKey : ({ village: 'village', horror: 'horror', explainer: 'explainer' }[typeKey] || 'family'));
   const demo = DEMO_STORIES[key] || DEMO_STORIES.family;
   const type = MODEL_TYPES[key] || MODEL_TYPES.family;
-  const chars = demo.chars.map(([id, name, preset], i) => {
+  const chars = demo.chars.map(([id, name, preset]) => {
     const base = { ...(PRESETS[preset] || {}), id, name };
     const ch = newChar(base);
-    ch.voice = ch.female ? VOICES.female[i % VOICES.female.length] : VOICES.male[i % VOICES.male.length];
-    ch.voiceStyle = '';
     if (type.model === 'explainer' && !ch.ghost) ch.rig = 'stick';
     if (key === 'village' && id === 'abba') ch.prop = 'envelope';
     if (key === 'village' && id === 'sir') ch.prop = 'redpen';
     if (key === 'village' && id === 'chatro') ch.prop = 'book';
     return ch;
   });
+  // Sensible distinct casting per age/gender/role; narrator reserved.
+  demoVoiceAssignments(chars, VOICES, type.model, 'Charon').forEach((a, i) => { chars[i].voice = a.voice; chars[i].voiceStyle = a.voiceStyle; });
   const castOf = (ids, opts = {}) => (ids || []).map((cid, i) => ({ cid, x: layoutX(ids.length)[i], expr: (opts.expr || {})[cid] || 'neutral', pose: (opts.pose || {})[cid] || 'idle', dir: layoutX(ids.length)[i] < 0.5 ? 1 : -1, enter: 'none' }));
   const list = demo.scenes.map(([text, speaker, bg, castIds, opts = {}]) => baseScene({
     type: opts.type || 'story', text, speaker: type.model === 'village' ? '' : (speaker || ''),
@@ -814,7 +853,7 @@ function demoProject(typeKey = 'family') {
   const village = type.model === 'village';
   return {
     name: demo.title, aspect: type.aspect, aspectLocked: false, model: type.model, genre: key, chars, scenes: list,
-    story: { idea: '', minutes: 'auto', lang: 'dhaka', nChars: 'auto', genreMode: 'manual', withVoice: false, title: demo.title, hook: demo.hook, seo: null, thumb: { title: demo.title, sub: demo.sub } },
+    story: { idea: '', minutes: 'auto', lang: 'dhaka', nChars: 'auto', genreMode: 'manual', withVoice: true, title: demo.title, hook: demo.hook, seo: null, thumb: { title: demo.title, sub: demo.sub } },
     settings: {
       subs: 'auto', subtitlesOn: true, speechOn: true, karaokeOn: true, subSize: 1, watermark: village ? '' : '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15,
       narratorVoice: 'Charon', narratorStyle: village ? 'emotional first-person storyteller, slow, voice breaking' : 'warm storyteller, calm',
@@ -862,7 +901,8 @@ export function mount(root) {
   let lastTlSel = -1;
   const undoStack = []; // scene-structure undo (delete / auto-arrange)
   let pendingDeleteId = null; // scene awaiting in-page delete confirmation
-  let pendingReplace = null; // {kind:'demo'|'blank', key} awaiting replace confirmation
+  let pendingReplace = null; // {kind:'demo'|'blank', key, withVoice} awaiting replace confirmation
+  let lastDemoKey = 'family'; // demo currently loaded (voice banner); null after non-demo loads
   let sceneSearch = ''; // scene list filter text
   let pendingStories = []; let pendingStoryIdx = -1; // AI story previews awaiting Confirm (project untouched until then)
   // Autosave restore (audit C-2): scenes/chars/story/settings/export
@@ -875,7 +915,7 @@ export function mount(root) {
       const d0 = demoProject(restored.project.model);
       P = { ...d0, ...restored.project, story: { ...d0.story, ...restored.project.story }, settings: { ...d0.settings, ...restored.project.settings }, scenes: sanitizeScenes(restored.project.scenes, restored.project.chars) };
       selChar = P.chars[0] ? P.chars[0].id : selChar; selScene = 0; t = 0;
-      autosaveExport = restored.exportSettings; restoredAutosave = true;
+      autosaveExport = restored.exportSettings; restoredAutosave = true; lastDemoKey = null;
     }
   } catch { /* storage unavailable / corrupt autosave → demo */ }
   try { const savedName = localStorage.getItem('cartoonProjectName'); if (savedName && !restoredAutosave) P.name = savedName; } catch { /* storage unavailable */ }
@@ -1568,17 +1608,35 @@ export function mount(root) {
   // autosave-restored, edited, or with voice/music) — never rely on
   // the clean snapshot, which made demo->demo replace silently.
   const hasUserWork = () => projectNeedsReplaceConfirm(P) || clips.size > 0 || !!music || !!voice;
-  function loadDemoProject(key) {
+  function loadDemoProject(key, withVoice = false) {
     P = demoProject(key); preVillage = null; persistPreVillage(); pendingReplace = null;
+    P.story.withVoice = !!withVoice; lastDemoKey = P.genre;
     restorePreVillage(); clearProjectAudio(false); selChar = P.chars[0] ? P.chars[0].id : selChar; selScene = Math.min(1, Math.max(0, P.scenes.length - 1)); t = 0;
     thumbDirty.title = false; thumbDirty.sub = false;
     saveProjectName(); refreshAll(); syncExport(); draw(); markClean(); saveAutosave(true);
-    st.textContent = `✓ Demo loaded: ${MODEL_TYPES[P.genre].bn} — “${P.story.title}”. Your previous project was replaced. (ডেমো লোড হয়েছে)`;
+    const lines = demoStoryLineCount(P);
+    st.textContent = `✓ Demo loaded: ${MODEL_TYPES[P.genre].bn} — “${P.story.title}” (${lines} voiced lines). Your previous project was replaced.${withVoice ? ' Voicing every line now…' : ' Press “Generate demo voice” when ready.'} (ডেমো লোড হয়েছে)`;
+    if (withVoice) { showTab('voice'); generateDemoVoice(); }
+  }
+  // Demo voice = the shared voice-all engine (same key rotation,
+  // vault plan rules and no credit change). Story stays loaded even
+  // if every line fails; the banner button retries only what's left.
+  async function generateDemoVoice() {
+    if (voiceState === 'running') return;
+    showTab('voice');
+    try {
+      const r = await voiceAllLines();
+      if (r && r.done < r.total) st.textContent += ' Demo story is loaded and safe — press “Generate demo voice” again to retry only the remaining/failed lines. (ডেমো গল্প ঠিক আছে, আবার চেষ্টা করুন)';
+      renderModel();
+    } catch (err) {
+      st.textContent = `Demo story is loaded and safe, but voice failed: ${err.message} — press “Generate demo voice” to retry. (গল্প ঠিক আছে, ভয়েস আবার করুন)`;
+      renderModel();
+    }
   }
   function requestReplace(kind, key) {
     if (busyGuard('loading another project')) return;
     if (!hasUserWork()) { if (kind === 'demo') loadDemoProject(key || P.genre); else loadBlankProject(); return; }
-    pendingReplace = { kind, key: key || P.genre };
+    pendingReplace = { kind, key: key || P.genre, withVoice: kind === 'demo' };
     renderModel(); renderStory();
     st.textContent = '⚠ This will replace your current project and clear voice/music. Confirm in the dialog, or cancel. (বর্তমান প্রজেক্ট বদলে যাবে)';
     // Modal is fixed/centred; focus Cancel (safe default) so it is
@@ -1590,17 +1648,19 @@ export function mount(root) {
   function loadBlankProject() {
     const d = demoProject(P.genre);
     P = { ...d, name: 'নতুন প্রজেক্ট', chars: [newChar({ name: 'ন্যারেটর', hair: 'side', voice: 'Charon' })], scenes: [baseScene({ start: 0, end: 4 })] };
-    preVillage = null; pendingReplace = null;
+    preVillage = null; pendingReplace = null; lastDemoKey = null;
     clearProjectAudio(false); selChar = P.chars[0].id; selScene = 0; t = 0;
     thumbDirty.title = false; thumbDirty.sub = false;
     saveProjectName(); refreshAll(); syncExport(); draw(); markClean(); saveAutosave(true);
   }
   // Fixed centred modal — the old inline bar rendered below the long
   // model list, off-screen, so users never saw the confirmation.
-  const replaceConfirmHtml = () => pendingReplace ? `<div data-replace-dialog role="alertdialog" aria-modal="true" aria-label="Replace current project" style="position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)"><div class="card col" style="max-width:460px;width:100%;border:2px solid #d97706"><b>Replace current project? (বর্তমান প্রজেক্ট বদলাবেন?)</b><div class="small">Loading the ${pendingReplace.kind === 'demo' ? `“${DEMO_STORIES[pendingReplace.key].title}” demo` : 'blank project'} clears your scenes, voice clips and music. Save (.json) first if you need them. (সেভ না করলে কাজ হারাবে)</div><div class="row"><button data-a="confirmReplace">Yes, replace (হ্যাঁ, বদলান)</button><button class="sec" data-a="cancelReplace">Cancel (বাতিল)</button></div></div></div>` : '';
+  const replaceConfirmHtml = () => pendingReplace ? `<div data-replace-dialog role="alertdialog" aria-modal="true" aria-label="Replace current project" style="position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)"><div class="card col" style="max-width:460px;width:100%;border:2px solid #d97706"><b>Replace current project? (বর্তমান প্রজেক্ট বদলাবেন?)</b><div class="small">Loading the ${pendingReplace.kind === 'demo' ? `“${DEMO_STORIES[pendingReplace.key].title}” demo` : 'blank project'} clears your scenes, voice clips and music. Save (.json) first if you need them. (সেভ না করলে কাজ হারাবে)</div>${pendingReplace.kind === 'demo' ? `<label class="chk"><input type="checkbox" data-a="demoWithVoice" ${pendingReplace.withVoice !== false ? 'checked' : ''}> 🎙 With voice — voice all ${demoStoryLineCount(DEMO_STORIES[pendingReplace.key])} demo lines after loading (ভয়েসসহ ডেমো)</label><div class="small muted">Uses your normal voice keys/plan; if voicing fails the demo story stays loaded and you can retry. Voice clips are not autosaved. (ভয়েস না হলেও গল্প থাকবে)</div>` : ''}<div class="row"><button data-a="confirmReplace">Yes, replace (হ্যাঁ, বদলান)</button><button class="sec" data-a="cancelReplace">Cancel (বাতিল)</button></div></div></div>` : '';
   const wireReplaceConfirm = (rootEl) => {
     const yes = U.$('[data-a="confirmReplace"]', rootEl); const no = U.$('[data-a="cancelReplace"]', rootEl);
-    if (yes) yes.onclick = () => { const r = pendingReplace; pendingReplace = null; if (!r) return; if (r.kind === 'demo') loadDemoProject(r.key); else loadBlankProject(); };
+    const withVoiceBox = U.$('[data-a="demoWithVoice"]', rootEl);
+    if (withVoiceBox) withVoiceBox.onchange = () => { if (pendingReplace) pendingReplace.withVoice = withVoiceBox.checked; };
+    if (yes) yes.onclick = () => { const r = pendingReplace; pendingReplace = null; if (!r) return; if (r.kind === 'demo') loadDemoProject(r.key, withVoiceBox ? withVoiceBox.checked : r.withVoice !== false); else loadBlankProject(); };
     if (no) no.onclick = () => { pendingReplace = null; renderModel(); renderStory(); st.textContent = 'Cancelled — your project is unchanged. (বাতিল হয়েছে)'; };
   };
   function renderModel() {
@@ -1611,18 +1671,34 @@ export function mount(root) {
             <canvas data-mprev="${tp.key}" width="${tp.aspect === '9:16' ? 144 : 256}" height="${tp.aspect === '9:16' ? 256 : 144}" style="width:${tp.aspect === '9:16' ? 54 : 112}px;height:${tp.aspect === '9:16' ? 96 : 63}px;border-radius:8px;flex:none"></canvas>
             <span><b>${tp.bn}</b><br><span class="small">${tp.desc}</span><br><span class="small muted">${tp.aspect} · demo: ${DEMO_STORIES[tp.key].title}</span></span>
           </button>
-          <button class="sec small" data-demo="${tp.key}">▶ Load demo story (ডেমো গল্প)</button>
+          <div class="row" style="gap:6px"><button class="sec small" data-demo="${tp.key}" style="flex:1">▶ Load demo with voice (ভয়েসসহ ডেমো)</button><button class="sec small" data-demo-sample="${tp.key}" title="Play one sample line in this demo's voice (এক লাইন শুনুন)">🎙 Sample</button></div>
         </div>`).join('');
       return `<div class="small muted" style="margin-top:6px"><b>${label}</b></div>${cards}`;
     }).join('');
-    mp.innerHTML = `${aspectSelectorHtml('model')}<div class="card col"><h3>🎨 Choose a model type (মডেল টাইপ বাছুন)</h3>
-      <div class="small muted">One choice sets the story type, look, captions and format together. Selecting a type never replaces your scenes — load its demo story only with the demo button. (টাইপ বাছলে গল্প বদলায় না)</div>
+    const demoNeed = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
+    const demoDone = demoNeed.filter((sc) => currentClip(sc)).length;
+    const demoBanner = lastDemoKey && P.genre === lastDemoKey ? `<div class="card col" style="border:2px solid #10B981"><b>🎙 Demo voice — “${U.esc(P.story.title || DEMO_STORIES[lastDemoKey].title)}” (${demoDone}/${demoNeed.length} lines voiced)</b><div class="small muted">${demoDone >= demoNeed.length && demoNeed.length ? 'All demo lines are voiced — press play, or export with voice. (সব লাইনের ভয়েস হয়েছে)' : voiceState === 'error' ? 'Some lines failed — the demo story is safe; retry voices only the remaining/failed lines. (কিছু লাইন হয়নি, আবার চেষ্টা করুন)' : 'Voice every demo line in its character/narrator voice. Progress shows per line in step 4; failures can be retried without reloading the demo. (প্রতিটা লাইনের ভয়েস হবে)'} Voice clips stay for preview/export in this session but are not autosaved — after a refresh, generate again. (ভয়েস অটোসেভ হয় না)</div><button data-a="demoVoice" ${voiceState === 'running' || (demoDone >= demoNeed.length && demoNeed.length) ? 'disabled' : ''}>${voiceState === 'running' ? 'Voicing demo… (ভয়েস হচ্ছে)' : demoDone ? '↻ Retry remaining demo voice (বাকি ভয়েস)' : '🎙 Generate demo voice (ডেমো ভয়েস বানান)'}</button></div>` : '';
+    mp.innerHTML = `${aspectSelectorHtml('model')}${demoBanner}<div class="card col"><h3>🎨 Choose a model type (মডেল টাইপ বাছুন)</h3>
+      <div class="small muted">One choice sets the story type, look, captions and format together. Selecting a type never replaces your scenes — load its demo story only with the demo button. Demo load asks first and can voice all lines (With voice, on by default). (টাইপ বাছলে গল্প বদলায় না)</div>
       ${groups}
       ${replaceConfirmHtml()}
       <button data-a="goStory">Next step: write the story (গল্প লিখুন) →</button></div>`;
     U.$$('[data-mprev]', mp).forEach((cv) => { const keepP = P; try { const sample = demoProject(cv.dataset.mprev); P = { ...sample, settings: { ...sample.settings, watermark: '' } }; const si = Math.min(2, P.scenes.length - 1); frame(cv.getContext('2d'), cv.width, cv.height, P.scenes[si].start + 1.2); } catch { /* preview card only */ } finally { P = keepP; bgCache.clear(); } });
     U.$$('[data-mtype]', mp).forEach((b) => { b.onclick = () => applyModelType(b.dataset.mtype); });
     U.$$('[data-demo]', mp).forEach((b) => { b.onclick = () => requestReplace('demo', b.dataset.demo); });
+    // Click-only voice sample per demo card (never on hover, so no
+    // surprise key spend): one hook line in the demo's narrator or
+    // first speaking character voice.
+    U.$$('[data-demo-sample]', mp).forEach((b) => { b.onclick = () => {
+      if (voiceState === 'running') { st.textContent = '⚠ Voice generation is running — wait for it before a sample. (ভয়েস চলছে)'; return; }
+      const sample = demoProject(b.dataset.demoSample);
+      const first = sample.scenes.find((sc) => sc.speaker && stripName(sc.text).trim());
+      const ch = first ? sample.chars.find((c) => c.id === first.speaker) : null;
+      const voiceName = ch ? ch.voice : sample.settings.narratorVoice;
+      const style = ch ? ch.voiceStyle : sample.settings.narratorStyle;
+      previewVoice(voiceName, style, sample.story.hook || (first && stripName(first.text)) || sample.story.title);
+    }; });
+    const dvBtn = B('demoVoice'); if (dvBtn) dvBtn.onclick = () => generateDemoVoice();
     wireReplaceConfirm(mp);
     B('goStory').onclick = () => showTab('story');
   }
@@ -1788,7 +1864,7 @@ export function mount(root) {
     const seoG = Q('.seoTags'); if (seoG) seoG.oninput = (e) => { S.seo.tags = e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 12); };
     B('loadScript').onclick = () => loadScript(Q('.scTxt').value);
     B('saveP').onclick = () => { try { P.aspect = aspect(); P.scenes = sanitizeScenes(P.scenes, P.chars); saveProjectName(); saveAutosave(true); U.text(JSON.stringify({ version: 2, ...P, exportSettings: currentExportSettings() }, null, 1), `${sanitizeFileBase(P.name || P.story.title)}.json`, 'application/json'); st.textContent = '✓ Project saved (.json) — note: voice clips/music are not inside the file; re-voice after opening. (সেভ হয়েছে)'; } catch (err) { st.textContent = `Problem: could not save — ${err.message}`; } };
-    Q('.pIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (f.size > 10 * 1024 * 1024) throw new Error('Project file is too large (10MB+) — this is not a project from this tool'); const j = sanitizeLoadedProject(JSON.parse(await f.text()), [...VOICES.male, ...VOICES.female]); const d = demoProject(j.genre); pendingReplace = null; P = { ...d, ...j, name: j.name || (j.story && j.story.title) || '', story: { ...d.story, ...j.story }, settings: { ...d.settings, ...j.settings }, scenes: sanitizeScenes(j.scenes, j.chars) }; clearProjectAudio(false); selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); applyExportSettings(j.exportSettings); if (j.aspect) { P.aspect = normalizeAspect(j.aspect); if (typeof j.aspectLocked === 'boolean') P.aspectLocked = j.aspectLocked; syncAspectUi(); draw(); } else showFormatNotice(suggestedAspectForModel(P.model)); st.textContent = '✓ Project opened — voice clips/music are not stored in the file, so voice the lines again in step 4. (প্রজেক্ট খুলেছে; ভয়েস আবার বানান।)'; markClean(); saveAutosave(true); } catch (err) { st.textContent = `Problem: ${err.message}`; } };
+    Q('.pIn').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (f.size > 10 * 1024 * 1024) throw new Error('Project file is too large (10MB+) — this is not a project from this tool'); const j = sanitizeLoadedProject(JSON.parse(await f.text()), [...VOICES.male, ...VOICES.female]); const d = demoProject(j.genre); pendingReplace = null; lastDemoKey = null; P = { ...d, ...j, name: j.name || (j.story && j.story.title) || '', story: { ...d.story, ...j.story }, settings: { ...d.settings, ...j.settings }, scenes: sanitizeScenes(j.scenes, j.chars) }; clearProjectAudio(false); selChar = P.chars[0] && P.chars[0].id; selScene = 0; t = 0; thumbDirty.title = false; thumbDirty.sub = false; saveProjectName(); refreshAll(); applyExportSettings(j.exportSettings); if (j.aspect) { P.aspect = normalizeAspect(j.aspect); if (typeof j.aspectLocked === 'boolean') P.aspectLocked = j.aspectLocked; syncAspectUi(); draw(); } else showFormatNotice(suggestedAspectForModel(P.model)); st.textContent = '✓ Project opened — voice clips/music are not stored in the file, so voice the lines again in step 4. (প্রজেক্ট খুলেছে; ভয়েস আবার বানান।)'; markClean(); saveAutosave(true); } catch (err) { st.textContent = `Problem: ${err.message}`; } };
     B('demoP').onclick = () => requestReplace('demo', P.genre);
     B('newP').onclick = () => requestReplace('blank', P.genre);
     wireReplaceConfirm(sp2);
@@ -1837,7 +1913,7 @@ export function mount(root) {
     S.seo = seoForCompletedStory(outline, true);
     S.thumb = mergeThumb(S.thumb, outline.thumbnail || null, thumbDirty);
     if (!P.name) { P.name = S.title; saveProjectName(); }
-    P.chars = pv.chars; P.scenes = pv.scenes; clearProjectAudio(true); retimeAll(); selScene = 1; selChar = P.chars[0] ? P.chars[0].id : null; t = 0;
+    P.chars = pv.chars; P.scenes = pv.scenes; lastDemoKey = null; clearProjectAudio(true); retimeAll(); selScene = 1; selChar = P.chars[0] ? P.chars[0].id : null; t = 0;
     pendingStories = []; pendingStoryIdx = -1;
     refreshAll(); saveAutosave(true); markClean();
     const est = estimateSpokenDuration(P.scenes, stripName);
@@ -1966,7 +2042,7 @@ export function mount(root) {
           stt.lastBg = bg; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
         });
   }
-  function loadScript(text) { const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; list.forEach((s, i) => { if (s.type === 'story') autoDirect(i, true); }); clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length} scenes built — adjust each one in step 5.`; }
+  function loadScript(text) { const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean); if (!lines.length) return; const list = [baseScene({ type: 'title', text: P.story.title || 'গল্প' })]; lines.forEach((l) => { const s = baseScene({ text: l }); applyInfoTag(s); list.push(s); }); list.push(baseScene({ type: 'outro' })); P.scenes = list; lastDemoKey = null; list.forEach((s, i) => { if (s.type === 'story') autoDirect(i, true); }); clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport(); retimeAll(); selScene = 1; refreshAll(); st.textContent = `✓ ${list.length} scenes built — adjust each one in step 5.`; }
   const applyInfoTag = (s) => {
     const cm = s.text.match(/^\s*\[chat\]\s*(.*)$/i);
     if (cm) {
@@ -2107,11 +2183,11 @@ export function mount(root) {
     const need = vis().filter((sc) => (sc.type === 'story' || sc.type === 'info' || sc.type === 'chat') && stripName(sc.text).trim());
     const Q = (sel) => U.$(sel, vp);
     {
-      if (voiceState === 'running') return; // re-render must not double-start
-      if (!hasVoiceSource()) { st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans). The story itself is safe.'; return; }
-      if (regenCtl) { st.textContent = '⚠ A single line is voicing — wait for it or stop it first. (একটা লাইন চলছে)'; return; }
+      if (voiceState === 'running') return { done: need.filter((s) => currentClip(s)).length, total: need.length, failed: 0, running: true }; // re-render must not double-start
+      if (!hasVoiceSource()) { st.textContent = '✗ No voice key — add a Gemini or Azure Speech key on the API Settings (/api) page (vault voice also works on Pro/included plans). The story itself is safe.'; return { done: 0, total: need.length, failed: need.length, noKey: true }; }
+      if (regenCtl) { st.textContent = '⚠ A single line is voicing — wait for it or stop it first. (একটা লাইন চলছে)'; return { done: need.filter((s) => currentClip(s)).length, total: need.length, failed: 0, running: true }; }
       const todo = need.filter((s) => !currentClip(s));
-      if (!todo.length) { voiceState = 'complete'; retimeAll(); if (voiceMode === 'none' && need.length) voiceMode = 'ai'; renderVoice(); draw(); st.textContent = voiceMode === 'upload' ? '✓ All AI lines are already voiced — your uploaded voice is still the active track.' : '✓ All lines are already voiced.'; return; }
+      if (!todo.length) { voiceState = 'complete'; retimeAll(); if (voiceMode === 'none' && need.length) voiceMode = 'ai'; renderVoice(); draw(); st.textContent = voiceMode === 'upload' ? '✓ All AI lines are already voiced — your uploaded voice is still the active track.' : '✓ All lines are already voiced.'; return { done: need.length, total: need.length, failed: 0 }; }
       voiceAbort = { stop: false }; const me = voiceAbort; const ctl = new AbortController(); me.ctl = ctl;
       voiceState = 'running';
       const stopBtn = B('stopVoice'); if (stopBtn) { stopBtn.hidden = !voiceStopVisible(voiceState); stopBtn.disabled = false; stopBtn.textContent = 'থামান'; }
@@ -2146,6 +2222,7 @@ export function mount(root) {
       else if (me.stop) st.textContent = `⏸ Stopped — voice ${doneTotal}/${need.length} done. Press the button again and only the rest will run.`;
       else st.textContent = `⚠ Voice ${doneTotal}/${need.length} done, ${result ? result.failed : 0} failed — the rest did not stop; everything was tried.${failDetail} Press again and only failed/remaining lines retry (they succeed when quota returns or a new key is added).`;
       voiceAbort = null; saveAutosave(true);
+      return { done: doneTotal, total: need.length, failed: result ? result.failed : need.length - doneTotal, failures: result ? result.failures : [] };
     }
   }
   function wireVoiceTail(Q) {
@@ -2172,7 +2249,7 @@ export function mount(root) {
         if (!item.intro) applyInfoTag(sc);
         return sc;
       });
-      P.scenes = list; clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport();
+      P.scenes = list; lastDemoKey = null; clips.clear(); if (voiceMode === 'ai') voiceMode = 'none'; invalidateExport();
       if (Q('.autoD').checked) list.forEach((sc, i) => { if (sc.type === 'story' && sc.text) autoDirect(i, true); });
       // Narrator SRT lines show no character unless the user adds one
       // in step 5 — auto-direct used to inherit the previous cast /
