@@ -6,9 +6,9 @@
 // the same day) brings bn-BD/bn-IN neural voices with a much larger
 // free allowance (F0: 0.5M chars/month, 20 req/min). This engine
 // therefore:
-//   * rotates across every available voice entry in phase order (own
-//     keys → vault/pool → admin keys; Gemini then Azure within a
-//     phase). The vault is ONE entry per provider here
+//   * rotates across every available voice entry (earliest-ready
+//     first — own, vault/pool and admin keys together, for speed;
+//     NOT a strict own→vault→admin last-resort order). The vault is ONE entry per provider here
 //     ({ source: 'pool', key: null, providerId }): the pooled keys
 //     themselves never reach the browser — the server picks, paces
 //     (per-key ttsCooldownUntil), cools down and switches them, and
@@ -399,9 +399,18 @@ export function createTtsEngine({
       const wm = workingModel;
       const modelList = wm ? [wm, ...models.filter((m) => m !== wm)] : models;
       let keyDone = false;
+      // Retry cap (audit C-6): a 400/no-audio reply used to burn up to
+      // 6 requests per key (2 formats × 3 models, pacing ignored).
+      // Now: at most 2 bad-request attempts per key (both formats on
+      // the first model), then switch key. 404 (model unavailable)
+      // may still walk the model list, capped at 4 requests total.
+      let badAttempts = 0;
+      let totalAttempts = 0;
       for (const model of modelList) {
         if (keyDone) break;
         for (const fmt of workingFormat === 'new' ? ['new', 'old'] : ['old', 'new']) {
+          if (totalAttempts >= 4) { keyDone = true; break; }
+          totalAttempts += 1;
           let res;
           try {
             // eslint-disable-next-line no-await-in-loop
@@ -417,7 +426,7 @@ export function createTtsEngine({
             const j = await res.json().catch(() => ({}));
             const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
             const d = parts.find((x) => x.inlineData || x.inline_data);
-            if (!d) { lastErr = new Error('No audio in reply'); continue; }
+            if (!d) { lastErr = new Error('No audio in reply'); badAttempts += 1; if (badAttempts >= 2) { keyDone = true; break; } continue; }
             const inl = d.inlineData || d.inline_data;
             let bytes = b64ToBytes(inl.data);
             const mime = String(inl.mimeType || inl.mime_type || '');
@@ -449,7 +458,10 @@ export function createTtsEngine({
             break;
           }
           if (res.status === 404) break; // model unavailable → next model, same key
-          // 400 etc: try other format, then other model, then next key.
+          // 400 etc: try the other format once, then switch key —
+          // never walk every model with a malformed request.
+          badAttempts += 1;
+          if (badAttempts >= 2) { keyDone = true; break; }
         }
       }
       // loop: pick next key (tried set prevents reusing this one now;

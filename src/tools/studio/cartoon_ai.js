@@ -5,7 +5,7 @@
 // across ALL available voice keys/sources — see cartoon_tts.js.
 import { runVisionAi, getApiKeys, getAdminKeys, buildVoiceEntries, isProviderEnabled, callPoolTts, callDirectAzureTts, getPoolKeyCount, getCurrentUserPlan, isIncludedApiUser } from '../../services/aiApi';
 import { createTtsEngine, vaultVoiceAllowedForPlan, voiceEntriesForPlan } from './cartoon_tts';
-import { BGS, POSES } from './cartoon_art';
+import { BGS, POSES, HAIR, OUTFITS, BOTTOMS, AGES, PROPS } from './cartoon_art';
 
 const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -40,6 +40,17 @@ export const VILLAGE_NARRATION = 'NARRATION-ONLY: every single line is spoken by
 export const VILLAGE_CAST = 'Cast archetypes (pick 2-4): elderly father (age old, glasses true, beard white, panjabi, prop envelope or none), mother in a sari (female, bun, sari), village school teacher (panjabi, glasses true, prop redpen), schoolboy (teen, school outfit, prop book), grown son/daughter in the city (shirt/kameez, prop none).';
 export const VILLAGE_CHAT = 'CHAT MOMENTS: include 1-2 phone chat scenes (type "chat") where the story turns on a message — a family group chat (kind "group", title like "আব্বার খরচ", members like "৪ জন সদস্য") or a single chat with one person (kind "single", members "অনলাইন"). Each chat scene has 3-5 short messages with speaker names; the narrator’s own messages have "mine":true and name "আমি". The chat scene still carries ONE narration line (speaker narrator) that says what the messages mean emotionally.';
 export const isVillage = (genre, model) => model === 'village' || (GENRES[genre] && GENRES[genre].model === 'village');
+
+// Model and genre must never desync (BUG-A1): picking a model card keeps
+// the current genre only when that genre belongs to the model, otherwise
+// it falls back to the model's own default genre. Picking a genre sets
+// the model from the genre, so both directions stay consistent and the
+// AI prompt, ingest and drawing all see the same story type.
+export const DEFAULT_GENRE_FOR_MODEL = { family: 'family', village: 'village', horror: 'horror', explainer: 'explainer' };
+export function genreForModel(model, currentGenre) {
+  if (GENRES[currentGenre] && GENRES[currentGenre].model === model) return currentGenre;
+  return DEFAULT_GENRE_FOR_MODEL[model] || 'family';
+}
 
 export const VOICES = {
   male: ['Charon', 'Puck', 'Orus', 'Fenrir', 'Enceladus', 'Iapetus', 'Algieba', 'Algenib', 'Rasalgethi', 'Alnilam', 'Schedar', 'Achird', 'Zubenelgenubi', 'Sadaltager', 'Umbriel'],
@@ -146,6 +157,11 @@ const bnDigitsToAscii = (s) => String(s || '').replace(/[০-৯]/g, (d) => Stri
 // gives CPS ≈ 9.1 for any plausible line count (24–30), i.e. real
 // Bangla TTS pacing is ~9.1 non-space chars/sec, not 11.
 export const BANGLA_CHARS_PER_SEC = 9.1;
+// English TTS pacing is faster per character (~150 wpm): non-space
+// chars/sec for Latin text, used when lang='en' or a line is mostly
+// Latin letters, so English stories are not timed with the Bangla model.
+export const ENGLISH_CHARS_PER_SEC = 12.5;
+export const ENGLISH_TARGET_CHARS_PER_LINE = 75;
 export const SCENE_HOLD_SEC = 0.3; // retimeAll: clip duration + hold
 export const LINE_PAUSE_SEC = SCENE_HOLD_SEC; // legacy alias
 export const MIN_LINE_SEC = 1.8;
@@ -160,8 +176,15 @@ export const spokenChars = (text) => String(text || '').replace(/\s/g, '').lengt
 
 // Predicted on-timeline seconds for ONE spoken line: TTS clip
 // estimate + scene hold, floored like the editor retiming.
+export function charsPerSecForText(text) {
+  const t = String(text || '');
+  const latin = (t.match(/[A-Za-z]/g) || []).length;
+  const bengali = (t.match(/[\u0980-\u09FF]/g) || []).length;
+  return latin > bengali ? ENGLISH_CHARS_PER_SEC : BANGLA_CHARS_PER_SEC;
+}
+
 export function estimateLineSeconds(text) {
-  return Math.max(MIN_LINE_SEC, spokenChars(text) / BANGLA_CHARS_PER_SEC + SCENE_HOLD_SEC);
+  return Math.max(MIN_LINE_SEC, spokenChars(text) / charsPerSecForText(text) + SCENE_HOLD_SEC);
 }
 
 export function estimateDurationSeconds(lines) {
@@ -227,7 +250,10 @@ export function extractExplicitLineRange(idea) {
 // minutes*11 guess): one ~60-char line ≈ 6.9s of finished video.
 // An explicit count in the user's prompt wins, and the per-line length
 // instruction then stretches/shrinks so both targets can hold.
-export function targetLineCount(minutes, idea) {
+export function targetLineCount(minutes, idea, lang) {
+  const english = lang === 'en';
+  const cps = english ? ENGLISH_CHARS_PER_SEC : BANGLA_CHARS_PER_SEC;
+  const lineChars = english ? ENGLISH_TARGET_CHARS_PER_LINE : TARGET_CHARS_PER_LINE;
   const mins = Math.max(0.5, Number(minutes) || 3);
   const targetSeconds = mins * 60;
   // Title/outro cards are part of the finished duration, so the
@@ -236,18 +262,18 @@ export function targetLineCount(minutes, idea) {
   const explicit = extractExplicitLineRange(idea);
   if (explicit) {
     const target = Math.round((explicit.min + explicit.max) / 2);
-    const charsPerLine = Math.round((speechSeconds / target - LINE_PAUSE_SEC) * BANGLA_CHARS_PER_SEC);
+    const charsPerLine = Math.round((speechSeconds / target - LINE_PAUSE_SEC) * cps);
     return {
       target, min: explicit.min, max: explicit.max, explicit: true, targetSeconds,
       charsPerLine: Math.max(35, Math.min(95, charsPerLine)),
       warning: charsPerLine > 95 ? 'explicit-count-too-few-for-duration' : charsPerLine < 35 ? 'explicit-count-too-many-for-duration' : null,
     };
   }
-  const perLine = TARGET_CHARS_PER_LINE / BANGLA_CHARS_PER_SEC + LINE_PAUSE_SEC;
+  const perLine = lineChars / cps + LINE_PAUSE_SEC;
   const target = Math.max(6, Math.round(speechSeconds / perLine));
   return {
     target, min: Math.max(4, Math.ceil(target * 0.85)), max: Math.floor(target * 1.15),
-    explicit: false, targetSeconds, charsPerLine: TARGET_CHARS_PER_LINE, warning: null,
+    explicit: false, targetSeconds, charsPerLine: lineChars, warning: null,
   };
 }
 
@@ -314,6 +340,21 @@ export function detectGenreHints(idea) {
   if (/ভূত|হরর|horror|ghost/i.test(s)) hints.push('HORROR: suspense build-up and a twist, never gore');
   if (/মোটিভেশন|motivational/i.test(s)) hints.push('MOTIVATIONAL: struggle-to-success arc ending with a hopeful lesson');
   return hints;
+}
+
+// Strong genre words in the idea map to an actual genre key so the UI can
+// offer a one-click switch (genre + model + info-scene rule together),
+// instead of only adding a prompt hint (BUG-A5). Null = no strong signal.
+export function detectGenreKey(idea) {
+  const s = String(idea || '');
+  if (/শিক্ষামূলক|educational|explainer/i.test(s)) return 'explainer';
+  if (/ইসলামিক|islamic/i.test(s)) return 'islamic';
+  if (/নৈতিক|নীতিকথা|moral story/i.test(s)) return 'moral';
+  if (/কমেডি|comedy skit/i.test(s)) return 'comedy';
+  if (/ভূতের গল্প|হরর গল্প|ghost story|horror story/i.test(s)) return 'horror';
+  if (/মোটিভেশনাল|motivational/i.test(s)) return 'motivation';
+  if (/গ্রামের গল্প|village story/i.test(s)) return 'village';
+  return null;
 }
 
 // Tolerant JSON parser for model output. Strict JSON.parse runs first;
@@ -497,14 +538,36 @@ export async function parseWithRepairRetry(text, repairFn, validate) {
   } catch { throw new Error(AI_JSON_ERROR_BN); }
 }
 
-async function ask(prompt, maxTokens = 6000, onNote, validate) {
+export function stoppedError() {
+  const err = new Error('Stopped (থামানো হয়েছে)');
+  err.name = 'AbortError';
+  return err;
+}
+export const isStoppedError = (err) => !!err && (err.name === 'AbortError' || /Stopped \(থামানো/.test(String(err.message || '')));
+
+async function ask(prompt, maxTokens = 6000, onNote, validate, signal) {
+  const throwIfStopped = () => { if (signal && signal.aborted) throw stoppedError(); };
   const call = async (p, tokens) => {
-    const { text, provider } = await runVisionAi(p, PNG1, 'image/png', { maxTokens: tokens, onFallback: (f) => onNote && onNote(`${f.from} → ${f.to}`) });
+    throwIfStopped();
+    const request = runVisionAi(p, PNG1, 'image/png', { maxTokens: tokens, onFallback: (f) => onNote && onNote(`${f.from} → ${f.to}`) });
+    let result;
+    if (signal && typeof signal.addEventListener === 'function') {
+      result = await Promise.race([
+        request,
+        new Promise((_, reject) => signal.addEventListener('abort', () => reject(stoppedError()), { once: true })),
+      ]);
+    } else {
+      result = await request;
+    }
+    throwIfStopped();
+    const { text, provider } = result;
     if (onNote) onNote(`AI: ${provider}`);
     return text;
   };
   const text = await call(prompt, maxTokens);
+  throwIfStopped();
   return parseWithRepairRetry(text, async (err) => {
+    throwIfStopped();
     if (onNote) onNote('AI-র উত্তর ঠিক করা হচ্ছে…');
     const shapeProblem = err && err.message && err.message !== AI_JSON_ERROR_BN;
     const repairPrompt = shapeProblem
@@ -522,11 +585,65 @@ const AGE_VALUES = ['child', 'teen', 'adult', 'old'];
 // parents and other adult relations are adult.
 export function inferCharacterAge(name, role, lookAge) {
   const who = `${name || ''} ${role || ''}`;
-  if (/দাদি|দাদা|নানা|নানি|বৃদ্ধ|বুড়ো|বুড়ি|grandmother|grandfather|grandma|grandpa|elderly|old man|old woman/i.test(who)) return 'old';
+  if (/দাদি|দাদা|নানা|নানি|বৃদ্ধ|বুড়ো|বুড়ি|বয়স্ক|বয়সী|grandmother|grandfather|grandma|grandpa|elderly|aged|old man|old woman/i.test(who)) return 'old';
   if (/শিশু|বাচ্চা|ছোট্ট|toddler|baby|child/i.test(who)) return 'child';
   if (/কিশোর|কিশোরী|স্কুলছাত্র|স্কুলছাত্রী|teen|schoolboy|schoolgirl/i.test(who)) return 'teen';
   if (/মা|আম্মা|আম্মু|বাবা|আব্বা|আব্বু|মামা|মামি|খালা|খালু|চাচা|চাচি|ফুপু|ফুপা|শিক্ষক|শিক্ষিকা|স্যার|ম্যাডাম|mother|father|uncle|aunt|teacher/i.test(who)) return 'adult';
   return AGE_VALUES.includes(lookAge) ? lookAge : 'adult';
+}
+
+// AI look objects are untrusted: keep only known fields with values the
+// editor/drawing code actually supports. An AI-returned id/voice/name in
+// look must never survive into a character (duplicate-id risk), invalid
+// enums would make the editor select lie about the stored value, and
+// invalid colours break the colour inputs.
+const LOOK_COLOR_DEFAULTS = { skin: '#eec39a', hairColor: '#1b1410', top: '#e9e4d8', bottomColor: '#3e5c8a' };
+export function sanitizeLook(rawLook) {
+  const look = rawLook && typeof rawLook === 'object' ? rawLook : {};
+  const pick = (v, list, fallback) => (list.includes(v) ? v : fallback);
+  const color = (v, fallback) => (/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v).toLowerCase() : fallback);
+  return {
+    age: pick(look.age, AGES, 'adult'),
+    female: !!look.female,
+    skin: color(look.skin, LOOK_COLOR_DEFAULTS.skin),
+    hair: pick(look.hair, HAIR, 'short'),
+    hairColor: color(look.hairColor, LOOK_COLOR_DEFAULTS.hairColor),
+    outfit: pick(look.outfit, OUTFITS, 'shirt'),
+    top: color(look.top, LOOK_COLOR_DEFAULTS.top),
+    bottom: pick(look.bottom, BOTTOMS, 'lungi'),
+    bottomColor: color(look.bottomColor, LOOK_COLOR_DEFAULTS.bottomColor),
+    beard: pick(look.beard, ['none', 'mustache', 'beard', 'white'], 'none'),
+    gamcha: pick(look.gamcha, ['none', 'head', 'shoulder'], 'none'),
+    glasses: !!look.glasses,
+    bindi: !!look.bindi,
+    ghost: !!look.ghost,
+    prop: pick(look.prop, PROPS, 'none'),
+  };
+}
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+export const toBnDigits = (n) => String(n).replace(/\d/g, (d) => BN_DIGITS[Number(d)]);
+
+// "বাবা" -> "বাবা ২" -> "বাবা ৩": copying a copy never yields "X ২ ২",
+// and the result is always free among existingNames (BUG-A16).
+export function uniqueCharName(name, existingNames) {
+  const used = new Set((existingNames || []).map((n) => String(n || '').trim()));
+  const base = String(name || 'Character').trim().replace(/\s+[০-৯0-9]+$/, '') || 'Character';
+  if (!used.has(base) && String(name || '').trim() === base) return base;
+  for (let i = 2; i < 100; i += 1) {
+    const candidate = `${base} ${toBnDigits(i)}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `${base} ${toBnDigits(100)}`;
+}
+
+// First voice in the pool nobody else uses; only cycles when the whole
+// pool is taken, so duplicates are the last resort (BUG-A16).
+export function pickUnusedVoice(pool, usedVoices, seed = 0) {
+  const used = new Set(usedVoices || []);
+  const free = (pool || []).find((v) => !used.has(v));
+  if (free) return free;
+  return pool && pool.length ? pool[Math.abs(seed) % pool.length] : 'Charon';
 }
 
 const PAD_CHARACTERS = [
@@ -544,11 +661,14 @@ export function normalizeCharacters(rawChars, nChars) {
   const list = (Array.isArray(rawChars) ? rawChars : [])
     .filter((c) => c && String(c.name || '').trim())
     .map((c) => {
-      const look = { ...(c.look || {}) };
+      const rawLook = c.look || {};
+      const look = sanitizeLook(rawLook);
       const name = sanitizeBanglaText(c.name);
       const role = sanitizeBanglaText(c.role || '');
-      const female = look.female != null ? !!look.female
-        : c.gender === 'female' || /মা|আম্মা|দাদি|নানি|খালা|ফুপু|চাচি|মামি|বোন|মেয়ে|mother|grandmother|sister/i.test(`${name} ${role}`);
+      // Female inference must not substring-match: মামুন/মাহমুদ contain মা
+      // but are male names. Relation words count only as whole words.
+      const female = rawLook.female != null ? !!rawLook.female
+        : c.gender === 'female' || /(^|[\s/,-])(মা|আম্মা|আম্মু|দাদি|নানি|খালা|ফুপু|চাচি|মামি|বোন|মেয়ে|বউ|স্ত্রী)([\s/,-]|$)|\b(mother|grandmother|sister|wife|daughter)\b/i.test(`${name} ${role}`);
       look.female = female;
       look.age = inferCharacterAge(name, role, look.age);
       if (female) { look.beard = 'none'; if (look.age === 'old' && (!look.hair || look.hair === 'bald')) look.hair = 'bun'; }
@@ -557,6 +677,9 @@ export function normalizeCharacters(rawChars, nChars) {
     });
   const wanted = Math.max(1, Math.min(6, Math.round(nChars) || list.length || 3));
   const trimmed = list.slice(0, wanted);
+  // Duplicate names make speaker matching first-match-only: uniquify.
+  const seenNames = [];
+  trimmed.forEach((c) => { c.name = uniqueCharName(c.name, seenNames); seenNames.push(c.name); });
   const used = new Set(trimmed.map((c) => c.name));
   for (const pad of PAD_CHARACTERS) {
     if (trimmed.length >= wanted) break;
@@ -587,6 +710,38 @@ export function seoForCompletedStory(outline, storyOk) {
 }
 export const finalizeOutlineSeo = seoForCompletedStory;
 
+// The prompt asks for exactly ceil(target/22) parts, but the reply's part
+// count was never enforced: 1 part for a 15-minute target meant one part
+// had to produce ~129 lines in a single reply. Split long parts (summary
+// halves, or a marked continuation) and merge excess parts so the count
+// always matches the duration plan; summaries are preserved, not dropped.
+export function enforcePartCount(parts, desired) {
+  const want = Math.max(1, Math.round(desired) || 1);
+  let list = (Array.isArray(parts) ? parts : []).filter((x) => x && typeof x === 'object');
+  if (!list.length) list = [{ summary: '', bg: 'yard', light: 'day' }];
+  while (list.length > want) {
+    const a = list[list.length - 2]; const b = list[list.length - 1];
+    list = [...list.slice(0, -2), { ...a, summary: [a.summary, b.summary].filter(Boolean).join(' ') }];
+  }
+  while (list.length < want) {
+    let idx = 0; let longest = -1;
+    list.forEach((part, i) => { const len = String(part.summary || '').length; if (len > longest) { longest = len; idx = i; } });
+    const part = list[idx];
+    const sentences = String(part.summary || '').split(/(?<=[।.!?])\s+/).filter(Boolean);
+    let first; let second;
+    if (sentences.length >= 2) {
+      const mid = Math.ceil(sentences.length / 2);
+      first = sentences.slice(0, mid).join(' ');
+      second = sentences.slice(mid).join(' ');
+    } else {
+      first = part.summary || '';
+      second = `Continue directly from the previous part: ${part.summary || 'the story continues'}`;
+    }
+    list = [...list.slice(0, idx), { ...part, summary: first }, { ...part, summary: second }, ...list.slice(idx + 1)];
+  }
+  return list;
+}
+
 export function normalizeOutline(raw, args = {}) {
   const o = raw && typeof raw === 'object' ? raw : {};
   const genre = GENRES[args.genre] ? args.genre : (GENRES[o.genre] ? o.genre : 'family');
@@ -594,12 +749,13 @@ export function normalizeOutline(raw, args = {}) {
   const idea = args.idea != null ? String(args.idea) : String(o.idea || '');
   const requiredScenes = detectRequiredScenes(idea);
   const genreHints = detectGenreHints(idea);
-  const lines = targetLineCount(minutes, idea);
+  const lines = targetLineCount(minutes, idea, args.lang);
   const warnings = [];
   if (lines.warning) warnings.push(lines.warning);
   const characters = normalizeCharacters(o.characters, args.nChars);
   let parts = (Array.isArray(o.parts) ? o.parts : []).filter((p) => p && (p.summary || p.bg));
   if (!parts.length) parts = [{ summary: sanitizeBanglaText(idea) || 'গল্পের শুরু থেকে শেষ পর্যন্ত।', bg: requiredScenes[0] || 'yard', light: 'day' }];
+  parts = enforcePartCount(parts, Math.max(1, Math.ceil(lines.target / 22)));
   parts = parts.map((p, idx) => {
     const mine = requiredScenes.filter((_, k) => k % parts.length === idx);
     let summary = sanitizeBanglaText(p.summary || '');
@@ -629,6 +785,7 @@ export function normalizeOutline(raw, args = {}) {
     seoProvisional: true,
     storyComplete: false,
     genre,
+    lang: args.lang || o.lang || 'dhaka',
     genreBn: GENRES[genre].bn,
     genreHints,
     model: args.model || o.model || GENRES[genre].model,
@@ -903,15 +1060,20 @@ export function normalizePart(raw, ctx = {}) {
         if (village) speaker = 'narrator';
         else if (!isNarratorName(speaker) && names.length && !names.includes(speaker)) {
           // Unknown speaker would make the UI invent a new character
-          // past the requested count — map to the closest known name.
-          speaker = names.find((nm) => speaker.includes(nm) || nm.includes(speaker)) || names[0];
+          // past the requested count. Map only on a whole-word prefix
+          // (মা must not match মামা); otherwise narrator, never a
+          // guessed character.
+          speaker = names.find((nm) => speaker.startsWith(`${nm} `) || nm.startsWith(`${speaker} `)) || 'narrator';
         }
         return { ...l, speaker, text: sanitizeBanglaText(l.text), emotion: sanitizeBanglaText(l.emotion || '') };
       })
       .filter((l) => l.text);
+    const castSeen = new Set();
     const cast = (Array.isArray(scene.cast) ? scene.cast : [])
       .filter((k) => k && names.includes(sanitizeBanglaText(k.name)))
-      .map((k) => ({ ...k, name: sanitizeBanglaText(k.name) }));
+      .map((k) => ({ ...k, name: sanitizeBanglaText(k.name) }))
+      .filter((k) => { if (castSeen.has(k.name)) return false; castSeen.add(k.name); return true; })
+      .slice(0, 3);
     const out = { ...scene, type, bg: BGS[scene.bg] ? scene.bg : undefined, lines, cast };
     if (type === 'chat' && scene.chat) {
       out.chat = {
@@ -941,15 +1103,17 @@ export function normalizePart(raw, ctx = {}) {
   const deduped = dedupePartLines(scenes, names);
   scenes = deduped.scenes;
 
-  // Speaker must be on screen (UI keeps max 3 cast and would drop a
-  // 4th speaker): put the first speaker first in cast.
+  // Speaker must be on screen: every speaker of this scene comes first
+  // in cast (in speaking order), then other cast members, capped at 3 —
+  // the old unshift+slice could still drop a speaker past the cap.
   for (const scene of scenes) {
     if (scene.type !== 'story') continue;
     const speakers = [...new Set(scene.lines.map((l) => l.speaker).filter((sp) => names.includes(sp)))];
-    for (const sp of speakers) {
-      if (!scene.cast.some((k) => k.name === sp)) scene.cast.unshift({ name: sp, expr: 'neutral', pose: 'talk' });
-    }
-    scene.cast = scene.cast.slice(0, 3);
+    const byCastName = new Map(scene.cast.map((k) => [k.name, k]));
+    const ordered = [];
+    speakers.forEach((sp) => ordered.push(byCastName.get(sp) || { name: sp, expr: 'neutral', pose: 'talk' }));
+    scene.cast.forEach((k) => { if (!speakers.includes(k.name) && !ordered.some((q) => q.name === k.name)) ordered.push(k); });
+    scene.cast = ordered.slice(0, 3);
     if (!scene.cast.length && names.length) scene.cast = [{ name: names[0], expr: 'neutral', pose: 'idle' }];
     if (!scene.bg) scene.bg = 'yard';
   }
@@ -981,14 +1145,19 @@ export function normalizePart(raw, ctx = {}) {
   };
 }
 
-const langRule = (lang) => (lang === 'dhaka' ? 'Write ALL dialogue and narration in colloquial Bangladeshi Bangla (Dhaka/village spoken style: "করতাছি", "যামু", "আছিলো"), in Bangla script.' : lang === 'en' ? 'Write all dialogue and narration in simple English.' : 'Write ALL dialogue and narration in natural standard Bangla (Bangla script).');
+const langRule = (lang) => (lang === 'dhaka' ? 'Write ALL dialogue and narration in colloquial Bangladeshi Bangla (Dhaka/village spoken style: "করতাছি", "যামু", "আছিলো"), in Bangla script.' : lang === 'en' ? 'Write EVERYTHING in simple English: dialogue, narration, title, hook, thumbnail text, SEO, chat messages and info screens. Character names are short English names. No Bangla text anywhere.' : 'Write ALL dialogue and narration in natural standard Bangla (Bangla script).');
+const jsonScriptRule = (lang) => (lang === 'en'
+  ? 'JSON RULES: return ONLY one valid JSON object, no code fences, no explanation. Every string value MUST be wrapped in double quotes, no trailing commas, no single quotes. All text in English.'
+  : 'JSON RULES: return ONLY one valid JSON object, no code fences, no explanation. Every string value MUST be wrapped in double quotes, including Bangla text ("text":"দেহি জুতোট"), no trailing commas, no single quotes. Write Bangla in Bangla script only — never mix Arabic or other-script letters inside Bengali words.');
 
 // Stage 1: outline (title, cast, parts). Prompt building is a pure
 // exported function so tests can pin the village formula without AI.
 export function outlinePrompt({ idea, genre, minutes, lang, nChars, model, episode }) {
   const g = GENRES[genre] || GENRES.family;
-  const target = targetLineCount(minutes, idea);
+  const target = targetLineCount(minutes, idea, lang);
   const parts = Math.max(1, Math.ceil(target.target / 22));
+  const en = lang === 'en';
+  const charUnit = en ? 'English characters' : 'Bangla characters';
   const vil = isVillage(genre, model); const ep = Math.max(1, Math.round(episode) || 1);
   const required = detectRequiredScenes(idea);
   const hints = detectGenreHints(idea);
@@ -998,7 +1167,7 @@ ${VILLAGE_FORMULA}
 ${VILLAGE_NARRATION}
 ${VILLAGE_CAST}
 ${VILLAGE_CHAT}
-This is EPISODE ${ep} (পর্ব ${ep}) of an episodic series: the hook line must work as an episode opening${ep > 1 ? ' and briefly remind viewers of the previous episode’s pain in the first two lines (no long recap)' : ''}; thumbnail.sub must be exactly "পর্ব ${ep}"; thumbnail.title is a 2-4 word emotional hook (e.g. "বাবার শেষ চিঠি!"). Prefer bg yard/hut/school/ghat/field/pond/teastall/mosque/oldage. Vertical 9:16 reel, about 3 minutes: keep scenes simple, 1-2 characters on screen.` : '';
+This is EPISODE ${ep} (পর্ব ${ep}) of an episodic series: the hook line must work as an episode opening${ep > 1 ? ' and briefly remind viewers of the previous episode’s pain in the first two lines (no long recap)' : ''}; thumbnail.sub must be exactly "${en ? `Episode ${ep}` : `পর্ব ${ep}`}"; thumbnail.title is a 2-4 word emotional hook (e.g. "${en ? 'The Last Letter!' : 'বাবার শেষ চিঠি!'}"). Prefer bg yard/hut/school/ghat/field/pond/teastall/mosque/oldage. Vertical 9:16 reel, about 3 minutes: keep scenes simple, 1-2 characters on screen.${en ? ' LANGUAGE OVERRIDE: narration is in simple English first person ("I…"), not Bangla; reported speech stays in English quotes.' : ''}` : '';
   const requiredRule = required.length
     ? `\nREQUIRED SCENES (mandatory, from the user's prompt): the story MUST actually take place in each of these places at least once — ${required.map((bg) => `${BGS[bg]} (bg "${bg}")`).join(', ')}. Plan them into the part summaries and set each part's "bg" accordingly; do not merely mention a place in passing.`
     : '';
@@ -1007,15 +1176,15 @@ This is EPISODE ${ep} (পর্ব ${ep}) of an episodic series: the hook line 
   return `You are an expert YouTube story scriptwriter for animated Bangla cartoon channels (2D flat characters, voice-over + dialogue).
 GENRE (mandatory): "${genre || 'family'}" — ${g.bn}: ${g.hint}. The whole story, tone and ending must match this genre.${hintRule}
 User's idea: """${idea || 'Surprise me with a strong original idea for this genre.'}"""
-Target length: ${minutes} minutes of finished video = EXACTLY ${target.min}-${target.max} spoken lines in total (aim ${target.target}), each line about ${target.charsPerLine} Bangla characters, split into exactly ${parts} part(s). Fewer lines makes the video too short — count them.
+Target length: ${minutes} minutes of finished video = EXACTLY ${target.min}-${target.max} spoken lines in total (aim ${target.target}), each line about ${target.charsPerLine} ${charUnit}, split into exactly ${parts} part(s). Fewer lines makes the video too short — count them.
 ${langRule(lang)}${villageRules}${requiredRule}${speakerRule}
 Rules: original story; no real celebrities or brands; no gore or sexual content; strong hook in the first line; emotional payoff or twist at the end.
-CHARACTERS: exactly ${exactChars} recurring characters (not fewer, not more), plus a narrator. Ages must be realistic: a mother/father (মা/বাবা) is "adult", never "old" — only দাদি/দাদা/নানা/নানি or an explicitly elderly person is "old".
-JSON RULES: return ONLY one valid JSON object, no code fences, no explanation. Every string value MUST be wrapped in double quotes, including Bangla text ("text":"দেহি জুতোট"), no trailing commas, no single quotes. Write Bangla in Bangla script only — never mix Arabic or other-script letters inside Bengali words.
+CHARACTERS: exactly ${exactChars} recurring characters (not fewer, not more), plus a narrator. Ages must be realistic: a mother/father (মা/বাবা) is "adult", never "old" — only দাদি/দাদা/নানা/নানি or an explicitly elderly person (বয়স্ক) is "old"${vil ? '; in this Village Story the elderly father IS "old"' : ''}.
+${jsonScriptRule(lang)}
 Return ONLY JSON:
-{"title":"catchy Bangla title","hook":"one-line hook","characters":[{"name":"short Bangla name or relation like আব্বা","role":"who they are","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"e.g. deep warm old man, soft caring mother"}],
+{"title":"catchy ${en ? 'English' : 'Bangla'} title","hook":"one-line hook","characters":[{"name":"${en ? 'short English name' : 'short Bangla name or relation like আব্বা'}","role":"who they are","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"e.g. deep warm old man, soft caring mother"}],
 "parts":[{"summary":"what happens in this part (3-4 sentences)","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback"}],
-"thumbnail":{"title":"2-4 word punchy Bangla thumbnail text","sub":"short label"},"seo":{"description":"2 sentence YouTube description","tags":["8 tags"]}}`;
+"thumbnail":{"title":"2-4 word punchy ${en ? 'English' : 'Bangla'} thumbnail text","sub":"short label"},"seo":{"description":"2 sentence YouTube description","tags":["8 tags"]}}`;
 }
 export async function aiOutline(args, onNote) {
   const raw = await ask(outlinePrompt(args), 3500, onNote, (j) => {
@@ -1024,7 +1193,7 @@ export async function aiOutline(args, onNote) {
     if (!Array.isArray(j.parts) || !j.parts.length) return 'missing "parts" array';
     if (!j.title) return 'missing "title"';
     return null;
-  });
+  }, args && args.signal);
   return normalizeOutline(raw, args);
 }
 
@@ -1042,7 +1211,7 @@ export function partTargetLines({ outline, index, linesPerPart, minutes, idea })
     };
   }
   if (minutes) {
-    const t = targetLineCount(minutes, idea || (outline && outline.idea));
+    const t = targetLineCount(minutes, idea || (outline && outline.idea), outline && outline.lang);
     const target = Math.max(3, Math.round(t.target / partCount));
     return { target, min: Math.ceil(target * 0.85), max: Math.floor(target * 1.15), charsPerLine: t.charsPerLine, explicit: t.explicit };
   }
@@ -1057,7 +1226,10 @@ export function partPrompt({ outline, index, genre, lang, linesPerPart, prevTail
   const target = partTargetLines({ outline, index, linesPerPart, minutes, idea });
   const requiredBgs = (part && part.requiredBgs) || [];
   const hints = outline.genreHints || detectGenreHints(idea || outline.idea || '');
-  const infoRule = GENRES[genreKey] && GENRES[genreKey].model === 'explainer' ? 'Include 1-3 info scenes in this part for numbers, costs, steps or key points (type "info").' : 'Use an info scene only if numbers really matter (usually none).';
+  const en = lang === 'en';
+  const charUnit = en ? 'English characters' : 'Bangla characters';
+  const educational = (GENRES[genreKey] && GENRES[genreKey].model === 'explainer') || hints.some((h) => h.startsWith('EDUCATIONAL'));
+  const infoRule = educational ? 'Include 1-3 info scenes in this part for numbers, costs, steps or key points (type "info").' : 'Use an info scene only if numbers really matter (usually none).';
   const villageRules = vil ? `
 ${VILLAGE_FORMULA}
 ${VILLAGE_NARRATION}
@@ -1066,8 +1238,8 @@ Episode ${ep}: ${index === 0 ? 'open with the hook moment, then step back into t
   const chatSchema = vil ? `,
 {"type":"chat","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","chat":{"kind":"group|single","title":"group or person name","members":"৪ জন সদস্য or অনলাইন","messages":[{"name":"sender name or আমি","text":"short message","mine":true|false}]},"cast":[{"name":"character name","expr":"sad","pose":"phone"}],"lines":[{"speaker":"narrator","text":"one emotional narration line about these messages","emotion":"sad and slow"}]}` : '';
   const lineRule = vil
-    ? `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; fewer lines makes the video too short. Each line is ONE short spoken sentence of about ${target.charsPerLine} Bangla characters, all narration by the single narrator.`
-    : `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; fewer lines makes the video too short. Each line is about ${target.charsPerLine} Bangla characters (one sentence, or two short ones).
+    ? `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; fewer lines makes the video too short. Each line is ONE short spoken sentence of about ${target.charsPerLine} ${charUnit}, all narration by the single narrator${en ? ' in English first person' : ''}.`
+    : `EXACTLY ${target.min}-${target.max} lines in this part (aim ${target.target}) — count every line before answering; fewer lines makes the video too short. Each line is about ${target.charsPerLine} ${charUnit} (one sentence, or two short ones).
 SPEAKERS (mandatory): at most 30% of lines may have speaker "narrator" (only scene-setting narration). Every character (${names}) must speak their own dialogue; anything spoken TO another person, a question, an order or a quote MUST use that character's exact name as speaker, never "narrator". Do not invent new characters.`;
   const requiredRule = requiredBgs.length
     ? `\nREQUIRED SCENES in this part (mandatory): at least one scene with each of these bg values — ${requiredBgs.map((bg) => `"${bg}" (${BGS[bg]})`).join(', ')}. The action must really happen there.`
@@ -1082,7 +1254,7 @@ ${prevTail ? `The previous part ended with: "${prevTail}"` : 'This is the openin
 ${lineRule}
 NO REPEATS (mandatory): never repeat a line, and never write two lines that say the same thing in slightly different words (e.g. the same "next day father took him to the market" event twice). Every line must move the story forward with a new event, reaction or piece of dialogue.${requiredRule}
 ${langRule(lang)} ${vil ? '' : infoRule}${villageRules}
-JSON RULES: return ONLY one valid JSON object, no code fences, no explanation. Every string value MUST be wrapped in double quotes, including Bangla text ("text":"দেহি জুতোট"), no trailing commas, no single quotes. Write Bangla in Bangla script only — never mix Arabic or other-script letters inside Bengali words.
+${jsonScriptRule(lang)}
 Return ONLY JSON:
 {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral|happy|laugh|sad|cry|angry|surprised|scared|worried|thinking|sleepy|creepy","pose":"${POSE_IDS}"}],"sfx":"none|knock|thunder|heartbeat|whoosh|pop|ding|rain|wind","lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it, e.g. sad and slow"}]},
 {"type":"info","info":{"title":"short title","layout":"icons|bullets|counter|compare|table","lines":["for icons: icon|label  (icons: warning, money, coin, up, down, house, phone, clock, check, cross, bulb, shop, person, tree, factory, heart, star)","for table/compare: label|value","for counter: number|label|৳"]},"lines":[{"speaker":"narrator","text":"narration while the screen shows","emotion":"clear"}]}${chatSchema}]}
@@ -1099,7 +1271,7 @@ const partShapeProblem = (j) => {
 export async function aiPart(args, onNote) {
   const target = partTargetLines(args);
   const ctx = { ...args, targetLines: target };
-  const raw = await ask(partPrompt(args), 7000, onNote, partShapeProblem);
+  const raw = await ask(partPrompt(args), 7000, onNote, partShapeProblem, args.signal);
   let part = normalizePart(raw, ctx);
   // Duration post-check: far too few lines -> ONE continuation request
   // for the missing lines only; far too many -> trim the middle.
@@ -1114,13 +1286,14 @@ export async function aiPart(args, onNote) {
 Characters (exact speaker names): ${names}, and "narrator". ${vil ? 'Every line is single-narrator narration.' : 'At most 30% narrator lines; characters speak their own dialogue.'}
 The part so far ends with: "${tail}"
 Write EXACTLY ${need} MORE lines (aim ${need}, ${Math.max(2, need - 2)}-${need + 2} acceptable) as new scenes that continue and complete this part: ${args.outline.parts[args.index].summary}
-Each line about ${target.charsPerLine} Bangla characters. NEVER repeat or rephrase a line already written — every new line must advance the story with new action or dialogue. ${langRule(args.lang)}
-JSON RULES: ONLY one valid JSON object, every string double-quoted including Bangla, no trailing commas, no code fences, Bangla script only.
-Return ONLY JSON: {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral","pose":"talk"}],"lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it"}]}]}`, 5000, onNote, partShapeProblem);
+Each line about ${target.charsPerLine} ${args.lang === 'en' ? 'English' : 'Bangla'} characters. NEVER repeat or rephrase a line already written — every new line must advance the story with new action or dialogue. ${langRule(args.lang)}
+${jsonScriptRule(args.lang)}
+Return ONLY JSON: {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral","pose":"talk"}],"lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it"}]}]}`, 5000, onNote, partShapeProblem, args.signal);
       const extra = normalizePart(extraRaw, { ...ctx, requiredBgs: [] });
       part = normalizePart({ scenes: [...part.scenes, ...extra.scenes] }, ctx);
       part._qa.continuationAdded = extra._qa.lineCount;
-    } catch {
+    } catch (err) {
+      if (isStoppedError(err) || (args.signal && args.signal.aborted)) throw stoppedError();
       part._qa.warnings.push('continuation-failed');
     }
   }
@@ -1134,19 +1307,19 @@ Return ONLY JSON: {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"d
   return part;
 }
 
-export async function aiCharacter(desc, onNote) {
+export async function aiCharacter(desc, onNote, signal) {
   const prompt = `Design a flat 2D cartoon character for a Bangla story video from this description: """${desc}""".
 Choose colours that look good together and suit the role. Return ONLY JSON: {"name":"short Bangla name","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"how the voice should sound"}`;
-  const raw = await ask(prompt, 800, onNote, (j) => (j && j.name ? null : 'missing character "name"'));
+  const raw = await ask(prompt, 800, onNote, (j) => (j && j.name ? null : 'missing character "name"'), signal);
   const [character] = normalizeCharacters([raw], 1);
   return character;
 }
 
-export async function aiImproveLine(text, instruction, lang, onNote) {
+export async function aiImproveLine(text, instruction, lang, onNote, signal) {
   const prompt = `Rewrite this line from a Bangla cartoon story video. Instruction: ${instruction}. ${langRule(lang)} Keep it short (max 25 words).
 Line: """${text}"""
 Return ONLY JSON: {"text":"..."}`;
-  const j = await ask(prompt, 400, onNote, (v) => (v && v.text ? null : "missing text")); return sanitizeBanglaText(j.text) || sanitizeBanglaText(text);
+  const j = await ask(prompt, 400, onNote, (v) => (v && v.text ? null : "missing text"), signal); return sanitizeBanglaText(j.text) || sanitizeBanglaText(text);
 }
 
 // ── Voice TTS: Gemini + Azure Speech (rotation + pacing, cartoon_tts.js) ──

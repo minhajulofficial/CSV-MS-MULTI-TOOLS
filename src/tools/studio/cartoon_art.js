@@ -79,7 +79,7 @@ export function drawChar(c, ch, x, y, scale, st) {
   c.fillStyle = 'rgba(30,20,10,.2)'; c.beginPath(); c.ellipse(lie ? dir * 130 : 0, 4, lie ? 185 : 46, 9, 0, 0, Math.PI * 2); c.fill();
   if (lie) { c.beginPath(); c.ellipse(dir * 232, -30, 88, 28, 0, 0, Math.PI * 2); fillStroke(c, '#bcd9ea', 3); c.strokeStyle = '#7fb3d9'; c.lineWidth = 4; c.beginPath(); c.moveTo(dir * 232 - 78, -30); c.lineTo(dir * 232 + 78, -30); c.stroke(); c.rotate(dir * 1.38); }
   if (run) { c.translate(0, -Math.abs(Math.cos(runPh * Math.PI * 2)) * 13); c.rotate(dir * 0.1); }
-  if (sit && !longDress) { c.fillStyle = '#8a5a36'; rr(c, -54, -60, 108, 13, 4); fillStroke(c, '#8a5a36', 3); c.fillRect(-46, -47, 11, 47); c.fillRect(35, -47, 11, 47); c.strokeStyle = INK; c.lineWidth = 3; c.strokeRect(-46, -47, 11, 47); c.strokeRect(35, -47, 11, 47); }
+  if (sit) { c.fillStyle = '#8a5a36'; rr(c, -54, -60, 108, 13, 4); fillStroke(c, '#8a5a36', 3); c.fillRect(-46, -47, 11, 47); c.fillRect(35, -47, 11, 47); c.strokeStyle = INK; c.lineWidth = 3; c.strokeRect(-46, -47, 11, 47); c.strokeRect(35, -47, 11, 47); }
   // legs
   const legC = longDress ? skin : ch.bottom === 'lungi' || ch.bottom === 'shorts' ? skin : ch.bottomColor;
   const lx = 13; const step = sway * 16; let feet = [[-lx - step, -1], [lx + step, -1]];
@@ -98,7 +98,19 @@ export function drawChar(c, ch, x, y, scale, st) {
   else if (!longDress) {
     if (ch.bottom === 'lungi') { c.beginPath(); c.moveTo(-30, hipY - 4); c.lineTo(30, hipY - 4); c.lineTo(run ? 30 : 34, run ? -48 : -26); c.lineTo(run ? -30 : -34, run ? -48 : -26); c.closePath(); fillStroke(c, ch.bottomColor); c.save(); c.clip(); c.strokeStyle = shade(ch.bottomColor, 1.35); c.lineWidth = 3; for (let i = -40; i < 40; i += 14) { c.beginPath(); c.moveTo(i, hipY); c.lineTo(i, -20); c.stroke(); } for (let j = hipY + 8; j < -20; j += 14) { c.beginPath(); c.moveTo(-40, j); c.lineTo(40, j); c.stroke(); } c.restore(); }
     else if (ch.bottom === 'shorts') { c.beginPath(); c.moveTo(-28, hipY - 4); c.lineTo(28, hipY - 4); c.lineTo(31, hipY + 38); c.lineTo(-31, hipY + 38); c.closePath(); fillStroke(c, ch.bottomColor); }
-    else { rr(c, -27, hipY - 6, 54, 22, 6); fillStroke(c, ch.bottomColor); }
+    else if (ch.bottom === 'pajama') {
+      // Pajama is its own garment, not pants: loose striped legs,
+      // drawstring bow, and white ankle cuffs (BUG-A12 + B).
+      [-1, 1].forEach((side) => { c.beginPath(); c.moveTo(side * 4, hipY - 4); c.lineTo(side * 30, hipY - 4); c.lineTo(side * 34, -14); c.lineTo(side * 6, -14); c.closePath(); fillStroke(c, ch.bottomColor); c.save(); c.clip(); c.strokeStyle = shade(ch.bottomColor, 0.78); c.lineWidth = 3; c.beginPath(); c.moveTo(side * 20, hipY); c.lineTo(side * 22, -14); c.stroke(); c.restore(); rr(c, side > 0 ? 4 : -36, -20, 32, 9, 3); fillStroke(c, '#ffffff', 2.5); });
+      rr(c, -28, hipY - 8, 56, 14, 6); fillStroke(c, shade(ch.bottomColor, 0.9));
+      c.strokeStyle = shade(ch.bottomColor, 0.7); c.lineWidth = 2.5;
+      c.beginPath(); c.moveTo(-5, hipY - 2); c.lineTo(0, hipY + 8); c.lineTo(5, hipY - 2); c.stroke();
+    } else {
+      // Pants: wider waistband + front crease lines.
+      rr(c, -27, hipY - 6, 54, 22, 6); fillStroke(c, ch.bottomColor);
+      c.strokeStyle = shade(ch.bottomColor, 0.72); c.lineWidth = 2.5;
+      [-lx, lx].forEach((fx) => { c.beginPath(); c.moveTo(fx, hipY + 14); c.lineTo(fx, -16); c.stroke(); });
+    }
   }
   // torso / dress
   const top = ch.ghost ? '#e8ebee' : ch.top; const sh = STICK ? 24 : 30; const sleeveLen = ['vest'].includes(ch.outfit) ? 0 : ch.outfit === 'tshirt' || ch.outfit === 'frock' || ch.outfit === 'school' ? 0.38 : 0.62;
@@ -237,6 +249,7 @@ function drawFace(c, ch, R, st, skin) {
   if (ch.glasses) { const gr = CEL ? 19.5 : 17; c.strokeStyle = INK; c.lineWidth = CEL ? 4 : 3; [-1, 1].forEach((side) => { c.beginPath(); c.arc(side * ex, ey, gr, 0, Math.PI * 2); c.stroke(); }); c.beginPath(); c.moveTo(-ex + gr, ey - 2); c.quadraticCurveTo(0, ey - 8, ex - gr, ey - 2); c.stroke(); }
   // nose
   c.strokeStyle = shade(skin, 0.62); c.lineWidth = 3; c.beginPath(); c.moveTo(dir * 3, ey + 16); c.quadraticCurveTo(dir * 9, ey + 26, dir * 1, ey + 28); c.stroke();
+  if (ch.female) { c.strokeStyle = INK; c.lineWidth = 2.6; c.lineCap = 'round'; [-1, 1].forEach((side) => { for (let i = 0; i < 3; i += 1) { c.beginPath(); c.moveTo(side * (ex + 8 - i * 3), ey - 11 + i * 2); c.lineTo(side * (ex + 14 - i * 3), ey - 16 + i * 2); c.stroke(); } }); }
   if (ch.female || ch.age === 'child') { c.fillStyle = 'rgba(235,110,110,.25)'; [-1, 1].forEach((side) => { c.beginPath(); c.ellipse(side * R * 0.55, ey + 26, 9, 5, 0, 0, Math.PI * 2); c.fill(); }); }
   if (ch.bindi) { c.fillStyle = '#c0172a'; c.beginPath(); c.arc(0, ey - 30, 3.5, 0, Math.PI * 2); c.fill(); }
   // mouth
