@@ -119,7 +119,7 @@ const selAfterDelete = (i, remaining) => (remaining <= 0 ? 0 : clamp(i, 0, remai
 // Canonical duration model lives in cartoon_ai.js — every panel and
 // the timeline derive from it, so estimates can never disagree.
 const estDur = (txt) => estimateLineSeconds(txt);
-const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', bgColor: '#e9e1cf', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', sfxVol: 1, particles: 'auto', type: 'story', frame: 'auto', durManual: false, info: { title: '', layout: 'icons', lines: '' }, chat: { kind: 'group', title: '', members: '', messages: [] }, ...o });
+const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', bgColor: '#e9e1cf', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', sfxVol: 1, particles: 'auto', type: 'story', frame: 'auto', durManual: false, subtitlesOn: 'auto', speechOn: 'auto', karaokeOn: 'auto', info: { title: '', layout: 'icons', lines: '' }, chat: { kind: 'group', title: '', members: '', messages: [] }, ...o });
 const bnNum = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
 
 // __PURE_HELPERS_START__
@@ -410,6 +410,60 @@ export function subtitleLayout(W, H, mode, subSize = 1) {
     maxLines: mode === 'bubble' ? 3 : 2,
   };
 }
+// ── Caption ON/OFF switches (subtitle / floating speech / karaoke) ──
+// Three independent switches, global in settings + optional per-scene
+// override ('auto' = follow global, 'on'/'off' = this scene only).
+// Defaults are ON, which is exactly the old behaviour. The caption
+// *style* (bubble/bottom/karaoke/none) picks the preferred layer; a
+// switch hides its own layer and the next enabled layer takes over, so
+// turning one off never breaks the other and dialogue text is only
+// gone when every relevant switch is off (or style is None):
+//   bubble style:  floating bubble → bottom subtitle
+//   bottom style:  bottom subtitle → floating bubble
+//   karaoke style: karaoke → plain bottom subtitle → floating bubble
+// Karaoke is a subtitle effect, so Subtitles OFF hides karaoke too;
+// Karaoke OFF alone falls back to plain bottom subtitles. Phone chat
+// bubbles are scene content (not floating speech): chat narration uses
+// karaoke/bottom, info scenes bottom subtitles only.
+export function captionToggleValue(v, fallback = true) {
+  if (v === false || v === 'off' || v === 0) return false;
+  if (v === true || v === 'on' || v === 1) return true;
+  return fallback !== false;
+}
+export function captionToggles(settings, scene) {
+  const set = settings && typeof settings === 'object' ? settings : {};
+  const sc = scene && typeof scene === 'object' ? scene : {};
+  const pick = (sceneVal, globalVal) => (sceneVal === 'on' || sceneVal === 'off' || typeof sceneVal === 'boolean'
+    ? captionToggleValue(sceneVal) : captionToggleValue(globalVal));
+  return {
+    subtitles: pick(sc.subtitlesOn, set.subtitlesOn),
+    speech: pick(sc.speechOn, set.speechOn),
+    karaoke: pick(sc.karaokeOn, set.karaokeOn),
+  };
+}
+export function captionLayers({ mode, subtitlesOn, speechOn, karaokeOn, hasSpeaker, sceneType } = {}) {
+  const none = { bubble: false, bottom: false, karaoke: false, any: false };
+  if (mode === 'none') return none;
+  const sub = captionToggleValue(subtitlesOn);
+  const speech = captionToggleValue(speechOn);
+  const kar = captionToggleValue(karaokeOn);
+  if (sceneType === 'chat') {
+    if (!sub) return none;
+    return kar ? { bubble: false, bottom: false, karaoke: true, any: true } : { bubble: false, bottom: true, karaoke: false, any: true };
+  }
+  if (sceneType === 'info') return sub ? { bubble: false, bottom: true, karaoke: false, any: true } : none;
+  if (sceneType && sceneType !== 'story') return none;
+  const avail = {
+    bubble: speech && !!hasSpeaker,
+    bottom: sub,
+    karaoke: sub && kar,
+  };
+  const order = mode === 'karaoke' ? ['karaoke', 'bottom', 'bubble']
+    : mode === 'bottom' ? ['bottom', 'bubble']
+      : ['bubble', 'bottom'];
+  const hit = order.find((k) => avail[k]);
+  return hit ? { bubble: hit === 'bubble', bottom: hit === 'bottom', karaoke: hit === 'karaoke', any: true } : none;
+}
 // Word wrap with long-word breaking (a single very long word used to
 // overflow the frame). measure(text) → px width at the current font.
 export function wrapTextLines(text, maxWidth, measure) {
@@ -597,6 +651,9 @@ export function sanitizeLoadedProject(j, validVoices) {
       text: str(sc.text), emotion: str(sc.emotion),
       speaker: charIds.has(sc.speaker) ? sc.speaker : '',
       type: ['story', 'chat', 'info', 'title', 'outro'].includes(sc.type) ? sc.type : 'story',
+      subtitlesOn: ['auto', 'on', 'off'].includes(sc.subtitlesOn) ? sc.subtitlesOn : (typeof sc.subtitlesOn === 'boolean' ? (sc.subtitlesOn ? 'on' : 'off') : 'auto'),
+      speechOn: ['auto', 'on', 'off'].includes(sc.speechOn) ? sc.speechOn : (typeof sc.speechOn === 'boolean' ? (sc.speechOn ? 'on' : 'off') : 'auto'),
+      karaokeOn: ['auto', 'on', 'off'].includes(sc.karaokeOn) ? sc.karaokeOn : (typeof sc.karaokeOn === 'boolean' ? (sc.karaokeOn ? 'on' : 'off') : 'auto'),
       info: { title: str(infoIn.title), layout: str(infoIn.layout, 'icons'), lines: str(infoIn.lines) },
       chat: {
         kind: chatIn.kind === 'single' ? 'single' : 'group', title: str(chatIn.title), members: str(chatIn.members),
@@ -620,6 +677,9 @@ export function sanitizeLoadedProject(j, validVoices) {
   const settings = {
     ...setIn,
     subs: ['auto', 'bubble', 'bottom', 'karaoke', 'none'].includes(setIn.subs) ? setIn.subs : 'auto',
+    subtitlesOn: captionToggleValue(setIn.subtitlesOn),
+    speechOn: captionToggleValue(setIn.speechOn),
+    karaokeOn: captionToggleValue(setIn.karaokeOn),
     subSize: Math.max(0.7, Math.min(1.5, num(setIn.subSize, 1))),
     musicVol: clampMusicVol(setIn.musicVol),
     watermark: str(setIn.watermark), channel: str(setIn.channel),
@@ -696,7 +756,7 @@ function demoProject(typeKey = 'family') {
     name: demo.title, aspect: type.aspect, aspectLocked: false, model: type.model, genre: key, chars, scenes: list,
     story: { idea: '', minutes: 'auto', lang: 'dhaka', nChars: 'auto', genreMode: 'auto', withVoice: false, title: demo.title, hook: demo.hook, seo: null, thumb: { title: demo.title, sub: demo.sub } },
     settings: {
-      subs: 'auto', subSize: 1, watermark: village ? '' : '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15,
+      subs: 'auto', subtitlesOn: true, speechOn: true, karaokeOn: true, subSize: 1, watermark: village ? '' : '@yourpage', channel: 'আপনার চ্যানেল', musicVol: 0.15,
       narratorVoice: 'Charon', narratorStyle: village ? 'emotional first-person storyteller, slow, voice breaking' : 'warm storyteller, calm',
       autoLook: true, gestures: !village, episode: 1, episodeBadge: true,
     },
@@ -867,6 +927,10 @@ export function mount(root) {
   // motion is intentionally frozen — the calm preset.
   const bgImgSoft = (id, night, warm = false, color = '') => { const k = `soft|${id}|${night}|${warm}|${color}|${P.model}`; if (!bgCache.has(k)) { const c = U.canvas(Math.round(WW / 2), Math.round(WH / 2)); const x = c.getContext('2d'); x.scale(1 / 2, 1 / 2); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; drawBg(x, id, night, { style: P.model, warm, color: color || undefined }); bgCacheSet(k, c); } return bgCache.get(k); };
   const subsMode = (sc) => (sc && sc.subs && sc.subs !== 'auto' ? sc.subs : P.settings.subs === 'auto' ? { family: 'bubble', village: 'karaoke', horror: 'bubble', explainer: 'karaoke' }[P.model] : P.settings.subs);
+  // Effective caption layer for a scene after global + per-scene ON/OFF
+  // switches. frame() is shared by preview and export, so both respect
+  // the switches identically.
+  const capLayers = (sc, hasSpeaker) => { const tg = captionToggles(P.settings, sc); return captionLayers({ mode: subsMode(sc), subtitlesOn: tg.subtitles, speechOn: tg.speech, karaokeOn: tg.karaoke, hasSpeaker: hasSpeaker != null ? hasSpeaker : !!(sc && sc.speaker && (sc.cast || []).some((k) => k.cid === sc.speaker)), sceneType: sc ? sc.type : 'story' }); };
   const sceneSubText = (sc) => (sc && sc.subText && sc.subText.trim() ? sc.subText.trim() : stripName(sc ? sc.text : '').trim());
   const autoParticles = (sc) => { if (sc.particles && sc.particles !== 'auto') return sc.particles; if (sc.sfx === 'rain') return 'rain'; if (sc.light === 'horror') return 'fog'; if ((sc.light === 'night' || sc.light === 'lantern') && isOutdoor(sc.bg)) return 'fireflies'; if (P.model === 'explainer') return 'none'; if (P.model === 'village' && (sc.light === 'day' || sc.light === 'evening')) return 'none'; if (sc.light === 'flashback' || (!isOutdoor(sc.bg) && sc.light === 'day')) return 'dust'; return 'none'; };
 
@@ -945,7 +1009,7 @@ export function mount(root) {
       if (pk === 'rain' || pk === 'snow' || pk === 'leaves') drawParticles(c, W, H, pk, tt + 0.37, u * 1.5);
     }
     if (P.model === 'village' && S.episodeBadge && sc.type !== 'outro' && sc.type !== 'chat') drawEpisodeBadge(c, W, H, u);
-    if (S.watermark) { const lift = (sc.type === 'story' || sc.type === 'chat' || sc.type === 'info') && ['bottom', 'karaoke'].includes(subsMode(sc)) ? (W < H ? H * 0.3 : 128 * u) : 44 * u; let wfs = 18 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; while (c.measureText(S.watermark).width > W * 0.6 && wfs > 10 * u) { wfs -= 1 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; } c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, H - lift, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, H - lift + 21 * u); }
+    if (S.watermark) { const lift = (sc.type === 'story' || sc.type === 'chat' || sc.type === 'info') && (capLayers(sc).bottom || capLayers(sc).karaoke) ? (W < H ? H * 0.3 : 128 * u) : 44 * u; let wfs = 18 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; while (c.measureText(S.watermark).width > W * 0.6 && wfs > 10 * u) { wfs -= 1 * u; c.font = `700 ${wfs}px "${FONT}", sans-serif`; } c.textAlign = 'right'; c.textBaseline = 'alphabetic'; const tw = c.measureText(S.watermark).width; c.fillStyle = 'rgba(0,0,0,.45)'; c.beginPath(); c.roundRect(W - tw - 34 * u, H - lift, tw + 22 * u, 30 * u, 15 * u); c.fill(); c.fillStyle = '#fff'; c.fillText(S.watermark, W - 23 * u, H - lift + 21 * u); }
     if (sc.overlay && sc.overlay.trim()) { let ofs = 30 * u; c.font = `800 ${ofs}px "${FONT}", sans-serif`; while (c.measureText(sc.overlay.trim()).width > W * 0.82 && ofs > 16 * u) { ofs -= 2 * u; c.font = `800 ${ofs}px "${FONT}", sans-serif`; } c.textAlign = 'center'; const ow = c.measureText(sc.overlay.trim()).width; c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.roundRect(W / 2 - ow / 2 - 22 * u, 26 * u, ow + 44 * u, 52 * u, 26 * u); c.fill(); c.fillStyle = '#ffe066'; c.fillText(sc.overlay.trim(), W / 2, 62 * u); }
     if ((tr === 'fade' || tr === 'flash') && local < 0.35) { c.fillStyle = tr === 'flash' ? `rgba(255,255,255,${1 - local / 0.35})` : `rgba(0,0,0,${1 - local / 0.35})`; c.fillRect(0, 0, W, H); }
     const nx = sc0[idx + 1]; if (nx && nx.trans === 'fade' && dur - local < 0.3) { c.fillStyle = `rgba(0,0,0,${1 - (dur - local) / 0.3})`; c.fillRect(0, 0, W, H); }
@@ -997,18 +1061,20 @@ export function mount(root) {
     const glow = spk && heads[spk.k.cid] ? toScreen(heads[spk.k.cid].headX, heads[spk.k.cid].headY) : null;
     drawLight(c, W, H, sc.light, tt, glow);
     // particles are drawn centrally in frame() for all scene types
-    const txt = sceneSubText(sc); const mode = subsMode(sc);
-    if (!txt || mode === 'none') return;
-    const subL = subtitleLayout(W, H, mode, S.subSize || 1); const fs = subL.fontSize; c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
+    const txt = sceneSubText(sc);
     const h = spk && heads[spk.k.cid];
-    if (mode === 'bubble' && h) {
+    const layers = capLayers(sc, !!h);
+    if (!txt || !layers.any) return;
+    const effMode = layers.bubble ? 'bubble' : layers.karaoke ? 'karaoke' : 'bottom';
+    const subL = subtitleLayout(W, H, effMode, S.subSize || 1); const fs = subL.fontSize; c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle';
+    if (layers.bubble && h) {
       const dark = P.model === 'horror'; const maxW = subL.bubbleMaxWidth; const pg = pageAt(txt, local, dur, c, maxW, 3); const lines = pg.lines; const lw = Math.max(...lines.map((l) => c.measureText(l).width)); const pad = 18 * u; const bw = lw + pad * 2; const bh = lines.length * fs * 1.35 + pad * 1.4;
       const [hx, hy] = toScreen(h.headX, h.top); const bx = clamp(hx - bw / 2, subL.safe / 2, Math.max(subL.safe / 2, W - bw - subL.safe / 2)); const by = clamp(hy - bh - 34 * u, 12 * u, Math.max(12 * u, H - bh - 12 * u));
       const pop = Math.max(0.4, back(clamp(local / 0.25, 0, 1))); c.save(); c.translate(hx, by + bh); c.scale(pop, pop); c.translate(-hx, -(by + bh));
       c.fillStyle = dark ? 'rgba(20,18,22,.92)' : '#fff'; c.strokeStyle = dark ? '#b11d2a' : '#1b1410'; c.lineWidth = 3.5 * u; c.beginPath(); c.roundRect(bx, by, bw, bh, 18 * u); c.fill(); c.stroke();
       const tx = clamp(hx, bx + 24 * u, bx + bw - 24 * u); c.beginPath(); c.moveTo(tx - 12 * u, by + bh - 2); c.lineTo(clamp(hx, tx - 30 * u, tx + 30 * u), by + bh + 24 * u); c.lineTo(tx + 12 * u, by + bh - 2); c.fill(); c.stroke(); c.fillRect(tx - 10 * u, by + bh - 6 * u, 20 * u, 8 * u);
       c.fillStyle = dark ? '#f3f3f3' : '#1b1410'; c.textAlign = 'center'; lines.forEach((l, i) => c.fillText(l, bx + bw / 2, by + pad * 0.7 + fs * 0.68 + i * fs * 1.35)); c.restore();
-    } else if (mode === 'karaoke') {
+    } else if (layers.karaoke) {
       drawKaraoke(c, W, H, txt, local, dur, u);
     } else {
       const pg = pageAt(txt, local, dur, c, subL.maxWidth, 2); c.textAlign = 'center'; const base = H - subL.bottomLift - (pg.lines.length - 1) * fs * 1.3;
@@ -1167,7 +1233,20 @@ export function mount(root) {
     c.moveTo(sx + sw - 62 * u, iy + 14 * u); c.lineTo(sx + sw - 38 * u, iy + 29 * u); c.lineTo(sx + sw - 62 * u, iy + 44 * u); c.closePath(); c.fill();
     c.restore();
     const txt = sceneSubText(sc);
-    if (txt && subsMode(sc) !== 'none') drawKaraoke(c, W, H, txt, local, dur, u);
+    const layers = capLayers(sc);
+    if (txt && layers.karaoke) drawKaraoke(c, W, H, txt, local, dur, u);
+    else if (txt && layers.bottom) drawBottomCaption(c, W, H, txt, local, dur, u);
+  }
+
+  // Plain bottom subtitles (shared: story fallback, chat with karaoke
+  // off, info scenes). Respects the Subtitles switch via capLayers().
+  function drawBottomCaption(c, W, H, txt, local, dur, u, fill) {
+    const S = P.settings;
+    const subL = subtitleLayout(W, H, 'bottom', S.subSize || 1);
+    const fs = subL.fontSize; c.font = `700 ${fs}px "${FONT}", sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'center';
+    const pg = pageAt(txt, local, Math.max(0.1, dur), c, subL.maxWidth, 2);
+    const base = H - subL.bottomLift - (pg.lines.length - 1) * fs * 1.3;
+    pg.lines.forEach((l, i) => { const y = base + i * fs * 1.3; c.lineWidth = 7 * u; c.strokeStyle = 'rgba(0,0,0,.9)'; c.lineJoin = 'round'; c.strokeText(l, W / 2, y); c.fillStyle = fill || '#ffffff'; c.fillText(l, W / 2, y); });
   }
 
   function bigText(c, txt, x, y, fs, fill, stroke, u, font = `"Baloo Da 2", "${FONT}"`) { c.font = `800 ${fs}px ${font}, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = fs * 0.16; c.strokeStyle = stroke; c.strokeText(txt, x, y); c.fillStyle = fill; c.fillText(txt, x, y); }
@@ -1218,7 +1297,7 @@ export function mount(root) {
     if (L === 'bullets' || L === 'table') { const top = H * 0.27; const rowH = Math.min(78 * u, (H * 0.48) / Math.max(1, lines.length)); const boxW = Math.min(W * 0.84, 980 * u); lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); if (a <= 0) return; const y = top + i * rowH; const isTotal = L === 'table' && i === lines.length - 1 && /মোট|total/i.test(l[0]); c.save(); c.globalAlpha = a; c.translate((1 - a) * -40 * u, 0); c.fillStyle = isTotal ? '#ffe066' : 'rgba(255,255,255,.92)'; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(W / 2 - boxW / 2, y, boxW, rowH * 0.82, 14 * u); c.fill(); c.stroke(); c.fillStyle = '#1b1410'; c.font = `700 ${Math.min(32 * u, rowH * 0.42)}px "${FONT}", sans-serif`; c.textAlign = 'left'; if (L === 'bullets') { drawIcon(c, 'check', W / 2 - boxW / 2 + 36 * u, y + rowH * 0.41, rowH * 0.55); c.fillText(fit(l[0], boxW - 110 * u), W / 2 - boxW / 2 + 72 * u, y + rowH * 0.43); } else { c.fillText(fit(l[0], boxW * 0.62), W / 2 - boxW / 2 + 24 * u, y + rowH * 0.43); c.textAlign = 'right'; c.fillText(fit(l[1] || '', boxW * 0.3), W / 2 + boxW / 2 - 24 * u, y + rowH * 0.43); } c.restore(); }); }
     if (L === 'counter') { const l = lines[0] || ['100000', '']; const target = parseFloat(String(l[0]).replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const p = ease(clamp((local - 0.4) / 1.6, 0, 1)); const v = Math.round(target * p).toLocaleString('bn-BD'); let cfs = 120 * u; c.font = `800 ${cfs}px "${FONT}", sans-serif`; const txt = `${l[2] || ''}${v}`; while (c.measureText(txt).width > W * 0.72 && cfs > 36 * u) { cfs -= 6 * u; c.font = `800 ${cfs}px "${FONT}", sans-serif`; } c.lineWidth = 10 * u; c.strokeStyle = '#1b1410'; c.strokeText(txt, W / 2, H * 0.45); c.fillStyle = '#ffe066'; c.fillText(txt, W / 2, H * 0.45); if (l[1]) { c.font = `700 ${40 * u}px "${FONT}", sans-serif`; c.fillStyle = '#fff'; c.fillText(fit(l[1], W * 0.84), W / 2, H * 0.62); } drawIcon(c, 'coin', W / 2 - Math.min(W * 0.36, 520 * u), H * 0.45 + Math.sin(local * 3) * 6 * u, 110 * u); }
     if (L === 'compare') { const num = (s) => parseFloat(String(s || '0').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, '')) || 0; const vals = lines.map((l) => num(l[1])); const max = Math.max(1, ...vals); const n = lines.length; const bwid = Math.min(180 * u, (W * 0.7) / Math.max(1, n)); const baseY = H * 0.76; const maxH = H * 0.42; lines.forEach((l, i) => { const a = clamp(appear(i), 0, 1); const x = W / 2 + (i - (n - 1) / 2) * Math.min(bwid * 1.5, (W * 0.84) / Math.max(1, n)); const hh = maxH * (vals[i] / max) * a; c.fillStyle = ['#ffd34d', '#7cc576', '#f08a6a', '#6fa8dc', '#c27bd8'][i % 5]; c.strokeStyle = '#1b1410'; c.lineWidth = 3 * u; c.beginPath(); c.roundRect(x - bwid / 2, baseY - hh, bwid, hh, 10 * u); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.font = `800 ${30 * u}px "${FONT}", sans-serif`; if (a > 0.5) c.fillText(l[1] || '', x, baseY - hh - 26 * u); c.font = `700 ${26 * u}px "${FONT}", sans-serif`; c.fillText(fit(l[0], Math.min(bwid * 1.5, (W * 0.84) / Math.max(1, n))), x, baseY + 34 * u); }); }
-    const txt = sceneSubText(sc); if (txt && subsMode(sc) !== 'none') { const fs = 30 * u * (P.settings.subSize || 1); c.font = `700 ${fs}px "${FONT}", sans-serif`; const pg = pageAt(txt, local, sc.end - sc.start, c, subtitleLayout(W, H, 'bottom', P.settings.subSize || 1).maxWidth, 2); pg.lines.forEach((l, i) => { const y = H * 0.9 + (i - (pg.lines.length - 1) / 2) * fs * 1.25; c.lineWidth = 6 * u; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(l, W / 2, y); c.fillStyle = '#fff'; c.fillText(l, W / 2, y); }); }
+    const txt = sceneSubText(sc); if (txt && capLayers(sc).bottom) drawBottomCaption(c, W, H, txt, local, sc.end - sc.start, u);
   }
 
   // ── preview ──
@@ -1554,6 +1633,7 @@ export function mount(root) {
       if (!SFX[sc.sfx]) sc.sfx = 'none';
       if (sc.particles !== 'auto' && !PARTICLES[sc.particles]) sc.particles = 'auto';
       if (!['auto', 'waist', 'full'].includes(sc.frame)) sc.frame = 'auto';
+      ['subtitlesOn', 'speechOn', 'karaokeOn'].forEach((k) => { sc[k] = ['auto', 'on', 'off'].includes(sc[k]) ? sc[k] : (typeof sc[k] === 'boolean' ? (sc[k] ? 'on' : 'off') : 'auto'); });
       sc.sfxVol = Number.isFinite(Number(sc.sfxVol)) ? clamp(Number(sc.sfxVol), 0, 1) : 1;
       if (!/^#[0-9a-f]{6}$/i.test(sc.bgColor || '')) sc.bgColor = '#e9e1cf';
       sc.text = String(sc.text || ''); sc.emotion = String(sc.emotion || '');
@@ -2050,12 +2130,13 @@ export function mount(root) {
       <div class="row"><label style="flex:1">Light (আলো)<select data-s="light">${opt(Object.keys(LIGHTS), sc.light, LIGHTS)}</select></label>${sc.type === 'story' ? `<label style="flex:1">Camera (ক্যামেরা)<select data-s="cam">${opt(Object.keys(CAMS), sc.cam, CAMS)}</select></label>` : ''}</div>` : ''}
       <div class="row"><label style="flex:1">Ambience / weather (পরিবেশ)<select data-s="particles"><option value="auto" ${sc.particles === 'auto' ? 'selected' : ''}>Auto (অটো)</option>${opt(Object.keys(PARTICLES), sc.particles, PARTICLES)}</select></label>${sc.type === 'story' ? `<label style="flex:1">Framing (ফ্রেমিং)<select data-s="frame">${opt(['auto', 'waist', 'full'], sc.frame || 'auto', { auto: 'Auto (Village: waist-up, others full · অটো)', waist: 'Waist-up (কোমর থেকে)', full: 'Full body, wide (পুরো শরীর)' })}</select></label>` : ''}</div>
       ${sc.type === 'story' && sc.frame === 'waist' && (sc.cast.length > 2 || sc.cast.some((k) => ['run', 'lie', 'sit'].includes(k.pose) || (k.enter && k.enter !== 'none'))) ? '<div class="small muted">Waist-up needs 1–2 standing characters without enter/exit — this scene stays full-body. (কোমর-ফ্রেমের শর্ত পূরণ হয়নি।)</div>' : ''}
-      ${sc.type === 'story' && subsMode(sc) === 'bubble' && sc.speaker && !sc.cast.some((k) => k.cid === sc.speaker) ? '<div class="small muted">⚠ Speaker is not in this scene, so the speech bubble falls back to bottom subtitles. Tick the speaker below. (বক্তাকে দৃশ্যে যোগ করুন।)</div>' : ''}
+      ${sc.type === 'story' && subsMode(sc) === 'bubble' && sc.speaker && !sc.cast.some((k) => k.cid === sc.speaker) ? '<div class="small muted">⚠ Speaker is not in this scene, so the floating speech bubble cannot show — bottom subtitles show instead if Subtitles is ON. Tick the speaker below. (বক্তাকে দৃশ্যে যোগ করুন।)</div>' : ''}
       ${sc.type === 'chat' ? `<div class="row"><label style="flex:1">Chat type (চ্যাটের ধরন)<select data-c="kind">${opt(['group', 'single'], sc.chat.kind, { group: 'Group chat (গ্রুপ চ্যাট)', single: 'Single chat (একক চ্যাট)' })}</select></label><label style="flex:1">Name / group name (নাম)<input data-c="title" value="${U.esc(sc.chat.title || '')}" placeholder="Example: আব্বার খরচ"></label><label style="flex:1">Members / status (সদস্য)<input data-c="members" value="${U.esc(sc.chat.members || '')}" placeholder="৪ জন সদস্য / অনলাইন (members / online)"></label></div>
       <label>Messages (বার্তা) <span class="small muted">(3–5 messages, one per line: name: message — your own as "আমি:" · ৩–৫টি বার্তা)</span><textarea data-c="messages" rows="5">${U.esc((sc.chat.messages || []).map((m) => `${m.name}: ${m.text}`).join('\n'))}</textarea></label>` : ''}
       ${sc.type === 'info' ? `<div class="row"><label style="flex:1">Heading (শিরোনাম)<input data-i="title" value="${U.esc(sc.info.title)}"></label><label>Layout (লেআউট)<select data-i="layout">${opt(Object.keys(LAYOUTS), sc.info.layout, LAYOUTS)}</select></label></div><label>Lines (লাইন) <span class="small muted">(icon|text or text|value — icons: ${ICONS.join(', ')})</span><textarea data-i="lines" rows="5">${U.esc(sc.info.lines)}</textarea></label>` : ''}
       <div class="small muted" style="font-weight:700">💬 Captions & overlay (ক্যাপশন ও লেখা)</div>
       <div class="row"><label style="flex:1">Caption style — this scene (এই দৃশ্যের ক্যাপশন)<select data-s="subs">${opt(['auto', 'bubble', 'bottom', 'karaoke', 'none'], sc.subs || 'auto', { auto: 'By model / global (অটো)', bubble: 'Speech bubble (বাবল)', bottom: 'Bottom subtitles (সাবটাইটেল)', karaoke: 'Karaoke captions (ক্যাপশন)', none: 'None (নেই)' })}</select></label><label style="flex:1">Music in this scene (এই দৃশ্যে মিউজিক)<input type="range" data-s="musicVol" min="0" max="1.5" step="0.05" value="${sc.musicVol == null ? 1 : sc.musicVol}"></label></div>
+      <div class="row" style="flex-wrap:wrap"><label style="flex:1">Subtitles — this scene (সাবটাইটেল)<select data-s="subtitlesOn">${opt(['auto', 'on', 'off'], sc.subtitlesOn || 'auto', { auto: 'Follow global (গ্লোবাল)', on: 'ON (চালু)', off: 'OFF (বন্ধ)' })}</select></label><label style="flex:1">Floating speech — this scene (স্পিচ বাবল)<select data-s="speechOn">${opt(['auto', 'on', 'off'], sc.speechOn || 'auto', { auto: 'Follow global (গ্লোবাল)', on: 'ON (চালু)', off: 'OFF (বন্ধ)' })}</select></label><label style="flex:1">Karaoke — this scene (ক্যাপশন)<select data-s="karaokeOn">${opt(['auto', 'on', 'off'], sc.karaokeOn || 'auto', { auto: 'Follow global (গ্লোবাল)', on: 'ON (চালু)', off: 'OFF (বন্ধ)' })}</select></label></div>
       <label>Caption text if different from dialogue (আলাদা ক্যাপশন লেখা)<input data-s="subText" value="${U.esc(sc.subText || '')}" placeholder="Empty = same as dialogue (খালি = ডায়লগই)"></label>
       <label>Top overlay text (উপরে বড় লেখা)<input data-s="overlay" value="${U.esc(sc.overlay || '')}" placeholder="Example: ৩ বছর পর… (3 years later…)"></label>
       <div class="small muted">Scene time: ${fmt(sc.start)} → ${fmt(sc.end)} (${(sc.end - sc.start).toFixed(1)}s) — edit duration above; start follows the previous scene. (দৃশ্যের সময়)</div>
@@ -2134,7 +2215,7 @@ export function mount(root) {
   ep.innerHTML = `${aspectSelectorHtml('export')}<div class="card col"><h3>📐 Export format (এক্সপোর্ট ফরম্যাট)</h3><div class="row"><label>Resolution (রেজোলিউশন)<select data-x="res">${resolutionOptions(aspect()).map((o) => `<option value="${o.value}">${o.label}</option>`).join('')}</select></label><label>FPS<select data-x="fps"><option>24</option><option>30</option><option>60</option></select></label></div>
       <div class="small muted">⚠ 60fps renders much slower (about twice the frames of 30fps) — fine for short videos; keep 24/30fps for long stories.</div>
       <div class="row"><label>File (ফাইল)<select data-x="format"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label><label>Quality (কোয়ালিটি)<select data-x="quality"><option value="medium">Medium (small file · মাঝারি)</option><option value="high">Good (ভালো)</option></select></label></div></div>
-    <div class="card col"><h3>💬 Captions & brand (ক্যাপশন ও ব্র্যান্ড)</h3><label>Show dialogue (ডায়লগ দেখানো)<select data-x="subs">${opt(Object.keys(SUBS), P.settings.subs, SUBS)}</select></label><div class="small muted">Speech bubble needs the speaker in the scene, otherwise bottom subtitles show. Phone chat always uses big captions and info scenes bottom subtitles (unless None). (বাবলের জন্য বক্তা দৃশ্যে থাকতে হবে।)</div><label>Size (সাইজ)<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label>
+    <div class="card col"><h3>💬 Captions & brand (ক্যাপশন ও ব্র্যান্ড)</h3><label>Show dialogue (ডায়লগ দেখানো)<select data-x="subs">${opt(Object.keys(SUBS), P.settings.subs, SUBS)}</select></label><div class="row" style="flex-wrap:wrap;gap:10px"><label class="chk"><input type="checkbox" data-x="subtitlesOn" ${P.settings.subtitlesOn !== false ? 'checked' : ''}> Subtitles ON/OFF (সাবটাইটেল)</label><label class="chk"><input type="checkbox" data-x="speechOn" ${P.settings.speechOn !== false ? 'checked' : ''}> Floating speech bubble ON/OFF (ভাসমান স্পিচ বাবল)</label><label class="chk"><input type="checkbox" data-x="karaokeOn" ${P.settings.karaokeOn !== false ? 'checked' : ''}> Karaoke captions ON/OFF (ক্যাপশন)</label></div><div class="small muted">Each switch hides only its own layer, in preview and export. If the floating bubble is off, bottom subtitles show instead (and the other way round); karaoke off shows plain subtitles; subtitles off also hides karaoke. Turn all off for no dialogue text. One scene can override these in step 5. Speech bubble needs the speaker in the scene. Phone chat bubbles are scene content — the switches control its narration caption. (একটা বন্ধ করলে অন্যটা চলবে; সব বন্ধ করলে লেখা থাকবে না।)</div><label>Size (সাইজ)<input type="range" data-x="subSize" min="0.7" max="1.5" step="0.05" value="1"></label>
       <div class="row"><label style="flex:1">Watermark (ওয়াটারমার্ক)<input data-x="watermark" value="${U.esc(P.settings.watermark)}"></label><label style="flex:1">Channel name — end screen (চ্যানেলের নাম)<input data-x="channel" value="${U.esc(P.settings.channel)}"></label></div>
       <div class="row"><label class="chk"><input type="checkbox" data-x="autoLook" ${P.settings.autoLook ? 'checked' : ''}> Others look at the speaker (বক্তার দিকে তাকাবে)</label><label class="chk"><input type="checkbox" data-x="gestures" ${P.settings.gestures ? 'checked' : ''}> Hands move while talking (হাত নড়বে)</label></div>
       <div class="row"><label>Episode number — Village Story only (পর্ব নম্বর)<input type="number" data-x="episode" min="1" step="1" value="${P.settings.episode || 1}" style="width:80px"></label><label class="chk"><input type="checkbox" data-x="episodeBadge" ${P.settings.episodeBadge ? 'checked' : ''}> Show the red episode badge — Village Story only (পর্ব ব্যাজ, শুধু গ্রামের গল্পে)</label></div></div>
@@ -2154,6 +2235,7 @@ export function mount(root) {
     set('watermark', P.settings.watermark || ''); set('channel', P.settings.channel || '');
     set('subs', P.settings.subs || 'auto'); set('subSize', P.settings.subSize == null ? 1 : P.settings.subSize);
     set('autoLook', P.settings.autoLook); set('gestures', P.settings.gestures);
+    set('subtitlesOn', P.settings.subtitlesOn !== false); set('speechOn', P.settings.speechOn !== false); set('karaokeOn', P.settings.karaokeOn !== false);
     set('episode', P.settings.episode || 1); set('episodeBadge', P.settings.episodeBadge);
     const villageOnly = P.model === 'village';
     ['episode', 'episodeBadge'].forEach((k) => { const el = U.$(`[data-x="${k}"]`, ep); if (el) { el.disabled = !villageOnly; el.title = villageOnly ? '' : 'Village Story model only (শুধু গ্রামের গল্প মডেলে)'; } });
@@ -2161,7 +2243,7 @@ export function mount(root) {
     if (!thumbDirty.title) U.$('.thT', ep).value = (P.story.thumb && P.story.thumb.title) || P.story.title || '';
     if (!thumbDirty.sub) U.$('.thS', ep).value = (P.story.thumb && P.story.thumb.sub) || '';
   }
-  ep.addEventListener('input', (e) => { if (!e.target.classList.contains('thT') && !e.target.classList.contains('thS') && !e.target.classList.contains('thC')) invalidateExport(); const k = e.target.dataset.x; if (e.target.classList.contains('thC')) { P.settings.thumbColor = e.target.value; thumbColor = e.target.value; return; } if (['res', 'fps', 'format', 'quality', 'from', 'to'].includes(k)) { P.settings.export = { ...(P.settings.export || {}), [k]: e.target.value }; const eb = B('export'); if (eb) { delete eb.dataset.silentOk; eb.textContent = '● Export video (এক্সপোর্ট)'; } saveAutosave(true); } if (e.target.classList.contains('thT')) { thumbDirty.title = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.title = e.target.value; return; } if (e.target.classList.contains('thS')) { thumbDirty.sub = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.sub = e.target.value; return; } if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures' || k === 'episodeBadge') P.settings[k] = e.target.checked; if (k === 'episode') P.settings.episode = Math.max(1, Math.round(+e.target.value) || 1); draw(); });
+  ep.addEventListener('input', (e) => { if (!e.target.classList.contains('thT') && !e.target.classList.contains('thS') && !e.target.classList.contains('thC')) invalidateExport(); const k = e.target.dataset.x; if (e.target.classList.contains('thC')) { P.settings.thumbColor = e.target.value; thumbColor = e.target.value; return; } if (['res', 'fps', 'format', 'quality', 'from', 'to'].includes(k)) { P.settings.export = { ...(P.settings.export || {}), [k]: e.target.value }; const eb = B('export'); if (eb) { delete eb.dataset.silentOk; eb.textContent = '● Export video (এক্সপোর্ট)'; } saveAutosave(true); } if (e.target.classList.contains('thT')) { thumbDirty.title = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.title = e.target.value; return; } if (e.target.classList.contains('thS')) { thumbDirty.sub = true; if (!P.story.thumb) P.story.thumb = { title: '', sub: '' }; P.story.thumb.sub = e.target.value; return; } if (['subs', 'watermark', 'channel'].includes(k)) P.settings[k] = e.target.value; if (k === 'subSize') P.settings.subSize = +e.target.value; if (k === 'autoLook' || k === 'gestures' || k === 'episodeBadge' || k === 'subtitlesOn' || k === 'speechOn' || k === 'karaokeOn') { P.settings[k] = e.target.checked; saveAutosave(true); } if (k === 'episode') P.settings.episode = Math.max(1, Math.round(+e.target.value) || 1); draw(); });
   const XV = () => Object.fromEntries(U.$$('[data-x]', ep).map((el) => [el.dataset.x, el.value]));
   const bar = U.$('.ebar', ep);
   async function mixAudio(a, b, signal) { const sr = 44100; const len = Math.max(1, Math.round((b - a) * sr)); const oc = new OfflineAudioContext(2, len, sr); const { mix, sfxGain } = makeMix(oc); let any = (voiceMode === 'upload' && !!voice) || (voiceMode === 'ai' && vis().some((sc) => currentClip(sc) && sc.end > a && sc.start < b)); scheduleVoice(oc, mix, a, 0); if (music) { const src = oc.createBufferSource(); src.buffer = music; src.loop = true; const g = oc.createGain(); const mv = clampMusicVol(P.settings.musicVol); g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(mv, Math.min(1.2, b - a)); vis().forEach((sc) => { if (sc.end > a && sc.start < b) g.gain.setValueAtTime(mv * clamp(Number.isFinite(Number(sc.musicVol)) ? Number(sc.musicVol) : 1, 0, 1.5), Math.max(0, sc.start - a)); }); g.gain.setValueAtTime(mv, Math.max(Math.min(1.2, b - a), b - a - 1.5)); g.gain.linearRampToValueAtTime(0, b - a); const duck = oc.createGain(); scheduleDucking(oc, duck, a, 0, b); src.connect(g); g.connect(duck); duck.connect(mix); src.start(0, a % music.duration); any = true; } const beforeSfx = any; scheduleSfx(oc, sfxGain, a, b, 0); if (!beforeSfx && vis().some((sc) => sc.sfx && sc.sfx !== 'none' && sc.end > a && sc.start < b)) any = true; if (!any) return null; if (signal && signal.aborted) { const e = new Error('Cancelled'); e.name = 'AbortError'; throw e; } const rendered = oc.startRendering(); if (!signal) return rendered; return Promise.race([rendered, new Promise((_, reject) => { signal.addEventListener('abort', () => { const e = new Error('Cancelled'); e.name = 'AbortError'; reject(e); }, { once: true }); })]); }
