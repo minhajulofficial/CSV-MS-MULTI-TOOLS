@@ -17,6 +17,14 @@
     <priority>0.8</priority>
   </url>
 
+  <!-- SEO landing pages -->
+  <url>
+    <loc>https://csvtree.pro.bd/ai-metadata-generator</loc>
+    <lastmod>2026-12-30</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+
   <!-- Flagship tools -->
   <url>
     <loc>https://csvtree.pro.bd/tools/generator</loc>

@@ -218,6 +218,15 @@ export default function Landing() {
           <StockStrip studios={studios} />
           <LiveGallery studioCount={studios.length} />
           <PlatformStrip />
+          {/* SEO landing page is a static file (public/ai-metadata-generator),
+              so this must be a plain <a> full-page load, not a router <Link>. */}
+          <p className="my-6 text-center text-sm text-gray-500 dark:text-gray-400">
+            New to stock keywording? Read how the{' '}
+            <a href="/ai-metadata-generator" className="font-bold text-th-primary-dark dark:text-green-400 hover:underline">
+              AI Metadata Generator
+            </a>{' '}
+            creates titles, descriptions and ranked keywords for Adobe Stock, Shutterstock and Freepik.
+          </p>
           <ExtensionsPanel />
           <HowItWorks freeCredits={freePlan.credits} />
           <AdSlot slotId="dashboard-mid" />

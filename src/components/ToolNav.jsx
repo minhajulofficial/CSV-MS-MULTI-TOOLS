@@ -21,6 +21,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSiteSettings } from '../contexts/SettingsContext';
 import { useToolNav } from '../contexts/ToolNavContext';
 import { isAdmin, DEFAULT_TOOLS, TOOL_KEYS, getToolOrder, getToolSection, NAV_GROUPS } from '../services/userService';
+import { RedeemSidebarRow } from './TrialRedeemEntries';
 
 // Master list of all tools with route + icon. The group comes from the
 // admin settings (getToolSection) at render time, not from here.
@@ -179,6 +180,10 @@ export default function ToolNav() {
             <p className={`px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400 ${collapsed ? 'lg:hidden' : ''}`}>Resources</p>
             <ul className={`space-y-0.5 ${collapsed ? 'lg:px-1.5 px-2' : 'px-2'}`}>
               {RESOURCES.map((r) => <NavRow key={r.key} item={r} plain {...rowProps} />)}
+              {/* Redeem-code entry: signed-in non-admins only (self-
+                  gating on the real admin role, incl. regular Admins);
+                  opens the redeem modal. Admins see no change. */}
+              <RedeemSidebarRow collapsed={collapsed} onNavigate={close} />
             </ul>
           </div>
         </nav>

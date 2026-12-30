@@ -492,6 +492,13 @@ export function isPremium(userOrDoc) {
 //   trialClaimedAt / trialEndsAt: ISO strings — one-trial-per-user
 //     record (the server also keeps trialClaims/{uid}; clearing these
 //     from a client cannot re-arm a trial).
+//   everPaidOrPro / everPaidOrProAt / everPaidOrProSource: durable
+//     "ever held a paid/Pro/trial/redeem plan" marker. Trial is for
+//     new users only, so every non-free grant below sets it in the
+//     SAME write as the plan (payment approval goes through
+//     setUserPlan). Only a Super Admin full reset (server op
+//     admin-codes action=reset-trial-eligibility) clears it, stamping
+//     trialHistoryClearedAt. Never set/clear it from a user client.
 // Client calls live in src/services/redeemTrial.js; this file only
 // carries the settings defaults + expiry/reset guards in ensureUserDoc.
 export async function ensureUserDoc(user) {
@@ -516,6 +523,7 @@ export async function ensureUserDoc(user) {
       displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'User'),
       photoURL: user.photoURL || '',
       plan: 'free',
+      everPaidOrPro: false,
       credits: initialCredits,
       creditsLifetime: initialCredits,
       creditsUsed: 0,
@@ -785,9 +793,16 @@ export async function setUserPlan(uid, plan) {
     // Auto notification: plan activated (fire-and-forget).
     notifyPlanActivated(uid, userData.email || '', plan, credits, settings).catch(() => {});
     patch.planRenewalReminderSent = false;
+    // Durable trial-ineligibility marker, atomic with the grant.
+    patch.everPaidOrPro = true;
+    patch.everPaidOrProAt = new Date().toISOString();
+    patch.everPaidOrProSource = 'admin-grant';
+    patch.trialHistoryClearedAt = null;
   } else {
     patch.planExpiresAt = null;
     patch.planRenewalReminderSent = false;
+    patch.planSource = null;
+    // Downgrading to Free never clears everPaidOrPro.
   }
   await updateDoc(doc(db, 'users', uid), patch);
 }
@@ -834,6 +849,12 @@ export async function renewUserPlan(uid, planId) {
     }
   }
   patch.planStartedAt = serverTimestamp();
+  if (planId !== 'free') {
+    patch.everPaidOrPro = true;
+    patch.everPaidOrProAt = new Date().toISOString();
+    patch.everPaidOrProSource = 'admin-grant';
+    patch.trialHistoryClearedAt = null;
+  }
   await updateDoc(doc(db, 'users', uid), patch);
 }
 
@@ -854,7 +875,13 @@ export async function migrateUserToStudent(uid) {
 /** Any other paid plan → new Pro, keeping the user's current expiry and
  *  balance (plan id only — no credit or expiry change). */
 export async function migrateUserToProKeepExpiry(uid) {
-  await updateUserProfile(uid, { plan: 'pro' });
+  await updateUserProfile(uid, {
+    plan: 'pro',
+    everPaidOrPro: true,
+    everPaidOrProAt: new Date().toISOString(),
+    everPaidOrProSource: 'admin-grant',
+    trialHistoryClearedAt: null,
+  });
 }
 
 /** Expired plan → Free plan with zero credits, reset clock restarted so the
@@ -862,10 +889,16 @@ export async function migrateUserToProKeepExpiry(uid) {
 export async function migrateUserToFreeZero(uid) {
   await updateUserProfile(uid, {
     plan: 'free',
+    planSource: null,
     credits: 0,
     planExpiresAt: null,
     planRenewalReminderSent: false,
     lastCreditResetAt: serverTimestamp(),
+    // Was on a paid plan: permanently trial-ineligible.
+    everPaidOrPro: true,
+    everPaidOrProAt: new Date().toISOString(),
+    everPaidOrProSource: 'admin-grant',
+    trialHistoryClearedAt: null,
   });
 }
 
@@ -1092,8 +1125,10 @@ export const DEFAULT_SETTINGS = {
   // Free trial (trial + redeem round): a signed-in free user claims
   // the trial plan once via the server op=trial-claim — the grant is
   // written server-side, never from the client. Ships OFF; the admin
-  // enables and tunes it from Admin → Redeem & Trial. `claimWindowDays`
-  // 0 = any free user may claim once; >0 = account-age limit in days.
+  // enables and tunes it from Admin → Redeem & Trial. Trial is for
+  // new users only: anyone who ever held a paid/Pro/trial plan is
+  // always ineligible (server-enforced). `claimWindowDays` is the
+  // account-age limit in days; explicit 0 = no age limit.
   // Public-read safe (no secrets). Changing these affects future
   // claims only; running trials keep their end date.
   trial: {
@@ -1101,7 +1136,7 @@ export const DEFAULT_SETTINGS = {
     days: 3,
     credits: 500,
     planId: 'pro',
-    claimWindowDays: 0,
+    claimWindowDays: 30,
   },
   // Embed Metadata configuration. Controls which file types support
   // metadata embedding and which user tiers can use the feature.

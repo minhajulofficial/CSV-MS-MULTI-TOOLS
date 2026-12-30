@@ -23,8 +23,16 @@ module.exports = async (req, res) => {
         // Also clear users/{userId}.plan if this was the current plan (best-effort)
         if (data.userId) {
           const userRef = db.collection('users').doc(data.userId);
-          // Don't overwrite if user already has a newer active subscription
-          batch.update(userRef, { plan: 'free', updatedAt: new Date() });
+          // Don't overwrite if user already has a newer active subscription.
+          // Stamp everPaidOrPro: an expired plan still burns trial
+          // eligibility (trial is for new users only).
+          batch.update(userRef, {
+            plan: 'free',
+            everPaidOrPro: true,
+            everPaidOrProAt: now.toISOString(),
+            everPaidOrProSource: 'plan-expiry',
+            updatedAt: new Date(),
+          });
         }
       } else {
         const daysLeft = (endAt - now) / 86400000;
@@ -63,6 +71,10 @@ module.exports = async (req, res) => {
       if (!endAt || Number.isNaN(endAt.getTime()) || now < endAt) continue;
       userBatch.update(docSnap.ref, {
         plan: 'free',
+        // Expired paid/Pro/trial plan: permanently trial-ineligible.
+        everPaidOrPro: true,
+        everPaidOrProAt: now.toISOString(),
+        everPaidOrProSource: 'plan-expiry',
         // Clear the grant source (trial/redeem/purchase) so a stale
         // 'trial' source can never suppress the free monthly top-up.
         planSource: null,

@@ -19,6 +19,7 @@ import NotificationPopup, { useUnreadNotifications } from './popups/Notification
 import DeveloperBioPopup from './popups/DeveloperBioPopup';
 import TutorialModal from './popups/TutorialModal';
 import PopoverBackdrop from './popups/PopoverBackdrop';
+import { TrialNavButton, TrialClaimModal } from './TrialRedeemEntries';
 
 export default function Topbar({
   sidebarCollapsed,
@@ -40,6 +41,7 @@ export default function Topbar({
   const [notifOpen, setNotifOpen] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
   const [tutOpen, setTutOpen] = useState(false);
+  const [trialModalOpen, setTrialModalOpen] = useState(false);
   const { unread } = useUnreadNotifications();
 
   const admin = !!isAdminUser;
@@ -131,6 +133,10 @@ export default function Topbar({
                 : <a key="pricing" href={prUrl} target="_blank" rel="noopener noreferrer" className={linkCls}>Pricing</a>;
             })()
           )}
+          {/* Free-trial entry: self-gating, renders only for signed-in
+              users the server reports as trial-eligible (new users);
+              claimed / ever-Pro / admin / signed-out see nothing. */}
+          <TrialNavButton variant="nav" />
           {header.showDiscordLink !== false && header.discordUrl && (
             <a
               href={header.discordUrl}
@@ -279,6 +285,9 @@ export default function Topbar({
                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400 font-bold uppercase flex items-center gap-1"><Coins size={9}/> {docLoading ? '…' : credits}</span>
                       </div>
                     </div>
+                    {/* Same eligible-only trial entry for small screens,
+                        where the top nav links are hidden. */}
+                    <TrialNavButton variant="menu" onOpen={() => { setProfileOpen(false); setTrialModalOpen(true); }} />
                     <Link to="/credits" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
                       <CreditCard size={13} /> Credits
                     </Link>
@@ -321,6 +330,14 @@ export default function Topbar({
       </header>
 
       {tutOpen && <TutorialModal onClose={() => setTutOpen(false)} />}
+      {/* Claim modal for the profile-menu trial entry (the button
+          unmounts when the menu closes, so it cannot host this). */}
+      {trialModalOpen && (
+        <TrialClaimModal
+          onClose={() => setTrialModalOpen(false)}
+          onClaimError={() => setTrialModalOpen(false)}
+        />
+      )}
     </>
   );
 }

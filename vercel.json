@@ -4,6 +4,8 @@
     { "source": "/api/onboarding-complete", "destination": "/api/ai-pool?op=complete" },
     { "source": "/api", "destination": "/index.html" },
     { "source": "/api/", "destination": "/index.html" },
+    { "source": "/ai-metadata-generator", "destination": "/ai-metadata-generator/index.html" },
+    { "source": "/ai-metadata-generator/", "destination": "/ai-metadata-generator/index.html" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "crons": [

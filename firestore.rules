@@ -46,7 +46,11 @@ service cloud.firestore {
     // flow can do that.
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
-      allow create: if isOwner(uid);
+      // A new user doc must not be born with a paid/Pro history marker
+      // or a history-clear stamp (server/admin-written only).
+      allow create: if isOwner(uid)
+        && request.resource.data.get('everPaidOrPro', false) != true
+        && !('trialHistoryClearedAt' in request.resource.data);
       allow update: if isAdmin() || (
         isOwner(uid) &&
         !('plan' in request.resource.data.diff(resource.data).affectedKeys()) &&
@@ -61,6 +65,13 @@ service cloud.firestore {
         !('trialClaimedAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
         !('trialEndsAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
         !('planSource' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        // everPaidOrPro marker + history-clear stamp: admin/server only.
+        // Clearing the marker from a client must never re-arm a trial
+        // for someone who already held a paid/Pro plan.
+        !('everPaidOrPro' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('everPaidOrProAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('everPaidOrProSource' in request.resource.data.diff(resource.data).affectedKeys()) &&
+        !('trialHistoryClearedAt' in request.resource.data.diff(resource.data).affectedKeys()) &&
         (
           !('credits' in request.resource.data.diff(resource.data).affectedKeys()) ||
           request.resource.data.credits <= resource.data.get('credits', request.resource.data.credits)
