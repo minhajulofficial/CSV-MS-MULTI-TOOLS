@@ -4,9 +4,9 @@ import { U } from './core';
 import {
   WW, WH, GROUND, SKINS, HAIR, OUTFITS, BOTTOMS, EXPR, POSES, AGES, BGS, ICONS, PARTICLES, PROPS,
   BODIES, HEIGHTS, FACE_SHAPES, EYE_STYLES, BROW_STYLES, NOSE_STYLES, HATS, GLASSES_STYLES, EARRINGS, NECKLACES, SHOES, SPECIES, BEARDS,
-  newChar, drawChar, drawBg, drawLight, drawIcon, drawParticles, isOutdoor, ANIMATED_BGS, mouthShapeFor,
+  newChar, drawChar, drawBg, drawLight, drawIcon, drawParticles, drawSceneElements, SCENE_ELEMENT_IDS, isOutdoor, ANIMATED_BGS, mouthShapeFor,
 } from './cartoon_art';
-import { VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, ttsPinnedNarrator, resetNarratorPins, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, MODEL_TYPES, MODEL_TYPE_GROUPS, detectGenreKey, inferSceneBg, rotatedBg, parseSrtCues, buildSrtScenePlan, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError, mentionsName, parseInfoNumber } from './cartoon_ai';
+import { VOICES, aiOutline, aiPart, aiCharacter, aiImproveLine, tts, ttsPinnedNarrator, resetNarratorPins, hasVoiceSource, voiceKeyInfo, seoForCompletedStory, targetLineCount, partTargetLines, estimateLineSeconds, estimateSceneSeconds, estimateScenesDuration, dedupeNearDuplicates, MODEL_TYPES, MODEL_TYPE_GROUPS, detectGenreKey, inferSceneBg, extractSceneElements, lineActionPose, emotionToExpr, castVoiceForCharacter, castVoiceStyleFor, repairVoiceStyle, parseSrtCues, buildSrtScenePlan, sanitizeLook, uniqueCharName, pickUnusedVoice, isStoppedError, mentionsName, parseInfoNumber } from './cartoon_ai';
 import { runVoiceBatch } from './cartoon_tts';
 import { DEMO_STORIES } from './cartoon_demos';
 import { DEMO_VOICE_ASSETS, demoVoiceAsset, demoVoiceHash } from './cartoon_demo_voice';
@@ -20,7 +20,7 @@ const LAYOUTS = { icons: 'Icon row (আইকন সারি)', bullets: 'Bulle
 const TYPES = { story: 'Story scene (গল্পের দৃশ্য)', chat: 'Phone chat (ফোন চ্যাট)', info: 'Info / accounts (ইনফো)', title: 'Title card (টাইটেল কার্ড)', outro: 'Outro (subscribe · শেষ)' };
 const SUBS = { auto: 'By model (auto · অটো)', bubble: 'Speech bubble (স্পিচ বাবল)', bottom: 'Bottom subtitles (সাবটাইটেল)', karaoke: 'Big captions (word highlight · ক্যাপশন)', none: 'None (কিছু না)' };
 const EXPR_BN = { neutral: 'Neutral (স্বাভাবিক)', happy: 'Happy (হাসি)', laugh: 'Big laugh (অট্টহাসি)', sad: 'Sad (দুঃখ)', cry: 'Crying (কান্না)', angry: 'Angry (রাগ)', surprised: 'Surprised (অবাক)', scared: 'Scared (ভয়)', worried: 'Worried (চিন্তিত)', thinking: 'Thinking (ভাবনা)', sleepy: 'Sleepy (ঘুম ঘুম)', creepy: 'Creepy smile (ভৌতিক হাসি)' };
-const POSE_BN = { idle: 'Standing (দাঁড়িয়ে)', talk: 'Talking pose (কথা বলা)', point: 'Pointing (আঙুল দেখানো)', wave: 'Waving (হাত নাড়া)', think: 'Thinking (চিন্তা)', hips: 'Hands on hips (কোমরে হাত)', handsUp: 'Both hands up (হাত উপরে)', shrug: 'Shrug (কাঁধ ঝাঁকানো)', pray: 'Praying (দোয়া)', phone: 'On phone (ফোনে)', cry: 'Wiping eyes (চোখ মোছা)', arms: 'Arms folded (হাত ভাঁজ)', run: 'Running (দৌড়)', sit: 'Sitting (বসা)', lie: 'Lying (শোয়া)', bag: 'Bag on shoulder (কাঁধে ব্যাগ)', umbrella: 'Holding umbrella (ছাতা)' };
+const POSE_BN = { idle: 'Standing (দাঁড়িয়ে)', talk: 'Talking pose (কথা বলা)', point: 'Pointing (আঙুল দেখানো)', wave: 'Waving (হাত নাড়া)', think: 'Thinking (চিন্তা)', hips: 'Hands on hips (কোমরে হাত)', handsUp: 'Both hands up (হাত উপরে)', shrug: 'Shrug (কাঁধ ঝাঁকানো)', pray: 'Praying (দোয়া)', phone: 'On phone (ফোনে)', cry: 'Wiping eyes (চোখ মোছা)', arms: 'Arms folded (হাত ভাঁজ)', walk: 'Walking (হাঁটা)', run: 'Running (দৌড়)', dance: 'Dancing (নাচ)', hug: 'Hugging (জড়িয়ে ধরা)', eat: 'Eating / drinking (খাওয়া)', read: 'Reading / writing (পড়া/লেখা)', sit: 'Sitting (বসা)', lie: 'Lying (শোয়া)', bag: 'Bag on shoulder (কাঁধে ব্যাগ)', umbrella: 'Holding umbrella (ছাতা)' };
 const PRESETS = {
   'বাবা': { age: 'old', hair: 'bald', hairColor: '#e6e6e6', outfit: 'panjabi', top: '#f1ece0', bottom: 'lungi', bottomColor: '#3f6a8f', beard: 'white', glasses: true },
   'শিক্ষক': { age: 'adult', hair: 'side', outfit: 'panjabi', top: '#e8dfc8', bottom: 'pajama', bottomColor: '#ffffff', beard: 'mustache', glasses: true, prop: 'redpen' },
@@ -120,7 +120,7 @@ const selAfterDelete = (i, remaining) => (remaining <= 0 ? 0 : clamp(i, 0, remai
 // Canonical duration model lives in cartoon_ai.js — every panel and
 // the timeline derive from it, so estimates can never disagree.
 const estDur = (txt) => estimateLineSeconds(txt);
-const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', bgColor: '#e9e1cf', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', sfxVol: 1, particles: 'auto', type: 'story', frame: 'auto', durManual: false, subtitlesOn: 'auto', speechOn: 'auto', karaokeOn: 'auto', info: { title: '', layout: 'icons', lines: '' }, chat: { kind: 'group', title: '', members: '', messages: [] }, ...o });
+const baseScene = (o) => ({ id: sid(), start: 0, end: 3, text: '', speaker: '', emotion: '', cast: [], bg: 'yard', bgColor: '#e9e1cf', light: 'day', cam: 'auto', trans: 'cut', sfx: 'none', sfxVol: 1, particles: 'auto', type: 'story', frame: 'auto', durManual: false, subtitlesOn: 'auto', speechOn: 'auto', karaokeOn: 'auto', elements: [], place: '', info: { title: '', layout: 'icons', lines: '' }, chat: { kind: 'group', title: '', members: '', messages: [] }, ...o });
 const bnNum = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
 
 // __PURE_HELPERS_START__
@@ -613,6 +613,9 @@ export function demoVoiceAssignments(chars, voices, model, narratorVoice) {
     const mascot = !!(ch && (ch.rig === 'stick' || ch.species === 'robot'));
     let pool; let offset; let voiceStyle;
     if (ghost) { pool = female; offset = 3; voiceStyle = 'eerie whispering ghost, slow, unsettling'; }
+    else if (ch && ['cat', 'bird'].includes(ch.species)) { pool = female; offset = 5; voiceStyle = castVoiceStyleFor(ch); }
+    else if (ch && ['cow', 'robot'].includes(ch.species)) { pool = male; offset = 5; voiceStyle = castVoiceStyleFor(ch); }
+    else if (ch && ch.species && ch.species !== 'human') { pool = ch.female ? female : male; offset = 5; voiceStyle = castVoiceStyleFor(ch); }
     else if (age === 'baby' || age === 'child') { pool = female; offset = 1; voiceStyle = 'young child, bright, playful, higher pitch'; }
     else if (age === 'teen') { pool = ch && ch.female ? female : male; offset = 2; voiceStyle = 'young teen, energetic, natural'; }
     else if (age === 'old') { pool = ch && ch.female ? female : male; offset = 4; voiceStyle = ch && ch.female ? 'elderly woman, warm, slow, gentle' : 'elderly man, deep, slow, gentle'; }
@@ -1235,7 +1238,7 @@ export function presetVoiceStyle(name, preset = {}) {
   if (preset.age === 'teen') return 'young teen, energetic, natural';
   if (preset.age === 'old') return preset.female ? 'elderly woman, warm, slow, gentle' : 'elderly man, deep, slow, gentle';
   if (preset.species === 'robot') return 'robotic, flat, mechanical';
-  return preset.female ? 'warm adult woman, natural' : 'warm adult man, natural';
+  return castVoiceStyleFor({ ...preset, name });
 }
 // B15: card preview = first story scene that actually shows characters.
 export function demoPreviewSceneIndex(scenes) {
@@ -1798,7 +1801,7 @@ export function mount(root) {
     // stored cast x is untouched, so switching model restores the layout.
     const village = P.model === 'village';
     const waist = (sc.frame === 'waist' || (village && sc.frame !== 'full')) && pos.length >= 1 && pos.length <= 2
-      && pos.every((q) => q.walk == null && !['run', 'lie', 'sit'].includes(q.k.pose));
+      && pos.every((q) => q.walk == null && !['run', 'walk', 'dance', 'lie', 'sit', 'eat', 'read'].includes(q.k.pose));
     const frameAspect = W >= H && Math.abs(W / H - 16 / 9) < 0.01 ? '16:9' : W < H && Math.abs(W / H - 9 / 16) < 0.01 ? '9:16' : Math.abs(W / H - 1) < 0.01 ? '1:1' : Math.abs(W / H - 4 / 5) < 0.01 ? '4:5' : aspect();
     const maxCastSize = Math.max(1, ...pos.map((q) => clamp(Number(q.k.size) || 1, 0.6, 1.5)));
     const layout = castLayoutForAspect(pos.map((q) => q.x / WW), frameAspect, waist ? { baseScale: pos.length === 2 ? 1.62 : 2.05, halfAt1: 82, maxSize: maxCastSize } : { maxSize: maxCastSize });
@@ -1821,8 +1824,16 @@ export function mount(root) {
     const heads = {}; const talking = talkAt(sc, tt);
     // waist-up crop: legs/feet are clipped where the karaoke backing sits
     if (waist) { c.save(); c.beginPath(); c.rect(-200, -200, WW + 400, 916); c.clip(); }
+    drawSceneElements(c, sc.elements, tt, { ground: GROUND });
     pos.forEach((q) => {
-      const ch = charById(q.k.cid); if (!ch) return; const seed = (ch.id.charCodeAt(1) || 3) * 0.37; const blink = ((tt + seed) % 3.6) < 0.13; const isSp = sc.speaker === ch.id;
+      const ch = charById(q.k.cid); if (!ch) return;
+      // walk/run actually travel a little across the scene (looping
+      // ±70 world units, direction-aware) instead of running on the spot
+      if (q.walk == null && (q.k.pose === 'walk' || q.k.pose === 'run')) {
+        const speed = q.k.pose === 'run' ? 0.55 : 0.32;
+        const ph = ((local * speed) % 2 + 2) % 2;
+        q.x += (ph < 1 ? -70 + ph * 140 : 70 - (ph - 1) * 140) * (q.dir || 1);
+      } const seed = (ch.id.charCodeAt(1) || 3) * 0.37; const blink = ((tt + seed) % 3.6) < 0.13; const isSp = sc.speaker === ch.id;
       let pose = q.walk != null ? 'idle' : q.k.pose; if (S.gestures && isSp && pose === 'idle' && talking > 0.05) pose = Math.floor((local + seed) / 1.7) % 3 === 1 ? 'talk' : 'idle';
       const mouth = isSp && talking > 0.08 ? mouthShapeFor(talking, tt, seed) : undefined;
       const r = drawChar(c, ch, q.x, (waist ? GROUND + 48 : GROUND) + (Number(q.k.y) || 0), layout.scale * clamp(Number(q.k.size) || 1, 0.6, 1.5), { expr: q.k.expr, pose, talk: isSp ? talking : 0, mouth, blink, dir: q.dir, t: tt, walk: q.walk, nod: isSp, cel: village }); heads[ch.id] = r;
@@ -2677,6 +2688,8 @@ export function mount(root) {
       if (!['auto', 'bubble', 'bottom', 'karaoke', 'none'].includes(sc.subs)) sc.subs = 'auto';
       if (!/^#[0-9a-f]{6}$/i.test(sc.bgColor || '')) sc.bgColor = '#e9e1cf';
       sc.text = String(sc.text || ''); sc.emotion = String(sc.emotion || '');
+      sc.elements = (Array.isArray(sc.elements) ? sc.elements : []).filter((id) => SCENE_ELEMENT_IDS.includes(id)).slice(0, 4);
+      sc.place = String(sc.place || '');
       sc.subText = typeof sc.subText === 'string' ? sc.subText : sc.subText == null ? '' : String(sc.subText);
       sc.overlay = typeof sc.overlay === 'string' ? sc.overlay : sc.overlay == null ? '' : String(sc.overlay);
       if (sc.speaker && !(chars || []).some((c) => c.id === sc.speaker)) sc.speaker = '';
@@ -2690,6 +2703,14 @@ export function mount(root) {
         size: Number.isFinite(Number(k.size)) ? clamp(Number(k.size), 0.6, 1.5) : 1,
         y: Number.isFinite(Number(k.y)) ? clamp(Number(k.y), -80, 80) : 0,
       }));
+      // speaker + mentioned characters can never be missing (repair)
+      if (sc.type === 'story') {
+        const need = [];
+        if (sc.speaker) need.push(sc.speaker);
+        (chars || []).forEach((ch) => { if (ch.id !== sc.speaker && mentionsName(sc.text, ch.name)) need.push(ch.id); });
+        need.forEach((cid) => { if (!sc.cast.some((k) => k.cid === cid)) sc.cast.push({ cid, x: null, expr: 'neutral', pose: cid === sc.speaker ? 'talk' : 'idle', dir: 1, enter: 'none', size: 1, y: 0 }); });
+        if (!sc.elements.length) sc.elements = extractSceneElements(sc.text);
+      }
       const slots = layoutX(Math.max(1, sc.cast.length));
       sc.cast.forEach((k, i) => { if (k.x == null) k.x = slots[i]; });
       const infoIn = sc.info && typeof sc.info === 'object' ? sc.info : {};
@@ -2819,13 +2840,16 @@ export function mount(root) {
     const female = (c.look && c.look.female != null) ? !!c.look.female : c.gender === 'female';
     look.female = female;
     if (female) look.beard = 'none';
-    const pool = female ? VOICES.female : VOICES.male;
+    const name = uniqueCharName(c.name || 'Character', existing.map((x) => x.name));
+    const cast = castVoiceForCharacter({ name, role: c.role || '', gender: female ? 'female' : 'male', look },
+      existing.map((x) => x.voice), P.settings && P.settings.narratorVoice);
     return newChar({
       ...look,
-      name: uniqueCharName(c.name || 'Character', existing.map((x) => x.name)),
+      name,
       rig: targetModel === 'explainer' && !look.ghost ? 'stick' : 'round', // B1/B10: ghost never stick
-      voice: pickUnusedVoice(pool, existing.map((x) => x.voice), i),
-      voiceStyle: c.voiceStyle || '', role: c.role || '',
+      voice: cast.voice,
+      voiceStyle: repairVoiceStyle({ name, role: c.role || '', gender: female ? 'female' : 'male', look }, c.voiceStyle || '') || cast.voiceStyle,
+      role: c.role || '',
     });
   }
   function storyPreviewHtml() {
@@ -2966,7 +2990,7 @@ export function mount(root) {
           if (scn.type === 'chat' && scn.chat) {
             const bg = BGS[scn.bg] ? scn.bg : stt.lastBg || 'yard'; const light = LIGHTS[scn.light] ? scn.light : 'day';
             const castSeen = new Set();
-            const castIn = (scn.cast || []).map((k) => byName(k.name)).filter((ch) => ch && !castSeen.has(ch.id) && castSeen.add(ch.id)).slice(0, 3);
+            const castIn = (scn.cast || []).map((k) => byName(k.name)).filter((ch) => ch && !castSeen.has(ch.id) && castSeen.add(ch.id));
             const cast = (castIn.length ? castIn : chars.slice(0, 1)).map((ch) => ({ cid: ch.id, x: 0.5, expr: 'sad', pose: 'phone', dir: 1, enter: 'none' }));
             stt.lastLight = light; stt.prevCastIds = cast.map((k) => k.cid);
             const messages = (Array.isArray(scn.chat.messages) ? scn.chat.messages : []).filter((m) => m && m.text).slice(0, 5)
@@ -2997,16 +3021,18 @@ export function mount(root) {
                 : stt.prevCastIds.length && !stt.prevCastIds.includes(cid) && cast.length > 0 ? (cast.length % 2 ? 'right' : 'left') : 'none';
               cast.push({ cid, x: 0.5, expr, pose, dir: 1, enter: staged });
             };
-            if (spk) { const own = castIn.find((k) => k.ch.id === spk.id); pushCast(spk.id, own ? own.expr : 'neutral', own ? own.pose : 'talk', own ? own.enter : 'none'); }
-            // Only who is present in THIS line: mentioned characters,
-            // plus the other speaker of this beat as listener. The
-            // full scene cast no longer stands in every frame.
-            castIn.forEach((k) => { if (mentionsName(l.text, k.ch.name)) pushCast(k.ch.id, k.expr, k.pose, k.enter); });
-            if (spk) { const other = lines.map((x) => byName(x.speaker)).find((ch) => ch && ch.id !== spk.id); if (other && cast.length < 2) { const own = castIn.find((k) => k.ch.id === other.id); pushCast(other.id, own ? own.expr : 'neutral', own ? own.pose : 'idle', own ? own.enter : 'none'); } }
+            const linePose = lineActionPose(l.emotion, l.text) || (spk && scn.action ? lineActionPose('', scn.action) : null);
+            const lineExpr = emotionToExpr(l.emotion, l.text);
+            if (spk) { const own = castIn.find((k) => k.ch.id === spk.id); pushCast(spk.id, lineExpr || (own ? own.expr : 'neutral'), linePose || (own && own.pose !== 'idle' ? own.pose : 'talk'), own ? own.enter : 'none'); }
+            // EVERYONE present in this line stays in frame: mentioned
+            // characters (even if AI cast forgot them), AI present
+            // list, and the other speaker as listener. No cap slice.
+            chars.forEach((ch) => { if ((!spk || ch.id !== spk.id) && mentionsName(l.text, ch.name)) { const own = castIn.find((k) => k.ch.id === ch.id); pushCast(ch.id, own ? own.expr : 'neutral', own ? own.pose : 'idle', own ? own.enter : 'none'); } });
+            if (li === 0) castIn.forEach((k) => pushCast(k.ch.id, k.expr, k.pose, k.enter));
+            if (spk) { const other = lines.map((x) => byName(x.speaker)).find((ch) => ch && ch.id !== spk.id); if (other) { const own = castIn.find((k) => k.ch.id === other.id); pushCast(other.id, own ? own.expr : 'neutral', own ? own.pose : 'idle', own ? own.enter : 'none'); } }
             if (!cast.length && castIn[0]) pushCast(castIn[0].ch.id, castIn[0].expr, castIn[0].pose, castIn[0].enter);
             if (!cast.length && chars[0]) pushCast(chars[0].id, 'neutral', 'idle');
-            cast = cast.slice(0, village ? 2 : 3);
-            const s = baseScene({ text: l.text, speaker: village ? '' : spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, cam: CAMS[scn.cam] ? scn.cam : 'auto', particles: scn.particles || 'auto', sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: li === 0 ? transitionForChange({ village, prevBg: stt.lastBg, bg, prevLight: stt.lastLight, light }) : 'cut' }); // C7
+            const s = baseScene({ text: l.text, speaker: village ? '' : spk ? spk.id : '', emotion: l.emotion || '', bg, light, cast, elements: extractSceneElements(l.text, li === 0 ? scn.elements : []), place: scn.place || '', cam: CAMS[scn.cam] ? scn.cam : 'auto', particles: scn.particles || 'auto', sfx: li === 0 && SFX[scn.sfx] ? scn.sfx : 'none', trans: li === 0 ? transitionForChange({ village, prevBg: stt.lastBg, bg, prevLight: stt.lastLight, light }) : 'cut' }); // C7
             relayout(s); out.push(s); stt.prevCastIds = cast.map((k) => k.cid);
           });
           stt.lastBg = bg; stt.lastLight = light; const ll = lines[lines.length - 1]; if (ll) stt.prevTail = ll.text;
@@ -3063,7 +3089,7 @@ export function mount(root) {
     const big = U.$('.bigav', cp); const paintBig = () => { if (!big || !ch) return; const x = big.getContext('2d'); x.clearRect(0, 0, 300, 420); drawChar(x, ch, 150, 405, 1.12, { expr: U.$('.tryE', cp).value, pose: 'idle', t: 0.4, cel: P.model === 'village' }); }; paintBig();
     U.$$('[data-ch]', cp).forEach((b) => { b.onclick = () => { selChar = b.dataset.ch; renderChars(); }; });
     const descEl = U.$('.aiDesc', cp); if (descEl) descEl.oninput = (e) => { aiCharDesc = e.target.value; };
-    U.$$('[data-pre]', cp).forEach((b) => { b.onclick = () => { const pr = PRESETS[b.dataset.pre]; const c2 = newChar({ ...pr, rig: pr.rig || (P.model === 'explainer' && !pr.ghost ? 'stick' : 'round'), name: uniqueCharName(b.dataset.pre, P.chars.map((x) => x.name)), voice: pickUnusedVoice(pr.female ? VOICES.female : VOICES.male, P.chars.map((x) => x.voice), P.chars.length), voiceStyle: presetVoiceStyle(b.dataset.pre, pr) }); P.chars.push(c2); selChar = c2.id; invalidateExport(); const sc0 = vis()[selScene] && vis()[selScene].type === 'story' ? vis()[selScene] : vis().find((s) => s.type === 'story'); let castNote = 'Add them to a scene cast in step 5 to see them. (ধাপ ৫-এ দৃশ্যে যোগ করুন)'; if (sc0 && !(sc0.cast || []).some((k) => k.cid === c2.id) && (sc0.cast || []).length < 3) { sc0.cast = [...(sc0.cast || []), { cid: c2.id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }]; relayout(sc0); castNote = 'Added to the current scene cast so you can see them — adjust in step 5. (বর্তমান দৃশ্যে যোগ হয়েছে)'; } renderChars(); renderScenes(); draw(); st.textContent = `✓ ${c2.name} added with voice style “${c2.voiceStyle}”. ${castNote}`; }; });
+    U.$$('[data-pre]', cp).forEach((b) => { b.onclick = () => { const pr = PRESETS[b.dataset.pre]; const c2 = newChar({ ...pr, rig: pr.rig || (P.model === 'explainer' && !pr.ghost ? 'stick' : 'round'), name: uniqueCharName(b.dataset.pre, P.chars.map((x) => x.name)), voice: castVoiceForCharacter({ ...pr, name: b.dataset.pre }, P.chars.map((x) => x.voice), P.settings.narratorVoice).voice, voiceStyle: presetVoiceStyle(b.dataset.pre, pr) }); P.chars.push(c2); selChar = c2.id; invalidateExport(); const sc0 = vis()[selScene] && vis()[selScene].type === 'story' ? vis()[selScene] : vis().find((s) => s.type === 'story'); let castNote = 'Add them to a scene cast in step 5 to see them. (ধাপ ৫-এ দৃশ্যে যোগ করুন)'; if (sc0 && !(sc0.cast || []).some((k) => k.cid === c2.id) && (sc0.cast || []).length < 3) { sc0.cast = [...(sc0.cast || []), { cid: c2.id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }]; relayout(sc0); castNote = 'Added to the current scene cast so you can see them — adjust in step 5. (বর্তমান দৃশ্যে যোগ হয়েছে)'; } renderChars(); renderScenes(); draw(); st.textContent = `✓ ${c2.name} added with voice style “${c2.voiceStyle}”. ${castNote}`; }; });
     U.$$('[data-skin]', cp).forEach((b) => { b.onclick = () => { ch.skin = b.dataset.skin; invalidateExport(); renderChars(); draw(); }; });
     B('aiChar').onclick = async (e) => { const d = U.$('.aiDesc', cp).value.trim(); if (!d || aiCharRunning) return; aiCharRunning = true; e.target.disabled = true; st.textContent = 'AI is designing the character…'; try { const j = await aiCharacter(d, (n) => { st.textContent = `AI character… (${n})`; }); const c2 = charFromAi(j, P.chars.length); P.chars.push(c2); selChar = c2.id; aiCharDesc = ''; invalidateExport(); renderChars(); renderScenes(); st.textContent = `✓ ${c2.name} created`; } catch (err) { st.textContent = `Problem: ${err.message}`; } finally { aiCharRunning = false; e.target.disabled = false; } };
     const ced = U.$('.ced', cp);
@@ -3368,6 +3394,7 @@ export function mount(root) {
       <div class="row" style="flex-wrap:wrap"><label style="flex:1">Subtitles — this scene (সাবটাইটেল)<select data-s="subtitlesOn" ${dis(capDead.subtitles)}>${opt(['auto', 'on', 'off'], sc.subtitlesOn || 'auto', { auto: 'Follow global (গ্লোবাল)', on: 'ON (চালু)', off: 'OFF (বন্ধ)' })}</select></label><label style="flex:1">Floating speech — this scene (স্পিচ বাবল)<select data-s="speechOn" ${dis(capDead.speech)}>${opt(['auto', 'on', 'off'], sc.speechOn || 'auto', { auto: 'Follow global (গ্লোবাল)', on: 'ON (চালু)', off: 'OFF (বন্ধ)' })}</select></label><label style="flex:1">Karaoke — this scene (ক্যাপশন)<select data-s="karaokeOn" ${dis(capDead.karaoke)}>${opt(['auto', 'on', 'off'], sc.karaokeOn || 'auto', { auto: 'Follow global (গ্লোবাল)', on: 'ON (চালু)', off: 'OFF (বন্ধ)' })}</select></label></div>
       <label>Caption text if different from dialogue (আলাদা ক্যাপশন লেখা)<input data-s="subText" ${dis(capDead.subText)} value="${U.esc(sc.subText || '')}" placeholder="Empty = same as dialogue (খালি = ডায়লগই)"></label>
       <label>Top overlay text (উপরে বড় লেখা)<input data-s="overlay" value="${U.esc(sc.overlay || '')}" placeholder="Example: ৩ বছর পর… (3 years later…)"></label>
+      ${sc.type === 'story' ? `<label>Animals / props in this scene (প্রাণী/জিনিস — comma list)<input data-s="elementsText" value="${U.esc((sc.elements || []).join(', '))}" placeholder="cat, boat, book, ball…"></label><div class="small muted">Available: ${SCENE_ELEMENT_IDS.join(', ')}. Auto-direct fills these from the dialogue. (ডায়লগ থেকে অটো আসে।)</div>` : ''}
       <div class="small muted">Scene time: ${fmt(sc.start)} → ${fmt(sc.end)} (${(sc.end - sc.start).toFixed(1)}s) — edit duration above; start follows the previous scene. (দৃশ্যের সময়)</div>
       <div class="small muted" style="font-weight:700">🎬 Transition & sound (ট্রানজিশন ও সাউন্ড)</div>
       <div class="row"><label style="flex:1">Transition (ট্রানজিশন)<select data-s="trans">${opt(Object.keys(TRANS), sc.trans, TRANS)}</select></label><label style="flex:1">Sound (সাউন্ড)<select data-s="sfx">${opt(Object.keys(SFX), sc.sfx, SFX)}</select></label><label>Volume (ভলিউম)<input type="range" data-s="sfxVol" min="0" max="1" step="0.05" value="${sc.sfxVol == null ? 1 : sc.sfxVol}" style="width:80px"></label><button class="sec small" data-a="sfxPrev" style="align-self:flex-end">▶ Hear (শুনুন)</button></div></div>
@@ -3402,9 +3429,10 @@ export function mount(root) {
     const sed = U.$('.sed', sp);
     const durAutoBtn = U.$('[data-a="durAuto"]', sp); if (durAutoBtn) durAutoBtn.onclick = () => { sc.durManual = false; invalidateExport(); retimeAll(); renderScenes(); draw(); };
     const sfxPrevBtn = U.$('[data-a="sfxPrev"]', sp); if (sfxPrevBtn) sfxPrevBtn.onclick = () => { if (!sc.sfx || sc.sfx === 'none') { st.textContent = 'Pick a sound first. (আগে সাউন্ড বাছুন।)'; return; } const ac = new AudioContext(); ac.resume(); const { sfxGain } = makeMix(ac); const dur = Math.max(0.1, sc.end - sc.start); playSfx(ac, sfxGain, sc.sfx, ac.currentTime + 0.03, dur, sc.sfxVol); setTimeout(() => ac.close(), Math.min(4500, dur * 1000 + 300)); };
-    sed.addEventListener('input', (e) => { invalidateExport(); const k = e.target.dataset.s; const ik = e.target.dataset.i; const ck = e.target.dataset.c; if (k === 'dur') { const d = +e.target.value; if (!Number.isFinite(d) || d < 0.5) return; sc.durManual = true; sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k) { sc[k] = k === 'sfxVol' || k === 'musicVol' ? +e.target.value : e.target.value; if (k === 'text' || k === 'emotion' || k === 'speaker' || k === 'type') retimeAll(); if (k === 'musicVol') rescheduleLiveMusic(); draw(); /* text/emotion/speaker edits make the clip stale via currentClip, editing back revives it (C-1); retime refits duration to the new estimate (audit-2 #5) */ } if (ik) { sc.info[ik] = e.target.value; draw(); } if (ck) { if (!sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] }; if (ck === 'messages') sc.chat.messages = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const mm = x.match(/^([^:：]{1,24})[:：]\s*(.*)$/); return mm ? { name: mm[1].trim(), text: mm[2].trim(), mine: mm[1].trim() === 'আমি' } : { name: 'আমি', text: x, mine: true }; }); else sc.chat[ck] = e.target.value; draw(); } });
-    sed.addEventListener('change', (e) => { invalidateExport(); const k = e.target.dataset.s; if (k === 'dur') { renderScenes(); draw(); return; } if (k === 'subs' || k === 'subtitlesOn' || k === 'speechOn' || k === 'karaokeOn') { renderScenes(); draw(); return; } if (k === 'type' || k === 'speaker' || k === 'bg' || k === 'frame' || k === 'sfx') { retimeAll(); if (k === 'speaker' && sc.speaker && sc.type === 'story' && !sc.cast.some((q) => q.cid === sc.speaker)) { if (P.model === 'village' && sc.cast.length >= 2) sc.cast = sc.cast.slice(0, 1); sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } if (k === 'sfx' && sfxPrevBtn && sc.sfx !== 'none') sfxPrevBtn.onclick(); renderScenes(); draw(); } if (k === 'text' || k === 'emotion') { retimeAll(); renderScenes(); if (playing) startAudio(); draw(); } });
-    U.$$('[data-cc]', sp).forEach((row) => { const cid = row.dataset.cc; row.addEventListener('input', (e) => { const kk = e.target.dataset.k; if (!kk) return; invalidateExport(); if (kk === 'in') { if (e.target.checked && P.model === 'village' && sc.type === 'story' && sc.cast.length >= 2 && !sc.cast.some((q) => q.cid === cid)) { e.target.checked = false; st.textContent = '⚠ Village Story scenes show at most 2 characters (waist-up framing) — untick one first. (গ্রামের গল্পে সর্বোচ্চ ২ জন)'; return; } if (e.target.checked) sc.cast.push({ cid, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); else sc.cast = sc.cast.filter((q) => q.cid !== cid); if (sc.type === 'story') relayout(sc); renderScenes(); draw(); return; } const k = sc.cast.find((q) => q.cid === cid); if (!k) return; k[kk] = ['x', 'dir', 'size', 'y'].includes(kk) ? +e.target.value : e.target.value; draw(); }); });
+    sed.addEventListener('input', (e) => { invalidateExport(); const k = e.target.dataset.s; const ik = e.target.dataset.i; const ck = e.target.dataset.c; if (k === 'dur') { const d = +e.target.value; if (!Number.isFinite(d) || d < 0.5) return; sc.durManual = true; sc.end = sc.start + d; retimeFrom(selScene); draw(); return; } if (k === 'elementsText') { sc.elements = e.target.value.split(',').map((x) => x.trim().toLowerCase()).filter((id) => SCENE_ELEMENT_IDS.includes(id)).slice(0, 4); draw(); return; }
+      if (k) { sc[k] = k === 'sfxVol' || k === 'musicVol' ? +e.target.value : e.target.value; if (k === 'text' || k === 'emotion' || k === 'speaker' || k === 'type') retimeAll(); if (k === 'musicVol') rescheduleLiveMusic(); draw(); /* text/emotion/speaker edits make the clip stale via currentClip, editing back revives it (C-1); retime refits duration to the new estimate (audit-2 #5) */ } if (ik) { sc.info[ik] = e.target.value; draw(); } if (ck) { if (!sc.chat) sc.chat = { kind: 'group', title: '', members: '', messages: [] }; if (ck === 'messages') sc.chat.messages = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const mm = x.match(/^([^:：]{1,24})[:：]\s*(.*)$/); return mm ? { name: mm[1].trim(), text: mm[2].trim(), mine: mm[1].trim() === 'আমি' } : { name: 'আমি', text: x, mine: true }; }); else sc.chat[ck] = e.target.value; draw(); } });
+    sed.addEventListener('change', (e) => { invalidateExport(); const k = e.target.dataset.s; if (k === 'dur') { renderScenes(); draw(); return; } if (k === 'subs' || k === 'subtitlesOn' || k === 'speechOn' || k === 'karaokeOn') { renderScenes(); draw(); return; } if (k === 'type' || k === 'speaker' || k === 'bg' || k === 'frame' || k === 'sfx') { retimeAll(); if (k === 'speaker' && sc.speaker && sc.type === 'story' && !sc.cast.some((q) => q.cid === sc.speaker)) { if (P.model === 'village' && sc.cast.length >= 4) sc.cast = sc.cast.slice(0, 3); sc.cast.push({ cid: sc.speaker, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); relayout(sc); } if (k === 'sfx' && sfxPrevBtn && sc.sfx !== 'none') sfxPrevBtn.onclick(); renderScenes(); draw(); } if (k === 'text' || k === 'emotion') { retimeAll(); renderScenes(); if (playing) startAudio(); draw(); } });
+    U.$$('[data-cc]', sp).forEach((row) => { const cid = row.dataset.cc; row.addEventListener('input', (e) => { const kk = e.target.dataset.k; if (!kk) return; invalidateExport(); if (kk === 'in') { if (e.target.checked && P.model === 'village' && sc.type === 'story' && sc.cast.length >= 4 && !sc.cast.some((q) => q.cid === cid)) { e.target.checked = false; st.textContent = '⚠ Village Story scenes show at most 4 characters — untick one first. (গ্রামের গল্পে সর্বোচ্চ ৪ জন)'; return; } if (e.target.checked) sc.cast.push({ cid, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }); else sc.cast = sc.cast.filter((q) => q.cid !== cid); if (sc.type === 'story') relayout(sc); renderScenes(); draw(); return; } const k = sc.cast.find((q) => q.cid === cid); if (!k) return; k[kk] = ['x', 'dir', 'size', 'y'].includes(kk) ? +e.target.value : e.target.value; draw(); }); });
     const rl = U.$('[data-a="relayout"]', sp); if (rl) rl.onclick = () => { invalidateExport(); relayout(sc); renderScenes(); draw(); st.textContent = `↔ Cast spaced evenly (${sc.cast.length} in scene). (সমান দূরত্বে সাজানো হলো।)`; };
   }
   function retimeFrom(i) { const sc = vis(); for (let k = i + 1; k < sc.length; k += 1) { const len = sc[k].end - sc[k].start; sc[k].start = sc[k - 1].end; sc[k].end = sc[k].start + len; } }
@@ -3417,32 +3445,34 @@ export function mount(root) {
   // listener (narrator: mentioned or one rotating character, or none
   // for SRT). Dialogue/speaker/timing are never touched.
   function stageAllScenes(opts = {}) {
-    const list = vis(); const cap = P.model === 'village' ? 2 : 3;
+    const list = vis(); const cap = Math.max(3, P.chars.length);
     const cams = ['auto', 'calm', 'speaker', 'zoomIn', 'panLR', 'static', 'zoomOut', 'panRL'];
     let beat = 0; let prevBg = ''; let prevLight = ''; let run = 0; let prevSpeaker = ''; let prevPresent = []; const bgs = new Set();
     list.forEach((sc) => {
       if (!sc || sc.type !== 'story') return;
       const txt = String(sc.text || '');
-      const explicit = inferSceneBg(txt);
-      let bg = explicit || (BGS[sc.bg] ? sc.bg : prevBg || 'yard');
-      if (!explicit && bg === prevBg && run >= 2) bg = rotatedBg(P.genre, P.model, prevBg, beat);
-      if (!explicit && !sc.speaker && bg === prevBg && run >= 1 && beat > 0) bg = rotatedBg(P.genre, P.model, prevBg, beat);
+      // place from the line, else continuity — never rotation guess
+      const explicit = inferSceneBg(txt) || inferSceneBg(sc.place || '');
+      let bg = explicit || prevBg || (BGS[sc.bg] ? sc.bg : 'yard');
       const prevBgBefore = prevBg; run = bg === prevBg ? run + 1 : 1; prevBg = bg; sc.bg = bg; bgs.add(bg);
       const mentioned = P.chars.filter((c) => c.id !== sc.speaker && mentionsName(txt, c.name)).map((c) => c.id);
       let present = sc.speaker ? [sc.speaker, ...mentioned] : [...mentioned];
       if (sc.speaker && prevSpeaker && prevSpeaker !== sc.speaker && present.length < 2) present.push(prevSpeaker);
+      // keep whoever was already in this scene (manual cast) too
+      (sc.cast || []).forEach((k) => { if (!present.includes(k.cid)) present.push(k.cid); });
       if (!present.length && opts.narratorCast !== 'none' && P.chars.length) {
-        present = [P.chars[beat % P.chars.length].id];
-        if (P.model === 'village' && P.chars.length > 1 && beat % 3 === 2) present.push(P.chars[(beat + 1) % P.chars.length].id);
+        present = prevPresent.length ? prevPresent.slice(0, 2) : [P.chars[0].id];
       }
       present = [...new Set(present)].filter((cid) => P.chars.some((c) => c.id === cid)).slice(0, cap);
       const before = new Map((sc.cast || []).map((k) => [k.cid, k]));
       sc.cast = present.map((cid, ci) => {
         const o = before.get(cid) || {};
-        return { cid, x: 0.5, expr: o.expr || 'neutral', pose: cid === sc.speaker ? (o.pose && o.pose !== 'idle' ? o.pose : ['talk', 'point', 'idle'][beat % 3]) : (o.pose || ['idle', 'think', 'arms', 'shrug'][(beat + ci) % 4]), dir: 1, enter: (o.enter && o.enter !== 'none' ? o.enter : ci > 0 && beat > 0 && prevPresent.length && !prevPresent.includes(cid) ? (ci % 2 ? 'right' : 'left') : 'none'), size: o.size, y: o.y };
+        const isSpk = cid === sc.speaker; const actPose = isSpk ? lineActionPose(sc.emotion, txt) : null; const actExpr = emotionToExpr(sc.emotion, txt);
+        return { cid, x: 0.5, expr: actExpr && isSpk ? actExpr : o.expr || 'neutral', pose: actPose || (isSpk ? (o.pose && o.pose !== 'idle' ? o.pose : 'talk') : (o.pose || 'idle')), dir: 1, enter: (o.enter && o.enter !== 'none' ? o.enter : ci > 0 && beat > 0 && prevPresent.length && !prevPresent.includes(cid) ? (ci % 2 ? 'right' : 'left') : 'none'), size: o.size, y: o.y };
       });
       relayout(sc);
-      sc.cam = sc.speaker && beat % 3 === 1 ? 'speaker' : cams[beat % cams.length];
+      sc.elements = extractSceneElements(txt, sc.elements);
+      sc.cam = present.length > 3 ? 'static' : sc.speaker && beat % 3 === 1 ? 'speaker' : cams[beat % cams.length];
       if (/বৃষ্টি|rain/i.test(txt)) sc.particles = 'rain'; else if (/কুয়াশা|fog/i.test(txt)) sc.particles = 'fog';
       sc.trans = transitionForChange({ village: P.model === 'village', prevBg: beat > 0 ? prevBgBefore : '', bg, prevLight, light: sc.light }); prevLight = sc.light; prevPresent = present.slice();
       if (sc.speaker) prevSpeaker = sc.speaker;
@@ -3462,7 +3492,7 @@ export function mount(root) {
         const preKey = Object.keys(PRESETS).find((k) => nm === k || nm.startsWith(`${k} `));
         const pre = preKey ? PRESETS[preKey] : {};
         const female = !!pre.female || /^(মা|আম্মা|আম্মু|দাদি|নানি|খালা|ফুপু|চাচি|মামি|বোন|মেয়ে|বউ|স্ত্রী|mother|sister|wife)$/i.test(nm);
-        ch = newChar({ ...pre, rig: pre.rig || (P.model === 'explainer' && !pre.ghost ? 'stick' : 'round'), name: nm, female, voice: pickUnusedVoice(female ? VOICES.female : VOICES.male, P.chars.map((x) => x.voice), P.chars.length), voiceStyle: presetVoiceStyle(nm, { ...pre, female }) });
+        ch = newChar({ ...pre, rig: pre.rig || (P.model === 'explainer' && !pre.ghost ? 'stick' : 'round'), name: nm, female, voice: castVoiceForCharacter({ ...pre, name: nm, female }, P.chars.map((x) => x.voice), P.settings.narratorVoice).voice, voiceStyle: presetVoiceStyle(nm, { ...pre, female }) });
         P.chars.push(ch);
       }
       if (ch) { spk = ch.id; sc.text = txt.replace(/^\s*[^:：\n]{1,24}[:：]\s*/, ''); }
@@ -3472,15 +3502,17 @@ export function mount(root) {
     // the existing background/light/sound/camera/transition (B-12).
     if (fresh || spk || nm) sc.speaker = P.model === 'village' ? '' : spk;
     const found = (list) => { const hit = list.find(([re]) => re.test(txt)); return hit ? hit[1] : null; };
-    const bgHit = found(KEY_BG); if (bgHit) sc.bg = bgHit; else if (fresh || !sc.bg) sc.bg = prev ? prev.bg : sc.bg || 'yard';
+    const bgHit = inferSceneBg(txt) || found(KEY_BG); if (bgHit) sc.bg = bgHit; else if (fresh || !sc.bg) sc.bg = prev ? prev.bg : sc.bg || 'yard';
     const lightHit = found(KEY_LIGHT); if (lightHit) sc.light = lightHit; else if (fresh) sc.light = prev && prev.bg === sc.bg ? prev.light : P.model === 'horror' ? 'night' : 'day';
     const sfxHit = found(KEY_SFX); if (sfxHit) sc.sfx = sfxHit; else if (fresh) sc.sfx = 'none';
     let cast = !fresh && sc.cast && sc.cast.length ? sc.cast.map((k) => ({ ...k })) : prev && prev.bg === sc.bg ? prev.cast.map((k) => ({ ...k, expr: 'neutral', pose: 'idle', enter: 'none' })) : [];
-    if (spk && !cast.some((k) => k.cid === spk)) cast.push({ cid: spk, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: prev && prev.cast.length && cast.length ? 'right' : 'none' });
+    if (spk && !cast.some((k) => k.cid === spk)) cast.push({ cid: spk, x: 0.5, expr: 'neutral', pose: 'talk', dir: 1, enter: prev && prev.cast.length && cast.length ? 'right' : 'none' });
+    // mentioned characters are physically there — never missing
+    P.chars.forEach((ch) => { if (ch.id !== spk && mentionsName(txt, ch.name) && !cast.some((k) => k.cid === ch.id)) cast.push({ cid: ch.id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: cast.length ? 'right' : 'none' }); });
     if (!cast.length && P.chars[0]) cast = [{ cid: P.chars[0].id, x: 0.5, expr: 'neutral', pose: 'idle', dir: 1, enter: 'none' }];
-    const castCap = P.model === 'village' ? 2 : 3; if (cast.length > castCap) cast = cast.filter((k) => k.cid === spk).concat(cast.filter((k) => k.cid !== spk)).slice(0, castCap);
+    sc.elements = extractSceneElements(txt, sc.elements);
     sc.cast = cast; if (!sc.cast.length || spk) relayout(sc); const ex = found(KEY_EXPR);
-    cast.forEach((k) => { if (k.cid === spk || cast.length === 1) { if (ex) k.expr = ex; if (/!/.test(txt) && !ex) k.expr = 'surprised'; if (/সালাম/.test(txt)) k.pose = 'wave'; if (/দেখ|ওই যে|ঐ যে/.test(txt)) k.pose = 'point'; if (/ফোন/.test(txt)) k.pose = 'phone'; if (/আল্লাহ|দোয়া|মাফ/.test(txt)) k.pose = 'pray'; if (ex === 'cry') k.pose = 'cry'; } else if (ex === 'cry' || ex === 'sad') k.expr = 'sad'; });
+    cast.forEach((k) => { if (k.cid === spk || cast.length === 1) { if (ex) k.expr = ex; if (/!/.test(txt) && !ex) k.expr = 'surprised'; if (/সালাম/.test(txt)) k.pose = 'wave'; if (/দেখ|ওই যে|ঐ যে/.test(txt)) k.pose = 'point'; if (/ফোন/.test(txt)) k.pose = 'phone'; if (/আল্লাহ|দোয়া|মাফ/.test(txt)) k.pose = 'pray'; if (ex === 'cry') k.pose = 'cry'; const act = lineActionPose(sc.emotion, txt); if (act) k.pose = act; } else if (ex === 'cry' || ex === 'sad') k.expr = 'sad'; });
     if (sc.light === 'horror' && /হঠাৎ|চিৎকার/.test(txt)) sc.cam = 'shake'; else if (fresh) sc.cam = 'auto';
     if (P.model === 'village') sc.trans = 'cut'; else if (fresh) sc.trans = transitionForChange({ prevBg: prev ? prev.bg : '', bg: sc.bg, prevLight: prev ? prev.light : '', light: sc.light }); else if (bgHit && lightHit && prev && sc.trans === 'cut') sc.trans = transitionForChange({ prevBg: prev.bg, bg: sc.bg, prevLight: prev.light, light: sc.light });
   }

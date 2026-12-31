@@ -180,7 +180,8 @@ export function azureStyleForVoice(voice, style) {
 export const BG_IDS = Object.keys(BGS).join(', ');
 export const POSE_IDS = POSES.join('|');
 const BG_GUIDE = 'Pick the bg that matches the place: home = living/bedroom/kitchen/dining/yard/hut/rooftop; village = road/field/pond/ghat (river boat landing)/haat (weekly village market)/graveyard; town = shop/market/teastall (tea stall adda)/city/station (railway)/playground; public = school/madrasa/mosque/hospital/office/palace (royal house)/wedding (wedding house)/oldage (old-age home, বৃদ্ধাশ্রম); blank = plain colour, only for a title-like or explainer moment. Vary the bg when the place changes — do not keep one bg for the whole story.';
-const POSE_GUIDE = 'Pose matches the action: idle/talk (speaking), point/wave/handsUp/shrug/hips/arms (folded arms), think/pray/phone/cry (wiping tears), run (running/chasing), sit/lie (sitting/lying down), bag (shoulder bag, going out), umbrella (rain/sun).';
+const POSE_GUIDE = 'Pose matches the action in the line: idle/talk (speaking), point/wave/handsUp/shrug/hips/arms, think/pray/phone/cry, walk/run (moving), dance, hug, eat (eating/drinking), read (reading/writing), sit/lie, bag, umbrella. Never a random pose.';
+const STAGE_RULE = 'SCENE MATCH (mandatory): every scene MUST carry "place" (the exact place in words, e.g. "স্কুলের ক্লাসরুম" / "বাজারের দোকান" / "পুকুরপাড়"), "bg" matching that place, "present" (names of EVERY character physically there — speaker, listener and anyone mentioned as being there; nobody present may be missing), "elements" (animals/props in the scene from: cat,dog,cow,goat,bird,fish,chicken,duck,book,phone,envelope,basket,cup,money,flower,ball,bicycle,boat,tree,umbrella,bag,plate,lamp,key — if the line mentions a cat/boat/book/ball it MUST be listed), and "action" (what the speaker body does: walking/eating/reading/running/sitting/pointing/crying/laughing/talking). Background, cast, elements and pose must all match the dialogue — never a place, person, animal or movement that is not in the line.';
 const LOOK_SCHEMA = '{"age":"baby|child|teen|adult|old","female":true|false,"skin":"#hex (South Asian tones)","hair":"short|side|curly|spiky|bald|long|bun|braid|hijab|ghost|mohawk|ponytail|twintails|bob|afro|wavy|undercut|topknot","hairColor":"#hex","outfit":"shirt|tshirt|panjabi|vest|suit|sari|kameez|burka|frock|school|hoodie|jacket|coat|sweater|jersey|apron|doctorcoat|police|army|raincoat|lehenga|gown|kurti|blazer|sareeBlouse","top":"#hex","bottom":"lungi|pants|shorts|pajama|jeans|cargo|skirt|salwar|dhoti|leggings","bottomColor":"#hex","beard":"none|mustache|beard|white|goatee|longbeard|stubble","gamcha":"none|head|shoulder","glasses":true|false,"glassesStyle":"round|square|sunglasses|star","bindi":true|false,"ghost":true|false,"prop":"none|redpen|book|envelope|phone|basket|lathi|torch|mic|bat|cup|money|flower|sword|wand|stethoscope|camera|guitar","body":"slim|normal|strong|round","height":"short|normal|tall","faceShape":"round|oval|square|long","eyes":"round|almond|big|small|dot","brows":"normal|thick|thin|arched|straight","nose":"small|pointed|broad|button","hat":"none|cap|tupi|straw|crown|helmet|headband|flower|turban|chef|witch","hatColor":"#hex","earrings":"none|stud|hoop|jhumka","necklace":"none|chain|pendant|pearl","shoes":"shoe|bare|sandal|sneaker|boot|heel","shoeColor":"#hex","species":"human|cat|dog|cow|goat|bird|robot|alien"}';
 
 // ── QA hardening (2026-12-27): pure helpers, all exported for tests ──
@@ -813,6 +814,82 @@ export function pickUnusedVoice(pool, usedVoices, seed = 0) {
   return pool && pool.length ? pool[Math.abs(seed) % pool.length] : 'Charon';
 }
 
+
+// ── Voice casting by character (2026-12-31 user report) ─────────────
+// "Voice er sathe character mile na": casting used to be the first
+// unused voice in the gender pool + whatever voiceStyle the AI wrote
+// (often empty, sometimes an old-man style on a child). Casting is now
+// deterministic from age/gender/species/role: the pool, the offset
+// inside it and the style all follow the character, the narrator's
+// voice is reserved, and every character gets a distinct voice.
+export function castVoiceStyleFor(c = {}) {
+  const look = c.look || c;
+  const age = look.age || c.age || 'adult';
+  const female = look.female != null ? !!look.female : c.female != null ? !!c.female : c.gender === 'female';
+  const species = look.species || c.species || 'human';
+  const who = `${c.name || ''} ${c.role || ''}`;
+  if (look.ghost || c.ghost) return 'eerie whispering ghost, slow, unsettling, higher pitch';
+  if (species === 'cat') return 'playful cute cat-like voice, bright, higher pitch, cheerful';
+  if (species === 'dog') return 'loyal friendly dog-like voice, warm, energetic';
+  if (species === 'cow') return 'deep slow gentle cow-like voice, low pitch, calm';
+  if (species === 'goat') return 'young playful goat-like voice, bright, slightly nasal';
+  if (species === 'bird') return 'bright chirpy bird-like voice, higher pitch, fast and cheerful';
+  if (species === 'robot') return 'robotic, flat, mechanical, monotone';
+  if (species === 'alien') return 'strange alien voice, thin, curious, slightly echoing';
+  if (age === 'baby') return 'baby voice, very young, soft babbling, higher pitch';
+  if (age === 'child') return female ? 'young girl, bright, playful, higher pitch' : 'young boy, bright, playful, higher pitch';
+  if (age === 'teen') return female ? 'young teen girl, energetic, natural, bright' : 'young teen boy, energetic, natural';
+  if (age === 'old') return female ? 'elderly woman, warm, slow, gentle, soft' : 'elderly man, deep, slow, gentle, warm';
+  if (/শিক্ষক|শিক্ষিকা|স্যার|ম্যাডাম|teacher/i.test(who)) return female ? 'calm clear woman teacher, patient' : 'calm clear man teacher, patient, deep';
+  if (/ডাক্তার|নার্স|doctor|nurse/i.test(who)) return female ? 'kind professional woman doctor, calm, clear' : 'kind professional man doctor, calm, clear, deep';
+  if (/দোকানদার|ফেরিওয়ালা|shopkeeper|seller/i.test(who)) return female ? 'cheerful woman shopkeeper, lively' : 'cheerful man shopkeeper, lively, warm';
+  if (/পুলিশ|সৈনিক|police|soldier/i.test(who)) return 'firm authoritative voice, deep, clear';
+  if (/রাজা|বাদশা|king/i.test(who)) return 'royal deep commanding man, slow, proud';
+  if (/রানী|রাজকন্যা|queen|princess/i.test(who)) return 'graceful royal woman, soft, proud';
+  if (/মা|আম্মা|mother/i.test(who)) return 'soft caring mother, warm, gentle';
+  if (/বাবা|আব্বা|father/i.test(who)) return 'warm caring father, deep, gentle';
+  return female ? 'warm adult woman, natural, clear' : 'warm adult man, natural, clear';
+}
+const voiceHash = (str) => { let h = 7; const t = String(str || ''); for (let i = 0; i < t.length; i += 1) h = (h * 31 + t.charCodeAt(i)) % 9973; return h; };
+// Pick this character's voice: right pool for age/gender/species,
+// deterministic offset (same character → same voice family), never
+// the narrator's voice, never another character's while a free one
+// exists in the pool.
+export function castVoiceForCharacter(c = {}, usedVoices = [], narratorVoice = '') {
+  const look = c.look || c;
+  const age = look.age || c.age || 'adult';
+  const female = look.female != null ? !!look.female : c.female != null ? !!c.female : c.gender === 'female';
+  const species = look.species || c.species || 'human';
+  let pool;
+  if (look.ghost || c.ghost || age === 'baby' || age === 'child' || species === 'cat' || species === 'bird') pool = VOICES.female;
+  else if (species === 'cow' || species === 'robot') pool = VOICES.male;
+  else pool = female ? VOICES.female : VOICES.male;
+  const used = new Set([...(usedVoices || []), ...(narratorVoice ? [narratorVoice] : [])]);
+  const offset = voiceHash(`${c.name || ''}|${age}|${species}|${female ? 'f' : 'm'}`) % pool.length;
+  for (let k = 0; k < pool.length; k += 1) {
+    const v = pool[(offset + k) % pool.length];
+    if (!used.has(v)) return { voice: v, voiceStyle: castVoiceStyleFor(c) };
+  }
+  return { voice: pool[offset], voiceStyle: castVoiceStyleFor(c) };
+}
+// An AI voiceStyle that contradicts the character (old man on a
+// child, woman on a man, human on an animal) is replaced; a fitting
+// custom style is kept.
+export function repairVoiceStyle(c = {}, style = '') {
+  const st = String(style || '').trim();
+  const want = castVoiceStyleFor(c);
+  if (!st) return want;
+  const look = c.look || c; const age = look.age || c.age || 'adult';
+  const female = look.female != null ? !!look.female : c.gender === 'female';
+  const species = look.species || c.species || 'human';
+  if (species !== 'human' && !new RegExp(species, 'i').test(st)) return want;
+  if ((age === 'baby' || age === 'child') && /old|elderly|deep|adult|man|woman/i.test(st)) return want;
+  if (age === 'old' && /young|child|teen|bright/i.test(st)) return want;
+  if (female && /\b(man|father|boy|male)\b/i.test(st) && !/woman|mother|girl|female/i.test(st)) return want;
+  if (!female && age !== 'baby' && age !== 'child' && /\b(woman|mother|girl|female)\b/i.test(st)) return want;
+  return st;
+}
+
 const PAD_CHARACTERS = [
   { name: 'বন্ধু', role: 'প্রধান চরিত্রের কাছের বন্ধু', gender: 'male', voiceStyle: 'warm friendly young man', look: { age: 'adult', female: false, hair: 'side', outfit: 'shirt', beard: 'none' } },
   { name: 'প্রতিবেশী', role: 'পাশের বাড়ির প্রতিবেশী', gender: 'female', voiceStyle: 'kind middle-aged woman', look: { age: 'adult', female: true, hair: 'bun', outfit: 'sari', beard: 'none' } },
@@ -840,7 +917,7 @@ export function normalizeCharacters(rawChars, nChars) {
       look.age = inferCharacterAge(name, role, look.age);
       if (female) { look.beard = 'none'; if (look.age === 'old' && (!look.hair || look.hair === 'bald')) look.hair = 'bun'; }
       if (look.age === 'old' && !female && look.beard && look.beard !== 'none' && look.beard !== 'white') look.beard = 'white';
-      return { ...c, name, role, gender: female ? 'female' : 'male', look, voiceStyle: sanitizeBanglaText(c.voiceStyle || '') };
+      return { ...c, name, role, gender: female ? 'female' : 'male', look, voiceStyle: repairVoiceStyle({ name, role, gender: female ? 'female' : 'male', look }, sanitizeBanglaText(c.voiceStyle || '')) };
     });
   // B3: Auto ('auto'/missing) is clamped to the promised 2-5 in code,
   // not just in the prompt; an explicit count keeps the 1-6 contract
@@ -1156,26 +1233,97 @@ export const GENRE_BG_POOLS = {
   explainer: ['living', 'rooftop', 'yard', 'road', 'field', 'pond'],
   history: ['yard', 'road', 'field'],
 };
+// Place inference (2026-12-31): specific places beat generic ones,
+// a movement destination beats the origin ("বাড়ি থেকে স্কুলে গেল" is
+// school, not home), and an explicit locative (স্কুলে/বাজারে/ঘাটে)
+// beats a passing mention. inferScenePlaces returns every hit ranked;
+// staging uses the top hit and NEVER invents a place by rotation.
 const LOCATION_KEYWORDS = [
-  ['oldage', /বৃদ্ধাশ্রম|old-age|old age home/i], ['mosque', /মসজিদ|নামাজ|আজান|mosque|prayer/i],
-  ['madrasa', /মাদ্রাসা|madrasa/i], ['teastall', /চায়ের দোকান|চা স্টল|tea stall/i],
-  ['ghat', /নদীর ঘাট|ঘাটে|নৌকা|boat|riverbank/i], ['station', /রেলস্টেশন|স্টেশন|ট্রেন|train|station/i],
-  ['wedding', /বিয়েবাড়ি|বিয়ে বাড়ি|গায়ে হলুদ|wedding/i], ['hospital', /হাসপাতাল|ডাক্তার|ওষুধ|অসুস্থ|hospital|doctor|medicine/i],
-  ['school', /স্কুল|ক্লাস|পরীক্ষা|খাতা|স্যার|school|class|exam/i], ['playground', /খেলার মাঠ|খেলতে|ক্রিকেট|ফুটবল|playground|cricket|football/i],
-  ['haat', /হাটে|হাটবার|সাপ্তাহিক হাট|village market/i], ['kitchen', /রান্নাঘর|রান্না|চুলা|kitchen|cooking/i],
-  ['dining', /খাবার টেবিল|খাইতে বস|খেতে বস|ভাত খা|dining|dinner table/i], ['bedroom', /শোবার|বিছানা|ঘুমাইতে|ঘুমাতে|bedroom|bed/i],
-  ['rooftop', /ছাদে|ছাদ|rooftop/i], ['graveyard', /কবর|গোরস্থান|শ্মশান|graveyard|cemetery/i],
-  ['pond', /পুকুর|pond/i], ['field', /ধানক্ষেত|ক্ষেতে|মাঠে|ফসল|নদী|field|paddy/i],
-  ['market', /বাজারে|বাজার|market/i], ['shop', /দোকানে|দোকান|কেনাকাটা|shop/i],
-  ['office', /অফিস|office/i], ['city', /শহরে|ঢাকা|city/i], ['palace', /প্রাসাদ|রাজবাড়ি|palace/i],
-  ['hut', /খড়ের ঘর|কুঁড়েঘর|হারিকেন|hut|lantern/i], ['yard', /উঠান|উঠোন|yard|courtyard/i],
-  ['road', /রাস্তা|রিকশা|হাঁটতে|হাঁটছ|চলতে|road|rickshaw|walking/i],
-  ['living', /ঘরে|টিভি|বসার ঘর|সোফা|living room|television|\btv\b/i],
+  ['oldage', /বৃদ্ধাশ্রম|old-age|old age home/i, 9], ['mosque', /মসজিদ|ঈদগাহ|নামাজ পড়|আজান|mosque/i, 9],
+  ['madrasa', /মাদ্রাসা|madrasa/i, 9], ['teastall', /চায়ের দোকান|চা স্টল|চায়ের স্টল|tea stall/i, 9],
+  ['ghat', /নদীর ঘাট|ঘাটে|ঘাট|নৌকা|boat|riverbank/i, 8], ['station', /রেলস্টেশন|স্টেশন|ট্রেন|train|station/i, 8],
+  ['wedding', /বিয়েবাড়ি|বিয়ে বাড়ি|গায়ে হলুদ|বিয়ের অনুষ্ঠান|wedding/i, 9], ['hospital', /হাসপাতাল|ক্লিনিক|hospital|clinic/i, 9],
+  ['school', /স্কুল|ক্লাসরুম|ক্লাসে|পরীক্ষার হল|school|classroom/i, 9], ['playground', /খেলার মাঠ|ক্রিকেট মাঠ|ফুটবল মাঠ|playground/i, 9],
+  ['haat', /হাটে|হাটবার|সাপ্তাহিক হাট|মেলায়|মেলা|village market|fair/i, 8], ['kitchen', /রান্নাঘর|রান্নাঘরে|চুলার পাশে|kitchen/i, 9],
+  ['dining', /খাবার টেবিল|খাইতে বস|খেতে বস|ডাইনিং|রেস্টুরেন্ট|হোটেলে খা|dining|restaurant/i, 8],
+  ['bedroom', /শোবার ঘর|বিছানায়|বিছানা|bedroom/i, 8], ['rooftop', /ছাদে|ছাদের|rooftop/i, 8],
+  ['graveyard', /কবরস্থান|কবরের পাশে|গোরস্থান|শ্মশান|graveyard|cemetery/i, 9],
+  ['pond', /পুকুরপাড়|পুকুরঘাট|পুকুরে|পুকুর|pond/i, 8],
+  ['field', /ধানক্ষেত|ক্ষেতে|ক্ষেত|ফসলের মাঠ|জঙ্গলে|জঙ্গল|বনে|বন|পাহাড়ে|পাহাড়|field|paddy|forest/i, 7],
+  ['market', /বাজারে|বাজার|market/i, 7], ['shop', /দোকানে|দোকান|মুদি দোকান|কেনাকাটা|shop/i, 6],
+  ['office', /অফিসে|অফিস|কারখানা|আদালত|থানা|লাইব্রেরি|office|factory|court/i, 8],
+  ['city', /শহরে|শহর|ঢাকায়|ঢাকা|এয়ারপোর্ট|city|airport/i, 6], ['palace', /প্রাসাদ|রাজবাড়ি|palace/i, 9],
+  ['hut', /খড়ের ঘর|কুঁড়েঘর|কুঁড়ে ঘর|hut/i, 8], ['yard', /উঠানে|উঠান|উঠোন|বারান্দায়|বারান্দা|বাগানে|বাগান|yard|courtyard|garden/i, 7],
+  ['road', /রাস্তায়|রাস্তা|রিকশায়|রিকশা|সেতু|ব্রিজ|বাসস্ট্যান্ড|road|rickshaw|bridge/i, 6],
+  ['living', /ঘরের ভিতরে|ঘরে|বসার ঘর|সোফায়|টিভি দেখ|বাসায়|বাড়িতে|বাড়ি|living room/i, 5],
+  // weak activity hints only when nothing explicit is said
+  ['kitchen', /রান্না কর|রাঁধ/, 3], ['dining', /ভাত খা|খাবার খা/, 3],
+  ['bedroom', /ঘুমাইতে|ঘুমাতে|ঘুমিয়ে পড়/, 3], ['school', /পরীক্ষা|খাতা|হোমওয়ার্ক/, 3],
+  ['hospital', /ডাক্তার|ওষুধ|অসুস্থ/, 3], ['field', /নদীতে|নদীর পাড়|নদী/, 4],
+  ['playground', /ক্রিকেট খেল|ফুটবল খেল|খেলতে গেল/, 4], ['road', /হাঁটতে হাঁটতে|হাঁটছ/, 3],
 ];
-export function inferSceneBg(text) {
+export function inferScenePlaces(text) {
   const t = String(text || '');
-  const hit = LOCATION_KEYWORDS.find(([, re]) => re.test(t));
-  return hit ? hit[0] : null;
+  const hits = [];
+  for (const [bg, re, weight] of LOCATION_KEYWORDS) {
+    const m = re.exec(t);
+    if (!m || !BGS[bg]) continue;
+    let score = weight;
+    // locative suffix right after the place word = really there
+    const after = t.slice(m.index + m[0].length, m.index + m[0].length + 3);
+    if (/^(তে|য়|এ|র দিকে|র সামনে|র ভিতরে|র পাশে)/.test(after)) score += 3;
+    // destination of a movement verb beats the origin place
+    const before = t.slice(Math.max(0, m.index - 24), m.index);
+    if (/^\s*(থেকে|হতে)/.test(t.slice(m.index + m[0].length, m.index + m[0].length + 8))) score -= 6; // origin: "স্কুল থেকে…"
+    if (/থেকে\s+[^।]*$/.test(before)) score += 4; // destination after origin
+    if (/(গেল|গিয়ে|পৌঁছ|ফিরল|ফিরে|এলো|আসল|ঢুকল|নামল)\s*$/.test(t.slice(m.index + m[0].length, m.index + m[0].length + 14))) score += 2;
+    const prev = hits.find((h) => h.bg === bg);
+    if (prev) prev.score = Math.max(prev.score, score);
+    else hits.push({ bg, score, at: m.index });
+  }
+  return hits.sort((a, b) => b.score - a.score || a.at - b.at);
+}
+export function inferSceneBg(text) {
+  const hits = inferScenePlaces(text);
+  return hits.length && hits[0].score >= 3 ? hits[0].bg : null;
+}
+
+// ── Scene elements: animals + props named in the line ──────────────
+// "onek element, prani thake na": if the dialogue says বিড়াল/নৌকা/
+// বই/বল, that thing must be IN the frame. Extraction is word-boundary
+// Bangla+English; drawSceneElements (cartoon_art.js) draws every id.
+export const SCENE_ELEMENTS = ['cat', 'dog', 'cow', 'goat', 'bird', 'fish', 'chicken', 'duck', 'book', 'phone', 'envelope', 'basket', 'cup', 'money', 'flower', 'ball', 'bicycle', 'boat', 'tree', 'umbrella', 'bag', 'plate', 'lamp', 'key'];
+const ELEMENT_KEYWORDS = [
+  ['cat', /বিড়াল|বিলাই|\bcat\b/i], ['dog', /কুকুর|\bdog\b/i], ['cow', /গরু|\bcow\b/i],
+  ['goat', /ছাগল|\bgoat\b/i], ['bird', /পাখি|\bbird\b/i], ['fish', /মাছ|\bfish\b/i],
+  ['chicken', /মুরগি|মোরগ|\bchicken\b|\bhen\b/i], ['duck', /হাঁস|\bduck\b/i],
+  ['book', /বই|খাতা|\bbook\b/i], ['phone', /ফোন|মোবাইল|\bphone\b/i],
+  ['envelope', /চিঠি|খাম|\bletter\b|\benvelope\b/i], ['basket', /ঝুড়ি|ঝাঁকা|\bbasket\b/i],
+  ['cup', /চায়ের কাপ|কাপে|কাপ|\bcup\b/i], ['money', /টাকা|টাকার|পয়সা|\bmoney\b/i],
+  ['flower', /ফুল|\bflower\b/i], ['ball', /বলটা|বল নিয়ে|বল খেল|\bball\b/i],
+  ['bicycle', /সাইকেল|\bbicycle\b|\bcycle\b/i], ['boat', /নৌকা|\bboat\b/i],
+  ['tree', /গাছের নিচে|গাছতলা|বড় গাছ|আমগাছ|কাঁঠাল গাছ|\btree\b/i],
+  ['umbrella', /ছাতা|\bumbrella\b/i], ['bag', /ব্যাগ|\bbag\b/i],
+  ['plate', /থালা|প্লেট|ভাতের থালা|\bplate\b/i], ['lamp', /হারিকেন|কুপি|লন্ঠন|বাতি|\blamp\b|\blantern\b/i],
+  ['key', /চাবি|\bkey\b/i],
+];
+export function extractSceneElements(text, aiElements = []) {
+  const t = String(text || '');
+  const out = [];
+  for (const el of aiElements || []) {
+    const id = String(el || '').trim().toLowerCase();
+    if (SCENE_ELEMENTS.includes(id) && !out.includes(id)) out.push(id);
+  }
+  for (const [id, re] of ELEMENT_KEYWORDS) {
+    if (out.includes(id)) continue;
+    const m = re.exec(t);
+    if (!m) continue;
+    // "বিড়ালটা নেই / নাই" = explicitly absent, do not draw it
+    const after = t.slice(m.index + m[0].length, m.index + m[0].length + 12);
+    if (/^\s*(টা|টি)?\s*(নেই|নাই|ছিল না|পাওয়া যায়নি)/.test(after)) continue;
+    out.push(id);
+  }
+  return out.slice(0, 4);
 }
 export function genreBgPool(genre, model) {
   return (GENRE_BG_POOLS[genre] || GENRE_BG_POOLS[model] || GENRE_BG_POOLS.family).filter((bg) => BGS[bg]);
@@ -1192,7 +1340,6 @@ export function rotatedBg(genre, model, prevBg, beat) {
   }
   return pool[0];
 }
-const STAGE_POSES = ['talk', 'point', 'idle', 'think', 'wave', 'hips', 'arms', 'shrug'];
 const STAGE_CAMS = ['auto', 'calm', 'speaker', 'zoomIn', 'panLR', 'static', 'zoomOut', 'panRL'];
 
 // Emotion → face (audit C3: per-line emotion used to reach only the
@@ -1238,20 +1385,26 @@ export function emotionToExpr(emotion, text) {
 // shrugged through death scenes). Explicit action in the text wins,
 // then the emotion, then the caller's rotation fallback.
 const TEXT_POSE = [
-  [/নামাজ|দোয়া|মোনাজাত|প্রার্থনা/, 'pray'],
-  [/ফোনে|ফোন কর|কল দি|মোবাইলে কথা/, 'phone'],
-  [/দৌড়|ছুট|পালা/, 'run'],
-  [/কান্দ|কাঁদ|চোখ মুছ/, 'cry'],
-  [/শুয়ে|শুইয়া|ঘুমাইতে|ঘুমাতে গেল/, 'lie'],
-  [/বসে|বইসা|বসিয়া/, 'sit'],
-  [/ছাতা/, 'umbrella'],
+  [/নামাজ|দোয়া|মোনাজাত|প্রার্থনা|pray/i, 'pray'],
+  [/ফোনে|ফোন কর|কল দি|মোবাইলে কথা|phone call/i, 'phone'],
+  [/দৌড়|ছুট|পালা|run|running|chase/i, 'run'],
+  [/নাচ|নাচতে|dance|dancing/i, 'dance'],
+  [/হাঁটতে|হাঁটছ|হেঁটে|চলতে চলতে|walk|walking/i, 'walk'],
+  [/কান্দ|কাঁদ|চোখ মুছ|cry|crying/i, 'cry'],
+  [/শুয়ে|শুইয়া|ঘুমাইতে|ঘুমাতে গেল|ঘুমিয়ে|lie down|sleep/i, 'lie'],
+  [/বই পড়|পড়তে|পড়ছ|লিখতে|লিখছ|হোমওয়ার্ক|read|reading|write|writing/i, 'read'],
+  [/ভাত খা|খাইতে|খেতে|খাচ্ছ|খাইছ|চা খা|পানি খা|eat|eating|drink|drinking/i, 'eat'],
+  [/বসে|বইসা|বসিয়া|বসে পড়|sit|sitting/i, 'sit'],
+  [/ছাতা|umbrella/i, 'umbrella'],
   [/ব্যাগ কাঁধে|ব্যাগ নিয়ে|ব্যাগ লইয়া/, 'bag'],
-  [/হাত নাড়|হাত নেড়ে|বিদায় জানা/, 'wave'],
-  [/ইশারা|দেখিয়ে|দেখাইয়া|আঙুল তুল/, 'point'],
+  [/হাত নাড়|হাত নেড়ে|বিদায় জানা|সালাম দি|wave/i, 'wave'],
+  [/ইশারা|দেখিয়ে|দেখাইয়া|আঙুল তুল|ওই যে|ঐ যে|point/i, 'point'],
   [/কোমরে হাত|কোমর বাঁধ/, 'hips'],
-  [/হাত তুল|দুই হাত/, 'handsUp'],
-  [/জানি না|কী জানি|কে জানে/, 'shrug'],
-  [/ভাবছ|ভাবতে|চিন্তা কর/, 'think'],
+  [/হাত তুল|দুই হাত|হাত উঠা/, 'handsUp'],
+  [/জড়িয়ে ধর|জড়াইয়া|বুকে টেনে|hug/i, 'hug'],
+  [/জানি না|কী জানি|কে জানে|shrug/i, 'shrug'],
+  [/ভাবছ|ভাবতে|চিন্তা কর|think/i, 'think'],
+  [/হাসতে হাসতে|হাহা|laugh/i, 'handsUp'],
 ];
 const EMOTION_POSE = [
   [/cry|crying|sob/i, 'cry'],
@@ -1285,20 +1438,23 @@ export function inferSceneLight(text, inheritedLight, model) {
 export function stagePartScenes(scenes, characters, opts = {}) {
   const names = (characters || []).map((c) => c.name).filter(Boolean);
   const genre = opts.genre || 'family'; const model = opts.model || (GENRES[genre] && GENRES[genre].model) || 'family';
-  const village = model === 'village'; const cap = village ? 2 : 3;
-  const out = []; let beat = 0; let prevBg = ''; let run = 0; let prevSpeakers = [];
+  const village = model === 'village';
+  // Cast completeness (2026-12-31): the old cap (village 2 / others 3)
+  // silently sliced mentioned/speaking characters out of their own
+  // scene. Everyone who speaks, is mentioned, or is listed present
+  // stays on stage; layout shrinks to fit (castLayoutForAspect).
+  const cap = Math.max(3, names.length);
+  const out = []; let beat = 0; let prevBg = ''; let prevSpeakers = []; let prevPresent = [];
   for (const scene of scenes || []) {
     if (!scene || scene.type === 'chat' || scene.type === 'info') {
       out.push(scene);
-      // C15: bg-run / listener state must not leak across an info or
-      // chat screen into the next story beat.
-      run = 0; prevSpeakers = [];
+      prevSpeakers = []; prevPresent = [];
       continue;
     }
     const lines = (scene.lines || []).filter((l) => l && String(l.text || '').trim());
     if (!lines.length) { out.push(scene); continue; }
-    // Split into beats: a new beat when the place keyword changes or
-    // after 2 lines — one AI scene must not freeze bg/cast for 6 lines.
+    // Split into beats: new beat when the explicit place changes,
+    // when the speaker set changes completely, or after 2 lines.
     const beats = []; let cur = [];
     lines.forEach((l) => {
       const bg = inferSceneBg(l.text);
@@ -1307,45 +1463,37 @@ export function stagePartScenes(scenes, characters, opts = {}) {
       cur.push(l);
     });
     if (cur.length) beats.push(cur);
-    // Light/particles of THIS AI scene, inherited across its beats
-    // (C5: an evening conversation split into beats stays evening).
     let sceneLight = scene.light || null;
     let sceneParticles = scene.particles;
     for (let bi = 0; bi < beats.length; bi += 1) { const beatLines = beats[bi];
       const text = beatLines.map((l) => l.text).join(' ');
-      const explicit = inferSceneBg(text);
-      let bg = explicit || (bi === 0 && BGS[scene.bg] ? scene.bg : prevBg || genreBgPool(genre, model)[0] || 'yard');
-      // C15: pool rotation only moves NARRATION beats (time/place
-      // passing). A dialogue beat never rotates — three beats of one
-      // home conversation stay in the same place.
-      const narrationBeat = beatLines.every((l) => isNarratorName(l.speaker));
-      if (!explicit && narrationBeat && bg === prevBg && run >= 2) bg = rotatedBg(genre, model, prevBg, beat);
-      if (!explicit && narrationBeat && bi > 0 && bg === prevBg && run >= 1) bg = rotatedBg(genre, model, prevBg, beat);
-      run = bg === prevBg ? run + 1 : 1; prevBg = bg;
+      // Background = where the line actually happens: explicit place
+      // in the dialogue > AI "place" words > AI bg (first beat) >
+      // previous place (continuity). No rotation invention: a home
+      // conversation stays home, a market line is in the market.
+      const explicit = inferSceneBg(text) || inferSceneBg(scene.place || '');
+      let bg = explicit || (bi === 0 && BGS[scene.bg] ? scene.bg : prevBg || (BGS[scene.bg] ? scene.bg : genreBgPool(genre, model)[0] || 'yard'));
+      if (!BGS[bg]) bg = 'yard';
       const speakers = [...new Set(beatLines.map((l) => l.speaker).filter((sp) => names.includes(sp)))];
-      // C6: word-boundary mention — মা is not mentioned by আমার/মাছ/মামা.
       const mentioned = names.filter((nm) => !speakers.includes(nm) && mentionsName(text, nm));
+      const aiPresent = [...(Array.isArray(scene.present) ? scene.present : [])]
+        .filter((nm) => names.includes(nm));
+      // Present = speakers + mentioned + AI-present (first beat) +
+      // previous speaker as listener. Nobody required is dropped.
       let present = [...speakers, ...mentioned];
-      // Dialogue reply: the previous speaker listens (2-shot), nobody
-      // else from the full cast stands in frame.
-      if (speakers.length === 1 && prevSpeakers.length && !present.includes(prevSpeakers[0]) && present.length < 2) present.push(prevSpeakers[0]);
+      if (bi === 0) aiPresent.forEach((nm) => { if (!present.includes(nm)) present.push(nm); });
+      if (speakers.length === 1 && prevSpeakers.length && !present.includes(prevSpeakers[0])) present.push(prevSpeakers[0]);
       if (!present.length && names.length) {
-        // Narration beat: show who it is about (mentioned above) or one
-        // rotating character — never the whole cast, never nobody.
-        present = [names[beat % names.length]];
-        if (village && names.length > 1 && beat % 3 === 2) present.push(names[(beat + 1) % names.length]);
+        // Narration about nobody named: show the AI cast / previous
+        // present characters (continuity), else the first character.
+        present = aiPresent.length ? aiPresent.slice(0, village ? 2 : 3)
+          : prevPresent.length ? prevPresent.slice(0, village ? 2 : 3) : [names[0]];
       }
       present = [...new Set(present)].slice(0, cap);
       const orig = new Map((scene.cast || []).map((k) => [k.name, k]));
       const cast = [];
       for (let ci = 0; ci < present.length; ci += 1) {
         const nm = present[ci]; const o = orig.get(nm) || {}; const speaking = speakers.includes(nm);
-        // C3: face/pose follow THIS beat's line. The speaker's own
-        // line emotion/text decides; a listener reacts to the beat
-        // (worried under shouting/crying) instead of rotating
-        // shrug/think through a death scene. The AI scene-level
-        // expr/pose is only the fallback when the line gives no
-        // signal, and its pose only on the scene's first beat.
         const ownLines = beatLines.filter((l) => l.speaker === nm);
         const signalLines = ownLines.length ? ownLines : beatLines;
         let expr = null; let pose = null;
@@ -1353,31 +1501,38 @@ export function stagePartScenes(scenes, characters, opts = {}) {
           expr = expr || emotionToExpr(l.emotion, l.text);
           pose = pose || lineActionPose(l.emotion, l.text);
         }
+        // AI "action" words describe the speaker's body movement.
+        if (speaking && !pose && scene.action) pose = lineActionPose('', scene.action);
         if (!speaking && (expr === 'angry' || expr === 'cry' || expr === 'scared')) {
-          expr = 'worried'; pose = null;
+          expr = 'worried'; if (pose === 'cry' || pose === 'hips' || pose === 'handsUp') pose = null;
         }
         if (!expr) expr = ['neutral', 'happy', 'laugh', 'sad', 'cry', 'angry', 'surprised', 'scared', 'worried', 'thinking', 'sleepy', 'creepy'].includes(o.expr) ? o.expr : 'neutral';
         if (!pose) {
+          // No random pointing/shrugging: speaker talks, listener
+          // stands/reacts. Movement only when the line says so.
           pose = speaking
-            ? (bi === 0 && POSES.includes(o.pose) && o.pose !== 'idle' ? o.pose : STAGE_POSES[(beat + ci) % 3])
-            : (bi === 0 && POSES.includes(o.pose) ? o.pose : (expr === 'sad' || expr === 'cry' || expr === 'worried' ? 'arms' : STAGE_POSES[2 + ((beat + ci) % 4)]));
+            ? (bi === 0 && POSES.includes(o.pose) && o.pose !== 'idle' ? o.pose : 'talk')
+            : (bi === 0 && POSES.includes(o.pose) ? o.pose : (expr === 'sad' || expr === 'cry' || expr === 'worried' ? 'arms' : 'idle'));
         }
         cast.push({
           name: nm, expr, pose,
-          enter: ci > 0 && !prevSpeakers.includes(nm) && beat > 0 ? (ci % 2 ? 'right' : 'left') : 'none',
+          enter: ci > 0 && !prevPresent.includes(nm) && beat > 0 ? (ci % 2 ? 'right' : 'left') : 'none',
         });
       }
       const light = inferSceneLight(text, sceneLight, model);
       sceneLight = light;
       const particles = /বৃষ্টি|rain/i.test(text) ? 'rain' : /কুয়াশা|fog/i.test(text) ? 'fog' : sceneParticles;
       sceneParticles = particles;
+      const elements = extractSceneElements(text, bi === 0 ? scene.elements : []);
       out.push({
-        ...scene, bg, light, cast, lines: beatLines,
-        cam: speakers.length === 1 && beat % 3 === 1 ? 'speaker' : STAGE_CAMS[beat % STAGE_CAMS.length],
-        trans: village ? 'cut' : (beat > 0 && run === 1 ? 'fade' : 'cut'),
+        ...scene, bg, light, cast, lines: beatLines, elements,
+        place: scene.place || '', present: present.slice(),
+        cam: present.length > 3 ? 'static' : speakers.length === 1 && beat % 3 === 1 ? 'speaker' : STAGE_CAMS[beat % STAGE_CAMS.length],
+        trans: village ? 'cut' : (beat > 0 && bg !== prevBg ? 'fade' : 'cut'),
         particles,
         sfx: bi === 0 ? scene.sfx : 'none',
       });
+      prevBg = bg; prevPresent = present.slice();
       prevSpeakers = speakers.length ? speakers : prevSpeakers;
       beat += 1;
     }
@@ -1636,8 +1791,12 @@ export function normalizePart(raw, ctx = {}) {
       .filter((k) => k && names.includes(sanitizeBanglaText(k.name)))
       .map((k) => ({ ...k, name: sanitizeBanglaText(k.name) }))
       .filter((k) => { if (castSeen.has(k.name)) return false; castSeen.add(k.name); return true; })
-      .slice(0, 3);
-    const out = { ...scene, type, bg: BGS[scene.bg] ? scene.bg : undefined, lines, cast };
+      .slice(0, 6);
+    const out = { ...scene, type, bg: BGS[scene.bg] ? scene.bg : undefined, lines, cast,
+      place: sanitizeBanglaText(scene.place || ''),
+      action: sanitizeBanglaText(scene.action || ''),
+      present: (Array.isArray(scene.present) ? scene.present : []).map((nm) => sanitizeBanglaText(nm)).filter((nm) => names.includes(nm)),
+      elements: extractSceneElements(lines.map((l) => l.text).join(' '), scene.elements) };
     if (type === 'chat' && scene.chat) {
       out.chat = {
         ...scene.chat,
@@ -1741,7 +1900,7 @@ Rules: original story; no real celebrities or brands; no gore or sexual content;
 ${charsLine} Ages must be realistic: a mother/father (মা/বাবা) is "adult", never "old" — only দাদি/দাদা/নানা/নানি or an explicitly elderly person (বয়স্ক) is "old"${vil ? '; in this Village Story the elderly father IS "old"' : ''}.
 ${jsonScriptRule(lang)}
 Return ONLY JSON:
-{"genre":"chosen genre key","minutes":3,"title":"catchy ${en ? 'English' : 'Bangla'} title","hook":"one-line hook","characters":[{"name":"${en ? 'short English name' : 'short Bangla name or relation like আব্বা'}","role":"who they are","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"e.g. deep warm old man, soft caring mother"}],
+{"genre":"chosen genre key","minutes":3,"title":"catchy ${en ? 'English' : 'Bangla'} title","hook":"one-line hook","characters":[{"name":"${en ? 'short English name' : 'short Bangla name or relation like আব্বা'}","role":"who they are","gender":"male|female","look":${LOOK_SCHEMA},"voiceStyle":"voice matching age/gender/species, e.g. deep warm old man, soft caring mother, young boy higher pitch, playful cat-like"}],
 "parts":[{"summary":"what happens in this part (3-4 sentences)","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback"}],
 "thumbnail":{"title":"2-4 word punchy ${en ? 'English' : 'Bangla'} thumbnail text","sub":"short label"},"seo":{"description":"2 sentence YouTube description","tags":["8 tags"]}}`;
 }
@@ -1832,9 +1991,9 @@ NO REPEATS (mandatory): never repeat a line, and never write two lines that say 
 ${langRule(lang)} ${vil ? '' : infoRule}${villageRules}
 ${jsonScriptRule(lang)}
 Return ONLY JSON:
-{"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral|happy|laugh|sad|cry|angry|surprised|scared|worried|thinking|sleepy|creepy","pose":"${POSE_IDS}"}],"sfx":"none|knock|thunder|heartbeat|whoosh|pop|ding|rain|wind","lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it, e.g. sad and slow"}]},
+{"scenes":[{"type":"story","place":"exact place in words","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","present":["every character physically present"],"elements":["cat|dog|cow|goat|bird|fish|chicken|duck|book|phone|envelope|basket|cup|money|flower|ball|bicycle|boat|tree|umbrella|bag|plate|lamp|key"],"action":"speaker body action","cast":[{"name":"character name","expr":"neutral|happy|laugh|sad|cry|angry|surprised|scared|worried|thinking|sleepy|creepy","pose":"${POSE_IDS}"}],"sfx":"none|knock|thunder|heartbeat|whoosh|pop|ding|rain|wind","lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it, e.g. sad and slow"}]},
 {"type":"info","info":{"title":"short title","layout":"icons|bullets|counter|compare|table","lines":["for icons: icon|label  (icons: warning, money, coin, up, down, house, phone, clock, check, cross, bulb, shop, person, tree, factory, heart, star)","for table/compare: label|value","for counter: number|label|৳"]},"lines":[{"speaker":"narrator","text":"narration while the screen shows","emotion":"clear"}]}${chatSchema}]}
-A story scene holds 1-3 lines ONLY; start a NEW scene (new bg + cast) whenever place, time or who-is-present changes, and vary bg across the story — never one bg/cast for the whole part. Cast lists ONLY characters physically present in that scene (speaker + listener, max 3, usually 1-2), never the full cast. ${BG_GUIDE} ${POSE_GUIDE}`;
+A story scene holds 1-3 lines ONLY; start a NEW scene (new bg + cast) whenever place, time or who-is-present changes, and vary bg across the story — never one bg/cast for the whole part. Cast/present list EVERY character physically present in that scene (speaker + listener + anyone mentioned as there) — a mentioned character must never be missing from the frame. ${BG_GUIDE} ${POSE_GUIDE} ${STAGE_RULE}`;
 }
 
 const partShapeProblem = (j) => {
@@ -1875,7 +2034,7 @@ The part so far ends with: "${tail}"
 Write EXACTLY ${need} MORE lines (aim ${need}, ${Math.max(2, need - 2)}-${need + 2} acceptable) as new scenes that continue and complete this part: ${args.outline.parts[args.index].summary}
 Each line about ${target.charsPerLine} ${args.lang === 'en' ? 'English' : 'Bangla'} characters. NEVER repeat or rephrase a line already written — every new line must advance the story with new action or dialogue. ${langRule(args.lang)}
 ${jsonScriptRule(args.lang)}
-Return ONLY JSON: {"scenes":[{"type":"story","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","cast":[{"name":"character name","expr":"neutral","pose":"talk"}],"lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it"}]}]}`, 5000, onNote, partShapeProblem, args.signal);
+Return ONLY JSON: {"scenes":[{"type":"story","place":"exact place in words","bg":"one of: ${BG_IDS}","light":"day|evening|night|lantern|horror|flashback","present":["every character physically present"],"elements":[],"action":"speaker body action","cast":[{"name":"character name","expr":"neutral","pose":"talk"}],"lines":[{"speaker":"narrator or character name","text":"the line","emotion":"how to say it"}]}]}`, 5000, onNote, partShapeProblem, args.signal);
       const extra = normalizePart(extraRaw, { ...ctx, requiredBgs: [] });
       part = normalizePart({ scenes: [...part.scenes, ...extra.scenes] }, ctx);
       part._qa.continuationAdded = extra._qa.lineCount;
